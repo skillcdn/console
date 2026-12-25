@@ -21,6 +21,7 @@ import {
   refuses,
 } from "../runner/testing/discord-places.js";
 import { type CliIo, EXIT, runCli } from "./cli.js";
+import type { RunnerHost } from "./runner-host.js";
 import { WHEN } from "./testing/board.js";
 import {
   type Answer,
@@ -1100,6 +1101,49 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     expect(read.err()).toBe(`Nothing was read (unknown_place): ${gone}`);
     expect(posted()).toEqual([]);
     expect(stands(CHANNEL)).toEqual([]);
+  });
+
+  it("goes at the desk by what the runner kept, for a thread that was taken away from under its message", async () => {
+    const { run, posted, wrote } = await asked();
+    const begun = wrote(CHANNEL, TOM, "Who writes it up?", 600);
+    const place = `discord:${CHANNEL}:${begun}`;
+    const read: string[] = [];
+    const desk = (text: string | undefined) =>
+      ({
+        readText: async (path: string) => {
+          read.push(path.replaceAll("\\", "/"));
+          return text;
+        },
+      }) as unknown as RunnerHost;
+    const known = { runner: desk(JSON.stringify([[`brought:${begun}`, begun]])) };
+    for (const said of [
+      await run(["agent", "say", place], "For the thread.", { ...known, exit: EXIT.failed }),
+      await run(["agent", "messages", place], "", { ...known, exit: EXIT.failed }),
+    ]) {
+      expect(said.err()).toContain(`(unknown_place): The thread ${begun} of the channel`);
+    }
+    expect(read).toEqual(Array(2).fill("work/runner-kept-discord.json"));
+    // In a checkout under the desk too, where a host finds the nearest such file.
+    const under = {
+      readText: async () => undefined,
+      readNearest: async (path: string) =>
+        path.replaceAll("\\", "/") === "work/runner-kept-discord.json"
+          ? JSON.stringify([[`brought:${begun}`, begun]])
+          : undefined,
+    } as unknown as RunnerHost;
+    const refused = await run(["agent", "say", place], "For the thread.", {
+      runner: under,
+      exit: EXIT.failed,
+    });
+    expect(refused.err()).toContain("(unknown_place)");
+    expect(posted()).toEqual([]);
+    // With no such file, or one that does not read, the message is answered.
+    for (const text of [undefined, "no list"]) {
+      await run(["agent", "say", place], "I do.", { runner: desk(text) });
+    }
+    const failing = { readText: () => Promise.reject(new Error("held")) } as unknown as RunnerHost;
+    await run(["agent", "say", place], "I do.", { runner: failing });
+    expect(posted()).toHaveLength(3);
   });
 
   it("says how one looks for a forum's post Discord did not answer, and names no read a forum cannot serve", async () => {

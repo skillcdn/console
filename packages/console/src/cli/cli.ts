@@ -6204,9 +6204,6 @@ const runner: Command = async (args, io) => {
   }
   const statePath = workPath("runner-state.json");
   const jobsPath = workPath("runner-jobs.json");
-  // A wake source is named as a registry spells one, which is a file's name as it stands.
-  const keptPath = (source: string): string =>
-    workPath(`runner-kept-${source.replaceAll(/[^a-z0-9-]/g, "_")}.json`);
   const person = me.person;
   // What the product's own check of an action is told is the account's (ADR-0188): this
   // console, and the accounts the account's record names elsewhere, read as a session begins.
@@ -6303,8 +6300,8 @@ const runner: Command = async (args, io) => {
         // What a source keeps of what it brought the agent, ids and moments and never a word,
         // in a file of its own beside the runner's state: a runner started again reads it.
         kept: {
-          load: async (source) => keptBySourceOf(await host.readText(keptPath(source))),
-          save: (source, kept) => host.replacePrivate(keptPath(source), keptFileOf(kept)),
+          load: async (source) => keptBySourceOf(await host.readText(sourceKeptPath(source))),
+          save: (source, kept) => host.replacePrivate(sourceKeptPath(source), keptFileOf(kept)),
         },
       },
       // The jobs the desk names (ADR-0295), run by the runner itself; what it keeps of them,
@@ -7608,7 +7605,7 @@ const agentMessages = async (args: readonly string[], io: CliIo): Promise<number
   }
   const after = text(values, "after");
   const session = await open(io, values);
-  const read = await source.read(messengerHost(session, io, named[1] ?? ""), named[2], {
+  const read = await source.read(await messengerHost(session, io, named[1] ?? ""), named[2], {
     ...(limit === undefined ? {} : { limit: Number(limit) }),
     ...(after === undefined ? {} : { after }),
     line: (command) => lineToRun(command, values),
@@ -7633,32 +7630,45 @@ const agentMessages = async (args: readonly string[], io: CliIo): Promise<number
   return EXIT.ok;
 };
 
+/** Where what a wake source keeps is kept under the desk (ADR-0166): a source is named as a registry spells one, which is a file's name as it stands. */
+const sourceKeptPath = (source: string): string =>
+  workPath(`runner-kept-${source.replaceAll(/[^a-z0-9-]/g, "_")}.json`);
+
 /**
  * What a wake source is handed for the account's own commands at a messenger: a secret of the
  * account's own store, which nobody else reads, the network, and who wrote a message, as the
  * console says it (ADR-0164); where it says nothing, the lines are as the messenger alone has
- * them.
+ * them. At the account's desk and in a checkout under it, what the source keeps besides, as the
+ * runner last wrote it, which a command reads and writes back nowhere: a file that is not there
+ * or does not read is none.
  */
-const messengerHost = (
+const messengerHost = async (
   session: Session,
   io: CliIo,
   messenger: string,
-): Pick<WakeHost, "secret" | "fetch" | "writers"> => ({
-  // A secret the account does not keep is none, and the source says what it lacks.
-  secret: async (name) => {
-    try {
-      return (await session.client.secret(name)).value;
-    } catch (error) {
-      if (error instanceof ApiError && error.code === "secret.not_found") {
-        return undefined;
+): Promise<Pick<WakeHost, "secret" | "fetch" | "writers"> & Partial<Pick<WakeHost, "kept">>> => {
+  const path = sourceKeptPath(messenger);
+  const kept = keptBySourceOf(
+    await (io.runner?.readNearest?.(path) ?? io.runner?.readText(path))?.catch(() => undefined),
+  );
+  return {
+    // A secret the account does not keep is none, and the source says what it lacks.
+    secret: async (name) => {
+      try {
+        return (await session.client.secret(name)).value;
+      } catch (error) {
+        if (error instanceof ApiError && error.code === "secret.not_found") {
+          return undefined;
+        }
+        throw error;
       }
-      throw error;
-    }
-  },
-  fetch: (url, init) => io.fetch(url, { ...init, headers: { ...init.headers } }),
-  writers: async (accounts, signal) =>
-    (await session.client.writers({ messenger, accounts: [...accounts] }, signal)).items,
-});
+    },
+    fetch: (url, init) => io.fetch(url, { ...init, headers: { ...init.headers } }),
+    writers: async (accounts, signal) =>
+      (await session.client.writers({ messenger, accounts: [...accounts] }, signal)).items,
+    ...(kept === undefined ? {} : { kept: new Map(kept) }),
+  };
+};
 
 /** A wake's parts as a command prints them: what a source's line says as it is, and what someone wrote behind `>`, a line each. */
 const partLines = (parts: readonly WakePart[]): string =>
@@ -7825,7 +7835,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
   const goes = kept?.to ?? named[2];
   /** The place this sending writes to, named whole. */
   const sentTo = `${named[1]}:${goes}`;
-  const said = await source.say(messengerHost(session, io, named[1]), goes, {
+  const said = await source.say(await messengerHost(session, io, named[1]), goes, {
     words,
     ...(seen === undefined ? {} : { seen }),
     ...(thread === undefined ? {} : { thread }),

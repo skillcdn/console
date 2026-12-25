@@ -13,6 +13,7 @@ You send as your bot: a message, a reply and a thread by the console's own comma
   A place is named by ids alone, as your wake names it: `discord:<channel>` is a channel, a direct conversation or a thread by its own id, and `discord:<channel>:<id>` is a thread of that channel, or a message of it, to which your words go as a reply.
   A reply stands in the channel under the message it answers, and calls whoever wrote that message.
   Where the thread or the message so named is gone, nothing is sent and nothing is read (`unknown_place`): the command sends nowhere else in its stead, and names the channel itself, which everyone of the channel reads, so whether your words belong there is yours to judge.
+  A thread that is gone leaves the message it was begun from, under the same id, and Discord says nothing of it: the command knows it by what your runner keeps at your desk, or by `--seen`, so run it there or in a checkout under it, with `--seen` where your wake names one.
 - **With `--seen <message>`**, the last message you read there, it sends only where nobody else wrote since; where someone did, it prints what was written and the line that sends after it, and ends with 1, for you to judge again whether your answer is still needed.
   Your words are kept on your machine for that line, which ends on `--again` and takes nothing on standard input; to say something else instead, pipe the new words to the line without `--again`.
   In a thread and in a direct conversation everything written there counts.

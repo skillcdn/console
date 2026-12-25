@@ -108,6 +108,28 @@ describe("the runner's host", () => {
     }
   });
 
+  it("reads the nearest file of a name, in its folder or one above it, for a command run in a checkout under a desk", async () => {
+    const desk = await mkdtemp(join(tmpdir(), "console-runner-host-"));
+    try {
+      const inside = join(desk, "work", "billing", "src");
+      await mkdir(inside, { recursive: true });
+      const path = "work/runner-kept-discord.json";
+      await writeFile(join(desk, path), "the desk's");
+      expect(await createRunnerHost(desk, {}).readNearest?.(path)).toBe("the desk's");
+      expect(await createRunnerHost(inside, {}).readNearest?.(path)).toBe("the desk's");
+      expect(await createRunnerHost(inside, {}).readText(path)).toBeUndefined();
+      // Past what stands in the way under that name, a folder or a file for the folder it is in.
+      await writeFile(join(desk, "work", "billing", "work"), "a file");
+      await mkdir(join(inside, path), { recursive: true });
+      expect(await createRunnerHost(inside, {}).readNearest?.(path)).toBe("the desk's");
+      expect(await createRunnerHost(inside, {}).readNearest?.("work/none.json")).toBeUndefined();
+      // Never a name that leads out of the folder it is asked in.
+      await expect(createRunnerHost(inside, {}).readNearest?.("../other")).rejects.toThrow();
+    } finally {
+      await rm(desk, { recursive: true, force: true });
+    }
+  });
+
   it("puts a file in place of the one there whole or not at all: written beside it first, and nothing of that left behind", async () => {
     const desk = await mkdtemp(join(tmpdir(), "console-runner-host-"));
     try {

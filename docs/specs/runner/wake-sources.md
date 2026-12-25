@@ -281,6 +281,8 @@ It answers that the words were sent, under which moment, and what others wrote b
 or why nothing was sent, in a short name, `no_token`, `not_a_conversation`, `not_a_moment`, `no_words`, `too_long`, and otherwise the messenger's own word or a short name of the source's, with `unknown` where the messenger was asked to send and gave no answer that can be read: the words may stand there all the same, and the command says so in place of `Nothing was sent`.
 Here too a source may give its own sentence for a refusal (`says`).
 
+**Both are handed** a secret of the account's store, the network and who wrote a message as the console says it, and, where the command runs at the desk or in a folder under it, what the source keeps as the runner last wrote it (`kept`, `work/runner-kept-<source>.json`), to be read and written back nowhere.
+
 A read and a sending are handed what makes a command the account runs next (`line`): it adds `--project`, `--url` and `--account` as the command that asks was given them, and a source writes every command of the console it names in its answer through it.
 
 A source whose messenger holds less in a message than one sending takes sends the words as several ([ADR-0326](../../adr/messenger-discord.md)), and answers in how many (`parts`).

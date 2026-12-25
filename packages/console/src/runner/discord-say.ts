@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { discordClientOf } from "./discord-gateway.js";
+import { discordKnew } from "./discord-kept.js";
 import {
   type DiscordMessage,
   discordAccountsOf,
@@ -63,12 +64,15 @@ const PATIENCE_MS = 15_000;
 /** The most a read prints, in characters, and how many of the messages written since a sending shows. */
 const MAX_READ_LENGTH = 12_000;
 const MAX_SINCE = 5;
+/** How many times one read asks Discord for messages, where what came is not all someone's words. */
+const READS_MOST = 3;
 /** How many of the accounts the words name are added to a private thread, and the most a thread's name holds. */
 const MAX_ADDED = 20;
 const NAME_MOST = 100;
 
 type Host = Parameters<NonNullable<WakeSource["say"]>>[0] &
-  // Whoever runs the source has these besides, and the account's own command has none of them.
+  // Whoever runs the source has these besides. The account's own command has what the source
+  // keeps alone, as the runner last wrote it, and only where it runs at the desk or under it.
   Partial<Pick<WakeHost, "kept" | "wait" | "now">>;
 type SayOptions = Parameters<NonNullable<WakeSource["say"]>>[2];
 type ReadOptions = Parameters<NonNullable<WakeSource["read"]>>[2];
@@ -455,8 +459,15 @@ type Act = "find" | "read" | "send" | "open" | "open-private" | "post";
 
 /** Why a key names no place: that neither a thread nor a message of the channel has its second id. */
 const UNKNOWN_PLACE = "unknown_place";
-/** Discord's mark on a message that a thread was begun from it, which has the message's id (`HAS_THREAD`). */
-const HUNG = 1 << 5;
+/**
+ * Why a key names no place though a message of the channel has its id: a thread was there by it
+ * and was taken away, by what is known of the thread (`thread`) or only since the last message
+ * read there is none of the channel's (`seen`); or the message is Discord's own, that a thread
+ * was opened, which has an id of its own (`notice`).
+ */
+type Gone = "thread" | "seen" | "notice";
+/** Discord's number for its own message in a channel that a thread was opened there: from no message, with the thread's id, or from an older one, with an id of its own and the thread's in what it refers to. */
+const THREAD_OPENED = 18;
 
 /**
  * The place a key names. A second id is a thread where Discord answers a thread of that channel
@@ -465,19 +476,26 @@ const HUNG = 1 << 5;
  * serves both, and the thread is where the talk went on. Where Discord knows neither by it, a
  * thread that was taken away or an id that is another's, the key names no place
  * (`unknown_place`): nothing is ever written anywhere but where the key says, so words for a
- * thread that is gone never stand in the channel it was under. So too where the message
- * stands and carries Discord's mark that a thread was begun from it (`hung`): that thread is
- * gone, and words for it are no answer to its first message, which would call that message's
- * writer before the whole channel. What Discord answers a channel of its own by, or a thread
- * of another channel, names nothing here either.
+ * thread that is gone never stand in the channel it was under. What Discord answers a channel
+ * of its own by, or a thread of another channel, names nothing here either.
+ *
+ * A thread that was taken away leaves the message it was begun from, which answers by the
+ * thread's id and says nothing of it: seen at a real server, Discord takes back its mark that a
+ * thread hangs there. Words for the thread are no answer to that message, which would call its
+ * writer before the whole channel. So what the account knows of the id decides (`gone`): that
+ * the source knew a thread by it (`kept`, `discordKnew`), that the message is Discord's own of
+ * a thread opened from none, or that the last message the account read there (`seen`) is none
+ * of the channel's. Where nothing says so, the message is what the key names. Discord's own of a
+ * thread opened from an older message takes no answer either, and is said as what it is.
  */
 async function placeOf(
   client: DiscordClient,
   named: { readonly conversation: string; readonly thread?: string | undefined },
   ask: DiscordAsk,
+  known: { readonly kept?: ReadonlyMap<string, string>; readonly seen?: string | undefined },
 ): Promise<
   | { readonly ok: true; readonly place: Place }
-  | (DiscordRefusal & { readonly act?: Act; readonly hung?: boolean })
+  | (DiscordRefusal & { readonly act?: Act; readonly gone?: Gone })
 > {
   const channel = named.conversation;
   const none = { thread: undefined, known: undefined, reply: undefined, answered: undefined };
@@ -499,31 +517,59 @@ async function placeOf(
     if (answered?.id !== named.thread) {
       return { ok: false, why: "unreadable", refused: false };
     }
-    return (answered.flags & HUNG) !== 0
-      ? { ok: false, why: UNKNOWN_PLACE, refused: true, hung: true }
-      : { ok: true, place: { ...none, channel, target: channel, reply: named.thread, answered } };
+    if (answered.type === THREAD_OPENED) {
+      const opened = answered.reference?.channel ?? named.thread;
+      const gone = opened === named.thread ? "thread" : "notice";
+      return { ok: false, why: UNKNOWN_PLACE, refused: true, gone };
+    }
+    if (known.kept !== undefined && discordKnew(known.kept, named.thread)) {
+      return { ok: false, why: UNKNOWN_PLACE, refused: true, gone: "thread" };
+    }
+    if (known.seen !== undefined && known.seen !== named.thread) {
+      const last = await client.message(channel, known.seen, ask);
+      if (!last.ok) {
+        return last.why === "unknown_message"
+          ? { ok: false, why: UNKNOWN_PLACE, refused: true, gone: "seen" }
+          : { ...last, act: "read" };
+      }
+    }
+    return {
+      ok: true,
+      place: { ...none, channel, target: channel, reply: named.thread, answered },
+    };
   }
-  const known = under.channel;
-  if (known.id !== named.thread) {
+  const there = under.channel;
+  if (there.id !== named.thread) {
     return { ok: false, why: "unreadable", refused: false };
   }
-  return isDiscordThread(known.type) && known.parent === channel
-    ? { ok: true, place: { ...none, channel, target: known.id, thread: known.id, known } }
+  return isDiscordThread(there.type) && there.parent === channel
+    ? { ok: true, place: { ...none, channel, target: there.id, thread: there.id, known: there } }
     : { ok: false, why: "not_a_conversation", refused: true };
 }
 
 /**
- * That a key's second id is of nothing in its channel now, or of a message whose thread was
- * taken away (`hung`), and where the channel itself is: never a place the words are sent to in
- * its stead.
+ * That a key's second id is of nothing in its channel now, or of a message that is no place
+ * (`gone`), and where the channel itself is: never a place the words are sent to in its stead.
  */
-const unknownPlaceSaid = (
+function unknownPlaceSaid(
   named: { readonly conversation: string; readonly thread?: string | undefined },
-  hung = false,
-): string =>
-  hung
-    ? `The thread that hung from the message ${named.thread ?? ""} of the channel ${named.conversation} was taken away: Discord knows none by that id now, and the message alone stands. Nothing is written elsewhere in its stead, as an answer to that message either. The channel itself is discord:${named.conversation}, which everyone of the channel reads.`
-    : `Discord knows no thread and no message of the channel ${named.conversation} by the id ${named.thread ?? ""} now: it was taken away, or the id is none of that channel. Nothing is written elsewhere in its stead. The channel itself is discord:${named.conversation}, which everyone of the channel reads.`;
+  line: Line,
+  gone?: Gone,
+): string {
+  const id = named.thread ?? "";
+  const channel = named.conversation;
+  const itself = `The channel itself is discord:${channel}, which everyone of the channel reads.`;
+  switch (gone) {
+    case "thread":
+      return `The thread ${id} of the channel ${channel} was taken away: Discord knows none by that id now, and only the message it began with stands. Nothing is written elsewhere in its stead, as an answer to that message either. ${itself}`;
+    case "seen":
+      return `Discord knows no thread by the id ${id} now, and the message of --seen is none of the channel ${channel}: you read it in a thread that was taken away, or it was taken away itself. Nothing is written elsewhere in its stead. To answer the message ${id}, read from it first: ${line(readWith(`${channel}:${id}`))}. ${itself}`;
+    case "notice":
+      return `The message ${id} is Discord's own, that a thread was opened in the channel ${channel}, and takes no answer: the thread has an id of its own. Nothing is written elsewhere in its stead. ${itself}`;
+    default:
+      return `Discord knows no thread and no message of the channel ${channel} by the id ${id} now: it was taken away, or the id is none of that channel. Nothing is written elsewhere in its stead. ${itself}`;
+  }
+}
 
 /** What the bot may not do there, by what was asked: the permission is named as Discord's settings name it. */
 const NOT_PERMITTED: Readonly<Record<Act, string>> = {
@@ -739,6 +785,10 @@ function messagesOf(raw: readonly unknown[]): DiscordMessage[] {
     one.id === other.id ? 0 : snowflakeBefore(one.id, other.id) ? -1 : 1,
   );
 }
+
+/** Whether a read shows a message: someone's words, or the first of a thread, which brings the message the thread is of. */
+const isShown = (message: DiscordMessage): boolean =>
+  message.starter ? Boolean(message.referenced) : message.words;
 
 /** Where a place is, as a line of the source's says it. */
 const placeSaid = (place: Place): string =>
@@ -1048,12 +1098,12 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
   }
   const ask: DiscordAsk = { until: options.signal, patience: PATIENCE_MS };
   const line = options.line ?? asItIs;
-  const found = await placeOf(client, named, ask);
+  const found = await placeOf(client, named, ask, { kept: host.kept, seen });
   if (!found.ok) {
     return found.why === "not_a_conversation"
       ? { sent: false, why: found.why }
       : found.why === UNKNOWN_PLACE
-        ? refused(found.why, unknownPlaceSaid(named, found.hung))
+        ? refused(found.why, unknownPlaceSaid(named, line, found.gone))
         : unsent(found, found.act ?? "find", line);
   }
   const place = found.place;
@@ -1336,7 +1386,7 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
         // gone the answer says so. The words are never made a message of the channel.
         const still = await client.message(place.channel, reply, ask);
         if (!still.ok && still.why === "unknown_message") {
-          return refused(UNKNOWN_PLACE, unknownPlaceSaid(named));
+          return refused(UNKNOWN_PLACE, unknownPlaceSaid(named, line));
         }
       }
       // Not sent, and that is known: Discord refused it, or was never asked for it.
@@ -1459,12 +1509,12 @@ export async function readOf(host: Host, where: string, options: ReadOptions): P
       ? DISCORD_MESSAGES_DEFAULT
       : Math.min(Math.max(Math.trunc(options.limit), 1), DISCORD_MESSAGES_MOST);
   const ask: DiscordAsk = { until: options.signal, patience: PATIENCE_MS };
-  const found = await placeOf(client, named, ask);
+  const found = await placeOf(client, named, ask, { kept: host.kept });
   if (!found.ok) {
     return found.why === "not_a_conversation"
       ? { ok: false, why: found.why }
       : found.why === UNKNOWN_PLACE
-        ? { ok: false, why: found.why, says: unknownPlaceSaid(named, found.hung) }
+        ? { ok: false, why: found.why, says: unknownPlaceSaid(named, line, found.gone) }
         : unread(found, line);
   }
   const place = found.place;
@@ -1477,21 +1527,39 @@ export async function readOf(host: Host, where: string, options: ReadOptions): P
     from = place.reply;
   }
   const asked = first === undefined ? limit : limit - 1;
-  let raw: readonly unknown[] = [];
-  if (asked > 0) {
+  const raw: unknown[] = [];
+  // Where the one message asked for is the one the place is named by, nothing after it was
+  // read, and nothing says that nothing follows.
+  let full = true;
+  // What is nobody's words, Discord's own that a thread was opened say, is none of the messages
+  // asked for: the read goes on past it for as many as it lacks, a few times at the most.
+  let lacks = asked;
+  let edge = from;
+  for (let reads = 0; lacks > 0 && reads < READS_MOST; reads += 1) {
     const read = await client.messages(
       place.target,
-      from === undefined ? { limit: asked } : { after: from, limit: asked },
+      {
+        limit: lacks,
+        ...(edge === undefined ? {} : from === undefined ? { before: edge } : { after: edge }),
+      },
       ask,
     );
     if (!read.ok) {
-      return unread(read, line);
+      if (reads === 0) {
+        return unread(read, line);
+      }
+      break;
     }
-    raw = read.messages;
+    raw.push(...read.messages);
+    full = read.messages.length >= lacks;
+    const came = messagesOf(read.messages);
+    const next = (from === undefined ? came[0] : came.at(-1))?.id;
+    if (!full || next === undefined) {
+      break;
+    }
+    edge = next;
+    lacks = asked - messagesOf(raw).filter(isShown).length;
   }
-  // Where the one message asked for is the one the place is named by, nothing after it was
-  // read, and nothing says that nothing follows.
-  const full = asked === 0 || raw.length >= asked;
   const listed = messagesOf(raw).filter(
     (message) => from === undefined || snowflakeBefore(from, message.id),
   );

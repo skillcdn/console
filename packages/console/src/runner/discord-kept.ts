@@ -13,9 +13,9 @@ import {
   gapMarked,
   gapWoke,
 } from "./messenger-gap.js";
-import { keep as keepLatest, toldBy } from "./messenger-kept.js";
+import { keep as keepLatest, toldAs, toldBy } from "./messenger-kept.js";
 
-export { toldAs } from "./messenger-kept.js";
+export { toldAs };
 
 // What the `discord` wake source keeps from one run to the next (`WakeHost.kept`, ADR-0166,
 // ADR-0322): the names, the shape each holds, and their bounds, in the one place every part of
@@ -109,6 +109,18 @@ export const KEPT_GATHERED = "gathered";
  * to the agent once, and again only where it was read since, or is refused for another reason.
  */
 export const refusedAs = (channel: string): string => `refused:${channel}`;
+
+/**
+ * Whether the source knew a place by this id: a wake brought the agent from it or told it of
+ * what was said there, or the account follows it or wrote in it. Of an id named under a channel
+ * it is that a thread was there, which Discord says nothing of once the thread was taken away.
+ * A word the account said of an id and the source is done with (`saidAs`) is no sign of it: it is
+ * kept of a message no thread hangs from too.
+ */
+export const discordKnew = (kept: ReadonlyMap<string, string>, place: string): boolean =>
+  [broughtAs, judgedAs, answeredAs, followedAs, unseenAs, owedAs, toldAs].some((named) =>
+    kept.has(named(place)),
+  );
 
 /**
  * Whether a name is of one of so many kinds with an id of Discord's under it, by the one rule

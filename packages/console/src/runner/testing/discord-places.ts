@@ -137,12 +137,15 @@ export function discordPlaces(
     }
     if (kind === "messages" && message === undefined && asked.method === "GET") {
       const limit = Number(asked.query.limit ?? "50");
-      const after = asked.query.after;
+      const { after, before } = asked.query;
       const list = listOf(id);
-      // After a message, the ones next after it; otherwise the latest: the newest first.
+      // After a message, the ones next after it; otherwise the latest, or the latest before one:
+      // the newest first.
       const answered =
         after === undefined
-          ? list.slice(-limit)
+          ? list
+              .filter((one) => before === undefined || BigInt(String(one.id)) < BigInt(before))
+              .slice(-limit)
           : list.filter((one) => BigInt(String(one.id)) > BigInt(after)).slice(0, limit);
       return { json: answered.toReversed() };
     }

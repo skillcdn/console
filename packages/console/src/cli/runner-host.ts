@@ -108,6 +108,13 @@ export interface RunnerHost {
   readonly takeDesk?: (() => Promise<OtherRunner | undefined>) | undefined;
   /** A file under the desk, as text; nothing where there is none. */
   readText(path: string): Promise<string | undefined>;
+  /**
+   * The same of the nearest folder that has the file, the one the command runs in or one above
+   * it, for a command that is no runner: an account's work in a repository happens in a checkout
+   * under its desk, and what its runner keeps is the desk's. What stands in the way under the
+   * file's name, or does not read, is passed by. Left out by a host that touches no machine.
+   */
+  readonly readNearest?: ((path: string) => Promise<string | undefined>) | undefined;
   /** Writes a file under the desk for its owner alone, its folders made on the way: a text, or bytes as they are. */
   writePrivate(path: string, value: string | Uint8Array): Promise<void>;
   /**
@@ -389,6 +396,15 @@ export function createRunnerHost(
           return undefined;
         }
         throw error;
+      }
+    },
+    async readNearest(path) {
+      const away = relative(cwd, under(path));
+      for (let folder = resolve(cwd); ; folder = dirname(folder)) {
+        const text = await readFile(join(folder, away), "utf8").catch(() => undefined);
+        if (text !== undefined || dirname(folder) === folder) {
+          return text;
+        }
       }
     },
     async writePrivate(path, value) {

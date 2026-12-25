@@ -735,7 +735,7 @@ export interface WakeSource {
    * carried less than the agent needs. Left out by a source that reads nothing.
    */
   read?(
-    host: Pick<WakeHost, "secret" | "fetch" | "writers">,
+    host: Pick<WakeHost, "secret" | "fetch" | "writers"> & Partial<Pick<WakeHost, "kept">>,
     where: string,
     options: {
       /** How many of the latest messages are asked for, held to the source's own bounds; its own number where none is said. */
@@ -756,12 +756,13 @@ export interface WakeSource {
   /**
    * Sends the account's words where a wake of the source's was raised, as the account itself
    * (ADR-0192), named as the wake's key names the place after the source's own name: for the
-   * account's own command. Told the last message the account read there (`seen`), it checks
+   * account's own command, which hands it what the source keeps as the runner last wrote it,
+   * where it finds that. Told the last message the account read there (`seen`), it checks
    * at the moment of sending, and sends nothing where anyone else wrote there since. Left out by
    * a source that sends nothing.
    */
   say?(
-    host: Pick<WakeHost, "secret" | "fetch" | "writers">,
+    host: Pick<WakeHost, "secret" | "fetch" | "writers"> & Partial<Pick<WakeHost, "kept">>,
     where: string,
     options: {
       /** The words to send, in Markdown as it is written everywhere. */

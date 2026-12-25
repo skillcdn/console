@@ -41,7 +41,12 @@ Seen at a real server: a message, a reply, a private thread, long words cut with
 - **A place** is named as a wake's key names it after the source's name, by ids alone: `discord:<channel>` for a channel, a direct conversation or a thread by its own id, and `discord:<channel>:<id>` for something of that channel.
   The second id is asked of Discord (`GET /channels/{id}`): where it answers a thread whose parent is the channel, the place is that thread, and where it knows no channel by it (`unknown_channel`), the message of the channel is asked for (`GET /channels/{channel}/messages/{id}`), and the place is that message where Discord answers it.
   A thread begun from a message has the message's id, so one name serves both, and the thread is where the talk went on.
-  Where such a thread was taken away and its message stands, the message carries Discord's mark that a thread was begun from it (`HAS_THREAD`), and the key names no place either: words for a thread are no answer to its first message, which would call that message's writer before the whole channel.
+  Where such a thread was taken away, its message stands and says nothing of it: Discord takes its mark that a thread hangs there back (`HAS_THREAD`).
+  Words for the thread are no answer to that message, which would call its writer before the whole channel, so the key names no place either (`unknown_place`) where one of three things says that a thread was there:
+  what the source keeps knew a place by the id, a wake having brought the agent from it or the account having written in it or followed it, which the account's own command reads of its desk, run there or in a checkout under it (`work/runner-kept-discord.json`);
+  the message of `--seen` is none of the channel's, the answer then naming the command that reads the message the key names; or the message is Discord's own that a thread was opened from none, whose id is the thread's.
+  Where none of them does, the words are a reply to the message, and what is read is the channel from that message on, or after the one `--after` names: the first line of the answer names the channel, and no thread.
+  Discord's own message that a thread was opened from an older one has an id of its own, and names no place: the answer says what it is.
   **Nothing is written or read anywhere but the place named.**
   Where Discord knows neither a thread nor a message of the channel by the second id, a thread that was taken away, a private one among them, or an id mistyped, the key names no place (`unknown_place`).
   Nothing is sent and nothing read then, and the answer says so with where the channel itself is: `Nothing was sent (unknown_place): Discord knows no thread and no message of the channel <channel> by the id <id> now: …`.
@@ -155,15 +160,11 @@ Seen at a real server: a message, a reply, a private thread, long words cut with
   Where the place is a message of a channel that is answered outside a thread, the read is that message and what was written in the channel after it; with `--limit 1` it is the message alone, and the first line names the command that reads on, since nothing after it was read.
   With `--after`, it is the first of what was written after that message, and where more may follow, the first line names the command that reads on, `console agent messages <place> --after <the last message shown>`.
   Twelve thousand characters all together: of the latest the newest are kept, read onward the oldest, and the first line says what was left out.
-  Only someone's words are shown.
+  Only someone's words are shown, and only they count towards how many are asked for: where Discord's own messages stand among what came, the read goes on past them for as many as it lacks, three requests at the most.
   Who wrote is asked of the console by the server the place is of ([ADR-0164](../../adr/messenger.md)), which a thread's own answer says and a channel is asked for; in a direct conversation by the servers the bot is in (`GET /users/@me/guilds`), five at the most; what cannot be learned of it costs the console's word alone.
 
 Not said by Discord's documentation, and assumed:
-that a read with `after` and a number answers the messages next after that one, and not the latest;
 that a post's first message has the id of its thread;
-that an id which is a message's, and that of a thread that was taken away, is answered as no channel (`unknown_channel`), and not refused otherwise;
-that a message keeps the mark of a thread begun from it once the thread is taken away, without which the name reads as a message no thread hangs from, and the words answer it;
-by which number a reply is refused whose message is gone (the source asks for the message where it is `unknown_message` or `invalid_form`);
 that a thread without a message opens under an announcement channel at all, as the kind such a channel's threads have;
 that a name in a block of code, between backticks or behind a backslash calls nobody;
 that a block of code nobody closes runs to the end of the words, by which the cut closes it in every message but the last;
@@ -173,4 +174,11 @@ that a thread's own answer names its server;
 that Discord counts a message's two thousand characters no stricter than a text's length;
 that the word a message is sent under holds across a failure of Discord's own;
 and whether the account that opened a private thread adds members to it where its members may not, which is why the source opens one whose members may.
+
+Not said by it either, and seen at a real server (2026-12-25):
+that a read with `after` and a number answers the messages next after that one, the newest of them first, for the id of a message that is gone too;
+that an id which is a message's, and that of a thread that was taken away, is answered as no channel (`unknown_channel`);
+that a message whose thread was taken away reads as one no thread ever hung from, its mark and its `thread` gone at once, and that a thread opened from it again has the same id;
+that a reply whose message is gone is refused with `50035` (`invalid_form`), where the source asks for the message, as it does where it is `unknown_message`;
+and that a message to an archived thread opens it, and one to a thread whose first message is gone goes there.
 Words reach the source as text read from standard input, which holds no half of a pair of characters: a file of kept words edited by hand could bring one, the cut passes it through as it is, and what Discord answers a message that holds one has not been seen.

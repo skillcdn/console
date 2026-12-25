@@ -1346,42 +1346,118 @@ describe("words that go nowhere but the place named at Discord (ADR-0326)", () =
     expect(at.posted()).toEqual([]);
   });
 
-  it("sends nothing where a thread begun from a message was taken away, though the message stands", async () => {
+  /** A thread begun from a message, which has the message's id, and what is said once it was taken away. */
+  const hanging = () => {
     const at = discordPlaces();
-    // Discord marks a message a thread was begun from, and the thread has the message's id.
-    const asked = at.wrote(CHANNEL, TOM, "Who writes it up?", 600, { flags: 1 << 5 });
+    const asked = at.wrote(CHANNEL, TOM, "Who writes it up?", 600);
     at.channels.set(asked, { id: asked, type: 11, guild_id: SERVER, parent_id: CHANNEL });
-    expect(await say(at, `${CHANNEL}:${asked}`, "In the thread.")).toMatchObject({ sent: true });
-    expect(at.posted()[0]?.channel).toBe(asked);
-    // The thread is gone and the message it hung from is not: words for the thread are no
-    // answer to that message, which would call its writer before the whole channel.
-    at.channels.delete(asked);
+    const seen = at.wrote(asked, TOM, "You do?", 300);
     const gone = {
       why: "unknown_place",
-      says: `The thread that hung from the message ${asked} of the channel ${CHANNEL} was taken away: Discord knows none by that id now, and the message alone stands. Nothing is written elsewhere in its stead, as an answer to that message either. The channel itself is discord:${CHANNEL}, which everyone of the channel reads.`,
+      says: `The thread ${asked} of the channel ${CHANNEL} was taken away: Discord knows none by that id now, and only the message it began with stands. Nothing is written elsewhere in its stead, as an answer to that message either. The channel itself is discord:${CHANNEL}, which everyone of the channel reads.`,
     };
-    expect(await say(at, `${CHANNEL}:${asked}`, "For the thread.")).toEqual({
+    return { at, asked, seen, gone };
+  };
+
+  it("sends nothing where a thread the source knew was taken away, though the message it was begun from stands", async () => {
+    // By any name the source keeps a place under: woken from it, or having written in it.
+    for (const kept of ["brought", "judged", "answered", "followed", "unseen", "owed", "told"]) {
+      const { at, asked, gone } = hanging();
+      const known = { ...at, host: { ...at.host, kept: new Map([[`${kept}:${asked}`, asked]]) } };
+      expect(await say(known, `${CHANNEL}:${asked}`, "In it.")).toMatchObject({ sent: true });
+      expect(at.posted()[0]?.channel).toBe(asked);
+      // Discord says nothing on the message of a thread that is gone: it reads as any other.
+      at.channels.delete(asked);
+      for (const more of [{}, { thread: "Again" }]) {
+        expect(await say(known, `${CHANNEL}:${asked}`, "For the thread.", more), kept).toEqual({
+          sent: false,
+          ...gone,
+        });
+      }
+      // Nor is the channel read in the thread's stead.
+      expect(await read(known, `${CHANNEL}:${asked}`)).toEqual({ ok: false, ...gone });
+      expect(at.posted()).toHaveLength(1);
+    }
+  });
+
+  it("sends nothing where the message read last is none of the channel's, whatever the source kept", async () => {
+    const { at, asked, seen } = hanging();
+    at.channels.delete(asked);
+    expect(await say(at, `${CHANNEL}:${asked}`, "For the thread.", { seen })).toEqual({
       sent: false,
-      ...gone,
+      why: "unknown_place",
+      says: `Discord knows no thread by the id ${asked} now, and the message of --seen is none of the channel ${CHANNEL}: you read it in a thread that was taken away, or it was taken away itself. Nothing is written elsewhere in its stead. To answer the message ${asked}, read from it first: console agent messages discord:${CHANNEL}:${asked}. The channel itself is discord:${CHANNEL}, which everyone of the channel reads.`,
     });
-    expect(await say(at, `${CHANNEL}:${asked}`, "For the thread.", { thread: "Again" })).toEqual({
+    expect(at.posted()).toEqual([]);
+    // One of the channel's, that message itself or a later one, says that the message is answered.
+    const later = at.wrote(CHANNEL, BOT, "Reading.", 60);
+    for (const last of [asked, later]) {
+      expect(await say(at, `${CHANNEL}:${asked}`, "I do.", { seen: last })).toMatchObject({
+        sent: true,
+      });
+    }
+    expect(at.posted()).toMatchObject(
+      [0, 1].map(() => ({
+        channel: CHANNEL,
+        body: { message_reference: { message_id: asked, fail_if_not_exists: true } },
+      })),
+    );
+  });
+
+  it("sends nothing where a thread opened from no message was taken away, though Discord's own message of it stands", async () => {
+    const at = discordPlaces();
+    const opened = at.wrote(CHANNEL, TOM, "Findings", 600, { type: 18 });
+    expect(await say(at, `${CHANNEL}:${opened}`, "For the thread.")).toMatchObject({
       sent: false,
-      ...gone,
+      why: "unknown_place",
+      says: expect.stringMatching(/^The thread [0-9]+ of the channel [0-9]+ was taken away: /),
     });
-    // Nor is the channel read in the thread's stead.
-    expect(await read(at, `${CHANNEL}:${asked}`)).toEqual({ ok: false, ...gone });
-    expect(at.posted()).toHaveLength(1);
-    // A message that says no thread hung from it is answered, as its name says.
+    expect(at.posted()).toEqual([]);
+  });
+
+  it("sends nothing to Discord's own message that a thread was opened from an older one, and says what it is", async () => {
+    const at = discordPlaces();
+    const opened = at.wrote(CHANNEL, TOM, "Findings", 60, {
+      type: 18,
+      message_reference: { channel_id: "700000000000000321" },
+    });
+    expect(await say(at, `${CHANNEL}:${opened}`, "For the thread.")).toEqual({
+      sent: false,
+      why: "unknown_place",
+      says: `The message ${opened} is Discord's own, that a thread was opened in the channel ${CHANNEL}, and takes no answer: the thread has an id of its own. Nothing is written elsewhere in its stead. The channel itself is discord:${CHANNEL}, which everyone of the channel reads.`,
+    });
+    expect(at.posted()).toEqual([]);
+  });
+
+  it("answers a message the account said a word of, as a thread's, though none hung from it", async () => {
+    const at = discordPlaces();
     const plain = at.wrote(CHANNEL, TOM, "And the date?", 300);
-    expect(await say(at, `${CHANNEL}:${plain}`, "Friday.")).toMatchObject({ sent: true });
-    expect(at.posted()[1]).toMatchObject({
+    // The runner asked for a thread of that id, was answered that there is none, and is done with the word.
+    const host = { ...at.host, kept: new Map([[`said:${plain}`, "1782000000000"]]) };
+    expect(await say({ ...at, host }, `${CHANNEL}:${plain}`, "Friday.")).toMatchObject({
+      sent: true,
+    });
+    expect(at.posted()[0]).toMatchObject({
       channel: CHANNEL,
       body: { message_reference: { message_id: plain, fail_if_not_exists: true } },
     });
-    // That message gone, nothing is sent.
+  });
+
+  it("answers a message no thread is known to have hung from, and sends nothing once it is gone", async () => {
+    const at = discordPlaces();
+    const plain = at.wrote(CHANNEL, TOM, "And the date?", 300);
+    // What is kept of the message is that it woke the agent, which makes it no place.
+    const host = { ...at.host, kept: new Map([[`carried:${plain}`, "woke"]]) };
+    expect(await say({ ...at, host }, `${CHANNEL}:${plain}`, "Friday.")).toMatchObject({
+      sent: true,
+    });
+    expect(at.posted()[0]).toMatchObject({
+      channel: CHANNEL,
+      body: { message_reference: { message_id: plain, fail_if_not_exists: true } },
+    });
     at.messages.set(CHANNEL, []);
     expect(await say(at, `${CHANNEL}:${plain}`, "Nowhere.")).toEqual(unknown(plain));
-    expect(at.posted()).toHaveLength(2);
+    expect(at.posted()).toHaveLength(1);
   });
 
   it("makes no message of the channel where the message answered is taken away as the reply is sent", async () => {
@@ -2935,6 +3011,37 @@ describe("how the account's own command reads what was said at Discord (ADR-0192
         },
       ],
     });
+  });
+
+  it("reads past Discord's own messages for as many as it is asked for, a few times at the most", async () => {
+    const at = discordPlaces();
+    const wordsOf = (answer: Awaited<ReturnType<typeof read>>) =>
+      answer.ok ? answer.parts.flatMap((part) => ("words" in part ? [part.words] : [])) : answer;
+    const own = (secondsAgo: number) =>
+      at.wrote(CHANNEL, TOM, "Findings", secondsAgo, { type: 18 });
+    const first = at.wrote(CHANNEL, TOM, "One.", 900);
+    at.wrote(CHANNEL, TOM, "Two.", 800);
+    own(700);
+    at.wrote(CHANNEL, TOM, "Three.", 600);
+    own(500);
+    own(400);
+    expect(wordsOf(await read(at, CHANNEL, { limit: 2 }))).toEqual(["Two.", "Three."]);
+    expect(at.asked.slice(-3).map((one) => one.query.limit)).toEqual(["2", "2", "1"]);
+    // So too onward from a message.
+    expect(wordsOf(await read(at, CHANNEL, { limit: 2, after: first }))).toEqual([
+      "Two.",
+      "Three.",
+    ]);
+    // Where nothing else is there it ends, and says that there may be more.
+    for (let index = 0; index < 20; index += 1) {
+      own(300 - index);
+    }
+    const before = at.asked.length;
+    const none = await read(at, CHANNEL, { limit: 2 });
+    expect(at.asked.length - before).toBe(3);
+    expect(none.ok ? none.parts : none).toEqual([
+      { says: expect.stringMatching(/^Nothing is said .*; there may be more before\. /) },
+    ]);
   });
 
   it("shows the message a thread was begun from where the read reaches the thread's beginning", async () => {
