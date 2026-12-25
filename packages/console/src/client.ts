@@ -117,6 +117,8 @@ import {
   type RestPluginGrants,
   type RestPluginInvocation,
   type RestPluginInvokeInput,
+  type RestPluginNotice,
+  type RestPluginNoticeCloseInput,
   type RestPluginRecordPage,
   type RestPluginRecordRead,
   type RestPluginRecordVersions,
@@ -774,8 +776,11 @@ export interface PluginClient {
     page: { readonly after: number; readonly limit: number },
     signal?: AbortSignal,
   ): Promise<RestPluginEvents>;
-  /** Closes a first step of the plugin (ADR-0337), for the asker and for good. */
-  closeFirstStep(step: string): Promise<void>;
+  /**
+   * Closes a notice of the plugin (ADR-0337) for the asker, as they were shown it: it is not shown
+   * to them again for that occasion, and one that stands for another by now stays.
+   */
+  closeNotice(notice: Pick<RestPluginNotice, "key" | "occasion">): Promise<void>;
   /** Removes everything the console keeps of a disabled plugin, the key named again; for an administrator. */
   purge(confirm: string): Promise<void>;
   /** The plugin's skills, a pack of its own read from its package, as a project's reads. */
@@ -2007,8 +2012,13 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
           restPluginEventsSchema,
           signal,
         ),
-      closeFirstStep: (step) =>
-        request("POST", `${base}${at("first-steps", step, "close")}`, undefined, undefined),
+      closeNotice: (notice) =>
+        request(
+          "POST",
+          `${base}${at("notices", notice.key, "close")}`,
+          { occasion: notice.occasion } satisfies RestPluginNoticeCloseInput,
+          undefined,
+        ),
       purge: (confirm) => request("POST", `${base}${at("purge")}`, { confirm }, undefined),
       ...packAt(at("skills")),
       events: (page = {}, signal) =>

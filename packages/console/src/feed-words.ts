@@ -259,8 +259,8 @@ function sentenceOf(event: RestEvent, words: Messages): string {
         plugin,
         feed.outcome[data.outcome ?? ""] ?? data.outcome ?? feed.something,
       );
-    case "plugin.asked":
-      return feed.event.pluginAsked(plugin, data.step?.name ?? {});
+    case "plugin.notified":
+      return feed.event.pluginNotified(plugin, data.notice?.name ?? {});
     case "plugin.purged":
       return feed.event.pluginPurged(plugin);
     case "plugin.failed":

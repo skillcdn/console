@@ -148,14 +148,14 @@ describe("definePlugin", () => {
     expect(
       descriptionProblems(describePlugin(plugin), {
         ...MANIFEST,
-        firstSteps: [
+        notices: [
           { key: "ask", command: "request" },
           { key: "sit", command: "chair" },
           { key: "look" },
         ],
       }),
     ).toEqual([
-      "the first step sit is done with the command chair, which the module does not define",
+      "the notice sit is seen to with the command chair, which the module does not define",
     ]);
     expect(descriptionProblems(describePlugin(plugin), { ...MANIFEST, settings: [] })[0]).toMatch(
       /verifies with the setting token/,

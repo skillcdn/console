@@ -61,14 +61,14 @@ Why: the words in a person's language, the thread a message belongs to and the b
 Rejected: a plugin handed no event of a kind a member turned off, which silences what it does besides carrying; a row for each carrier in the console's settings, a plugin's setting kept where the plugin is not; a kind that is sent on and not listed, on no record a member reads; any member's settings read by id, which no page or command needs.
 Spec: [plugins/capabilities.md](../specs/plugins/capabilities.md), "Capabilities"; [rest/events-and-notifications.md](../specs/rest/events-and-notifications.md), "`GET` and `PUT /api/v1/notifications/settings`".
 
-## ADR-0337: A plugin says that a first step is there and who did it, and the console asks each member once
+## ADR-0337: A plugin says that a notice stands and when it is over, and the console shows it and tells each member once
 
-What a member does once before a plugin is of use to them, an account to link say, is a first step the plugin's manifest declares.
-The plugin says that it is there to be done in this console and who did it, by no capability; whom it is for is the console's to say, by the roles a member holds, not by administering alone, and by there being a page or a command for them to do it.
-The console shows it on their front page until it is done or closed, for good, and tells them of it once, by a notification a plugin may carry on (ADR-0071).
-Why: whoever joins or is given a role later has the step to do too, and the console sees them come; one way of asking is one place to look and one kind to turn off.
-Rejected: a notification in a plugin's own words, which makes the bell a plugin's to fill; a widget, which stands among a person's tiles for what takes a minute; a plugin that names whom it asks, which must hear of everyone who comes and of every role given; asking again, or a step that cannot be closed, since who closed it has answered.
-Spec: [plugins/first-steps.md](../specs/plugins/first-steps.md).
+What a plugin has to say to a member, an account to link before it is of use to them or a connection that broke, is a notice its manifest declares, with its words and whom it is for: whoever holds its roles, the administrators, or those the plugin names.
+The plugin says that it stands and when it is over, for everyone or for some, by no capability; the console reads whom that is by the roles a member holds, not by administering alone, and by there being a page or a command for them to see to it, where it needs one.
+The console shows it on their front page until it is over or closed, and tells them of it once for each occasion and once an hour at most, by a notification a plugin may carry on (ADR-0071).
+Why: whoever joins or is given a role later is shown it too, and the console sees them come; one way for every plugin to say a thing is one place to look, one look and one kind to turn off, and what a plugin may say is read by the administrator who enables it.
+Rejected: words a plugin writes as it goes, which makes the bell and the page a plugin's to fill, but for a few values within one sentence; a widget, which stands among a person's tiles for what takes a minute; a way of its own for each purpose, a first step, a warning, a word to one member; a notice that cannot be closed, or is told again for the same thing, since who closed it has answered.
+Spec: [plugins/notices.md](../specs/plugins/notices.md).
 
 ## ADR-0214, ADR-0228, ADR-0234: A signal wakes or waits, said by whoever raises it: what asks wakes, and news waits
 

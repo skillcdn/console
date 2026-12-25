@@ -500,7 +500,7 @@ export const ko: Messages = {
       "notifications:read": {
         name: "알림",
         opens:
-          "보드 프로젝트와 워크스페이스에서 일어난 일(다른 플러그인의 처음 할 일, 구성원 확인 포함)을 콘솔이 누구에게 알렸는지 읽어 다른 곳으로 전하고, 쓰는 사람 본인의 알림 설정을 읽습니다.",
+          "보드 프로젝트와 워크스페이스에서 일어난 일(다른 플러그인의 알림, 구성원 확인 포함)을 콘솔이 누구에게 알렸는지 읽어 다른 곳으로 전하고, 쓰는 사람 본인의 알림 설정을 읽습니다.",
       },
       jobs: { name: "예약 실행", opens: "정해진 시간에 실행됩니다." },
       endpoints: {
@@ -888,7 +888,7 @@ export const ko: Messages = {
       decision: "내 답을 기다리는 결정",
       answered: "내 질문에 답변",
       agent: "내 에이전트 계정",
-      first_step: "처음 할 일",
+      plugin: "플러그인 알림",
       workspace: "구성원 확인",
     },
     settings: {
@@ -909,7 +909,7 @@ export const ko: Messages = {
         agents:
           "나에게 보고하는 에이전트 계정이 멈추거나 실패하거나 응답이 없을 때, 다시 실행될 때, 그리고 나에게 결정을 올렸을 때입니다.",
         plugins:
-          "계정 연결처럼 플러그인을 쓰기 전에 한 번 할 일이 있을 때입니다. 한 번만 알립니다.",
+          "플러그인이 나에게 전할 것이 있을 때입니다. 쓰기 전에 연결할 계정이 있거나, 내가 살펴볼 일이 생겼을 때이며, 일마다 한 번만 알립니다.",
         workspace:
           "관리자에게만 옵니다. GitHub 조직이나 Google Workspace 디렉터리를 몇 시간째 읽지 못했거나 연결되지 않아, 누가 들어올 수 있는지 다시 확인할 수 없을 때입니다.",
       },
@@ -1639,8 +1639,8 @@ export const ko: Messages = {
         `플러그인 ${asObject(plugin)} ${asWay(version)} 올렸습니다`,
       pluginCommand: (command, plugin, outcome) =>
         `플러그인 ${plugin}의 ${asObject(command)} 실행했습니다: ${outcome}`,
-      pluginAsked: (plugin, step) =>
-        `플러그인 ${plugin}의 처음 할 일을 알렸습니다: ${step.ko ?? step.en ?? ""}`,
+      pluginNotified: (plugin, notice) =>
+        `플러그인 ${plugin}의 알림을 구성원에게 알렸습니다: ${notice.ko ?? notice.en ?? ""}`,
       pluginPurged: (plugin) => `플러그인 ${asObject(plugin)} 완전히 지웠습니다`,
       pluginFailed: (plugin, problem) => `플러그인 ${asSubject(plugin)} 실패했습니다: ${problem}`,
       unknown: (kind) => `이 화면이 아직 모르는 일을 했습니다: ${kind}`,
@@ -1947,11 +1947,13 @@ export const ko: Messages = {
   },
 
   home: {
-    firstSteps: {
-      list: "처음 할 일",
-      action: "시작하기",
+    notices: {
+      list: "플러그인 알림",
+      said: (plugin, about) => `${plugin} · ${about}`,
+      action: "열기",
       close: "닫기",
-      closeNamed: (step) => `닫기: ${step}`,
+      closeNamed: (notice) => `닫기: ${notice}`,
+      more: (n) => `${n}개 더 보기`,
     },
     edit: "화면 편집",
     hint: "끌어서 옮기세요. 크기는 오른쪽 위에서 고르고, ×로 화면에서 뺍니다.",

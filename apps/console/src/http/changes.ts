@@ -42,8 +42,8 @@ const PLUGINS_FOR_ALL: readonly EventKind[] = [
   "plugin.enabled",
   "plugin.disabled",
   "plugin.upgraded",
-  // A first step opened, or whoever joined was asked: it is on the front page of whom it is for.
-  "plugin.asked",
+  // Members were told of a notice, whoever joined among them: it is on the front page of whom it is for.
+  "plugin.notified",
 ];
 /** Those an administrator's alone is another after, but for whom a role of it was given to. */
 const PLUGINS_FOR_ADMINISTRATORS: readonly EventKind[] = [

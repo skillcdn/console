@@ -27,9 +27,9 @@ import {
 } from "../schema.js";
 import { listWaitingDecisionsFor } from "./decisions.js";
 import type { EventRecord } from "./events.js";
-import { askedBy, stepAskedFor } from "./first-steps.js";
 import { followsOfTask, type MemberToTell, membersToTell } from "./notifications.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
+import { forgetTelling, noticeToldOf, toldBy } from "./plugin-notices.js";
 import { excerptOf } from "./runs.js";
 import { judgeOfTask, listReviewsFor, listTasksOf } from "./tasks.js";
 
@@ -1034,30 +1034,34 @@ async function directoryTellings(database: Database, event: EventRecord): Promis
 }
 
 /**
- * What a plugin's first step tells (ADR-0337): whoever this event asked, and has it to do
- * still. An agent account reads the command it is done with; what the step is for is the
- * plugin's to say, and is read there.
+ * What a plugin's notice tells (ADR-0337): whoever this event told, for whom it stands still;
+ * whoever it is over for since is told nothing, and was told nothing (`forgetTelling`). An
+ * agent account reads the command it is seen to with, and what it says from the plugin, whose
+ * words are in none of the console's; one that has no command is only read, and wakes nobody.
  */
-async function firstStepTellings(database: Database, event: EventRecord): Promise<BoardTelling[]> {
-  const ref = stepAskedFor(event);
+async function noticeTellings(database: Database, event: EventRecord): Promise<BoardTelling[]> {
+  const ref = noticeToldOf(event);
   if (ref === undefined) {
     return [];
   }
-  const { plugin, step } = ref;
-  const command = event.data.step?.command;
+  const { plugin, notice } = ref;
+  const command = event.data.notice?.command;
   const concerned = new Concerned();
-  concerned.add(await askedBy(database, ref, event.id), "first_step");
+  const { still, over } = await toldBy(database, ref, event, new Date());
+  await forgetTelling(database, ref, event, over);
+  concerned.add(still, "plugin");
   return tellingsOf(
     event,
     await membersToTell(database, event.workspaceId, concerned.ids()),
     concerned,
     new Map(),
     {
-      key: `first-step:${plugin}/${step}`,
+      key: `notice:${plugin}/${notice}`,
       words: () =>
         command === undefined
-          ? `The plugin ${plugin} has something for you to do once, before you use it: console plugin ${plugin}`
-          : `The plugin ${plugin} has something for you to do once, before you use it, with the command below; \`console plugin ${plugin}\` says what for: console plugin ${plugin} ${command}`,
+          ? `The plugin ${plugin} has something to say to you. Read it: console plugin ${plugin}`
+          : `The plugin ${plugin} has something for you to see to, with the command below; \`console plugin ${plugin}\` says what: console plugin ${plugin} ${command}`,
+      waits: (kind) => notificationWaits(kind, { asksNothing: command === undefined }),
     },
   );
 }
@@ -1111,8 +1115,8 @@ export async function boardTellingsOf(
       return signInTellings(database, event);
     case "workspace.directory_changed":
       return directoryTellings(database, event);
-    case "plugin.asked":
-      return firstStepTellings(database, event);
+    case "plugin.notified":
+      return noticeTellings(database, event);
     default:
       return [];
   }

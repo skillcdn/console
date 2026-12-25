@@ -82,8 +82,8 @@ describe("whether a task tells a member anything where they chose nothing of it"
       ["review", true],
       ["decision", true],
       ["agent", true],
-      // What a plugin needs of them once (ADR-0337).
-      ["first_step", true],
+      // What a plugin has to say to them (ADR-0337).
+      ["plugin", true],
       // Who is in, where it can no longer be checked (ADR-0243): told to administrators alone.
       ["workspace", true],
     ]);
@@ -119,6 +119,11 @@ describe("whether what an agent account is told waits for what wakes it next (AD
     expect(notificationWaits("agent", { asksNothing: true })).toBe(true);
     expect(notificationWaits("commented", { asksNothing: true })).toBe(false);
     expect(notificationWaits("decision", { asksNothing: true })).toBe(false);
+  });
+
+  it("wakes for a plugin's notice that a command sees to, and waits where it is only read (ADR-0337)", () => {
+    expect(notificationWaits("plugin")).toBe(false);
+    expect(notificationWaits("plugin", { asksNothing: true })).toBe(true);
   });
 
   it("wakes for a task up for a verdict or sent back, and waits for one that passed (ADR-0215)", () => {

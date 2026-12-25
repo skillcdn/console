@@ -21,7 +21,6 @@ import {
 } from "../db/queries/board-wakes.js";
 import { settledEnd, unsettledFor } from "../db/queries/event-order.js";
 import { type EventRecord, listAllEventsAfter } from "../db/queries/events.js";
-import { holdAsked, stepAskedFor } from "../db/queries/first-steps.js";
 import { makeNotification } from "../db/queries/notifications.js";
 import {
   notePackRounded,
@@ -29,6 +28,7 @@ import {
   packRoundKeeper,
   packRoundsStill,
 } from "../db/queries/pack-notes.js";
+import { forgetTelling, holdTold, noticeToldOf } from "../db/queries/plugin-notices.js";
 import { readWorkspaceSettings } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
@@ -300,12 +300,17 @@ export class BoardWakes {
    */
   async #tell(event: EventRecord, telling: BoardTelling, now: Date): Promise<number> {
     const database = this.#database;
-    // A first step may be done or closed since its telling was read, by whoever sees it on their
-    // front page already: it is looked at again here, and nobody is told of one that is over.
-    const step = event.kind === "plugin.asked" ? stepAskedFor(event) : undefined;
-    const make = async (tx: Parameters<typeof makeNotification>[0], woken: boolean) =>
-      (step === undefined || (await holdAsked(tx, step, event.id, telling.person.id))) &&
-      (await makeNotification(tx, {
+    // A plugin's notice may be cleared or closed since its telling was read, by whoever sees it
+    // on their front page already: it is looked at again here, and nobody is told of one that is over.
+    const notice = event.kind === "plugin.notified" ? noticeToldOf(event) : undefined;
+    let over = false;
+    const make = async (tx: Parameters<typeof makeNotification>[0], woken: boolean) => {
+      over =
+        notice !== undefined && !(await holdTold(tx, notice, event.id, telling.person.id, now));
+      if (over) {
+        return false;
+      }
+      return makeNotification(tx, {
         workspaceId: event.workspaceId,
         personId: telling.person.id,
         eventId: event.id,
@@ -317,9 +322,17 @@ export class BoardWakes {
         decisionId: telling.decisionId,
         aboutId: telling.aboutId,
         createdAt: event.createdAt,
-      }));
+      });
+    };
+    // Outside of what was undone with it: they were told nothing, and are told when it stands again.
+    const untold = async () => {
+      if (notice !== undefined && over) {
+        await forgetTelling(database, notice, event, [telling.person.id]);
+      }
+    };
     if (telling.person.kind !== "agent") {
       await drizzleOf(database).transaction((tx) => make(tx, false));
+      await untold();
       return 0;
     }
     try {
@@ -344,6 +357,7 @@ export class BoardWakes {
       return 1;
     } catch (error) {
       if (error instanceof AlreadyTold) {
+        await untold();
         return 0;
       }
       throw error;

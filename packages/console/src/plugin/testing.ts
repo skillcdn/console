@@ -41,7 +41,7 @@ export interface TestConsoleOptions {
   readonly workspace?: PluginConsole["workspace"];
   readonly people?: Partial<PluginConsole["people"]>;
   readonly accounts?: Partial<PluginConsole["accounts"]>;
-  readonly firstSteps?: Partial<PluginConsole["firstSteps"]>;
+  readonly notices?: Partial<PluginConsole["notices"]>;
   readonly notifications?: Partial<PluginConsole["notifications"]>;
   readonly teams?: Partial<PluginConsole["teams"]>;
   readonly projects?: Partial<PluginConsole["projects"]>;
@@ -654,7 +654,7 @@ function refusingConsole(given: TestConsoleOptions | undefined): PluginConsole {
       given?.workspace ?? (async () => forbidden("console.workspace", "console.workspace")),
     people: fill("people", ["list", "get", "granted"], given?.people),
     accounts: fill("accounts", ["list", "put", "remove"], given?.accounts),
-    firstSteps: fill("firstSteps", ["list", "open", "close", "done", "undone"], given?.firstSteps),
+    notices: fill("notices", ["list", "show", "clear"], given?.notices),
     notifications: fill("notifications", ["settings"], given?.notifications),
     teams: fill("teams", ["list", "get"], given?.teams),
     projects: fill("projects", ["list", "get", "members"], given?.projects),

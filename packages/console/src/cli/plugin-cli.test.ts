@@ -474,7 +474,7 @@ describe("console-plugin check", () => {
     await built(root);
     await changed(root, "console-plugin.json", {
       capabilities: ["people:read", "endpoints", "jobs"],
-      firstSteps: [
+      notices: [
         {
           key: "link",
           name: { en: "Link" },
@@ -495,7 +495,7 @@ describe("console-plugin check", () => {
     );
     expect(out).toContain("asks the capability jobs and the server module defines no job");
     expect(out).toContain("error: dist/web/index.js is missing");
-    expect(out).toContain("error: dist/web/link.svg is missing: the first step link shows it");
+    expect(out).toContain("error: dist/web/link.svg is missing: the notice link shows it");
     expect((await checked(join(root, "none"))).out).toMatch(/error: \S*none is not a directory/);
   });
 

@@ -54,10 +54,10 @@ import type {
   RestPlugin,
   RestPluginArg,
   RestPluginDetail,
-  RestPluginFirstStep,
   RestPluginGrant,
   RestPluginInvocation,
   RestPluginJob,
+  RestPluginNotice,
   RestPluginOperation,
   RestPluginRecord,
   RestPluginRecordPage,
@@ -1965,16 +1965,31 @@ export function localized(
   return texts[tag] ?? texts[tag.split("-")[0] ?? tag] ?? texts.en ?? Object.values(texts)[0] ?? "";
 }
 
-/**
- * Where a plugin's first step is done (ADR-0337): with its command, whole, where it has one, and
- * on its page of the console where a person does it there alone.
- */
-const firstStepWay = (plugin: string, step: RestPluginFirstStep): string =>
-  step.command === null
-    ? `on the console's page ${pluginHref(plugin, step.page ?? undefined)}`
-    : `console plugin ${plugin} ${step.command}`;
+/** What a notice of a plugin is to its reader, before its name: a tone this command does not know is one to know. */
+const NOTICE_WORDS: Readonly<Record<string, string>> = { todo: "to do", warning: "warning" };
 
-/** One plugin in a line: its key, its name and version, its state, the roles held in it, its problems, and what the reader has to do in it first. */
+/**
+ * A plugin's notice (ADR-0337), as what it is to the reader, its name and where it is seen to:
+ * with its command, whole, where it has one, on its page of the console where a person sees to it
+ * there alone, and nowhere where it is only read. With its key where `keyed`, for what takes it.
+ */
+function noticeLine(
+  plugin: string,
+  notice: RestPluginNotice,
+  language: string | null | undefined,
+  { keyed = false }: { readonly keyed?: boolean } = {},
+): string {
+  const what = Object.hasOwn(NOTICE_WORDS, notice.tone) ? NOTICE_WORDS[notice.tone] : "notice";
+  const way =
+    notice.command !== null
+      ? `, console plugin ${plugin} ${notice.command}`
+      : notice.page !== null
+        ? `, on the console's page ${pluginHref(plugin, notice.page)}`
+        : "";
+  return `${what}${keyed ? ` (${notice.key})` : ""}: ${localized(notice.name, language)}${way}`;
+}
+
+/** One plugin in a line: its key, its name and version, its state, the roles held in it, its problems, and what it has to say to the reader. */
 export function formatPluginLine(plugin: RestPlugin, language: string | null | undefined): string {
   const notes = [
     plugin.roles.length === 0 ? undefined : `roles: ${plugin.roles.join(", ")}`,
@@ -1982,7 +1997,7 @@ export function formatPluginLine(plugin: RestPlugin, language: string | null | u
       ? undefined
       : `console: ${plugin.console}`,
     plugin.problems.length === 0 ? undefined : `problems: ${plugin.problems.join("; ")}`,
-    ...(plugin.firstSteps ?? []).map((step) => `to do first: ${firstStepWay(plugin.key, step)}`),
+    ...(plugin.notices ?? []).map((notice) => noticeLine(plugin.key, notice, language)),
   ].filter((note): note is string => note !== undefined);
   return `${plugin.key}  ${localized(plugin.name, language)} ${plugin.version}  ${plugin.state}${notes.length === 0 ? "" : `  ${notes.join("  ")}`}`;
 }
@@ -2290,7 +2305,8 @@ const NOTIFICATION_KIND_WORDS: Readonly<Record<NotificationKind, string>> = {
   answered: "a decision you raised was answered",
   agent:
     "an agent account that reports to you stopped, was refused, failed or is not heard from, or runs again, or raised a decision for you",
-  first_step: "a plugin has something for you to do once before you use it, said once",
+  plugin:
+    "a plugin has something to say to you, an account to link before you use it say, told once",
   workspace:
     "for an administrator: the organization at GitHub or the Google Workspace directory was not read for hours, or is not connected, so who is in is not checked",
 };
@@ -2350,10 +2366,11 @@ export function formatTaskFollow(
   return `${named}: ${follow.on ? "you are told of everything that happens on it" : "you are told of nothing of it"}. ${other}`;
 }
 
-/** One plugin in full: what it is, how it stands, what one may run, its skills and its settings. */
+/** One plugin in full: what it is, how it stands, what one may run, its skills and its settings; to an agent account, how it closes a notice too. */
 export function formatPlugin(
   detail: RestPluginDetail,
   language: string | null | undefined,
+  account: boolean,
 ): string {
   const name = localized(detail.name, language);
   const lines = [`${detail.key}: ${name} ${detail.version}, ${detail.state}`];
@@ -2376,9 +2393,16 @@ export function formatPlugin(
       ? "You hold no role in it."
       : `Your roles in it: ${detail.roles.join(", ")}.`,
   );
-  for (const step of detail.firstSteps ?? []) {
+  for (const notice of detail.notices ?? []) {
+    const line = noticeLine(detail.key, notice, language, { keyed: true });
+    // One with a command is over by it; any other once it is read, which an agent account says of
+    // its own. What stands for a person is theirs to read and to close, and not their agent's.
+    const close =
+      account && notice.command === null
+        ? ` Once read: console plugin ${detail.key} close-notice ${notice.key}`
+        : "";
     lines.push(
-      `To do first, once: ${localized(step.name, language)}, ${firstStepWay(detail.key, step)}. ${localized(step.description, language)}`,
+      `${line.charAt(0).toUpperCase()}${line.slice(1)}. ${localized(notice.description, language)}${close}`,
     );
   }
   if (detail.board !== null) {

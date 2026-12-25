@@ -123,8 +123,8 @@ describe("discoverPlugins", () => {
     const outside = await scratch();
     await writeFile(join(outside, "secret.txt"), "not the plugin's");
     await symlink(outside, join(root, "node_modules", "linked", "web"), "junction");
-    // And one in its bundle, which the picture of a first step goes through.
-    const step = {
+    // And one in its bundle, which the picture of a notice goes through.
+    const notice = {
       key: "link",
       name: { en: "Link" },
       description: { en: "Once." },
@@ -135,7 +135,7 @@ describe("discoverPlugins", () => {
       "pictured",
       manifestOf("pictured", {
         web: "dist/server",
-        firstSteps: [{ ...step, image: "pictures/secret.svg" }],
+        notices: [{ ...notice, image: "pictures/secret.svg" }],
       }),
     );
     await writeFile(join(outside, "secret.svg"), "<svg/>");
@@ -153,7 +153,7 @@ describe("discoverPlugins", () => {
     expect(problems.climbs).toMatch(/^console-plugin\.json: web: /);
     expect(problems.linked).toBe("console-plugin.json: web leads out of the package");
     expect(problems.pictured).toBe(
-      "console-plugin.json: the image of the first step link leads out of the package",
+      "console-plugin.json: the image of the notice link leads out of the package",
     );
   });
 

@@ -9,6 +9,7 @@ import {
   COLOR_NAMES,
   CONSOLE_LANGUAGES,
   type ColorName,
+  hasForbiddenCodePoint,
   isIconName,
   LIST_LIMIT,
   type PluginState,
@@ -18,9 +19,9 @@ import {
   type RestPluginConsentPatch,
   type RestPluginDetail,
   type RestPluginEnableInput,
-  type RestPluginFirstStep,
   type RestPluginGrant,
   type RestPluginJob,
+  type RestPluginNotice,
   type RestPluginOperation,
   type RestPluginSetting,
   type RestPlugins,
@@ -37,8 +38,13 @@ import {
   isPluginSecretKey,
   type LinkTarget,
   legacyWidgetSize,
-  MAX_FIRST_STEP_PEOPLE,
+  MAX_NOTICE_OCCASION_LENGTH,
+  MAX_NOTICE_PEOPLE,
+  MAX_NOTICE_VALUE_LENGTH,
+  MAX_NOTICE_VALUES,
   MAX_PLUGIN_EVENT_BYTES,
+  noticeTextWith,
+  noticeValuesIn,
   PLUGIN_COMMAND_MS,
   PLUGIN_ENDPOINT_MS,
   PLUGIN_HOOK_MS,
@@ -54,6 +60,7 @@ import {
   type PluginHookEvent,
   type PluginInfo,
   type PluginManifest,
+  type PluginNotice,
   type PluginRecord,
   PluginRefusal,
   type PluginSetting,
@@ -76,16 +83,6 @@ import { findDecisionReachable } from "../db/queries/decisions.js";
 import { settledEnd, settledEndOrRefused } from "../db/queries/event-order.js";
 import { type Actor, type EventRecord, listEventsOfPlugin } from "../db/queries/events.js";
 import {
-  activeMembers,
-  askForFirstStep,
-  closeFirstStep,
-  firstStepDone,
-  firstStepUndone,
-  metFirstStep,
-  setFirstStepOpen,
-  settledFirstSteps,
-} from "../db/queries/first-steps.js";
-import {
   findPerson,
   hasActiveReports,
   languageOf,
@@ -105,6 +102,25 @@ import {
   readAllJobs,
   readJobs,
 } from "../db/queries/plugin-board.js";
+import {
+  activeMembers,
+  isPast,
+  isToTell,
+  membersOfNotice,
+  NO_OCCASION,
+  type NoticeOnly,
+  type NoticeSaid,
+  noticesOfMember,
+  noticesShownByName,
+  saysTheSame,
+  setNoticeForAll,
+  settleNotice,
+  showNoticeTo,
+  standsFor,
+  takeNoticeBack,
+  tellOfNotice,
+  unsettleNotice,
+} from "../db/queries/plugin-notices.js";
 import {
   addGrant,
   disableInstall,
@@ -158,9 +174,9 @@ import { PluginBoard } from "./board.js";
 import type { Discovery } from "./discovery.js";
 import type { DispatchTarget } from "./dispatcher.js";
 import { carriesConsoleCredential } from "./endpoint-headers.js";
-import { FIRST_STEP_ASKED_AT_ONCE, isForMember, type StepMember, waysOf } from "./first-steps.js";
 import { type FrameHolds, frameHoldsOf } from "./frame-holds.js";
 import type { ContextCall, PluginHost } from "./host.js";
+import { isForMember, NOTICE_TOLD_AT_ONCE, type NoticeMember, waysOf } from "./notices.js";
 import { type OpenedSecret, Outbound } from "./outbound.js";
 import { type CallResult, measure, type PluginCall, UNAVAILABLE } from "./protocol.js";
 import { createRateLimiter, type RateLimiter } from "./rate.js";
@@ -210,8 +226,55 @@ const unconsentedOf = (
 ): readonly string[] =>
   (manifest?.capabilities ?? []).filter((capability) => !install.consent.includes(capability));
 
-/** The people a plugin says did a first step, or did not, by their ids. */
-const firstStepPeople = z.array(z.uuid()).max(MAX_FIRST_STEP_PEOPLE);
+const noticePeople = z.array(z.uuid()).max(MAX_NOTICE_PEOPLE).optional();
+const noticeLine = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine((text) => !hasForbiddenCodePoint(text), "holds control characters");
+const noticeOccasion = noticeLine(MAX_NOTICE_OCCASION_LENGTH).optional();
+/** Until when a notice stands, as the console keeps it: in UTC, and of a year its database reads too. */
+const noticeUntil = z.iso
+  .datetime({ offset: true })
+  .transform((text) => new Date(text))
+  .refine(
+    (at) => at.getUTCFullYear() >= 1 && at.getUTCFullYear() <= 9999,
+    "is of no year from 1 to 9999",
+  )
+  .transform((at) => at.toISOString())
+  .optional();
+/** What a plugin says as it shows a notice, and as it clears one (ADR-0337). */
+const noticeShown = z.strictObject({
+  people: noticePeople,
+  occasion: noticeOccasion,
+  values: z
+    .record(z.string(), z.union([z.number(), noticeLine(MAX_NOTICE_VALUE_LENGTH)]))
+    .refine((values) => Object.keys(values).length <= MAX_NOTICE_VALUES, "holds too many values")
+    .optional(),
+  until: noticeUntil,
+});
+const noticeCleared = z.strictObject({ people: noticePeople, occasion: noticeOccasion });
+type NoticeShown = z.infer<typeof noticeShown>;
+
+/** A description of a notice with the values it was shown with, in each language. */
+const describedWith = (
+  description: PluginNotice["description"],
+  values: NoticeSaid["values"],
+): PluginNotice["description"] =>
+  values === undefined
+    ? description
+    : Object.fromEntries(
+        Object.entries(description).map(([language, text]) => [
+          language,
+          noticeTextWith(text, values),
+        ]),
+      );
+
+/** What a notice says to everyone it is for, where it stands for them: one the manifest has for those the plugin names never does. */
+const saidToAll = (notice: PluginNotice, install: PluginInstallRecord): NoticeSaid | undefined =>
+  notice.to === "named" ? undefined : install.notices[notice.key];
 
 /** Everything the registry has to say against a plugin. */
 const problemsOf = (entry: Entry): string[] =>
@@ -1155,7 +1218,7 @@ export class Plugins {
             defaultSize,
           };
         }),
-      firstSteps: await this.firstStepsOf(entry, install, person, held),
+      notices: await this.noticesOf(entry, install, person, held),
       board: board === undefined ? null : { key: board.key, name: board.name },
       boardNeeds: manifest?.board.needs ?? "none",
       capabilities: [...(manifest?.capabilities ?? [])],
@@ -1180,125 +1243,171 @@ export class Plugins {
   }
 
   /**
-   * The first steps a member has to do still (ADR-0337): those the plugin said are there to be
-   * done here, that are for them (`isForMember`), and that they neither did nor closed. `uses`
-   * is the roles they use the plugin with.
+   * The notices that stand for a member (ADR-0337): those the plugin shows here, to everyone or
+   * to them by name, that are for them (`isForMember`), and that are not over for them. `uses` is
+   * the roles they use the plugin with.
    */
-  private async firstStepsOf(
+  private async noticesOf(
     entry: Entry,
     install: PluginInstallRecord | undefined,
     person: PersonRecord,
     uses: readonly string[],
-  ): Promise<RestPluginFirstStep[]> {
+  ): Promise<RestPluginNotice[]> {
     const { manifest, description } = entry;
     if (manifest === undefined || description === undefined || install?.state !== "enabled") {
       return [];
     }
-    const open = manifest.firstSteps.filter((step) => install.openSteps.includes(step.key));
-    if (open.length === 0) {
+    const candidates = manifest.notices.filter(
+      (notice) => notice.to === "named" || saidToAll(notice, install) !== undefined,
+    );
+    if (candidates.length === 0) {
       return [];
     }
-    const settled = await settledFirstSteps(
+    const rows = await noticesOfMember(
       this.options.database,
       install.workspaceId,
       entry.key,
       person.id,
     );
-    const held = configuresPlugins(person) ? await this.rolesOf(entry.key, person, false) : uses;
-    const member = { kind: person.kind, held, uses };
+    const administers = configuresPlugins(person);
+    const held = administers ? await this.rolesOf(entry.key, person, false) : uses;
+    const member = { kind: person.kind, administers, held, uses };
     const plugin = { manifest, commands: description.commands, consent: install.consent };
-    return open
-      .filter((step) => !settled.has(step.key) && isForMember(step, member, plugin))
-      .map((step) => ({
-        key: step.key,
-        name: step.name,
-        description: step.description,
-        action: step.action ?? null,
-        glyph: isIconName(step.glyph) ? step.glyph : null,
-        image:
-          step.image === undefined || entry.version === undefined
-            ? null
-            : pluginPath(entry.key, "web", entry.version, ...step.image.split("/")),
-        ...waysOf(step, member, plugin),
-      }));
+    const now = this.options.clock.now();
+    return candidates.flatMap((notice) => {
+      const said = standsFor(saidToAll(notice, install), rows.get(notice.key), now);
+      return said === undefined || !isForMember(notice, member, plugin)
+        ? []
+        : {
+            key: notice.key,
+            occasion: said.occasion,
+            tone: notice.tone,
+            name: notice.name,
+            description: describedWith(notice.description, said.values),
+            action: notice.action ?? null,
+            glyph: isIconName(notice.glyph) ? notice.glyph : null,
+            image:
+              notice.image === undefined || entry.version === undefined
+                ? null
+                : pluginPath(entry.key, "web", entry.version, ...notice.image.split("/")),
+            ...waysOf(notice, member, plugin),
+          };
+    });
   }
 
-  /** A member closes a first step of an enabled plugin, for good: whether the manifest declares it. */
-  async closeFirstStep(key: string, step: string, person: PersonRecord): Promise<boolean> {
+  /**
+   * A member closes a notice of an enabled plugin, for the occasion they were shown it for: one
+   * that stands for another by now is one they have not seen, and stays. Answers whether the
+   * manifest declares it.
+   */
+  async closeNotice(
+    key: string,
+    noticeKey: string,
+    occasion: string,
+    person: PersonRecord,
+  ): Promise<boolean> {
     const workspace = await this.options.workspace();
     const install = await this.installOf(workspace.id, key);
-    const declared = this.entries.get(key)?.manifest?.firstSteps.some((one) => one.key === step);
-    if (install?.state !== "enabled" || declared !== true) {
+    const notice = this.entries.get(key)?.manifest?.notices.find((one) => one.key === noticeKey);
+    if (install?.state !== "enabled" || notice === undefined) {
       return false;
     }
-    await closeFirstStep(
-      this.options.database,
-      { workspaceId: workspace.id, plugin: key, step },
-      person.id,
-      this.options.clock.now(),
-    );
+    const { database } = this.options;
+    const ref = { workspaceId: workspace.id, plugin: key, notice: noticeKey };
+    const now = this.options.clock.now();
+    if (notice.to === "named") {
+      await takeNoticeBack(database, ref, [person.id], "closedAt", { occasion }, now);
+    } else {
+      await settleNotice(database, ref, [person.id], "closedAt", occasion, now);
+    }
     return true;
   }
 
   /**
-   * Asks for the first steps that are there to be done, each member one is for who neither did
-   * it, closed it nor was asked before: how many were asked.
+   * Tells of the notices that stand, each member one is for who was not told of this occasion of
+   * it, and takes back those whose time is up: how many were told.
    */
-  async askForFirstSteps(now: Date): Promise<number> {
+  async tellOfNotices(now: Date): Promise<number> {
     const { database } = this.options;
     const workspace = await this.options.workspace();
-    let asked = 0;
+    let told = 0;
     for (const install of await this.installsOf(workspace.id)) {
       const { manifest, description } = this.entries.get(install.key) ?? {};
-      const open = manifest?.firstSteps.filter((step) => install.openSteps.includes(step.key));
       if (
         install.state !== "enabled" ||
         manifest === undefined ||
         description === undefined ||
-        open === undefined ||
-        open.length === 0
+        manifest.notices.length === 0
       ) {
         continue;
       }
-      const members = await this.stepMembers(workspace.id, install.key, manifest);
-      for (const step of open) {
-        const ref = { workspaceId: workspace.id, plugin: install.key, step: step.key };
-        const met = await metFirstStep(database, ref);
-        const personIds = members
-          .filter(
-            (member) =>
-              !met.has(member.id) &&
-              isForMember(step, member, {
-                manifest,
-                commands: description.commands,
-                consent: install.consent,
-              }),
-          )
-          .slice(0, FIRST_STEP_ASKED_AT_ONCE)
+      const plugin = { manifest, commands: description.commands, consent: install.consent };
+      // Read once for all the notices of a plugin, and not at all where none asks for them.
+      let read: ReturnType<typeof this.noticeMembers> | undefined;
+      const membersFor = async (notice: PluginNotice) => {
+        read ??= this.noticeMembers(workspace.id, install.key, manifest);
+        return (await read).filter((member) => isForMember(notice, member, plugin));
+      };
+      for (const notice of manifest.notices) {
+        const ref = { workspaceId: workspace.id, plugin: install.key, notice: notice.key };
+        const everyone = install.notices[notice.key];
+        if (everyone !== undefined && (notice.to === "named" || isPast(everyone, now))) {
+          // Its time is up, unless the plugin showed it anew since this was read; or a version
+          // before showed it to everyone and this one names whom.
+          const audience = (await membersFor(notice)).map((member) => member.id);
+          const only = { past: notice.to !== "named" };
+          await setNoticeForAll(database, ref, undefined, audience, now, only);
+          continue;
+        }
+        if (notice.to !== "named" && everyone === undefined) {
+          continue;
+        }
+        const rows = await membersOfNotice(database, ref);
+        if (notice.to === "named") {
+          const over = [...rows.values()].filter(
+            (row) => row.clearedAt === null && isPast(row.said, now),
+          );
+          if (over.length > 0) {
+            const persons = over.map((row) => row.personId);
+            await takeNoticeBack(database, ref, persons, "clearedAt", { past: true }, now);
+          }
+        }
+        if (!notice.tell) {
+          continue;
+        }
+        const among = (id: string) => isToTell(everyone, rows.get(id), now);
+        // Whom it was shown to by name is read of the rows alone: nobody else is asked about.
+        if (notice.to === "named" && ![...rows.keys()].some(among)) {
+          continue;
+        }
+        const personIds = (await membersFor(notice))
+          .filter((member) => among(member.id))
+          .slice(0, NOTICE_TOLD_AT_ONCE)
           .map((member) => member.id);
         if (personIds.length > 0) {
-          asked += await askForFirstStep(database, ref, {
+          told += await tellOfNotice(database, ref, {
             personIds,
-            step: {
-              key: step.key,
-              name: step.name,
-              ...(step.page === undefined ? {} : { page: step.page }),
-              ...(step.command === undefined ? {} : { command: step.command }),
+            everyone: everyone !== undefined,
+            notice: {
+              key: notice.key,
+              name: notice.name,
+              ...(notice.page === undefined ? {} : { page: notice.page }),
+              ...(notice.command === undefined ? {} : { command: notice.command }),
             },
             now,
           });
         }
       }
     }
-    return asked;
+    return told;
   }
 
-  /** Everyone who is in, with the roles each holds in a plugin as a member and uses it with (`StepMember`), read at once. */
-  private async stepMembers(
+  /** Everyone who is in, with the roles each holds in a plugin as a member and uses it with (`NoticeMember`), read at once. */
+  private async noticeMembers(
     workspaceId: string,
     key: string,
     manifest: PluginManifest,
-  ): Promise<readonly (StepMember & { readonly id: string })[]> {
+  ): Promise<readonly (NoticeMember & { readonly id: string })[]> {
     const { database } = this.options;
     const declared = Object.keys(manifest.roles);
     const following = declared.filter((role) => manifest.roles[role]?.follows === "reports");
@@ -1314,9 +1423,10 @@ export class Plugins {
         granted: granted.get(person.id) ?? [],
         followed: managing?.has(person.id) === true ? following : [],
       };
+      const administers = configuresPlugins(person);
       const held = rolesHeld({ ...roles, admin: false });
-      const uses = configuresPlugins(person) ? rolesHeld({ ...roles, admin: true }) : held;
-      return { id: person.id, kind: person.kind, held, uses };
+      const uses = administers ? rolesHeld({ ...roles, admin: true }) : held;
+      return { id: person.id, kind: person.kind, administers, held, uses };
     });
   }
 
@@ -2756,54 +2866,127 @@ export class Plugins {
   }
 
   /**
-   * A call on `ctx.console.firstSteps` (ADR-0337): what the plugin says of its own steps. No
-   * capability opens it, as none opens its pages: a step is the manifest's words, asked once.
+   * A call on `ctx.console.notices` (ADR-0337): what the plugin says of its own notices. No
+   * capability opens it, as none opens its pages: a notice is the manifest's words, with a few
+   * values in one of them, to people who may use the plugin, on the console's own page.
    */
-  private async firstStepCall(
-    manifest: PluginManifest,
+  private async noticeCall(
+    entry: Entry,
     install: PluginInstallRecord | undefined,
     method: string,
     args: readonly unknown[],
   ): Promise<unknown> {
-    if (install === undefined) {
+    const { manifest, description } = entry;
+    if (install === undefined || manifest === undefined) {
       throw notEnabled(install);
     }
-    if (method === "list") {
-      return manifest.firstSteps.map((step) => ({
-        key: step.key,
-        open: install.openSteps.includes(step.key),
-      }));
-    }
-    const step = manifest.firstSteps.find((one) => one.key === args[0]);
-    if (step === undefined) {
-      throw new PluginRefusal(
-        "plugin.invalid_args",
-        "a first step is named by its key, as firstSteps in the manifest declares it",
-      );
-    }
+    const refused = (why: string) => new PluginRefusal("plugin.invalid_args", why);
     const { database } = this.options;
+    if (method === "list") {
+      const now = this.options.clock.now();
+      const named = await noticesShownByName(database, install.workspaceId, install.key, now);
+      return manifest.notices.map((notice) => {
+        const said = saidToAll(notice, install);
+        return {
+          key: notice.key,
+          shown:
+            notice.to === "named"
+              ? named.has(notice.key)
+              : said !== undefined && !isPast(said, now),
+        };
+      });
+    }
+    if (method !== "show" && method !== "clear") {
+      throw refused(`notices.${method} is not a call`);
+    }
+    const notice = manifest.notices.find((one) => one.key === args[0]);
+    if (notice === undefined) {
+      throw refused("a notice is named by its key, as notices in the manifest declares it");
+    }
+    const given = (method === "show" ? noticeShown : noticeCleared).safeParse(args[1] ?? {});
+    if (!given.success) {
+      const [issue] = given.error.issues;
+      throw refused(`notices.${method}: ${issue?.path.join(".") ?? ""}: ${issue?.message ?? ""}`);
+    }
+    const said: NoticeShown = given.data;
+    const { people, occasion } = said;
     const now = this.options.clock.now();
-    const ref = { workspaceId: install.workspaceId, plugin: install.key, step: step.key };
-    if (method === "open" || method === "close") {
-      await setFirstStepOpen(database, ref, method === "open", now);
+    const ref = { workspaceId: install.workspaceId, plugin: install.key, notice: notice.key };
+    if (method === "clear") {
+      if (notice.to === "named") {
+        await takeNoticeBack(database, ref, people, "clearedAt", { occasion }, now);
+      } else if (people !== undefined) {
+        await settleNotice(database, ref, people, "clearedAt", occasion, now);
+      } else {
+        await this.showToAll(notice, install, description, undefined, now, { occasion });
+      }
       return null;
     }
-    if (method !== "done" && method !== "undone") {
-      throw new PluginRefusal("plugin.invalid_args", `firstSteps.${method} is not a call`);
+    if (notice.to !== "named" && people !== undefined) {
+      if ([occasion, said.values, said.until].some((one) => one !== undefined)) {
+        throw refused(
+          `the notice ${notice.key} says one thing to all it is for: with people, it stands for them again and nothing else is said`,
+        );
+      }
+      await unsettleNotice(database, ref, people);
+      return null;
     }
-    const people = firstStepPeople.safeParse(args[1]);
-    if (!people.success) {
-      throw new PluginRefusal(
-        "plugin.invalid_args",
-        `whoever did it is a list of people's ids, up to ${MAX_FIRST_STEP_PEOPLE}`,
+    const wanted = new Set(
+      Object.values(notice.description).flatMap((text) => noticeValuesIn(text ?? "")),
+    );
+    const values = said.values ?? {};
+    const missing = [...wanted].filter((name) => !Object.hasOwn(values, name));
+    const unknown = Object.keys(values).filter((name) => !wanted.has(name));
+    if (missing.length > 0 || unknown.length > 0) {
+      throw refused(
+        missing.length > 0
+          ? `the description of the notice ${notice.key} has room for ${missing.join(", ")}, which values does not give`
+          : `the description of the notice ${notice.key} has no room for ${unknown.join(", ")}`,
       );
     }
-    if (people.data.length > 0) {
-      await (method === "done"
-        ? firstStepDone(database, ref, people.data, now)
-        : firstStepUndone(database, ref, people.data));
+    const shown: NoticeSaid = {
+      occasion: occasion ?? NO_OCCASION,
+      ...(wanted.size === 0 ? {} : { values }),
+      ...(said.until === undefined ? {} : { until: said.until }),
+    };
+    if (notice.to !== "named") {
+      await this.showToAll(notice, install, description, shown, now);
+      return null;
     }
+    if (people === undefined) {
+      throw refused(`the notice ${notice.key} is for those the plugin names: people says whom`);
+    }
+    await showNoticeTo(database, ref, people, shown, now);
     return null;
+  }
+
+  /** Shows a notice to everyone it is for, or clears it for them all, where what stands is `only` that; whoever it is for has their front page read again. */
+  private async showToAll(
+    notice: PluginNotice,
+    install: PluginInstallRecord,
+    description: PluginDescription | undefined,
+    said: NoticeSaid | undefined,
+    now: Date,
+    only?: NoticeOnly,
+  ): Promise<void> {
+    const { manifest } = this.entries.get(install.key) ?? {};
+    if (
+      manifest === undefined ||
+      description === undefined ||
+      saysTheSame(install.notices[notice.key], said)
+    ) {
+      return;
+    }
+    const plugin = { manifest, commands: description.commands, consent: install.consent };
+    const members = await this.noticeMembers(install.workspaceId, install.key, manifest);
+    await setNoticeForAll(
+      this.options.database,
+      { workspaceId: install.workspaceId, plugin: install.key, notice: notice.key },
+      said,
+      members.filter((member) => isForMember(notice, member, plugin)).map((member) => member.id),
+      now,
+      only,
+    );
   }
 
   /** Decides and performs a call on `ctx`: by the capabilities consented to, then by what is built. */
@@ -2832,8 +3015,8 @@ export class Plugins {
         return this.secretCall(entry, install, call, workspace.id, method, args);
       case "records":
         return this.recordCall(entry, install, call);
-      case "console.firstSteps":
-        return this.firstStepCall(entry.manifest, install, method, args);
+      case "console.notices":
+        return this.noticeCall(entry, install, method, args);
       case "events": {
         if (method !== "emit") {
           throw new PluginRefusal("plugin.invalid_args", `events.${method} is not a call`);

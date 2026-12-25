@@ -3420,11 +3420,11 @@ export const restEventDataSchema = z.object({
   /** For `plugin.failed`: what went wrong, in words for a person. */
   problem: z.optional(z.string()),
   /**
-   * For `plugin.asked` (ADR-0337): the first step the console asked members to do for the plugin,
-   * its name by language, and the plugin's page or command it is done with; and how many were
-   * asked, none of them named.
+   * For `plugin.notified` (ADR-0337): the notice of the plugin the console told members of, its
+   * name by language, and the plugin's page or command it is seen to with, never the values it
+   * was shown with; and how many were told, none of them named.
    */
-  step: z.optional(
+  notice: z.optional(
     z.object({
       key: z.string(),
       name: z.record(z.string(), z.string()),

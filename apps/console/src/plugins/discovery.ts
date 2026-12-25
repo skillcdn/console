@@ -145,10 +145,10 @@ async function pathsLeavingPackage(dir: string, manifest: PluginManifest): Promi
     ["skills", manifest.skills],
     ["migrations", manifest.migrations],
     ["store.icon", manifest.store?.icon],
-    ...manifest.firstSteps.map(
+    ...manifest.notices.map(
       ({ key, image }) =>
         [
-          `the image of the first step ${key}`,
+          `the image of the notice ${key}`,
           image === undefined || manifest.web === undefined ? undefined : join(manifest.web, image),
         ] as const,
     ),

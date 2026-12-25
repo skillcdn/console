@@ -26,7 +26,7 @@ Whoever writes a plugin reads the manifest and the server module first, and each
 | [Outbound requests and secrets](plugins/outbound-requests-and-secrets.md) | A call to an outside service: hosts, body, redirects, time, how a secret is put into a request and withheld from the answer |
 | [Records and SQL](plugins/records-and-sql.md) | A plugin's data: collections, indexes, search, bounds and retention; a schema of its own (`storage:sql`), its migrations, role and limits |
 | [The board](plugins/board.md) | Tasks, decisions, comments, documents and notifications a plugin leaves on the board, and in which project |
-| [First steps](plugins/first-steps.md) | What a member does once before the plugin is of use, an account to link say: `firstSteps` in the manifest, `ctx.console.firstSteps`, whom it is for, the notice on the front page, the notification told once |
+| [Notices](plugins/notices.md) | What a plugin has to say to a member on the front page, an account to link or a connection that broke: `notices` in the manifest, `ctx.console.notices`, whom one is for, the notification told once |
 | [Events, hooks and jobs](plugins/events-hooks-and-jobs.md) | The events a plugin emits; hooks on the console's events and other plugins', their order and retries; jobs, their schedule and a failure |
 | [The host and a plugin's lifecycle](plugins/host-and-lifecycle.md) | Installed, enabled, needs consent, orphaned, purged, upgrades; the process its code runs in with its memory and time; the environment variables |
 | [Security and limits](plugins/security-and-limits.md) | What a plugin can never do and what the frame is held to; every limit with its number and every refusal's code |

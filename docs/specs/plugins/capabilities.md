@@ -22,7 +22,7 @@ The last column is the reach of a plugin that turns out malicious and holds the 
 | `board:decisions` | decisions raised in its projects; the answers to its own read | questions that mislead; never an answer of its own (an answer for a person is `people:act`) |
 | `board:documents` | pages written under `plugins/<key>/` in its projects | pages that mislead, in its folder |
 | `events:console` | hooks on the console's events of its board projects: the kind, the ids and the time, the content with `board:read` | when things happen on those boards |
-| `notifications:read` | with a console event it hears, whom the console told of it ([ADR-0157](../../adr/decisions-and-notifications.md)); and the events of the workspace that members are told of, `plugin.asked` and `workspace.directory_changed` | who is told of what on those boards, of any plugin's first steps and of the check of who is in, and so what each member chose to be told of |
+| `notifications:read` | with a console event it hears, whom the console told of it ([ADR-0157](../../adr/decisions-and-notifications.md)); and the events of the workspace that members are told of, `plugin.notified` and `workspace.directory_changed` | who is told of what on those boards, of any plugin's notices and of the check of who is in, and so what each member chose to be told of |
 | `events:plugins` | hooks on the events other plugins emit | what they publish |
 | `jobs` | runs on a schedule | time, within the bound |
 | `outbound:<host>` | `ctx.fetch` to that host, a public address, over https | what it may read, sent to that host; a cost there |

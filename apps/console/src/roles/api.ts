@@ -44,12 +44,8 @@ import type { Logger } from "../logger.js";
 import { contextCallsAtOnceFor } from "../plugins/context-gate.js";
 import { discoverPlugins } from "../plugins/discovery.js";
 import { PluginDispatcher } from "../plugins/dispatcher.js";
-import {
-  FIRST_STEPS_AFTER_START_MS,
-  FIRST_STEPS_INTERVAL_MS,
-  PluginFirstSteps,
-} from "../plugins/first-steps.js";
 import { PluginHost } from "../plugins/host.js";
+import { NOTICES_AFTER_START_MS, NOTICES_INTERVAL_MS, PluginNotices } from "../plugins/notices.js";
 import { allowedReadRoots, HOST_ENTRY } from "../plugins/paths.js";
 import { RecordStore } from "../plugins/records.js";
 import { Plugins } from "../plugins/registry.js";
@@ -720,18 +716,18 @@ export function startPluginStreams(
     logger,
   });
   const retention = new PluginRetention({ plugins, clock: systemClock, logger });
-  const firstSteps = new PluginFirstSteps({ plugins, clock: systemClock, logger });
+  const notices = new PluginNotices({ plugins, clock: systemClock, logger });
   dispatcher.start(PLUGIN_DISPATCH_INTERVAL_MS);
   scheduler.start(PLUGIN_SCHEDULE_INTERVAL_MS);
   retention.start(PLUGIN_RETENTION_INTERVAL_MS);
   void retention.sweep();
-  firstSteps.start(FIRST_STEPS_INTERVAL_MS, FIRST_STEPS_AFTER_START_MS);
+  notices.start(NOTICES_INTERVAL_MS, NOTICES_AFTER_START_MS);
   return {
     async close() {
       await dispatcher.close();
       await scheduler.close();
       await retention.close();
-      await firstSteps.close();
+      await notices.close();
     },
   };
 }

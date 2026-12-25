@@ -636,7 +636,7 @@ export const EVENT_KINDS = [
   "plugin.revoked",
   "plugin.upgraded",
   "plugin.command",
-  "plugin.asked",
+  "plugin.notified",
   "plugin.failed",
   "plugin.purged",
 ] as const;

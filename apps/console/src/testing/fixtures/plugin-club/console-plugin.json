@@ -2,7 +2,7 @@
   "key": "club",
   "name": { "en": "Club", "ko": "클럽" },
   "description": {
-    "en": "A club a member links an account to first, for the tests of the first steps and of what needs an optional capability."
+    "en": "A club that has something to say to its members, for the tests of the notices and of what needs an optional capability."
   },
   "pluginApi": 1,
   "server": "server/index.js",
@@ -40,7 +40,7 @@
     },
     { "key": "guests", "name": { "en": "Guests" }, "place": "home:top", "sizes": ["small"] }
   ],
-  "firstSteps": [
+  "notices": [
     {
       "key": "link",
       "name": { "en": "Link your account at the club", "ko": "클럽 계정 연결하기" },
@@ -64,6 +64,31 @@
       "description": { "en": "What the radio plays first." },
       "page": "radio",
       "capability": "outbound:webrtc"
+    },
+    {
+      "key": "door-stuck",
+      "to": "administrators",
+      "tone": "warning",
+      "name": { "en": "The door does not open" },
+      "description": { "en": "Nobody gets in by it." },
+      "page": "door"
+    },
+    {
+      "key": "guests",
+      "to": "named",
+      "tone": "info",
+      "name": { "en": "Guests are on the list", "ko": "손님이 있습니다" },
+      "description": {
+        "en": "{host} asked {count} to come.",
+        "ko": "{host} 님이 {count}명을 초대했습니다."
+      }
+    },
+    {
+      "key": "hours",
+      "tone": "info",
+      "tell": false,
+      "name": { "en": "The club closes early today" },
+      "description": { "en": "The door is shut at six." }
     }
   ]
 }

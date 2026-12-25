@@ -13,6 +13,7 @@ import {
 import { COLOR_NAMES, PLUGIN_STATES } from "../vocabulary.js";
 import { ARG_TYPES } from "./args.js";
 import {
+  MAX_NOTICE_OCCASION_LENGTH,
   MAX_PLUGIN_ARGV_WORD_LENGTH,
   MAX_PLUGIN_ARGV_WORDS,
   MAX_PLUGIN_COMMAND_FILES,
@@ -110,24 +111,37 @@ export const restPluginWidgetSchema = z.object({
 export type RestPluginWidget = z.infer<typeof restPluginWidgetSchema>;
 
 /**
- * A first step of a plugin the asker has to do (ADR-0337): what, what for, the word on its button
- * and the icon beside it, each `null` for the console's own, and where it is done, by the ways
- * the asker may use alone.
+ * A notice of a plugin that stands for the asker (ADR-0337): what it says, the values the plugin
+ * gave in it, what it is to them (`tone`, read as a word, since a later console may add one), the
+ * word on its button and the icon beside it, each `null` for the console's own, and where it is
+ * seen to, by the ways the asker may use alone, neither where it is only read.
  */
-export const restPluginFirstStepSchema = z.object({
+export const restPluginNoticeSchema = z.object({
   key: z.string(),
+  /** What it is about this time, the plugin's own word for it, empty where it said none: named again to close it. */
+  occasion: z.string(),
+  tone: z.string(),
   name: localized,
   description: localized,
   action: z.nullable(localized),
   glyph: z.nullable(z.string()),
   /** The path of a picture the plugin ships, shown in the icon's place, or `null`. */
   image: z.nullable(z.string()),
-  /** The plugin's page of the workspace a person does it on, or `null`. */
+  /** The plugin's page of the workspace a person sees to it on, or `null`. */
   page: z.nullable(z.string()),
-  /** The plugin's command an agent account does it with, or `null`. */
+  /** The plugin's command an agent account sees to it with, or `null`. */
   command: z.nullable(z.string()),
 });
-export type RestPluginFirstStep = z.infer<typeof restPluginFirstStepSchema>;
+export type RestPluginNotice = z.infer<typeof restPluginNoticeSchema>;
+
+/**
+ * What `POST /api/v1/plugins/<key>/notices/<notice>/close` is sent: the occasion of the notice
+ * the member was shown, so that one that came in its place meanwhile is not closed unseen.
+ */
+export const restPluginNoticeCloseInputSchema = z.object({
+  occasion: z.string().check(z.maxLength(MAX_NOTICE_OCCASION_LENGTH)),
+});
+export type RestPluginNoticeCloseInput = z.infer<typeof restPluginNoticeCloseInputSchema>;
 
 /** A plugin as a member may know of it: what it is, how it stands, and what the member may do with it. */
 export const restPluginSchema = z.object({
@@ -164,8 +178,8 @@ export const restPluginSchema = z.object({
   /** The pages and widgets the asker may see. */
   pages: z.array(restPluginPageSchema),
   widgets: z.array(restPluginWidgetSchema),
-  /** The first steps the asker has to do still; left out by a console of before them. */
-  firstSteps: z.optional(z.array(restPluginFirstStepSchema)),
+  /** The notices that stand for the asker; left out by a console of before them. */
+  notices: z.optional(z.array(restPluginNoticeSchema)),
   /** The board project, or `null` for none. */
   board: z.nullable(z.object({ key: z.string(), name: z.string() })),
   boardNeeds: z.enum(PLUGIN_BOARD_NEEDS),

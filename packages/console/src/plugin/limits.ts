@@ -16,10 +16,15 @@ export const MAX_PLUGIN_SETTINGS = 50;
 export const MAX_PLUGIN_SETTING_GROUPS = 10;
 export const MAX_PLUGIN_PAGES = 12;
 export const MAX_PLUGIN_WIDGETS = 4;
-/** How many first steps one plugin asks of a member (ADR-0337). */
-export const MAX_PLUGIN_FIRST_STEPS = 3;
-/** How many people one call says did a first step, or did not. */
-export const MAX_FIRST_STEP_PEOPLE = 500;
+/** How many notices one manifest declares (ADR-0337). */
+export const MAX_PLUGIN_NOTICES = 10;
+/** How many people one call shows a notice to, or clears it for. */
+export const MAX_NOTICE_PEOPLE = 500;
+/** How many values stand in a notice's description, and how long one of them is. */
+export const MAX_NOTICE_VALUES = 5;
+export const MAX_NOTICE_VALUE_LENGTH = 80;
+/** What a notice is about this time (`occasion`), a year, a day or an id of the plugin's own say. */
+export const MAX_NOTICE_OCCASION_LENGTH = 100;
 /** How many capabilities a plugin asks, the optional ones counted. */
 export const MAX_PLUGIN_CAPABILITIES = 50;
 /** How many collections, commands and queries together, endpoints, and indexes of one collection a server module defines. */

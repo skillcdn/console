@@ -1176,8 +1176,8 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     synopsis:
       "One plugin: what it is for and its commands; a command run as you; its records, events and skills; its settings, for an administrator.",
     about: [
-      "One plugin of this console, by its key. Alone: what it is for, the sentence for agents, the roles you hold in it, and one line per command and query you may run. help [<command>] says one of them in full: its arguments, their types and bounds, and its refusals.",
-      "<command> [<args>] runs the command or the query as the person whose token you hold. An argument is given by its place when positional, else as --<name> <value> or --<name>=<value>; a boolean as --<name> alone; a list as the flag given again, or with commas between; a day as YYYY-MM-DD; a person by login, or me; a project by key; a file by --file <path>, or - for standard input, which the command uploads first. What the command says is printed, a query's answer as JSON, a file a query answers saved under its name; --json prints the whole answer.",
+      "One plugin of this console, by its key. Alone: what it is for, the sentence for agents, your roles in it, and one line per command and query you may run. help [<command>] says one of them in full: its arguments, their types and bounds, and its refusals.",
+      "<command> [<args>] runs the command or the query as the person whose token you hold. An argument is given by its place when positional, else as --<name> <value> or --<name>=<value>; a boolean as --<name> alone; a list as the flag given again, or with commas between; a day as YYYY-MM-DD; a person by login, or me; a project by key; a file by --file <path>, or - for standard input, uploaded first. What the command says is printed, a query's answer as JSON, a file it answers saved under its name; --json prints it whole.",
       "A command that raised a decision prints its id and exits with 3: console decision <id> --wait 100 waits for the answer. The event the command leaves names your open run in the plugin's board project, --run <id> saying which when several are open.",
     ].join("\n\n"),
     limits: [
@@ -1194,6 +1194,12 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "plugin.<key>.<code>: the plugin's own refusal, in its own words",
     ],
     forms: {
+      "close-notice": {
+        usage: "plugin <key> close-notice <notice>",
+        synopsis: "Closes a notice, once read.",
+        about:
+          "Closes a notice of the plugin's for you alone, by the key console plugin <key> names it with: you are not shown it again unless the plugin says it anew. A notice with a command is over once that did what it asks, and needs no closing.",
+      },
       records: {
         usage:
           'plugin <key> records <collection> [<id>] [--where <field>=<value>]... [--search "<words>"] [--project <key>] [--order <field>[:desc]] [--limit <n>] [--after <cursor>] [--archived] [--versions]',

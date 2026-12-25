@@ -81,7 +81,6 @@ import {
 } from "./components/decision-list.js";
 import { DeskWords } from "./components/desk.js";
 import { EventFeed, type EventFeedProps } from "./components/event-feed.js";
-import { FirstSteps, type FirstStepsProps, firstStepsToDo } from "./components/first-steps.js";
 import { GoalForm, GoalList, type GoalListProps, GoalView, goalMonth } from "./components/goals.js";
 import { HomeGrid, type HomeGridProps } from "./components/home.js";
 import { MemberDirectories } from "./components/member-directory.js";
@@ -104,6 +103,11 @@ import {
   type TeamListProps,
 } from "./components/people.js";
 import { PluginFrame } from "./components/plugin-frame.js";
+import {
+  PluginNotices,
+  type PluginNoticesProps,
+  pluginNoticesToShow,
+} from "./components/plugin-notices.js";
 import { PluginSettingsList, PluginSettingsView } from "./components/plugin-settings.js";
 import {
   MemberList,
@@ -253,7 +257,7 @@ export interface ConsoleComponents {
   readonly PeopleList: ComponentType<PeopleListProps>;
   readonly TeamList: ComponentType<TeamListProps>;
   readonly SkillList: ComponentType<SkillListProps>;
-  readonly FirstSteps: ComponentType<FirstStepsProps>;
+  readonly PluginNotices: ComponentType<PluginNoticesProps>;
   readonly HomeGrid: ComponentType<HomeGridProps>;
   readonly MemberList: ComponentType<MemberListProps>;
   readonly Calendar: ComponentType<CalendarProps>;
@@ -276,7 +280,7 @@ export const DEFAULT_COMPONENTS: ConsoleComponents = {
   PeopleList,
   TeamList,
   SkillList,
-  FirstSteps,
+  PluginNotices,
   HomeGrid,
   MemberList,
   Calendar,
@@ -614,14 +618,16 @@ function ProjectsPage(props: {
         </section>
       )}
       {!arranging && (
-        <components.FirstSteps
-          steps={firstStepsToDo(data.plugins)}
-          href={({ plugin, page }) => pluginHref(plugin.key, page)}
+        <components.PluginNotices
+          notices={pluginNoticesToShow(data.plugins)}
+          href={({ plugin, notice }) =>
+            notice.page === null ? undefined : pluginHref(plugin.key, notice.page)
+          }
           nameOf={(texts) => pluginWordOf(texts, language)}
           busy={busy}
-          onClose={({ plugin, step }) =>
+          onClose={({ plugin, notice }) =>
             act(async () => {
-              await client.plugin(plugin.key).closeFirstStep(step.key);
+              await client.plugin(plugin.key).closeNotice(notice);
               await data.actions.refreshPlugins();
             })
           }
@@ -4227,13 +4233,17 @@ function NotificationsBell(props: {
       // How who is in is read is on the workspace's settings (ADR-0243).
       return PATHS.settings;
     }
-    if (event.kind === "plugin.asked") {
-      // A first step is done on the plugin's page (ADR-0337), while the reader has it.
+    if (event.kind === "plugin.notified") {
+      // A notice is seen to on the plugin's page (ADR-0337), while the reader has it, and one
+      // that is only read is on the front page while it stands.
       const plugin = data.plugins.find((one) => one.key === event.plugin);
-      const page = event.data.step?.page;
-      return plugin?.pages.some((one) => one.key === page)
-        ? pluginHref(plugin.key, page)
-        : undefined;
+      const { key, page } = event.data.notice ?? {};
+      if (page !== undefined) {
+        return plugin?.pages.some((one) => one.key === page)
+          ? pluginHref(plugin.key, page)
+          : undefined;
+      }
+      return plugin?.notices?.some((one) => one.key === key) ? PATHS.projects : undefined;
     }
     if (event.decisionId !== null) {
       return project !== null && visible(project.key)

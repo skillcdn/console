@@ -3184,7 +3184,7 @@ function splitWords(
 }
 
 const PLUGIN_USAGE =
-  "console plugin <key> [help [<command>] | <command> [args] | records <collection> | events [--kind <kind>] | skills | skill <path> | enable | disable | settings | secret <name> [--key <key>] | grant <role> | revoke <id>]. console plugins lists the plugins.";
+  "console plugin <key> [help [<command>] | <command> [args] | close-notice <notice> | records <collection> | events [--kind <kind>] | skills | skill <path> | enable | disable | settings | secret <name> [--key <key>] | grant <role> | revoke <id>]. console plugins lists the plugins.";
 
 const plugin: Command = async (args, io) => {
   const { values, words } = splitWords(args, PLUGIN_GLOBAL_FLAGS);
@@ -3197,7 +3197,9 @@ const plugin: Command = async (args, io) => {
   switch (verb) {
     case undefined: {
       const [detail, me] = await Promise.all([client.get(), session.client.me()]);
-      answer(io, session, detail, () => formatPlugin(detail, readingLanguage(me)));
+      answer(io, session, detail, () =>
+        formatPlugin(detail, readingLanguage(me), me.person?.kind === "agent"),
+      );
       return EXIT.ok;
     }
     case "help": {
@@ -3218,6 +3220,8 @@ const plugin: Command = async (args, io) => {
       answer(io, session, operation ?? detail.operations, () => formatPluginHelp(detail, name));
       return EXIT.ok;
     }
+    case "close-notice":
+      return pluginCloseNotice(io, session, client, rest);
     case "records":
       return pluginRecords(io, session, client, rest, text(values, "project"));
     case "events":
@@ -3274,6 +3278,29 @@ const plugin: Command = async (args, io) => {
       return pluginInvoke(io, session, client, verb, rest);
   }
 };
+
+/** Closes a notice that stands for the one who asks (ADR-0337), as the front page's button does for a person. */
+async function pluginCloseNotice(
+  io: CliIo,
+  session: Session,
+  client: PluginClient,
+  args: readonly string[],
+): Promise<number> {
+  const { positionals } = parse(args, {});
+  const key = theOne(
+    positionals,
+    `Say which notice: console plugin ${client.key} close-notice <notice>`,
+  );
+  const notice = (await client.get()).notices?.find((one) => one.key === key);
+  if (notice === undefined) {
+    throw misuse(
+      `Not a notice that ${client.key} has for you now: ${key}. console plugin ${client.key} names them.`,
+    );
+  }
+  await client.closeNotice(notice);
+  answer(io, session, { closed: key }, () => `Closed: ${key}`);
+  return EXIT.ok;
+}
 
 /** A query's answer that is a file, as the console carries one: its name, its type, its bytes as base64. */
 function queryFileOf(

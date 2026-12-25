@@ -11,12 +11,13 @@ import { hasForbiddenCodePoint } from "../text.js";
 import { PLUGIN_WIDGET_SIZE_NAMES, type PluginWidgetSizeName } from "./bridge.js";
 import { isPluginCapability } from "./capabilities.js";
 import {
+  MAX_NOTICE_VALUES,
   MAX_PLUGIN_AGENT_NOTE_LENGTH,
   MAX_PLUGIN_CAPABILITIES,
   MAX_PLUGIN_DESCRIPTION_LENGTH,
-  MAX_PLUGIN_FIRST_STEPS,
   MAX_PLUGIN_GRANTS_ASKED,
   MAX_PLUGIN_NAME_LENGTH,
+  MAX_PLUGIN_NOTICES,
   MAX_PLUGIN_OPTIONS,
   MAX_PLUGIN_PAGES,
   MAX_PLUGIN_ROLES,
@@ -115,6 +116,7 @@ export const RESERVED_ARG_NAMES: readonly string[] = [
 /** Words a command's or a query's name may not be: the subcommands of `console plugin <key>`. */
 export const RESERVED_COMMAND_NAMES: readonly string[] = [
   "help",
+  "close-notice",
   "records",
   "events",
   "skills",
@@ -289,7 +291,7 @@ const localized = (max: number) =>
 const roleList = z.array(key).check(z.maxLength(MAX_PLUGIN_ROLES));
 
 /**
- * One of `optionalCapabilities`, without which a page, a widget or a first step is of no use: it
+ * One of `optionalCapabilities`, without which a page, a widget or a notice is of no use: it
  * is there while an administrator has the capability on, and is not there while it is off
  * (`withinConsent`).
  */
@@ -547,17 +549,54 @@ const pluginWidgetSchema = z
 export type PluginWidget = z.infer<typeof pluginWidgetSchema>;
 
 /**
- * Something a member does once before the plugin is of use to them (ADR-0337), an account to
- * link say: what to do, as one is told to do it (`name`), what it is for (`description`), the
- * word on the button (`action`), the icon of the console's pack beside it (`glyph`, by its name;
- * one this console does not have is the plugins' own) or, in its place, a picture the plugin ships,
- * a messenger's own mark say (`image`, by its path in the `web` directory), and where it is done: `page`, one of the plugin's pages of the
- * workspace, for a person, and `command`, one of its commands, for an agent account; whoever has
- * neither is not asked. The plugin says when it is there to be done, and who did it
- * (`ctx.console.firstSteps`); the console asks each member once.
+ * Whom a notice is for: whoever holds one of its roles, the administrators of the workspace, or
+ * those of the plugin's members it names as it shows it.
  */
-const pluginFirstStepSchema = z.strictObject({
+export const PLUGIN_NOTICE_AUDIENCES = ["everyone", "administrators", "named"] as const;
+export type PluginNoticeAudience = (typeof PLUGIN_NOTICE_AUDIENCES)[number];
+
+/**
+ * What a notice is to its reader: something to do, something to know, or something that is wrong
+ * until somebody acts. It says how the notice is marked, and which stands first.
+ */
+export const PLUGIN_NOTICE_TONES = ["todo", "info", "warning"] as const;
+export type PluginNoticeTone = (typeof PLUGIN_NOTICE_TONES)[number];
+
+/** Where a value stands in a notice's description: `{count}`. */
+const NOTICE_VALUE = /\{([a-z][a-zA-Z0-9]{0,31})\}/g;
+
+/** The values a text of a notice has room for, by their names, each once. */
+export const noticeValuesIn = (text: string): string[] => [
+  ...new Set([...text.matchAll(NOTICE_VALUE)].map((found) => found[1] ?? "")),
+];
+
+/** A text of a notice with its values in it; one that is not given stays as it was written. */
+export const noticeTextWith = (
+  text: string,
+  values: Readonly<Record<string, string | number>>,
+): string =>
+  text.replaceAll(NOTICE_VALUE, (whole, name: string) =>
+    Object.hasOwn(values, name) ? String(values[name]) : whole,
+  );
+
+/**
+ * Something the plugin has to say to a member on the console's front page (ADR-0337), an account
+ * to link before the plugin is of use to them, a connection that broke, what waits for them: what
+ * it is in a few words (`name`), a sentence about it (`description`), in which the values the
+ * plugin gives as it shows it may stand (`{count}`), what it is to the reader (`tone`), the word
+ * on the button (`action`), the icon of the console's pack beside it (`glyph`, by its name; one
+ * this console does not have is the tone's own) or, in its place, a picture the plugin ships, a
+ * messenger's own mark say (`image`, by its path in the `web` directory), and where it is seen
+ * to: `page`, one of the plugin's pages of the workspace, for a person, and `command`, one of its
+ * commands, for an agent account; a notice that names neither is only read. `to` says whom it is
+ * for, and `tell` whether the console tells them of it by a notification too. The plugin says when
+ * it is there and when it is over (`ctx.console.notices`).
+ */
+const pluginNoticeSchema = z.strictObject({
   key,
+  to: z._default(z.enum(PLUGIN_NOTICE_AUDIENCES), "everyone"),
+  tone: z._default(z.enum(PLUGIN_NOTICE_TONES), "todo"),
+  tell: z._default(z.boolean(), true),
   name: localized(MAX_PLUGIN_NAME_LENGTH),
   description: localized(MAX_PLUGIN_DESCRIPTION_LENGTH),
   action: z.optional(localized(MAX_PLUGIN_NAME_LENGTH)),
@@ -571,7 +610,7 @@ const pluginFirstStepSchema = z.strictObject({
   capability: onlyWith,
 });
 
-export type PluginFirstStep = z.infer<typeof pluginFirstStepSchema>;
+export type PluginNotice = z.infer<typeof pluginNoticeSchema>;
 
 /** Whether what a manifest declares is there with the capabilities a plugin holds: always, but for what names one it needs. */
 export function withinConsent(
@@ -712,10 +751,7 @@ export const pluginManifestSchema = z
     menu: z.optional(pluginMenuSchema),
     pages: z._default(z.array(pluginPageSchema).check(z.maxLength(MAX_PLUGIN_PAGES)), []),
     widgets: z._default(z.array(pluginWidgetSchema).check(z.maxLength(MAX_PLUGIN_WIDGETS)), []),
-    firstSteps: z._default(
-      z.array(pluginFirstStepSchema).check(z.maxLength(MAX_PLUGIN_FIRST_STEPS)),
-      [],
-    ),
+    notices: z._default(z.array(pluginNoticeSchema).check(z.maxLength(MAX_PLUGIN_NOTICES)), []),
     dataVersion: z._default(z.int().check(z.positive()), 1),
     store: z.optional(pluginStoreSchema),
   })
@@ -796,7 +832,7 @@ function manifestProblems(
   for (const [what, declared] of [
     ["pages", manifest.pages],
     ["widgets", manifest.widgets],
-    ["firstSteps", manifest.firstSteps],
+    ["notices", manifest.notices],
   ] as const) {
     for (const one of declared) {
       undeclared(`${what}.${one.key}`, one.roles);
@@ -807,28 +843,45 @@ function manifestProblems(
       }
     }
   }
-  for (const step of manifest.firstSteps) {
-    if (step.page === undefined && step.command === undefined) {
-      problems.push(`firstSteps.${step.key} needs page or command, where it is done`);
-    }
-    if (step.image !== undefined && manifest.web === undefined) {
+  for (const notice of manifest.notices) {
+    const where = `notices.${notice.key}`;
+    if (notice.action !== undefined && notice.page === undefined) {
       problems.push(
-        `firstSteps.${step.key} has an image, which is a file of web, and there is none`,
+        `${where} has an action, the word on the button to its page, and names no page`,
       );
+    }
+    if (notice.to === "administrators" && notice.roles !== undefined) {
+      problems.push(`${where} is for the administrators, whatever role they hold, and names roles`);
+    }
+    // The name is what the bell and the feed say, which the values, a member's own maybe, are not in.
+    for (const text of [notice.name, notice.action ?? {}].flatMap((one) => Object.values(one))) {
+      for (const value of noticeValuesIn(text)) {
+        problems.push(`${where} has the value {${value}} outside its description`);
+      }
+    }
+    // A plugin gives a value for each room there is, whichever language it is in.
+    const rooms = new Set(
+      Object.values(notice.description).flatMap((text) => noticeValuesIn(text ?? "")),
+    );
+    if (rooms.size > MAX_NOTICE_VALUES) {
+      problems.push(
+        `${where} has room for ${rooms.size} values in its description, over its languages, and ${MAX_NOTICE_VALUES} are the most`,
+      );
+    }
+    if (notice.image !== undefined && manifest.web === undefined) {
+      problems.push(`${where} has an image, which is a file of web, and there is none`);
     }
     if (
-      step.page !== undefined &&
-      !manifest.pages.some((page) => page.key === step.page && page.level === "workspace")
+      notice.page !== undefined &&
+      !manifest.pages.some((page) => page.key === notice.page && page.level === "workspace")
     ) {
-      problems.push(
-        `firstSteps.${step.key} names the page ${step.page}, which is no page of the workspace's`,
-      );
+      problems.push(`${where} names the page ${notice.page}, which is no page of the workspace's`);
     }
   }
   for (const [what, keys] of [
     ["pages", manifest.pages.map((page) => page.key)],
     ["widgets", manifest.widgets.map((widget) => widget.key)],
-    ["firstSteps", manifest.firstSteps.map((step) => step.key)],
+    ["notices", manifest.notices.map((notice) => notice.key)],
     ["settings", manifest.settings.map((setting) => setting.key)],
     ["settingGroups", manifest.settingGroups.map((group) => group.key)],
   ] as const) {

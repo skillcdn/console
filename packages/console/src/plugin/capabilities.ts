@@ -116,7 +116,7 @@ export const CAPABILITY_WORDS: Readonly<Record<PluginCapability, CapabilityWords
     opens:
       "with a console event it hears, those of the workspace that members are told of among them, whom the console told of it and under which kind, to carry it to them elsewhere; and of whoever calls it, what they chose to be told of",
     reach:
-      "who is told of what on those boards, of any plugin's first steps and of the check of who is in, and so what each member chose to be told of",
+      "who is told of what on those boards, of any plugin's notices and of the check of who is in, and so what each member chose to be told of",
   },
   jobs: {
     opens: "runs on a schedule",

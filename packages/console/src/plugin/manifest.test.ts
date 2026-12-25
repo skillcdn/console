@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { MAX_PLUGIN_NOTICES } from "./limits.js";
 import {
   capabilitiesAsked,
   legacyWidgetSize,
   localizedText,
+  noticeTextWith,
+  noticeValuesIn,
   parsePluginManifest,
   RESERVED_PLUGIN_KEYS,
   widgetSizesOf,
@@ -338,37 +341,58 @@ describe("parsePluginManifest", () => {
     expect(legacyWidgetSize("full")).toBe("full");
   });
 
-  it("declares what a member does once first, with where it is done (ADR-0337)", () => {
-    const step = (over: Record<string, unknown>) =>
-      problemsOf({
-        firstSteps: [
-          { key: "link", name: { en: "Link" }, description: { en: "To be known." }, ...over },
-        ],
-      });
-    expect(step({ page: "mine", command: "link", roles: ["employee"] })).toEqual([]);
-    expect(step({ command: "link", glyph: "link" })).toEqual([]);
-    expect(step({ command: "link", glyph: "<svg>" })[0]).toMatch(/an icon's name/);
+  it("declares what the plugin has to say to a member, with where it is seen to (ADR-0337)", () => {
+    const notice = { key: "link", name: { en: "Link" }, description: { en: "To be known." } };
+    const said = (over: Record<string, unknown>) =>
+      problemsOf({ notices: [{ ...notice, ...over }] });
+    // One that names no way is only read, and says least: for everyone, to do, and told.
+    expect(parsePluginManifest({ ...LEAVE, notices: [notice] })).toMatchObject({
+      manifest: { notices: [{ to: "everyone", tone: "todo", tell: true }] },
+    });
+    expect(said({ page: "mine", command: "link", roles: ["employee"] })).toEqual([]);
+    expect(said({ command: "link", glyph: "link" })).toEqual([]);
+    expect(said({ glyph: "<svg>" })[0]).toMatch(/an icon's name/);
     // A picture is a file the plugin ships with its pages, read by its path in them.
-    expect(step({ command: "link", image: "pictures/link.svg" })).toEqual([]);
+    expect(said({ image: "pictures/link.svg" })).toEqual([]);
     for (const image of ["link.html", "../link.svg", "/link.svg", "https://example.com/link.svg"]) {
-      expect(step({ command: "link", image })[0], image).toMatch(/^firstSteps\.0\.image: /);
+      expect(said({ image })[0], image).toMatch(/^notices\.0\.image: /);
     }
-    expect(step({})[0]).toMatch(/needs page or command/);
-    expect(step({ page: "nothing" })[0]).toMatch(/no page of the workspace's/);
-    expect(step({ page: "mine", roles: ["nobody"] })[0]).toMatch(/nobody/);
-    // Asked once each, a step more is a member's time: a plugin has a few.
-    const four = ["a", "b", "c", "d"].map((name) => ({
-      key: `${name}-step`,
-      name: { en: name },
-      description: { en: name },
-      page: "mine",
+    expect(said({ page: "nothing" })[0]).toMatch(/no page of the workspace's/);
+    expect(said({ page: "mine", roles: ["nobody"] })[0]).toMatch(/nobody/);
+    expect(said({ action: { en: "Link" } })[0]).toMatch(/names no page/);
+    expect(said({ to: "administrators", tone: "warning" })).toEqual([]);
+    expect(said({ to: "administrators", roles: ["employee"] })[0]).toMatch(/names roles/);
+    expect(said({ to: "somebody" })[0]).toMatch(/^notices\.0\.to: /);
+    const many = Array.from({ length: MAX_PLUGIN_NOTICES + 1 }, (_, at) => ({
+      ...notice,
+      key: `notice-${at}`,
     }));
-    expect(problemsOf({ firstSteps: four.slice(0, 3) })).toEqual([]);
-    expect(problemsOf({ firstSteps: four })[0]).toMatch(/^firstSteps/);
-    expect(problemsOf({ firstSteps: [four[0], four[0]] })[0]).toMatch(/a-step/);
+    expect(problemsOf({ notices: many.slice(1) })).toEqual([]);
+    expect(problemsOf({ notices: many })[0]).toMatch(/^notices/);
+    expect(problemsOf({ notices: [notice, notice] })[0]).toMatch(/link/);
   });
 
-  it("keeps a page, a widget and a first step for while an optional capability is on", () => {
+  it("lets a value stand in a notice's description, and in no other of its words", () => {
+    const notice = { key: "wait", name: { en: "Waiting" }, description: { en: "{count} wait." } };
+    expect(problemsOf({ notices: [notice] })).toEqual([]);
+    expect(problemsOf({ notices: [{ ...notice, name: { en: "{count} wait" } }] })[0]).toMatch(
+      /notices\.wait has the value \{count\} outside its description/,
+    );
+    // What a plugin may give is what all the languages have room for, each value once.
+    const five = "{a} {b} {c} {d} {e}";
+    const said = (en: string, ko: string) =>
+      problemsOf({ notices: [{ ...notice, description: { en, ko } }] });
+    expect(said(five, five)).toEqual([]);
+    expect(said(five, "{f}")[0]).toMatch(
+      /notices\.wait has room for 6 values .* and 5 are the most/,
+    );
+    expect(noticeValuesIn("{count} of {count} at {place}, {Not} {}")).toEqual(["count", "place"]);
+    expect(noticeTextWith("{count} at {place}", { count: 3 })).toBe("3 at {place}");
+    // A value is text: what it holds is read as nothing of the sentence's.
+    expect(noticeTextWith("{a} {b}", { a: "{b}", b: "$&" })).toBe("{b} $&");
+  });
+
+  it("keeps a page, a widget and a notice for while an optional capability is on", () => {
     const RADIO = "outbound:webrtc";
     const page = { key: "radio", name: { en: "Radio" }, level: "workspace", capability: RADIO };
     expect(problemsOf({ pages: [page], widgets: [], optionalCapabilities: [RADIO] })).toEqual([]);

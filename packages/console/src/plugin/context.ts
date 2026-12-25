@@ -430,11 +430,32 @@ export interface PicturePreview {
   readonly bytes: Uint8Array;
 }
 
-/** One of the manifest's first steps as it stands in this console (`ctx.console.firstSteps.list`). */
-export interface PluginFirstStepStanding {
+/** One of the manifest's notices as it stands in this console (`ctx.console.notices.list`). */
+export interface PluginNoticeStanding {
   readonly key: string;
-  /** Whether it is there to be done, as `open` and `close` left it. */
-  readonly open: boolean;
+  /** Whether it stands, as `show` and `clear` left it: for whoever it is for, or for anyone it was shown to by name. */
+  readonly shown: boolean;
+}
+
+/** What a plugin says as it shows a notice (`ctx.console.notices.show`). */
+export interface PluginNoticeShown {
+  /**
+   * Whom it is shown to, up to `MAX_NOTICE_PEOPLE` ids, for a notice for those it names. For one
+   * for everyone or the administrators: whom it stands for again, after it was cleared for them,
+   * and then nothing else is said.
+   */
+  readonly people?: readonly string[] | undefined;
+  /**
+   * What it is about this time, a year or the plugin's own id of what happened say. Shown again
+   * for the same occasion, or for none, it is the same notice: whoever closed it is not shown it
+   * again and nobody is told of it twice. Another occasion makes it anew. It goes to whoever the
+   * notice is shown to, though no page shows it, so it holds nothing they may not read.
+   */
+  readonly occasion?: string | undefined;
+  /** What stands in its description, by name: a text or a number for each `{name}` it holds, and no other. */
+  readonly values?: Readonly<Record<string, string | number>> | undefined;
+  /** Until when it stands where nothing clears it before, a moment as ISO 8601 writes one with its offset. */
+  readonly until?: string | undefined;
 }
 
 export interface PluginConsole {
@@ -490,26 +511,36 @@ export interface PluginConsole {
     }): Promise<boolean>;
   };
   /**
-   * The first steps the manifest declares (ADR-0337), what a member does once before the plugin
-   * is of use to them. The plugin says two things: that a step is there to be done in this
-   * console, which it is not until the plugin is set up, and who did it. The rest is the
-   * console's: it shows the step on the front page of each member who has it to do, who joined
-   * later among them, and tells them of it once. So a plugin first says who did it already, then
-   * opens it. Each call may be made again to no effect, and a key the manifest does not declare
-   * is `plugin.invalid_args`. Any call of the plugin's may make them, a person's, a job's or a
+   * The notices the manifest declares (ADR-0337): what the plugin has to say to a member on the
+   * console's front page. The plugin says when one is there and when it is over, for everyone it
+   * is for or for some; the rest is the console's: it shows it to whoever it is for, who joined
+   * later among them, and tells them of it once, until it is cleared or they close it. Each call
+   * may be made again to no effect, and a key the manifest does not declare is
+   * `plugin.invalid_args`. Any call of the plugin's may make them, a person's, a job's or a
    * webhook's: they say what the plugin knows, and change nothing the caller owns.
    */
-  firstSteps: {
-    /** Every step the manifest declares, and whether each is open here. */
-    list(): Promise<readonly PluginFirstStepStanding[]>;
-    /** The step is there to be done: whoever has it to do is shown it, and told once. */
-    open(step: string): Promise<void>;
-    /** It is not, or not any more: nobody is shown it. Who did it and who was told are kept. */
-    close(step: string): Promise<void>;
-    /** These people did it, up to `MAX_FIRST_STEP_PEOPLE` ids: it is gone from their front page. An id of nobody here is passed over. */
-    done(step: string, personIds: readonly string[]): Promise<void>;
-    /** These have it to do again, an account of theirs unlinked say: it is shown again, but to whoever closed it, and nobody is told twice. */
-    undone(step: string, personIds: readonly string[]): Promise<void>;
+  notices: {
+    /** Every notice the manifest declares, and whether each stands here. */
+    list(): Promise<readonly PluginNoticeStanding[]>;
+    /** The notice stands, for everyone it is for or for the people named, and says these values. */
+    show(notice: string, shown?: PluginNoticeShown): Promise<void>;
+    /**
+     * It is over: for everyone, or for the `people` named, who did what it asks, up to
+     * `MAX_NOTICE_PEOPLE` ids, one of nobody here passed over. Of a notice for everyone that does
+     * not stand yet, `people` says who has nothing to do in it, for the `occasion` it will be shown
+     * for: a plugin first says who did a thing already, and shows the notice after. While it
+     * stands, a `clear` for an `occasion` that is not the one it stands for changes nothing, so
+     * that what is over late does not take back what was shown since; one that names none is of
+     * whichever stands, and where none does, of the last each of the `people` knows. A plugin
+     * that began to name the occasions of a notice goes on naming them.
+     */
+    clear(
+      notice: string,
+      whose?: {
+        readonly people?: readonly string[] | undefined;
+        readonly occasion?: string | undefined;
+      },
+    ): Promise<void>;
   };
   /**
    * What the caller chose to be told of (ADR-0165), for a plugin that carries notifications

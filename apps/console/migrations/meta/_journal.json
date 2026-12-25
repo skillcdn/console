@@ -631,6 +631,13 @@
       "when": 1798200501576,
       "tag": "0089_first_steps",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1798207801955,
+      "tag": "0090_plugin_notices",
+      "breakpoints": true
     }
   ]
 }

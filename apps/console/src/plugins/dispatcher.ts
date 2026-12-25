@@ -608,7 +608,7 @@ export function hookEventId(source: "console" | "plugin", number: number): strin
 }
 
 /** The kinds of event of no project, and none of the people's, that become a member's notification. */
-const TOLD_OF_THE_WORKSPACE: readonly string[] = ["plugin.asked", "workspace.directory_changed"];
+const TOLD_OF_THE_WORKSPACE: readonly string[] = ["plugin.notified", "workspace.directory_changed"];
 
 /** The plugin kinds a plugin with `plugins:<key>` hears of (ADR-0072). */
 const LIFECYCLE_KINDS: readonly string[] = ["plugin.enabled", "plugin.disabled", "plugin.upgraded"];

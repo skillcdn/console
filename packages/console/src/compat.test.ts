@@ -97,7 +97,7 @@ describe("the common rule", () => {
     // floors began it at its first version. The 0.8 line was adopted the same way, and a
     // conversation an agent account follows (ADR-0323) raised both to 0.8.1: a command of before
     // lists such a row as a conversation left out, and a console of before keeps none. The event
-    // plugin.asked (ADR-0337) raised the console's to 0.8.2, the last a kind of event raises: a
+    // plugin.notified (ADR-0337) raised the console's to 0.8.2, the last a kind of event raises: a
     // command from there on reads a kind as a word.
     expect(CLIENT_POLICY).toEqual({ atLeast: "0.8.2" });
     expect(CONSOLE_AT_LEAST).toBe("0.8.1");

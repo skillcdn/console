@@ -25,8 +25,8 @@
  * - `agent`: an agent account that reports to them stands otherwise: it stopped, was refused,
  *   failed or is not heard from, or runs again after; or it raised a decision for them, which
  *   is how an account tells its manager of what it will not do by itself (ADR-0158);
- * - `first_step`: a plugin has something for them to do once before it is of use to them, an
- *   account to link say (ADR-0337), asked of each member once;
+ * - `plugin`: a plugin has something to say to them (ADR-0337), an account to link before it is
+ *   of use to them, a connection that broke, told once for each occasion of it;
  * - `workspace`: who is in can not be checked as the deployment says (ADR-0243), told to the
  *   administrators: the organization at the git host or the Workspace's directory at Google
  *   has not been read for hours, or its grant was taken back, and is read again after; or the
@@ -44,7 +44,7 @@ export const NOTIFICATION_KINDS = [
   "decision",
   "answered",
   "agent",
-  "first_step",
+  "plugin",
   "workspace",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
@@ -72,18 +72,19 @@ const kinds = (on: readonly NotificationKind[]): NotificationKinds =>
  * and for nobody else: the agent accounts that report to them, a decision addressed to them,
  * and a task up for their verdict (ADR-0215), since work stands still until they answer; the
  * same kind tells them of the verdict on a task of theirs, a pass or a drop among it; what a
- * plugin needs of them once, said once (ADR-0337); and, to an administrator, who is in that can no longer be checked (ADR-0243), which waits for one of
- * them to act. Of nothing else until they turn it on: what else happens to their own work is
- * on the board when they look, and a notification they did not ask for is noise. An agent account is told of what asks something of it, a task to
- * begin, a task up for its verdict or back from one, a comment, a decision that waits for it,
- * an answer to one it raised, what a plugin needs of it once: nobody attends an agent account, so that what it is not told of
- * it does not learn of. An account that administers is not told of who is in by default: what
- * that asks, a grant given at Google's own page, is a person's to give, and an account turns
- * it on where it is to watch it.
+ * plugin has to say to them (ADR-0337), told once; and, to an administrator, who is in that can
+ * no longer be checked (ADR-0243), which waits for one of them to act. Of nothing else until they
+ * turn it on: what else happens to their own work is on the board when they look, and a
+ * notification they did not ask for is noise. An agent account is told of what asks something of
+ * it, a task to begin, a task up for its verdict or back from one, a comment, a decision that
+ * waits for it, an answer to one it raised, what a plugin has to say to it: nobody attends an
+ * agent account, so that what it is not told of it does not learn of. An account that administers
+ * is not told of who is in by default: what that asks, a grant given at Google's own page, is a
+ * person's to give, and an account turns it on where it is to watch it.
  */
 export const NOTIFICATION_DEFAULTS: Readonly<Record<"person" | "agent", NotificationKinds>> = {
-  person: kinds(["review", "decision", "agent", "first_step", "workspace"]),
-  agent: kinds(["ready", "review", "commented", "decision", "answered", "agent", "first_step"]),
+  person: kinds(["review", "decision", "agent", "plugin", "workspace"]),
+  agent: kinds(["ready", "review", "commented", "decision", "answered", "agent", "plugin"]),
 };
 
 /** What a member chose, as it is kept: only what they chose, so that what they did not follows the defaults. */
@@ -234,7 +235,8 @@ export function notificationKindFor(input: {
  *   so to whoever has `ready` off.
  * - `agent` asks, but where it says what the account under one will get over by itself
  *   (`asksNothing`): it runs again, or stopped at a limit its runner waits out.
- * - `first_step` asks: something to do, said once and to be done before the plugin is used.
+ * - `plugin` asks where the notice names a command to see to it with, and is news where it is
+ *   only read (`asksNothing`).
  * - `workspace` asks, but where it says that a directory is read again (`asksNothing`).
  *
  * A person's notification is the same whichever: nothing wakes a person.
@@ -258,6 +260,7 @@ export function notificationWaits(
     case "ready":
     case "review":
     case "agent":
+    case "plugin":
     case "workspace":
       return of.asksNothing === true;
     default:

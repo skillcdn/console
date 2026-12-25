@@ -206,12 +206,10 @@ function contextOf(
         put: group("console.accounts")("put") as never,
         remove: group("console.accounts")("remove") as never,
       },
-      firstSteps: {
-        list: group("console.firstSteps")("list") as never,
-        open: group("console.firstSteps")("open") as never,
-        close: group("console.firstSteps")("close") as never,
-        done: group("console.firstSteps")("done") as never,
-        undone: group("console.firstSteps")("undone") as never,
+      notices: {
+        list: group("console.notices")("list") as never,
+        show: group("console.notices")("show") as never,
+        clear: group("console.notices")("clear") as never,
       },
       notifications: {
         settings: group("console.notifications")("settings") as never,

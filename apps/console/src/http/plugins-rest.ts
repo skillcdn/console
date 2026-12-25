@@ -31,6 +31,7 @@ import {
   restPluginEnableInputSchema,
   restPluginGrantInputSchema,
   restPluginInvokeInputSchema,
+  restPluginNoticeCloseInputSchema,
   restPluginPurgeInputSchema,
   restPluginSecretInputSchema,
   restPluginSettingsPatchSchema,
@@ -977,18 +978,23 @@ export function registerPluginsRest(
   const running = async (c: Context<AppEnv>) =>
     access.presentsToken(c) || access.fromOwnPages(c) ? asking(c) : foreignOrigin(c);
 
-  // A first step of the plugin's (ADR-0337), closed by whoever has it to do, for good.
-  app.post(`${PLUGIN}/first-steps/:step/close`, async (c) => {
+  // A notice of the plugin's (ADR-0337), closed by whoever it stands for, for the occasion they saw.
+  app.post(`${PLUGIN}/notices/:notice/close`, tooLarge, async (c) => {
     const caller = await running(c);
     if (caller instanceof Response) {
       return caller;
     }
+    const input = await bodyOf(c, restPluginNoticeCloseInputSchema);
+    if (input instanceof Response) {
+      return input;
+    }
     const key = keyOf(c);
     const closed =
-      key !== undefined && (await plugins.closeFirstStep(key, c.req.param("step"), caller.person));
+      key !== undefined &&
+      (await plugins.closeNotice(key, c.req.param("notice"), input.occasion, caller.person));
     return closed
       ? c.body(null, 204)
-      : c.json(errorBody("plugin.not_found", "No enabled plugin has this first step."), 404);
+      : c.json(errorBody("plugin.not_found", "No enabled plugin has this notice."), 404);
   });
 
   /** The name of a command, a query or an endpoint in the path, or nothing for text that is not one. */

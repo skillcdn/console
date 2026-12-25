@@ -579,7 +579,11 @@ describe("whom the console told of an event, for a plugin that carries it elsewh
     const database = testDatabase.database;
     const heard = new Map<string, string[]>();
     const { logger, warnings } = capture();
-    const KINDS = ["plugin.asked", "workspace.directory_changed", "agent.state_changed"] as const;
+    const KINDS = [
+      "plugin.notified",
+      "workspace.directory_changed",
+      "agent.state_changed",
+    ] as const;
     const listener = (key: string, consent: readonly string[]): DispatchTarget => ({
       key,
       hooks: KINDS.map((kind) => `console:${kind}` as const),
@@ -610,7 +614,7 @@ describe("whom the console told of an event, for a plugin that carries it elsewh
           workspaceId: workspace.id,
           kind,
           actor: undefined,
-          ...(kind === "plugin.asked" ? { plugin: "another" } : {}),
+          ...(kind === "plugin.notified" ? { plugin: "another" } : {}),
           data: {},
           now: new Date(),
         });
@@ -621,7 +625,7 @@ describe("whom the console told of an event, for a plugin that carries it elsewh
     await dispatcher.dispatch();
     // How an agent account stands is a member's directory to read, and no part of this.
     expect(heard.get("carries")).toEqual([
-      "console:plugin.asked",
+      "console:plugin.notified",
       "console:workspace.directory_changed",
     ]);
     expect(heard.get("listens")).toBeUndefined();

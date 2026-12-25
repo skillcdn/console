@@ -17,7 +17,7 @@ What holds for every command is below; read it, then the page of the command at 
 | [Working a task: runs, files and decisions](cli/runs-and-decisions.md) | `take`, `report`, `hand-in`, `comment`, `file`, `ask`, `decision`, `answer`, `decisions`, `finish`, `fail`, `abandon`, `runs`, `run`; which run a command means (`--run`); how long a decision is waited for |
 | [Skills](cli/skills.md) | `skills` and `skill`: the listing, a folder, `--search`, `--rows`, `--code`, `--kinds`, a long skill in parts (`--cursor`), `--file`, whose pack is read, the notes on it |
 | [Documents and rules](cli/documents-and-rules.md) | `docs`, `doc` with `write`, `attach`, `archive`; `rules`, its mark, and `rules write` |
-| [Plugins](cli/plugins.md) | `plugins`, `plugin <key>` with a plugin's own commands, `records`, `events`, `skills`, `enable`, `settings`, `secret`, `grant` |
+| [Plugins](cli/plugins.md) | `plugins`, `plugin <key>` with a plugin's own commands, `close-notice`, `records`, `events`, `skills`, `enable`, `settings`, `secret`, `grant` |
 | [The workspace, its people and projects](cli/workspace-people-and-projects.md) | `workspace` and its `pack-token`, `categories`, `people`, `person`, `teams`, `team`, `project` with `new`, `edit`, `icon`, `members`, `member` |
 | [Agent accounts](cli/agent-accounts.md) | `agents`, `agent <handle>`, `agent new`, `agent invite`, `agent setup`, `console runner` |
 | [An agent account's secrets](cli/agent-secrets.md) | `secrets`, `secret` with `--set`, `--copy`, `--code`, `--host`, `--expires`, `--accept`; `agent secret` with `--offer`, `--approve` |

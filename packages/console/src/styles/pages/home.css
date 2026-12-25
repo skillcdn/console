@@ -1,16 +1,20 @@
-/* Sources: components/home.tsx, components/first-steps.tsx */
+/* Sources: components/home.tsx, components/plugin-notices.tsx */
 
-/* What the plugins need of the reader once, over the tiles (ADR-0337): a row each, what it is
+/* What the plugins have to say to the reader, over the tiles (ADR-0337): a row each, what it is
    beside its glyph and the ways out of it at the end, which on a phone take a line of their own. */
-.sc-first-steps {
+.sc-notices {
+  margin: 0 0 var(--sc-space-5);
+}
+
+.sc-notices-list {
   display: grid;
   gap: var(--sc-space-3);
-  margin: 0 0 var(--sc-space-5);
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.sc-first-step {
+.sc-notice {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: var(--sc-space-3) var(--sc-space-4);
@@ -18,17 +22,17 @@
   margin: 0;
 }
 
-.sc-first-step-what {
+.sc-notice-what {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.sc-first-step-name,
-.sc-first-step-about {
+.sc-notice-name,
+.sc-notice-about {
   margin: 0;
 }
 
-.sc-first-step-actions {
+.sc-notice-actions {
   display: flex;
   gap: var(--sc-space-3);
   align-items: center;
@@ -36,11 +40,11 @@
 }
 
 @media (max-width: 40rem) {
-  .sc-first-step {
+  .sc-notice {
     grid-template-columns: auto minmax(0, 1fr);
   }
 
-  .sc-first-step-actions {
+  .sc-notice-actions {
     grid-column: 1 / -1;
   }
 }

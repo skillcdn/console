@@ -28,7 +28,7 @@ A widget is at its size, `small` 2×2, `medium` 4×2, `large` 4×4, `wide` 8×2,
 A grid offers a tile the sizes that fit it, and one kept or started at a size too wide takes the largest it comes in that fits, each width being arranged for itself; every widget has a size at most four cells across, so that a phone has one to show ([ADR-0062](../../adr/plugin-frames.md)).
 Each widget is a frame with the same document and bridge, `widget=<key>` in place of `page`, its name above it; `init` carries `size`, the size the widget has on this grid, and a `size` message follows when the person changes it or the page narrows past it, so that the bundle lays itself out for the cells (`frame.context.size`, `frame.onSize`).
 
-Over the grid stand the plugins' first steps the person has to do still, a line each ([First steps](first-steps.md)).
+Over the grid stand the plugins' notices to the person, a line each ([Notices](notices.md)).
 
 There is no default layout.
 On a width the person arranged, what they have not seen yet takes the first room reading from the top, at the size it starts at: a project made since, the widgets of a plugin as soon as it is enabled.

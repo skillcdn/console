@@ -28,7 +28,7 @@ const KIND_GROUPS = [
   },
   { group: "decisions", kinds: ["decision", "answered"] },
   { group: "agents", kinds: ["agent"] },
-  { group: "plugins", kinds: ["first_step"] },
+  { group: "plugins", kinds: ["plugin"] },
   { group: "workspace", kinds: ["workspace"] },
 ] as const;
 
@@ -179,14 +179,14 @@ export function NotificationsMenu(props: NotificationsMenuProps) {
             {notifications.map((notification) => {
               const { event } = notification;
               const href = props.href(notification);
-              // What a plugin asks is said as it is asked: that the console told of it is no news.
-              const asked =
-                event.kind === "plugin.asked" && event.data.step !== undefined
-                  ? pluginWordOf(event.data.step.name, language)
+              // What a plugin has to say is said as it says it: that the console told of it is no news.
+              const noticed =
+                event.kind === "plugin.notified" && event.data.notice !== undefined
+                  ? pluginWordOf(event.data.notice.name, language)
                   : undefined;
-              const sentence = asked ?? describeEvent(shortened(event), words);
+              const sentence = noticed ?? describeEvent(shortened(event), words);
               const where =
-                asked === undefined || event.plugin === null || event.plugin === undefined
+                noticed === undefined || event.plugin === null || event.plugin === undefined
                   ? notification.project?.name
                   : (props.pluginName?.(event.plugin) ?? event.plugin);
               const why = notification.followed
@@ -207,9 +207,9 @@ export function NotificationsMenu(props: NotificationsMenuProps) {
                   <span className="sc-menu-row-text">
                     <span
                       className="sc-menu-row-title"
-                      title={asked ?? describeEvent(event, words)}
+                      title={noticed ?? describeEvent(event, words)}
                     >
-                      {asked === undefined && (
+                      {noticed === undefined && (
                         <span className="sc-menu-row-who">
                           {event.actor === null ? words.feed.console : personName(event.actor)}
                         </span>

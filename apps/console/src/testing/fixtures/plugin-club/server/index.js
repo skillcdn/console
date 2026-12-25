@@ -1,11 +1,12 @@
-// A plugin whose members do something once before it is of use to them (ADR-0337), for the tests
-// of the first steps: it says that a step is there to be done and who did it, and reads which are.
+// A plugin that has something to say to its members on the console's front page (ADR-0337), for
+// the tests of the notices: it shows one, clears it, and reads which stand.
 // Written as the plain object definePlugin yields.
 const argument = (type, extra = {}) => ({ type, optional: false, positional: false, ...extra });
 
 const command = (about, args, run) => ({ kind: "command", about, args, roles: null, run });
 
-const step = argument("text", { positional: true, about: "the step's key" });
+const notice = argument("text", { positional: true, about: "the notice's key" });
+const option = (about, type = "text") => argument(type, { optional: true, about });
 const who = argument("list", { optional: true, of: argument("text"), about: "people's ids" });
 
 export default {
@@ -19,12 +20,12 @@ export default {
   onEnable: null,
   onDisable: null,
   queries: {
-    steps: {
+    notices: {
       kind: "query",
-      about: "Lists the first steps as they stand here.",
+      about: "Lists the notices as they stand here.",
       args: {},
       roles: null,
-      run: async (ctx) => await ctx.console.firstSteps.list(),
+      run: async (ctx) => await ctx.console.notices.list(),
     },
     services: {
       kind: "query",
@@ -36,18 +37,36 @@ export default {
   },
   commands: {
     link: command("Links the caller's own account.", {}, async (ctx) => {
-      await ctx.console.firstSteps.done("link", [ctx.caller.person.id]);
+      await ctx.console.notices.clear("link", { people: [ctx.caller.person.id] });
       return { text: "linked" };
     }),
-    say: command(
-      "Says something of a step: open, close, done or undone.",
-      { word: argument("text", { positional: true, about: "what" }), step, who },
-      async (ctx, args) => {
-        const { firstSteps } = ctx.console;
-        await (args.word === "open" || args.word === "close"
-          ? firstSteps[args.word](args.step)
-          : firstSteps[args.word](args.step, args.who ?? []));
-        return { text: "said" };
+    show: command(
+      "Shows a notice.",
+      {
+        notice,
+        who,
+        occasion: option("what it is about this time"),
+        until: option("until when it stands"),
+        host: option("who asked them"),
+        count: option("how many come", "number"),
+      },
+      async (ctx, { notice: key, who: people, occasion, until, host, count }) => {
+        const values = Object.entries({ host, count }).filter(([, value]) => value !== undefined);
+        await ctx.console.notices.show(key, {
+          people,
+          occasion,
+          until,
+          values: values.length === 0 ? undefined : Object.fromEntries(values),
+        });
+        return { text: "shown" };
+      },
+    ),
+    clear: command(
+      "Clears a notice.",
+      { notice, who, occasion: option("what it was about") },
+      async (ctx, { notice: key, who: people, occasion }) => {
+        await ctx.console.notices.clear(key, { people, occasion });
+        return { text: "cleared" };
       },
     ),
   },

@@ -153,9 +153,9 @@ describe("what an event says changed", () => {
       { capabilities: ["outbound:webrtc"] },
     ],
     [
-      "a first step of a plugin that is there to be done",
+      "a notice of a plugin that members were told of",
       ["plugins > everyone"],
-      "plugin.asked",
+      "plugin.notified",
       {},
     ],
     [

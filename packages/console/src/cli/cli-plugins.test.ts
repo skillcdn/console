@@ -210,9 +210,11 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     await refuses("plugin", "Say which plugin: console plugin <key>");
   });
 
-  it("says what one has to do first in a plugin, with the command that does it (ADR-0337)", async () => {
-    const step = {
+  it("says what a plugin has to say to one, with the command that sees to it (ADR-0337)", async () => {
+    const notice = {
       key: "link",
+      occasion: "",
+      tone: "todo",
       name: { en: "Link your account" },
       description: { en: "Greetings go there." },
       action: null,
@@ -220,21 +222,59 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       image: null,
       page: "door",
     };
-    const firstSteps = [
-      { ...step, command: "link" },
-      { ...step, key: "look", name: { en: "Look around" }, command: null },
+    const notices = [
+      { ...notice, command: "link" },
+      { ...notice, key: "look", tone: "warning", name: { en: "Look around" }, command: null },
+      {
+        ...notice,
+        key: "read",
+        occasion: "friday",
+        tone: "later",
+        name: { en: "Read" },
+        page: null,
+        command: null,
+      },
     ];
-    const { cli } = fakeConsole({
-      "GET /api/v1/plugins": { body: { items: [{ ...PLUGIN, firstSteps }], sql: false } },
-      [`GET ${AT}`]: { body: { ...DETAIL, firstSteps } },
-      "GET /api/v1/me": { body: ME },
+    const { cli, calls, refuses } = fakeConsole({
+      "GET /api/v1/plugins": { body: { items: [{ ...PLUGIN, notices }], sql: false } },
+      [`GET ${AT}`]: { body: { ...DETAIL, notices } },
+      [`POST ${AT}/notices/read/close`]: { status: 204 },
+      "GET /api/v1/me": { body: { ...ME, person: { ...ME.person, kind: "agent", handle: "io" } } },
     });
-    expect((await cli("plugins")).out()).toContain("to do first: console plugin hello link");
+    expect((await cli("plugins")).out()).toContain(
+      "to do: Link your account, console plugin hello link",
+    );
     const one = (await cli("plugin hello")).out();
     expect(one).toContain(
-      "To do first, once: Link your account, console plugin hello link. Greetings go there.",
+      "To do (link): Link your account, console plugin hello link. Greetings go there.",
     );
-    expect(one).toContain("Look around, on the console's page /plugins/hello/door.");
+    expect(one).toContain(
+      "Warning (look): Look around, on the console's page /plugins/hello/door.",
+    );
+    // A tone of a later console's is one to know, and what names no way is only read.
+    expect(one).toContain(
+      "Notice (read): Read. Greetings go there. Once read: console plugin hello close-notice read",
+    );
+    expect(one).not.toContain("close-notice link");
+    // What stands for a person is theirs to read: their agent is not told how to close it.
+    const theirs = fakeConsole({
+      [`GET ${AT}`]: { body: { ...DETAIL, notices } },
+      "GET /api/v1/me": { body: ME },
+    });
+    const read = (await theirs.cli("plugin hello")).out();
+    expect(read).toContain("Notice (read): Read. Greetings go there.");
+    expect(read).not.toContain("close-notice");
+    // Closed as it was shown, and only one that stands for whoever asks.
+    expect((await cli("plugin hello close-notice read")).out()).toContain("Closed: read");
+    expect(calls.at(-1)?.body).toEqual({ occasion: "friday" });
+    await refuses(
+      "plugin hello close-notice gone",
+      "Not a notice that hello has for you now: gone.",
+    );
+    await refuses(
+      "plugin hello close-notice",
+      "Say which notice: console plugin hello close-notice",
+    );
   });
 
   it("prints a plugin's jobs and the one that keeps failing, and nothing of them for a plugin without (ADR-0128)", async () => {

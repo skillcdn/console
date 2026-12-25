@@ -15595,7 +15595,7 @@
         "problem": {
           "type": "string"
         },
-        "step": {
+        "notice": {
           "type": "object",
           "properties": {
             "key": {
@@ -16485,7 +16485,7 @@
             "problem": {
               "type": "string"
             },
-            "step": {
+            "notice": {
               "type": "object",
               "properties": {
                 "key": {
@@ -17404,7 +17404,7 @@
                   "problem": {
                     "type": "string"
                   },
-                  "step": {
+                  "notice": {
                     "type": "object",
                     "properties": {
                       "key": {
@@ -24182,7 +24182,7 @@
                 "problem": {
                   "type": "string"
                 },
-                "step": {
+                "notice": {
                   "type": "object",
                   "properties": {
                     "key": {
@@ -25370,7 +25370,7 @@
                       "problem": {
                         "type": "string"
                       },
-                      "step": {
+                      "notice": {
                         "type": "object",
                         "properties": {
                           "key": {
@@ -35837,12 +35837,18 @@
             "additionalProperties": false
           }
         },
-        "firstSteps": {
+        "notices": {
           "type": "array",
           "items": {
             "type": "object",
             "properties": {
               "key": {
+                "type": "string"
+              },
+              "occasion": {
+                "type": "string"
+              },
+              "tone": {
                 "type": "string"
               },
               "name": {
@@ -35906,6 +35912,8 @@
             },
             "required": [
               "key",
+              "occasion",
+              "tone",
               "name",
               "description",
               "action",
@@ -37071,84 +37079,6 @@
       ],
       "additionalProperties": false
     },
-    "restPluginFirstStepSchema": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "type": "object",
-      "properties": {
-        "key": {
-          "type": "string"
-        },
-        "name": {
-          "type": "object",
-          "propertyNames": {
-            "type": "string"
-          },
-          "additionalProperties": {
-            "type": "string"
-          }
-        },
-        "description": {
-          "type": "object",
-          "propertyNames": {
-            "type": "string"
-          },
-          "additionalProperties": {
-            "type": "string"
-          }
-        },
-        "action": {
-          "anyOf": [
-            {
-              "type": "object",
-              "propertyNames": {
-                "type": "string"
-              },
-              "additionalProperties": {
-                "type": "string"
-              }
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "glyph": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "image": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "page": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "command": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "key",
-        "name",
-        "description",
-        "action",
-        "glyph",
-        "image",
-        "page",
-        "command"
-      ],
-      "additionalProperties": false
-    },
     "restPluginGrantInputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -37592,6 +37522,105 @@
         "lastOutcome",
         "nextAt",
         "failedSince"
+      ],
+      "additionalProperties": false
+    },
+    "restPluginNoticeCloseInputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "occasion": {
+          "type": "string",
+          "maxLength": 100
+        }
+      },
+      "required": [
+        "occasion"
+      ]
+    },
+    "restPluginNoticeSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "occasion": {
+          "type": "string"
+        },
+        "tone": {
+          "type": "string"
+        },
+        "name": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "description": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "action": {
+          "anyOf": [
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "glyph": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "image": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "page": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "occasion",
+        "tone",
+        "name",
+        "description",
+        "action",
+        "glyph",
+        "image",
+        "page",
+        "command"
       ],
       "additionalProperties": false
     },
@@ -38428,12 +38457,18 @@
             "additionalProperties": false
           }
         },
-        "firstSteps": {
+        "notices": {
           "type": "array",
           "items": {
             "type": "object",
             "properties": {
               "key": {
+                "type": "string"
+              },
+              "occasion": {
+                "type": "string"
+              },
+              "tone": {
                 "type": "string"
               },
               "name": {
@@ -38497,6 +38532,8 @@
             },
             "required": [
               "key",
+              "occasion",
+              "tone",
               "name",
               "description",
               "action",
@@ -39317,12 +39354,18 @@
                   "additionalProperties": false
                 }
               },
-              "firstSteps": {
+              "notices": {
                 "type": "array",
                 "items": {
                   "type": "object",
                   "properties": {
                     "key": {
+                      "type": "string"
+                    },
+                    "occasion": {
+                      "type": "string"
+                    },
+                    "tone": {
                       "type": "string"
                     },
                     "name": {
@@ -39386,6 +39429,8 @@
                   },
                   "required": [
                     "key",
+                    "occasion",
+                    "tone",
                     "name",
                     "description",
                     "action",

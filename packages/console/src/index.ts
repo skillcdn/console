@@ -141,12 +141,6 @@ export {
 export { describeEvent, EventFeed, type EventFeedProps } from "./components/event-feed.js";
 export { isPicture } from "./components/files.js";
 export {
-  FirstSteps,
-  type FirstStepsProps,
-  type FirstStepToDo,
-  firstStepsToDo,
-} from "./components/first-steps.js";
-export {
   GoalForm,
   type GoalFormProps,
   GoalList,
@@ -243,6 +237,12 @@ export {
   performBridgeCall,
   readTheme,
 } from "./components/plugin-frame.js";
+export {
+  type NoticeToShow,
+  PluginNotices,
+  type PluginNoticesProps,
+  pluginNoticesToShow,
+} from "./components/plugin-notices.js";
 export {
   keyOf,
   MemberList,
