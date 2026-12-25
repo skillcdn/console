@@ -2063,8 +2063,8 @@ export const pluginInstalls = pgTable(
     projects: jsonb().$type<"all" | string[]>().notNull().default(sql`'"all"'::jsonb`),
     /** The settings' values, by key, without the secrets, which are in `plugin_secrets`. */
     settings: jsonb().$type<Record<string, unknown>>().notNull().default({}),
-    /** The notices that stand for everyone they are for (ADR-0337), by their keys, each with what the plugin said as it showed it. */
-    notices: jsonb().$type<Record<string, NoticeSaid>>().notNull().default({}),
+    /** The notices that stand for everyone they are for (ADR-0337), by their keys, each by the items it stands for, with what the plugin said as it showed it. */
+    notices: jsonb().$type<Record<string, NoticeItems>>().notNull().default({}),
     enabledAt: instant(),
     enabledBy: uuid().references(() => people.id),
     disabledAt: instant(),
@@ -2128,8 +2128,12 @@ export interface NoticeSaid {
   readonly until?: string | undefined;
 }
 
+/** What a notice says to everyone it is for, by the item each is about (`""` for the one that is about none), and since when each stands. */
+export type NoticeItems = Readonly<Record<string, NoticeSaid & { readonly shownAt: string }>>;
+
 /**
- * How a member stands to a notice of a plugin (ADR-0337), for one occasion of it: it was shown to
+ * How a member stands to a notice of a plugin (ADR-0337), for one item of it, which of several
+ * things it is (`""` where the plugin names none), and one occasion of that: it was shown to
  * them by name (`shown_at`, with what it said); it is over for them, as the plugin said
  * (`cleared_at`); they closed it (`closed_at`); they were told of it, once, by the event
  * `told_event_id`, and when they last were, whatever it was about (`told_at`). No row says that
@@ -2148,6 +2152,7 @@ export const pluginNotices = pgTable(
     personId: uuid()
       .notNull()
       .references(() => people.id, { onDelete: "cascade" }),
+    item: text().notNull().default(""),
     occasion: text().notNull().default(""),
     shownAt: instant(),
     said: jsonb().$type<Omit<NoticeSaid, "occasion">>(),
@@ -2157,7 +2162,9 @@ export const pluginNotices = pgTable(
     toldAt: instant(),
   },
   (table) => [
-    primaryKey({ columns: [table.workspaceId, table.pluginKey, table.notice, table.personId] }),
+    primaryKey({
+      columns: [table.workspaceId, table.pluginKey, table.notice, table.personId, table.item],
+    }),
     index("plugin_notices_person_idx").on(table.personId),
   ],
 );

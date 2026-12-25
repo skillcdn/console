@@ -36027,6 +36027,9 @@
               "key": {
                 "type": "string"
               },
+              "item": {
+                "type": "string"
+              },
               "occasion": {
                 "type": "string"
               },
@@ -36094,6 +36097,7 @@
             },
             "required": [
               "key",
+              "item",
               "occasion",
               "tone",
               "name",
@@ -37711,12 +37715,17 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
+        "item": {
+          "type": "string",
+          "maxLength": 100
+        },
         "occasion": {
           "type": "string",
           "maxLength": 100
         }
       },
       "required": [
+        "item",
         "occasion"
       ]
     },
@@ -37725,6 +37734,9 @@
       "type": "object",
       "properties": {
         "key": {
+          "type": "string"
+        },
+        "item": {
           "type": "string"
         },
         "occasion": {
@@ -37794,6 +37806,7 @@
       },
       "required": [
         "key",
+        "item",
         "occasion",
         "tone",
         "name",
@@ -38647,6 +38660,9 @@
               "key": {
                 "type": "string"
               },
+              "item": {
+                "type": "string"
+              },
               "occasion": {
                 "type": "string"
               },
@@ -38714,6 +38730,7 @@
             },
             "required": [
               "key",
+              "item",
               "occasion",
               "tone",
               "name",
@@ -39544,6 +39561,9 @@
                     "key": {
                       "type": "string"
                     },
+                    "item": {
+                      "type": "string"
+                    },
                     "occasion": {
                       "type": "string"
                     },
@@ -39611,6 +39631,7 @@
                   },
                   "required": [
                     "key",
+                    "item",
                     "occasion",
                     "tone",
                     "name",

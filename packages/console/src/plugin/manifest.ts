@@ -7,10 +7,11 @@ import {
   MAX_PROJECT_KEY_LENGTH,
   MAX_PROJECT_NAME_LENGTH,
 } from "../limits.js";
-import { hasForbiddenCodePoint } from "../text.js";
+import { firstOf, hasForbiddenCodePoint, withoutForbiddenCodePoints } from "../text.js";
 import { PLUGIN_WIDGET_SIZE_NAMES, type PluginWidgetSizeName } from "./bridge.js";
 import { isPluginCapability } from "./capabilities.js";
 import {
+  MAX_NOTICE_VALUE_LENGTH,
   MAX_NOTICE_VALUES,
   MAX_PLUGIN_AGENT_NOTE_LENGTH,
   MAX_PLUGIN_CAPABILITIES,
@@ -578,6 +579,21 @@ export const noticeTextWith = (
   text.replaceAll(NOTICE_VALUE, (whole, name: string) =>
     Object.hasOwn(values, name) ? String(values[name]) : whole,
   );
+
+/**
+ * A value as it stands in a notice: on one line, without what no text of the console holds, and
+ * cut at `MAX_NOTICE_VALUE_LENGTH`; of one that says nothing, an ellipsis. It is somebody's words
+ * maybe, a title or a name, which the plugin that carries it does not choose, and one that is
+ * long, or was left empty, keeps nobody from the notice.
+ */
+export const noticeValueOf = (text: string): string => {
+  const line = withoutForbiddenCodePoints(text.replaceAll(/\s+/g, " ")).trim();
+  return line.length > MAX_NOTICE_VALUE_LENGTH
+    ? `${firstOf(line, MAX_NOTICE_VALUE_LENGTH - 1).trimEnd()}…`
+    : line === ""
+      ? "…"
+      : line;
+};
 
 /**
  * Something the plugin has to say to a member on the console's front page (ADR-0337), an account

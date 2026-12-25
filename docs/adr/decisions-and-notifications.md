@@ -77,8 +77,11 @@ Spec: [plugins/capabilities.md](../specs/plugins/capabilities.md), "Capabilities
 
 What a plugin has to say to a member, an account to link before it is of use to them or a connection that broke, is a notice its manifest declares, with its words and whom it is for: whoever holds its roles, the administrators, or those the plugin names.
 The plugin says that it stands and when it is over, for everyone or for some, by no capability; the console reads whom that is by the roles a member holds, not by administering alone, and by there being a page or a command for them to see to it, where it needs one.
-The console shows it on their front page until it is over or closed, and tells them of it once for each occasion and once an hour at most, by a notification a plugin may carry on (ADR-0071).
+The console shows it on their front page until it is over or closed, and tells them of it once for each occasion, by a notification a plugin may carry on (ADR-0071): of the same thing once an hour at most, and of one notice, whatever it is about, once in five minutes.
+It may be about several things at once, each an item that stands, is closed and is over on its own; what is new of them is told together.
 Why: whoever joins or is given a role later is shown it too, and the console sees them come; one way for every plugin to say a thing is one place to look, one look and one kind to turn off, and what a plugin may say is read by the administrator who enables it.
+With one thing at a time, a second document shared with a member took the first off their page unseen.
+Rejected: a bound on how many people a notice reaches, where what needs one is how much one reader has before them.
 Rejected: words a plugin writes as it goes, which makes the bell and the page a plugin's to fill, but for a few values within one sentence; a widget, which stands among a person's tiles for what takes a minute; a way of its own for each purpose, a first step, a warning, a word to one member; a notice that cannot be closed, or is told again for the same thing, since who closed it has answered.
 Spec: [plugins/notices.md](../specs/plugins/notices.md).
 

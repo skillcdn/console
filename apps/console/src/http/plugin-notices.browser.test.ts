@@ -78,6 +78,44 @@ describe("the notices over the front page in a browser", () => {
       .toEqual(["The door does not open", "Guests are on the list"]);
     await page.getByRole("button", { name: "Close: The door does not open" }).press("Enter");
     await expect.poll(() => names(page), HEARD).toEqual(["Guests are on the list"]);
+
+    // Several of one notice, each about a thing of its own, are told apart by what each says, and
+    // one is closed without the others.
+    await says(page, "clear", "guests", "--who", id);
+    for (const [item, host] of [
+      ["friday", "Bob"],
+      ["saturday", "Carol"],
+      ["sunday", "Dana"],
+    ] as const) {
+      await says(
+        page,
+        "show",
+        "guests",
+        "--who",
+        id,
+        "--item",
+        item,
+        "--host",
+        host,
+        "--count",
+        "2",
+      );
+    }
+    const closes = () =>
+      page.evaluate<string[]>(
+        "[...document.querySelectorAll('[data-close]')].map((one) => one.getAttribute('aria-label'))",
+      );
+    const closeOf = (host: string) => `Close: Guests are on the list, ${host} asked 2 to come.`;
+    await expect.poll(closes, HEARD).toEqual([closeOf("Dana"), closeOf("Carol"), closeOf("Bob")]);
+    // The way to one of several is the page with that one after it.
+    await says(page, "show", "door-stuck", "--item", "front/door");
+    const way = page.locator('.sc-notice a[href="/plugins/club/door/front%2Fdoor"]');
+    await expect.poll(() => way.count(), HEARD).toBe(1);
+    await says(page, "clear", "door-stuck");
+    await expect.poll(() => way.count(), HEARD).toBe(0);
+    await page.getByRole("button", { name: closeOf("Carol") }).press("Enter");
+    await expect.poll(closes, HEARD).toEqual([closeOf("Dana"), closeOf("Bob")]);
+    await expect.poll(() => focused(page), HEARD).toBe(closeOf("Bob"));
     await page.context().close();
   });
 });

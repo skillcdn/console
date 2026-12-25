@@ -38,12 +38,13 @@ import {
   isPluginSecretKey,
   type LinkTarget,
   legacyWidgetSize,
+  MAX_NOTICE_ITEM_LENGTH,
   MAX_NOTICE_OCCASION_LENGTH,
   MAX_NOTICE_PEOPLE,
-  MAX_NOTICE_VALUE_LENGTH,
   MAX_NOTICE_VALUES,
   MAX_PLUGIN_EVENT_BYTES,
   noticeTextWith,
+  noticeValueOf,
   noticeValuesIn,
   PLUGIN_COMMAND_MS,
   PLUGIN_ENDPOINT_MS,
@@ -104,20 +105,25 @@ import {
 } from "../db/queries/plugin-board.js";
 import {
   activeMembers,
+  clearNoticeForAll,
+  forgetOld,
+  type ItemsForAll,
   isPast,
-  isToTell,
-  membersOfNotice,
+  itemsOf,
+  itemsToTell,
+  NO_ITEM,
   NO_OCCASION,
-  type NoticeOnly,
+  type NoticeRef,
   type NoticeSaid,
   noticesOfMember,
   noticesShownByName,
   saysTheSame,
-  setNoticeForAll,
   settleNotice,
   showNoticeTo,
-  standsFor,
+  showNoticeToAll,
+  standingItems,
   takeNoticeBack,
+  tellingsOfNotice,
   tellOfNotice,
   unsettleNotice,
 } from "../db/queries/plugin-notices.js";
@@ -176,7 +182,13 @@ import type { DispatchTarget } from "./dispatcher.js";
 import { carriesConsoleCredential } from "./endpoint-headers.js";
 import { type FrameHolds, frameHoldsOf } from "./frame-holds.js";
 import type { ContextCall, PluginHost } from "./host.js";
-import { isForMember, NOTICE_TOLD_AT_ONCE, type NoticeMember, waysOf } from "./notices.js";
+import {
+  isForMember,
+  NOTICE_EVENTS_A_PASS,
+  NOTICE_TOLD_AT_ONCE,
+  type NoticeMember,
+  waysOf,
+} from "./notices.js";
 import { type OpenedSecret, Outbound } from "./outbound.js";
 import { type CallResult, measure, type PluginCall, UNAVAILABLE } from "./protocol.js";
 import { createRateLimiter, type RateLimiter } from "./rate.js";
@@ -235,6 +247,11 @@ const noticeLine = (max: number) =>
     .max(max)
     .refine((text) => !hasForbiddenCodePoint(text), "holds control characters");
 const noticeOccasion = noticeLine(MAX_NOTICE_OCCASION_LENGTH).optional();
+/** It stands in the address of the notice's page, where a dot or two are no name. */
+const noticeItem = noticeLine(MAX_NOTICE_ITEM_LENGTH)
+  .refine((text) => text !== "." && text !== "..", "is no name in an address")
+  .optional();
+const noticeValue = z.string().transform(noticeValueOf);
 /** Until when a notice stands, as the console keeps it: in UTC, and of a year its database reads too. */
 const noticeUntil = z.iso
   .datetime({ offset: true })
@@ -247,15 +264,20 @@ const noticeUntil = z.iso
   .optional();
 /** What a plugin says as it shows a notice, and as it clears one (ADR-0337). */
 const noticeShown = z.strictObject({
+  item: noticeItem,
   people: noticePeople,
   occasion: noticeOccasion,
   values: z
-    .record(z.string(), z.union([z.number(), noticeLine(MAX_NOTICE_VALUE_LENGTH)]))
+    .record(z.string(), z.union([z.number(), noticeValue]))
     .refine((values) => Object.keys(values).length <= MAX_NOTICE_VALUES, "holds too many values")
     .optional(),
   until: noticeUntil,
 });
-const noticeCleared = z.strictObject({ people: noticePeople, occasion: noticeOccasion });
+const noticeCleared = z.strictObject({
+  item: noticeItem,
+  people: noticePeople,
+  occasion: noticeOccasion,
+});
 type NoticeShown = z.infer<typeof noticeShown>;
 
 /** A description of a notice with the values it was shown with, in each language. */
@@ -272,9 +294,9 @@ const describedWith = (
         ]),
       );
 
-/** What a notice says to everyone it is for, where it stands for them: one the manifest has for those the plugin names never does. */
-const saidToAll = (notice: PluginNotice, install: PluginInstallRecord): NoticeSaid | undefined =>
-  notice.to === "named" ? undefined : install.notices[notice.key];
+/** What a notice says to everyone it is for, by the items it stands for: one the manifest has for those the plugin names never does. */
+const saidToAll = (notice: PluginNotice, install: PluginInstallRecord): ItemsForAll =>
+  notice.to === "named" ? new Map() : itemsOf(install.notices, notice.key);
 
 /** Everything the registry has to say against a plugin. */
 const problemsOf = (entry: Entry): string[] =>
@@ -1258,7 +1280,7 @@ export class Plugins {
       return [];
     }
     const candidates = manifest.notices.filter(
-      (notice) => notice.to === "named" || saidToAll(notice, install) !== undefined,
+      (notice) => notice.to === "named" || saidToAll(notice, install).size > 0,
     );
     if (candidates.length === 0) {
       return [];
@@ -1275,35 +1297,38 @@ export class Plugins {
     const plugin = { manifest, commands: description.commands, consent: install.consent };
     const now = this.options.clock.now();
     return candidates.flatMap((notice) => {
-      const said = standsFor(saidToAll(notice, install), rows.get(notice.key), now);
-      return said === undefined || !isForMember(notice, member, plugin)
-        ? []
-        : {
-            key: notice.key,
-            occasion: said.occasion,
-            tone: notice.tone,
-            name: notice.name,
-            description: describedWith(notice.description, said.values),
-            action: notice.action ?? null,
-            glyph: isIconName(notice.glyph) ? notice.glyph : null,
-            image:
-              notice.image === undefined || entry.version === undefined
-                ? null
-                : pluginPath(entry.key, "web", entry.version, ...notice.image.split("/")),
-            ...waysOf(notice, member, plugin),
-          };
+      if (!isForMember(notice, member, plugin)) {
+        return [];
+      }
+      return standingItems(saidToAll(notice, install), rows.get(notice.key), now).map(
+        ({ item, said }) => ({
+          key: notice.key,
+          item,
+          occasion: said.occasion,
+          tone: notice.tone,
+          name: notice.name,
+          description: describedWith(notice.description, said.values),
+          action: notice.action ?? null,
+          glyph: isIconName(notice.glyph) ? notice.glyph : null,
+          image:
+            notice.image === undefined || entry.version === undefined
+              ? null
+              : pluginPath(entry.key, "web", entry.version, ...notice.image.split("/")),
+          ...waysOf(notice, member, plugin),
+        }),
+      );
     });
   }
 
   /**
-   * A member closes a notice of an enabled plugin, for the occasion they were shown it for: one
-   * that stands for another by now is one they have not seen, and stays. Answers whether the
-   * manifest declares it.
+   * A member closes a notice of an enabled plugin, of the item and for the occasion they were
+   * shown it for: one that stands for another by now is one they have not seen, and stays. Answers
+   * whether the manifest declares it.
    */
   async closeNotice(
     key: string,
     noticeKey: string,
-    occasion: string,
+    { item, occasion }: { readonly item: string; readonly occasion: string },
     person: PersonRecord,
   ): Promise<boolean> {
     const workspace = await this.options.workspace();
@@ -1316,19 +1341,21 @@ export class Plugins {
     const ref = { workspaceId: workspace.id, plugin: key, notice: noticeKey };
     const now = this.options.clock.now();
     if (notice.to === "named") {
-      await takeNoticeBack(database, ref, [person.id], "closedAt", { occasion }, now);
+      await takeNoticeBack(database, ref, [person.id], "closedAt", { item, occasion }, now);
     } else {
-      await settleNotice(database, ref, [person.id], "closedAt", occasion, now);
+      await settleNotice(database, ref, [person.id], "closedAt", { item, occasion }, now);
     }
     return true;
   }
 
   /**
    * Tells of the notices that stand, each member one is for who was not told of this occasion of
-   * it, and takes back those whose time is up: how many were told.
+   * it, once for all the items that are new to them, takes back those whose time is up, and
+   * forgets what was over long ago: how many were told. One that fails keeps none of the others
+   * waiting.
    */
   async tellOfNotices(now: Date): Promise<number> {
-    const { database } = this.options;
+    const { database, logger } = this.options;
     const workspace = await this.options.workspace();
     let told = 0;
     for (const install of await this.installsOf(workspace.id)) {
@@ -1348,56 +1375,80 @@ export class Plugins {
         read ??= this.noticeMembers(workspace.id, install.key, manifest);
         return (await read).filter((member) => isForMember(notice, member, plugin));
       };
+      const at = { workspaceId: workspace.id, plugin: install.key };
       for (const notice of manifest.notices) {
-        const ref = { workspaceId: workspace.id, plugin: install.key, notice: notice.key };
-        const everyone = install.notices[notice.key];
-        if (everyone !== undefined && (notice.to === "named" || isPast(everyone, now))) {
-          // Its time is up, unless the plugin showed it anew since this was read; or a version
-          // before showed it to everyone and this one names whom.
-          const audience = (await membersFor(notice)).map((member) => member.id);
-          const only = { past: notice.to !== "named" };
-          await setNoticeForAll(database, ref, undefined, audience, now, only);
-          continue;
-        }
-        if (notice.to !== "named" && everyone === undefined) {
-          continue;
-        }
-        const rows = await membersOfNotice(database, ref);
-        if (notice.to === "named") {
-          const over = [...rows.values()].filter(
-            (row) => row.clearedAt === null && isPast(row.said, now),
+        const items = itemsOf(install.notices, notice.key);
+        const ref = { ...at, notice: notice.key };
+        try {
+          told += await this.tellOfOne(ref, notice, items, () => membersFor(notice), now);
+        } catch (error) {
+          logger.warn(
+            { err: error, plugin: install.key, notice: notice.key },
+            "members were not told of a plugin's notice",
           );
-          if (over.length > 0) {
-            const persons = over.map((row) => row.personId);
-            await takeNoticeBack(database, ref, persons, "clearedAt", { past: true }, now);
-          }
-        }
-        if (!notice.tell) {
-          continue;
-        }
-        const among = (id: string) => isToTell(everyone, rows.get(id), now);
-        // Whom it was shown to by name is read of the rows alone: nobody else is asked about.
-        if (notice.to === "named" && ![...rows.keys()].some(among)) {
-          continue;
-        }
-        const personIds = (await membersFor(notice))
-          .filter((member) => among(member.id))
-          .slice(0, NOTICE_TOLD_AT_ONCE)
-          .map((member) => member.id);
-        if (personIds.length > 0) {
-          told += await tellOfNotice(database, ref, {
-            personIds,
-            everyone: everyone !== undefined,
-            notice: {
-              key: notice.key,
-              name: notice.name,
-              ...(notice.page === undefined ? {} : { page: notice.page }),
-              ...(notice.command === undefined ? {} : { command: notice.command }),
-            },
-            now,
-          });
         }
       }
+      try {
+        await forgetOld(database, at);
+      } catch (error) {
+        logger.warn({ err: error, plugin: install.key }, "a plugin's old notices were kept");
+      }
+    }
+    return told;
+  }
+
+  /** Tells of one notice, by what it says to everyone and whom it is for, and takes back what of it has its time up: how many were told. */
+  private async tellOfOne(
+    ref: NoticeRef,
+    notice: PluginNotice,
+    said: ItemsForAll,
+    membersFor: () => Promise<readonly { readonly id: string }[]>,
+    now: Date,
+  ): Promise<number> {
+    const { database } = this.options;
+    const isOver = (one: Pick<NoticeSaid, "until"> | null) => isPast(one, now);
+    const items = new Map([...said].filter(([, one]) => notice.to !== "named" && !isOver(one)));
+    if (items.size < said.size) {
+      // Its time is up, unless the plugin showed it anew since this was read; or a version
+      // before showed it to everyone and this one names whom.
+      const audience = (await membersFor()).map((member) => member.id);
+      await clearNoticeForAll(database, ref, audience, now, { past: notice.to !== "named" });
+    }
+    if (notice.to !== "named" && items.size === 0) {
+      return 0;
+    }
+    const tellings = await tellingsOfNotice(database, ref, items, now);
+    if (notice.to === "named") {
+      const over = [...tellings.rows].flatMap(([id, rows]) =>
+        [...rows.values()].some((row) => isOver(row.said)) ? [id] : [],
+      );
+      if (over.length > 0) {
+        await takeNoticeBack(database, ref, over, "clearedAt", { past: true }, now);
+      }
+    }
+    const among = (id: string) => itemsToTell(tellings, id, now).length > 0;
+    // Whom it was shown to by name is read of the rows alone: nobody else is asked about.
+    if (!notice.tell || (notice.to === "named" && ![...tellings.rows.keys()].some(among))) {
+      return 0;
+    }
+    const crowd = (await membersFor())
+      .filter((member) => among(member.id))
+      .slice(0, NOTICE_TOLD_AT_ONCE * NOTICE_EVENTS_A_PASS)
+      .map((member) => member.id);
+    let told = 0;
+    for (let event = 0; event * NOTICE_TOLD_AT_ONCE < crowd.length; event += 1) {
+      told += await tellOfNotice(database, ref, {
+        personIds: crowd.slice(event * NOTICE_TOLD_AT_ONCE, (event + 1) * NOTICE_TOLD_AT_ONCE),
+        everyone: items.size > 0,
+        notice: {
+          key: notice.key,
+          name: notice.name,
+          ...(notice.page === undefined ? {} : { page: notice.page }),
+          ...(notice.command === undefined ? {} : { command: notice.command }),
+        },
+        // Whom an event told is found by its moment too, so each has one of its own.
+        now: new Date(now.getTime() + event),
+      });
     }
     return told;
   }
@@ -2885,16 +2936,13 @@ export class Plugins {
     if (method === "list") {
       const now = this.options.clock.now();
       const named = await noticesShownByName(database, install.workspaceId, install.key, now);
-      return manifest.notices.map((notice) => {
-        const said = saidToAll(notice, install);
-        return {
-          key: notice.key,
-          shown:
-            notice.to === "named"
-              ? named.has(notice.key)
-              : said !== undefined && !isPast(said, now),
-        };
-      });
+      return manifest.notices.map((notice) => ({
+        key: notice.key,
+        shown:
+          notice.to === "named"
+            ? named.has(notice.key)
+            : [...saidToAll(notice, install).values()].some((said) => !isPast(said, now)),
+      }));
     }
     if (method !== "show" && method !== "clear") {
       throw refused(`notices.${method} is not a call`);
@@ -2909,27 +2957,28 @@ export class Plugins {
       throw refused(`notices.${method}: ${issue?.path.join(".") ?? ""}: ${issue?.message ?? ""}`);
     }
     const said: NoticeShown = given.data;
-    const { people, occasion } = said;
+    const { item, people, occasion } = said;
     const now = this.options.clock.now();
     const ref = { workspaceId: install.workspaceId, plugin: install.key, notice: notice.key };
     if (method === "clear") {
       if (notice.to === "named") {
-        await takeNoticeBack(database, ref, people, "clearedAt", { occasion }, now);
+        await takeNoticeBack(database, ref, people, "clearedAt", { item, occasion }, now);
       } else if (people !== undefined) {
-        await settleNotice(database, ref, people, "clearedAt", occasion, now);
-      } else {
-        await this.showToAll(notice, install, description, undefined, now, { occasion });
+        await settleNotice(database, ref, people, "clearedAt", { item, occasion }, now);
+      } else if (saidToAll(notice, install).size > 0) {
+        const audience = await this.audienceOf(notice, install, description);
+        await clearNoticeForAll(database, ref, audience, now, { item, occasion });
       }
       return null;
     }
     if (notice.to !== "named" && people !== undefined) {
       if ([occasion, said.values, said.until].some((one) => one !== undefined)) {
         throw refused(
-          `the notice ${notice.key} says one thing to all it is for: with people, it stands for them again and nothing else is said`,
+          `the notice ${notice.key} says one thing to all it is for: with people, it stands for them again, and nothing else is said but which item`,
         );
       }
-      await unsettleNotice(database, ref, people);
-      return null;
+      await unsettleNotice(database, ref, people, item);
+      return { gaveWay: 0 };
     }
     const wanted = new Set(
       Object.values(notice.description).flatMap((text) => noticeValuesIn(text ?? "")),
@@ -2950,43 +2999,34 @@ export class Plugins {
       ...(said.until === undefined ? {} : { until: said.until }),
     };
     if (notice.to !== "named") {
-      await this.showToAll(notice, install, description, shown, now);
-      return null;
+      if (saysTheSame(saidToAll(notice, install).get(item ?? NO_ITEM), shown)) {
+        return { gaveWay: 0 };
+      }
+      const audience = await this.audienceOf(notice, install, description);
+      const gaveWay = await showNoticeToAll(database, ref, item ?? NO_ITEM, shown, audience, now);
+      return { gaveWay };
     }
     if (people === undefined) {
       throw refused(`the notice ${notice.key} is for those the plugin names: people says whom`);
     }
-    await showNoticeTo(database, ref, people, shown, now);
-    return null;
+    return { gaveWay: await showNoticeTo(database, ref, item ?? NO_ITEM, people, shown, now) };
   }
 
-  /** Shows a notice to everyone it is for, or clears it for them all, where what stands is `only` that; whoever it is for has their front page read again. */
-  private async showToAll(
+  /** Whom a notice for everyone, or for the administrators, is for now: their front page is another once it changes. */
+  private async audienceOf(
     notice: PluginNotice,
     install: PluginInstallRecord,
     description: PluginDescription | undefined,
-    said: NoticeSaid | undefined,
-    now: Date,
-    only?: NoticeOnly,
-  ): Promise<void> {
+  ): Promise<readonly string[]> {
     const { manifest } = this.entries.get(install.key) ?? {};
-    if (
-      manifest === undefined ||
-      description === undefined ||
-      saysTheSame(install.notices[notice.key], said)
-    ) {
-      return;
+    if (manifest === undefined || description === undefined) {
+      return [];
     }
     const plugin = { manifest, commands: description.commands, consent: install.consent };
     const members = await this.noticeMembers(install.workspaceId, install.key, manifest);
-    await setNoticeForAll(
-      this.options.database,
-      { workspaceId: install.workspaceId, plugin: install.key, notice: notice.key },
-      said,
-      members.filter((member) => isForMember(notice, member, plugin)).map((member) => member.id),
-      now,
-      only,
-    );
+    return members
+      .filter((member) => isForMember(notice, member, plugin))
+      .map((member) => member.id);
   }
 
   /** Decides and performs a call on `ctx`: by the capabilities consented to, then by what is built. */

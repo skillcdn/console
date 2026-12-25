@@ -90,6 +90,7 @@ export {
   localizedText,
   type ManifestParse,
   noticeTextWith,
+  noticeValueOf,
   noticeValuesIn,
   PLUGIN_API_MAJORS,
   PLUGIN_BOARD_NEEDS,

@@ -433,16 +433,36 @@ export interface PicturePreview {
 /** One of the manifest's notices as it stands in this console (`ctx.console.notices.list`). */
 export interface PluginNoticeStanding {
   readonly key: string;
-  /** Whether it stands, as `show` and `clear` left it: for whoever it is for, or for anyone it was shown to by name. */
+  /** Whether it stands, as `show` and `clear` left it, for whoever it is for; one shown by name, for anyone still, which it does not once each of them closed it. */
   readonly shown: boolean;
+}
+
+/** What came of a notice as it was shown. */
+export interface PluginNoticeAnswer {
+  /**
+   * How many items of the notice, of all the members it was shown to, stand no more, since more
+   * than `MAX_NOTICE_ITEMS` would have: a plugin that would have them seen says how many there are
+   * in one notice, and shows them on its page.
+   */
+  readonly gaveWay: number;
 }
 
 /** What a plugin says as it shows a notice (`ctx.console.notices.show`). */
 export interface PluginNoticeShown {
   /**
-   * Whom it is shown to, up to `MAX_NOTICE_PEOPLE` ids, for a notice for those it names. For one
-   * for everyone or the administrators: whom it stands for again, after it was cleared for them,
-   * and then nothing else is said.
+   * Which of several things it is about, by the plugin's own id: a document, a connection. Each
+   * item stands beside the others, says what it was shown with, is closed and is over on its own,
+   * `MAX_NOTICE_ITEMS` at once for a member, of more the one shown first giving way. Left out, the
+   * notice says one thing at a time, and what it is shown with next takes the place of that. It
+   * goes to whoever the notice is shown to, as `occasion` does: the button of the notice leads to
+   * its page with the item after it, which the page's frame has as its `path`.
+   */
+  readonly item?: string | undefined;
+  /**
+   * Whom it is shown to, up to `MAX_NOTICE_PEOPLE` ids a call, for a notice for those it names:
+   * beside whoever it was shown to before, each with what they were shown it with. For one for
+   * everyone or the administrators: whom it stands for again, after it was cleared for them, and
+   * then nothing else is said, but which `item`.
    */
   readonly people?: readonly string[] | undefined;
   /**
@@ -452,7 +472,7 @@ export interface PluginNoticeShown {
    * notice is shown to, though no page shows it, so it holds nothing they may not read.
    */
   readonly occasion?: string | undefined;
-  /** What stands in its description, by name: a text or a number for each `{name}` it holds, and no other. */
+  /** What stands in its description, by name: a text or a number for each `{name}` it holds, and no other. A text is put on one line, of a long one the first `MAX_NOTICE_VALUE_LENGTH` characters are shown, and of an empty one an ellipsis. */
   readonly values?: Readonly<Record<string, string | number>> | undefined;
   /** Until when it stands where nothing clears it before, a moment as ISO 8601 writes one with its offset. */
   readonly until?: string | undefined;
@@ -523,11 +543,12 @@ export interface PluginConsole {
     /** Every notice the manifest declares, and whether each stands here. */
     list(): Promise<readonly PluginNoticeStanding[]>;
     /** The notice stands, for everyone it is for or for the people named, and says these values. */
-    show(notice: string, shown?: PluginNoticeShown): Promise<void>;
+    show(notice: string, shown?: PluginNoticeShown): Promise<PluginNoticeAnswer>;
     /**
      * It is over: for everyone, or for the `people` named, who did what it asks, up to
-     * `MAX_NOTICE_PEOPLE` ids, one of nobody here passed over. Of a notice for everyone that does
-     * not stand yet, `people` says who has nothing to do in it, for the `occasion` it will be shown
+     * `MAX_NOTICE_PEOPLE` ids, one of nobody here passed over; of the `item` named, or of every
+     * one that stands. Of a notice for everyone that does not stand yet, `people` says who has
+     * nothing to do in it, for the `occasion`, and the `item` where there is one, it will be shown
      * for: a plugin first says who did a thing already, and shows the notice after. While it
      * stands, a `clear` for an `occasion` that is not the one it stands for changes nothing, so
      * that what is over late does not take back what was shown since; one that names none is of
@@ -537,6 +558,7 @@ export interface PluginConsole {
     clear(
       notice: string,
       whose?: {
+        readonly item?: string | undefined;
         readonly people?: readonly string[] | undefined;
         readonly occasion?: string | undefined;
       },

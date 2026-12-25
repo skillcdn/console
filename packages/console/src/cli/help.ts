@@ -1198,7 +1198,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         usage: "plugin <key> close-notice <notice>",
         synopsis: "Closes a notice, once read.",
         about:
-          "Closes a notice of the plugin's for you alone, by the key console plugin <key> names it with: you are not shown it again unless the plugin says it anew. A notice with a command is over once that did what it asks, and needs no closing.",
+          "Closes a notice of the plugin's for you alone, by the key console plugin <key> names it with: you are not shown it again unless the plugin says it anew. One about several things is closed for all of them, and the answer says which. A notice with a command is over once that did what it asks, and needs no closing.",
       },
       records: {
         usage:

@@ -4,6 +4,7 @@ import {
   agentPath,
   pluginPath,
   REST_ROUTES,
+  type RestEvent,
   type RestPluginGrant,
   restEventsSchema,
   restNotificationsSchema,
@@ -12,12 +13,29 @@ import {
   restSignalsSchema,
   restWorkspaceSchema,
 } from "@skillcdn/console/api";
-import { eq, inArray, sql } from "drizzle-orm";
+import {
+  MAX_NOTICE_ITEM_LENGTH,
+  MAX_NOTICE_ITEMS,
+  MAX_NOTICE_VALUE_LENGTH,
+} from "@skillcdn/console/plugin";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf, type Transaction } from "../db/client.js";
+import {
+  type NoticeRef,
+  settleNotice,
+  showNoticeTo,
+  takeNoticeBack,
+  tellOfNotice,
+} from "../db/queries/plugin-notices.js";
 import { people, pluginGrants, pluginInstalls, pluginNotices, workspaces } from "../db/schema.js";
 import type { BoardWakes } from "../jobs/board-wakes.js";
-import { isForMember, NOTICE_TOLD_AT_ONCE, waysOf } from "../plugins/notices.js";
+import {
+  isForMember,
+  NOTICE_EVENTS_A_PASS,
+  NOTICE_TOLD_AT_ONCE,
+  waysOf,
+} from "../plugins/notices.js";
 import { apiOf, bearer, errorOf, wakesOf } from "../testing/api.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
 import { SIGN_IN_URL } from "../testing/harness.js";
@@ -45,7 +63,8 @@ const h = pluginsOn(
 const { get, send, readAs, sendAs, idOf, tokenOf, makeAgent } = apiOf(h);
 const { enable, detailOf, grantTo, invoke, invoked } = pluginApiOf(h);
 const RADIO = "outbound:webrtc";
-const HOUR = 3_600_000;
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 let wakes: BoardWakes;
 let alice: string;
@@ -61,8 +80,8 @@ const whom = (who: readonly string[]) => who.flatMap((id) => ["--who", id]);
 const show = (...argv: readonly string[]) => invoked(carol, "club", ["show", ...argv]);
 const clear = (...argv: readonly string[]) => invoked(carol, "club", ["clear", ...argv]);
 /** Closes a notice, as a member was shown it. */
-const close = (as: string | Record<string, string>, notice: string, occasion = "") =>
-  send(as, "POST", pluginPath("club", "notices", notice, "close"), { occasion });
+const close = (as: string | Record<string, string>, notice: string, occasion = "", item = "") =>
+  send(as, "POST", pluginPath("club", "notices", notice, "close"), { item, occasion });
 /** The notices a member is shown, by their keys, in the listing the pages read. */
 const shown = async (as: string) =>
   (await readAs(restPluginsSchema, as, REST_ROUTES.plugins)).items
@@ -127,10 +146,50 @@ const tellingMeanwhile = async (
   });
   await sweeping;
 };
-const notified = async () =>
-  (await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=0`)).items.filter(
-    (event) => event.kind === "plugin.notified",
+/** A notice of the plugin's, as the database's own calls name it. */
+const refOf = async (notice: string): Promise<NoticeRef> => {
+  const [{ workspaceId } = { workspaceId: "" }] = await drizzleOf(h.database)
+    .select({ workspaceId: people.workspaceId })
+    .from(people)
+    .where(eq(people.id, bobId));
+  return { workspaceId, plugin: "club", notice };
+};
+/** So many members more, each in the plugin's role, who are gone once this is done. */
+const withCrowd = async (count: number, during: (ids: readonly string[]) => Promise<unknown>) => {
+  const { workspaceId } = await refOf("");
+  const handle = drizzleOf(h.database);
+  const crowd = await handle
+    .insert(people)
+    .values(
+      Array.from({ length: count }, (_, at) => ({
+        workspaceId,
+        host: "gh",
+        hostAccountId: `crowd-${at}`,
+        login: `crowd-${at}`,
+        lastLoginAt: new Date(),
+      })),
+    )
+    .returning({ id: people.id });
+  const ids = crowd.map(({ id }) => id);
+  await handle
+    .insert(pluginGrants)
+    .values(ids.map((personId) => ({ workspaceId, pluginKey: "club", role: "member", personId })));
+  await during(ids);
+  await handle.delete(people).where(inArray(people.id, ids));
+};
+/** The events that told of a notice, oldest first, of every page of the feed. */
+const notified = async (after = 0): Promise<RestEvent[]> => {
+  const { items } = await readAs(
+    restEventsSchema,
+    alice,
+    `${REST_ROUTES.events}?after=${after}&limit=100`,
   );
+  const last = items.at(-1);
+  return [
+    ...items.filter((event) => event.kind === "plugin.notified"),
+    ...(last === undefined ? [] : await notified(last.id)),
+  ];
+};
 
 beforeAll(async () => {
   alice = await h.signIn("alice");
@@ -265,6 +324,7 @@ describe("a notice of a plugin for everyone", () => {
     expect(detail.notices).toEqual([
       {
         key: "link",
+        item: "",
         occasion: "",
         tone: "todo",
         name: { en: "Link your account at the club", ko: "클럽 계정 연결하기" },
@@ -347,12 +407,14 @@ describe("a notice of a plugin for everyone", () => {
     expect((await close({}, "link")).status).toBe(403);
     // Which one was seen is said with it.
     expect((await send(bob, "POST", path)).status).toBe(400);
-    expect((await send(bob, "POST", path, {})).status).toBe(400);
+    for (const half of [{}, { occasion: "" }, { item: "" }]) {
+      expect((await send(bob, "POST", path, half)).status).toBe(400);
+    }
     for (const missing of [
       pluginPath("club", "notices", "none", "close"),
       pluginPath("nothing", "notices", "link", "close"),
     ]) {
-      const answer = await send(bob, "POST", missing, { occasion: "" });
+      const answer = await send(bob, "POST", missing, { item: "", occasion: "" });
       expect(answer.status).toBe(404);
       expect(await errorOf(answer)).toBe("plugin.not_found");
     }
@@ -473,40 +535,40 @@ describe("a notice of a plugin for everyone", () => {
     expect(await told(bob)).toHaveLength(before + 1);
   });
 
-  it("tells a crowd in several events, so many in each, and everyone once", async () => {
-    const { database } = h;
-    const [{ workspaceId } = { workspaceId: "" }] = await drizzleOf(database)
-      .select({ workspaceId: people.workspaceId })
-      .from(people)
-      .where(eq(people.id, bobId));
-    const crowd = await drizzleOf(database)
-      .insert(people)
-      .values(
-        Array.from({ length: NOTICE_TOLD_AT_ONCE + 5 }, (_, at) => ({
-          workspaceId,
-          host: "gh",
-          hostAccountId: `crowd-${at}`,
-          login: `crowd-${at}`,
-          lastLoginAt: new Date(),
-        })),
-      )
-      .returning({ id: people.id });
-    await drizzleOf(database)
-      .insert(pluginGrants)
-      .values(
-        crowd.map(({ id }) => ({ workspaceId, pluginKey: "club", role: "member", personId: id })),
-      );
-    expect(await tell()).toBe(NOTICE_TOLD_AT_ONCE);
-    expect(await tell()).toBe(5);
-    expect(await tell()).toBe(0);
-    await drizzleOf(database)
-      .delete(people)
-      .where(
-        inArray(
-          people.id,
-          crowd.map(({ id }) => id),
-        ),
-      );
+  it("tells a crowd in several events, so many in each and so many a pass, and everyone once", async () => {
+    await withCrowd(NOTICE_TOLD_AT_ONCE * NOTICE_EVENTS_A_PASS + 5, async () => {
+      // Their notifications are not made: that whoever is told gets one is asked of the few above.
+      const before = (await notified()).length;
+      const pass = () => h.plugins.tellOfNotices(new Date());
+      expect(await pass()).toBe(NOTICE_TOLD_AT_ONCE * NOTICE_EVENTS_A_PASS);
+      expect(await pass()).toBe(5);
+      expect(await pass()).toBe(0);
+      const events = (await notified()).slice(before);
+      expect(events.map((event) => event.data.members)).toEqual([
+        ...Array.from({ length: NOTICE_EVENTS_A_PASS }, () => NOTICE_TOLD_AT_ONCE),
+        5,
+      ]);
+      // Whom each told is found by its moment too, which is no other's.
+      expect(new Set(events.map((event) => event.createdAt)).size).toBe(events.length);
+    });
+  });
+
+  it("is over for a crowd at once, of however many items", async () => {
+    await withCrowd(500, async (ids) => {
+      const names = Array.from({ length: MAX_NOTICE_ITEMS }, (_, at) => `item-${at}`);
+      for (const item of names) {
+        await show("hours", "--item", item);
+      }
+      const ref = await refOf("hours");
+      await settleNotice(h.database, ref, ids, "clearedAt", {}, new Date());
+      const rows = await drizzleOf(h.database)
+        .select({ cleared: pluginNotices.clearedAt })
+        .from(pluginNotices)
+        .where(and(inArray(pluginNotices.personId, [...ids]), eq(pluginNotices.notice, "hours")));
+      expect(rows).toHaveLength(ids.length * names.length);
+      expect(rows.every((row) => row.cleared !== null)).toBe(true);
+      await clear("hours");
+    });
   });
 
   it("is another notice for another occasion, told again once an hour has passed", async () => {
@@ -551,7 +613,7 @@ describe("a notice of a plugin for everyone", () => {
     drizzleOf(h.database)
       .update(pluginInstalls)
       .set({
-        notices: sql`jsonb_set(${pluginInstalls.notices}, '{keys,until}', '"2026-01-01T00:00:00.000Z"')`,
+        notices: sql`jsonb_set(${pluginInstalls.notices}, '{keys,"",until}', '"2026-01-01T00:00:00.000Z"')`,
       })
       .where(eq(pluginInstalls.key, "club"));
 
@@ -613,7 +675,7 @@ describe("a notice of a plugin for everyone", () => {
         await tx
           .update(pluginInstalls)
           .set({
-            notices: sql`jsonb_set(${pluginInstalls.notices}, '{keys}', '{"occasion": "july"}')`,
+            notices: sql`jsonb_set(${pluginInstalls.notices}, '{keys,""}', '{"occasion": "july", "shownAt": "2026-01-01T00:00:00.000Z"}')`,
           })
           .where(eq(pluginInstalls.key, "club"));
       },
@@ -636,12 +698,35 @@ describe("a notice of a plugin for everyone", () => {
     await clear("hours");
   });
 
+  it("is read where a version before showed it by name, once it is over for everyone", async () => {
+    const ref = await refOf("keys");
+    const carolId = await idOf(carol);
+    const now = new Date();
+    await clear("keys");
+    await showNoticeTo(h.database, ref, "", [carolId], { occasion: "named" }, now);
+    const notice = { key: "keys", name: { en: "Fetch the keys" } };
+    const input = { personIds: [carolId], notice, everyone: false, now: new Date(+now + DAY) };
+    expect(await tellOfNotice(h.database, ref, input)).toBe(1);
+    await wakes.sweep();
+    expect((await told(carol))[0]).toEqual({ notice: "keys", read: false });
+    await show("keys", "--occasion", "all");
+    await clear("keys");
+    expect((await told(carol))[0]).toEqual({ notice: "keys", read: true });
+    await drizzleOf(h.database)
+      .delete(pluginNotices)
+      .where(and(eq(pluginNotices.personId, carolId), eq(pluginNotices.notice, "keys")));
+  });
+
   it("refuses what the manifest does not declare, and what a notice has no room for", async () => {
     for (const argv of [
       ["show", "nothing"],
       ["clear", "link", "--who", "bob"],
       ["show", "link", "--host", "Bob"],
       ["show", "link", "--occasion", "x".repeat(101)],
+      ["show", "link", "--item", "x".repeat(MAX_NOTICE_ITEM_LENGTH + 1)],
+      ["show", "link", "--item", " "],
+      ["clear", "link", "--item", "two\nlines"],
+      ["show", "link", "--item", ".."],
       ["show", "link", "--until", "tomorrow"],
       // Moments the database has no room for.
       ["show", "link", "--until", "0000-01-01T00:00:00Z"],
@@ -650,7 +735,6 @@ describe("a notice of a plugin for everyone", () => {
       ["show", "link", "--who", bobId, "--occasion", "again"],
       ["show", "guests", "--host", "Bob", "--count", "2"],
       ["show", "guests", "--who", bobId, "--host", "Bob"],
-      ["show", "guests", "--who", bobId, "--host", "Bob\nand others", "--count", "2"],
     ]) {
       const answer = await invoke(carol, "club", argv);
       expect(await errorOf(answer), argv.join(" ")).toBe("plugin.invalid_args");
@@ -791,6 +875,279 @@ describe("a notice of a plugin for those it names", () => {
       key: "guests",
       shown: false,
     });
+  });
+});
+
+describe("a notice of a plugin about several things at once", () => {
+  /** What a member is shown of a notice, by its items, the one shown last first. */
+  const items = async (as: string, notice: string) =>
+    ((await detailOf(as, "club")).notices ?? []).flatMap((one) =>
+      one.key === notice ? [[one.item, one.description.en]] : [],
+    );
+  const invite = (who: readonly string[], item: string, host: string, ...more: string[]) =>
+    show("guests", ...whom(who), "--item", item, "--host", host, "--count", "1", ...more);
+  const ofGuests = async (as: string) => (await told(as)).filter((one) => one.notice === "guests");
+  /** The items of a notice that anything is kept of for one member. */
+  const rowsOf = async (ref: NoticeRef) =>
+    (
+      await drizzleOf(h.database)
+        .select({ item: pluginNotices.item })
+        .from(pluginNotices)
+        .where(and(eq(pluginNotices.personId, bobId), eq(pluginNotices.notice, ref.notice)))
+    ).map((row) => row.item);
+  /** So long from now that nothing told before is in the way. */
+  let later = 10 * DAY;
+
+  it("shows each beside the others, to each member with what it says to them", async () => {
+    const before = (await ofGuests(bob)).length;
+    await invite([bobId, miraId], "lunch", "Carol");
+    await invite([bobId], "dinner", "Dana");
+    // As many as there are members may each be told a thing of their own.
+    await invite([await idOf(carol)], "lunch", "Eve");
+    expect(await items(bob, "guests")).toEqual([
+      ["dinner", "Dana asked 1 to come."],
+      ["lunch", "Carol asked 1 to come."],
+    ]);
+    expect(await items(mira, "guests")).toEqual([["lunch", "Carol asked 1 to come."]]);
+    expect(await items(carol, "guests")).toEqual([["lunch", "Eve asked 1 to come."]]);
+    // Both are new to one of them, who is told once of the two.
+    expect(await tell(later)).toBe(3);
+    expect(await ofGuests(bob)).toHaveLength(before + 1);
+    expect(await tell(later)).toBe(0);
+    // Said again of the same, it says what it says now, stands where it stood, and is told no more.
+    await invite([bobId], "lunch", "Carol and Eve");
+    expect(await items(bob, "guests")).toEqual([
+      ["dinner", "Dana asked 1 to come."],
+      ["lunch", "Carol and Eve asked 1 to come."],
+    ]);
+    expect(await tell(later + DAY)).toBe(0);
+  });
+
+  it("is closed and is over one by one, and what told of it is read with the last", async () => {
+    // One that is not theirs, or that they were not shown so, is none they close.
+    expect((await close(bob, "guests", "", "breakfast")).status).toBe(204);
+    expect((await close(bob, "guests", "")).status).toBe(204);
+    expect(await items(bob, "guests")).toHaveLength(2);
+    expect((await close(bob, "guests", "", "dinner")).status).toBe(204);
+    expect(await items(bob, "guests")).toHaveLength(1);
+    expect((await ofGuests(bob))[0]?.read).toBe(false);
+    await clear("guests", ...whom([bobId]), "--item", "lunch");
+    expect(await items(bob, "guests")).toEqual([]);
+    expect((await ofGuests(bob))[0]?.read).toBe(true);
+    // The others have theirs still, and a clear that names no item is of every one.
+    await invite([miraId], "tea", "Dana");
+    expect(await items(mira, "guests")).toHaveLength(2);
+    await clear("guests", ...whom([miraId]));
+    expect(await items(mira, "guests")).toEqual([]);
+    expect(await items(carol, "guests")).toHaveLength(1);
+    // Closed, it stays closed, whatever else is shown to them.
+    await invite([bobId], "dinner", "Dana");
+    expect(await items(bob, "guests")).toEqual([]);
+  });
+
+  it("is told of a next one a few minutes later, and of the same one an hour later at most", async () => {
+    later += 2 * DAY;
+    await invite([bobId], "picnic", "Carol");
+    expect(await tell(later)).toBe(1);
+    await invite([bobId], "hike", "Carol");
+    await invite([bobId], "swim", "Carol");
+    await invite([bobId], "picnic", "Carol", "--occasion", "again");
+    expect(await tell(later + 4 * MINUTE)).toBe(0);
+    const before = (await ofGuests(bob)).length;
+    expect(await tell(later + 5 * MINUTE)).toBe(1);
+    expect(await ofGuests(bob)).toHaveLength(before + 1);
+    expect(await tell(later + 59 * MINUTE)).toBe(0);
+    expect(await tell(later + 60 * MINUTE)).toBe(1);
+    expect(await tell(later + DAY)).toBe(0);
+  });
+
+  it("stands no more once its time is up, and the others do", async () => {
+    await invite([bobId], "hike", "Carol", "--until", new Date(Date.now() + HOUR).toISOString());
+    expect(await items(bob, "guests")).toHaveLength(3);
+    await tell(later + 2 * HOUR);
+    expect((await items(bob, "guests")).map(([item]) => item).toSorted()).toEqual([
+      "picnic",
+      "swim",
+    ]);
+    await clear("guests");
+    expect(await items(bob, "guests")).toEqual([]);
+  });
+
+  it("is for everyone it is for as well, each with who did it already", async () => {
+    later += 2 * DAY;
+    await grantTo(alice, "club", { role: "keeper", person: await idOf(alice) });
+    // Who did one of them is said before it is shown, as of a notice about one thing.
+    await clear("keys", ...whom([await idOf(alice)]), "--item", "attic");
+    for (const item of ["cellar", "attic", "__proto__", "constructor"]) {
+      await show("keys", "--item", item);
+    }
+    const names = async (as: string) => (await items(as, "keys")).map(([item]) => item);
+    expect(await names(carol)).toEqual(["constructor", "__proto__", "attic", "cellar"]);
+    expect(await names(alice)).toEqual(["constructor", "__proto__", "cellar"]);
+    const ofKeys = async (as: string) => (await told(as)).filter((one) => one.notice === "keys");
+    const before = [(await ofKeys(alice)).length, (await ofKeys(carol)).length];
+    await tell(later);
+    expect(await tell(later + DAY)).toBe(0);
+    expect([(await ofKeys(alice)).length, (await ofKeys(carol)).length]).toEqual(
+      before.map((some) => some + 1),
+    );
+    await clear("keys", "--item", "constructor");
+    await clear("keys", "--item", "__proto__");
+    expect((await close(carol, "keys", "", "cellar")).status).toBe(204);
+    expect(await names(carol)).toEqual(["attic"]);
+    expect(await names(alice)).toEqual(["cellar"]);
+    // Named by nobody, a member did all of them, and may have all of them again but what they closed.
+    await clear("keys", ...whom([await idOf(carol), await idOf(alice)]));
+    expect([await names(carol), await names(alice)]).toEqual([[], []]);
+    await show("keys", ...whom([await idOf(carol), await idOf(alice)]));
+    expect([await names(carol), await names(alice)]).toEqual([["attic"], ["attic", "cellar"]]);
+    await clear("keys", ...whom([await idOf(alice)]));
+    await show("keys", ...whom([await idOf(alice)]), "--item", "attic");
+    expect(await names(alice)).toEqual(["attic"]);
+    await clear("keys");
+    expect([await names(carol), await names(alice)]).toEqual([[], []]);
+    expect((await invoked(bob, "club", ["notices"])).data).toContainEqual({
+      key: "keys",
+      shown: false,
+    });
+  });
+
+  it("is so many at once and no more, the first giving way to the last", async () => {
+    const many = Array.from({ length: MAX_NOTICE_ITEMS + 2 }, (_, at) => `item-${at}`);
+    for (const item of many) {
+      await invite([bobId], item, "Carol");
+      await show("door-stuck", "--item", item);
+    }
+    const left = many.slice(2).toReversed();
+    expect((await items(bob, "guests")).map(([item]) => item)).toEqual(left);
+    expect((await items(alice, "door-stuck")).map(([item]) => item)).toEqual(left);
+    // One that gave way is shown again as any other is, and the next gives way to it, which the
+    // plugin is told.
+    expect((await invite([bobId, miraId], "item-0", "Carol")).data).toEqual({ gaveWay: 1 });
+    expect((await show("door-stuck", "--item", "item-21")).data).toEqual({ gaveWay: 0 });
+    expect((await show("door-stuck", "--item", "item-0")).data).toEqual({ gaveWay: 1 });
+    expect((await items(bob, "guests")).map(([item]) => item)).toEqual([
+      "item-0",
+      ...left.slice(0, -1),
+    ]);
+    await clear("guests");
+    await clear("door-stuck");
+  });
+
+  it("gives way to none whose time is up as it is shown", async () => {
+    const past = ["--until", "2026-01-01T00:00:00Z"];
+    for (const item of ["lunch", "dinner"]) {
+      await invite([bobId], item, "Carol", "--occasion", "stays");
+      await show("door-stuck", "--item", item);
+    }
+    for (let at = 0; at < MAX_NOTICE_ITEMS; at += 1) {
+      const gone = [
+        await invite([bobId], `gone-${at}`, "Carol", ...past),
+        await show("door-stuck", "--item", `gone-${at}`, ...past),
+      ];
+      expect(gone.map(({ data }) => data)).toEqual([{ gaveWay: 0 }, { gaveWay: 0 }]);
+    }
+    const names = async () => [
+      (await items(bob, "guests")).map(([item]) => item),
+      (await items(alice, "door-stuck")).map(([item]) => item),
+    ];
+    expect(await names()).toEqual([
+      ["dinner", "lunch"],
+      ["dinner", "lunch"],
+    ]);
+    // One whose time was up, shown for longer, is the last that was shown again.
+    await invite([bobId], "gone-0", "Carol");
+    await show("door-stuck", "--item", "gone-0");
+    expect(await names()).toEqual([
+      ["gone-0", "dinner", "lunch"],
+      ["gone-0", "dinner", "lunch"],
+    ]);
+    // Those whose time is up keep nobody from being told of the others.
+    later += 2 * DAY;
+    const ofDoor = async () => (await told(alice)).filter((one) => one.notice === "door-stuck");
+    const before = (await ofDoor()).length;
+    await tell(later);
+    expect(await ofDoor()).toHaveLength(before + 1);
+    await clear("guests");
+    await clear("door-stuck");
+  });
+
+  it("is read once all it told of is over, where that is said of two at once", async () => {
+    const ref = await refOf("guests");
+    for (let round = 0; round < 5; round += 1) {
+      later += 2 * DAY;
+      const two = [`left-${round}`, `right-${round}`];
+      for (const item of two) {
+        await invite([bobId], item, "Carol");
+      }
+      expect(await tell(later)).toBe(1);
+      expect((await ofGuests(bob))[0]?.read).toBe(false);
+      await Promise.all(
+        two.map((item) =>
+          takeNoticeBack(h.database, ref, [bobId], "clearedAt", { item }, new Date()),
+        ),
+      );
+      expect((await ofGuests(bob))[0]?.read).toBe(true);
+    }
+  });
+
+  it("is told once of each, however often a plugin shows more than stand at once", async () => {
+    later += 2 * DAY;
+    const ref = await refOf("guests");
+    const said = { occasion: "", values: { host: "Carol", count: 1 } };
+    const all = Array.from({ length: 310 }, (_, at) => `every-${at}`);
+    for (const told of [1, 0]) {
+      for (const item of all) {
+        await showNoticeTo(h.database, ref, item, [bobId], said, new Date());
+      }
+      expect(await tell(later)).toBe(told);
+      later += DAY;
+    }
+    // Those that only gave way are none that is kept.
+    const kept = await rowsOf(ref);
+    expect(kept.length).toBeLessThan(all.length);
+    expect(kept).toEqual(expect.arrayContaining(all.slice(-MAX_NOTICE_ITEMS)));
+    await clear("guests");
+  });
+
+  it("keeps of what is over the last of it alone, what they closed apart from the rest", async () => {
+    const ref = await refOf("guests");
+    await drizzleOf(h.database).delete(pluginNotices).where(eq(pluginNotices.personId, bobId));
+    const { workspaceId } = ref;
+    const at = (minutes: number) => new Date(Date.now() - DAY + minutes * MINUTE);
+    const row = { workspaceId, pluginKey: "club", notice: "guests", personId: bobId };
+    const said = { values: { host: "Carol", count: 1 } };
+    const rows = (name: string, marks: (at: Date) => object) =>
+      Array.from({ length: 150 }, (_, one) => ({
+        ...{ ...row, item: `${name}-${one}`, said, shownAt: at(one), ...marks(at(one)) },
+      }));
+    await drizzleOf(h.database)
+      .insert(pluginNotices)
+      .values([
+        ...rows("closed", (closedAt) => ({ closedAt })),
+        ...rows("told", (clearedAt) => ({ clearedAt, toldEventId: 1, toldAt: clearedAt })),
+        ...rows("gave", (clearedAt) => ({ clearedAt })),
+        { ...row, item: "stands", said, shownAt: at(0) },
+      ]);
+    await tell(later);
+    const kept = await rowsOf(ref);
+    const last = (name: string) => Array.from({ length: 100 }, (_, one) => `${name}-${one + 50}`);
+    expect(kept.toSorted()).toEqual([...last("closed"), ...last("told"), "stands"].toSorted());
+    // What was closed lately stays closed.
+    await invite([bobId], "closed-140", "Carol");
+    expect((await items(bob, "guests")).map(([item]) => item)).toEqual(["stands"]);
+    await clear("guests");
+  });
+
+  it("puts a value on one line and cuts a long one, so that nobody's words are in its way", async () => {
+    await invite([bobId], "long", `Carol   and ${"others ".repeat(40)}`);
+    const [[, about = ""] = []] = await items(bob, "guests");
+    expect(about).toMatch(/^Carol and others others .*… asked 1 to come\.$/);
+    expect(about.length).toBeLessThanOrEqual(MAX_NOTICE_VALUE_LENGTH + " asked 1 to come.".length);
+    // One that says nothing, a title left empty say, is in nobody's way either.
+    await invite([bobId], "long", " \u200b ");
+    expect(await items(bob, "guests")).toEqual([["long", "… asked 1 to come."]]);
+    await clear("guests");
   });
 });
 

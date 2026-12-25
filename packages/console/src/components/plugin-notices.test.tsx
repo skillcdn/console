@@ -9,6 +9,7 @@ import { NOTICES_SHOWN, PluginNotices, pluginNoticesToShow } from "./plugin-noti
 
 const notice = (over: Partial<RestPluginNotice> = {}): RestPluginNotice => ({
   key: "link",
+  item: "",
   occasion: "",
   tone: "todo",
   name: { en: "Link your <account>", ko: "계정 연결하기" },
@@ -49,6 +50,42 @@ describe("the notices that stand for the reader", () => {
       ["club", "hours"],
       ["desk", "later"],
     ]);
+  });
+});
+
+describe("a notice about several things", () => {
+  const of = (key: string, ...items: readonly string[]) =>
+    items.map((item) => notice({ key, item, description: { en: `About ${item}.` } }));
+
+  it("folds none of the others away: the last of each stands before the second of any", () => {
+    const found = pluginNoticesToShow([
+      plugin("club", [
+        ...of("shared", "c", "b", "a"),
+        notice(),
+        ...of("stuck", "x", "y").map((one) => ({ ...one, tone: "warning" })),
+      ]),
+      plugin("desk", of("shared", "z")),
+    ]);
+    expect(found.map((one) => [one.plugin.key, one.notice.key, one.notice.item])).toEqual([
+      ["club", "stuck", "x"],
+      ["club", "stuck", "y"],
+      ["club", "shared", "c"],
+      ["club", "link", ""],
+      ["desk", "shared", "z"],
+      ["club", "shared", "b"],
+      ["club", "shared", "a"],
+    ]);
+  });
+
+  it("is a line for each, and each button says which it closes", () => {
+    const html = drawer(PluginNotices, {
+      href: () => undefined,
+      nameOf: (texts) => texts.en ?? "",
+      onClose: async () => true,
+    })({ notices: pluginNoticesToShow([plugin("club", of("shared", "b", "a"))]) });
+    expect(html.match(/<li /g)).toHaveLength(2);
+    expect(html).toContain('aria-label="Close: Link your &lt;account&gt;, About b."');
+    expect(html).toContain('aria-label="Close: Link your &lt;account&gt;, About a."');
   });
 });
 

@@ -269,6 +269,7 @@ import {
   type KeeperCalled,
   localized,
   moment,
+  noticeItemLines,
   pageLine,
   rulesMark,
   setMomentZone,
@@ -3283,7 +3284,11 @@ const plugin: Command = async (args, io) => {
   }
 };
 
-/** Closes a notice that stands for the one who asks (ADR-0337), as the front page's button does for a person. */
+/**
+ * Closes a notice that stands for the one who asks (ADR-0337), as the front page's button does for
+ * a person: every item of it that stands now, each named by what it says, so that one that came
+ * since it was read is not closed unseen.
+ */
 async function pluginCloseNotice(
   io: CliIo,
   session: Session,
@@ -3295,14 +3300,22 @@ async function pluginCloseNotice(
     positionals,
     `Say which notice: console plugin ${client.key} close-notice <notice>`,
   );
-  const notice = (await client.get()).notices?.find((one) => one.key === key);
-  if (notice === undefined) {
+  const [detail, me] = await Promise.all([client.get(), session.client.me()]);
+  const notices = detail.notices?.filter((one) => one.key === key) ?? [];
+  if (notices.length === 0) {
     throw misuse(
       `Not a notice that ${client.key} has for you now: ${key}. console plugin ${client.key} names them.`,
     );
   }
-  await client.closeNotice(notice);
-  answer(io, session, { closed: key }, () => `Closed: ${key}`);
+  for (const notice of notices) {
+    await client.closeNotice(notice);
+  }
+  answer(
+    io,
+    session,
+    { closed: key, items: notices.map((notice) => notice.item).filter((item) => item !== "") },
+    () => [`Closed: ${key}`, ...noticeItemLines(notices, readingLanguage(me))].join("\n"),
+  );
   return EXIT.ok;
 }
 

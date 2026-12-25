@@ -30,15 +30,29 @@ const toneOf = ({ notice }: NoticeToShow): string =>
 /** How many stand over the tiles before the rest is folded away: the page is the reader's work, and these are a word before it. */
 export const NOTICES_SHOWN = 3;
 
-/** The notices that stand for the reader, what is wrong before what is to do before what is to know, and of one kind in the plugins' order. */
+/**
+ * The notices that stand for the reader, what is wrong before what is to do before what is to
+ * know. Within one tone the last of each notice stands before the second of any, and those in the
+ * plugins' order, so that one notice about many things does not fold every other away.
+ */
 export function pluginNoticesToShow(plugins: readonly RestPlugin[]): readonly NoticeToShow[] {
   return plugins
-    .flatMap((plugin) =>
-      plugin.state !== "enabled"
+    .flatMap((plugin) => {
+      const seen = new Map<string, number>();
+      return plugin.state !== "enabled"
         ? []
-        : (plugin.notices ?? []).map((notice) => ({ plugin, notice })),
+        : (plugin.notices ?? []).map((notice) => {
+            const place = seen.get(notice.key) ?? 0;
+            seen.set(notice.key, place + 1);
+            return { shown: { plugin, notice }, place };
+          });
+    })
+    .sort(
+      (one, other) =>
+        ORDER.indexOf(toneOf(one.shown)) - ORDER.indexOf(toneOf(other.shown)) ||
+        one.place - other.place,
     )
-    .sort((one, other) => ORDER.indexOf(toneOf(one)) - ORDER.indexOf(toneOf(other)));
+    .map(({ shown }) => shown);
 }
 
 export interface PluginNoticesProps {
@@ -52,9 +66,9 @@ export interface PluginNoticesProps {
   readonly onClose: (notice: NoticeToShow) => Promise<boolean>;
 }
 
-/** One for another occasion is another, which stands where the one that was closed stood. */
+/** One about another item, or for another occasion, is another, which stands where the one that was closed stood. */
 const keyOf = ({ plugin, notice }: NoticeToShow): string =>
-  `${plugin.key}/${notice.key}/${notice.occasion}`;
+  JSON.stringify([plugin.key, notice.key, notice.item, notice.occasion]);
 
 /** What a notice is known by at a glance: the picture its plugin ships, and an icon of the pack where there is none or it does not come. */
 function NoticeMark(props: { readonly of: NoticeToShow }) {
@@ -117,22 +131,22 @@ export function PluginNotices(props: PluginNoticesProps) {
         {shown.map((one, at) => {
           const { plugin, notice } = one;
           const name = nameOf(notice.name);
+          const about = nameOf(notice.description);
           const href = props.href(one);
           return (
             <li key={keyOf(one)} className="sc-panel sc-panel-small sc-notice">
               <NoticeMark of={one} />
               <div className="sc-notice-what">
                 <p className="sc-notice-name sc-name">{name}</p>
-                <p className="sc-notice-about sc-note">
-                  {words.said(nameOf(plugin.name), nameOf(notice.description))}
-                </p>
+                <p className="sc-notice-about sc-note">{words.said(nameOf(plugin.name), about)}</p>
               </div>
               <div className="sc-notice-actions">
                 <Button
                   size="sm"
                   variant="ghost"
                   disabled={busy}
-                  aria-label={words.closeNamed(name)}
+                  // Several of one name are told apart by what each says.
+                  aria-label={words.closeNamed(notice.item === "" ? name : `${name}, ${about}`)}
                   data-close=""
                   onClick={() => {
                     closing.current = { key: keyOf(one), at };

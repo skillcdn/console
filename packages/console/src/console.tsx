@@ -621,7 +621,15 @@ function ProjectsPage(props: {
         <components.PluginNotices
           notices={pluginNoticesToShow(data.plugins)}
           href={({ plugin, notice }) =>
-            notice.page === null ? undefined : pluginHref(plugin.key, notice.page)
+            notice.page === null
+              ? undefined
+              : // The page is told by its path which of several it is opened for.
+                pluginHref(
+                  plugin.key,
+                  notice.page,
+                  undefined,
+                  notice.item === "" ? "" : `/${encodeURIComponent(notice.item)}`,
+                )
           }
           nameOf={(texts) => pluginWordOf(texts, language)}
           busy={busy}

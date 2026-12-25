@@ -13,6 +13,7 @@ import {
 import { COLOR_NAMES, PLUGIN_STATES } from "../vocabulary.js";
 import { ARG_TYPES } from "./args.js";
 import {
+  MAX_NOTICE_ITEM_LENGTH,
   MAX_NOTICE_OCCASION_LENGTH,
   MAX_PLUGIN_ARGV_WORD_LENGTH,
   MAX_PLUGIN_ARGV_WORDS,
@@ -114,10 +115,13 @@ export type RestPluginWidget = z.infer<typeof restPluginWidgetSchema>;
  * A notice of a plugin that stands for the asker (ADR-0337): what it says, the values the plugin
  * gave in it, what it is to them (`tone`, read as a word, since a later console may add one), the
  * word on its button and the icon beside it, each `null` for the console's own, and where it is
- * seen to, by the ways the asker may use alone, neither where it is only read.
+ * seen to, by the ways the asker may use alone, neither where it is only read. A notice about
+ * several things stands once for each, the one shown last first.
  */
 export const restPluginNoticeSchema = z.object({
   key: z.string(),
+  /** Which of several things it is about, by the plugin's own id, empty where it is about one at a time: named again to close it. */
+  item: z.string(),
   /** What it is about this time, the plugin's own word for it, empty where it said none: named again to close it. */
   occasion: z.string(),
   tone: z.string(),
@@ -135,10 +139,12 @@ export const restPluginNoticeSchema = z.object({
 export type RestPluginNotice = z.infer<typeof restPluginNoticeSchema>;
 
 /**
- * What `POST /api/v1/plugins/<key>/notices/<notice>/close` is sent: the occasion of the notice
- * the member was shown, so that one that came in its place meanwhile is not closed unseen.
+ * What `POST /api/v1/plugins/<key>/notices/<notice>/close` is sent: the item and the occasion of
+ * the notice the member was shown, so that one that came beside it, or in its place, meanwhile is
+ * not closed unseen.
  */
 export const restPluginNoticeCloseInputSchema = z.object({
+  item: z.string().check(z.maxLength(MAX_NOTICE_ITEM_LENGTH)),
   occasion: z.string().check(z.maxLength(MAX_NOTICE_OCCASION_LENGTH)),
 });
 export type RestPluginNoticeCloseInput = z.infer<typeof restPluginNoticeCloseInputSchema>;

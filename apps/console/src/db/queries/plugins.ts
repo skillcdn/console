@@ -17,7 +17,7 @@ import {
 import { type Actor, recordEvent } from "./events.js";
 import { forgetMessengerAccounts, holdMessengerAccounts } from "./messenger-accounts.js";
 import type { PersonRecord } from "./people.js";
-import { forgetNotices, type NoticeSaid } from "./plugin-notices.js";
+import { forgetNotices, type NoticeItems } from "./plugin-notices.js";
 
 // What the console keeps of its plugins (docs/specs/plugins/host-and-lifecycle.md, "Lifecycle" and
 // docs/specs/plugins/roles-and-settings.md, "Roles and grants" and "Settings"): the installs an
@@ -39,8 +39,8 @@ export interface PluginInstallRecord {
   readonly boardProjectId: string | undefined;
   readonly projects: "all" | readonly string[];
   readonly settings: Readonly<Record<string, unknown>>;
-  /** The notices that stand for everyone they are for (ADR-0337), by their keys, with what the plugin said of each. */
-  readonly notices: Readonly<Record<string, NoticeSaid>>;
+  /** The notices that stand for everyone they are for (ADR-0337), by their keys and the items each is about, with what the plugin said of each. */
+  readonly notices: Readonly<Record<string, NoticeItems>>;
   readonly enabledAt: Date | undefined;
   readonly enabledBy: string | undefined;
   readonly disabledAt: Date | undefined;
@@ -152,7 +152,7 @@ function toInstall(row: InstallRow): PluginInstallRecord {
     boardProjectId: row.boardProjectId ?? undefined,
     projects: (row.projects as "all" | string[] | null) ?? "all",
     settings: (row.settings as Record<string, unknown> | null) ?? {},
-    notices: (row.notices as Record<string, NoticeSaid> | null) ?? {},
+    notices: (row.notices as Record<string, NoticeItems> | null) ?? {},
     enabledAt: row.enabledAt ?? undefined,
     enabledBy: row.enabledBy ?? undefined,
     disabledAt: row.disabledAt ?? undefined,

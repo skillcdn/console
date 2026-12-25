@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { MAX_PLUGIN_NOTICES } from "./limits.js";
+import { MAX_NOTICE_VALUE_LENGTH, MAX_PLUGIN_NOTICES } from "./limits.js";
 import {
   capabilitiesAsked,
   legacyWidgetSize,
   localizedText,
   noticeTextWith,
+  noticeValueOf,
   noticeValuesIn,
   parsePluginManifest,
   RESERVED_PLUGIN_KEYS,
@@ -370,6 +371,19 @@ describe("parsePluginManifest", () => {
     expect(problemsOf({ notices: many.slice(1) })).toEqual([]);
     expect(problemsOf({ notices: many })[0]).toMatch(/^notices/);
     expect(problemsOf({ notices: [notice, notice] })[0]).toMatch(/link/);
+  });
+
+  it("shows a value on one line, whole characters of it and no more than a line takes", () => {
+    expect(noticeValueOf("  The plan\r\n\tof\u2028 June\u200b ")).toBe("The plan of June");
+    expect(noticeValueOf(" \n\u202e ")).toBe("…");
+    const most = "x".repeat(MAX_NOTICE_VALUE_LENGTH);
+    expect(noticeValueOf(most)).toBe(most);
+    expect(noticeValueOf(`${most}y`)).toBe(`${most.slice(1)}…`);
+    // Never half of a character that takes two, nor of one that is none.
+    const faces = noticeValueOf("\u{1f600}".repeat(MAX_NOTICE_VALUE_LENGTH));
+    expect(faces.isWellFormed()).toBe(true);
+    expect(faces.length).toBeLessThanOrEqual(MAX_NOTICE_VALUE_LENGTH);
+    expect(noticeValueOf("a\ud83d").isWellFormed()).toBe(true);
   });
 
   it("lets a value stand in a notice's description, and in no other of its words", () => {

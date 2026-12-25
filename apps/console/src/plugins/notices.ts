@@ -19,8 +19,10 @@ export const NOTICES_INTERVAL_MS = 30_000;
  * tells nobody, and nobody is told twice.
  */
 export const NOTICES_AFTER_START_MS = 180_000;
-/** How many members one event tells: the rest are the next pass's. Whoever makes their notifications does it within one transaction. */
+/** How many members one event tells. Whoever makes their notifications comes to what else happened between two events. */
 export const NOTICE_TOLD_AT_ONCE = 100;
+/** How many events one pass tells a notice by, one after the other: the rest of a crowd is the next pass's, so that its notifications keep nobody else's waiting for long. */
+export const NOTICE_EVENTS_A_PASS = 5;
 
 /** A member as a notice looks at one. */
 export interface NoticeMember {

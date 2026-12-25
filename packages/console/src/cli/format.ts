@@ -2012,17 +2012,48 @@ export function localized(
 /** What a notice of a plugin is to its reader, before its name: a tone this command does not know is one to know. */
 const NOTICE_WORDS: Readonly<Record<string, string>> = { todo: "to do", warning: "warning" };
 
+/** A notice as it stands for the reader, of every item it is about, the last shown first. */
+type NoticeOfItems = readonly [RestPluginNotice, ...RestPluginNotice[]];
+
+/** The notices of a plugin, each once, with all it stands for. */
+function noticesByKey(plugin: Pick<RestPlugin, "notices">): readonly NoticeOfItems[] {
+  const notices = new Map<string, NoticeOfItems>();
+  for (const notice of plugin.notices ?? []) {
+    const before = notices.get(notice.key);
+    notices.set(notice.key, before === undefined ? [notice] : [...before, notice]);
+  }
+  return [...notices.values()];
+}
+
+/** What a notice says, and by which item where a command sees to it, which may ask for that. */
+const noticeSays = (
+  { item, command, description }: RestPluginNotice,
+  language: string | null | undefined,
+): string =>
+  `${localized(description, language)}${command === null || item === "" ? "" : ` (${item})`}`;
+
+/** What each of a notice that stands more than once, or for an item, says, a line each: nothing for one about one thing alone, whose name says it. */
+export const noticeItemLines = (
+  notices: readonly RestPluginNotice[],
+  language: string | null | undefined,
+): string[] =>
+  notices.length === 1 && notices[0]?.item === ""
+    ? []
+    : notices.map((notice) => `  ${noticeSays(notice, language)}`);
+
 /**
- * A plugin's notice (ADR-0337), as what it is to the reader, its name and where it is seen to:
- * with its command, whole, where it has one, on its page of the console where a person sees to it
- * there alone, and nowhere where it is only read. With its key where `keyed`, for what takes it.
+ * A plugin's notice (ADR-0337), as what it is to the reader, its name, of how many things it is
+ * where of several, and where it is seen to: with its command, whole, where it has one, on its
+ * page of the console where a person sees to it there alone, and nowhere where it is only read.
+ * With its key where `keyed`, for what takes it.
  */
 function noticeLine(
   plugin: string,
-  notice: RestPluginNotice,
+  [notice, ...others]: NoticeOfItems,
   language: string | null | undefined,
   { keyed = false }: { readonly keyed?: boolean } = {},
 ): string {
+  const several = others.length === 0 ? "" : ` (${others.length + 1} of them)`;
   const what = Object.hasOwn(NOTICE_WORDS, notice.tone) ? NOTICE_WORDS[notice.tone] : "notice";
   const way =
     notice.command !== null
@@ -2030,7 +2061,7 @@ function noticeLine(
       : notice.page !== null
         ? `, on the console's page ${pluginHref(plugin, notice.page)}`
         : "";
-  return `${what}${keyed ? ` (${notice.key})` : ""}: ${localized(notice.name, language)}${way}`;
+  return `${what}${keyed ? ` (${notice.key})` : ""}: ${localized(notice.name, language)}${several}${way}`;
 }
 
 /** One plugin in a line: its key, its name and version, its state, the roles held in it, its problems, and what it has to say to the reader. */
@@ -2041,7 +2072,7 @@ export function formatPluginLine(plugin: RestPlugin, language: string | null | u
       ? undefined
       : `console: ${plugin.console}`,
     plugin.problems.length === 0 ? undefined : `problems: ${plugin.problems.join("; ")}`,
-    ...(plugin.notices ?? []).map((notice) => noticeLine(plugin.key, notice, language)),
+    ...noticesByKey(plugin).map((notice) => noticeLine(plugin.key, notice, language)),
   ].filter((note): note is string => note !== undefined);
   return `${plugin.key}  ${localized(plugin.name, language)} ${plugin.version}  ${plugin.state}${notes.length === 0 ? "" : `  ${notes.join("  ")}`}`;
 }
@@ -2438,16 +2469,19 @@ export function formatPlugin(
       ? "You hold no role in it."
       : `Your roles in it: ${detail.roles.join(", ")}.`,
   );
-  for (const notice of detail.notices ?? []) {
-    const line = noticeLine(detail.key, notice, language, { keyed: true });
+  for (const items of noticesByKey(detail)) {
+    const [notice, ...others] = items;
+    const line = noticeLine(detail.key, items, language, { keyed: true });
     // One with a command is over by it; any other once it is read, which an agent account says of
     // its own. What stands for a person is theirs to read and to close, and not their agent's.
     const close =
       account && notice.command === null
         ? ` Once read: console plugin ${detail.key} close-notice ${notice.key}`
         : "";
+    const about = others.length === 0 ? ` ${noticeSays(notice, language)}` : "";
     lines.push(
-      `${line.charAt(0).toUpperCase()}${line.slice(1)}. ${localized(notice.description, language)}${close}`,
+      `${line.charAt(0).toUpperCase()}${line.slice(1)}.${about}${close}`,
+      ...(others.length === 0 ? [] : noticeItemLines(items, language)),
     );
   }
   if (detail.board !== null) {

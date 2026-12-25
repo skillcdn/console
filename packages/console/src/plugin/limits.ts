@@ -16,14 +16,17 @@ export const MAX_PLUGIN_SETTINGS = 50;
 export const MAX_PLUGIN_SETTING_GROUPS = 10;
 export const MAX_PLUGIN_PAGES = 12;
 export const MAX_PLUGIN_WIDGETS = 4;
-/** How many notices one manifest declares (ADR-0337). */
-export const MAX_PLUGIN_NOTICES = 10;
-/** How many people one call shows a notice to, or clears it for. */
-export const MAX_NOTICE_PEOPLE = 500;
-/** How many values stand in a notice's description, and how long one of them is. */
+/** How many notices one manifest declares (ADR-0337): how many kinds of thing it has to say, whatever the number of people it says them to. */
+export const MAX_PLUGIN_NOTICES = 20;
+/** How many items of one notice stand at once for a member; of more, the one shown first gives way. */
+export const MAX_NOTICE_ITEMS = 20;
+/** How many people one call shows a notice to, or clears it for; the next call goes on with the rest. */
+export const MAX_NOTICE_PEOPLE = 5_000;
+/** How many values stand in a notice's description, and how much of one of them is shown. */
 export const MAX_NOTICE_VALUES = 5;
 export const MAX_NOTICE_VALUE_LENGTH = 80;
-/** What a notice is about this time (`occasion`), a year, a day or an id of the plugin's own say. */
+/** Which of several things a notice is about (`item`), and what it is about this time (`occasion`), a year, a day or an id of the plugin's own say. */
+export const MAX_NOTICE_ITEM_LENGTH = 200;
 export const MAX_NOTICE_OCCASION_LENGTH = 100;
 /** How many capabilities a plugin asks, the optional ones counted. */
 export const MAX_PLUGIN_CAPABILITIES = 50;

@@ -213,6 +213,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
   it("says what a plugin has to say to one, with the command that sees to it (ADR-0337)", async () => {
     const notice = {
       key: "link",
+      item: "",
       occasion: "",
       tone: "todo",
       name: { en: "Link your account" },
@@ -266,7 +267,7 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     expect(read).not.toContain("close-notice");
     // Closed as it was shown, and only one that stands for whoever asks.
     expect((await cli("plugin hello close-notice read")).out()).toContain("Closed: read");
-    expect(calls.at(-1)?.body).toEqual({ occasion: "friday" });
+    expect(calls.at(-1)?.body).toEqual({ item: "", occasion: "friday" });
     await refuses(
       "plugin hello close-notice gone",
       "Not a notice that hello has for you now: gone.",
@@ -275,6 +276,68 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
       "plugin hello close-notice",
       "Say which notice: console plugin hello close-notice",
     );
+  });
+
+  it("says a notice about several things once, and closes all of it by what each says (ADR-0337)", async () => {
+    const shared = (item: string, occasion = "") => ({
+      ...{ key: "shared", item, occasion, tone: "info", name: { en: "Shared with you" } },
+      ...{ description: { en: `Bob shared ${item}.`, ko: `Bob 님이 ${item} 공유` } },
+      ...{ action: null, glyph: null, image: null, page: null, command: null },
+    });
+    const notices = [shared("plan", "v2"), shared("notes")];
+    const agent = { ...ME, person: { ...ME.person, kind: "agent", handle: "io" } };
+    const { cli, calls } = fakeConsole({
+      "GET /api/v1/plugins": { body: { items: [{ ...PLUGIN, notices }], sql: false } },
+      [`GET ${AT}`]: { body: { ...DETAIL, notices } },
+      [`POST ${AT}/notices/shared/close`]: { status: 204 },
+      "GET /api/v1/me": { body: agent },
+    });
+    expect((await cli("plugins")).out()).toContain("notice: Shared with you (2 of them)");
+    expect((await cli("plugin hello")).out()).toContain(
+      [
+        "Notice (shared): Shared with you (2 of them). Once read: console plugin hello close-notice shared",
+        "  Bob shared plan.",
+        "  Bob shared notes.",
+      ].join("\n"),
+    );
+    // One that came since it was read is among those named as closed.
+    expect((await cli("plugin hello close-notice shared")).out()).toContain(
+      ["Closed: shared", "  Bob shared plan.", "  Bob shared notes."].join("\n"),
+    );
+    expect(calls.filter((call) => call.key.startsWith("POST ")).map((call) => call.body)).toEqual([
+      { item: "plan", occasion: "v2" },
+      { item: "notes", occasion: "" },
+    ]);
+    const closed = JSON.parse((await cli("plugin hello close-notice shared --json")).out());
+    expect(closed).toEqual({ closed: "shared", items: ["plan", "notes"] });
+  });
+
+  it("says every one of a notice that also stands for no item, and which a command is told of", async () => {
+    const waits = (item: string, command: string | null) => ({
+      ...{ key: "waits", item, occasion: "", tone: "todo", name: { en: "Waits for you" } },
+      ...{ description: { en: `About ${item === "" ? "all" : item}.` }, action: null, glyph: null },
+      ...{ image: null, page: null, command },
+    });
+    const agent = { ...ME, person: { ...ME.person, kind: "agent", handle: "io" } };
+    const read = async (notices: readonly object[]) => {
+      const { cli } = fakeConsole({
+        [`GET ${AT}`]: { body: { ...DETAIL, notices } },
+        [`POST ${AT}/notices/waits/close`]: { status: 204 },
+        "GET /api/v1/me": { body: agent },
+      });
+      const said = (await cli("plugin hello")).out();
+      return { said, closed: (await cli("plugin hello close-notice waits")).out() };
+    };
+    const both = await read([waits("plan", null), waits("", null)]);
+    expect(both.said).toContain(["close-notice waits", "  About plan.", "  About all."].join("\n"));
+    expect(both.closed).toContain(["Closed: waits", "  About plan.", "  About all."].join("\n"));
+    // The command may ask which of them it is to see to.
+    const one = await read([waits("plan", "answer")]);
+    expect(one.said).toContain(
+      "To do (waits): Waits for you, console plugin hello answer. About plan. (plan)",
+    );
+    const two = await read([waits("plan", "answer"), waits("notes", "answer")]);
+    expect(two.said).toContain(["  About plan. (plan)", "  About notes. (notes)"].join("\n"));
   });
 
   it("prints a plugin's jobs and the one that keeps failing, and nothing of them for a plugin without (ADR-0128)", async () => {

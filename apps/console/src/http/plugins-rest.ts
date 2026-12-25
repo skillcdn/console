@@ -978,7 +978,7 @@ export function registerPluginsRest(
   const running = async (c: Context<AppEnv>) =>
     access.presentsToken(c) || access.fromOwnPages(c) ? asking(c) : foreignOrigin(c);
 
-  // A notice of the plugin's (ADR-0337), closed by whoever it stands for, for the occasion they saw.
+  // A notice of the plugin's (ADR-0337), closed by whoever it stands for, as they saw it: of which item, and for which occasion.
   app.post(`${PLUGIN}/notices/:notice/close`, tooLarge, async (c) => {
     const caller = await running(c);
     if (caller instanceof Response) {
@@ -991,7 +991,7 @@ export function registerPluginsRest(
     const key = keyOf(c);
     const closed =
       key !== undefined &&
-      (await plugins.closeNotice(key, c.req.param("notice"), input.occasion, caller.person));
+      (await plugins.closeNotice(key, c.req.param("notice"), input, caller.person));
     return closed
       ? c.body(null, 204)
       : c.json(errorBody("plugin.not_found", "No enabled plugin has this notice."), 404);

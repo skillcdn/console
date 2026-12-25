@@ -45,27 +45,34 @@ export default {
       {
         notice,
         who,
+        item: option("which of several things it is about"),
         occasion: option("what it is about this time"),
         until: option("until when it stands"),
         host: option("who asked them"),
         count: option("how many come", "number"),
       },
-      async (ctx, { notice: key, who: people, occasion, until, host, count }) => {
+      async (ctx, { notice: key, who: people, item, occasion, until, host, count }) => {
         const values = Object.entries({ host, count }).filter(([, value]) => value !== undefined);
-        await ctx.console.notices.show(key, {
+        const data = await ctx.console.notices.show(key, {
+          item,
           people,
           occasion,
           until,
           values: values.length === 0 ? undefined : Object.fromEntries(values),
         });
-        return { text: "shown" };
+        return { text: "shown", data };
       },
     ),
     clear: command(
       "Clears a notice.",
-      { notice, who, occasion: option("what it was about") },
-      async (ctx, { notice: key, who: people, occasion }) => {
-        await ctx.console.notices.clear(key, { people, occasion });
+      {
+        notice,
+        who,
+        item: option("which of several things it was about"),
+        occasion: option("what it was about"),
+      },
+      async (ctx, { notice: key, who: people, item, occasion }) => {
+        await ctx.console.notices.clear(key, { item, people, occasion });
         return { text: "cleared" };
       },
     ),

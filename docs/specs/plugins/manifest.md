@@ -27,7 +27,7 @@ The manifest is `console-plugin.json` at the root of the package.
 | `menu` | `{ group, order?, name? }` | the tab the plugin is under: a group of the console's (`people`, `customers`, `money`, `operations`, `marketing`, `engineering`, `reports`), or one the plugin declares with a `name` per language; `order` within the row, default 100 |
 | `pages` | Page[] | up to 12, each `{ key, name, level, roles?, capability?, wide? }`; `level` is `workspace` or `project`; page keys as `key`, and not `frame`, `web` or `x` |
 | `widgets` | Widget[] | up to 4, each `{ key, name, place, sizes, defaultSize?, roles?, capability? }`; `place` is `home:top` or `home:bottom` |
-| `notices` | Notice[] | up to 10, each `{ key, to?, tone?, tell?, name, description, action?, glyph?, image?, page?, command?, roles?, capability? }`: what the plugin has to say to a member on the front page ([Notices](notices.md)) |
+| `notices` | Notice[] | up to 20, each `{ key, to?, tone?, tell?, name, description, action?, glyph?, image?, page?, command?, roles?, capability? }`: what the plugin has to say to a member on the front page ([Notices](notices.md)) |
 | `dataVersion` | integer | the version of the plugin's record shapes, from 1; raised with an entry in `upgrades` |
 | `store` | object | `homepage`, `repository`, `keywords`, `icon`; the license is `package.json`'s |
 

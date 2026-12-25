@@ -778,9 +778,10 @@ export interface PluginClient {
   ): Promise<RestPluginEvents>;
   /**
    * Closes a notice of the plugin (ADR-0337) for the asker, as they were shown it: it is not shown
-   * to them again for that occasion, and one that stands for another by now stays.
+   * to them again for that occasion, and one that stands for another by now, or for another item,
+   * stays.
    */
-  closeNotice(notice: Pick<RestPluginNotice, "key" | "occasion">): Promise<void>;
+  closeNotice(notice: Pick<RestPluginNotice, "key" | "item" | "occasion">): Promise<void>;
   /** Removes everything the console keeps of a disabled plugin, the key named again; for an administrator. */
   purge(confirm: string): Promise<void>;
   /** The plugin's skills, a pack of its own read from its package, as a project's reads. */
@@ -2016,7 +2017,7 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
         request(
           "POST",
           `${base}${at("notices", notice.key, "close")}`,
-          { occasion: notice.occasion } satisfies RestPluginNoticeCloseInput,
+          { item: notice.item, occasion: notice.occasion } satisfies RestPluginNoticeCloseInput,
           undefined,
         ),
       purge: (confirm) => request("POST", `${base}${at("purge")}`, { confirm }, undefined),
