@@ -63,6 +63,7 @@ These are calls of your own to Discord's API (`https://discord.com/api/v10`), fr
 
 - **A file or a picture** is one call: `POST /channels/<channel>/messages` as `multipart/form-data`, with a part `files[0]` that holds the file's bytes under its name, and a part `payload_json` that holds, as JSON, the words to go with it (`content`) and, for a reply, the message it answers (`message_reference`, with its `message_id`).
   For a thread, the channel in the address is the thread's id.
+  Name the file in ASCII, letters, digits, dots, hyphens and underscores, and write its real name in the words: a picture named in Korean stood at Discord under a name of letters and digits that said nothing.
   Discord takes a file of some mebibytes from a bot; a larger one goes on the board, with a link.
 - **A reaction** is `PUT /channels/<channel>/messages/<message>/reactions/<emoji>/@me`, the emoji itself in the address, percent-encoded (`%F0%9F%91%80` for the eyes), and a server's own emoji as its name and id (`name:id`).
   It answers with no content, needs the permissions to add reactions and to read the channel's history, and wakes nobody.

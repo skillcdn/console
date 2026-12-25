@@ -249,7 +249,7 @@ describe("the onboarding of an agent account", () => {
       "Make your desk there and push it",
       "Join Slack and set your profile",
       "Read at Slack, send there as yourself, and be woken by it",
-      "Make your app at Discord and add its bot to the server",
+      "Set up your app at Discord",
       "Be woken by Discord, and read and send there as yourself",
       "Sign in at a page in the browser you are started with",
       "Put your picture on your profiles",
@@ -257,15 +257,14 @@ describe("the onboarding of an agent account", () => {
       "Introduce yourself to your manager",
       "The account `acme-mira` at GitHub",
       "An invitation for mira to Slack",
-      "An account at Discord for mira",
-      "The bot of mira added to the Discord server",
+      "An app at Discord for mira",
     ]);
     // Each is woken by its own source, and keeps its own secrets.
     expect(body).toContain('add "slack" to "wake" in runner.json');
     expect(body).toContain('add "discord" to "wake" in runner.json');
     expect(body).toContain("slack.app_token");
     expect(body).toContain("discord.bot_token");
-    expect(named([discord, slack]).indexOf("at Discord and add")).toBeLessThan(
+    expect(named([discord, slack]).indexOf("Set up your app at Discord")).toBeLessThan(
       named([discord, slack]).indexOf("Join Slack"),
     );
     // Two of them are said whole, as far from the bound as one message needs to be.
@@ -365,7 +364,7 @@ describe("the onboarding of an agent account", () => {
     // Everything the account does itself is still said, for each of the five.
     for (const title of [
       "Join Slack and set your profile",
-      "Make your app at Discord and add its bot to the server",
+      "Set up your app at Discord",
       "Sign in at matrix",
       "Sign in at mattermost",
       "Sign in at zulip",

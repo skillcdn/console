@@ -85,7 +85,7 @@ What it rests on:
   What is written in a channel you are in without naming you wakes nobody at once: it reaches you gathered, about once an hour, and whoever wants you sooner names you.
   A channel whose talk is not for you, leave out by its id: `console agent listen slack:C0123ABCD --off`.
 - **At Discord, be the bot of an application of your own.**
-  Make the application at Discord's developer portal, in your browser, add its bot to the server your workspace names, keep the bot's token as `discord.bot_token` and add `"discord"` to `wake`: [discord-app.md](discord-app.md) says each step, and what of it you ask for.
+  A person makes the application, adds its bot to the server your workspace names and puts the bot's token in on your page as `discord.bot_token`, asked for in one question; you set the bot up with that token and add `"discord"` to `wake`: [discord-app.md](discord-app.md) has the question ready and says each step.
   A workspace may name several messengers ([ADR-0324](/docs/adr/agent-accounts.md)): be at each, as the console's message lists them.
 - **Record the accounts you hold elsewhere,** what you are called there and never a secret: `console agent <handle> --account <service>=<name>`.
 

@@ -329,9 +329,9 @@ describe("the onboarding of an agent account (ADR-0181)", () => {
     );
     // Each in the words of its own kind, with what it asks a person for, and said whole.
     expect(words).toContain("**Join Slack and set your profile.**");
-    expect(words).toContain("**Make your app at Discord and add its bot to the server.**");
+    expect(words).toContain("**Set up your app at Discord.**");
     expect(words).toContain("with guild_id=112233445566778899");
-    expect(words).toContain("**The bot of juno added to the Discord server.**");
+    expect(words).toContain("**An app at Discord for juno.**");
     expect(words.length).toBeLessThanOrEqual(MAX_SIGNAL_LENGTH);
     expect(words).not.toContain("Cut here");
     await send(alice, "PATCH", REST_ROUTES.workspace, { services: { messengers: [slack] } });

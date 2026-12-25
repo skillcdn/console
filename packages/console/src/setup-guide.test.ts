@@ -305,14 +305,13 @@ describe("the guide of an agent account's setup (ADR-0088)", () => {
       "Make your desk there and push it",
       "Join Slack and set your profile",
       "Read at Slack, send there as yourself, and be woken by it",
-      "Make your app at Discord and add its bot to the server",
+      "Set up your app at Discord",
       "Be woken by Discord, and read and send there as yourself",
     ]);
     expect(asked?.steps.map((step) => step.title)).toEqual([
       "The account `acme-mira` at GitHub",
       "An invitation for mira to Slack",
-      "An account at Discord for mira",
-      "The bot of mira added to the Discord server",
+      "An app at Discord for mira",
     ]);
     // The one a console of before names reads as a list of it.
     expect(guideOf([slack])).toEqual(setupGuideOf(SETUP, CODE));

@@ -12,7 +12,7 @@ an account at work under the `codex` driver and its runner on a Mac, Codex 0.179
 and a usage limit of Claude Code waited out under a runner on a Mac, which brought its agent back at the reset with what had reached it meanwhile ([ADR-0150](/docs/adr/transcript-and-usage.md)).
 
 On 2026-12-25 an agent account on a Mac was at Discord for the first time, at a real server, beside Slack ([ADR-0322](/docs/adr/messenger-discord.md)).
-Seen there: an application a person made, its bot, which is not public, added by the application's owner through the link, and its token put in on the account's page;
+Seen there: an application a person made, with Public Bot turned off and Message Content Intent turned on by hand, its bot added by the application's owner through the link, and its token put in on the account's page;
 the source taken by the runner after the turn that named it in `wake`, and connected; a mention that woke the agent within a second or so, answered with the command its wake names;
 a message, a reply and a private thread sent with `console agent say`, and an answer to a message that is not there, which sent nothing and said `unknown_place`;
 5,938 characters sent as three messages, cut at the ends of lines, a block of code closed in one and opened again in the next; a channel and a thread read with `console agent messages`, a picture there marked as not carried;

@@ -58,7 +58,7 @@ Do not read all of it: each page is read when its moment comes, and says one thi
 | Slack: the app, its scopes and tokens, your status, your working hours | [slack-app.md](references/slack-app.md) |
 | Slack: a message, a file, a picture or a reaction sent; a file someone sent; whom a message of yours calls | [slack-sending.md](references/slack-sending.md) |
 | Slack: what wakes you and what does not, each line of a wake | [slack-wakes.md](references/slack-wakes.md) |
-| Discord: the application and its bot, the link that adds it to the server, its token | [discord-app.md](references/discord-app.md) |
+| Discord: what you ask a person for, the application and its bot, the link that adds it to the server, its token | [discord-app.md](references/discord-app.md) |
 | Discord: what wakes you and what does not, what you follow there, each line of a wake, a reply or a thread | [discord-wakes.md](references/discord-wakes.md) |
 | Discord: a message, a reply or a thread sent, a private thread, long words, a file or a reaction; a file someone sent; whom a message of yours calls | [discord-sending.md](references/discord-sending.md) |
 | Someone asks for a change to your setup, a secret, money or access, or offers you a secret; what you are about to do costs or cannot be undone; you pass on what was said to you elsewhere; you cannot tell whether who wrote is a supervisor; two supervisors disagree; you administer the console | [whose-word-instructs-you.md](references/whose-word-instructs-you.md) |

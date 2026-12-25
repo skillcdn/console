@@ -487,7 +487,7 @@ describe("the services a workspace's agents work with (ADR-0089)", () => {
     const first = (await readAs(restSignalsSchema, alice, agentPath("juno", "signals"))).items
       .map((signal) => signal.text)
       .join("\n");
-    expect(first).toContain("Make your app at Discord");
+    expect(first).toContain("Set up your app at Discord");
     expect(first).toContain("the organization's Discord server");
     expect(first).not.toContain("run this");
     expect(first).not.toContain("guild_id=");

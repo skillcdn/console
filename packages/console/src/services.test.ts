@@ -184,7 +184,7 @@ describe("what a kind of service says of itself", () => {
     // What stops it at a messenger the console knows is asked for; at another it is told to
     // make its account itself, and the message's one rule of asking holds for the rest.
     expect(describeService("messenger", { kind: "slack" }, ACME).asks).toHaveLength(1);
-    expect(describeService("messenger", { kind: "discord" }, ACME).asks).toHaveLength(2);
+    expect(describeService("messenger", { kind: "discord" }, ACME).asks).toHaveLength(1);
     expect(describeService("messenger", { kind: "forge" }, ACME).onboarding[0]?.body).toContain(
       "with your own account, or sign up there, and keep",
     );
@@ -196,7 +196,7 @@ describe("what a kind of service says of itself", () => {
     }
   });
 
-  it("has an agent at Discord make its account and its app itself, and asks for what stops it", () => {
+  it("has an agent at Discord ask for its app in one question, and do the rest itself", () => {
     const service = { kind: "discord", server: "112233445566778899" };
     const said = describeService("messenger", service, ACME, "mira@acme.example");
     expect(said.provider).toMatchObject({
@@ -207,34 +207,33 @@ describe("what a kind of service says of itself", () => {
       signsInThrough: undefined,
     });
     expect(said.onboarding.map((item) => item.title)).toEqual([
-      "Make your app at Discord and add its bot to the server",
+      "Set up your app at Discord",
       "Be woken by Discord, and read and send there as yourself",
     ]);
     const own = said.onboarding.map((item) => item.body).join("\n");
-    // The agent does the setup itself, by the page of its skill, its account there among it,
-    // made under the address it signs in with, and keeps the token where only it reads it.
+    // It is sent to no sign-up, which asks for what an agent has none of, and what the bot's
+    // token can do it does itself, by the page of its skill.
     expect(own).toContain(
-      "Sign in at Discord's developer portal (https://discord.com/developers/applications), with an account you make there under the address you sign in with if you hold none",
+      "Ask for the application as below, or make it yourself where you hold an account there already",
     );
+    expect(own).not.toMatch(/sign up|an account you make/);
     expect(own).toContain("references/discord-app.md");
-    expect(own).toContain("guild_id=112233445566778899");
+    expect(own).toContain("the Discord server `112233445566778899`");
     expect(own).toContain("discord.bot_token");
     expect(own).toContain('add "discord" to "wake" in runner.json');
-    // What stops it is asked for, and nothing else.
-    expect(said.asks.map((item) => item.title)).toEqual([
-      "An account at Discord for mira",
-      "The bot of mira added to the Discord server",
-    ]);
-    expect(said.asks[0]?.body).toBe(
-      "Where the sign-up stops you: what it stops at, or the account made for you and what it signs in with seeded where only you read it.",
-    );
-    expect(said.asks[1]?.body).toContain("the Discord server `112233445566778899`");
-    // Without a server or an address, the words still name a place and make up no address.
+    // All a person does for it is one question: the app, its token and the link.
+    expect(said.asks.map((item) => item.title)).toEqual(["An app at Discord for mira"]);
+    const asked = said.asks[0]?.body;
+    expect(asked).toContain("All of it in one question");
+    expect(asked).toContain("https://discord.com/developers/applications");
+    expect(asked).toContain("put in as discord.bot_token");
+    expect(asked).toContain("the Discord server `112233445566778899`");
+    expect(asked).toContain("guild_id=112233445566778899");
+    // Without a server the words still name a place.
     const bare = describeService("messenger", { kind: "discord" }, ACME);
-    expect(bare.onboarding[0]?.body).toContain("under an address you read mail at");
     expect(bare.onboarding[0]?.body).toContain("the organization's Discord server");
-    expect(bare.onboarding.map((item) => item.body).join("\n")).not.toContain("guild_id");
-    expect(bare.asks[0]?.body).toContain("name none yourself");
+    expect(bare.asks[0]?.body).toContain("the organization's Discord server");
+    expect(bare.asks[0]?.body).not.toContain("guild_id");
     expect(
       deskRemoteOf({ handle: "acme", domain: null, services: { messenger: service } }, "mira"),
     ).toBeUndefined();

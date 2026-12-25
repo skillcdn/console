@@ -338,8 +338,8 @@ const DISCORD_PORTAL = "https://discord.com/developers/applications";
 
 /**
  * Discord, as a messenger. An agent account is there as the bot of an application of its own,
- * which the agent makes itself, signed in at the developer portal with an account of its own,
- * which it makes itself too, and asks for only where the sign-up stops it.
+ * asked for with all that goes with it in one question, since signing up at Discord asks for a
+ * date of birth, which an agent has none of; what a bot's token can do, the agent does.
  */
 const discord: ServiceModule = {
   kind: "discord",
@@ -348,27 +348,20 @@ const discord: ServiceModule = {
   signsInThrough: undefined,
   wakeSource: "discord",
   guide: () => [],
-  onboarding: ({ service, address }) => [
+  onboarding: ({ service }) => [
     {
-      title: "Make your app at Discord and add its bot to the server",
-      body: `Sign in at Discord's developer portal (${DISCORD_PORTAL}), with an account you make there under ${address === undefined ? "an address you read mail at" : "the address you sign in with"} if you hold none, and make an application, as your skill says (running-an-agent, references/discord-app.md): its bot, under your name and your picture, is what you are in ${discordPlace(service)}. Add it there by the link that page has you put together${service.server === undefined ? "" : `, with guild_id=${service.server}`}.`,
+      title: "Set up your app at Discord",
+      body: `The bot of an application of your own is what you are in ${discordPlace(service)}. Ask for the application as below, or make it yourself where you hold an account there already. With its bot's token the rest is yours, as your skill says (running-an-agent, references/discord-app.md): the name and the picture it shows, and the one intent it needs.`,
     },
     {
       title: "Be woken by Discord, and read and send there as yourself",
-      body: 'Keep the bot\'s token in your store as discord.bot_token, never in a file or a message, and add "discord" to "wake" in runner.json, which the runner takes by itself once your turn is over: console agent <handle> then says the source is connected. Read there with console agent messages and send with console agent say, your words on its standard input.',
+      body: 'With the bot\'s token in your store as discord.bot_token, and in no file and no message, add "discord" to "wake" in runner.json, which the runner takes by itself once your turn is over: console agent <handle> then says the source is connected. Read there with console agent messages and send with console agent say, your words on its standard input.',
     },
   ],
-  asks: ({ service, names, address }) => [
+  asks: ({ service, names }) => [
     {
-      title: `An account at Discord for ${names.agent}`,
-      body:
-        address === undefined
-          ? "Where you read mail at no address: ask which one an account at Discord is to be made under, and name none yourself, since an address put together from your names is nobody's. Where the sign-up stops you: what it stops at, or the account made and what it signs in with seeded where only you read it."
-          : `Where the sign-up stops you: what it stops at, or the account made for you and what it signs in with seeded where only you read it.`,
-    },
-    {
-      title: `The bot of ${names.agent} added to the Discord server`,
-      body: `Where your account at Discord may not add an app to ${discordPlace(service)}: Manage Server there for the adding, or the link you put together opened by one of your application's team who holds it.`,
+      title: `An app at Discord for ${names.agent}`,
+      body: `All of it in one question, in the steps that reference has ready, of a supervisor of yours who holds Manage Server at ${discordPlace(service)}: an application at Discord's developer portal (${DISCORD_PORTAL}), not public; its bot's token, put in as discord.bot_token; and the bot added by the link you put together${service.server === undefined ? "" : `, with guild_id=${service.server}`}.`,
     },
   ],
   deskRemote: () => undefined,
