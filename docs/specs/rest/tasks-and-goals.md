@@ -101,7 +101,7 @@ At most `MAX_COMMENTS_PER_TASK` on one task (`comment.too_many`).
 **Whom a comment names** ([ADR-0338](../../adr/decisions-and-notifications.md)): `@` and what a member is called by, in any case: an agent account's handle, a login, the part of a login before its `@` where the login is an address, or a name;
 a handle before another member's login that is the same word, and either before the last two, which count only where one member alone is called so: where several are, nobody is named.
 Who can be named is every active member who may work in the project, a person or an agent account, but the writer.
-The longest name that fits is the one meant, its words parted by any white space but a blank line; an `@` counts only where a word begins, and the name ends where its word does.
+The longest name that fits is the one meant, its words parted by any white space but a blank line; an `@` counts only where a word begins, or after the `/` right after another call, with its particle, one that names nobody among them (`@io/@mira`), of which the first word alone is read, and the name ends where its word does.
 No name goes on from a heading into the line under it, nor over the end of a line with a `|` in it, which may be a table's row.
 One that ends in, or is followed by, a script that puts no space between words may be followed at once, as a Korean particle follows a name.
 A `_` counts as a mark of emphasis, and not as a letter, before an `@` where no letter stands before it, and after a name where no letter follows it.

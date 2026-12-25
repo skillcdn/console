@@ -40,10 +40,18 @@ export interface MentionPlace<T> {
   readonly of: T;
 }
 
+/** What looks like a call in a text and names nobody: where its `@` stands, and the word after it. */
+export interface UnknownPlace {
+  readonly start: number;
+  /** As written; a name that may be for two whole, and else the one word. */
+  readonly word: string;
+  /** Whether it is a name that may be for two of those there are, and so names neither. */
+  readonly shared: boolean;
+}
+
 export interface MentionsRead<T> {
   readonly named: readonly MentionPlace<T>[];
-  /** The words after an `@` that look like a call and name nobody, each once, as written. */
-  readonly unknown: readonly string[];
+  readonly unknown: readonly UnknownPlace[];
 }
 
 /**
@@ -103,7 +111,7 @@ function endsAt(text: string, end: number): boolean {
     : !goesOn(next) && !(/^[-./@]$/.test(next) && goesOn(charAt(text, end + 1)));
 }
 
-/** Whether the `@` at a place begins a word; `ended` is where the call before it did, for `@io/@mira`. */
+/** Whether the `@` at a place begins a word; `ended` is where the call before it did, whether or not it names anyone, for `@io/@mira`. */
 function beginsAt(text: string, at: number, ended: number): boolean {
   // A `_` before it is a mark of emphasis where no letter stands before that.
   let marks = at;
@@ -227,7 +235,7 @@ function mentionsInText<T>(text: string, names: MentionNames<T>): MentionsRead<T
   const { source, stood } = spaced(text);
   const low = folded(source);
   const named: MentionPlace<T>[] = [];
-  const unknown = new Map<string, string>();
+  const unknown: UnknownPlace[] = [];
   let ended = -1;
   let looked = 0;
   let from = 0;
@@ -245,26 +253,30 @@ function mentionsInText<T>(text: string, names: MentionNames<T>): MentionsRead<T
       const end = from + one;
       return end <= low.length && names.held.has(low.slice(from, end)) && endsAt(low, end);
     });
-    let word: string | undefined;
+    const place = stood[start] ?? start;
     if (length === undefined) {
-      word = wordAt(source, from);
-    } else {
-      ended = from + length;
-      const as = source.slice(from, ended);
-      const of = names.held.get(low.slice(from, ended));
-      if (of === undefined) {
-        word = as;
-      } else {
-        named.push({ start: stood[start] ?? start, as, of });
+      const word = wordAt(source, from);
+      if (word !== undefined) {
+        ended = from + word.length;
+        unknown.push({ start: place, word, shared: false });
       }
-      from = ended;
+      continue;
     }
-    if (word !== undefined && unknown.size < MAX_COMMENT_MENTIONS) {
-      const key = folded(word);
-      unknown.set(key, unknown.get(key) ?? word);
+    const end = from + length;
+    const as = source.slice(from, end);
+    const of = names.held.get(low.slice(from, end));
+    if (of === undefined) {
+      unknown.push({ start: place, word: as, shared: true });
+    } else {
+      named.push({ start: place, as, of });
+    }
+    from = end;
+    // The call ends after what goes with the name, a particle say: `@io님/@mira님`.
+    for (ended = end; LETTER.test(charAt(source, ended)); ) {
+      ended += charAt(source, ended).length;
     }
   }
-  return { named, unknown: [...unknown.values()] };
+  return { named, unknown };
 }
 
 // What a comment holds that calls nobody: code, what someone else said, an address. Left blank
@@ -486,6 +498,26 @@ function callsRead(markdown: string): string {
 export const mentionsIn = <T>(markdown: string, names: MentionNames<T>): MentionsRead<T> =>
   mentionsInText(callsRead(markdown.normalize()), names);
 
+/** Where each `@` of a text stands, as it came and once its letters are composed: the same ones in both. */
+function signsOf(markdown: string): { readonly came: number; readonly composed: number }[] {
+  const signs = (text: string) => Array.from(text.matchAll(/@/g), ({ index }) => index);
+  const composed = signs(markdown.normalize());
+  return signs(markdown).map((came, nth) => ({ came, composed: composed[nth] ?? came }));
+}
+
+/** Where the calls a comment keeps stand as `mentionsIn` says it, in the text once it is composed. */
+export function keptPlaces(
+  markdown: string,
+  mentions: readonly Pick<CommentMention, "at">[],
+): ReadonlySet<number> {
+  const kept = new Set(mentions.flatMap(({ at }) => at));
+  return new Set(
+    signsOf(markdown)
+      .filter(({ came }) => kept.has(came))
+      .map(({ composed }) => composed),
+  );
+}
+
 /**
  * Whom a comment names among some members, as the comment keeps it: each spelling once, in the
  * order they come, `MAX_COMMENT_MENTIONS` at the most, with where each call by it begins.
@@ -494,10 +526,8 @@ export function mentionsKept(
   markdown: string,
   members: readonly NameableMember[],
 ): readonly CommentMention[] {
-  // Read as its letters are composed and said as it came: the `@` of both are the same ones.
-  const signsOf = (text: string) => Array.from(text.matchAll(/@/g), ({ index }) => index);
-  const came = signsOf(markdown);
-  const placeOf = new Map(signsOf(markdown.normalize()).map((at, nth) => [at, came[nth] ?? at]));
+  // Read as its letters are composed and said as it came.
+  const placeOf = new Map(signsOf(markdown).map(({ came, composed }) => [composed, came]));
   const kept = new Map<string, { id: string; as: string; at: number[] }>();
   for (const { start, as, of } of mentionsIn(markdown, namesOfMembers(members)).named) {
     const key = folded(as);

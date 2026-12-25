@@ -747,6 +747,9 @@ describe("the console command", () => {
           body: { ...COMMENT, author: PERSON, agent: null, files: [], body, mentions },
         },
         [`GET ${IN}/members`]: { body: { items: members } },
+        "GET /api/v1/people": {
+          body: { items: [PERSON, BOB, mira], listed: [], organization: null },
+        },
       });
     const { id, login, handle, name } = mira;
     const named = { id, login, handle, name, as: "mira", at: [0] };
@@ -763,19 +766,56 @@ describe("the console command", () => {
       [
         "Commented on #7 Fix the parser.",
         "It names @mira, who is told, unless they turned that off.",
-        "@mirra tells nobody: nobody who may work in the project is called so, or several are. Near it: @mira",
+        "@mirra tells nobody: nobody who may work in the project is called so. Near it: @mira",
         "",
       ].join("\n"),
     );
-    // The writer's own name is no mistake, and --json is the console's answer and no other read.
+    // One of the console who may not work in the project, and a name that two who may have, are
+    // each said for what they are: the first is put right in the project, the second in the words.
+    // An administrator may work there though its listing does not name them.
+    const jane = { ...BOB, id: idOf(82), login: "acme-jane", name: "Jane Doe", handle: null };
+    const twin = { ...BOB, id: idOf(83), login: "acme-twin", name: "Mira Fern", role: "admin" };
+    const lost = fakeConsole({
+      [`GET ${IN}/tasks/7`]: { body: TASK },
+      [`POST ${IN}/tasks/${TASK.id}/comments`]: {
+        status: 201,
+        body: {
+          ...COMMENT,
+          author: PERSON,
+          agent: null,
+          files: [],
+          body: "@Jane Doe and @Mira Fern and @oi",
+          mentions: [],
+        },
+      },
+      [`GET ${IN}/members`]: {
+        body: {
+          items: [{ person: mira, role: "member", addedAt: WHEN, listed: true }],
+        },
+      },
+      "GET /api/v1/people": {
+        body: { items: [PERSON, mira, twin, jane], listed: [], organization: null },
+      },
+    });
+    expect(
+      (await lost.cli('comment 7 "@Jane Doe and @Mira Fern and @oi"')).out().split("\n"),
+    ).toEqual([
+      "Commented on #7 Fix the parser.",
+      "@Jane Doe tells nobody: that member may not work in this project.",
+      "@Mira Fern tells nobody: several who may work in the project are called so. Near it: @mira, acme-twin",
+      "@oi tells nobody: nobody who may work in the project is called so.",
+      "",
+    ]);
+    // The writer's own name is no mistake; --json is the console's answer, and nothing else is read.
     const own = calledIn(`@${PERSON.login} here`, []);
     expect((await own.cli(`comment 7 "@${PERSON.login} here"`)).out()).toBe(
       "Commented on #7 Fix the parser.\n",
     );
     await two.cli('comment 7 "@mira and @mirra" --json');
-    for (const { calls } of [own, { calls: two.calls.slice(3) }]) {
-      expect(calls.map((call) => call.key)).not.toContain(`GET ${IN}/members`);
-    }
+    expect(two.calls.slice(4).map((call) => call.key)).toEqual([
+      `GET ${IN}/tasks/7`,
+      `POST ${IN}/tasks/${TASK.id}/comments`,
+    ]);
   });
 
   it("says whom a comment names past as many as it keeps, who are told nothing (ADR-0338)", async () => {
@@ -785,9 +825,10 @@ describe("the console command", () => {
       login: `member-${at}`,
     }));
     const body = people.map(({ login }) => `@${login}`).join(" ");
-    const mentions = people
-      .slice(0, MAX_COMMENT_MENTIONS)
-      .map(({ id, login, name }, at) => ({ id, login, handle: null, name, as: login, at: [at] }));
+    const mentions = people.slice(0, MAX_COMMENT_MENTIONS).map(({ id, login, name }) => ({
+      ...{ id, login, handle: null, name, as: login },
+      at: [body.indexOf(`@${login}`)],
+    }));
     const { cli } = fakeConsole({
       [`GET ${IN}/tasks/7`]: { body: TASK },
       [`POST ${IN}/tasks/${TASK.id}/comments`]: {
@@ -799,6 +840,7 @@ describe("the console command", () => {
           items: people.map((person) => ({ person, role: "member", addedAt: WHEN, listed: true })),
         },
       },
+      "GET /api/v1/people": refusalOf(403, "auth.forbidden", "Not yours to read."),
     });
     const lines = (await cli(`comment 7 "${body}"`)).out().split("\n");
     expect(lines[2]).toBe(
@@ -813,6 +855,7 @@ describe("the console command", () => {
       [`GET ${IN}/tasks/7`]: { body: TASK },
       [`POST ${IN}/tasks/${TASK.id}/comments`]: { status: 201, body },
       [`GET ${IN}/members`]: refusalOf(403, "auth.forbidden", "Not yours to read."),
+      "GET /api/v1/people": { body: { items: [PERSON], listed: [], organization: null } },
     });
     const closed = await fakeConsole(routes({ ...answered, mentions: [] })).cli(
       'comment 7 "@oi look"',

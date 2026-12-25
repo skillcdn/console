@@ -34,7 +34,6 @@ import {
   EVENTS_PAGE_LIMIT,
   isPreviewEdge,
   LIST_LIMIT,
-  MAX_COMMENT_MENTIONS,
   MAX_DECIDERS,
   MAX_OPTION_LABEL_LENGTH,
   MAX_OPTIONS,
@@ -52,7 +51,6 @@ import {
   PACK_NOTES_PAGE_LIMIT,
   PREVIEW_EDGES,
 } from "../limits.js";
-import { mentionNames, mentionsIn, namesOfMembers } from "../mentions.js";
 import {
   MAX_NOTIFICATIONS_PAGE,
   NOTIFICATION_KINDS,
@@ -171,6 +169,7 @@ import {
 } from "../vocabulary.js";
 import type { WakePart } from "../wake-text.js";
 import { loadWebRoot, type WebRoot, WebRootError } from "../web.js";
+import { allKept, callsCameTo } from "./calls.js";
 import { type Clipboard, ClipboardError } from "./clipboard.js";
 import {
   type CredentialStore,
@@ -273,6 +272,7 @@ import {
   pageLine,
   rulesMark,
   setMomentZone,
+  UNCALLED_AT_MOST,
 } from "./format.js";
 import {
   formsEndingIn,
@@ -4549,49 +4549,61 @@ const following =
 /**
  * What the calls of a comment just written came to (ADR-0338), as lines under the answer of the
  * command that wrote it: whom it names, whom it names past as many as are kept, and each word
- * after an `@` that names nobody. The members of the project are read only where an `@` was not
- * kept. Nothing for `--json`, which is the console's answer, nor of a console that reads no calls.
+ * after an `@` that names nobody, and why. The members of the project, and those of the console
+ * whom the writer sees, are read only where an `@` was not kept. Nothing for `--json`, which is
+ * the console's answer, nor of a console that reads no calls.
  */
 async function callsOf(
   session: Session,
   project: ProjectClient,
-  written: RestComment | null,
+  comment: RestComment | null,
 ): Promise<string> {
-  if (session.json || written?.mentions === undefined) {
+  if (session.json || comment?.mentions === undefined) {
     return "";
   }
-  const { mentions, author, body } = written;
-  // Whoever wrote it is told nothing of it, and a call of theirs is no mistake.
-  const known = mentionNames([
-    ...mentions.map((mention) => [mention.as, true] as const),
-    ...[author.login, author.login.split("@")[0], author.handle, author.name].map(
-      (name) => [name ?? "", true] as const,
-    ),
-  ]);
-  const strange = mentionsIn(body, known).unknown;
-  if (strange.length === 0) {
+  const { mentions, author, body } = comment;
+  const written = { mentions, author, body };
+  if (allKept(written)) {
     return formatCalls(mentions, []);
   }
-  // A help and no more: where the listing cannot be read, the word is said without it.
-  const listed = await project.members().catch(() => undefined);
-  const members = (listed?.items ?? [])
-    .map((member) => member.person)
-    .filter((person) => person.status === "active" && person.id !== author.id);
-  // Read again among everyone, so that a name two members have is said whole.
-  const read = mentionsIn(body, namesOfMembers(members));
-  const words =
-    listed === undefined
-      ? strange
-      : read.unknown.filter((word) => mentionsIn(`@${word}`, known).named.length === 0);
-  const left =
-    mentions.length < MAX_COMMENT_MENTIONS
-      ? []
-      : read.named.map(({ of }) => of).filter(({ id }) => !mentions.some((one) => one.id === id));
-  const near = members.map((person) => ({ ...person, alsoCalled: person.name }));
+  // A help and no more: where a listing cannot be read, what is known is said without it.
+  const [listed, seen] = await Promise.all([
+    project.members().catch(() => undefined),
+    session.client.people().catch(() => undefined),
+  ]);
+  if (listed === undefined) {
+    const { uncalled } = callsCameTo(written, undefined);
+    return formatCalls(
+      mentions,
+      uncalled.map((one) => ({ ...one, near: [] })),
+    );
+  }
+  const active = ({ status }: RestPerson): boolean => status === "active";
+  // An administrator may work in every project, on its listing or not.
+  const everyone = (seen?.items ?? []).filter(active);
+  const within = new Map(
+    [
+      ...listed.items.map(({ person }) => person).filter(active),
+      ...everyone.filter(({ role }) => role === "admin"),
+    ].map((person) => [person.id, person]),
+  );
+  const { past, uncalled } = callsCameTo(written, {
+    within: [...within.values()],
+    outside: everyone.filter(({ id }) => !within.has(id)),
+  });
+  const near = [...within.values()]
+    .filter(({ id }) => id !== author.id)
+    .map((person) => ({ ...person, alsoCalled: person.name }));
   return formatCalls(
     mentions,
-    words.map((word) => ({ word, near: nearNames(word, near) })),
-    [...new Set(left)],
+    uncalled.map((one, nth) => ({
+      ...one,
+      near:
+        one.why === "elsewhere" || one.why === "unread" || nth >= UNCALLED_AT_MOST
+          ? []
+          : nearNames(one.word, near),
+    })),
+    past,
   );
 }
 

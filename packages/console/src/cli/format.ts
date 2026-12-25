@@ -88,6 +88,7 @@ import type {
 import { namedServicesOf } from "../services.js";
 import { firstOf } from "../text.js";
 import { RUNNER_SOURCE, type RunnerWake, type TaskVerdict } from "../vocabulary.js";
+import type { WhyUncalled } from "./calls.js";
 
 // What the command prints: one line per thing in a list, a few lines for one thing in full.
 // Plain text, for an agent to read and a person to skim; ids are given, since the commands take
@@ -1240,7 +1241,25 @@ export function formatCommented(
 }
 
 /** How many of a comment's calls that tell nobody are said by name. */
-const UNCALLED_AT_MOST = 5;
+export const UNCALLED_AT_MOST = 5;
+
+/** A word after an `@` that tells nobody (ADR-0338), with the names near it. */
+export interface Uncalled {
+  readonly word: string;
+  readonly near: readonly string[];
+  /** Why it does; left out where the members could not be read. */
+  readonly why?: WhyUncalled;
+}
+
+/** Why a word tells nobody, as the line of it says. */
+const uncalledSince = ({ why }: Uncalled): string =>
+  why === "several"
+    ? "several who may work in the project are called so"
+    : why === "elsewhere"
+      ? "that member may not work in this project"
+      : why === "unread"
+        ? "no call is read right after the name before it, put a space before the @"
+        : `nobody who may work in the project is called so${why === undefined ? ", or several are" : ""}`;
 
 /**
  * What the calls of a comment came to (ADR-0338), as lines under what a command answers of it:
@@ -1250,7 +1269,7 @@ const UNCALLED_AT_MOST = 5;
  */
 export function formatCalls(
   mentions: readonly RestMention[],
-  unknown: readonly { readonly word: string; readonly near: readonly string[] }[],
+  unknown: readonly Uncalled[],
   left: readonly Pick<RestMention, "login" | "handle">[] = [],
 ): string {
   const named = [...new Set(mentions.map(calledOf))];
@@ -1270,8 +1289,8 @@ export function formatCalls(
     ...unknown
       .slice(0, UNCALLED_AT_MOST)
       .map(
-        ({ word, near }) =>
-          `@${word} tells nobody: nobody who may work in the project is called so, or several are.${near.length === 0 ? "" : ` Near it: ${near.join(", ")}`}`,
+        (one) =>
+          `@${one.word} tells nobody: ${uncalledSince(one)}.${one.near.length === 0 ? "" : ` Near it: ${one.near.join(", ")}`}`,
       ),
     ...(unknown.length > UNCALLED_AT_MOST
       ? [`${unknown.length - UNCALLED_AT_MOST} more words after an @ tell nobody either.`]

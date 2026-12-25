@@ -29,7 +29,7 @@ const named = (text: string, members: readonly NameableMember[] = ALL): string[]
   mentionsIn(text, namesOfMembers(members)).named.map(({ as, of }) => `${of.id}: ${as}`);
 
 const unknown = (text: string, members: readonly NameableMember[] = ALL): readonly string[] =>
-  mentionsIn(text, namesOfMembers(members)).unknown;
+  mentionsIn(text, namesOfMembers(members)).unknown.map(({ word }) => word);
 
 describe("whom a comment names", () => {
   it("is a member by handle, by login, by the part of an address and by name, whatever the case", () => {
@@ -131,6 +131,11 @@ describe("whom a comment names", () => {
       expect(named(text), text).toEqual(["io: io"]);
     }
     expect(named("@io/@jane/@mina-git")).toEqual(["io: io", "jane: jane", "mina: mina-git"]);
+    // One that names nobody is a call as well, and the one after it stands beside it.
+    expect(named("@oi/@jane, @민수에게/@io")).toEqual(["jane: jane", "io: io"]);
+    // Nor does what goes with a name part it from the next.
+    expect(named("@io님/@이민아님/@jane에게")).toEqual(["io: io", "mina: 이민아", "jane: jane"]);
+    expect(named("@io님 a/@jane, @io님/a/@jane")).toEqual(["io: io", "io: io"]);
   });
 
   it("begins at an `@` that begins a word, and at no other", () => {
@@ -312,9 +317,18 @@ describe("whom a comment names", () => {
 });
 
 describe("a call that names nobody", () => {
-  it("is the word after an `@`, each once, as it was written", () => {
+  it("is a name two have, whole, and else the word after its `@`, with where each stands", () => {
+    const two = [JANE, member("other", "other@example.com", { name: "Jane Kim" })];
+    expect(mentionsIn("@jane  KIM, @Jan Kim", namesOfMembers(two)).unknown).toEqual([
+      { start: 0, word: "jane KIM", shared: true },
+      { start: 12, word: "Jan", shared: false },
+    ]);
+  });
+
+  it("is the word after an `@`, as it was written", () => {
     expect(unknown("@Oi, @oi and @민수에게. @someone@example.org!")).toEqual([
       "Oi",
+      "oi",
       "민수에게",
       "someone@example.org",
     ]);
