@@ -6,7 +6,7 @@ packages:
 # One version per shared tool. Workspace packages reference these as "catalog:".
 catalog:
   "@types/node": ^24.19.5
-  typescript: ^7.0.2
+  typescript: ^7.1.2
   vitest: ^5.1.2
   zod: ^4.6.7
 
