@@ -58,7 +58,7 @@ export function listedInPrivateProject(person: PersonRef): SQL {
  * hold; every function here answers the same for the two, and the table test says so. The kind
  * is read where it says whom a rule is about: `supervises` is of an agent account.
  */
-export function administers(person: PersonRecord): boolean {
+export function administers(person: Pick<PersonRecord, "kind" | "role">): boolean {
   return person.role === "admin";
 }
 
@@ -458,6 +458,6 @@ export function packNoteReadableBy(
  * what they ask, binds their board, sets their settings and secrets, grants their roles. An
  * administrator's, and nobody else's; a plugin's roles themselves are decided from its grants.
  */
-export function configuresPlugins(person: PersonRecord): boolean {
+export function configuresPlugins(person: Pick<PersonRecord, "kind" | "role">): boolean {
   return administers(person);
 }

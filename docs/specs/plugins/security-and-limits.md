@@ -77,6 +77,7 @@ An `api` call between plugins is a line there too, with the plugin called, the n
 | `ctx.log` | 100 lines a minute |
 | calls on `ctx` | 4 at once per plugin, the rest waiting in order within their call's time; 1,000 waiting per plugin, their arguments 64 MiB together; 32 arguments a call; half of `DATABASE_POOL_MAX`, 1 at least, at once across the plugins of a role, `ctx.fetch` and `ctx.plugins` apart |
 | collections; commands and queries; endpoints; pages; widgets; roles; settings; groups of settings; indexes of a collection | 50; 100; 20; 12; 4; 10; 50; 10; 8 |
+| first steps of a plugin; people a call says did one, or did not | 3; 500 |
 | SQL: a statement; a transaction; a migration; a result; connections | 10 s; 1 min; 10 min; 10,000 rows and 4 MiB; 4 for the role, in every process together, an idle one given back after 2 s |
 | a page of a list | 200 |
 | a file of a plugin's package as `console-plugin check` reads it | 4 MiB; one larger is refused by its size and not read |

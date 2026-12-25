@@ -27,9 +27,9 @@ With `after`, `tasks=true` adds `tasks`: the tasks these events are about, each 
 `tasks` is left out where `more` is true, and where `after` is a number no event was given, as over a database put back from a copy: whoever keeps the board reads it whole then.
 What an event about no task changes in one is read whole too: a category renamed or taken away, a member's name, who may judge a task of a project they left or whose visibility changed.
 `behind: true` says that more of what was asked for happened than this process of the console can tell yet ([below](#following-a-project-by-number)): its reader asks again a few seconds later.
-An event carries its `id` (the number), `kind` (one of `EVENT_KINDS`), the `actor` (a person, or, for what an agent did, the person it acts for), `agent` (what the person acted through: the run's agent for what a run did, else the name of the token presented;
+An event carries its `id` (the number), `kind` (one of `EVENT_KINDS`, read as a word, since a later console may add one), the `actor` (a person, or, for what an agent did, the person it acts for), `agent` (what the person acted through: the run's agent for what a run did, else the name of the token presented;
 `null` when a person acted themselves), `projectId`, `taskId`, `decisionId`, `runId`, `documentId` and `goalId` (or `null`), `data` (what a feed shows without asking for the subject:
-`number`, `title`, `fields`, `changes`, `from`, `to`, `question`, `option`, `login`, `role`, `key`, `name`, `agent`, `status`, `label`, `excerpt`, `commentId`, `verdict`, `path`, `version`, each only when the kind has it), and `createdAt`.
+`number`, `title`, `fields`, `changes`, `from`, `to`, `question`, `option`, `login`, `role`, `key`, `name`, `agent`, `status`, `label`, `excerpt`, `commentId`, `verdict`, `path`, `version`, `step`, `members`, each only when the kind has it), and `createdAt`.
 
 ## `GET /api/v1/changes?away=`
 
@@ -90,12 +90,12 @@ What the asker is told of what happens on the board ([ADR-0157](../../adr/decisi
 `{ "items": [{ "id", "kind", "followed", "readAt", "createdAt", "event", "project": { "key", "name", "color", "symbol", "glyph", "icon" } | null }, ...], "more": boolean, "total": count, "unread": count }`, the newest first, 50 unless `limit` says otherwise and 200 at most, from `offset` on; `unread=true` answers those not read alone.
 `total` is how many the listing holds, every page of it, counted among those the asker may still read, up to `COUNT_LIMIT` and one:
 `COUNT_LIMIT` reads as that many or more ([ADR-0275](../../adr/live-pages.md), [ADR-0279](../../adr/live-pages.md)).
-`kind` says why they are told: `assigned`, `ready`, `review`, `moved`, `changed`, `commented`, `archived`, `decision`, `answered`, `agent` or `workspace` (for an administrator, how who is in is read, [ADR-0243](../../adr/workspace.md)), read as a word, since a later console may add one.
+`kind` says why they are told: `assigned`, `ready`, `review`, `moved`, `changed`, `commented`, `archived`, `decision`, `answered`, `agent`, `first_step` (what a plugin needs of them once, [plugins](../plugins/first-steps.md)) or `workspace` (for an administrator, how who is in is read, [ADR-0243](../../adr/workspace.md)), read as a word, since a later console may add one.
 `followed` is true where they are told because they turned the task's notifications on themselves, whatever their settings say.
 `readAt` is when they read it, `null` while they have not.
 `event` is the feed's own event, as `GET .../events` answers one, and `project` the project it happened in, `null` for what happened to the workspace itself, an agent account's standing say.
 A notification of an agent account is sent it as a signal, one that wakes it or, for news that asks nothing of it, one that waits for what wakes it next ([ADR-0214](../../adr/decisions-and-notifications.md), [runner.md](../runner/the-boards-wakes.md)), and is read as it is made, since the signal says it.
-A notification is the asker's own, a person's or an agent account's alike, and their agent's with their token; it is answered only while the asker may still see what it is of: a task of a project they may see, a decision that reaches them, an agent account they supervise, and how who is in is read while they administer the workspace.
+A notification is the asker's own, a person's or an agent account's alike, and their agent's with their token; it is answered only while the asker may still see what it is of: a task of a project they may see, a decision that reaches them, an agent account they supervise, a first step while its plugin is enabled, and how who is in is read while they administer the workspace.
 `/api/v1/me` counts those not read (`notifications.unread`).
 Notifications are kept ninety days.
 
@@ -106,9 +106,9 @@ The pages read the whole list at one moment, when a member opens it under the be
 ## `GET` and `PUT /api/v1/notifications/settings`
 
 What the asker is told of: `{ "kinds": { "<kind>": boolean, ... }, "defaults": { ... }, "projectsOff": [{ "key", "name" }, ...], "ownAgents": boolean }`.
-`kinds` is each kind on or off, and `defaults` what it would be had they chosen nothing: for a person `review`, `decision`, `agent` and `workspace`, what waits for them and for nobody else:
+`kinds` is each kind on or off, and `defaults` what it would be had they chosen nothing: for a person `review`, `decision`, `agent`, `first_step` and `workspace`, what waits for them and for nobody else:
 a task up for their verdict or back from one, a decision addressed to them, and how the agent accounts that report to them stand, with a decision one of them raises for them where they turned `decision` off ([ADR-0158](../../adr/agent-conduct.md));
-for an agent account `ready`, `review`, `commented`, `decision`, `answered` and `agent`.
+for an agent account `ready`, `review`, `commented`, `decision`, `answered`, `agent` and `first_step`.
 `review` is a task up for the member's verdict, as its reviewer or, where it names none who may work in the project, as its owner, and a task they are at work on, or own and do not judge, come out of review ([ADR-0215](../../adr/runs-and-reviews.md)).
 A notification is made only under a kind that is on.
 An event that is several kinds to one member makes one notification, under the first of them the member has on, the one that says most first: a task made ready that they are at work on is `ready` before it is `assigned`, one up for their verdict `review` before it is `assigned`, and one come out of review `review` before it is `moved`.

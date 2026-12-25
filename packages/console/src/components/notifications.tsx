@@ -6,7 +6,8 @@ import {
   type RestNotificationSettings,
   type RestNotificationSettingsInput,
 } from "../api.js";
-import { useWords } from "../i18n/index.js";
+import { useLanguage, useWords } from "../i18n/index.js";
+import { pluginWordOf } from "../plugin-nav.js";
 import { describeEvent } from "./event-feed.js";
 import { Icon } from "./icon.js";
 import { RECORD_PAGE_SIZE, useMoreWords } from "./paged.js";
@@ -27,6 +28,7 @@ const KIND_GROUPS = [
   },
   { group: "decisions", kinds: ["decision", "answered"] },
   { group: "agents", kinds: ["agent"] },
+  { group: "plugins", kinds: ["first_step"] },
   { group: "workspace", kinds: ["workspace"] },
 ] as const;
 
@@ -84,6 +86,8 @@ export interface NotificationsMenuProps {
   readonly problem?: string | undefined;
   /** Where a notification leads: the task, the decision, the agent account's page; nothing where it leads nowhere the reader may go. */
   readonly href: (notification: RestNotification) => string | undefined;
+  /** What a plugin is called, by its key, for what one asks of the reader once (ADR-0337); its key where left out or not known. */
+  readonly pluginName?: ((key: string) => string | undefined) | undefined;
   /** Where what the reader is told of is chosen. */
   readonly settingsHref: string;
   readonly more?: boolean | undefined;
@@ -105,8 +109,8 @@ export interface NotificationsMenuProps {
 /**
  * A member's notifications, under a bell in the page's head: the bell is marked while there is
  * something they have not read, and the list opens under it, the newest first. A row says who
- * did what in two lines at most, and why and where the reader is told under them; one that was
- * new when the list opened is marked. Opening the list reads all of it: nothing is read one by
+ * did what in two lines at most, or what a plugin asks of the reader once (ADR-0337), and why
+ * and where the reader is told under them; one that was new when the list opened is marked. Opening the list reads all of it: nothing is read one by
  * one.
  */
 export function NotificationsMenu(props: NotificationsMenuProps) {
@@ -114,6 +118,7 @@ export function NotificationsMenu(props: NotificationsMenuProps) {
   const said = words.notifications;
   const moreWords = useMoreWords();
   const kinds: Readonly<Record<string, string>> = said.kinds;
+  const language = useLanguage().tag;
   const { details, close } = useMenu();
   const follow = (href: string) => (event: ReactMouseEvent) => {
     if (isPlainClick(event)) {
@@ -174,7 +179,16 @@ export function NotificationsMenu(props: NotificationsMenuProps) {
             {notifications.map((notification) => {
               const { event } = notification;
               const href = props.href(notification);
-              const sentence = describeEvent(shortened(event), words);
+              // What a plugin asks is said as it is asked: that the console told of it is no news.
+              const asked =
+                event.kind === "plugin.asked" && event.data.step !== undefined
+                  ? pluginWordOf(event.data.step.name, language)
+                  : undefined;
+              const sentence = asked ?? describeEvent(shortened(event), words);
+              const where =
+                asked === undefined || event.plugin === null || event.plugin === undefined
+                  ? notification.project?.name
+                  : (props.pluginName?.(event.plugin) ?? event.plugin);
               const why = notification.followed
                 ? said.followed
                 : Object.hasOwn(kinds, notification.kind)
@@ -191,10 +205,15 @@ export function NotificationsMenu(props: NotificationsMenuProps) {
                     <Avatar person={event.actor} size="sm" />
                   )}
                   <span className="sc-menu-row-text">
-                    <span className="sc-menu-row-title" title={describeEvent(event, words)}>
-                      <span className="sc-menu-row-who">
-                        {event.actor === null ? words.feed.console : personName(event.actor)}
-                      </span>
+                    <span
+                      className="sc-menu-row-title"
+                      title={asked ?? describeEvent(event, words)}
+                    >
+                      {asked === undefined && (
+                        <span className="sc-menu-row-who">
+                          {event.actor === null ? words.feed.console : personName(event.actor)}
+                        </span>
+                      )}
                       {event.agent !== null && (
                         <span className="sc-feed-agent" title={event.agent}>
                           {" "}
@@ -206,7 +225,7 @@ export function NotificationsMenu(props: NotificationsMenuProps) {
                     <span className="sc-menu-row-facts">
                       <span className="sc-menu-row-why">
                         {why}
-                        {notification.project !== null && ` · ${notification.project.name}`}
+                        {where !== undefined && ` · ${where}`}
                       </span>
                       <Time iso={notification.createdAt} precision="clock" />
                     </span>

@@ -759,6 +759,9 @@ export function descriptionProblems(
     readonly capabilities: readonly string[];
     readonly optionalCapabilities?: readonly string[] | undefined;
     readonly settings: readonly { readonly key: string; readonly type: string }[];
+    readonly firstSteps?:
+      | readonly { readonly key: string; readonly command?: string | undefined }[]
+      | undefined;
     readonly dataVersion: number;
   },
 ): string[] {
@@ -841,6 +844,13 @@ export function descriptionProblems(
   }
   for (const name of Object.keys(description.jobs)) {
     needs(`the job ${name}`, "jobs");
+  }
+  for (const step of manifest.firstSteps ?? []) {
+    if (step.command !== undefined && !Object.hasOwn(description.commands, step.command)) {
+      problems.push(
+        `the first step ${step.key} is done with the command ${step.command}, which the module does not define`,
+      );
+    }
   }
   const reached = description.upgrades.at(-1)?.to ?? 1;
   if (reached !== manifest.dataVersion) {

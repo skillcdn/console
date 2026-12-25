@@ -81,6 +81,7 @@ import {
 } from "./components/decision-list.js";
 import { DeskWords } from "./components/desk.js";
 import { EventFeed, type EventFeedProps } from "./components/event-feed.js";
+import { FirstSteps, type FirstStepsProps, firstStepsToDo } from "./components/first-steps.js";
 import { GoalForm, GoalList, type GoalListProps, GoalView, goalMonth } from "./components/goals.js";
 import { HomeGrid, type HomeGridProps } from "./components/home.js";
 import { MemberDirectories } from "./components/member-directory.js";
@@ -175,6 +176,7 @@ import {
   LanguageContext,
   type LanguagePack,
   type Messages,
+  useLanguage,
   useWords,
 } from "./i18n/index.js";
 import { shownForReviewOf } from "./judge.js";
@@ -251,6 +253,7 @@ export interface ConsoleComponents {
   readonly PeopleList: ComponentType<PeopleListProps>;
   readonly TeamList: ComponentType<TeamListProps>;
   readonly SkillList: ComponentType<SkillListProps>;
+  readonly FirstSteps: ComponentType<FirstStepsProps>;
   readonly HomeGrid: ComponentType<HomeGridProps>;
   readonly MemberList: ComponentType<MemberListProps>;
   readonly Calendar: ComponentType<CalendarProps>;
@@ -273,6 +276,7 @@ export const DEFAULT_COMPONENTS: ConsoleComponents = {
   PeopleList,
   TeamList,
   SkillList,
+  FirstSteps,
   HomeGrid,
   MemberList,
   Calendar,
@@ -608,6 +612,20 @@ function ProjectsPage(props: {
             onCancel={() => navigation.back(PATHS.projects)}
           />
         </section>
+      )}
+      {!arranging && (
+        <components.FirstSteps
+          steps={firstStepsToDo(data.plugins)}
+          href={({ plugin, page }) => pluginHref(plugin.key, page)}
+          nameOf={(texts) => pluginWordOf(texts, language)}
+          busy={busy}
+          onClose={({ plugin, step }) =>
+            act(async () => {
+              await client.plugin(plugin.key).closeFirstStep(step.key);
+              await data.actions.refreshPlugins();
+            })
+          }
+        />
       )}
       <components.HomeGrid
         projects={data.projects}
@@ -4135,6 +4153,7 @@ function NotificationsBell(props: {
 }) {
   const words = useWords();
   const said = words.notifications;
+  const language = useLanguage().tag;
   const { data } = props;
   const { notifications, readNotifications } = data.actions;
   const [items, setItems] = useState<RestNotifications["items"] | undefined>(undefined);
@@ -4208,6 +4227,14 @@ function NotificationsBell(props: {
       // How who is in is read is on the workspace's settings (ADR-0243).
       return PATHS.settings;
     }
+    if (event.kind === "plugin.asked") {
+      // A first step is done on the plugin's page (ADR-0337), while the reader has it.
+      const plugin = data.plugins.find((one) => one.key === event.plugin);
+      const page = event.data.step?.page;
+      return plugin?.pages.some((one) => one.key === page)
+        ? pluginHref(plugin.key, page)
+        : undefined;
+    }
     if (event.decisionId !== null) {
       return project !== null && visible(project.key)
         ? decisionHref(project.key, event.decisionId)
@@ -4225,6 +4252,10 @@ function NotificationsBell(props: {
       since={since}
       problem={problem}
       href={hrefOf}
+      pluginName={(key) => {
+        const plugin = data.plugins.find((one) => one.key === key);
+        return plugin === undefined ? undefined : pluginWordOf(plugin.name, language);
+      }}
       settingsHref={PATHS.notificationSettings}
       more={rest === undefined || rest > 0}
       rest={rest}

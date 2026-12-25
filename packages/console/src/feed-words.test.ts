@@ -242,6 +242,12 @@ const SENTENCES: [EventKind, Data, string, string?][] = [
     { command: "approve", outcome: "refused" },
     "ran approve of the plugin leave: refused",
   ],
+  [
+    "plugin.asked",
+    { step: { key: "link", name: { en: "Link your account", ko: "계정 연결하기" } }, members: 2 },
+    "asked for the first step of the plugin leave: Link your account",
+    "플러그인 leave의 처음 할 일을 알렸습니다: 계정 연결하기",
+  ],
   ["plugin.failed", { problem: "no manifest" }, "the plugin leave failed: no manifest"],
   ["plugin.purged", {}, "purged the plugin leave: everything it kept is gone"],
 ];

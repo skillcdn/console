@@ -16,6 +16,10 @@ export const MAX_PLUGIN_SETTINGS = 50;
 export const MAX_PLUGIN_SETTING_GROUPS = 10;
 export const MAX_PLUGIN_PAGES = 12;
 export const MAX_PLUGIN_WIDGETS = 4;
+/** How many first steps one plugin asks of a member (ADR-0337). */
+export const MAX_PLUGIN_FIRST_STEPS = 3;
+/** How many people one call says did a first step, or did not. */
+export const MAX_FIRST_STEP_PEOPLE = 500;
 /** How many capabilities a plugin asks, the optional ones counted. */
 export const MAX_PLUGIN_CAPABILITIES = 50;
 /** How many collections, commands and queries together, endpoints, and indexes of one collection a server module defines. */

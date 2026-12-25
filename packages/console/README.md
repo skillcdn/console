@@ -212,7 +212,7 @@ import "@skillcdn/console/console.css";
 
 createConsole({
   title: "Acme", // until the server says what the board is called
-  components: { SignIn: MySignIn }, // any of Shell, Board, TaskView, DecisionList, EventFeed, SignIn, TokenList, AgentAccountList, AgentAccountForm, SessionList, PeopleList, TeamList, SkillList, HomeGrid, MemberList, Calendar, GoalList, WorkList, CategoryList
+  components: { SignIn: MySignIn }, // any of Shell, Board, TaskView, DecisionList, EventFeed, SignIn, TokenList, AgentAccountList, AgentAccountForm, SessionList, PeopleList, TeamList, SkillList, FirstSteps, HomeGrid, MemberList, Calendar, GoalList, WorkList, CategoryList
 }).mount(document.getElementById("root"));
 ```
 
@@ -248,7 +248,8 @@ createConsole({
   `ConnectPage` composes the first two for a code), `PeopleList` (everyone in, with what each is and what let them in, the logins let in that nobody signed in with yet, and the deactivated, each a card whose facts, their role, their manager, their work email, whom they manage and their teams, read as values in one column and are changed in place by an administrator,
   with the ways to take a person out or back in, put them in a team or take them out of one, and take a listing away;
   given `agents`, the agent accounts as the console answers them, an account's card says what its product last said of its allowance, a meter a window with when it resets, as a card of `AgentAccountList` does, ADR-0156), `ListingForm` (where an administrator lets someone in by login), `TeamList` (the teams, ADR-0073, a card each with how many are in it and who, a chip each,
-  the name written anew in its place, a person added from the end of the row and taken out from their chip, and the way to delete a team) and `TeamForm` (where an administrator makes one), `HomeGrid` and `ProjectTile` (the front page, ADR-0061:
+  the name written anew in its place, a person added from the end of the row and taken out from their chip, and the way to delete a team) and `TeamForm` (where an administrator makes one), `FirstSteps` (what the plugins need of the member once, a line each over the front page's tiles with the way to do it and the way to close it, ADR-0337;
+  `firstStepsToDo` reads them of the plugins), `HomeGrid` and `ProjectTile` (the front page, ADR-0061:
   the projects and the plugins' widgets as tiles on one grid of square cells, each at a place the person chose, taken in hand with a mouse or a finger that rests on it a moment first and put down on any cell, those in the way moving aside, with the way off the page and the sizes each comes in; `homeTiles`, `arranged`, `moved` and the rest in the package's `home-tiles.ts` read the arrangement;
   a project at `medium`, `large` or `wide` is a glance at its board, ADR-0105, from the `glances` the grid is given by the project's id, each the one answer of `client.project(key).glance()`, a `ProjectGlance`, ADR-0107, which it asks for through `onGlance` with the projects it shows so, an empty list when it shows none;
   `useGlances(data.actions.keep, client)` answers both for a composition of your own, `read` and `want`, and keeps what is shown current; `glanceProjects` names the projects shown so, and `glanceFit` gives out the rows a room holds by the heights of `GLANCE_REM`), `ProjectMark` (a project's mark:

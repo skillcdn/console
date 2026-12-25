@@ -977,6 +977,20 @@ export function registerPluginsRest(
   const running = async (c: Context<AppEnv>) =>
     access.presentsToken(c) || access.fromOwnPages(c) ? asking(c) : foreignOrigin(c);
 
+  // A first step of the plugin's (ADR-0337), closed by whoever has it to do, for good.
+  app.post(`${PLUGIN}/first-steps/:step/close`, async (c) => {
+    const caller = await running(c);
+    if (caller instanceof Response) {
+      return caller;
+    }
+    const key = keyOf(c);
+    const closed =
+      key !== undefined && (await plugins.closeFirstStep(key, c.req.param("step"), caller.person));
+    return closed
+      ? c.body(null, 204)
+      : c.json(errorBody("plugin.not_found", "No enabled plugin has this first step."), 404);
+  });
+
   /** The name of a command, a query or an endpoint in the path, or nothing for text that is not one. */
   const nameOf = (c: Context<AppEnv>): string | undefined => {
     const name = c.req.param("name") ?? "";

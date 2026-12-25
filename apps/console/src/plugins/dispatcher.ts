@@ -446,7 +446,9 @@ export class PluginDispatcher {
   /**
    * Whether a console event concerns the plugin: caused by it, in one of its projects, or about
    * an item it made; or one of the workspace's people events, for a plugin that reads the
-   * directory (`people:read:all`), so that it learns who came and went as it happens.
+   * directory (`people:read:all`), so that it learns who came and went as it happens; or one of
+   * no project that the console tells members of, for a plugin that carries what it tells
+   * (`notifications:read`).
    */
   private async concerns(
     workspace: WorkspaceRecord,
@@ -463,6 +465,12 @@ export class PluginDispatcher {
       return true;
     }
     if (isPeopleEvent(event.kind) && target.consent.includes("people:read:all")) {
+      return true;
+    }
+    if (
+      TOLD_OF_THE_WORKSPACE.includes(event.kind) &&
+      target.consent.includes("notifications:read")
+    ) {
       return true;
     }
     if (
@@ -598,6 +606,9 @@ export function retryAfterOf(error: { readonly data?: unknown }): number | undef
 export function hookEventId(source: "console" | "plugin", number: number): string {
   return `${source}:${number}`;
 }
+
+/** The kinds of event of no project, and none of the people's, that become a member's notification. */
+const TOLD_OF_THE_WORKSPACE: readonly string[] = ["plugin.asked", "workspace.directory_changed"];
 
 /** The plugin kinds a plugin with `plugins:<key>` hears of (ADR-0072). */
 const LIFECYCLE_KINDS: readonly string[] = ["plugin.enabled", "plugin.disabled", "plugin.upgraded"];

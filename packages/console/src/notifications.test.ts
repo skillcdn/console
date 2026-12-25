@@ -82,6 +82,8 @@ describe("whether a task tells a member anything where they chose nothing of it"
       ["review", true],
       ["decision", true],
       ["agent", true],
+      // What a plugin needs of them once (ADR-0337).
+      ["first_step", true],
       // Who is in, where it can no longer be checked (ADR-0243): told to administrators alone.
       ["workspace", true],
     ]);

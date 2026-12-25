@@ -422,6 +422,13 @@ export interface PicturePreview {
   readonly bytes: Uint8Array;
 }
 
+/** One of the manifest's first steps as it stands in this console (`ctx.console.firstSteps.list`). */
+export interface PluginFirstStepStanding {
+  readonly key: string;
+  /** Whether it is there to be done, as `open` and `close` left it. */
+  readonly open: boolean;
+}
+
 export interface PluginConsole {
   workspace(): Promise<PluginWorkspace>;
   people: {
@@ -473,6 +480,28 @@ export interface PluginConsole {
       readonly messenger: string;
       readonly workspace: string;
     }): Promise<boolean>;
+  };
+  /**
+   * The first steps the manifest declares (ADR-0337), what a member does once before the plugin
+   * is of use to them. The plugin says two things: that a step is there to be done in this
+   * console, which it is not until the plugin is set up, and who did it. The rest is the
+   * console's: it shows the step on the front page of each member who has it to do, who joined
+   * later among them, and tells them of it once. So a plugin first says who did it already, then
+   * opens it. Each call may be made again to no effect, and a key the manifest does not declare
+   * is `plugin.invalid_args`. Any call of the plugin's may make them, a person's, a job's or a
+   * webhook's: they say what the plugin knows, and change nothing the caller owns.
+   */
+  firstSteps: {
+    /** Every step the manifest declares, and whether each is open here. */
+    list(): Promise<readonly PluginFirstStepStanding[]>;
+    /** The step is there to be done: whoever has it to do is shown it, and told once. */
+    open(step: string): Promise<void>;
+    /** It is not, or not any more: nobody is shown it. Who did it and who was told are kept. */
+    close(step: string): Promise<void>;
+    /** These people did it, up to `MAX_FIRST_STEP_PEOPLE` ids: it is gone from their front page. An id of nobody here is passed over. */
+    done(step: string, personIds: readonly string[]): Promise<void>;
+    /** These have it to do again, an account of theirs unlinked say: it is shown again, but to whoever closed it, and nobody is told twice. */
+    undone(step: string, personIds: readonly string[]): Promise<void>;
   };
   /**
    * What the caller chose to be told of (ADR-0165), for a plugin that carries notifications

@@ -1,0 +1,69 @@
+{
+  "key": "club",
+  "name": { "en": "Club", "ko": "클럽" },
+  "description": {
+    "en": "A club a member links an account to first, for the tests of the first steps and of what needs an optional capability."
+  },
+  "pluginApi": 1,
+  "server": "server/index.js",
+  "web": "server/web",
+  "capabilities": ["people:read"],
+  "optionalCapabilities": ["outbound:webrtc", "notifications:read"],
+  "roles": {
+    "member": {
+      "name": { "en": "Member" },
+      "description": { "en": "Is in the club." }
+    },
+    "keeper": {
+      "name": { "en": "Keeper" },
+      "description": { "en": "Keeps the door." }
+    }
+  },
+  "board": { "needs": "none" },
+  "menu": { "group": "operations" },
+  "pages": [
+    { "key": "door", "name": { "en": "Door" }, "level": "workspace" },
+    {
+      "key": "radio",
+      "name": { "en": "Radio" },
+      "level": "workspace",
+      "capability": "outbound:webrtc"
+    }
+  ],
+  "widgets": [
+    {
+      "key": "now",
+      "name": { "en": "Now on air" },
+      "place": "home:top",
+      "sizes": ["small"],
+      "capability": "outbound:webrtc"
+    },
+    { "key": "guests", "name": { "en": "Guests" }, "place": "home:top", "sizes": ["small"] }
+  ],
+  "firstSteps": [
+    {
+      "key": "link",
+      "name": { "en": "Link your account at the club", "ko": "클럽 계정 연결하기" },
+      "description": { "en": "The club lets you in by it.", "ko": "이 계정으로 들어갑니다." },
+      "action": { "en": "Link", "ko": "연결하기" },
+      "glyph": "link",
+      "image": "pictures/door.svg",
+      "page": "door",
+      "command": "link"
+    },
+    {
+      "key": "keys",
+      "name": { "en": "Fetch the keys" },
+      "description": { "en": "The keeper opens the door with them." },
+      "page": "door",
+      "roles": ["keeper"]
+    },
+    {
+      "key": "tune",
+      "name": { "en": "Choose your station" },
+      "description": { "en": "What the radio plays first." },
+      "page": "radio",
+      "capability": "outbound:webrtc"
+    }
+  ]
+}

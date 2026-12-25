@@ -491,6 +491,11 @@ async function checkWeb(
       errors.push(`${webDir}/index.js ${problem}`);
     }
   }
+  for (const { key, image } of manifest.firstSteps) {
+    if (image !== undefined && (await exists(join(dir, image))) !== "file") {
+      errors.push(`${webDir}/${image} is missing: the first step ${key} shows it`);
+    }
+  }
   const sheet = await read(`${webDir}/index.css`);
   if (sheet !== "missing" && sheet !== "refused") {
     const css = sheet.text;

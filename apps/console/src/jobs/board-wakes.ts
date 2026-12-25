@@ -21,6 +21,7 @@ import {
 } from "../db/queries/board-wakes.js";
 import { settledEnd, unsettledFor } from "../db/queries/event-order.js";
 import { type EventRecord, listAllEventsAfter } from "../db/queries/events.js";
+import { holdAsked, stepAskedFor } from "../db/queries/first-steps.js";
 import { makeNotification } from "../db/queries/notifications.js";
 import {
   notePackRounded,
@@ -299,8 +300,12 @@ export class BoardWakes {
    */
   async #tell(event: EventRecord, telling: BoardTelling, now: Date): Promise<number> {
     const database = this.#database;
-    const make = (tx: Parameters<typeof makeNotification>[0], woken: boolean) =>
-      makeNotification(tx, {
+    // A first step may be done or closed since its telling was read, by whoever sees it on their
+    // front page already: it is looked at again here, and nobody is told of one that is over.
+    const step = event.kind === "plugin.asked" ? stepAskedFor(event) : undefined;
+    const make = async (tx: Parameters<typeof makeNotification>[0], woken: boolean) =>
+      (step === undefined || (await holdAsked(tx, step, event.id, telling.person.id))) &&
+      (await makeNotification(tx, {
         workspaceId: event.workspaceId,
         personId: telling.person.id,
         eventId: event.id,
@@ -312,7 +317,7 @@ export class BoardWakes {
         decisionId: telling.decisionId,
         aboutId: telling.aboutId,
         createdAt: event.createdAt,
-      });
+      }));
     if (telling.person.kind !== "agent") {
       await drizzleOf(database).transaction((tx) => make(tx, false));
       return 0;

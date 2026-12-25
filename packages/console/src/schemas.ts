@@ -104,7 +104,6 @@ import {
   COLOR_NAMES,
   CONSOLE_LANGUAGES,
   DIRECTORY_STATES,
-  EVENT_KINDS,
   FIRST_SIGN_INS,
   GOAL_STATES,
   LINK_SOURCES,
@@ -3414,13 +3413,28 @@ export const restEventDataSchema = z.object({
   everyone: z.optional(z.boolean()),
   /** For `plugin.failed`: what went wrong, in words for a person. */
   problem: z.optional(z.string()),
+  /**
+   * For `plugin.asked` (ADR-0337): the first step the console asked members to do for the plugin,
+   * its name by language, and the plugin's page or command it is done with; and how many were
+   * asked, none of them named.
+   */
+  step: z.optional(
+    z.object({
+      key: z.string(),
+      name: z.record(z.string(), z.string()),
+      page: z.optional(z.string()),
+      command: z.optional(z.string()),
+    }),
+  ),
+  members: z.optional(z.int()),
 });
 export type RestEventData = z.infer<typeof restEventDataSchema>;
 
 export const restEventSchema = z.object({
   /** Events are numbered in the order they were written; the feed is read from a number on. */
   id: z.int().check(z.positive()),
-  kind: z.enum(EVENT_KINDS),
+  /** What happened, one of `EVENT_KINDS`; read as a word, so that a kind a newer console adds is read too. */
+  kind: z.string(),
   /** Who did it; `null` for the console itself. */
   actor: z.nullable(restPersonSchema),
   /** The agent the actor acted as, when they acted with a token; `null` when a person did it themselves. */

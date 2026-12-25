@@ -145,6 +145,13 @@ async function pathsLeavingPackage(dir: string, manifest: PluginManifest): Promi
     ["skills", manifest.skills],
     ["migrations", manifest.migrations],
     ["store.icon", manifest.store?.icon],
+    ...manifest.firstSteps.map(
+      ({ key, image }) =>
+        [
+          `the image of the first step ${key}`,
+          image === undefined || manifest.web === undefined ? undefined : join(manifest.web, image),
+        ] as const,
+    ),
   ];
   const problems: string[] = [];
   for (const [field, path] of named) {

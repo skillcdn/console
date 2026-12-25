@@ -1,6 +1,6 @@
 # Decisions: decisions and notifications
 
-A decision of the board: whom it is addressed to, whom it reaches and the files it carries; then who is told of what happens on the board, who carries that out of the console, what wakes an agent account and what waits, and what a wake of the board's and a briefing say.
+A decision of the board: whom it is addressed to, whom it reaches and the files it carries; then who is told of what happens on the board, who carries that out of the console, what a plugin asks of a member once, what wakes an agent account and what waits, and what a wake of the board's and a briefing say.
 Asking a person about a task with no run, and who is told of a review and of a verdict, are in [runs-and-reviews.md](runs-and-reviews.md); how a signal reaches an agent's product is in [agent-sessions.md](agent-sessions.md), and a wake from a messenger in [messenger.md](messenger.md).
 A plugin that raises a decision in its board project or answers one for a person is in [plugin-permissions.md](plugin-permissions.md).
 How these pages are kept is in [README.md](README.md).
@@ -60,6 +60,15 @@ Under the same capability a plugin reads what a member chose to be told of, in t
 Why: the words in a person's language, the thread a message belongs to and the button that answers are a messenger's to know; a console and a plugin that both send reach one person twice, by different rules.
 Rejected: a plugin handed no event of a kind a member turned off, which silences what it does besides carrying; a row for each carrier in the console's settings, a plugin's setting kept where the plugin is not; a kind that is sent on and not listed, on no record a member reads; any member's settings read by id, which no page or command needs.
 Spec: [plugins/capabilities.md](../specs/plugins/capabilities.md), "Capabilities"; [rest/events-and-notifications.md](../specs/rest/events-and-notifications.md), "`GET` and `PUT /api/v1/notifications/settings`".
+
+## ADR-0337: A plugin says that a first step is there and who did it, and the console asks each member once
+
+What a member does once before a plugin is of use to them, an account to link say, is a first step the plugin's manifest declares.
+The plugin says that it is there to be done in this console and who did it, by no capability; whom it is for is the console's to say, by the roles a member holds, not by administering alone, and by there being a page or a command for them to do it.
+The console shows it on their front page until it is done or closed, for good, and tells them of it once, by a notification a plugin may carry on (ADR-0071).
+Why: whoever joins or is given a role later has the step to do too, and the console sees them come; one way of asking is one place to look and one kind to turn off.
+Rejected: a notification in a plugin's own words, which makes the bell a plugin's to fill; a widget, which stands among a person's tiles for what takes a minute; a plugin that names whom it asks, which must hear of everyone who comes and of every role given; asking again, or a step that cannot be closed, since who closed it has answered.
+Spec: [plugins/first-steps.md](../specs/plugins/first-steps.md).
 
 ## ADR-0214, ADR-0228, ADR-0234: A signal wakes or waits, said by whoever raises it: what asks wakes, and news waits
 

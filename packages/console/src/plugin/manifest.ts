@@ -14,6 +14,7 @@ import {
   MAX_PLUGIN_AGENT_NOTE_LENGTH,
   MAX_PLUGIN_CAPABILITIES,
   MAX_PLUGIN_DESCRIPTION_LENGTH,
+  MAX_PLUGIN_FIRST_STEPS,
   MAX_PLUGIN_GRANTS_ASKED,
   MAX_PLUGIN_NAME_LENGTH,
   MAX_PLUGIN_OPTIONS,
@@ -287,6 +288,13 @@ const localized = (max: number) =>
 
 const roleList = z.array(key).check(z.maxLength(MAX_PLUGIN_ROLES));
 
+/**
+ * One of `optionalCapabilities`, without which a page, a widget or a first step is of no use: it
+ * is there while an administrator has the capability on, and is not there while it is off
+ * (`withinConsent`).
+ */
+const onlyWith = z.optional(z.string().check(z.maxLength(300)));
+
 const settingOption = z.strictObject({
   value: line(64),
   name: localized(MAX_PLUGIN_NAME_LENGTH),
@@ -481,6 +489,7 @@ const pluginPageSchema = z.strictObject({
   name: localized(MAX_PLUGIN_NAME_LENGTH),
   level: z.enum(PLUGIN_PAGE_LEVELS),
   roles: z.optional(roleList),
+  capability: onlyWith,
   wide: z.optional(z.boolean()),
 });
 
@@ -504,6 +513,7 @@ const pluginWidgetSchema = z
      */
     defaultSize: z.optional(z.enum(PLUGIN_WIDGET_SIZE_NAMES)),
     roles: z.optional(roleList),
+    capability: onlyWith,
   })
   .check(
     z.superRefine((widget, ctx) => {
@@ -535,6 +545,41 @@ const pluginWidgetSchema = z
   );
 
 export type PluginWidget = z.infer<typeof pluginWidgetSchema>;
+
+/**
+ * Something a member does once before the plugin is of use to them (ADR-0337), an account to
+ * link say: what to do, as one is told to do it (`name`), what it is for (`description`), the
+ * word on the button (`action`), the icon of the console's pack beside it (`glyph`, by its name;
+ * one this console does not have is the plugins' own) or, in its place, a picture the plugin ships,
+ * a messenger's own mark say (`image`, by its path in the `web` directory), and where it is done: `page`, one of the plugin's pages of the
+ * workspace, for a person, and `command`, one of its commands, for an agent account; whoever has
+ * neither is not asked. The plugin says when it is there to be done, and who did it
+ * (`ctx.console.firstSteps`); the console asks each member once.
+ */
+const pluginFirstStepSchema = z.strictObject({
+  key,
+  name: localized(MAX_PLUGIN_NAME_LENGTH),
+  description: localized(MAX_PLUGIN_DESCRIPTION_LENGTH),
+  action: z.optional(localized(MAX_PLUGIN_NAME_LENGTH)),
+  glyph: z.optional(z.string().check(z.regex(PLUGIN_GLYPH_PATTERN, "is an icon's name"))),
+  image: z.optional(
+    packagePath.check(z.regex(/\.(?:svg|png|webp)$/, "is an .svg, .png or .webp file")),
+  ),
+  page: z.optional(key),
+  command: z.optional(key),
+  roles: z.optional(roleList),
+  capability: onlyWith,
+});
+
+export type PluginFirstStep = z.infer<typeof pluginFirstStepSchema>;
+
+/** Whether what a manifest declares is there with the capabilities a plugin holds: always, but for what names one it needs. */
+export function withinConsent(
+  declared: { readonly capability?: string | undefined },
+  consent: readonly string[],
+): boolean {
+  return declared.capability === undefined || consent.includes(declared.capability);
+}
 
 /** Every capability a plugin asks: those it needs, then those it can go without (ADR-0060). */
 export function capabilitiesAsked(manifest: {
@@ -667,6 +712,10 @@ export const pluginManifestSchema = z
     menu: z.optional(pluginMenuSchema),
     pages: z._default(z.array(pluginPageSchema).check(z.maxLength(MAX_PLUGIN_PAGES)), []),
     widgets: z._default(z.array(pluginWidgetSchema).check(z.maxLength(MAX_PLUGIN_WIDGETS)), []),
+    firstSteps: z._default(
+      z.array(pluginFirstStepSchema).check(z.maxLength(MAX_PLUGIN_FIRST_STEPS)),
+      [],
+    ),
     dataVersion: z._default(z.int().check(z.positive()), 1),
     store: z.optional(pluginStoreSchema),
   })
@@ -744,15 +793,42 @@ function manifestProblems(
       }
     }
   };
-  for (const page of manifest.pages) {
-    undeclared(`pages.${page.key}`, page.roles);
+  for (const [what, declared] of [
+    ["pages", manifest.pages],
+    ["widgets", manifest.widgets],
+    ["firstSteps", manifest.firstSteps],
+  ] as const) {
+    for (const one of declared) {
+      undeclared(`${what}.${one.key}`, one.roles);
+      if (one.capability !== undefined && !manifest.optionalCapabilities.includes(one.capability)) {
+        problems.push(
+          `${what}.${one.key} names the capability ${one.capability}, which is not one of optionalCapabilities`,
+        );
+      }
+    }
   }
-  for (const widget of manifest.widgets) {
-    undeclared(`widgets.${widget.key}`, widget.roles);
+  for (const step of manifest.firstSteps) {
+    if (step.page === undefined && step.command === undefined) {
+      problems.push(`firstSteps.${step.key} needs page or command, where it is done`);
+    }
+    if (step.image !== undefined && manifest.web === undefined) {
+      problems.push(
+        `firstSteps.${step.key} has an image, which is a file of web, and there is none`,
+      );
+    }
+    if (
+      step.page !== undefined &&
+      !manifest.pages.some((page) => page.key === step.page && page.level === "workspace")
+    ) {
+      problems.push(
+        `firstSteps.${step.key} names the page ${step.page}, which is no page of the workspace's`,
+      );
+    }
   }
   for (const [what, keys] of [
     ["pages", manifest.pages.map((page) => page.key)],
     ["widgets", manifest.widgets.map((widget) => widget.key)],
+    ["firstSteps", manifest.firstSteps.map((step) => step.key)],
     ["settings", manifest.settings.map((setting) => setting.key)],
     ["settingGroups", manifest.settingGroups.map((group) => group.key)],
   ] as const) {

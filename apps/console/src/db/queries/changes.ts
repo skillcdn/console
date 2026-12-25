@@ -170,7 +170,7 @@ export async function tellPeople(
 }
 
 /** What a person's own windows are told of apart from the feed. */
-export type OwnChange = "me" | "tokens";
+export type OwnChange = "me" | "tokens" | "plugins";
 
 /** Tells the windows that show an agent account that what its page says of it changed: how it stands, its sessions, what was sent to it. */
 export async function tellAgent(

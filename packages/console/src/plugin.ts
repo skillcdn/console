@@ -102,6 +102,7 @@ export {
   PLUGIN_WIDGET_SIZES,
   type PluginBoard,
   type PluginBoardNeeds,
+  type PluginFirstStep,
   type PluginManifest,
   type PluginMenu,
   type PluginMenuGroup,
@@ -123,6 +124,7 @@ export {
   SETTING_KEY_PATTERN,
   TIME_OF_DAY,
   widgetSizesOf,
+  withinConsent,
 } from "./plugin/manifest.js";
 export {
   CONSOLE_REFUSALS,

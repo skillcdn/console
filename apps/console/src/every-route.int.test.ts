@@ -64,6 +64,7 @@ const READ_NO_BODY = [
   `POST ${REST_ROUTES.rules}/archive`,
   `POST ${REST_ROUTES.agents}/:handle/invitation`,
   `POST ${REST_ROUTES.plugins}/:key/disable`,
+  `POST ${REST_ROUTES.plugins}/:key/first-steps/:step/close`,
 ];
 
 /** What is answered to whoever asks, with nothing of anybody's in it: a session given with it is not looked at. */

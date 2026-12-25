@@ -259,9 +259,14 @@ function sentenceOf(event: RestEvent, words: Messages): string {
         plugin,
         feed.outcome[data.outcome ?? ""] ?? data.outcome ?? feed.something,
       );
+    case "plugin.asked":
+      return feed.event.pluginAsked(plugin, data.step?.name ?? {});
     case "plugin.purged":
       return feed.event.pluginPurged(plugin);
     case "plugin.failed":
       return feed.event.pluginFailed(plugin, data.problem ?? feed.something);
+    default:
+      // A kind of a console newer than this page.
+      return feed.event.unknown(event.kind);
   }
 }

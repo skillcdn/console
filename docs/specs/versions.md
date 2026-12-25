@@ -97,4 +97,5 @@ What the move itself passes through is kept for one line more, with a comment wh
   Each of those files is read as that line wrote it; the credentials file, which nothing rewrites until something new is kept, in its first shape too ([cli/signing-in.md](cli/signing-in.md)).
 - **A page left open in a browser** names no version and is not refused: it goes on with the script it was loaded with until someone loads it again, which one opened on a version later than 0.8.0 asks for in its head.
   So an answer keeps every field that page's schemas ask for (`size` of a plugin's widget), and a request takes what it sends (`deciderId` of a decision asked).
+  A page or a custom console of a version before 0.8.2 reads no list that holds an event of a kind it does not know, the notifications of a first step among them ([ADR-0337](../adr/decisions-and-notifications.md)): from that version on a kind is read as a word.
 - **What the database holds** of a version before, an event, a transcript's line, a task's title, is read as it was written for as long as it is kept, whatever the floors.

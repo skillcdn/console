@@ -145,6 +145,18 @@ describe("definePlugin", () => {
       "the hook plugin:crm:deal-won needs the capability events:plugins, which the manifest does not declare",
       "the job accrue needs the capability jobs, which the manifest does not declare",
     ]);
+    expect(
+      descriptionProblems(describePlugin(plugin), {
+        ...MANIFEST,
+        firstSteps: [
+          { key: "ask", command: "request" },
+          { key: "sit", command: "chair" },
+          { key: "look" },
+        ],
+      }),
+    ).toEqual([
+      "the first step sit is done with the command chair, which the module does not define",
+    ]);
     expect(descriptionProblems(describePlugin(plugin), { ...MANIFEST, settings: [] })[0]).toMatch(
       /verifies with the setting token/,
     );

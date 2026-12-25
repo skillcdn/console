@@ -96,8 +96,10 @@ describe("the common rule", () => {
     // never released: the 0.7 line was adopted before it, whole as the lines before, and both
     // floors began it at its first version. The 0.8 line was adopted the same way, and a
     // conversation an agent account follows (ADR-0323) raised both to 0.8.1: a command of before
-    // lists such a row as a conversation left out, and a console of before keeps none.
-    expect(CLIENT_POLICY).toEqual({ atLeast: "0.8.1" });
+    // lists such a row as a conversation left out, and a console of before keeps none. The event
+    // plugin.asked (ADR-0337) raised the console's to 0.8.2, the last a kind of event raises: a
+    // command from there on reads a kind as a word.
+    expect(CLIENT_POLICY).toEqual({ atLeast: "0.8.2" });
     expect(CONSOLE_AT_LEAST).toBe("0.8.1");
     expect(formatRange(clientRange(v("1.4.2"), { atLeast: "1.4.1" }))).toBe(">=1.4.1 <1.6.0");
     expect(formatRange(clientRange(v("1.4.2"), { atLeast: "1.2.0" }))).toBe(">=1.3.0 <1.6.0");
@@ -123,13 +125,13 @@ describe("judging a command", () => {
     expect(judgeClient(v("0.3.1"), v("0.3.4"), { atLeast: "0.3.2" }).verdict).toBe("outdated");
     expect(judgeClient(v("0.3.2"), v("0.3.4"), { atLeast: "0.3.2" }).verdict).toBe("behind");
     // The console's own policy: a command of the line before is refused, whatever its patch,
-    // and one of the line answered from the floor on (a conversation followed raised it to 0.8.1).
-    expect(judgeClient(v("0.6.7"), v("0.8.2")).verdict).toBe("outdated");
-    expect(judgeClient(v("0.7.4"), v("0.8.2")).verdict).toBe("outdated");
-    expect(judgeClient(v("0.8.0"), v("0.8.2")).verdict).toBe("outdated");
-    expect(judgeClient(v("0.8.1"), v("0.8.2")).verdict).toBe("behind");
-    expect(judgeClient(v("0.9.0"), v("0.8.2")).verdict).toBe("too_new");
-    expect(formatRange(judgeClient(v("0.8.1"), v("0.8.2")).range)).toBe(">=0.8.1 <0.9.0");
+    // and one of the line answered from the floor on (a new kind of event raised it to 0.8.2).
+    expect(judgeClient(v("0.6.7"), v("0.8.3")).verdict).toBe("outdated");
+    expect(judgeClient(v("0.7.4"), v("0.8.3")).verdict).toBe("outdated");
+    expect(judgeClient(v("0.8.1"), v("0.8.3")).verdict).toBe("outdated");
+    expect(judgeClient(v("0.8.2"), v("0.8.3")).verdict).toBe("behind");
+    expect(judgeClient(v("0.9.0"), v("0.8.3")).verdict).toBe("too_new");
+    expect(formatRange(judgeClient(v("0.8.2"), v("0.8.3")).range)).toBe(">=0.8.2 <0.9.0");
   });
 
   it("from 1.0 answers a minor within one and refuses the rest", () => {

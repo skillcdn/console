@@ -18,6 +18,7 @@ import { describeEvent } from "../feed-words.js";
 import { type ListenKind, listenKindOf } from "../listen-kind.js";
 import { NOTIFICATION_KINDS, type NotificationKind } from "../notifications.js";
 import { argUsage } from "../plugin/args.js";
+import { pluginHref } from "../router.js";
 import { MAX_LASTING_NAMED, sizeWords } from "../runner/load.js";
 import type {
   RestAgent,
@@ -53,6 +54,7 @@ import type {
   RestPlugin,
   RestPluginArg,
   RestPluginDetail,
+  RestPluginFirstStep,
   RestPluginGrant,
   RestPluginInvocation,
   RestPluginJob,
@@ -1938,7 +1940,16 @@ export function localized(
   return texts[tag] ?? texts[tag.split("-")[0] ?? tag] ?? texts.en ?? Object.values(texts)[0] ?? "";
 }
 
-/** One plugin in a line: its key, its name and version, its state, the roles held in it, its problems. */
+/**
+ * Where a plugin's first step is done (ADR-0337): with its command, whole, where it has one, and
+ * on its page of the console where a person does it there alone.
+ */
+const firstStepWay = (plugin: string, step: RestPluginFirstStep): string =>
+  step.command === null
+    ? `on the console's page ${pluginHref(plugin, step.page ?? undefined)}`
+    : `console plugin ${plugin} ${step.command}`;
+
+/** One plugin in a line: its key, its name and version, its state, the roles held in it, its problems, and what the reader has to do in it first. */
 export function formatPluginLine(plugin: RestPlugin, language: string | null | undefined): string {
   const notes = [
     plugin.roles.length === 0 ? undefined : `roles: ${plugin.roles.join(", ")}`,
@@ -1946,6 +1957,7 @@ export function formatPluginLine(plugin: RestPlugin, language: string | null | u
       ? undefined
       : `console: ${plugin.console}`,
     plugin.problems.length === 0 ? undefined : `problems: ${plugin.problems.join("; ")}`,
+    ...(plugin.firstSteps ?? []).map((step) => `to do first: ${firstStepWay(plugin.key, step)}`),
   ].filter((note): note is string => note !== undefined);
   return `${plugin.key}  ${localized(plugin.name, language)} ${plugin.version}  ${plugin.state}${notes.length === 0 ? "" : `  ${notes.join("  ")}`}`;
 }
@@ -2253,6 +2265,7 @@ const NOTIFICATION_KIND_WORDS: Readonly<Record<NotificationKind, string>> = {
   answered: "a decision you raised was answered",
   agent:
     "an agent account that reports to you stopped, was refused, failed or is not heard from, or runs again, or raised a decision for you",
+  first_step: "a plugin has something for you to do once before you use it, said once",
   workspace:
     "for an administrator: the organization at GitHub or the Google Workspace directory was not read for hours, or is not connected, so who is in is not checked",
 };
@@ -2338,6 +2351,11 @@ export function formatPlugin(
       ? "You hold no role in it."
       : `Your roles in it: ${detail.roles.join(", ")}.`,
   );
+  for (const step of detail.firstSteps ?? []) {
+    lines.push(
+      `To do first, once: ${localized(step.name, language)}, ${firstStepWay(detail.key, step)}. ${localized(step.description, language)}`,
+    );
+  }
   if (detail.board !== null) {
     lines.push(`Board project: ${detail.board.key} (${detail.board.name}).`);
   } else if (detail.boardNeeds !== "none") {

@@ -27,6 +27,7 @@ import {
 } from "../schema.js";
 import { listWaitingDecisionsFor } from "./decisions.js";
 import type { EventRecord } from "./events.js";
+import { askedBy, stepAskedFor } from "./first-steps.js";
 import { followsOfTask, type MemberToTell, membersToTell } from "./notifications.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
 import { excerptOf } from "./runs.js";
@@ -1032,6 +1033,35 @@ async function directoryTellings(database: Database, event: EventRecord): Promis
   );
 }
 
+/**
+ * What a plugin's first step tells (ADR-0337): whoever this event asked, and has it to do
+ * still. An agent account reads the command it is done with; what the step is for is the
+ * plugin's to say, and is read there.
+ */
+async function firstStepTellings(database: Database, event: EventRecord): Promise<BoardTelling[]> {
+  const ref = stepAskedFor(event);
+  if (ref === undefined) {
+    return [];
+  }
+  const { plugin, step } = ref;
+  const command = event.data.step?.command;
+  const concerned = new Concerned();
+  concerned.add(await askedBy(database, ref, event.id), "first_step");
+  return tellingsOf(
+    event,
+    await membersToTell(database, event.workspaceId, concerned.ids()),
+    concerned,
+    new Map(),
+    {
+      key: `first-step:${plugin}/${step}`,
+      words: () =>
+        command === undefined
+          ? `The plugin ${plugin} has something for you to do once, before you use it: console plugin ${plugin}`
+          : `The plugin ${plugin} has something for you to do once, before you use it, with the command below; \`console plugin ${plugin}\` says what for: console plugin ${plugin} ${command}`,
+    },
+  );
+}
+
 /** Whether the project an event happened in is in use still (ADR-0193); an event of no project is of none archived. */
 async function inProjectInUse(database: Database, event: EventRecord): Promise<boolean> {
   if (event.projectId === undefined) {
@@ -1081,6 +1111,8 @@ export async function boardTellingsOf(
       return signInTellings(database, event);
     case "workspace.directory_changed":
       return directoryTellings(database, event);
+    case "plugin.asked":
+      return firstStepTellings(database, event);
     default:
       return [];
   }

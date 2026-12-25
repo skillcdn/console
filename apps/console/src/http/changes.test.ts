@@ -147,6 +147,18 @@ describe("what an event says changed", () => {
     ["a plugin turned on", ["plugins > everyone"], "plugin.enabled", {}],
     ["a plugin set otherwise", ["plugins > administrators"], "plugin.configured", {}],
     [
+      "a capability turned on or off, by which a page may be there or not",
+      ["plugins > everyone"],
+      "plugin.configured",
+      { capabilities: ["outbound:webrtc"] },
+    ],
+    [
+      "a first step of a plugin that is there to be done",
+      ["plugins > everyone"],
+      "plugin.asked",
+      {},
+    ],
+    [
       "a role of a plugin given to everyone",
       ["plugins > everyone"],
       "plugin.granted",

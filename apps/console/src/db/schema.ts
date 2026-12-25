@@ -2060,6 +2060,8 @@ export const pluginInstalls = pgTable(
     projects: jsonb().$type<"all" | string[]>().notNull().default(sql`'"all"'::jsonb`),
     /** The settings' values, by key, without the secrets, which are in `plugin_secrets`. */
     settings: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+    /** The first steps the plugin said are there to be done here (ADR-0337), by their keys. */
+    openSteps: jsonb().$type<string[]>().notNull().default([]),
     enabledAt: instant(),
     enabledBy: uuid().references(() => people.id),
     disabledAt: instant(),
@@ -2113,6 +2115,34 @@ export const pluginGrants = pgTable(
       "plugin_grants_target_check",
       sql`((${table.personId} is not null)::int + (${table.projectId} is not null)::int + (${table.granteePluginKey} is not null)::int + (${table.teamId} is not null)::int + (${table.everyone})::int) = 1`,
     ),
+  ],
+);
+
+/**
+ * How a member stands to a first step of a plugin (ADR-0337): did it, as the plugin said;
+ * closed it, and is shown it no more; was asked, once, by the event `asked_event_id`. No row says
+ * that none of it happened. The steps themselves are the manifest's, and which are open here the
+ * install's (`open_steps`); the rows go with the plugin's purge. The event is named by its number
+ * and no reference: a constraint on `events` would hold the feed's writers while it is made.
+ */
+export const pluginFirstSteps = pgTable(
+  "plugin_first_steps",
+  {
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id),
+    pluginKey: text().notNull(),
+    step: text().notNull(),
+    personId: uuid()
+      .notNull()
+      .references(() => people.id, { onDelete: "cascade" }),
+    doneAt: instant(),
+    closedAt: instant(),
+    askedEventId: bigint({ mode: "number" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.pluginKey, table.step, table.personId] }),
+    index("plugin_first_steps_person_idx").on(table.personId),
   ],
 );
 

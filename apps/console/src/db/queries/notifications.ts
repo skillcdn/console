@@ -16,7 +16,15 @@ import {
   supervises,
 } from "../../auth/policy.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
-import { decisions, notifications, people, projects, taskFollows } from "../schema.js";
+import {
+  decisions,
+  notifications,
+  people,
+  pluginFirstSteps,
+  pluginInstalls,
+  projects,
+  taskFollows,
+} from "../schema.js";
 import { tellPeople } from "./changes.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
 
@@ -197,8 +205,8 @@ export async function makeNotification(
 /**
  * On a `notifications` row: whether `person` may still read what it is of. A decision reaches
  * whom it reaches wherever it is (ADR-0068); anything else of a project is read by whoever may
- * see the project; how an agent account stands by whoever supervises it; and how who is in is
- * read (ADR-0243) by an administrator.
+ * see the project; how an agent account stands by whoever supervises it; how who is in is read
+ * (ADR-0243) by an administrator; and a plugin's first step (ADR-0337) while the plugin is on.
  */
 function stillSeenBy(person: PersonRecord) {
   const administrator = configuresWorkspace(person) ? sql`true` : sql`false`;
@@ -207,6 +215,11 @@ function stillSeenBy(person: PersonRecord) {
     when ${notifications.projectId} is not null then exists (select 1 from ${projects} where ${projects.id} = ${notifications.projectId} and ${projectVisibleTo(person)})
     when ${notifications.aboutId} is not null then exists (select 1 from ${people} where ${people.id} = ${notifications.aboutId} and ${supervises(person)})
     when ${notifications.kind} = 'workspace' then ${administrator}
+    when ${notifications.kind} = 'first_step' then exists (
+      select 1 from ${pluginFirstSteps} join ${pluginInstalls}
+        on ${pluginInstalls.workspaceId} = ${pluginFirstSteps.workspaceId} and ${pluginInstalls.key} = ${pluginFirstSteps.pluginKey}
+      where ${pluginFirstSteps.personId} = ${person.id} and ${pluginFirstSteps.askedEventId} = ${notifications.eventId}
+        and ${pluginInstalls.state} = 'enabled')
     else false end)`;
 }
 

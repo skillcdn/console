@@ -574,4 +574,57 @@ describe("whom the console told of an event, for a plugin that carries it elsewh
     expect(heard.get("told-plain")).toEqual([{}]);
     expect(warnings()).toEqual([]);
   });
+
+  it("hands it the events of no project that members are told of, and to no plugin that does not carry", async () => {
+    const database = testDatabase.database;
+    const heard = new Map<string, string[]>();
+    const { logger, warnings } = capture();
+    const KINDS = ["plugin.asked", "workspace.directory_changed", "agent.state_changed"] as const;
+    const listener = (key: string, consent: readonly string[]): DispatchTarget => ({
+      key,
+      hooks: KINDS.map((kind) => `console:${kind}` as const),
+      consent: [...consent],
+      boardProjectId: undefined,
+      projects: "all",
+    });
+    const dispatcher = dispatcherOn(
+      database,
+      plugins(
+        [
+          listener("carries", ["events:console", "notifications:read"]),
+          listener("listens", ["events:console"]),
+        ],
+        async (key, event) => {
+          heard.set(key, [...(heard.get(key) ?? []), event.kind]);
+          return delivered;
+        },
+      ),
+      logger,
+    );
+    await dispatcher.dispatch();
+    await drizzleOf(database).transaction(async (tx) => {
+      let last = 0;
+      for (const kind of KINDS) {
+        // Another plugin's own step among them: whom the console told is not the asking plugin's alone.
+        last = await recordEvent(tx, {
+          workspaceId: workspace.id,
+          kind,
+          actor: undefined,
+          ...(kind === "plugin.asked" ? { plugin: "another" } : {}),
+          data: {},
+          now: new Date(),
+        });
+      }
+      await takeWakeCursor(tx, workspace.id, new Date());
+      await moveWakeCursor(tx, workspace.id, last, new Date());
+    });
+    await dispatcher.dispatch();
+    // How an agent account stands is a member's directory to read, and no part of this.
+    expect(heard.get("carries")).toEqual([
+      "console:plugin.asked",
+      "console:workspace.directory_changed",
+    ]);
+    expect(heard.get("listens")).toBeUndefined();
+    expect(warnings()).toEqual([]);
+  });
 });

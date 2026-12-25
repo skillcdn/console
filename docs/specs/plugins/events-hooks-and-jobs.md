@@ -2,9 +2,10 @@
 
 A page of [the specification of plugins](../plugins.md), whose words it uses.
 
-- New kinds of the console's events: `plugin.enabled`, `plugin.disabled`, `plugin.configured`, `plugin.granted`, `plugin.revoked`, `plugin.upgraded`, `plugin.command`, `plugin.failed`, `plugin.purged`.
+- New kinds of the console's events: `plugin.enabled`, `plugin.disabled`, `plugin.configured`, `plugin.granted`, `plugin.revoked`, `plugin.upgraded`, `plugin.command`, `plugin.failed`, `plugin.asked`, `plugin.purged`.
   `events.plugin` names the plugin on every event a plugin caused, its own kinds and the board's.
   `plugin.configured` names the fields that changed and, for a secret, its `source`: `administrator`, or the host of the answer the console sealed it from.
+  `plugin.asked` says that members were asked for a first step of the plugin's, which one and how many, and names none of them ([First steps](first-steps.md)).
   `plugin.granted` and `plugin.revoked` name a `grantee` where the role went to a plugin.
   An event a plugin caused for a person names the person as its actor and that plugin as `via`, beside `plugin` ([ADR-0072](../../adr/plugin-permissions.md)).
   `plugin.command` records the plugin, the command, the arguments (the secret ones as `[hidden]`), the outcome (`ok`, `refused` with its code, `waiting`, `failed`), the duration and the caller's run.
@@ -20,6 +21,7 @@ A page of [the specification of plugins](../plugins.md), whose words it uses.
   It delivers each event to the handler that named its kind; a console event is delivered for the plugin's board project, the projects it is on, the items it made and what it caused, and, for a plugin with `people:read:all`, the workspace's people events (`person.*`), teams' events (`team.*`) and agent accounts' events (`agent.*`:
   how one stands now, `agent.state_changed`, [ADR-0085](../../adr/agent-sessions.md), and that its sign-in to its product ends within days, `agent.sign_in_ending`,
   [ADR-0261](../../adr/runner.md)), with the kind, the ids and the time, and the content and the actor with `board:read`, or with `people:read:all` for a people event, since the directory is its to read.
+  A plugin with `notifications:read` hears, besides, two events of no project that members are told of, `plugin.asked` and `workspace.directory_changed`, with whom the console told ([Capabilities](capabilities.md)), so that a messenger's plugin can carry them; the people's and the agent accounts' events reach it by `people:read:all` alone.
   Delivery is at least once and in order: a handler that fails is retried five times with doubling backoff, then the event is skipped with a `plugin.failed` event; a handler has thirty seconds.
   A try in which the console itself could not make the event ready, or could not call the hook, counts as a try the hook failed, so that an event it can never deliver is skipped the same way and does not hold the plugin at it.
   Each stream is read no further than its settled end, the highest number below which no change is still under way ([ADR-0125](../../adr/live-pages.md)), and a cursor begins there: an event numbered before another and committed after it is delivered once it is there, in the order of the numbers, and never passed over.

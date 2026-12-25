@@ -571,7 +571,7 @@ export const en = {
       "notifications:read": {
         name: "Notifications",
         opens:
-          "Reads whom the console tells of what happens in its board projects, to carry it to them elsewhere, and what whoever uses it chose to be told of.",
+          "Reads whom the console tells of what happens in its board projects and in the workspace (another plugin's first steps and the check of who is in included), to carry it to them elsewhere, and what whoever uses it chose to be told of.",
       },
       jobs: { name: "Schedule", opens: "Runs at the times it names." },
       endpoints: {
@@ -982,6 +982,7 @@ export const en = {
       decision: "Waits for your answer",
       answered: "Your question was answered",
       agent: "Your agent account",
+      first_step: "To do first",
       workspace: "Who is in",
     },
     settings: {
@@ -994,6 +995,7 @@ export const en = {
         tasks: "Tasks",
         decisions: "Decisions",
         agents: "Agent accounts",
+        plugins: "Plugins",
         workspace: "The workspace",
       },
       hints: {
@@ -1001,6 +1003,8 @@ export const en = {
         decisions: "The decisions addressed to you, and the ones you raised.",
         agents:
           "An agent account that reports to you stopped, failed or is not heard from, or runs again; or it raised a decision for you.",
+        plugins:
+          "Something to do once before you can use a plugin, like linking an account. You are told once.",
         workspace:
           "For administrators: who is in can no longer be checked. The organization at GitHub or the Google Workspace directory has not been read for hours, or is not connected.",
       },
@@ -1770,8 +1774,13 @@ export const en = {
         `brought the plugin ${plugin} to ${version}`,
       pluginCommand: (command: string, plugin: string, outcome: string) =>
         `ran ${command} of the plugin ${plugin}: ${outcome}`,
+      /** A first step the console asked members to do for a plugin (ADR-0337): its name by language. */
+      pluginAsked: (plugin: string, step: Readonly<Record<string, string>>) =>
+        `asked for the first step of the plugin ${plugin}: ${step.en ?? ""}`,
       pluginPurged: (plugin: string) => `purged the plugin ${plugin}: everything it kept is gone`,
       pluginFailed: (plugin: string, problem: string) => `the plugin ${plugin} failed: ${problem}`,
+      /** An event of a kind this page has no words for: the console is newer. */
+      unknown: (kind: string) => `did something this page has no words for yet: ${kind}`,
     },
   },
 
@@ -2084,6 +2093,14 @@ export const en = {
 
   /** The front page as the person arranges it (ADR-0061). */
   home: {
+    /** What a plugin needs of the reader once, over the tiles (ADR-0337). */
+    firstSteps: {
+      list: "To do first",
+      /** The button of a step whose plugin gives it no word of its own. */
+      action: "Start",
+      close: "Close",
+      closeNamed: (step: string) => `Close: ${step}`,
+    },
     edit: "Edit layout",
     hint: "Drag to move. Pick a size at the top right; × takes a tile off this page.",
     /** Puts the page back as it stands for someone who has arranged nothing, kept by Done (ADR-0109). */

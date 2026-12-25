@@ -24,6 +24,7 @@ import { startServer } from "../http/server.js";
 import { BoardWakes } from "../jobs/board-wakes.js";
 import { discoverPlugins } from "../plugins/discovery.js";
 import { PluginDispatcher } from "../plugins/dispatcher.js";
+import { PluginFirstSteps } from "../plugins/first-steps.js";
 import { PluginHost } from "../plugins/host.js";
 import { allowedReadRoots } from "../plugins/paths.js";
 import { RecordStore } from "../plugins/records.js";
@@ -67,6 +68,7 @@ export const BROWSER_ADMIN = "alice";
  */
 export const PREVIEW_DISPATCH_INTERVAL_MS = 2_000;
 export const PREVIEW_SCHEDULE_INTERVAL_MS = 15_000;
+const PREVIEW_FIRST_STEPS_INTERVAL_MS = 3_000;
 
 /** The cookie that holds the word a browser signs in by on a preview, and how long the word lasts. */
 const SIGN_IN_COOKIE = "console_fixture_sign_in";
@@ -197,7 +199,12 @@ export async function startBrowserConsole(options: BrowserConsoleOptions): Promi
   const holder: {
     current: Plugins | undefined;
     streams:
-      | { dispatcher: PluginDispatcher; scheduler: PluginScheduler; wakes: BoardWakes }
+      | {
+          dispatcher: PluginDispatcher;
+          scheduler: PluginScheduler;
+          wakes: BoardWakes;
+          firstSteps: PluginFirstSteps;
+        }
       | undefined;
   } = { current: undefined, streams: undefined };
   const host = new PluginHost({
@@ -266,7 +273,10 @@ export async function startBrowserConsole(options: BrowserConsoleOptions): Promi
     dispatcher.start(PREVIEW_DISPATCH_INTERVAL_MS);
     scheduler.start(PREVIEW_SCHEDULE_INTERVAL_MS);
     wakes.start();
-    holder.streams = { dispatcher, scheduler, wakes };
+    // Who is asked for a plugin's first step (ADR-0337), soon after the plugin opens it.
+    const firstSteps = new PluginFirstSteps({ plugins, clock, logger });
+    firstSteps.start(PREVIEW_FIRST_STEPS_INTERVAL_MS, 0);
+    holder.streams = { dispatcher, scheduler, wakes, firstSteps };
     const provider = createFixtureProvider("gh", {
       authorize: () => `${publicUrl}${fixture}/authorize`,
     });
@@ -411,6 +421,7 @@ export async function startBrowserConsole(options: BrowserConsoleOptions): Promi
         await dispatcher.close();
         await scheduler.close();
         await wakes.close();
+        await firstSteps.close();
         await plugins.stop();
         await harness.close();
         await testDatabase.drop(closing);
@@ -421,6 +432,7 @@ export async function startBrowserConsole(options: BrowserConsoleOptions): Promi
     await holder.streams?.dispatcher.close().catch(() => undefined);
     await holder.streams?.scheduler.close().catch(() => undefined);
     await holder.streams?.wakes.close().catch(() => undefined);
+    await holder.streams?.firstSteps.close().catch(() => undefined);
     await holder.current?.stop().catch(() => undefined);
     await testDatabase.drop().catch(() => undefined);
     await rm(root, { recursive: true, force: true }).catch(() => undefined);

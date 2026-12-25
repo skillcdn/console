@@ -99,6 +99,33 @@ describe("the bell a member's notifications open under", () => {
     expect(seen).toContain('dateTime="2026-11-24T02:58:00.000Z"');
   });
 
+  it("says what a plugin asks of the member once as it is asked, with the plugin's name under it (ADR-0337)", () => {
+    const asked = notification({
+      kind: "first_step",
+      project: null,
+      event: event({
+        kind: "plugin.asked",
+        actor: null,
+        projectId: null,
+        taskId: null,
+        plugin: "chat",
+        data: {
+          key: "chat",
+          step: { key: "link", name: { en: "Link your account", ko: "계정을 연결하세요" } },
+          members: 3,
+        },
+      }),
+    });
+    const props = { notifications: [asked], since: SINCE, href: () => "/plugins/chat/account" };
+    const seen = menu({ ...props, pluginName: (key) => (key === "chat" ? "Chat" : undefined) });
+    expect(seen).toContain('<a class="sc-menu-row sc-menu-row-new" href="/plugins/chat/account">');
+    expect(seen).toMatch(/title="Link your account">\s*Link your account<\/span>/);
+    expect(seen).not.toContain("sc-menu-row-who");
+    expect(seen).toContain("To do first · Chat</span>");
+    // By its key where the page does not know the plugin.
+    expect(menu(props)).toContain("To do first · chat</span>");
+  });
+
   it("marks what was new when the list opened, by when it was read, and nothing read before", () => {
     // Not read yet: it arrived as the list was being read.
     expect(listed([notification()])).toContain('aria-label="New"');

@@ -1,0 +1,8 @@
+{
+  "name": "console-plugin-club",
+  "version": "0.0.1",
+  "private": true,
+  "description": "A fixture: a plugin its members do something for once before they use it.",
+  "license": "MIT",
+  "type": "module"
+}

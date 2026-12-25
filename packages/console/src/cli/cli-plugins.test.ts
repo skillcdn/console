@@ -210,6 +210,33 @@ describe("the plugins on the command line (ADR-0049, ADR-0053)", () => {
     await refuses("plugin", "Say which plugin: console plugin <key>");
   });
 
+  it("says what one has to do first in a plugin, with the command that does it (ADR-0337)", async () => {
+    const step = {
+      key: "link",
+      name: { en: "Link your account" },
+      description: { en: "Greetings go there." },
+      action: null,
+      glyph: null,
+      image: null,
+      page: "door",
+    };
+    const firstSteps = [
+      { ...step, command: "link" },
+      { ...step, key: "look", name: { en: "Look around" }, command: null },
+    ];
+    const { cli } = fakeConsole({
+      "GET /api/v1/plugins": { body: { items: [{ ...PLUGIN, firstSteps }], sql: false } },
+      [`GET ${AT}`]: { body: { ...DETAIL, firstSteps } },
+      "GET /api/v1/me": { body: ME },
+    });
+    expect((await cli("plugins")).out()).toContain("to do first: console plugin hello link");
+    const one = (await cli("plugin hello")).out();
+    expect(one).toContain(
+      "To do first, once: Link your account, console plugin hello link. Greetings go there.",
+    );
+    expect(one).toContain("Look around, on the console's page /plugins/hello/door.");
+  });
+
   it("prints a plugin's jobs and the one that keeps failing, and nothing of them for a plugin without (ADR-0128)", async () => {
     const SINCE = "2026-10-08T02:18:00.000Z";
     const PROBLEM =

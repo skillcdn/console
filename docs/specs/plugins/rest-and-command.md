@@ -10,7 +10,7 @@ The shapes of these routes are in `@skillcdn/console/api` and in the REST snapsh
 
 | Route | Who | What |
 |---|---|---|
-| `GET /api/v1/plugins` | anyone | the plugins a member may know of (the enabled ones; every state for an administrator): key, name, description, version, the consoles it declares it runs on (`console`, or `null`), state and reasons, the caller's roles, the menu, the pages and widgets the caller may see, the board project's key; and whether `storage:sql` is available in this deployment |
+| `GET /api/v1/plugins` | anyone | the plugins a member may know of (the enabled ones; every state for an administrator): key, name, description, version, the consoles it declares it runs on (`console`, or `null`), state and reasons, the caller's roles, the menu, the pages and widgets the caller may see, the [first steps](first-steps.md) the caller has to do still (`firstSteps`), the board project's key; and whether `storage:sql` is available in this deployment |
 | `GET /api/v1/plugins/<key>` | anyone | one plugin: the above, its commands and queries (name, about, args), its skills address, its settings without the secrets (whether each is set, and for a secret `setAt`, `expiresAt`, `source`, `hosts` and `use`; for a keyed one `keyed` and `keys`, each `{ key, setAt, expiresAt, source }`) |
 | `POST .../enable` | admin | `{ consent: [...], board: { create: { key, name, description, color?, glyph? } } \| { project: "<key>" } \| null, projects: "all" \| [...], settings: {...} }`; `color` and `glyph` are the mark of the project made, held as a project's own are, an icon the pack lacks refused |
 | `POST .../disable` | admin | |
@@ -19,6 +19,7 @@ The shapes of these routes are in `@skillcdn/console/api` and in the REST snapsh
 | `PUT .../secrets/<name>`, `DELETE .../secrets/<name>` | admin | `{ value }`; never read |
 | `PUT .../secrets/<name>/keys/<key>`, `DELETE .../secrets/<name>/keys/<key>` | admin | the value of a keyed secret under one key ([ADR-0111](../../adr/plugin-outbound.md)): `{ value }`, never read; a new key past `max` is `plugin.too_many` |
 | `GET .../grants`, `POST .../grants`, `DELETE .../grants/<id>` | admin | `{ role, person?: id, project?: key, plugin?: key, team?: key, everyone?: true }`, one of the five; a grant answers `plugin`, or `team` as `{ key, name }`, where the role went to one |
+| `POST .../first-steps/<step>/close` | anyone who may know of the plugin | the caller closes a [first step](first-steps.md) for themselves, for good; `204`, a second time too; `plugin.not_found` where the plugin is not enabled or declares no such step |
 | `POST .../invoke` | roles | `{ argv: [...], files?: [handles], project?: key, run?: id }`: the words as typed, the command's or the query's name first; the handles of the files uploaded for its `file` arguments, in declaration order; the project the call is on; the run it is for, one of the caller's open in the board project, where several are. |
 | `POST .../commands/<name>` | roles | `{ args, project?, run? }`, the arguments as JSON by name, for the pages; the same answer |
 | `GET .../queries/<name>?args=<json>&project=` | roles | the query's JSON, or its file as bytes with `content-disposition` |
@@ -70,7 +71,7 @@ Some routes need more than their row:
 
 | Command | Asks | Says |
 |---|---|---|
-| `plugins` | `GET /api/v1/plugins` | a line per plugin: key, name, version, state, the caller's roles |
+| `plugins` | `GET /api/v1/plugins` | a line per plugin: key, name, version, state, the caller's roles, what the caller has to do in it first |
 | `plugin <key>` | `GET /api/v1/plugins/<key>` | the description and the agent note; its problems, a job that keeps failing among them; a line per command and query, its usage in brief, the positionals and the required flags, the rest as `[options]`, since an agent reads this whole at every first use; the skills (`console plugin <key> skills`); the board project, or while it has none the one `enable --board new` would make, with the mark the plugin names for it |
 | `plugin <key> help [<command>]` | the same | one command whole, in the form of `console help <command>`: the forms, every argument, the limits, the refusals; without a command, every one in the brief form |
 | `plugin <key> <command> [args] [--<flag> <value>]... [--file <path> \| -] [--run <id>] [--json]` | `POST .../files` where `--file` or `-`, then `POST .../invoke` with the words as typed, the handle, the project the command works in and the run named | the command's `text`, or its `data` with `--json`; a query's answer as JSON, a file it answers saved under its name; exit `0` |

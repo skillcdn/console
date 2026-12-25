@@ -15,6 +15,7 @@ import {
   workspaces,
 } from "../schema.js";
 import { type Actor, recordEvent } from "./events.js";
+import { forgetFirstSteps } from "./first-steps.js";
 import { forgetMessengerAccounts, holdMessengerAccounts } from "./messenger-accounts.js";
 import type { PersonRecord } from "./people.js";
 
@@ -38,6 +39,8 @@ export interface PluginInstallRecord {
   readonly boardProjectId: string | undefined;
   readonly projects: "all" | readonly string[];
   readonly settings: Readonly<Record<string, unknown>>;
+  /** The first steps the plugin said are there to be done here (ADR-0337), by their keys. */
+  readonly openSteps: readonly string[];
   readonly enabledAt: Date | undefined;
   readonly enabledBy: string | undefined;
   readonly disabledAt: Date | undefined;
@@ -114,6 +117,7 @@ const installColumns = {
   boardProjectId: pluginInstalls.boardProjectId,
   projects: pluginInstalls.projects,
   settings: pluginInstalls.settings,
+  openSteps: pluginInstalls.openSteps,
   enabledAt: pluginInstalls.enabledAt,
   enabledBy: pluginInstalls.enabledBy,
   disabledAt: pluginInstalls.disabledAt,
@@ -148,6 +152,7 @@ function toInstall(row: InstallRow): PluginInstallRecord {
     boardProjectId: row.boardProjectId ?? undefined,
     projects: (row.projects as "all" | string[] | null) ?? "all",
     settings: (row.settings as Record<string, unknown> | null) ?? {},
+    openSteps: (row.openSteps as string[] | null) ?? [],
     enabledAt: row.enabledAt ?? undefined,
     enabledBy: row.enabledBy ?? undefined,
     disabledAt: row.disabledAt ?? undefined,
@@ -901,8 +906,15 @@ export async function rolesGrantedApart(
 }
 
 /**
- * The people a role of a plugin was granted to, or any role where none is named: by name, with
- * everyone, or as members of a project, decided as membership is everywhere (auth/policy.ts).
+ * On a `plugin_grants` row beside a `people` row: whether the role went to the person, by name,
+ * with everyone, or as a member of a project or a team, decided as membership is everywhere
+ * (auth/policy.ts).
+ */
+const grantReaches = () =>
+  sql`(${pluginGrants.personId} = ${people.id} or ${pluginGrants.everyone} or exists (select 1 from ${projects} where ${projects.id} = ${pluginGrants.projectId} and ${memberOfProject(people.id)}) or exists (select 1 from ${teamMembers} where ${teamMembers.teamId} = ${pluginGrants.teamId} and ${teamMembers.personId} = ${people.id}))`;
+
+/**
+ * The people a role of a plugin was granted to, or any role where none is named (`grantReaches`).
  * An administrator's holding every role is no grant.
  */
 export async function peopleGranted(
@@ -918,10 +930,28 @@ export async function peopleGranted(
     .where(
       and(
         eq(people.workspaceId, workspaceId),
-        sql`exists (select 1 from ${pluginGrants} where ${pluginGrants.workspaceId} = ${workspaceId} and ${pluginGrants.pluginKey} = ${key} and ${ofRole} and (${pluginGrants.personId} = ${people.id} or ${pluginGrants.everyone} or exists (select 1 from ${projects} where ${projects.id} = ${pluginGrants.projectId} and ${memberOfProject(people.id)}) or exists (select 1 from ${teamMembers} where ${teamMembers.teamId} = ${pluginGrants.teamId} and ${teamMembers.personId} = ${people.id})))`,
+        sql`exists (select 1 from ${pluginGrants} where ${pluginGrants.workspaceId} = ${workspaceId} and ${pluginGrants.pluginKey} = ${key} and ${ofRole} and ${grantReaches()})`,
       ),
     );
   return new Set(rows.map((row) => row.id));
+}
+
+/** The roles of a plugin granted to each of the people, by their id; nobody without one is among them. */
+export async function rolesGrantedByPerson(
+  database: Database,
+  workspaceId: string,
+  key: string,
+): Promise<ReadonlyMap<string, readonly string[]>> {
+  const rows = await drizzleOf(database)
+    .selectDistinct({ id: people.id, role: pluginGrants.role })
+    .from(pluginGrants)
+    .innerJoin(people, and(eq(people.workspaceId, workspaceId), grantReaches()))
+    .where(and(eq(pluginGrants.workspaceId, workspaceId), eq(pluginGrants.pluginKey, key)));
+  const roles = new Map<string, string[]>();
+  for (const { id, role } of rows) {
+    roles.set(id, [...(roles.get(id) ?? []), role]);
+  }
+  return roles;
 }
 
 /**
@@ -1133,6 +1163,8 @@ export async function purgeInstall(
       );
     // And whose accounts at a messenger it said they are (ADR-0164).
     await forgetMessengerAccounts(tx, { workspaceId: input.workspaceId, plugin: input.key });
+    // And how its members stand to its first steps (ADR-0337).
+    await forgetFirstSteps(tx, { workspaceId: input.workspaceId, plugin: input.key });
     await tx
       .delete(pluginInstalls)
       .where(

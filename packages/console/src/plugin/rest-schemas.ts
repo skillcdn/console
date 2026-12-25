@@ -109,6 +109,26 @@ export const restPluginWidgetSchema = z.object({
 });
 export type RestPluginWidget = z.infer<typeof restPluginWidgetSchema>;
 
+/**
+ * A first step of a plugin the asker has to do (ADR-0337): what, what for, the word on its button
+ * and the icon beside it, each `null` for the console's own, and where it is done, by the ways
+ * the asker may use alone.
+ */
+export const restPluginFirstStepSchema = z.object({
+  key: z.string(),
+  name: localized,
+  description: localized,
+  action: z.nullable(localized),
+  glyph: z.nullable(z.string()),
+  /** The path of a picture the plugin ships, shown in the icon's place, or `null`. */
+  image: z.nullable(z.string()),
+  /** The plugin's page of the workspace a person does it on, or `null`. */
+  page: z.nullable(z.string()),
+  /** The plugin's command an agent account does it with, or `null`. */
+  command: z.nullable(z.string()),
+});
+export type RestPluginFirstStep = z.infer<typeof restPluginFirstStepSchema>;
+
 /** A plugin as a member may know of it: what it is, how it stands, and what the member may do with it. */
 export const restPluginSchema = z.object({
   key: z.string(),
@@ -144,6 +164,8 @@ export const restPluginSchema = z.object({
   /** The pages and widgets the asker may see. */
   pages: z.array(restPluginPageSchema),
   widgets: z.array(restPluginWidgetSchema),
+  /** The first steps the asker has to do still; left out by a console of before them. */
+  firstSteps: z.optional(z.array(restPluginFirstStepSchema)),
   /** The board project, or `null` for none. */
   board: z.nullable(z.object({ key: z.string(), name: z.string() })),
   boardNeeds: z.enum(PLUGIN_BOARD_NEEDS),

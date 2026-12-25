@@ -42,6 +42,8 @@ const PLUGINS_FOR_ALL: readonly EventKind[] = [
   "plugin.enabled",
   "plugin.disabled",
   "plugin.upgraded",
+  // A first step opened, or whoever joined was asked: it is on the front page of whom it is for.
+  "plugin.asked",
 ];
 /** Those an administrator's alone is another after, but for whom a role of it was given to. */
 const PLUGINS_FOR_ADMINISTRATORS: readonly EventKind[] = [
@@ -139,7 +141,12 @@ export function wordsOf(change: ChangeRecord): readonly Word[] {
       words.push(...say("whole", "agents"));
       break;
     case "plugin":
-      if (PLUGINS_FOR_ALL.includes(kind) || givenToMany(change)) {
+      if (
+        PLUGINS_FOR_ALL.includes(kind) ||
+        givenToMany(change) ||
+        // A capability turned on or off brings or takes the pages that need it (ADR-0337).
+        data.capabilities !== undefined
+      ) {
         words.push(...say("everyone", "plugins"));
       } else if (PLUGINS_FOR_ADMINISTRATORS.includes(kind)) {
         words.push(...say("administrators", "plugins"));
@@ -158,7 +165,7 @@ export function wordsOf(change: ChangeRecord): readonly Word[] {
 const AN_ID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 const A_PLUGIN = /^plugin:([a-z][a-z0-9-]{1,31})$/;
 const AN_ACCOUNT = new RegExp(`^agent:(${AN_ID})$`);
-const A_PERSON = new RegExp(`^(${AN_ID})((?: (?:me|tokens))+)$`);
+const A_PERSON = new RegExp(`^(${AN_ID})((?: (?:me|tokens|plugins))+)$`);
 
 /**
  * What a notification of the database says beyond that the board changed (`tellPeople`,

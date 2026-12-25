@@ -25,8 +25,9 @@ The manifest is `console-plugin.json` at the root of the package.
 | `settings` | Setting[] | up to 50, each `{ key, type, name, description?, required?, default?, min?, max?, options?, of? }` |
 | `settingGroups` | Group[] | up to 10, each `{ key, name, description? }`, in the order the form shows them; the settings without a `group` come above them |
 | `menu` | `{ group, order?, name? }` | the tab the plugin is under: a group of the console's (`people`, `customers`, `money`, `operations`, `marketing`, `engineering`, `reports`), or one the plugin declares with a `name` per language; `order` within the row, default 100 |
-| `pages` | Page[] | up to 12, each `{ key, name, level, roles?, wide? }`; `level` is `workspace` or `project`; page keys as `key`, and not `frame`, `web` or `x` |
-| `widgets` | Widget[] | up to 4, each `{ key, name, place, sizes, defaultSize?, roles? }`; `place` is `home:top` or `home:bottom` |
+| `pages` | Page[] | up to 12, each `{ key, name, level, roles?, capability?, wide? }`; `level` is `workspace` or `project`; page keys as `key`, and not `frame`, `web` or `x` |
+| `widgets` | Widget[] | up to 4, each `{ key, name, place, sizes, defaultSize?, roles?, capability? }`; `place` is `home:top` or `home:bottom` |
+| `firstSteps` | FirstStep[] | up to 3, each `{ key, name, description, action?, glyph?, image?, page?, command?, roles?, capability? }`: what a member does once before the plugin is of use to them ([First steps](first-steps.md)) |
 | `dataVersion` | integer | the version of the plugin's record shapes, from 1; raised with an entry in `upgrades` |
 | `store` | object | `homepage`, `repository`, `keywords`, `icon`; the license is `package.json`'s |
 
@@ -38,6 +39,8 @@ Some fields need more than their row:
   `min` and `max` bound a number, the length of a text or the items of a list; `default` fits the type, and `person`, `project` and `secret` have none; `group` names one of `settingGroups`, under which the form shows the setting;
   a `secret` may name `hosts`, the hosts it goes into a request to, and is sealed from the answers of, and no other (`slack.com`, `*.example.com`, as `outbound:<host>` names them), and `use: "verify"`, a secret that verifies signatures and signs nothing ([ADR-0070](../../adr/plugin-outbound.md));
   and `keyed: { max }`, a secret that keeps one value per key, up to `max` keys (1 to 1,000), a key being letters, digits, `_` and `-` up to 64 and no secret, never `required` and taking no `use` ([ADR-0111](../../adr/plugin-outbound.md)).
+- `capability` of a page, a widget or a first step: one of `optionalCapabilities`, without which it is of no use.
+  It is there while an administrator has the capability on, and while it is off it is in no menu, on no front page and at no address, for an administrator either, and none of the console's lists name it.
 - `widgets`: `sizes` the sizes the widget comes in, each once, among `small` (2×2 cells of the front page's grid), `medium` (4×2), `large` (4×4), `wide` (8×2) and `full` (8×4), at least one of them `small`, `medium` or `large`, since a phone's grid is four cells across ([ADR-0062](../../adr/plugin-frames.md)),
   and `defaultSize` the one it starts at, on the page of someone who has arranged nothing too ([ADR-0147](../../adr/pages.md)), the first of them when left out ([ADR-0061](../../adr/pages.md));
   the one `size` of before, `third`, `half` or `full`, still reads, as `small`, `medium` or `wide`, the last with `medium` beside it for a phone's grid, and `console-plugin check` says what to write in its place.

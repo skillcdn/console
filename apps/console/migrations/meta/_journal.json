@@ -624,6 +624,13 @@
       "when": 1798112193585,
       "tag": "0088_agent_secret_approvals",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1798200501576,
+      "tag": "0089_first_steps",
+      "breakpoints": true
     }
   ]
 }

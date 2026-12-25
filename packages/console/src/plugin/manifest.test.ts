@@ -6,6 +6,7 @@ import {
   parsePluginManifest,
   RESERVED_PLUGIN_KEYS,
   widgetSizesOf,
+  withinConsent,
 } from "./manifest.js";
 
 const LEAVE = {
@@ -335,6 +336,49 @@ describe("parsePluginManifest", () => {
     });
     expect(legacyWidgetSize("large")).toBe("half");
     expect(legacyWidgetSize("full")).toBe("full");
+  });
+
+  it("declares what a member does once first, with where it is done (ADR-0337)", () => {
+    const step = (over: Record<string, unknown>) =>
+      problemsOf({
+        firstSteps: [
+          { key: "link", name: { en: "Link" }, description: { en: "To be known." }, ...over },
+        ],
+      });
+    expect(step({ page: "mine", command: "link", roles: ["employee"] })).toEqual([]);
+    expect(step({ command: "link", glyph: "link" })).toEqual([]);
+    expect(step({ command: "link", glyph: "<svg>" })[0]).toMatch(/an icon's name/);
+    // A picture is a file the plugin ships with its pages, read by its path in them.
+    expect(step({ command: "link", image: "pictures/link.svg" })).toEqual([]);
+    for (const image of ["link.html", "../link.svg", "/link.svg", "https://example.com/link.svg"]) {
+      expect(step({ command: "link", image })[0], image).toMatch(/^firstSteps\.0\.image: /);
+    }
+    expect(step({})[0]).toMatch(/needs page or command/);
+    expect(step({ page: "nothing" })[0]).toMatch(/no page of the workspace's/);
+    expect(step({ page: "mine", roles: ["nobody"] })[0]).toMatch(/nobody/);
+    // Asked once each, a step more is a member's time: a plugin has a few.
+    const four = ["a", "b", "c", "d"].map((name) => ({
+      key: `${name}-step`,
+      name: { en: name },
+      description: { en: name },
+      page: "mine",
+    }));
+    expect(problemsOf({ firstSteps: four.slice(0, 3) })).toEqual([]);
+    expect(problemsOf({ firstSteps: four })[0]).toMatch(/^firstSteps/);
+    expect(problemsOf({ firstSteps: [four[0], four[0]] })[0]).toMatch(/a-step/);
+  });
+
+  it("keeps a page, a widget and a first step for while an optional capability is on", () => {
+    const RADIO = "outbound:webrtc";
+    const page = { key: "radio", name: { en: "Radio" }, level: "workspace", capability: RADIO };
+    expect(problemsOf({ pages: [page], widgets: [], optionalCapabilities: [RADIO] })).toEqual([]);
+    // One the plugin always holds says nothing, and one it does not ask would never be on.
+    expect(problemsOf({ pages: [page], widgets: [] })[0]).toMatch(
+      /pages\.radio names the capability outbound:webrtc/,
+    );
+    expect(withinConsent({}, [])).toBe(true);
+    expect(withinConsent({ capability: RADIO }, [])).toBe(false);
+    expect(withinConsent({ capability: RADIO }, [RADIO])).toBe(true);
   });
 
   it("refuses a page keyed as a route, and keys declared twice", () => {

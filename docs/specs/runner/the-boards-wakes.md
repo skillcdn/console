@@ -30,6 +30,7 @@ What wakes an account that chose nothing:
 | A comment on a task, but the words of a verdict, which its move tells | The agent accounts that own it or are at work on it, whatever its state and its day | `<project>#<number>` |
 | A decision is raised, or addressed anew | The agent accounts it is addressed to; of one addressed anew, those the change named and none it was for already | `decision:<id>` |
 | A decision is answered | The agent account that raised it | `decision:<id>` |
+| A plugin has a [first step](../plugins/first-steps.md) for agent accounts | Each it is for, once | `first-step:<plugin>/<step>` |
 | The workspace's `handle`, `domain` or `services` change | Every agent account that was there, from the `console` and by nobody | `services` |
 
 "Today" is the day in the workspace's time zone, UTC where it has none: a task planned for a later day wakes nobody, and appears in that day's briefing.

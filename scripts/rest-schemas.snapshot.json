@@ -1,6 +1,6 @@
 {
   "floors": {
-    "client": "0.8.1",
+    "client": "0.8.2",
     "console": "0.8.1"
   },
   "schemas": {
@@ -6051,6 +6051,22 @@
               },
               "waited": {
                 "type": "boolean"
+              },
+              "sender": {
+                "type": "object",
+                "properties": {
+                  "is": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "is",
+                  "name"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -6242,6 +6258,22 @@
                     },
                     "waited": {
                       "type": "boolean"
+                    },
+                    "sender": {
+                      "type": "object",
+                      "properties": {
+                        "is": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "is",
+                        "name"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -14922,6 +14954,66 @@
       ],
       "additionalProperties": false
     },
+    "restDrawnPictureSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "avatarParts": {
+          "type": "object",
+          "properties": {
+            "set": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9999
+            },
+            "palette": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "ground": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "form": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "material": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "accent": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "vein": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          },
+          "required": [
+            "set",
+            "palette",
+            "ground",
+            "form",
+            "material",
+            "accent",
+            "vein"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "avatarParts"
+      ],
+      "additionalProperties": false
+    },
     "restErrorSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -15502,6 +15594,39 @@
         },
         "problem": {
           "type": "string"
+        },
+        "step": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "name": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "page": {
+              "type": "string"
+            },
+            "command": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "key",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        "members": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
         }
       },
       "additionalProperties": false
@@ -15516,65 +15641,7 @@
           "maximum": 9007199254740991
         },
         "kind": {
-          "type": "string",
-          "enum": [
-            "person.joined",
-            "person.role_changed",
-            "person.listed",
-            "person.unlisted",
-            "person.deactivated",
-            "person.reactivated",
-            "person.manager_changed",
-            "person.email_changed",
-            "person.updated",
-            "agent.state_changed",
-            "agent.sign_in_ending",
-            "team.created",
-            "team.renamed",
-            "team.removed",
-            "team.member_added",
-            "team.member_removed",
-            "workspace.updated",
-            "workspace.directory_changed",
-            "category.created",
-            "category.updated",
-            "category.removed",
-            "project.created",
-            "project.updated",
-            "project.member_added",
-            "project.member_changed",
-            "project.member_removed",
-            "goal.created",
-            "goal.updated",
-            "task.created",
-            "task.updated",
-            "task.moved",
-            "task.commented",
-            "task.archived",
-            "task.restored",
-            "decision.raised",
-            "decision.answered",
-            "decision.addressed",
-            "decision.updated",
-            "run.started",
-            "run.reported",
-            "run.handed_in",
-            "run.taken_over",
-            "run.ended",
-            "document.written",
-            "document.archived",
-            "document.restored",
-            "document.file_attached",
-            "plugin.enabled",
-            "plugin.disabled",
-            "plugin.configured",
-            "plugin.granted",
-            "plugin.revoked",
-            "plugin.upgraded",
-            "plugin.command",
-            "plugin.failed",
-            "plugin.purged"
-          ]
+          "type": "string"
         },
         "actor": {
           "anyOf": [
@@ -16417,6 +16484,39 @@
             },
             "problem": {
               "type": "string"
+            },
+            "step": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "page": {
+                  "type": "string"
+                },
+                "command": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "name"
+              ],
+              "additionalProperties": false
+            },
+            "members": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
             }
           },
           "additionalProperties": false
@@ -16460,65 +16560,7 @@
                 "maximum": 9007199254740991
               },
               "kind": {
-                "type": "string",
-                "enum": [
-                  "person.joined",
-                  "person.role_changed",
-                  "person.listed",
-                  "person.unlisted",
-                  "person.deactivated",
-                  "person.reactivated",
-                  "person.manager_changed",
-                  "person.email_changed",
-                  "person.updated",
-                  "agent.state_changed",
-                  "agent.sign_in_ending",
-                  "team.created",
-                  "team.renamed",
-                  "team.removed",
-                  "team.member_added",
-                  "team.member_removed",
-                  "workspace.updated",
-                  "workspace.directory_changed",
-                  "category.created",
-                  "category.updated",
-                  "category.removed",
-                  "project.created",
-                  "project.updated",
-                  "project.member_added",
-                  "project.member_changed",
-                  "project.member_removed",
-                  "goal.created",
-                  "goal.updated",
-                  "task.created",
-                  "task.updated",
-                  "task.moved",
-                  "task.commented",
-                  "task.archived",
-                  "task.restored",
-                  "decision.raised",
-                  "decision.answered",
-                  "decision.addressed",
-                  "decision.updated",
-                  "run.started",
-                  "run.reported",
-                  "run.handed_in",
-                  "run.taken_over",
-                  "run.ended",
-                  "document.written",
-                  "document.archived",
-                  "document.restored",
-                  "document.file_attached",
-                  "plugin.enabled",
-                  "plugin.disabled",
-                  "plugin.configured",
-                  "plugin.granted",
-                  "plugin.revoked",
-                  "plugin.upgraded",
-                  "plugin.command",
-                  "plugin.failed",
-                  "plugin.purged"
-                ]
+                "type": "string"
               },
               "actor": {
                 "anyOf": [
@@ -17361,6 +17403,39 @@
                   },
                   "problem": {
                     "type": "string"
+                  },
+                  "step": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      },
+                      "page": {
+                        "type": "string"
+                      },
+                      "command": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "name"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "members": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
                   }
                 },
                 "additionalProperties": false
@@ -23263,65 +23338,7 @@
               "maximum": 9007199254740991
             },
             "kind": {
-              "type": "string",
-              "enum": [
-                "person.joined",
-                "person.role_changed",
-                "person.listed",
-                "person.unlisted",
-                "person.deactivated",
-                "person.reactivated",
-                "person.manager_changed",
-                "person.email_changed",
-                "person.updated",
-                "agent.state_changed",
-                "agent.sign_in_ending",
-                "team.created",
-                "team.renamed",
-                "team.removed",
-                "team.member_added",
-                "team.member_removed",
-                "workspace.updated",
-                "workspace.directory_changed",
-                "category.created",
-                "category.updated",
-                "category.removed",
-                "project.created",
-                "project.updated",
-                "project.member_added",
-                "project.member_changed",
-                "project.member_removed",
-                "goal.created",
-                "goal.updated",
-                "task.created",
-                "task.updated",
-                "task.moved",
-                "task.commented",
-                "task.archived",
-                "task.restored",
-                "decision.raised",
-                "decision.answered",
-                "decision.addressed",
-                "decision.updated",
-                "run.started",
-                "run.reported",
-                "run.handed_in",
-                "run.taken_over",
-                "run.ended",
-                "document.written",
-                "document.archived",
-                "document.restored",
-                "document.file_attached",
-                "plugin.enabled",
-                "plugin.disabled",
-                "plugin.configured",
-                "plugin.granted",
-                "plugin.revoked",
-                "plugin.upgraded",
-                "plugin.command",
-                "plugin.failed",
-                "plugin.purged"
-              ]
+              "type": "string"
             },
             "actor": {
               "anyOf": [
@@ -24164,6 +24181,39 @@
                 },
                 "problem": {
                   "type": "string"
+                },
+                "step": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "page": {
+                      "type": "string"
+                    },
+                    "command": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "name"
+                  ],
+                  "additionalProperties": false
+                },
+                "members": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
                 }
               },
               "additionalProperties": false
@@ -24476,65 +24526,7 @@
                     "maximum": 9007199254740991
                   },
                   "kind": {
-                    "type": "string",
-                    "enum": [
-                      "person.joined",
-                      "person.role_changed",
-                      "person.listed",
-                      "person.unlisted",
-                      "person.deactivated",
-                      "person.reactivated",
-                      "person.manager_changed",
-                      "person.email_changed",
-                      "person.updated",
-                      "agent.state_changed",
-                      "agent.sign_in_ending",
-                      "team.created",
-                      "team.renamed",
-                      "team.removed",
-                      "team.member_added",
-                      "team.member_removed",
-                      "workspace.updated",
-                      "workspace.directory_changed",
-                      "category.created",
-                      "category.updated",
-                      "category.removed",
-                      "project.created",
-                      "project.updated",
-                      "project.member_added",
-                      "project.member_changed",
-                      "project.member_removed",
-                      "goal.created",
-                      "goal.updated",
-                      "task.created",
-                      "task.updated",
-                      "task.moved",
-                      "task.commented",
-                      "task.archived",
-                      "task.restored",
-                      "decision.raised",
-                      "decision.answered",
-                      "decision.addressed",
-                      "decision.updated",
-                      "run.started",
-                      "run.reported",
-                      "run.handed_in",
-                      "run.taken_over",
-                      "run.ended",
-                      "document.written",
-                      "document.archived",
-                      "document.restored",
-                      "document.file_attached",
-                      "plugin.enabled",
-                      "plugin.disabled",
-                      "plugin.configured",
-                      "plugin.granted",
-                      "plugin.revoked",
-                      "plugin.upgraded",
-                      "plugin.command",
-                      "plugin.failed",
-                      "plugin.purged"
-                    ]
+                    "type": "string"
                   },
                   "actor": {
                     "anyOf": [
@@ -25377,6 +25369,39 @@
                       },
                       "problem": {
                         "type": "string"
+                      },
+                      "step": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          },
+                          "page": {
+                            "type": "string"
+                          },
+                          "command": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "key",
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "members": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
                       }
                     },
                     "additionalProperties": false
@@ -35528,11 +35553,18 @@
             "type": "string",
             "maxLength": 300
           }
+        },
+        "optional": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "additionalProperties": {
+            "type": "boolean"
+          }
         }
-      },
-      "required": [
-        "consent"
-      ]
+      }
     },
     "restPluginDetailSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -35801,6 +35833,86 @@
               "place",
               "sizes",
               "defaultSize"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "firstSteps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "name": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "description": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "action": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "glyph": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "image": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "page": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "command": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "name",
+              "description",
+              "action",
+              "glyph",
+              "image",
+              "page",
+              "command"
             ],
             "additionalProperties": false
           }
@@ -36956,6 +37068,84 @@
         "name",
         "type",
         "bytes"
+      ],
+      "additionalProperties": false
+    },
+    "restPluginFirstStepSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "description": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "action": {
+          "anyOf": [
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "glyph": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "image": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "page": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "name",
+        "description",
+        "action",
+        "glyph",
+        "image",
+        "page",
+        "command"
       ],
       "additionalProperties": false
     },
@@ -38238,6 +38428,86 @@
             "additionalProperties": false
           }
         },
+        "firstSteps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "name": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "description": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "action": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "glyph": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "image": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "page": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "command": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "name",
+              "description",
+              "action",
+              "glyph",
+              "image",
+              "page",
+              "command"
+            ],
+            "additionalProperties": false
+          }
+        },
         "board": {
           "anyOf": [
             {
@@ -39043,6 +39313,86 @@
                     "place",
                     "sizes",
                     "defaultSize"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "firstSteps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "description": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "action": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "glyph": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "image": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "page": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "command": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "name",
+                    "description",
+                    "action",
+                    "glyph",
+                    "image",
+                    "page",
+                    "command"
                   ],
                   "additionalProperties": false
                 }
@@ -56304,6 +56654,22 @@
         },
         "waited": {
           "type": "boolean"
+        },
+        "sender": {
+          "type": "object",
+          "properties": {
+            "is": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "is",
+            "name"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [

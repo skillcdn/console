@@ -115,7 +115,7 @@ describe("discoverPlugins", () => {
   });
 
   it("fails a plugin whose paths lead out of its package, by a step back or by a link", async () => {
-    const root = await pluginsDir(["climbs", "linked", "inside"]);
+    const root = await pluginsDir(["climbs", "linked", "pictured", "inside"]);
     // A step back after the head: the manifest's schema refuses it before anything is read.
     await fakePlugin(root, "climbs", manifestOf("climbs", { web: "dist/../../../.." }));
     // A link in the package to a directory out of it: the words stay inside, the files do not.
@@ -123,6 +123,27 @@ describe("discoverPlugins", () => {
     const outside = await scratch();
     await writeFile(join(outside, "secret.txt"), "not the plugin's");
     await symlink(outside, join(root, "node_modules", "linked", "web"), "junction");
+    // And one in its bundle, which the picture of a first step goes through.
+    const step = {
+      key: "link",
+      name: { en: "Link" },
+      description: { en: "Once." },
+      command: "link",
+    };
+    await fakePlugin(
+      root,
+      "pictured",
+      manifestOf("pictured", {
+        web: "dist/server",
+        firstSteps: [{ ...step, image: "pictures/secret.svg" }],
+      }),
+    );
+    await writeFile(join(outside, "secret.svg"), "<svg/>");
+    await symlink(
+      outside,
+      join(root, "node_modules", "pictured", "dist", "server", "pictures"),
+      "junction",
+    );
     await fakePlugin(root, "inside", manifestOf("inside", { web: "dist/server" }));
     const found = await discoverPlugins(root);
     expect(found.plugins.map((plugin) => plugin.key)).toEqual(["inside"]);
@@ -131,6 +152,9 @@ describe("discoverPlugins", () => {
     );
     expect(problems.climbs).toMatch(/^console-plugin\.json: web: /);
     expect(problems.linked).toBe("console-plugin.json: web leads out of the package");
+    expect(problems.pictured).toBe(
+      "console-plugin.json: the image of the first step link leads out of the package",
+    );
   });
 
   it("fails two plugins that share a key, so that neither answers for the other", async () => {

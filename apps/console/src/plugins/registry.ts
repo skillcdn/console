@@ -18,6 +18,7 @@ import {
   type RestPluginConsentPatch,
   type RestPluginDetail,
   type RestPluginEnableInput,
+  type RestPluginFirstStep,
   type RestPluginGrant,
   type RestPluginJob,
   type RestPluginOperation,
@@ -36,6 +37,7 @@ import {
   isPluginSecretKey,
   type LinkTarget,
   legacyWidgetSize,
+  MAX_FIRST_STEP_PEOPLE,
   MAX_PLUGIN_EVENT_BYTES,
   PLUGIN_COMMAND_MS,
   PLUGIN_ENDPOINT_MS,
@@ -63,14 +65,26 @@ import {
   satisfiesRange,
   TIME_OF_DAY,
   widgetSizesOf,
+  withinConsent,
 } from "@skillcdn/console/plugin";
 import { sql } from "drizzle-orm";
+import * as z from "zod";
 import { configuresPlugins, personVisibleTo } from "../auth/policy.js";
 import type { Secrets } from "../auth/secrets.js";
 import type { Database } from "../db/client.js";
 import { findDecisionReachable } from "../db/queries/decisions.js";
 import { settledEnd, settledEndOrRefused } from "../db/queries/event-order.js";
 import { type Actor, type EventRecord, listEventsOfPlugin } from "../db/queries/events.js";
+import {
+  activeMembers,
+  askForFirstStep,
+  closeFirstStep,
+  firstStepDone,
+  firstStepUndone,
+  metFirstStep,
+  setFirstStepOpen,
+  settledFirstSteps,
+} from "../db/queries/first-steps.js";
 import {
   findPerson,
   hasActiveReports,
@@ -117,6 +131,7 @@ import {
   removeKeyedSecret,
   removeSecret,
   rolesGrantedApart,
+  rolesGrantedByPerson,
   rolesGrantedToPlugin,
   setInstallState,
   setKeyedSecret,
@@ -143,6 +158,7 @@ import { PluginBoard } from "./board.js";
 import type { Discovery } from "./discovery.js";
 import type { DispatchTarget } from "./dispatcher.js";
 import { carriesConsoleCredential } from "./endpoint-headers.js";
+import { FIRST_STEP_ASKED_AT_ONCE, isForMember, type StepMember, waysOf } from "./first-steps.js";
 import { type FrameHolds, frameHoldsOf } from "./frame-holds.js";
 import type { ContextCall, PluginHost } from "./host.js";
 import { type OpenedSecret, Outbound } from "./outbound.js";
@@ -193,6 +209,9 @@ const unconsentedOf = (
   install: PluginInstallRecord,
 ): readonly string[] =>
   (manifest?.capabilities ?? []).filter((capability) => !install.consent.includes(capability));
+
+/** The people a plugin says did a first step, or did not, by their ids. */
+const firstStepPeople = z.array(z.uuid()).max(MAX_FIRST_STEP_PEOPLE);
 
 /** Everything the registry has to say against a plugin. */
 const problemsOf = (entry: Entry): string[] =>
@@ -1065,6 +1084,7 @@ export class Plugins {
     const workspace = await this.options.workspace();
     const admin = configuresPlugins(person);
     const manifest = entry.manifest;
+    const consent = install?.consent ?? [];
     const held = manifest === undefined ? [] : await this.rolesOf(entry.key, person);
     const declared = manifest === undefined ? [] : Object.keys(manifest.roles);
     const board =
@@ -1110,7 +1130,9 @@ export class Plugins {
               name: manifest.menu.name ?? null,
             },
       pages: (manifest?.pages ?? [])
-        .filter((page) => mayUse(page.roles ?? null, held, declared))
+        .filter(
+          (page) => withinConsent(page, consent) && mayUse(page.roles ?? null, held, declared),
+        )
         .map((page) => ({
           key: page.key,
           name: page.name,
@@ -1118,7 +1140,10 @@ export class Plugins {
           wide: page.wide ?? false,
         })),
       widgets: (manifest?.widgets ?? [])
-        .filter((widget) => mayUse(widget.roles ?? null, held, declared))
+        .filter(
+          (widget) =>
+            withinConsent(widget, consent) && mayUse(widget.roles ?? null, held, declared),
+        )
         .map((widget) => {
           const { sizes, defaultSize } = widgetSizesOf(widget);
           return {
@@ -1130,6 +1155,7 @@ export class Plugins {
             defaultSize,
           };
         }),
+      firstSteps: await this.firstStepsOf(entry, install, person, held),
       board: board === undefined ? null : { key: board.key, name: board.name },
       boardNeeds: manifest?.board.needs ?? "none",
       capabilities: [...(manifest?.capabilities ?? [])],
@@ -1151,6 +1177,147 @@ export class Plugins {
       dataVersion: install?.dataVersion ?? manifest?.dataVersion ?? 1,
       enabledAt: install?.state === "disabled" ? null : (install?.enabledAt?.toISOString() ?? null),
     };
+  }
+
+  /**
+   * The first steps a member has to do still (ADR-0337): those the plugin said are there to be
+   * done here, that are for them (`isForMember`), and that they neither did nor closed. `uses`
+   * is the roles they use the plugin with.
+   */
+  private async firstStepsOf(
+    entry: Entry,
+    install: PluginInstallRecord | undefined,
+    person: PersonRecord,
+    uses: readonly string[],
+  ): Promise<RestPluginFirstStep[]> {
+    const { manifest, description } = entry;
+    if (manifest === undefined || description === undefined || install?.state !== "enabled") {
+      return [];
+    }
+    const open = manifest.firstSteps.filter((step) => install.openSteps.includes(step.key));
+    if (open.length === 0) {
+      return [];
+    }
+    const settled = await settledFirstSteps(
+      this.options.database,
+      install.workspaceId,
+      entry.key,
+      person.id,
+    );
+    const held = configuresPlugins(person) ? await this.rolesOf(entry.key, person, false) : uses;
+    const member = { kind: person.kind, held, uses };
+    const plugin = { manifest, commands: description.commands, consent: install.consent };
+    return open
+      .filter((step) => !settled.has(step.key) && isForMember(step, member, plugin))
+      .map((step) => ({
+        key: step.key,
+        name: step.name,
+        description: step.description,
+        action: step.action ?? null,
+        glyph: isIconName(step.glyph) ? step.glyph : null,
+        image:
+          step.image === undefined || entry.version === undefined
+            ? null
+            : pluginPath(entry.key, "web", entry.version, ...step.image.split("/")),
+        ...waysOf(step, member, plugin),
+      }));
+  }
+
+  /** A member closes a first step of an enabled plugin, for good: whether the manifest declares it. */
+  async closeFirstStep(key: string, step: string, person: PersonRecord): Promise<boolean> {
+    const workspace = await this.options.workspace();
+    const install = await this.installOf(workspace.id, key);
+    const declared = this.entries.get(key)?.manifest?.firstSteps.some((one) => one.key === step);
+    if (install?.state !== "enabled" || declared !== true) {
+      return false;
+    }
+    await closeFirstStep(
+      this.options.database,
+      { workspaceId: workspace.id, plugin: key, step },
+      person.id,
+      this.options.clock.now(),
+    );
+    return true;
+  }
+
+  /**
+   * Asks for the first steps that are there to be done, each member one is for who neither did
+   * it, closed it nor was asked before: how many were asked.
+   */
+  async askForFirstSteps(now: Date): Promise<number> {
+    const { database } = this.options;
+    const workspace = await this.options.workspace();
+    let asked = 0;
+    for (const install of await this.installsOf(workspace.id)) {
+      const { manifest, description } = this.entries.get(install.key) ?? {};
+      const open = manifest?.firstSteps.filter((step) => install.openSteps.includes(step.key));
+      if (
+        install.state !== "enabled" ||
+        manifest === undefined ||
+        description === undefined ||
+        open === undefined ||
+        open.length === 0
+      ) {
+        continue;
+      }
+      const members = await this.stepMembers(workspace.id, install.key, manifest);
+      for (const step of open) {
+        const ref = { workspaceId: workspace.id, plugin: install.key, step: step.key };
+        const met = await metFirstStep(database, ref);
+        const personIds = members
+          .filter(
+            (member) =>
+              !met.has(member.id) &&
+              isForMember(step, member, {
+                manifest,
+                commands: description.commands,
+                consent: install.consent,
+              }),
+          )
+          .slice(0, FIRST_STEP_ASKED_AT_ONCE)
+          .map((member) => member.id);
+        if (personIds.length > 0) {
+          asked += await askForFirstStep(database, ref, {
+            personIds,
+            step: {
+              key: step.key,
+              name: step.name,
+              ...(step.page === undefined ? {} : { page: step.page }),
+              ...(step.command === undefined ? {} : { command: step.command }),
+            },
+            now,
+          });
+        }
+      }
+    }
+    return asked;
+  }
+
+  /** Everyone who is in, with the roles each holds in a plugin as a member and uses it with (`StepMember`), read at once. */
+  private async stepMembers(
+    workspaceId: string,
+    key: string,
+    manifest: PluginManifest,
+  ): Promise<readonly (StepMember & { readonly id: string })[]> {
+    const { database } = this.options;
+    const declared = Object.keys(manifest.roles);
+    const following = declared.filter((role) => manifest.roles[role]?.follows === "reports");
+    const [people, granted, managing] = await Promise.all([
+      activeMembers(database, workspaceId),
+      rolesGrantedByPerson(database, workspaceId, key),
+      following.length > 0 ? peopleWithReports(database, workspaceId) : undefined,
+    ]);
+    return people.map((person) => {
+      const roles = {
+        declared,
+        defaultRole: manifest.defaultRole,
+        granted: granted.get(person.id) ?? [],
+        followed: managing?.has(person.id) === true ? following : [],
+      };
+      const held = rolesHeld({ ...roles, admin: false });
+      const uses = configuresPlugins(person) ? rolesHeld({ ...roles, admin: true }) : held;
+      return { id: person.id, kind: person.kind, held, uses };
+    });
   }
 
   /** The plugins a member may know of: every one for an administrator, the enabled ones for a member. */
@@ -2532,8 +2699,8 @@ export class Plugins {
 
   /**
    * The web bundle of an enabled plugin (ADR-0054): the directory of its files, its version, which
-   * the files are served under, and the keys of its pages and widgets; nothing for a plugin
-   * without pages, or not enabled.
+   * the files are served under, and the keys of its pages and widgets that are there with the
+   * capabilities it holds; nothing for a plugin without pages, or not enabled.
    */
   async webOf(key: string): Promise<
     | {
@@ -2559,8 +2726,12 @@ export class Plugins {
     return {
       dir: join(entry.dir, entry.manifest.web),
       version: entry.version,
-      pages: entry.manifest.pages.map((page) => page.key),
-      widgets: entry.manifest.widgets.map((widget) => widget.key),
+      pages: entry.manifest.pages
+        .filter((page) => withinConsent(page, install.consent))
+        .map((page) => page.key),
+      widgets: entry.manifest.widgets
+        .filter((widget) => withinConsent(widget, install.consent))
+        .map((widget) => widget.key),
       holds: frameHoldsOf(entry.manifest, install.consent),
       kept: this.options.previewing !== true,
     };
@@ -2582,6 +2753,57 @@ export class Plugins {
       result.error.code === "plugin.unavailable"
       ? "failed"
       : "refused";
+  }
+
+  /**
+   * A call on `ctx.console.firstSteps` (ADR-0337): what the plugin says of its own steps. No
+   * capability opens it, as none opens its pages: a step is the manifest's words, asked once.
+   */
+  private async firstStepCall(
+    manifest: PluginManifest,
+    install: PluginInstallRecord | undefined,
+    method: string,
+    args: readonly unknown[],
+  ): Promise<unknown> {
+    if (install === undefined) {
+      throw notEnabled(install);
+    }
+    if (method === "list") {
+      return manifest.firstSteps.map((step) => ({
+        key: step.key,
+        open: install.openSteps.includes(step.key),
+      }));
+    }
+    const step = manifest.firstSteps.find((one) => one.key === args[0]);
+    if (step === undefined) {
+      throw new PluginRefusal(
+        "plugin.invalid_args",
+        "a first step is named by its key, as firstSteps in the manifest declares it",
+      );
+    }
+    const { database } = this.options;
+    const now = this.options.clock.now();
+    const ref = { workspaceId: install.workspaceId, plugin: install.key, step: step.key };
+    if (method === "open" || method === "close") {
+      await setFirstStepOpen(database, ref, method === "open", now);
+      return null;
+    }
+    if (method !== "done" && method !== "undone") {
+      throw new PluginRefusal("plugin.invalid_args", `firstSteps.${method} is not a call`);
+    }
+    const people = firstStepPeople.safeParse(args[1]);
+    if (!people.success) {
+      throw new PluginRefusal(
+        "plugin.invalid_args",
+        `whoever did it is a list of people's ids, up to ${MAX_FIRST_STEP_PEOPLE}`,
+      );
+    }
+    if (people.data.length > 0) {
+      await (method === "done"
+        ? firstStepDone(database, ref, people.data, now)
+        : firstStepUndone(database, ref, people.data));
+    }
+    return null;
   }
 
   /** Decides and performs a call on `ctx`: by the capabilities consented to, then by what is built. */
@@ -2610,6 +2832,8 @@ export class Plugins {
         return this.secretCall(entry, install, call, workspace.id, method, args);
       case "records":
         return this.recordCall(entry, install, call);
+      case "console.firstSteps":
+        return this.firstStepCall(entry.manifest, install, method, args);
       case "events": {
         if (method !== "emit") {
           throw new PluginRefusal("plugin.invalid_args", `events.${method} is not a call`);

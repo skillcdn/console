@@ -1,4 +1,49 @@
-/* Sources: components/home.tsx */
+/* Sources: components/home.tsx, components/first-steps.tsx */
+
+/* What the plugins need of the reader once, over the tiles (ADR-0337): a row each, what it is
+   beside its glyph and the ways out of it at the end, which on a phone take a line of their own. */
+.sc-first-steps {
+  display: grid;
+  gap: var(--sc-space-3);
+  margin: 0 0 var(--sc-space-5);
+  padding: 0;
+  list-style: none;
+}
+
+.sc-first-step {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--sc-space-3) var(--sc-space-4);
+  align-items: center;
+  margin: 0;
+}
+
+.sc-first-step-what {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sc-first-step-name,
+.sc-first-step-about {
+  margin: 0;
+}
+
+.sc-first-step-actions {
+  display: flex;
+  gap: var(--sc-space-3);
+  align-items: center;
+  justify-content: flex-end;
+}
+
+@media (max-width: 40rem) {
+  .sc-first-step {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .sc-first-step-actions {
+    grid-column: 1 / -1;
+  }
+}
 
 .sc-tile-pane {
   position: relative;
