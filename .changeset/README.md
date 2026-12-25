@@ -13,6 +13,7 @@ The board component takes a `columns` option.
 
 Bumps: `patch` within a line of SkillCDN, for a fix and for something new alike; `minor` only to adopt the next line of SkillCDN; never `major` while the major is 0 ([ADR-0034](../docs/adr/repository.md)).
 A change to `@skillcdn/console` without a changeset is not released until one is added.
+A number after a `#` becomes a link to that issue in the changelog, within code too, where it breaks the code: write `#<number>` for one of a console.
 
 The release workflow, added with the package's first publish, turns the pending changesets into one pull request that bumps the version and the changelog; merging it publishes through the registry's trusted publishing ([the main repository's ADR-0046](https://github.com/skillcdn/skillcdn/blob/main/docs/adr/packages.md)).
 
