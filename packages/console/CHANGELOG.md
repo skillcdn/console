@@ -1,5 +1,384 @@
 # @skillcdn/console
 
+## 0.8.1
+
+### Patch Changes
+
+- [`0236801`](https://github.com/skillcdn/console/commit/02368017158a496e8ca77b7192f59039c95cf960) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent's session that is still open no longer shows a call of an earlier turn as running.
+  A call that had no answer when its turn ended was cut there, and says "end unknown" from then on, as one of a session that is over does; so do the calls of a sub-agent that ended with the turn.
+  A turn stopped for a message, ended by a usage limit or ended by an error ends its calls so as well, and the account is no longer said to have a sub-agent at work that was cut with it. `TURN_OVER_LINES` names the lines of a session's record that say so, and `saysTurnOver` tells whether an event is one.
+
+- [`17a7607`](https://github.com/skillcdn/console/commit/17a7607785d1b116c030dd26c4bb0705253d26f3) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A comment that was posted no longer stands in a task's form again.
+  Where a comment was sent from a task's page and the page went on to another task and came back before the console had answered, the form drawn then began with the words that were on their way and kept them once they were posted, to be sent a second time.
+  `TaskThread` tells that form when the console took them, and it lets them go as the form that sent them does; words written after them stay.
+
+- [`7378b08`](https://github.com/skillcdn/console/commit/7378b0876d54de5f77f419a2b67403adc12aceba) Thanks [@samo-lucid](https://github.com/samo-lucid)! - What a plugin may do and can go without is turned on or off one at a time on its settings page, laid on what the plugin holds at that moment.
+  Before, each press sent the whole list as the page had read it, so of two administrators at one plugin the later gave back what the other had just taken away, or took away what they had given.
+  
+  `PATCH /api/v1/plugins/<key>/consent` takes `{ "optional": { "<capability>": true } }`, or `false`, beside the whole list as `consent`, which it takes as before and `console plugin <key> capabilities --consent` still sends; one request names one of the two.
+  What a plugin requires cannot be taken away either way, and the event tells all the plugin holds from then on.
+  For whoever builds on the package: `updateConsent` of a plugin's client takes such a record as well as a list.
+
+- [`78ce293`](https://github.com/skillcdn/console/commit/78ce293e84ab5309191e9c8e9e02f35073ca6f48) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Breaking: a conversation an agent account says it listens to is kept as one it follows ([ADR-0323](https://github.com/skillcdn/console/blob/main/docs/adr/messenger.md)), where a conversation was kept only as one left out.
+  `console agent listen <source>:<conversation>` keeps it with `off` false, for every wake source alike, and `--off` leaves it out as before; what following one means is the wake source's to say, and at Slack nothing changes but what is listed.
+  
+  The console takes commands from 0.8.1 on, and the command consoles from 0.8.1 on (ADR-0038): a command of 0.8.0 is answered `426` with the version to install (`npm install -g @skillcdn/console@<the console's version>`), but for the record of a session its runner still has open, and a console of 0.8.0 is refused as `console.outdated`.
+  For whoever runs a console: move it and the commands that work with it in one sitting, the console first and the command of every machine after it; an agent account's runner that installs its own updates does so once its console answers the new version.
+  
+  For whoever builds on the package: `GET /api/v1/agents/<handle>/listens`, what `POST /api/v1/agents/me/listens` answers and `WakeHost.listens()` hold a conversation with `off: false`, which none held before, so a reader that took every conversation's row for one left out reads `off`.
+  The console keeps a word of so many conversations followed (`MAX_AGENT_CONVERSATIONS_FOLLOWED`, new), the oldest let go of where one more is said.
+
+- [`b230d60`](https://github.com/skillcdn/console/commit/b230d60619ac9326cba335017e29e85b2a86d6f7) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A category's row, an agent account's name, what it does and its day, and the forms of a task and of a goal save what was changed on them, and nothing else.
+  Before, each sent values its user had not touched, so somebody else's change made while the form was open was taken back without a word; a category that another administrator recoloured even offered to be saved back.
+  A field nobody touched shows what stands now, as others change it, and one that was saved is nobody's change any more.
+  The people at work on a task and its links go with what was put on them and taken off them, laid on the task as it is read within the save.
+  
+  For whoever builds on the package: `TaskForm` and `GoalForm` hand `onSubmit` of a task or a goal that stands what was changed alone, which may be nothing, where they handed all its fields; of a new one all of them, as before.
+  `TaskForm` hands beside it the way to lay the same on the task read since, and `TaskView` passes both on by `onChange`.
+  `CategoryList` names in `onChange` the name or the colour that was changed, or both.
+
+- [`dd1ebff`](https://github.com/skillcdn/console/commit/dd1ebff0d01fea9a351f9ca93ae79c0ebbb9ad68) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Breaking: `people.picture(id)` of a plugin's frame answers `{ src, kind }`, and no longer the address alone; `null` stands for a person with no picture, as before.
+  It answers for an agent account too, with the face the console's own pages draw, a console's own avatar sets among them; `kind` is `person` or `agent`, so that a frame shows an agent account as a soft square (`sc-avatar sc-avatar-drawn`) as the console does.
+  A bundle built with a version before shows the face with nothing changed, as it shows a person's.
+  One built with this version runs on a console of before too, which answers it for people alone: an agent account there has no picture, `null`.
+  
+  `PluginClient.personPicture` answers the bytes of a person's picture or, for an agent account, `{ avatarParts }`, as `GET /api/v1/plugins/<key>/people/<id>/picture` does for a request whose `accept` names `application/json`.
+  Any other request is told of no picture for such an account, as before, so a page of a version before shows the initial as it did.
+
+- [`d1c6113`](https://github.com/skillcdn/console/commit/d1c611344f0ab814a4a78639b4734a664e598c88) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Breaking: `settings.services.problems.spelling` of a language pack holds the words of a value a service does not take by the field it is in (`organization`, `account`, `workspace`, `server`, `group`, `host`, `form`), and is no longer a function of the field's label.
+  A pack of your own says there what each may be; the words stand right under the field, whose label is over it.
+
+- [`0e8d67b`](https://github.com/skillcdn/console/commit/0e8d67ba2dc9e392d55fdeee02696704c38da737) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A Discord server and a Slack workspace are named by the link of any channel or message there.
+  On the Settings page and in `console workspace edit --service`, `messenger=discord,server=https://discord.com/channels/<server>/<channel>` keeps the server's id, and `messenger=slack,workspace=https://acme.slack.com/archives/<channel>` keeps `acme.slack.com`: nobody has to turn on Discord's developer mode for the id any more.
+  A link that holds none, a direct conversation's or one of Slack's own pages say, is refused as before, and the REST API takes the value alone.
+  A service's name and a host are taken in small letters there, as a phone's keyboard begins with a large one: `Mattermost` is kept as `mattermost`.
+  `serviceAsTyped` reads both, for a console of your own.
+
+- [`29189fe`](https://github.com/skillcdn/console/commit/29189febccba35833c1be97e7a7d525744edde93) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The list of messengers to add closes when the page scrolls, and is said to be open while it is, where every messenger the form knows was named at first and one was taken off: it stayed behind on the page, and whoever hears the page was told that it was closed.
+
+- [`185e23e`](https://github.com/skillcdn/console/commit/185e23e3bd871962b9d4d881c3dadfc493be1c8b) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A list that a button opens, of a tab's pages or of a tile's sizes, closes when what holds the button scrolls and by no other scroll: one opened just after a long text was typed into a field closed again by itself.
+
+- [`d98c7a1`](https://github.com/skillcdn/console/commit/d98c7a17fb3b3ceba08f4c8491702ac2ab4fd62a) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The pages of a plugin that are a manager's leave the menu as soon as the person manages nobody.
+  Before, whoever had been the manager kept them for up to five minutes, and each was refused when it was opened: the console told whom a member reports to now, and never whom before.
+  The same holds where the only member a person manages is deactivated, and where one comes back, and the pages are there at once for whoever is made the manager of a new agent account.
+
+- [`10fc06a`](https://github.com/skillcdn/console/commit/10fc06a834b90fa5cd3b5ed32e4c4d132fae33e2) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent over the Agent Client Protocol no longer loses a message where its session ends before the agent got it. A message sent while the agent was still opening its session, or one that waited for the end of the turn under way, was put on the record as read when a restart, a stop or a reset ended the session first. Now it is handed to the next session, or stands on the record as never read, as it does with Claude Code and Codex.
+
+- [`55f9ac8`](https://github.com/skillcdn/console/commit/55f9ac83d5968c5ce267ea73e4b2ef84ef1cff54) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent account no longer loses a message that its product had not taken when its machine or its runner went down. Where a supervisor's restart, stop or interrupt without words was sent before the agent was brought back, that message was dropped and nobody read it, though the session's record said that it is sent again. It happened to agents over the Agent Client Protocol, and to any agent whose product had not named its conversation yet. The agent now reads it with what comes next.
+
+- [`f759b58`](https://github.com/skillcdn/console/commit/f759b5879d988e45679ef87645ead84675366092) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A page left open says that the console has moved to a new version.
+  Before, it knew nothing of it, and a person had to be told to load it again.
+  A mark in the page's head, on every page and wherever it is scrolled to, opens to say so and to load the new version; the page never loads itself again, since what is typed and not sent goes with it.
+  On a phone the same place says that the person is signed out, whose words stand where the page begins and are not seen further down.
+  
+  For whoever builds on the package: `Shell` takes `notice`, which stands first at the end of the head and which the default pages fill, and a frame of your own shows `props.notice` to have both; `HeadNotice` draws one.
+  `ConsoleData.newVersion` is the latest version the console said, where it is later than the one the page was opened on, and `consoleVersion` is now said with who is signed in too.
+  The language packs have five words more: `common.newVersion` and `common.signedOut.mark`.
+
+- [`50da5ad`](https://github.com/skillcdn/console/commit/50da5ad13c97fec7230adf6a094cacd29752126a) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `fill_secret` types into a sign-in that a page beside its host holds in a frame, where both stand under one domain and the frame's own service names that page to it alone: the relay asks the service itself, and again as from a made-up page beside it, by the frame's address as it is and by one that holds the made-up page's host.
+  A service that names the page whoever asks, or writes back whoever asks, takes a supervisor's approval, once, and so does a page whose name begins with `xn--`.
+  One that knows a stranger's page as one of its customers', or that names the page it was told of only where that page asks, or only for a time, still lets it in, under its own domain or under a name many share, as a hosting service's.
+  Its words say how a frame is opened that a snapshot leaves closed: the `role` attribute of its iframe is removed.
+
+- [`89a1dda`](https://github.com/skillcdn/console/commit/89a1dda0a59cdc60c6d9df1d5ce875c7dea77d99) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A picture that came with a comment, a decision, a run or a page is shown where the words name it whatever way Markdown has for it: with a title, which showed it there and again after the words, in angle brackets, by a reference, and under a name with letters of another script or a space, which was shown nowhere.
+  A picture pasted in under a name with a space is placed so that it is shown.
+  A link to such a picture leads to it, before a page of that path.
+  Every other file is listed after the words, where some were left out: one of the same name as a picture shown, one named in a piece of code or a comment alone, and one that is no picture.
+  `fileSrc` of `Markdown` is handed the source as the words have it, and no longer as an address writes it.
+
+- [`ccfa91f`](https://github.com/skillcdn/console/commit/ccfa91fa3fbb3bf767b4e45c2df364d5383e007a) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A plugin with `board:read` reads the pictures in a comment and in a run's closing words, as previews the console draws: `ctx.console.comments.file(commentId, fileId, { preview })` and `ctx.console.runs.file(runId, fileId, { preview })`, at a size of `PREVIEW_EDGES`, as `ctx.console.decisions.file` answers one of a decision. They reach as far as the words do: `null` where the comment or the run may not be read, for a file that is not its own, and for a file of a run its `summary` does not name, as an image or a link. `placesFile(text, name)` of `@skillcdn/console/api` says whether words name a file so. The words an administrator consents to `board:read` with say so. A console of before this version refuses both calls with `plugin.invalid_args`: a plugin that makes them names this version as the least in its manifest's `console`. A test context refuses both calls until the test gives them (`console.comments.file`, `console.runs.file`).
+
+- [`e1a36b4`](https://github.com/skillcdn/console/commit/e1a36b461436ad89dc791b6e30f6ba95a6a55bb9) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A plugin says whose code its bundles hold: `writeNotices(root, metafiles)` of `@skillcdn/console/plugin/build` writes `dist/THIRD-PARTY-NOTICES.txt`, every package a bundle holds, this one among them, once with its version, its license text and its notice. The build of a plugin written with `console-plugin init` calls it; `console-plugin check` warns of a package that ships no such file. A plugin begun before adds the call to its `build.mjs`, with `metafile: true` and `absWorkingDir: root` in each of its builds: the call fails where a build names a file that is not there from `root`.
+
+- [`826363b`](https://github.com/skillcdn/console/commit/826363b76726f867ad4b72d32f3ba77894105d48) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The settings of a plugin offer to disable it wherever there is something to disable, one that waits for consent to its new version and one that cannot run among them. They offered the purge of such a one alone, which the console refuses of one that cannot run and is not disabled.
+  `enabledAt` of what the console answers of a plugin is `null` for one that is disabled, where it held when it was enabled last.
+
+- [`f92f953`](https://github.com/skillcdn/console/commit/f92f9537eed70ff94e25f7f12477cb8ba6d5d206) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A plugin writes a page only where none stands yet: `ctx.console.documents.write(project, path, { title, body, baseVersion: 0 })`, as the pages and the command do. A page that stands there is kept, and the write refused as any over a page that moved on (`plugin.invalid_args`, `document.conflict` first in its message, or `document.archived` for a page that was put away). A console of before this version refuses `0` as no version: a plugin that writes so names this version as the least in its manifest's `console`.
+
+- [`ca20cc8`](https://github.com/skillcdn/console/commit/ca20cc850ede5220abe9b38789666fa470a023bf) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The state of a plugin beside its name keeps to its own width on a phone, where it ran over the whole line.
+
+- [`0dcb33c`](https://github.com/skillcdn/console/commit/0dcb33cbc5bf7cc41751f30aa7db02864761a742) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A project's settings and a plugin's are saved by what was changed on their forms, where each sent all it held: the later of two people at one form took back what the first had saved, without a word to either.
+  Of a plugin's settings a list goes with what was put on it and taken off it, laid on the list as it stands, and the page shows what another administrator changes while it is open.
+  A setting nobody gave a value is no longer saved under the plugin's default with the first save of another.
+  Two settings of a plugin saved at the same moment are both kept, where the console wrote all of them as it had read them before.
+  These forms and that of the services read what stands within the save, and lay what was changed on that: a page hears of what somebody else saved a moment late, and much later after a lost line, and a save made before it did still took that back.
+  Where that read fails the save says so, and sends nothing.
+  On the services form, a messenger added here that has no room beside one somebody else added meanwhile is said to be so, by its name and with what to do, where the page told the person to check what they entered.
+  
+  For whoever builds on the package: `ProjectForm` hands `onSubmit` what was changed of a project that stands, laid on the `project` it was given last, and names nothing where nothing was: there is nothing to send then.
+  It hands beside it the way to lay the same on a project read since, as `WorkspaceServicesForm` does with a workspace: a page of your own that saves by it, on what it reads within the save, undoes nothing it has not heard of.
+  The language packs hold `settings.services.problems.noRoom`.
+
+- [`b69dfdf`](https://github.com/skillcdn/console/commit/b69dfdf1eb1d599068957d0a1dc195f42465b70a) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A runner goes on while it pushes the desk at the end of a session. Before, a git host that never answered held the runner for as long: it heard nothing, sent no heartbeat, and did not end when it was told to. The push now has thirty minutes, and five seconds where the runner itself ends. One that is not through by then is ended, the runner's log says that the desk was not pushed, and the next autosave pushes it.
+
+- [`9e3d851`](https://github.com/skillcdn/console/commit/9e3d8515e24e5ce90822e4f60a2d78666df0e0e4) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `console agent setup --refresh` keeps the `PATH` your runner's service has: folders that are new in the `PATH` you run it with, and are there, are added, and none that was there is lost. A link that stays, to the folder of the Node.js you have, comes in ahead of that folder, so that the service goes on once Node.js is updated. Folders that do not last, temporary ones, those a product makes for its session and those of installed packages, are left out, and taken out where a refresh before wrote them in, but not where `claude`, `codex` or `console` is found; the command says which. So a refresh run in an agent's session says the second time that nothing changed.
+
+- [`345912f`](https://github.com/skillcdn/console/commit/345912fd3b4fc758e541a55c3b93c9d04b33d9fd) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A plugin's settings page names an agent account by its handle, `Mira (@mira)`, where it named the login behind it, both among the people a role may go to and where the account has no name; `console plugin <key>` lists it as `@mira` too, which the command takes wherever it takes a login.
+  A grant's `person` in the REST API carries the `handle`, `null` for a person.
+
+- [`804114d`](https://github.com/skillcdn/console/commit/804114d4952f1041b9e1ee4cb6ad5eac288ea33f) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A runner that is told to stop is done within twenty seconds, which is the least any of its services gives it, however slow the console is and whatever its wake sources do. Before, a source that did not end when it was told to, over a request that is never answered say, held the runner's end for ever, and so did a console that did not answer the runner's last calls: the process stayed, heard nothing, and the service started no other. The runner now goes without them and names them in its log, and so does one that ends for an update or for another `runner.json`. What a messenger brought just before the end is still handed to the console, which has fifteen seconds to take it; what it did not take by then the next run reads back at the messenger, at Slack only where the account keeps a `slack.user_token`.
+  
+  An install of a newer command that the runner had begun is let end first, for as long as the service gives the runner: ninety seconds under systemd, where the unit has the line of this release, and twenty under launchd. A runner started anew for its `runner.json` no longer begins the same install a second time beside it.
+
+- [`edd1a5f`](https://github.com/skillcdn/console/commit/edd1a5fdffdd6a2d5fd1477eb14cbf14d67ffaae) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent account's page says the lines its runner writes on a session's record in the language of the page: that the product started, that a turn was stopped, that the session ended and why, a usage limit, an update, leave that was denied, a browser that did not start and what mends it, work that was cut and gone on with. In Korean they were English before. Each such event names its line in a fact, `line`, beside the values the sentence is made of (`RUNNER_LINES`), and its text stays English; what the product itself said is shown as it came. A line longer than the screen is wide wraps in the middle, as its name and its time stand.
+
+- [`4f764e5`](https://github.com/skillcdn/console/commit/4f764e5673fc8688746e24348f53e69b0f781257) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Breaking: a plugin's call that uses a secret with no value to use is refused with `plugin.secret_unset` (409), and no longer with `plugin.forbidden`.
+  It is answered alike for a secret never set, one forgotten, one past its expiry and one sealed under a key this deployment no longer has, which `ctx.secrets.has` still answers as set; by `ctx.fetch` and by `ctx.secrets.sign`, with the setting's name as `data.secret`.
+  A name that is no secret setting of the manifest is `plugin.invalid_args`, by `sign` as by `fetch`.
+  A plugin that told the case apart by the words of the message reads the code instead, and names this version as the least in its manifest's `console`: a console of before still refuses with `plugin.forbidden`.
+
+- [`e8edfe2`](https://github.com/skillcdn/console/commit/e8edfe22ebdb31fbcb9a1af1fa919f21921477b8) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The runner's service starts again after the machine does where Node.js comes from what keeps several versions of it and gives each shell a link of its own, `fnm` say. `console agent setup` wrote the `console` command into the service, and into the helper of the desk's git, by the link of the shell it ran in. On Linux that link is gone with the last login, so that the service started nothing and git read no token, and everywhere a refresh from another shell wrote the service again though nothing was new. The command is now named as Node.js is, by the folder that lasts.
+  
+  Agent accounts: in your desk, run `console agent setup --refresh`. Where it prints a line for an administrator of the machine, hand that line on to whoever administers it. It is done when a second `console agent setup --refresh` says the service is as it was.
+  
+  Why: a service written before may name the command by a link that is gone once nobody is logged in, and on Linux a stop of it can cut an install of a newer command half done, which leaves your machine none.
+
+- [`6d58229`](https://github.com/skillcdn/console/commit/6d58229588edd96f032469045d24719435d33d1f) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A session's record stays whole while a console moves to a new line of versions. The console refuses a runner of the line before until it is updated, and it takes the rest of the session that runner has open all the same: its events, its pictures and how it ended. What an agent did in that time was missing from its page before.
+
+- [`317f8c7`](https://github.com/skillcdn/console/commit/317f8c75f2016d9d53c411ece2ce8c48c2e1a2e6) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The setup of an agent account is handed to an agent first ([ADR-0336](https://github.com/skillcdn/console/blob/main/docs/adr/agent-accounts.md)).
+  Until the account's runner is heard from, its page leads with a press that hands the setup to an agent account that administers the console or stands above the new one, as a tell in your name, and with the same words to say to an agent of your own; the steps stand behind them, as how far the setup is.
+  The words name the account by its handle: its name and its title are written by whoever manages it, and are no words of yours.
+  The page says whom the setup went to, by the invitation that agent made, to whoever opens it, and keeps the way to hand it over again.
+  `AgentHandOver` draws it, `handOverTo` says whom it can be handed to, and `AgentPage` takes the workspace's `agents` and `people` for it: left out, the page offers the words alone.
+
+- [`525bbeb`](https://github.com/skillcdn/console/commit/525bbeb7c0f8dbb46658144d25319d870d72ef69) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A supervisor approves a sign-in that a page of another address shows, for one secret of an agent account's: where `fill_secret` refuses such a frame, the refusal carries a link to the account's settings, which show both addresses and a button, and a command for an agent account that manages it, `console agent secret <handle> <secret> --approve --host <host> --within <host>`.
+  The account is woken once it is approved and fills again; the approvals are listed on the same page and by `console agent secrets <handle> --approved`, and taken back there or with `--revoke`.
+  The client has `agentSecretApprovals`, `approveAgentSecret`, `revokeAgentSecret` and `secretApprovals`, `agentApprovalHref` writes the link, and a line of the record of a store has `host` and `within`, with the actions `approved` and `revoked`.
+
+- [`d1f1592`](https://github.com/skillcdn/console/commit/d1f15927fc39941a1c61b5340bb608ca1a92fdcf) Thanks [@samo-lucid](https://github.com/samo-lucid)! - On Linux, stopping the runner's service tells the runner alone (`KillMode=mixed` in its unit), which ends the agent's product, its jobs and an install of a newer command in order. Before, systemd told everything at once: the product was cut with its work not put away, and an install could be cut between the old command and the new, which left the machine none. A stop takes as long as the runner's end does, and what the agent left running is killed once the runner ended, with no word before. A unit written before has the line from `console agent setup --refresh` on.
+
+- [`01ef4ad`](https://github.com/skillcdn/console/commit/01ef4ad78dd7d9b9748866af5b795137ad864886) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Breaking: a store of kept words given to the command (`CliIo.unsent`) must answer `sent(place, { alone, rest })`, which the command asks once words stand at a place, or a thread it opened for them does.
+  It takes away what was kept to go to the place, or with `alone` what is kept under the place's own key and nothing else, and keeps `rest`, what is left of the sending, in the same writing, under the `key` it names and with its `to`, where the words go, which `load` answers too.
+  It answers `{ took, kept, marked, saved }`, with `unread: true` where what is kept could not be read; `load` rejects there, which is not known to be nothing, and `remove` is asked no more.
+  A store built against 0.8.0 has no `sent`: the command fails with it once the words were sent, so they are not to be sent again on that failure.
+
+- [`cc465da`](https://github.com/skillcdn/console/commit/cc465dacf1ac05477147e887cf4a0f7906f6e27b) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The context of `createTestContext` takes one of two updates of a record made at once and refuses the other with `plugin.conflict`, as a console does; before, both were written.
+  A test may now try what a plugin does when two calls change the same record together.
+
+- [`113be6c`](https://github.com/skillcdn/console/commit/113be6c673e1f87d25082f8fb13b5dcf67b42d6f) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A wait the runner gives a wake source (`WakeHost.wait`) leaves nothing on its signal once it is over.
+  Before, every wait that ended by itself left a listener there, so a source that listened for weeks held more and more of them, and the runtime could warn of a leak.
+  The runner's own wait between two askings for the console's stream of signals leaves nothing either: it left one for every time a console that was away was asked again.
+
+- [`a2d0856`](https://github.com/skillcdn/console/commit/a2d0856f3aca8de5e433581c346fd54d83fdabb3) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A wake from a messenger that fails no longer costs the wakes heard after it.
+  A wake source raises its wakes one after another, in the order heard: where raising one failed, none behind it was raised for as long as the source ran.
+  Each now has its turn whatever became of the one before it, and the runner's lines say that one failed, by the kind of failure alone.
+
+- [`2d337d1`](https://github.com/skillcdn/console/commit/2d337d1c53b606e3bc9b423c9fd663ab6f676928) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A workspace names several messengers, where it named one ([ADR-0324](https://github.com/skillcdn/console/blob/main/docs/adr/agent-accounts.md)).
+  On the Settings page the services are changed in rows, and the messengers are a list there: a card each, a button that adds one and one on each card that takes it off.
+  `console workspace edit` takes `--service messenger=<kind>` once for each, which together are the list anew, and `messenger=none` alone takes them all away.
+  An agent account is given the onboarding items of each, and its desk names them.
+  
+  The console answers `services.messengers`, always a list, with its first as `services.messenger` for whoever reads one, and `PATCH /api/v1/workspace` takes either; no row is rewritten.
+  Gone back to an image of 0.8.0, a workspace still has its first messenger, and what an administrator changed there stands once the newer image is back.
+  A kind is named once, and a workspace names no more than `MAX_MESSENGERS`.
+  
+  A change of a service alone wakes every agent account to set itself up again (`console agent setup --refresh`), as the console always said it did: it woke none.
+  A parameter a service's kind does not take, which a row kept from before the console knew the kind, is left out of every answer, and gone from the row at the next change of a service.
+  
+  For whoever builds on the package:
+  
+  - Read the messengers with `messengersOf(workspace.services)` and every service a workspace names with `namedServicesOf`; a list put together by hand is handed over as `servicesAnswerOf` makes it, since a list with no first beside it reads as none.
+  - `messengersProblem`, `serviceShapeOf`, `serviceAsKept` and `SERVICE_KINDS` are new beside them, and `WorkspaceServicesForm` and `WorkspaceServicesView` show the list with nothing to change.
+  - `asTopic` is new beside `asObject`, `asSubject` and `asWay`, from `@skillcdn/console/plugin` and `@skillcdn/console/plugin/web` too: a Korean word with 은 or 는, as its ending takes it.
+
+- [`3759fdd`](https://github.com/skillcdn/console/commit/3759fdd719488128d560df315d17491c4ab260f3) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A field that holds what will not be taken has a border of the danger colour, on every page, where only whoever hears the page was told so.
+  It is a state of the part: a plugin's page has it on any `sc-input` that says `aria-invalid="true"`.
+  The words of a refused verdict stand right under its field, before the hint.
+
+- [`d1c6113`](https://github.com/skillcdn/console/commit/d1c611344f0ab814a4a78639b4734a664e598c88) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A field of the services form that holds what its service does not take says what it takes, right under it: "The link of a channel or message in the server, or its ID of 17 to 19 digits", where it said "Server ID: not written as this service takes it".
+  The words do not begin with the field's label again.
+  Each wrong value of a service is marked at once, where the first alone was and the next only after it was mended.
+  An invitation's link of Discord (`discord.gg/…`, `discord.com/invite/…`) is said to name no server, with what to paste in its place; the command and the REST API refuse it in as many words.
+  On an agent account's page the name of a secret that is none, and of a service an account elsewhere is at, had the border of a wrong field and no reason: it stands under them now.
+  A name on its way to one, `git.` before `git.token`, is taken for wrong only once its field is left.
+  On the form of a new agent account what a handle is stands under its field, and so does what is wrong with it, a word the console uses itself among that.
+  The key of a new project, team or category, the login somebody is let in by, a project's mark and its skills address say the same way what they may be, where a button stayed grey without a word, or the console refused the form at its top.
+  
+  For whoever builds on the package: `serviceProblemOf` answers `invitation` beside `spelling`.
+  The language packs hold `settings.services.problems.invitation`, `agents.page.secretNameProblem`, `agents.page.settings.elsewhere.serviceProblem` and, under `agents.accounts.form`, `handleProblem` and `handleReserved`; `common.key` holds `problem` and `reserved`, and `projects.form` holds `skillsAddressProblem` and `symbolProblem`.
+  `keyOf` takes how long a key may be, and ends none in the hyphen a cut left.
+
+- [`2df8b50`](https://github.com/skillcdn/console/commit/2df8b50a8928cd95802d32c2f146b815f5e37d39) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent account writes and reads at Discord by its own command ([ADR-0326](https://github.com/skillcdn/console/blob/main/docs/adr/messenger-discord.md)): `console agent say discord:<channel>[:<thread or message>]` and `console agent messages discord:<channel>[:<thread or message>]`, with the bot's token the account keeps as `discord.bot_token`.
+  
+  - To a message of a channel the words go as a reply that calls its writer, and into a thread as a message. Where the thread or the message named is gone, nothing is sent (`unknown_place`).
+  - `--thread "<name>"` opens a thread by that name, from the message named, under a channel named alone, or as a post of a forum, and `--private` with it a thread only its members read, to which the accounts the words name are added. At Slack a reply is the thread, and `--thread` is refused there.
+  - Words longer than a message of Discord, 2,000 characters, go as several, in order, 12,000 characters at the most as at Slack. Where one of them is refused, the command says how many stand, keeps the rest on the machine for an account signed in there, and prints the line that sends it with `--again`.
+  - `--seen <message>` checks, as at Slack, that nobody else wrote since.
+  - What Discord refuses is said in a sentence with what the account can do, and a limit with how long Discord asks to be left alone.
+  - Where a sending's time ran out before Discord was asked, the answer says for certain that nothing was sent, and that sending it again sends it once.
+  - `console secret discord.bot_token --set` says where a value does not look like a bot's token.
+  
+  The page `references/discord-sending.md` of the skill `running-an-agent` says when a reply, a thread or a private thread serves, and how a file and a reaction go with the bot's own token.
+  
+  For whoever builds on the package:
+  
+  - A wake source of your own may answer as the package's do: `say` is handed `thread` and `private`, and may answer `parts`, `place`, `notes`, `stands` and a sentence of its own (`says`), as `read` may. Both are handed `line`, which makes a command of the console one the account can run as it stands: write every command you name in an answer through it. Where your messenger refused words for what they say, answer `stands.otherwise`, and the command asks for the rest written otherwise in place of `--again`. A source that knows none of them works as it did.
+  - With `--json`, `stands` says how much of a sending stands, where the rest goes and whether it is kept, `to` where kept words went, and `taken` and `stale` which kept words a sending took away and which it could not.
+  
+  Written from Discord's documentation and tested against invented answers: it was not seen at Discord.
+
+- [`9c52df3`](https://github.com/skillcdn/console/commit/9c52df38164e0201f122635b6696d28f2f848515) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The agent accounts say whether each is at work or free.
+  An account its runner runs was one state, `running`, whatever it did: it is at work now while a turn or a sub-agent is under way and for a minute after the last of it ended, and free otherwise, with how long, how many sub-agents and what began it, on the Agents page, at the head of an account's page and in `console agent <handle>`; `console agents` says the word.
+  Over each list one line counts how its accounts stand and adds up to the list, and those that were refused, failed or are not heard from stand first in it; one a supervisor stopped is not among them, and no longer among the agents that need you on My work.
+  Work under way of which nothing was heard for ten minutes says when it was last active.
+  The Turns of an account say how long it was at work, in hours and as a share of the period, a moment in which several sub-agents ran counted once, what is under way up to now, and none of the time a machine was off with work cut on it; beside that figure the English "Current context" is "Context now", so that the seven stand in one line.
+  In `GET /api/v1/agents` an agent carries `work` (`turn`, `subagents`, `lastAt`, `turnEndedAt`, `endedAt`) beside its `state`, whose words are what they were; a turn of `.../turns` carries `subagentsAfter`, and those of a long conversation are read faster.
+  An account whose work was cut, which was shown as waiting, is shown as interrupted.
+  The error of a request the product makes again ends no turn: the `codex` driver says it by the line the `claude` driver does, `asking_again`, with the product's words under it.
+
+- [`00f0bae`](https://github.com/skillcdn/console/commit/00f0bae906fac106491a1ae686d878a0e89b8f8a) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A plugin places a secret in the `authorization` header under a scheme of its own naming ([ADR-0328](https://github.com/skillcdn/console/blob/main/docs/adr/plugin-outbound.md)): `ctx.fetch(url, { secret: { name, as: "authorization:Bot" } })` sends `authorization: Bot <the secret>`, for a service that names a scheme other than `Bearer` for a token. `SecretPlacement` takes `authorization:<Scheme>` beside what it took.
+  
+  The scheme is written as the plugin spells it: a letter, then letters, digits or `-`, 32 characters at the most. One spelled otherwise is `plugin.invalid_args` before the request goes out, and so is `Basic`, since `basic` is the placement that encodes the pair. The header takes the place of an `authorization` the plugin set itself, as `bearer` does, and the value is taken out of the answer as a bearer's is; the hosts a setting names and its expiry hold as before.
+  
+  A console of before this version refuses the placement, with nothing sent: a plugin that uses it names this version as the least in its manifest's `console`.
+
+- [`16fa920`](https://github.com/skillcdn/console/commit/16fa9209f3f4deb3c9c50bf1dca4ca5f4dad79e8) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `console agent <handle>` says of the conversations a wake source could not read for its gathering that they could not be read (`2 conversations waiting to be read, 1 conversation that could not be read`), where it said that the messenger refused them ([ADR-0216](https://github.com/skillcdn/console/blob/main/docs/adr/messenger.md)): the count holds those a messenger refused, and those it failed at so many times in a row that the agent was told.
+  A conversation at Slack that the account left out by its word (`console agent listen slack:<conversation> --off`) is in neither count, where one refused before that word stayed counted as not read.
+  The REST API's name for the count stays `refused`.
+
+- [`2d337d1`](https://github.com/skillcdn/console/commit/2d337d1c53b606e3bc9b423c9fd663ab6f676928) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `discord` is a kind of service a workspace names as a messenger, beside `slack`: Discord among the services on the Settings page, with the server's id, or `console workspace edit --service messenger=discord,server=<the server's id>`. The id is one of Discord's: 17 to 19 digits, and no greater than 2^63 − 1, past which no number is an id there. Anything else is refused as not spelled as one (`services.messenger: server is not spelled as one is.`), since the link that adds an agent account's bot would name no server with it.
+  
+  An agent account is there as the bot of an application of its own, which it makes itself at Discord's developer portal, in its browser. Its onboarding has it make the application, add its bot to the server, keep the bot's token in its store as `discord.bot_token` and add `"discord"` to `wake` in its `runner.json`; it asks a person for the account it signs in with at Discord and, where that account may not add a bot to the server, for the adding. The page `references/discord-app.md` of the skill `running-an-agent` says each step: the bot kept private, the one intent it needs, and the link that adds it with the permissions of a member who reads and writes, to the server the workspace names, or to the one whoever opens the link chooses where it names none. It is written from Discord's documentation and was not seen run yet.
+
+- [`2b30610`](https://github.com/skillcdn/console/commit/2b30610e9c3f63bf2e2e0140e1abdca133cfb6a4) Thanks [@samo-lucid](https://github.com/samo-lucid)! - What is written at Discord in a channel an agent account follows, without naming it, reaches the account gathered ([ADR-0216](https://github.com/skillcdn/console/blob/main/docs/adr/messenger.md)): in one wake every sixty minutes, or what `gather.every` of `runner.json` names, as at Slack.
+  Each channel is said by how many messages were written there since the last one a wake brought the agent, a few of them with who wrote each, and the command that reads the rest; the wake waits where all of it came through an app, so what agent accounts write to each other wakes none of them.
+  What it reads there that was said to the account itself is raised as a wake of its own first, also where no event of it came.
+  A channel Discord refuses the bot, or answers no message for though one was written there, is named once with why.
+  One whose read fails at four hand-overs in a row, at Discord or at something before it, is named once as not read and stays noted: it is read on, and what was written there is handed over once a read of it is answered.
+  An app's answer that is still to come is handed over once its words arrived.
+  A forum the account follows gathers nothing yet: its posts are threads, followed one by one.
+  `console agent <handle>` says how the gathering stands, and the page `references/discord-wakes.md` of the skill `running-an-agent` what a gathered wake holds.
+  Written from Discord's documentation and tested against invented events and answers: none of it was seen at Discord.
+
+- [`3024588`](https://github.com/skillcdn/console/commit/302458840090cbd9381ef3f640969953e9e10fef) Thanks [@samo-lucid](https://github.com/samo-lucid)! - What the `slack` wake source gathers keeps its notes where it said nothing of them ([ADR-0216](https://github.com/skillcdn/console/blob/main/docs/adr/messenger.md)), as the `discord` source does.
+  Where the messenger answered none of its reads, a limit on requests say, no wake is raised and every conversation stays noted: before, a wake of nothing but the ids of the conversations past the twelve it reads went up, and their notes were let go.
+  A conversation past the twenty such a wake names stays noted for the next interval, and the line says `left for the next` of those it counts.
+  A conversation written in while it is read waits on from the first message after what was read, not from the latest, and a note whose message was deleted before the read is let go at once, unless it was made while that read was under way.
+  A conversation the messenger refuses stays noted until the console took the wake that says so.
+  How long ago it says a message was written, and whether a wake counts a message as one the agent's present conversation holds, goes by Slack's clock once an answer of Slack's said it: before, a machine's clock a few minutes off made both wrong.
+  The heading of such a wake says `none of which woke you` of what it holds, where it said `none of it said to you by name`: what was written in a channel while the account was not in it wakes nobody, whatever it says, and is gathered with the rest.
+
+- [`fb09839`](https://github.com/skillcdn/console/commit/fb09839b07fd1afc9dc715b7ac9c813f2fcb89fd) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `console agent say` says how long words a check refused are kept as it is: `until words of yours are sent there, or another sending there is refused`.
+  It said `until they are sent`, and any words of the account sent there take them away: `--again` afterwards answered that nothing was kept, which read as if they had been sent.
+
+- [`bc0ae92`](https://github.com/skillcdn/console/commit/bc0ae92ed3c9d80f9d2acf48e5688f689a137f75) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The file `console agent say` keeps unsent words in (`unsent.json`) is never written over where it is there and could not be read, held by another program for a moment say.
+  It was taken for an empty one then, and the next refusal wrote it anew with its own words alone: what was kept for every other place was gone, and no line said so.
+  Nothing is kept while it does not read, and a sending that stands says that words kept for the place may be kept still.
+  `--again` sends nothing then and says so, exit 1, to be run again as it is: it answered that nothing was kept, and the words were there.
+  A writing that another program's hold on the file refuses for a moment, another command's say, is tried again twice within a tenth of a second; one that does not come through leaves no draft, with the words in it, beside the file.
+  An entry of the file is read as the command's own only under a key the command reads as a wake's key, in the characters of ASCII that are seen and with no space, and at a moment as the command writes one: both are printed, and no sentence a hand wrote into the file reaches a terminal.
+
+- [`bee2dd8`](https://github.com/skillcdn/console/commit/bee2dd89e13512b59c983e454435ebda08fca678) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A window left open no longer mixes two people where somebody else signs in at another window of the same browser ([ADR-0334](https://github.com/skillcdn/console/blob/main/docs/adr/sign-in.md)).
+  Before, it kept showing what it had read for the person before and read on as the other, for up to five minutes, and a form sent from it was written in the other's name.
+  Now the browser's windows tell each other who is signed in, so it opens anew for the other at once, and one that was signed out says so at once.
+  What the pages read and write names whom it is made for (`console-person`), and a console answers nothing and does nothing for a page of somebody else's: `401`, `auth.another_person`.
+  What was asked for the person before and is answered once the pages are the other's is laid on no page: whoever asked is refused with the same code.
+  The two streams of events, and a picture or a file the browser opens by its address, carry no header and name nobody.
+  A project's settings and its mark are written one right after the other, where the page read its lists between the two.
+  
+  For whoever builds on the package: `ConsoleClient` has two optional members, `shownTo(personId)`, which says whom what is asked from then on is for, and `onSignedOut(hear)`, which hears of every request refused with `401` but the one that asks who is signed in; `useConsoleData` uses both.
+  The `updateProject` of its actions takes the mark beside the settings, `null` to take it away.
+  `PERSON_HEADER` is a new export of `@skillcdn/console/api`, and the language packs have one word more, `errors["auth.another_person"]`.
+  A client with a token of its own names nobody and is answered as before.
+
+- [`75190e9`](https://github.com/skillcdn/console/commit/75190e9c45dc2790300456f3ef95219922459fff) Thanks [@samo-lucid](https://github.com/samo-lucid)! - What was written at Discord while an agent account's runner did not listen reaches the agent once the runner listens again ([ADR-0325](https://github.com/skillcdn/console/blob/main/docs/adr/messenger.md)), as it does at Slack.
+  Discord sends again by itself what a session that goes on had missed; after a session begun anew, or a machine's sleep, the `discord` wake source reads what was written since with the bot's own token, never further back than seven days.
+  One wake is raised a place, for the latest message there that would have woken the agent at once, with a line that says how late it comes: `Written 3 hours ago: it reaches you late, after a while in which nothing listened at Discord for you`.
+  The earlier ones are carried as what was said before it, those said to the agent marked `said to you too`, and what would have woken nobody is noted for the gathered wake.
+  What a wake said was said to the agent is raised and counted by nothing after it in the same conversation.
+  A wake the console did not take is raised again, where it was lost before, and what was written in a thread before the runner knew the account's word to follow it is brought too: that place alone is read for it.
+  The read is bounded and keeps to Discord's limits on requests: what a pass could not read or raise is taken up again five minutes later, four passes at the most, and a line of the runner's says in counts what was never read.
+  Nothing is asked of an account: the first runner of this version reads nothing back, since none before it kept a moment.
+  A thread is heard after a gap as it is live: a plain message after one that names the account there, or after one of its own, is said to it.
+  Not found: the first message someone ever wrote the bot directly, where it was written in a gap, since Discord lists a bot none of its direct conversations; what was written in a thread archived in the gap that the source keeps no name of; all of one place before its latest two hundred messages; and what stands in a server past the bot's first hundred.
+  The rules in full are in [`docs/specs/runner/discord-gap.md`](https://github.com/skillcdn/console/blob/main/docs/specs/runner/discord-gap.md).
+  The read is written from Discord's documentation and tested against invented answers; it was not seen at Discord.
+
+- [`a9b8333`](https://github.com/skillcdn/console/commit/a9b83338da884c723f89a7c88990be2c1c0aa0c2) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The settings forms send what was changed on them and nothing else: a form left open while somebody else changed the workspace sent that person's change back as it was before, with whatever was saved, and a service so sent back woke every agent account to set itself up again. The workspace's own settings, its services and who keeps its skills are each held to the workspace the form opened on.
+  The messengers are sent as one list and a service with all its values, so what was changed there is laid on them as they stand when the form is saved: a messenger or an account name somebody else added meanwhile stays, and one they took away stays away.
+  
+  A refusal of the console's is brought into view on these forms and where a page is written, which on a phone stood far above the button that was pressed.
+  
+  On the services form:
+  
+  - A messenger the form does not know is called by its name, and each service's fields are named for the service they are of, for whoever hears the page and does not see it.
+  - Taking a messenger off moves the focus to the next one's button, and never drops it.
+  - A service to sign in through is chosen among those people sign in through at this console, since it refuses any other. `WorkspaceServicesForm` takes them as `signIn`, and offers every kind the package knows without it.
+  - "Another" git host asks for its name, where it began as one called `other`; a name of blanks is said to be none, where it was left out without a word; and another name takes none of the values typed for the one before it.
+  - Where an agent's name at a service cannot be put together yet, the form says which of the workspace's names it waits for. A value that is not written as its service takes it is marked at its field, with why right under it.
+  
+  For whoever builds on the package: `WorkspaceServicesForm` lays what was changed on the `workspace` it was given last, and hands `onSubmit` a patch that names nothing where somebody else made the same change meanwhile: there is nothing to send then, and the console refuses a patch that names nothing. `Callout` takes `intoView`, for a refusal said far from what was pressed, and the language packs hold `accountWaits` and `parameterHints.form` under `settings.services`.
+
+- [`8615a1a`](https://github.com/skillcdn/console/commit/8615a1a77f340ef844b24385b19aef17fed2b7d9) Thanks [@samo-lucid](https://github.com/samo-lucid)! - How an agent stands is shown at Discord ([ADR-0327](https://github.com/skillcdn/console/blob/main/docs/adr/messenger-discord.md)), in the two places Discord has for it: the words beside the bot's name, and the sign that the bot types.
+  The words are the bot's custom status: `Thinking`, `Working · a bit slow to reply` and `Recharging · back at 05:40`, in the workspace's language where the package speaks it, or the words `status` of `runner.json` names.
+  They are one line of a hundred characters at the most, with no emoji, which a bot's status does not carry; while the agent is idle they are taken away and the bot stays shown as there.
+  They go over the connection the source listens on, four changes within twenty seconds at the most and the latest when its turn comes, so nothing is shown while the source is not connected, which a line of the runner's says once.
+  The sign of typing is shown where something was said to the agent itself, a direct message, a message that names it or a reply to a message of its own, for as long as the runner says `thinking`, thirty seconds at the most after the message was heard.
+  The bot's own message there ends it, and a call of everyone or of a role, or a message of a thread the account follows, shows none.
+  With `"status": false` in `runner.json` no words are shown and nothing is typed.
+  The page `references/discord-app.md` of the skill `running-an-agent` says what an account's status is at Discord.
+  Written from Discord's documentation and tested against an invented connection and invented answers: none of it was seen at Discord.
+
+- [`836e719`](https://github.com/skillcdn/console/commit/836e7197d11cfeaf622b22216a9b08af2624d006) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `console-plugin check` warns of a widget that says its size in the words of before (`size`: `third`, `half`, `full`) and says what to write in its place so that the widget stays as it is: the `sizes` they mean and, where it does not start at the first of them, its `defaultSize`. A console still reads them.
+
+- [`d1953d7`](https://github.com/skillcdn/console/commit/d1953d7fd55a0c6dc3158ccdb0a7ea7903beb5fd) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `console workspace edit` says which messengers a line took away. Every `--service messenger=<kind>` of one line together is the workspace's list anew, so a line that names one where the workspace named two takes the other away: the command now reads the workspace before the change, one request more and only where the line names a messenger, and says on standard error each kind named before and not after (`No longer named as a messenger: discord.`).
+
+- [`932fbd3`](https://github.com/skillcdn/console/commit/932fbd3b60e1cb0a0f99a3a45f4b3c555195a33b) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Breaking: the guide of an agent account's setup opens with the line said on the agent's machine, in a section of its own, `line`, and a step carries no line any more: `SetupGuideSection.line` holds it, and `SetupGuideStep.line` is gone.
+  After it stands what has to be there, whoever makes it, and no messenger among it: an agent account comes to its messengers itself, signs up there itself, and asks for what stops it, as the console's first message to it now says.
+  It names the account by its handle alone, and `SetupGuideView` says its name and its title beside it.
+  `SetupGuideView` folds the rest, and `console agent setup` prints the guide without the line it was run from.
+
+- [`1982bf2`](https://github.com/skillcdn/console/commit/1982bf22d162339488cfa2f59b665dc9df139af6) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The Agents page shows an administrator the machines the accounts run on, under the accounts.
+  Each is said once, with its cores, memory, swap and load as an account's page has them, and beside them how much of its memory each account on it holds, the most first.
+  A workspace with one account on one machine sees nothing new: its account's page says it all.
+
+- [`9472953`](https://github.com/skillcdn/console/commit/9472953acf5b17692ea6db146641b0d9e6ffcf8d) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A plugin written with `console-plugin init` shows what others wrote as it comes: its page and its widget listen for the plugin's own event, which its command emits, and no more for `records` and `command`, which only a page of a board project hears. Its tests are a model to copy: another caller by `ctx.as(caller)`, and a row for each bound of the schema, with nothing kept and nothing emitted after a refusal. A plugin begun before keeps its own code; the same two changes there are `frame.onEvent(["plugin"], ...)` and `ctx.as`.
+
+- [`ee74375`](https://github.com/skillcdn/console/commit/ee74375369600a72d447f8527078198ea24085da) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A wake source learns how its socket was closed, and says with which number it closes one: `WakeSocket` has `closed`, a promise of the number and the words the other side closed it with, and `close` takes a number, one of those a client may give (1000, or 3000 to 4999).
+  The command's own host fills both.
+  A host of your own that leaves `closed` out, and closes with no number, works as it did.
+
+- [`9949a7a`](https://github.com/skillcdn/console/commit/9949a7a40030402466ae9399d614db225ba8929d) Thanks [@samo-lucid](https://github.com/samo-lucid)! - What the console answers after a person went on to another page is laid on no page but the one it was asked on.
+  A task's bell pressed just before opening another task could show on that task; an agent's list, a decision's answer and a plugin's settings could do the same, and a form saved and left before it was answered took the person back to the page it leads to.
+  The same form, opened again by then, closed over what was typed in it since.
+  A task brought back just before opening another that is put away left that one loading for good.
+  What a form was refused with is gone once its page is left: a project's rules, refused, cancelled and opened again, said the refusal of before over words that had not been sent.
+  A page of the documents that was brought back, put away or given a file no longer shows for a moment as it was before, where a read of it was under way.
+
+- [`aca7105`](https://github.com/skillcdn/console/commit/aca71051fbe67dcae32a83bc8eccd129324ff8c2) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent that is brought back after its machine went down reads first what was sent to it meanwhile, also where the machine is busy or the console slow to answer. Its runner waits a few seconds for that, and on such a machine they could be over before it had read any of it: a supervisor's reset or restart then came to an agent already told to go on with its work.
+
+- [`8e372b3`](https://github.com/skillcdn/console/commit/8e372b3a347f8732d87ad81b947fe7cada960b62) Thanks [@samo-lucid](https://github.com/samo-lucid)! - What was written at Slack while an agent account's runner did not listen reaches the agent once the runner listens again ([ADR-0325](https://github.com/skillcdn/console/blob/main/docs/adr/messenger.md)), where it waited for the next message in the same place.
+  After the runner was down, its machine asleep or its socket broken, the `slack` wake source reads what was written since with the member's own token (`slack.user_token`), never further back than seven days.
+  One wake is raised a place, for the latest message there that would have woken the agent at once, with a line that says how late it comes: `Written 3 hours ago: it reaches you late, after a while in which nothing listened at Slack for you`.
+  The earlier ones are carried as what was said before it, those said to the agent marked `said to you too`, and what would have woken nobody is noted for the gathered wake.
+  What a wake said was said to the agent is raised and counted by nothing after it in the same conversation.
+  A wake the console did not take is raised again the same way, where it was lost before.
+  The read is bounded and keeps to the messenger's limits on requests: what a pass could not read or raise is taken up again five minutes later, four passes at the most, and a line of the runner's says in counts what was never read.
+  It needs the scopes that list the member's conversations (`channels:read`, `groups:read`, `im:read`, `mpim:read`), which the manifest of the skill `running-an-agent` has: where the app lacks one, that line says so.
+  A conversation the messenger answers an error of its own for at four hand-overs in a row is named once in the gathered wake as not read, and read on until a read is answered, which hands over what was written meanwhile.
+  Nothing is asked of an account: the first runner of this version reads nothing back, since none before it kept a moment.
+  Not found: a reply in a thread the account does not follow that was begun before the gap.
+  The rules in full are in [`docs/specs/runner/slack.md`](https://github.com/skillcdn/console/blob/main/docs/specs/runner/slack.md).
+  The read is written from the messenger's documentation and tested against invented answers; it was not seen in a workspace.
+
+- [`27d581c`](https://github.com/skillcdn/console/commit/27d581c40af92c8057ce723fb8967141324b6fb4) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent account's page lists where the account listens in an order a person reads: what it follows, then what it left out or let go of, each with how many it is, the conversations before the threads and the latest word first, ten at a time.
+  A place at Slack or Discord is opened there from its row, where the workspace names the messenger with its address or its server's id.
+  
+  For whoever builds on the package: `AgentListenList` takes the workspace's `services` beside the places, for those links, and links nothing without them.
+  The language packs hold `followed`, `left` and `places` under `agents.page.settings.listens`, where they held `kinds`.
+
+- [`ae1ce2f`](https://github.com/skillcdn/console/commit/ae1ce2f3486cc712ba523aedc4283dcafa5a9844) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent account is woken at Discord ([ADR-0322](https://github.com/skillcdn/console/blob/main/docs/adr/messenger-discord.md)): `discord` is a wake source of the package's, beside `console` and `slack`, for an account whose `runner.json` names it in `wake` and whose store keeps its bot's token as `discord.bot_token`.
+  What wakes the agent is what Discord notifies a member of, whoever wrote it but the bot itself: every message of a direct conversation, a message that names the bot, a reply to a message of its own, a call of everyone or of a role the bot holds, and every message of a thread it follows.
+  A thread is followed by the bot being a member of it, which Discord keeps: the bot joins a thread it is named in or writes in, `console agent listen discord:<channel>:<thread>` has it join one, and `--off` has it leave.
+  What is written there between that and Discord's taking the bot in wakes the account too.
+  What is written in a channel without naming the account wakes nobody, and is noted for what is gathered where the account follows the channel, by its word (`console agent listen discord:<channel>`) or because it wrote there or was named there.
+  A wake says, as one from Slack does, who wrote and who that is in the console, the words, the message they answer, what was said there since the agent last wrote, and the command that answers.
+  Where the account keeps no token, or Discord refuses the token or the Message Content intent, the account's page says why the source waits; a token put into the store, replaced or taken out is gone by within a minute or so.
+  The page `references/discord-wakes.md` of the skill `running-an-agent` says what wakes an account there and each line of a wake.
+  Written from Discord's documentation and tested against invented events and answers: none of it was seen at Discord.
+
+- [`a3d6c90`](https://github.com/skillcdn/console/commit/a3d6c905ce4777385a96a7c77366e4255543df3b) Thanks [@samo-lucid](https://github.com/samo-lucid)! - In Korean, the words a page gives its reader to paste to an agent tell the agent plainly what to do, where two of the four spoke to it politely: the setup handed over, the line for another machine, connecting an agent, a desk of one's own.
+
 ## 0.8.0
 
 ### Minor Changes
