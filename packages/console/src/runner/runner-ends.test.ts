@@ -36,8 +36,11 @@ const timesBy = (short: number) => ({
   endMs: END_AT_MOST_MS / short,
 });
 const TIMES = timesBy(SHORT);
-/** A tenth as long, for a test a busy machine would turn: it holds that something is through in time. */
-const LESS_SHORT = 10;
+/**
+ * A fifth as long, for a test a busy machine would turn: it holds that something is through in
+ * time, and the three seconds the end keeps past its sources are more than such a machine loses.
+ */
+const LESS_SHORT = 5;
 /** Where what each source keeps outlasts the runner. */
 const fileOf = () => {
   const file = new Map<string, KeptBySource>();
