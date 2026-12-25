@@ -178,9 +178,9 @@ describe("the setup of an agent account handed to an agent (ADR-0336)", () => {
     await pressFor(page, "Lead").click();
     await page.waitForSelector("text=Handed to Lead");
     // An invitation newer than that press says it over the press, which the window still holds.
-    await invitedByOps();
     await page.click("text=What Lead is doing");
     await page.waitForURL((url) => url.pathname === "/agents/lead");
+    await invitedByOps();
     await page.goBack();
     await page.waitForSelector("text=Handed to Ops");
     await done(page);
