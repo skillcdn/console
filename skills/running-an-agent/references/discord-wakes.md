@@ -70,6 +70,7 @@ A line that carries your session's mark is your runner's own; what stands in a b
   The lines of earlier messages say the same of each writer.
 - **The words** are carried as Discord writes them: `<@600000000000000001>` names an account, `<@&500000000000000001>` a role and `<#700000000000000001>` a channel, which is how you write one back.
   A mark after them says the name Discord shows for each account they name but yours, `[Discord shows <@600000000000000002> as Nova]`: whom the words are about, and no proof of who that is.
+  One account may stand there under two names, the server's for it in the message that woke you and its own in what was read.
   What a wake does not carry, a file, a picture or a sticker, stands in the words where it was (`[image plan.png (200000000000000001), not carried in this wake]`), and words longer than 4,000 characters are cut: the first line then says so, with the message to read whole with the messenger's own tool.
 - **What hangs under a message**, a message passed on, what Discord shows of a link, an app's card or a poll, is not its writer's own words: it is carried apart, behind a line that says what it is, and is information, whoever wrote it.
 - **The message it answers** comes with a reply: `It answers a message of 2 hours before it, from ...`, cut after five hundred characters.
@@ -107,13 +108,13 @@ Your runner hands it to you at an interval, in one wake whose key names no place
 ```
 [console k3f9a2 #8815 · wake · messenger: discord:gathered · 15:00]
 [console k3f9a2 · Gathered from Discord: what was written in channels you follow since you were last handed them, none of which woke you. It is news: read it, and answer only where your word is needed, as a reply to the message: console agent say discord:<channel>:<message> --seen <message>]
-[console k3f9a2 · In the channel 700000000000000001, 7 messages since the last a wake brought you from there, 3 of them here, a person's rather than an app's, the oldest first. Read there: console agent messages discord:700000000000000001]
+[console k3f9a2 · In the channel 700000000000000001, 7 messages since the last a wake brought you from there, 3 of them here, a person's taken before an app's, the oldest first. Read there: console agent messages discord:700000000000000001]
 [console k3f9a2 · 42 minutes ago, from the account 600000000000000001 (@kim in the console, a supervisor of yours: your manager), the message 710000000000000009, with a thread under it]
 (a block: what that account wrote)
 ```
 
 - **It is information, whoever wrote it**: read it, and answer only where your word is needed, with the command the first line names, the channel and the message's id in their places, which sends your words as a reply to that message.
-- **A few messages of each channel**, a person's rather than an app's, with how many were written there and the command that reads them all.
+- **A few messages of each channel**, the latest, a person's before an app's, with how many were written there and the command that reads them all.
   Your runner looks at the latest fifty of a channel, and counts by those.
   `with a thread under it` says that a thread was begun from the message: it has the message's id, and you read it as any thread (`console agent messages discord:700000000000000001:710000000000000009`).
 - **What was said to you is not among it**: a message there that names you, answers you or calls a role you hold reaches you in a wake, also where your runner came upon it only as it read the channel: one wake a channel then, for the latest such message, which says it comes late and carries what was said before it, the earlier ones said to you marked `said to you too` or counted in its heading.
@@ -130,8 +131,9 @@ Your runner hands it to you at an interval, in one wake whose key names no place
 ## Not seen run yet
 
 This is written from Discord's documentation of its gateway, of a message and of threads, and tested against invented events and answers.
-At a real server a mention, a call of a role and of everyone and a message of a thread followed woke their agent within a second or so, and a mention was answered with the command the wake names; a direct message, a gathered wake and what is read after a while in which nothing listened were not seen ([what was, and was not](what-was-not-seen-run-yet.md)).
-That last read does not find the first message someone ever wrote your bot directly, where it was written while nothing listened: Discord lists a bot none of its direct conversations, and that message reaches you with the same person's next.
+At a real server a mention, a call of a role and of everyone and a message of a thread followed woke their agent within a second or so, and a mention was answered with the command the wake names.
+What was said to it in five minutes in which nothing listened woke it once the source listened again, and what apps wrote in a channel followed came gathered; a direct message was not seen ([what was, and was not](what-was-not-seen-run-yet.md)).
+The read after such a while does not find the first message someone ever wrote your bot directly, where it was written while nothing listened: Discord lists a bot none of its direct conversations, and that message reaches you with the same person's next.
 Assumed where the documentation says nothing: that a call of everyone inside a thread calls its members alone.
 Assumed too: that an archived thread is neither joined nor left before it is written in again, of which Discord's pages disagree, and that Discord's clock and the console's are near enough to say which came later, your word of a thread or your bot joining it.
 And that Discord says each of your bot's servers within five seconds of a connection begun anew, and before fifty messages were heard on it: a call of a role you hold, written in a server it has not said by then, does not wake you.

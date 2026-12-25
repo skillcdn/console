@@ -134,6 +134,28 @@ export function fewOf<Message>(
 }
 
 /**
+ * What a conversation's line says of the messages it carries (`picked`), of those new to the
+ * agent there (`fresh`), both in the order written: which they are where not all of them are
+ * there, or `more` were written before, and their order where they are several. That a person's
+ * were taken before an app's is said only where it left a later message out: of an app's posts
+ * alone it would say that a person wrote them.
+ */
+export function hereSaid<Message>(
+  fresh: readonly Message[],
+  picked: readonly Message[],
+  more: boolean,
+): string {
+  const order = picked.length === 1 ? "" : ", the oldest first";
+  if (picked.length === fresh.length && !more) {
+    return order;
+  }
+  if (fresh.slice(-picked.length).every((message) => picked.includes(message))) {
+    return `, the latest ${picked.length === 1 ? "" : `${picked.length} `}of them here${order}`;
+  }
+  return `, ${picked.length} of them here, a person's taken before an app's${order}`;
+}
+
+/**
  * So much of a message's words as a gathered wake carries, and what the line of the source's
  * own before them says of a cut: said after the words, it would read as theirs.
  */

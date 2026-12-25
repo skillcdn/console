@@ -2,7 +2,7 @@
 
 A page of [the runner's specification](../runner.md); the source itself, which messages wake and how a message is read are in [The `discord` wake source](discord.md), and what every wake source is to the runner in [Wake sources](wake-sources.md).
 Written line for line after [what a wake from Slack says](slack-wake-text.md), with Discord's own words where the thing differs, and tested against invented events and answers.
-At a real server a mention's wake was read and answered with the command it names; no other wake was seen at Discord yet.
+Which wakes were seen at a real server, and which not, is [one list](../../../skills/running-an-agent/references/what-was-not-seen-run-yet.md).
 
 ## The key and the first line of a wake from Discord
 

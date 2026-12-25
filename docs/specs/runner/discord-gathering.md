@@ -1,7 +1,7 @@
 # What the `discord` wake source gathers
 
 A page of [the runner's specification](../runner.md); what every wake source is to the runner is in [Wake sources](wake-sources.md).
-Written from Discord's documentation and tested against invented events and answers, as [the source](discord.md) is: nothing of this page was seen at Discord yet.
+Written from Discord's documentation and tested against invented events and answers, as [the source](discord.md) is: what of it was seen at Discord, and what was not, is [one list](../../../skills/running-an-agent/references/what-was-not-seen-run-yet.md).
 
 - **What wakes nobody in a channel the account follows is gathered, and handed over at an interval** ([ADR-0216](../../adr/messenger.md), [ADR-0323](../../adr/messenger.md)).
   What is noted is in [Where the account listens at Discord](discord.md#where-the-account-listens-at-discord): a message written in a followed channel, outside its threads, that wakes nobody, by its channel (`fresh:<channel>`).
@@ -32,13 +32,14 @@ Written from Discord's documentation and tested against invented events and answ
 
     ```
     # Gathered from Discord: what was written in channels you follow since you were last handed them, none of which woke you. It is news: read it, and answer only where your word is needed, as a reply to the message: console agent say discord:<channel>:<message> --seen <message>
-    # In the channel 700000000000000001, 7 messages since the last a wake brought you from there, 3 of them here, a person's rather than an app's, the oldest first. Read there: console agent messages discord:700000000000000001
+    # In the channel 700000000000000001, 7 messages since the last a wake brought you from there, 3 of them here, a person's taken before an app's, the oldest first. Read there: console agent messages discord:700000000000000001
     # 42 minutes ago, from the account 600000000000000001 (@kim in the console, a supervisor of yours: your manager), the message 710000000000000009, with a thread under it
     > Shipping at noon.
     ```
 
     A channel begins with a line of the source's own: how many messages were written there, and the command that reads it.
-    Then a few of them, the oldest first, each behind a line that says how long ago it was written, by Discord's clock, by which account as [a wake from Discord](discord-wake-text.md) says who wrote, under which id, that a thread was begun from it where Discord says one (`with a thread under it`), and where its words were cut.
+    It says which of them stand here where not all do: `the latest 3 of them here`, or `3 of them here, a person's taken before an app's` where a later one of an app was left out for a person's.
+    Then those few, the oldest first, each behind a line that says how long ago it was written, by Discord's clock, by which account as [a wake from Discord](discord-wake-text.md) says who wrote, under which id, that a thread was begun from it where Discord says one (`with a thread under it`), and where its words were cut.
     A thread begun from a message has the message's id at Discord, so the line names no second one: the thread is read as `discord:<channel>:<message>`.
     What hangs under a message is marked in its words and not carried.
     Who wrote is asked of the console once for the whole wake, each as an account of the server its channel is of, as a session said it; where none did, as an account of the first few servers the bot is in.

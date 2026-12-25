@@ -35,6 +35,7 @@ import {
   gatherCount,
   gatheredWithin,
   gatheredWords,
+  hereSaid,
   LATE_FROM_MS,
   MAX_GATHER_NAMED,
   MAX_GATHER_PASSING,
@@ -3707,12 +3708,7 @@ async function raiseGathered(
       const counted = `${count} ${count === 1 ? "message" : "messages"}${one.more ? " and more before them" : ""}`;
       const since = one.found ? " since the last a wake brought you from there" : "";
       const command = readWith(one.channel, undefined);
-      const all = one.picked.length === count && !one.more;
-      const here = all
-        ? count === 1
-          ? ""
-          : ", the oldest first"
-        : `, ${one.picked.length} of them here, a person's rather than an app's${one.picked.length === 1 ? "" : ", the oldest first"}`;
+      const here = hereSaid(one.fresh, one.picked, one.more);
       places.push({
         channel: one.channel,
         person: one.fresh.some(byPerson),

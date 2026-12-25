@@ -20,6 +20,8 @@ and by calls of the agent's own a file, a reaction and a thread archived.
 There later that day, with a webhook as the one who writes: a call of a role, a call of everyone in a thread and a message of a thread followed, each a wake within a second or so; a message of that thread that named another bot, which waited;
 the thread left within half a minute of `console agent listen … --off`, and followed again once the agent was named there; an answer held back since another wrote, and sent with `--again`;
 and the application's description and picture and the bot's name and picture changed by calls with the token.
+There too, with the source out of `wake` for five minutes and in again: one wake a channel or thread in which something was said to the agent meanwhile, a private thread and a new post of a forum among them, each with what was said before it and the line that says it comes late, none missing and none twice, and nothing of a message deleted since;
+and what apps wrote in a channel followed, before those minutes and within them, handed over gathered in one wake, which waited.
 
 Not seen on a machine:
 
@@ -33,7 +35,7 @@ Not seen on a machine:
   what a wake says of an account of another workspace and of a conversation shared with another organization, a message someone passed on and who else is there, read by an agent, an answer `console agent say` held back because another wrote since,
   your status through a long turn and at a usage limit, a reaction you leave on a notice, an app that holds the scopes of what a member reads and does, a file taken to disk with them,
   what your runner brings of what was written while nothing listened, with the line that says it comes late ([ADR-0325](/docs/adr/messenger.md)), in it who joined or left a private channel, and a conversation you said to follow, kept by the console ([ADR-0323](/docs/adr/messenger.md)).
-- **Discord:** a direct message and a reply to you as a wake, a thread joined by your word, what is written in a channel you follow handed over gathered, and what was written while nothing listened;
+- **Discord:** a direct message and a reply to you as a wake, a thread joined by your word, a gathered wake with a person's message in it, which wakes, and a longer time in which nothing listened, or more than fifty messages of a channel written in it;
   words refused for a thread that was taken away from under its message, a thread that is not private and a forum's post opened, and the words beside your bot's name and the sign that it types;
   your application's intent turned on by your own call where it was off, an application made in an agent's browser and its token kept from the page;
   a session gone on with after a break or refused, a limit of Discord's kept to, and a token taken out of the store or replaced while the source listens.

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  fewOf,
   firstNotedAfter,
   gatherCount,
+  hereSaid,
   MAX_GATHER_PASSING,
   type NotedMeanwhile,
   noteMeanwhile,
@@ -52,6 +54,41 @@ describe("what a source notes while a hand-over reads a conversation", () => {
     expect(noted.at(-1)).toBe("500");
     // Past what was remembered one by one, the conversation waits on from the latest.
     expect(firstNotedAfter(meanwhile, "ops", "100", inTime)).toBe("500");
+  });
+});
+
+describe("which messages of a conversation a gathered wake carries, and what its line says of them", () => {
+  /** Messages in the order written: `p` a person's, `a` an app's. */
+  const written = (by: string) => [...by].map((one, nth) => ({ nth, person: one === "p" }));
+  const carried = (by: string, more = false) => {
+    const fresh = written(by);
+    const picked = fewOf(
+      fresh,
+      (one) => one.person,
+      (one, other) => one.nth - other.nth,
+    );
+    return { nths: picked.map((one) => one.nth), says: hereSaid(fresh, picked, more) };
+  };
+
+  it("takes a person's before an app's and says so, where that left a later message out", () => {
+    const says = ", 3 of them here, a person's taken before an app's, the oldest first";
+    expect(carried("pppaa")).toEqual({ nths: [0, 1, 2], says });
+    expect(carried("paaaa")).toEqual({ nths: [0, 3, 4], says });
+  });
+
+  it("says that they are the latest where they are, whoever wrote", () => {
+    const says = ", the latest 3 of them here, the oldest first";
+    expect(carried("aaaaa")).toEqual({ nths: [2, 3, 4], says });
+    expect(carried("ppppp")).toEqual({ nths: [2, 3, 4], says });
+    expect(carried("aappp")).toEqual({ nths: [2, 3, 4], says });
+    // All that was read of them, where more were written before.
+    expect(carried("pa", true).says).toBe(", the latest 2 of them here, the oldest first");
+    expect(carried("a", true).says).toBe(", the latest of them here");
+  });
+
+  it("says no more than their order where all of them are there", () => {
+    expect(carried("apa").says).toBe(", the oldest first");
+    expect(carried("p").says).toBe("");
   });
 });
 

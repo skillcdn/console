@@ -344,7 +344,7 @@ describe("what the discord wake source hands over gathered (ADR-0216)", () => {
     const anew = machine({ [CHANNEL]: page }, { kept: kept(), began: AT - 15 * MINUTE });
     await anew.gather();
     expect(anew.lines().slice(1, 3)).toEqual([
-      `# In the channel ${CHANNEL}, 4 messages, 3 of them here, a person's rather than an app's, the oldest first. Read there: console agent messages discord:${CHANNEL}`,
+      `# In the channel ${CHANNEL}, 4 messages, the latest 3 of them here, the oldest first. Read there: console agent messages discord:${CHANNEL}`,
       `# 40 minutes ago, from the account ${TOM}, the message ${idAt(40 * MINUTE)}`,
     ]);
   });
@@ -471,7 +471,7 @@ describe("what the discord wake source hands over gathered (ADR-0216)", () => {
     const t = machine({ [CHANNEL]: page }, { kept: noted([CHANNEL, 3 * HOUR]) });
     await t.gather();
     expect(t.lines().slice(1)).toEqual([
-      `# In the channel ${CHANNEL}, 50 messages and more before them, 3 of them here, a person's rather than an app's, the oldest first. Read there: console agent messages discord:${CHANNEL}`,
+      `# In the channel ${CHANNEL}, 50 messages and more before them, 3 of them here, a person's taken before an app's, the oldest first. Read there: console agent messages discord:${CHANNEL}`,
       `# 6 minutes ago, from the account ${TOM}, the message ${idAt(6 * MINUTE)}`,
       "> word 5",
       `# 4 minutes ago, from the account ${TOM}, the message ${idAt(4 * MINUTE)}`,
@@ -515,12 +515,12 @@ describe("what the discord wake source hands over gathered (ADR-0216)", () => {
     const places = lines.filter((line) => line.startsWith("# In the channel "));
     expect(places).toHaveLength(12);
     expect(places[0]).toBe(
-      `# In the channel ${names[6]}, 5 messages, 3 of them here, a person's rather than an app's, the oldest first. Read there: console agent messages discord:${names[6]}`,
+      `# In the channel ${names[6]}, 5 messages, the latest 3 of them here, the oldest first. Read there: console agent messages discord:${names[6]}`,
     );
     expect(places.at(-1)).toBe(
       `# In the channel ${names[5]}, 5 messages, none of them here. Read there: console agent messages discord:${names[5]}`,
     );
-    expect(places.filter((line) => line.includes("of them here, a person's"))).toHaveLength(3);
+    expect(places.filter((line) => line.includes(", the latest 3 of them here"))).toHaveLength(3);
     expect(lines.filter((line) => line.startsWith("> "))).toHaveLength(9);
     expect(lines[2]).toBe(
       `# 3 hours ago, from the account ${TOM}, the message ${idAt(agoOf(6, 2))}, cut after 400 of its 601 characters`,

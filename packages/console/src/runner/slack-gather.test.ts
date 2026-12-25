@@ -555,12 +555,12 @@ describe("the slack wake source", () => {
       const places = lines.filter((line) => line.startsWith("In the "));
       expect(places).toHaveLength(12);
       expect(places[0]).toBe(
-        "In the channel C0A06, 5 messages, 3 of them here, a person's rather than an app's, the oldest first. Read there: console agent messages slack:C0A06",
+        "In the channel C0A06, 5 messages, the latest 3 of them here, the oldest first. Read there: console agent messages slack:C0A06",
       );
       expect(places.at(-1)).toBe(
         "In the channel C0A05, 5 messages, none of them here. Read there: console agent messages slack:C0A05",
       );
-      expect(places.filter((line) => line.includes("of them here, a person's"))).toHaveLength(3);
+      expect(places.filter((line) => line.includes(", the latest 3 of them here"))).toHaveLength(3);
       expect(lines.filter((line) => line.startsWith("> "))).toHaveLength(9);
       expect(lines[2]).toBe(
         "1 day ago, from the member U0TOM, the message 1762706002.000100, cut after 400 of its 601 characters",

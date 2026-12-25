@@ -37,13 +37,14 @@ A page of [the runner's specification](../runner.md); what every wake source is 
 
     ```
     # Gathered from Slack: what was written in conversations you are a member of since you were last handed them, none of which woke you. It is news: read it, and answer only where your word is needed, in the message's thread: console agent say slack:<conversation>:<message> --seen <message>
-    # In the channel C0123ABCD, 7 messages since the last a wake brought you from there, 3 of them here, a person's rather than an app's, the oldest first. Read there: console agent messages slack:C0123ABCD
+    # In the channel C0123ABCD, 7 messages since the last a wake brought you from there, 3 of them here, a person's taken before an app's, the oldest first. Read there: console agent messages slack:C0123ABCD
     # 42 minutes ago, from the member U0123ABCD (@kim in the console, a supervisor of yours: your manager), the message 1762800000.000100, with 2 replies under it
     > Shipping at noon.
     ```
 
     A conversation begins with a line of the source's own: what it is, a channel, an externally shared channel, a group conversation, or a conversation where no event of this run said which; how many messages were written there, `and more before them` where the read did not reach the first; and the command that reads it.
-    Then three messages at the most, a person's rather than an app's and of either the latest, the oldest first, each behind a line that says how long ago it was written by the messenger's clock, as a late wake says it, by whom as a wake says who wrote, under which moment, how many replies stand under it where the messenger says, and where its words were cut, after four hundred characters.
+    Then three messages at the most, a person's before an app's and of either the latest, the oldest first, each behind a line that says how long ago it was written by the messenger's clock, as a late wake says it, by whom as a wake says who wrote, under which moment, how many replies stand under it where the messenger says, and where its words were cut, after four hundred characters.
+    The conversation's line says which they are: `the latest 3 of them here`, or `3 of them here, a person's taken before an app's` where a later one of an app was left out for a person's.
     What hangs under a message is marked in its words and not carried.
     The conversations a person wrote in stand first.
     The wake stays within the text a signal carries: whole for as many conversations as fit, in that order, and for each of the others its one line, which ends `none of them here`.
