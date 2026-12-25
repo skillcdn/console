@@ -51,6 +51,12 @@ export const BOARD_WAKES_INTERVAL_MS = 5_000;
 /** How many events one pass reads, and how many times it reads on while there are more. */
 const BATCH = 100;
 const MAX_BATCHES = 10;
+/**
+ * For how long a batch begins one more of its events: the place in the feed is kept after it, and
+ * the server ends a transaction that asks it nothing for thirty seconds, which would keep no place
+ * at all and tell the same events pass after pass.
+ */
+const BATCH_MS = 10_000;
 /** How many days before a secret's day its account is told of it. */
 export const SECRET_WARNING_DAYS = 30;
 /**
@@ -116,6 +122,7 @@ export class BoardWakes {
   readonly #logger: Logger;
   readonly #tries: number;
   readonly #batch: number;
+  readonly #batchMs: number;
   readonly #unsettledWarningMs: number;
   readonly #ownWakesPerHour: number;
   readonly #organizationPack: string | undefined;
@@ -135,6 +142,8 @@ export class BoardWakes {
     readonly tries?: number | undefined;
     /** How many events a batch reads; `BATCH` when left out. */
     readonly batch?: number | undefined;
+    /** For how long a batch begins one more event; `BATCH_MS` when left out. */
+    readonly batchMs?: number | undefined;
     /** For how long the feed may stand unsettled before the job says so; `UNSETTLED_WARNING_MS` when left out. */
     readonly unsettledWarningMs?: number | undefined;
     /** How many wakes an account raises for itself within an hour, those kept for later among them; `MAX_OWN_WAKES_PER_HOUR` when left out. */
@@ -152,6 +161,7 @@ export class BoardWakes {
     this.#logger = options.logger;
     this.#tries = options.tries ?? WAKE_TRIES;
     this.#batch = options.batch ?? BATCH;
+    this.#batchMs = options.batchMs ?? BATCH_MS;
     this.#unsettledWarningMs = options.unsettledWarningMs ?? UNSETTLED_WARNING_MS;
     this.#ownWakesPerHour = options.ownWakesPerHour ?? MAX_OWN_WAKES_PER_HOUR;
     this.#organizationPack = options.organizationPack;
@@ -210,8 +220,15 @@ export class BoardWakes {
             ? []
             : await listAllEventsAfter(database, workspaceId, after, this.#batch, through);
         let at: EventRecord | undefined;
+        const began = performance.now();
+        let cut = false;
         try {
           for (const event of events) {
+            // One event at least, so that every batch comes further.
+            if (at !== undefined && performance.now() - began >= this.#batchMs) {
+              cut = true;
+              break;
+            }
             at = event;
             for (const telling of await boardTellingsOf(database, event, today, begun)) {
               woke += await this.#tell(event, telling, now);
@@ -264,8 +281,8 @@ export class BoardWakes {
         if (after !== taken) {
           await moveWakeCursor(tx, workspaceId, after, now);
         }
-        // Passed over in the middle of a batch: the rest of it is read on from there.
-        const more = failed === undefined && (passedOver || events.length === this.#batch);
+        // Passed over in the middle of a batch, or cut there: the rest of it is read on from there.
+        const more = failed === undefined && (passedOver || cut || events.length === this.#batch);
         if (failed === undefined && (!more || last)) {
           // What the schedule sends, under the same lock: one pass at a time notes a day as sent.
           const scheduled = { now, today, clock: clockIn(settings.timeZone, now) };

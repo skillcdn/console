@@ -237,6 +237,28 @@ describe("the board's wakes (ADR-0085)", () => {
     ]);
   });
 
+  it("comes to every event, each once, where a batch has no time for more than one", async () => {
+    await wakes.sweep();
+    const hurried = new BoardWakes({
+      database: h.database,
+      workspaceId: async () =>
+        (await drizzleOf(h.database).select().from(workspaces).limit(1))[0]?.id ?? "",
+      clock: { now: () => now },
+      logger: pino({ level: "silent" }),
+      batchMs: 0,
+    });
+    const before = (await record("mira")).length;
+    const written: string[] = [];
+    for (const title of ["Order the paper", "Sweep the hall", "Water the plants"]) {
+      const { number } = await task(alice, { title, state: "ready", workerIds: [miraId] });
+      written.push(`ops#${number}`);
+    }
+    await hurried.sweep();
+    await hurried.sweep();
+    await hurried.close();
+    expect((await record("mira")).slice(before).map((signal) => signal.key)).toEqual(written);
+  });
+
   it("wakes nobody for what they did themselves", async () => {
     // The agent writes a ready task for itself, moves one, and comments on its own.
     const own = await task(mira, { title: "Tidy the desk", state: "ready", workerIds: [miraId] });
