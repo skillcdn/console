@@ -140,7 +140,7 @@ export function discordWakeOf(
       ? ""
       : `, naming ${others.slice(0, MAX_NAMED).join(", ")}${others.length > MAX_NAMED ? ` and ${others.length - MAX_NAMED} more` : ""} and not you`;
   const first = firstLine(heard, `from ${discordWriterOf(message, who, servers)}${naming}`, joined);
-  const whole = discordSaidOf(message.shown);
+  const whole = discordSaidOf(message.shown, heard.me);
   // A cut is said in the source's own line, with the message to read whole by its id: said
   // after the words, it would read as theirs.
   const carried = (most: number): WakePart[] => {
@@ -165,10 +165,10 @@ export const mine = (message: DiscordMessage, me: string): boolean =>
 /**
  * A message's words as a wake carries them among others, before the message that woke or
  * gathered: what hangs under it is marked in the words and not carried, and the agent reads it
- * with the command.
+ * with the command. `own` is the agent's own account, whose name is not shown to it.
  */
-export function wordsAmong(message: DiscordMessage): string {
-  const said = discordSaidOf(message.shown);
+export function wordsAmong(message: DiscordMessage, own?: string): string {
+  const said = discordSaidOf(message.shown, own);
   return [
     said.words,
     ...said.under.map((one) =>
@@ -195,7 +195,7 @@ function earlierOf(
   answers = false,
   too = "",
 ): readonly [WakePart, WakePart] {
-  const words = wordsAmong(message);
+  const words = wordsAmong(message, heard.me);
   const cut = words.length > most ? `, cut after ${most} of its ${words.length} characters` : "";
   // The agent's own message, carried where its conversation holds it no more, is said as its own.
   const from = mine(message, heard.me) ? "you" : discordWriterOf(message, who, servers);

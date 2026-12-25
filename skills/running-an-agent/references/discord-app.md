@@ -136,7 +136,8 @@ Where you cannot name the element without looking, leave the page, say so to you
 ## Not seen run yet
 
 At a real server a person made the application this way: its bot, which is not public, was added by its owner through the link, Message Content Intent was turned on by hand on the Bot page, the token was put in on the agent's page, the source connected once `wake` named it, and a mention was answered.
-Written from Discord's documentation and not seen: the calls with the token that turn the intent on and set the name and the picture; an application made in an agent's own browser, for a team or not, and the token kept from the page there, whose element nobody looked for yet;
+By calls with the token the application's flags were read and sent back as they stood, and its description and picture and the bot's name and picture were changed; a new picture of the application became the bot's too.
+Written from Discord's documentation and not seen: the call that turns the intent on where it is off; an application made in an agent's own browser, for a team or not, and the token kept from the page there, whose element nobody looked for yet;
 that the portal refuses a bot that is not public while the Installation page offers a link; and what the page shows where the account that opens the link may not add the application.
 Assumed, since the documentation does not say it: that Discord answers a call with `401` only for a token it takes no more, so your runner then ends the bot's session, your account's page says why, and it asks again five minutes on.
 Where Discord's pages say otherwise, they are right: say so in a report on your setup's task, with what the page showed.

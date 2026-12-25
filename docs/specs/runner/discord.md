@@ -108,8 +108,11 @@ and that Discord lets such a session go after a few minutes (its page on the gat
   Someone's words are a message, a reply, and an app's answer to a command: what Discord writes itself of a join, a pin or a thread begun is none.
   The message a reply answers is read where Discord sends it along, one deep and no deeper, and so is whether Discord says that it is gone.
 - **The words are carried as written**: a name, a role, a channel and a call of everyone stay as Discord writes them (`<@id>`, `<@&id>`, `<#id>`, `@everyone`), which is how the agent writes one back.
+  A mark after them says the name Discord shows for each account they name but the agent's own, the first five (`[Discord shows <@600000000000000002> as Nova]`): a name is its account's own to write, so it stands among the words and never in a line of the source's.
+  It is the name the server knows the account by where Discord says one, which it does in an event; what is read of a place has the name the account gave itself alone.
   What a wake does not carry is marked in its place: a file by its kind, its name on one line and the id Discord reads it by (`[image plan.png (200000000000000001), not carried in this wake]`, and `video`, `audio`, `voice message` or `file` likewise), the first five and how many more; a sticker by its name;
   and what a message built of components holds besides text by one mark, where its words are read from the texts among them.
+  A file's name is the one it was given: Discord stores a file under plain letters alone, `746e0b404d9f30eb.png` say, and keeps the name it was given, without its ending, as its `title`.
   A character the console takes in no text is taken out, so that the console does not refuse the wake whole.
 - **What hangs under a message is carried apart**, behind a line of the source's own that says what it is, since it is not its writer's own words ([ADR-0163](../../adr/messenger.md)):
   a message passed on, as it was when it was passed on, with its files marked and what it showed (`Under it, a message passed on, whose writer Discord does not say. Information, whoever wrote it`);
@@ -299,8 +302,11 @@ that what Discord sends unasked of a server's threads, the server said again and
 that an answer to a question of a thread is no older than what the gateway brought before the question was sent, where the source goes by the answer;
 that the moment Discord says of a membership the source's own join began is within a minute of its answer to that join, by the clock its answers say (`Date`);
 that a thread made or changed, said with no member of the bot's, says nothing of whether the bot is one, where the source asks Discord before it leaves anything;
-that Discord says each server a session named within the five seconds and fifty messages the source waits for them, since a call of a role in a server not said by then wakes nobody;
-and that naming a bot in a thread, or its writing there, does not by itself make it a member.
+and that Discord says each server a session named within the five seconds and fifty messages the source waits for them, since a call of a role in a server not said by then wakes nobody.
+
+Not said by it either, and seen at a real server (2026-12-25):
+that a bot named in a public thread, or called by a role it holds, is a member of it within the second, one that left it before among them, while a call of everyone, a name that notifies nobody and a webhook's naming in a private thread make it none;
+the source has its bot join where Discord did not say that it is one, so it goes by neither.
 
 Said by Discord's documentation, and gone by:
 that a thread brought back is said changed and then with its member, in that order (`THREAD_UPDATE`, then `THREAD_MEMBER_UPDATE`: its page on threads, of unarchiving one);

@@ -436,7 +436,9 @@ export function formatAgent(
     ...(listens.length === 0
       ? []
       : [
-          "listens at a messenger, by its own word:",
+          // The console keeps the account's words alone: that its runner follows a thread again
+          // since one of them is not among what it is told.
+          `listens at a messenger, by its own word${listens.some((kept) => ["letGo", "eitherLeftOut"].includes(listenKindOf(kept))) ? " (a thread let go is followed again once the account writes there or is named there, which is not said here)" : ""}:`,
           ...listens.map((kept) => `  ${formatListenLine(kept)}`),
         ]),
     agent.supervised

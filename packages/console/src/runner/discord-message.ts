@@ -28,6 +28,8 @@ const MAX_UNDER_TEXT = 6000;
 const MAX_UNDER = 5;
 /** How many files of a message are named, and how much of a name. */
 const MAX_FILES_NAMED = 5;
+/** Of how many accounts the words name their names are shown. */
+const MAX_NAMES_SHOWN = 5;
 const MAX_FILE_NAME = 80;
 /**
  * How many accounts and roles a message names are read: as many as its words can hold. A name
@@ -117,6 +119,7 @@ export interface DiscordAuthor {
 /** What a message shows, as it came: read by `discordSaidOf`, a part at a time. */
 export interface DiscordShown {
   readonly content?: unknown;
+  readonly mentions?: unknown;
   readonly flags?: unknown;
   readonly attachments?: unknown;
   readonly embeds?: unknown;
@@ -254,6 +257,7 @@ function messageOf(
     at: momentOfSnowflake(one.id),
     shown: {
       content: one.content,
+      mentions: one.mentions,
       flags: one.flags,
       attachments: one.attachments,
       embeds: one.embeds,
@@ -275,14 +279,65 @@ export function discordMessageOf(value: unknown, server?: string): DiscordMessag
   return messageOf(value, server, true);
 }
 
-/** A name of a file or a sticker as a mark holds one: on one line, with no bracket that would end the mark. */
-const markedName = (value: unknown): string =>
+/**
+ * A name of a file, a sticker or an account as a mark holds one, so much of it: on one line, with
+ * no bracket that would end the mark, and nothing that opens as an id Discord gave does.
+ */
+const markedName = (value: unknown, most = MAX_FILE_NAME): string =>
   firstOf(
-    firstOf(textOf(value) ?? "", MAX_FILE_NAME * 4)
+    // Without what is carried in no text first: taken out later, it would join what it parts.
+    withoutForbiddenCodePoints(firstOf(textOf(value) ?? "", MAX_FILE_NAME * 4), true)
       .replaceAll(/[\s[\]]+/g, " ")
+      .replaceAll(/\([\s(]*(?=[0-9]{15})/g, "")
       .trim(),
-    MAX_FILE_NAME,
+    most,
   ).trim();
+
+/**
+ * A file's name as it was given. Discord takes every letter but the plainest out of the name a
+ * file is stored under, and keeps the one it was given, without its ending, as its title. The
+ * ending is the stored file's in every case, whatever its title says and where a name is cut.
+ */
+function fileNameOf(file: Json): string {
+  const ending = /\.[A-Za-z0-9]{1,10}$/.exec((textOf(file.filename) ?? "").slice(-11))?.[0] ?? "";
+  const title = markedName(file.title, MAX_FILE_NAME * 4);
+  const given = title === "" ? markedName(file.filename, MAX_FILE_NAME * 4) : title;
+  const bare =
+    ending !== "" && given.toLowerCase().endsWith(ending.toLowerCase())
+      ? given.slice(0, -ending.length)
+      : given;
+  return `${firstOf(bare, MAX_FILE_NAME - ending.length).trim()}${ending}`;
+}
+
+/**
+ * Whom the words name, by the name Discord shows for each id: the first few of those that are
+ * in the words, and none of `own`, the agent's own. The name the server knows an account by,
+ * where Discord says one, as it does in an event and not in what it answers a read; the name the
+ * account gave itself otherwise. A name is its account's to write, so it stands in a mark among
+ * the words, never in a line of the source's (ADR-0160), and holds nothing that would read as
+ * another account beside it.
+ */
+function namesOf(content: string, mentions: unknown, own: string | undefined): string[] {
+  const names = listOf(mentions)
+    .slice(0, MAX_NAMED)
+    .filter(isObject)
+    .flatMap((user) => {
+      const account = snowflakeOf(user.id);
+      const nick = isObject(user.member) ? nameOf(user.member.nick) : "";
+      const name = markedName(
+        (nick || nameOf(user.global_name) || nameOf(user.username)).replaceAll(/[<>,]+/g, " "),
+      );
+      return account !== undefined &&
+        account !== own &&
+        name !== "" &&
+        (content.includes(`<@${account}>`) || content.includes(`<@!${account}>`))
+        ? [`<@${account}> as ${name}`]
+        : [];
+    });
+  return names.length === 0
+    ? []
+    : [`[Discord shows ${names.slice(0, MAX_NAMES_SHOWN).join(", ")}]`];
+}
 
 /** What a file is, by the kind of content Discord says it holds: a picture is not carried as a file is not, and the agent reads which. */
 function kindOf(file: Json, voice: boolean): string {
@@ -307,7 +362,7 @@ function filesOf(attachments: unknown, voice: boolean): string[] {
   const all = listOf(attachments).filter(isObject);
   const marks = all.slice(0, MAX_FILES_NAMED).map((file) => {
     const fileId = snowflakeOf(file.id);
-    const named = [markedName(file.filename), fileId === undefined ? "" : `(${fileId})`]
+    const named = [fileNameOf(file), fileId === undefined ? "" : `(${fileId})`]
       .filter((part) => part !== "")
       .join(" ");
     return `[${kindOf(file, voice)}${named === "" ? "" : ` ${named}`}, not carried in this wake]`;
@@ -407,16 +462,18 @@ function embedMark(embed: Json): string {
   return `[${kind}, not carried in this wake]`;
 }
 
-/** What a message shows in its own words: what was typed, or the texts of its components, with a mark for each thing a wake does not carry. */
-function ownOf(shown: DiscordShown): string {
+/** What a message shows in its own words: what was typed, or the texts of its components, with a mark for each thing a wake does not carry, and after those, whose ids a cut would take otherwise, whom the words name. */
+function ownOf(shown: DiscordShown, own: string | undefined): string {
   const flags = typeof shown.flags === "number" ? shown.flags : 0;
   const built = componentsOf(shown.components);
   const typed = firstOf(textOf(shown.content) ?? "", MAX_CONTENT);
+  const words = typed.trim() === "" ? built.text : typed;
   return [
-    typed.trim() === "" ? built.text : typed,
+    words,
     ...(built.more ? ["[buttons or other parts, not carried in this wake]"] : []),
     ...filesOf(shown.attachments, (flags & DISCORD_FLAG.voice) !== 0),
     ...stickersOf(shown.sticker_items),
+    ...namesOf(words, shown.mentions, own),
   ]
     .filter((part) => part !== "")
     .join("\n");
@@ -427,7 +484,8 @@ function ownOf(shown: DiscordShown): string {
  *
  * The words are what its writer typed, as written: a name, a role, a channel and a call of
  * everyone stay as Discord writes them (`<@id>`, `<@&id>`, `<#id>`, `@everyone`), which is how
- * the agent writes one back. A file is marked by its kind, its name and its id, a sticker by
+ * the agent writes one back, and a mark after them says the name Discord shows for each account
+ * named but `own`, the agent's. A file is marked by its kind, its name and its id, a sticker by
  * its name, and what a message built of components holds besides text by one mark.
  *
  * What hangs under a message is not its writer's own words: a message passed on, which is
@@ -437,7 +495,7 @@ function ownOf(shown: DiscordShown): string {
  * supervisor passed on would read as the supervisor's asking (ADR-0160, ADR-0163). One that
  * says nothing is marked in the words, and so are those past the first few.
  */
-export function discordSaidOf(shown: DiscordShown): Said {
+export function discordSaidOf(shown: DiscordShown, own?: string): Said {
   const marks: string[] = [];
   const under: Under[] = [];
   let left = 0;
@@ -452,7 +510,7 @@ export function discordSaidOf(shown: DiscordShown): Said {
     const passed = isObject(snapshot.message) ? snapshot.message : {};
     // What it showed under it is carried with it, as words of the same message passed on.
     const words = [
-      ownOf(passed),
+      ownOf(passed, own),
       ...listOf(passed.embeds)
         .filter(isObject)
         .slice(0, MAX_UNDER)
@@ -512,7 +570,7 @@ export function discordSaidOf(shown: DiscordShown): Said {
     // Carried without what the console takes in no text, a character that does not show say: with
     // one left in, the console would refuse the wake whole, and what was said would be lost.
     words: withoutForbiddenCodePoints(
-      [ownOf(shown), ...marks].filter((part) => part !== "").join("\n"),
+      [ownOf(shown, own), ...marks].filter((part) => part !== "").join("\n"),
       true,
     ),
     under,

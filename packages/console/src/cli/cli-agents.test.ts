@@ -209,8 +209,9 @@ describe("configuring, as the person", () => {
             { source: "slack", place: "C0OPS", off: true, at: WHEN },
             { source: "slack", place: "C0OPS:1762800000.000100", off: false, at: WHEN },
             { source: "slack", place: "C0TEAM", off: false, at: WHEN },
+            { source: "slack", place: "C0TEAM:1762800000.000200", off: true, at: WHEN },
           ],
-          revision: 3,
+          revision: 4,
         },
       },
       "GET /api/v1/agents/mira/turns?since=1970-01-01T00%3A00%3A00.000Z&limit=1": NO_TURNS,
@@ -220,16 +221,30 @@ describe("configuring, as the person", () => {
       [
         "@mira  Mira, Release engineer  (signs in as mira@acme.example, reports to bob, not signed in yet)",
         "state: no runner has been heard from yet",
-        "listens at a messenger, by its own word:",
+        "listens at a messenger, by its own word (a thread let go is followed again once the account writes there or is named there, which is not said here):",
         `  slack:C0OPS  left out of what is gathered, since ${WHEN}`,
         `  slack:C0OPS:1762800000.000100  the thread followed, since ${WHEN}`,
         `  slack:C0TEAM  the conversation followed, since ${WHEN}`,
+        `  slack:C0TEAM:1762800000.000200  the thread let go, since ${WHEN}`,
         "You supervise it: an administrator, or above it in the reporting line.",
         "",
       ].join("\n"),
     );
     const asJson = await listening.cli("agent mira --json");
-    expect(JSON.parse(asJson.out()).listens).toHaveLength(3);
+    expect(JSON.parse(asJson.out()).listens).toHaveLength(4);
+    // A row of Discord's that may be a thread let go carries the same note, and one that is none does not.
+    for (const [row, note] of [
+      [{ source: "discord", place: "700000000000000001", off: true, at: WHEN }, true],
+      [{ source: "slack", place: "C0OPS", off: true, at: WHEN }, false],
+    ] as const) {
+      const one = fakeConsole({
+        ...accounts("mira"),
+        "GET /api/v1/agents/mira": { body: mira },
+        "GET /api/v1/agents/mira/listens": { body: { items: [row], revision: 1 } },
+        "GET /api/v1/agents/mira/turns?since=1970-01-01T00%3A00%3A00.000Z&limit=1": NO_TURNS,
+      });
+      expect((await one.cli("agent mira")).out().includes("is followed again once")).toBe(note);
+    }
     // The picture is drawn here, from the parts: a PNG of 1024 pixels a side.
     const { written, writeBytes } = memoryFiles("/home/mira");
     const drawn = await cli("agent mira --avatar me.png", { writeBytes });
