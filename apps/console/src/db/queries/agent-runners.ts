@@ -843,7 +843,10 @@ export async function writeSignal(tx: Transaction, input: SignalInput): Promise<
 export interface SignalRecorded {
   /** Whether it waited for another to be handed over with (ADR-0214). */
   readonly waits: boolean;
-  /** Whose word it was to the account, and what that member is called, where a member sent it. */
+  /**
+   * Whose word it was to the account, and what that member is called, where a member sent it; of
+   * a wake of the board's, whose act there it is of, where it is a member's.
+   */
   readonly sender: { readonly is: SignalSender; readonly name: string } | undefined;
 }
 
@@ -875,7 +878,7 @@ export async function signalsRecorded(
       {
         waits,
         sender:
-          source !== "person" || login === null
+          (source !== "person" && source !== "board") || login === null
             ? undefined
             : {
                 is: byId === personId ? "own" : kind === "agent" ? "agent" : "person",

@@ -1851,7 +1851,9 @@ export const restTurnSignalSchema = z.object({
   /**
    * Of a member's word (`source` `person`), whose it was as the signal's record says: `person`,
    * `agent` for another agent account, or `own` for a wake or a reset the account sent itself,
-   * and what that member is called, a login, or a handle as `@mira`. Left out of any other.
+   * and what that member is called, a login, or a handle as `@mira`. Of a wake of the board's
+   * (`source` `board`), whose act there it is of, whoever wrote the comment say. Left out of any
+   * other, and where no member did it.
    */
   sender: z.optional(z.object({ is: z.string(), name: z.string() })),
 });

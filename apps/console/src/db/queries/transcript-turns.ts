@@ -167,7 +167,7 @@ const COLUMNS = {
   /** A `status` of the session's own that says the runner began a turn with a word of its own (ADR-0237): `woken`, or the way back from a usage limit or a cut. */
   runner: sql<
     string | null
-  >`case when ${kind} = 'status' and ${data}->>'parent' is null then coalesce(${data}->>'woken', case when ${data}->>'limit' = 'back' or ${data}->>'cut' = 'back' then 'back' end) end`,
+  >`case when ${kind} = 'status' and ${data}->>'parent' is null then coalesce(${data}->>'woken', case when ${data}->>'limit' = 'back' then 'back' when ${data}->>'cut' = 'back' then 'cut' end) end`,
 };
 
 /** The events as rows the query answered, each session's in order. */

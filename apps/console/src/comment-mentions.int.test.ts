@@ -14,6 +14,7 @@ import {
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
+import { signalsRecorded } from "./db/queries/agent-runners.js";
 import { people } from "./db/schema.js";
 import type { BoardWakes } from "./jobs/board-wakes.js";
 import { apiOf, boardOf, wakesOf } from "./testing/api.js";
@@ -153,6 +154,12 @@ describe("whom a comment names (ADR-0338)", () => {
     expect(await lastSignal()).toBe(
       `# A comment on #${work.number} in ops names you\n> @bob can you look? @mira too.\n# The task, with the rest of what was said on it: console task ${work.number} --project ops\n# To answer there, naming them with @: console comment ${work.number} --project ops "<words>"`,
     );
+    // The record says whose act the wake is of, as a turn it begins is said to be woken by.
+    const [last] = (await readAs(restSignalsSchema, alice, agentPath("mira", "signals"))).items;
+    const number = last?.number ?? 0;
+    expect(
+      (await signalsRecorded(drizzleOf(h.database), miraId, [number])).get(number)?.sender,
+    ).toEqual({ is: "person", name: "Alice" });
     // Whoever is not named, whoever may not work in the project, and the writer hear nothing.
     await comment(alice, work.id, "@gus and @alice");
     for (const cookie of [alice, eli, gus]) {

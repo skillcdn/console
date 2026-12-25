@@ -536,7 +536,7 @@ describe("an agent account's turns (ADR-0233)", () => {
       read.items.filter((turn) => turn.session === own).map((turn) => [turn.n, turn.woke]),
     ).toEqual([
       [10, [{ number: null, source: "runner", kind: "sign_in", key: null, waited: false }]],
-      [7, [{ number: null, source: "runner", kind: "back", key: null, waited: false }]],
+      [7, [{ number: null, source: "runner", kind: "cut", key: null, waited: false }]],
       [4, [{ number: null, source: "runner", kind: "back", key: null, waited: false }]],
       [1, [{ number: null, source: "runner", kind: "product", key: null, waited: false }]],
     ]);
@@ -736,7 +736,7 @@ describe("an agent account's turns (ADR-0233)", () => {
       ["status", "The turn completed.", { turn: "completed" }],
       ["wake", "Look at the build again.", handed(own.signal?.number)],
       ["status", "The turn completed.", { turn: "completed" }],
-      // From the board, whose word is no member's.
+      // From the board, by a signal the record does not hold.
       ["wake", "A task is ready.", { signal: null, kind: "wake", source: "board", key: "web#1" }],
       ["status", "The turn completed.", { turn: "completed" }],
     ]);

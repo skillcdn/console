@@ -775,6 +775,7 @@ const RUNNER_SAYS: Readonly<Record<string, string>> = {
   newer: "of a newer command",
   product: "to keep its product current",
   back: "back from a usage limit",
+  cut: "to go on with what was cut",
   sign_in: "ahead of the end of its sign-in",
 } satisfies Readonly<Record<RunnerWake, string>>;
 
@@ -786,6 +787,10 @@ function saidBy(signal: RestTurnSignal): string | null {
   const { is, name } = signal.sender;
   return is === "own" ? "its own" : is === "agent" ? `agent account ${name}` : `person ${name}`;
 }
+
+/** Whose act a wake of the board's is of, whoever commented say, where the console says it. */
+const actedBy = ({ source, sender }: RestTurnSignal): readonly string[] =>
+  source === "board" && sender !== undefined ? [`by ${sender.name}`] : [];
 
 /**
  * One turn of an agent account (ADR-0233), a line: when it began, how long it ran and how it
@@ -808,7 +813,7 @@ export function formatTurnLine(turn: RestAgentTurn): string {
               ...(from === null ? [] : [from]),
               ...(signal.key === null ? [] : [signal.key]),
             ].join(": ");
-            const said = [facts, ...(signal.waited ? ["waited"] : [])].filter(
+            const said = [facts, ...actedBy(signal), ...(signal.waited ? ["waited"] : [])].filter(
               (part) => part.length > 0,
             );
             return `${signal.number === null ? "a signal" : `#${signal.number}`}${signal.kind === null ? "" : ` ${signal.kind}`}${said.length === 0 ? "" : ` (${said.join(", ")})`}`;
