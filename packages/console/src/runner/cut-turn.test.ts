@@ -7,6 +7,7 @@ import { WITHHELD } from "./redact.js";
 import type { RunnerState } from "./runner.js";
 import {
   type FakeConsole,
+  type FakeSession,
   heldClock,
   it,
   type Made,
@@ -65,6 +66,24 @@ async function atWork(made: Made, index = 1) {
   session.emit(...STARTED, { type: "taken" });
   await until("the signal to be counted", () => made.saved.at(-1)?.delivered === 1);
   return session;
+}
+/** Holds a session's product where it is asked to end, for a look at the disk meanwhile. */
+function holdsEnd({ session }: FakeSession) {
+  const stop = session.stop;
+  let begin = (): void => {};
+  let go = (): void => {};
+  const begun = new Promise<void>((resolve) => {
+    begin = resolve;
+  });
+  const released = new Promise<void>((resolve) => {
+    go = resolve;
+  });
+  session.stop = async () => {
+    begin();
+    await released;
+    await stop();
+  };
+  return { begun, go };
 }
 /** What a runner's log says of a cut, without the lines of anything else. */
 const saidOfCut = ({ log }: Made): string[] => log.filter((line) => line.includes(" cut"));
@@ -681,6 +700,31 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
     expect(session.sent[1]?.text).toContain("Your turn was cut about ");
   });
 
+  it("is told of both again where its product ends before it read that it was cut and that the limit is over", async ({
+    setup,
+  }) => {
+    const time = heldClock();
+    const now = time.hold(SEEN + 60_000);
+    const made = setup({
+      now: time.now,
+      state: { ...AT_WORK, limited: { since: SINCE, until: now - 1_000 } },
+      before: meanwhile({ text: "Third." }),
+    });
+    const session = await sessionOf(made.product);
+    await until("the message", () => session.sent.length === 1);
+    const first = session.sent[0]?.text ?? "";
+    expect(first).toContain("Your turn was cut about ");
+    session.emit({ type: "ended", how: "exited" });
+    await until("the session to end", () => made.console.ended.includes("exited"));
+    expect(after(made)).toMatchObject({ cut: { times: 1 } });
+    time.pass(60_000);
+    const next = await sessionOf(made.product, 2);
+    await until("the message", () => next.sent.length === 1);
+    expect(next.sent[0]?.text).toContain("Your turn was cut about ");
+    expect(next.sent[0]?.text).toContain("Third.");
+    expect(next.sent[0]?.text).toContain("Look first at what may be half done");
+  });
+
   it("is told it after the product did not start with the word of it, once the cool-down is over", async ({
     setup,
   }) => {
@@ -939,6 +983,79 @@ describe.concurrent("an agent that is cut at work (ADR-0321)", () => {
       expect(next.sent[0]?.text).not.toContain("And test it.");
     },
   );
+
+  it.for([
+    ["at a turn of its own", undefined],
+    [
+      "at a turn it was brought back for",
+      { since: SINCE, at: SEEN, by: "machine", turn: true, signals: [], times: 1 },
+    ],
+  ] as const)(
+    "was not cut where its session was ended for a new version of its product once its turn was over, %s",
+    async ([, cut], { setup }) => {
+      let installed = "2.1.0";
+      const driver = { version: () => installed };
+      const first: Made = setup({
+        // Told under the version before to keep its product current: it is told again with the
+        // signal, updates the product in the turn, and the turn ends.
+        state: {
+          delivered: 0,
+          conversation: "c-1",
+          product: { started: "2.1.0", said: Date.now(), under: "0.4.9" },
+          ...(cut === undefined ? {} : { cut: { ...cut, signals: [] } }),
+        },
+        driver,
+      });
+      const session = await atWork(first);
+      session.emit({ type: "event", kind: "assistant", text: "On." });
+      const ends = holdsEnd(session);
+      installed = "2.1.4";
+      session.emit({ type: "turn_completed" });
+      await ends.begun;
+      // Its machine loses its power while the product is being ended, or any time after: what
+      // stands on the disk says that it rested, and the runner started after goes on with nothing.
+      const meanwhile = after(first);
+      expect(meanwhile).toMatchObject({ delivered: 1, conversation: "c-1" });
+      expect(meanwhile).not.toHaveProperty("atWork");
+      expect(meanwhile).not.toHaveProperty("cut");
+      ends.go();
+      await until("the session to end", () => first.console.ended.length === 1);
+      expect(first.console.ended).toEqual(["restarted"]);
+      expect(after(first)).not.toHaveProperty("atWork");
+      await staysAtRest(setup({ state: meanwhile, driver }));
+    },
+  );
+
+  it("still begins anew where its machine loses its power while its session is ended for the reset it sent itself", async ({
+    setup,
+  }) => {
+    const first = setup({ account: MIRA.id });
+    const session = await atWork(first);
+    first.console.signal({ kind: "reset", by: MIRA, text: "Begin with task 7." });
+    await until("the reset to be kept", () => after(first)?.kept?.includes(2) === true);
+    const ends = holdsEnd(session);
+    session.emit({ type: "turn_completed" });
+    await ends.begun;
+    const meanwhile = after(first);
+    expect(meanwhile).toMatchObject({ delivered: 2, kept: [2] });
+    expect(meanwhile).not.toHaveProperty("atWork");
+    const next = await sessionOf(
+      setup({
+        state: meanwhile,
+        account: MIRA.id,
+        before: (at) => {
+          at.says.delivered = 2;
+          at.signal({ text: "Build it." });
+          at.signal({ kind: "reset", by: MIRA, text: "Begin with task 7." });
+        },
+      }).product,
+    );
+    await until("the message", () => next.sent.length === 1);
+    expect(next.options.resume).toBeUndefined();
+    expect(next.sent[0]?.text).toContain("Begin with task 7.");
+    expect(next.sent[0]?.text).not.toContain("was cut");
+    ends.go();
+  });
 
   it("names what it ran last whole to the character, however the line falls", async ({ setup }) => {
     const first = setup();

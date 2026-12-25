@@ -2026,6 +2026,9 @@ export function createRunner(options: RunnerOptions): Runner {
 
   /** Nothing is at work any more (ADR-0321): the mark goes, and with it what was cut where the agent was told of it. */
   const restsNow = async (): Promise<void> => {
+    if (atWork === undefined && (cut === undefined || cutWord === "owed")) {
+      return;
+    }
     atWork = undefined;
     if (cutWord !== "owed") {
       cut = undefined;
@@ -2043,9 +2046,7 @@ export function createRunner(options: RunnerOptions): Runner {
    */
   const markWork = async (): Promise<void> => {
     if (!working(session)) {
-      if (atWork !== undefined || (cut !== undefined && cutWord !== "owed")) {
-        await restsNow();
-      }
+      await restsNow();
       return;
     }
     const now = options.now();
@@ -2081,6 +2082,13 @@ export function createRunner(options: RunnerOptions): Runner {
   /** Whether the agent was cut and was not told yet, and whether the runner brings it back for it by itself (ADR-0321). */
   const owesCut = (): boolean => cut !== undefined && cutWord === "owed";
   const goesBack = (): boolean => owesCut() && (cut?.times ?? 0) <= MAX_GOES_ON;
+
+  /** The agent was handed word that it was cut, and its product stopped before the agent read that: it is owed still (ADR-0321). */
+  const cutUnread = (): void => {
+    if (cutWord === "handed") {
+      cutWord = "owed";
+    }
+  };
 
   /**
    * Whether the stream brought what was sent while the runner was away (ADR-0321): a stop or a
@@ -2596,7 +2604,10 @@ export function createRunner(options: RunnerOptions): Runner {
     session = undefined;
     if (!stopped) {
       // Ended by the runner that lives on: nothing is left at work that it was cut from (ADR-0321).
-      atWork = undefined;
+      // Written before the product is stopped, which takes a while: the mark of a turn that is
+      // over would have a runner started after bring the agent back to it. Whoever ends a session
+      // still holds what it ends it for where the state is written from.
+      await restsNow();
     }
     if (!already) {
       step = "the end of the agent's product";
@@ -3891,10 +3902,7 @@ export function createRunner(options: RunnerOptions): Runner {
     target.taken = [];
     target.sent = [];
     target.returning = false;
-    // Handed word that it was cut, and stopped before it read that: owed still (ADR-0321).
-    if (cutWord === "handed") {
-      cutWord = "owed";
-    }
+    cutUnread();
     const again = [...unanswered, ...untaken].filter(
       (signal, index, all) =>
         all.findIndex((one) => one.number === signal.number) === index &&
@@ -4018,14 +4026,16 @@ export function createRunner(options: RunnerOptions): Runner {
    * go, and whoever starts the agent again says with which conversation.
    */
   const beginAnew = async (signal: RestSignal): Promise<void> => {
-    ownReset = undefined;
     if (held) {
+      ownReset = undefined;
       log(`#${signal.number} let go: the agent was stopped before its own reset was taken`);
       await account(signal);
       await persist();
       return;
     }
+    // Kept as unread until the session is ended: the state is written while it ends.
     await end("reset");
+    ownReset = undefined;
     letGo();
     letCutGo("it had reset itself");
     // Where a supervisor reset the agent meanwhile, the first message says so: the account's
@@ -4366,10 +4376,8 @@ export function createRunner(options: RunnerOptions): Runner {
           target.handed = [];
           // What was let go is on the record as that, and is delivered: it is sent no more.
           await count(gone);
-          // Nor did it take the word that the agent was cut (ADR-0321).
-          if (cutWord === "handed") {
-            cutWord = "owed";
-          }
+          // Nor did it take the word that the agent was cut.
+          cutUnread();
         }
         target.sent = [];
         waits = cooled(waits);
@@ -4402,6 +4410,7 @@ export function createRunner(options: RunnerOptions): Runner {
             ...untaken.filter((signal) => !pending.some((kept) => kept.number === signal.number)),
             ...pending,
           ].sort((one, other) => one.number - other.number);
+          cutUnread();
         }
         // An end as none should be, which nothing the product said explains: not after a
         // usage limit, a sign-in that ran out or a model's refusal, which say why themselves.
