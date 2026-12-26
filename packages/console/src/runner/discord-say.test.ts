@@ -3013,6 +3013,39 @@ describe("how the account's own command reads what was said at Discord (ADR-0192
     });
   });
 
+  it("says of a forum that it holds posts, and how one is written, found and read", async () => {
+    const at = discordPlaces();
+    expect(await say(at, FORUM, "Hello.")).toEqual({
+      sent: false,
+      why: "not_a_text_channel",
+      says: 'that kind of channel takes no message. A forum takes a post, opened with --thread "<title>", and a post that stands is written in as discord:<forum>:<thread>. Where it is no forum, write in a channel or a thread a wake of yours names.',
+    });
+    // Discord answers a read of one with no message, as it does of a channel with none.
+    for (const options of [{}, { after: at.idAt(60) }]) {
+      expect(await read(at, FORUM, options)).toEqual({
+        ok: false,
+        why: "forum_channel",
+        says: `a forum holds no message of its own but posts, which no command of the console lists: a call of your own to Discord, GET /guilds/${SERVER}/threads/active with your bot's token, lists the server's open threads, each with its name and the channel it is under (parent_id); references/discord-sending.md of the skill running-an-agent says how such a call is made. Read a post with its own thread, discord:${FORUM}:<its id>.`,
+      });
+    }
+    expect(await read(at, CHANNEL)).toEqual({
+      ok: true,
+      parts: [{ says: `Nothing is said in the conversation ${CHANNEL} at Discord. ${LINE}` }],
+    });
+    // A channel of media holds posts the same way, and a thread is asked after no second time.
+    const media = discordPlaces();
+    media.channels.set(FORUM, { id: FORUM, type: 16, guild_id: SERVER });
+    expect(await read(media, FORUM)).toMatchObject({ ok: false, why: "forum_channel" });
+    const thread = discordPlaces();
+    expect(await read(thread, `${CHANNEL}:${THREAD}`)).toMatchObject({ ok: true });
+    expect(thread.called().filter((one) => one === `GET /channels/${CHANNEL}`)).toEqual([]);
+    // Where Discord does not say which it is, nothing is said of a forum.
+    const mute = discordPlaces({
+      rest: (one) => (one.path === `/channels/${FORUM}` ? { status: 502 } : undefined),
+    });
+    expect(await read(mute, FORUM)).toMatchObject({ ok: true });
+  });
+
   it("reads past Discord's own messages for as many as it is asked for, a few times at the most", async () => {
     const at = discordPlaces();
     const wordsOf = (answer: Awaited<ReturnType<typeof read>>) =>

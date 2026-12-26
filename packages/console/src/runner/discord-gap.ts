@@ -33,6 +33,7 @@ import {
   discordForNow,
   discordLasts,
   isDiscordThread,
+  isForum,
   isSnowflake,
   momentOfSnowflake,
   snowflakeAt,
@@ -986,8 +987,7 @@ export async function sweepDiscordGap(
           !alone.has(id)) ||
         left.done.has(id) ||
         // A forum holds threads and no message of its own.
-        place.type === DISCORD_CHANNEL.forum ||
-        place.type === DISCORD_CHANNEL.media
+        isForum(place.type)
           ? []
           : [
               {

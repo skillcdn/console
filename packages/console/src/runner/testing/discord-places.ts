@@ -149,6 +149,10 @@ export function discordPlaces(
           : list.filter((one) => BigInt(String(one.id)) > BigInt(after)).slice(0, limit);
       return { json: answered.toReversed() };
     }
+    // As the real one answers: a forum takes no message, and lists none where it is read.
+    if (kind === "messages" && asked.method === "POST" && channel.type === 15) {
+      return refuses(400, 50008);
+    }
     if (kind === "messages" && message === undefined && asked.method === "POST") {
       const nonce = typeof body.nonce === "string" ? body.nonce : undefined;
       const before = nonce === undefined ? undefined : nonces.get(nonce);

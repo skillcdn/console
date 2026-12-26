@@ -151,6 +151,7 @@ Seen at a real server: a message, a reply, a private thread, long words cut with
 - **What Discord refuses is said in the source's own words**, by the short name of [the bot's calls](discord.md) and a sentence of what is so and what the account can do, and never by a word Discord wrote: `Nothing was sent (missing_permissions): your bot may not write there: whoever manages the channel gives it Send Messages, and Send Messages in Threads for a thread.`
   The permission is named by what was asked, to write, to read, to open a thread, a private one or a post, as Discord's settings name it;
   an archived thread, which Discord opens by itself for a message unless it is locked, a locked one, a forum that takes posts alone and a channel of a kind that takes no message, an account that takes no direct message of the bot's or shares no server with it each have their sentence;
+  Discord refuses a message to a forum by the number it has for any channel that takes none (`not_a_text_channel`, seen at a real server), so that sentence names the post a forum takes;
   so have words Discord took for empty (`empty_message`, apart from the command's own `no_words`), the server's own moderation of words or of a thread's name, a token Discord refuses and a place that is gone.
   A channel's slow mode has one too, though by Discord's documentation it does not hold a bot.
   A number of Discord's that the source has no words for is said by its short name alone.
@@ -160,6 +161,7 @@ Seen at a real server: a message, a reply, a private thread, long words cut with
   A first line of the source's says what follows, and each message stands behind a line that says how long ago it was written, by which account, under which id and which message it answers,
   `30 seconds ago, from the account 600000000000000002 through an app, the message 1300000000000000005, in answer to the message 1300000000000000001`, with its words and what hangs under it as a wake carries them, four thousand characters of each.
   In a thread begun from a message, the message it was begun from is shown first, where the read reaches the thread's beginning.
+  A forum answers a read with no message and no refusal, so where a channel answers none the source asks which kind it is (`GET /channels/{id}`): of a forum or a media channel nothing is read (`forum_channel`), and the answer says how its posts are found and read.
   Where the place is a message of a channel that is answered outside a thread, the read is that message and what was written in the channel after it; with `--limit 1` it is the message alone, and the first line names the command that reads on, since nothing after it was read.
   With `--after`, it is the first of what was written after that message, and where more may follow, the first line names the command that reads on, `console agent messages <place> --after <the last message shown>`.
   Twelve thousand characters all together: of the latest the newest are kept, read onward the oldest, and the first line says what was left out.

@@ -92,6 +92,10 @@ export const isDiscordThread = (type: number): boolean =>
   type === DISCORD_CHANNEL.publicThread ||
   type === DISCORD_CHANNEL.privateThread;
 
+/** Whether a kind of channel holds posts, each a thread, and no message of its own. */
+export const isForum = (type: number): boolean =>
+  type === DISCORD_CHANNEL.forum || type === DISCORD_CHANNEL.media;
+
 /** How long a thread stays in the channel's list with nothing written, in minutes: the four Discord takes. */
 export type DiscordArchiveAfter = 60 | 1440 | 4320 | 10080;
 

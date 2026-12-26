@@ -46,6 +46,7 @@ Which of the two serves is yours to judge, by what the talk is ([ADR-0326](/docs
   The command's answer names the new place, `discord:<channel>:<thread>`: you write there from then on, and what is written there wakes you.
   Where Discord gave no answer for a thread from a message and one hangs from it afterwards, your words go into that one, and the command says so without saying that it opened it: someone else may have, under another name.
   In a forum, `--thread "<title>"` is a post, and your words are its first message; a forum that takes a post only under a tag refuses one (`tag_required`), since the command gives none.
+  The forum itself holds no message to read: its posts are among [the open threads of the server](#a-file-a-picture-a-reaction), and each is read and written in as `discord:<forum>:<its id>`.
   Under an announcement channel a thread is read by everyone who reads the channel, and none is private there.
 - **A thread stays.**
   It is listed in the channel until it is archived, and your bot does not take one away, so one answer is not worth one.

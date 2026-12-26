@@ -20,6 +20,7 @@ import {
   type DiscordRefusal,
   discordClient,
   isDiscordThread,
+  isForum,
   isSnowflake,
   snowflakeBefore,
 } from "./discord-rest.js";
@@ -586,7 +587,8 @@ const NOT_PERMITTED: Readonly<Record<Act, string>> = {
 const NOT_THAT_KIND: Readonly<Record<Act, string>> = {
   find: "that is no place a message is written in.",
   read: "that channel holds no messages of its own, as a forum holds none: read a post of it by its thread, discord:<channel>:<thread>.",
-  send: "that kind of channel takes no message, as a category takes none. Write in a channel or a thread a wake of yours names.",
+  // Discord refuses a forum and a category by one number, so both are answered here.
+  send: 'that kind of channel takes no message. A forum takes a post, opened with --thread "<title>", and a post that stands is written in as discord:<forum>:<thread>. Where it is no forum, write in a channel or a thread a wake of yours names.',
   open: "no thread opens in that kind of conversation. Send without --thread.",
   "open-private":
     "no private thread opens in that kind of channel: Discord has them in a text channel alone.",
@@ -711,6 +713,10 @@ const foundSaid = (place: Place): string =>
 /** The command that reads a place at Discord, and what was written there after a message of it. */
 const readWith = (where: string, after?: string): string =>
   `console agent messages discord:${where}${after === undefined ? "" : ` --after ${after}`}`;
+
+/** What is said where a forum itself was read: Discord answers that with no message, and with no refusal. */
+const forumRead = (forum: string, server: string | undefined): string =>
+  `a forum holds no message of its own but posts, which no command of the console lists: ${lookSaid(server)}. Read a post with its own thread, discord:${forum}:<its id>.`;
 
 /** What is said beside "not known whether it was sent" for a post of a forum, which no command reads. */
 const postUnanswered = (forum: string, server: string | undefined): string =>
@@ -1134,7 +1140,7 @@ export async function sayOf(host: Host, where: string, options: SayOptions): Pro
       if (isDiscordThread(kind)) {
         return refused("already_a_thread");
       }
-      if (kind === DISCORD_CHANNEL.forum || kind === DISCORD_CHANNEL.media) {
+      if (isForum(kind)) {
         if (secret) {
           return refused("private_in_forum");
         }
@@ -1559,6 +1565,17 @@ export async function readOf(host: Host, where: string, options: ReadOptions): P
     }
     edge = next;
     lacks = asked - messagesOf(raw).filter(isShown).length;
+  }
+  // A forum answers a read with no message, as an empty channel does: which it is, is asked.
+  if (raw.length === 0 && place.thread === undefined && place.reply === undefined) {
+    const channel = await client.channel(place.channel, ask);
+    if (channel.ok && isForum(channel.channel.type)) {
+      return {
+        ok: false,
+        why: "forum_channel",
+        says: forumRead(place.channel, channel.channel.server),
+      };
+    }
   }
   const listed = messagesOf(raw).filter(
     (message) => from === undefined || snowflakeBefore(from, message.id),
