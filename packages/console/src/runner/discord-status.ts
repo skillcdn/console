@@ -9,6 +9,7 @@ import {
   isSnowflake,
 } from "./discord-rest.js";
 import { READ_WAIT_MS } from "./messenger-reads.js";
+import { drawnEmoji, STATUS_EMOJI } from "./status-emoji.js";
 import type { AgentStatus, WakeHost, WakeSource } from "./types.js";
 
 // How the `discord` wake source shows an agent account's status (ADR-0170, ADR-0327), by the
@@ -21,7 +22,7 @@ import type { AgentStatus, WakeHost, WakeSource } from "./types.js";
 // way to the agent, the bot is shown as typing where it was written, half a minute at the
 // most: a call of the bot's own every few seconds, which whoever heard the message asks for
 // and `show` carries out, with the calls the source listens with. Written from Discord's
-// documentation of a presence and of the typing indicator; neither was seen there.
+// documentation of a presence and of the typing indicator; the words were seen there.
 
 type Host = Parameters<NonNullable<WakeSource["show"]>>[0];
 type Options = Parameters<NonNullable<WakeSource["show"]>>[2];
@@ -106,30 +107,35 @@ const wordsOf = (language: string | undefined) =>
 const plain = (text: string): string =>
   [...withoutForbiddenCodePoints(text).trim()].slice(0, MAX_TEXT).join("").trim();
 
+/** Two parts of a status as one, where the two together are no more than one holds, and else the words alone. */
+const together = (words: string, whole: string): string =>
+  [...whole].length <= MAX_TEXT ? whole : words;
+
 /**
  * The words a state is shown with, the desk's where it names some and the source's otherwise;
- * the empty text for an agent with nothing to show. A bot's status carries no emoji, so the
- * desk's is left out.
+ * the empty text for an agent with nothing to show. Discord lets no bot give its status an
+ * emoji, and shows one among the words as it is: so the state's stands before them, the desk's
+ * where it names one that is known here, but where they begin with one of their own.
  */
 function wordsFor(status: AgentStatus, options: Options, now: number): string {
   if (status.state === "idle") {
     return "";
   }
   const own = wordsOf(options.language);
-  if (status.state !== "limited") {
-    return plain(options.words[status.state]?.text ?? own[status.state]);
+  const said = options.words[status.state];
+  let words = plain(said?.text ?? own[status.state]);
+  if (status.state === "limited" && status.until !== undefined && status.until > now) {
+    // With the moment it is back.
+    const back = withoutForbiddenCodePoints(
+      (options.words.limited?.back ?? own.back).replace("{time}", options.time(status.until)),
+    ).trim();
+    words = together(words, `${words} · ${back}`);
   }
-  const said = options.words.limited;
-  const text = plain(said?.text ?? own.limited);
-  if (status.until === undefined || status.until <= now) {
-    return text;
+  if (words === "" || /^[\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(words)) {
+    return words;
   }
-  // With the moment it is back, where the two together are no more than a status holds.
-  const back = withoutForbiddenCodePoints(
-    (said?.back ?? own.back).replace("{time}", options.time(status.until)),
-  ).trim();
-  const whole = `${text} · ${back}`;
-  return [...whole].length <= MAX_TEXT ? whole : text;
+  const emoji = drawnEmoji(said?.emoji ?? "") ?? drawnEmoji(STATUS_EMOJI[status.state]) ?? "";
+  return together(words, `${emoji} ${words}`);
 }
 
 /** The bot as it is shown with these words: there, with them beside its name or with none. */

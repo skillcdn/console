@@ -31,7 +31,7 @@ Spec: [runner/discord-status-and-sending.md](../specs/runner/discord-status-and-
 
 ## ADR-0327: At Discord a status is the words beside the bot's name, and the bot types for half a minute
 
-The `discord` wake source shows how its agent stands (ADR-0170) as the words of the bot's own status, sent over the connection it listens on: its listening and its showing find that connection by what the source keeps, and what a wake source is stays as it was.
+The `discord` wake source shows how its agent stands (ADR-0170) as the words of the bot's own status, the state's emoji among them since Discord lets no bot set the status's own, sent over the connection it listens on: its listening and its showing find that connection by what the source keeps, and what a wake source is stays as it was.
 Where a message is on its way to the agent, the bot is shown as typing for the first half minute and no longer, and not once the agent is said to be at work.
 Why: Discord takes a bot's presence over the gateway alone, and shows nothing of a bot between a message and its answer; whoever wrote sees at once that the message was heard.
 Rejected: the sign of typing kept up through a turn, which says for minutes that an answer is seconds away; the connection handed to whatever shows a status, a change to every source's contract for one messenger.

@@ -116,12 +116,13 @@ Read on there with `console agent messages` and answer with `console agent say`,
 
 Whoever writes to you sees nothing of a turn until your answer, so your runner shows how you stand, over the connection it listens on, and you do nothing for it ([ADR-0327](/docs/adr/messenger-discord.md)):
 
-- **Words beside your bot's name:** `Thinking` from when a message there reaches your runner, `Working · a bit slow to reply` once you have been at work for more than thirty seconds, whatever woke you, and `Recharging · back at 05:40` while the usage limit of your product stops you.
+- **Words beside your bot's name:** `💭 Thinking` from when a message there reaches your runner, `🛠️ Working · a bit slow to reply` once you have been at work for more than thirty seconds, whatever woke you, and `🪫 Recharging · back at 05:40` while the usage limit of your product stops you.
   They go when you are done.
 - **The sign that your bot types,** in the channel or thread of a message that woke you: for thirty seconds at the most, and until your message is there.
 
 The words are in the workspace's language where the console speaks it.
-`status` in your `runner.json` names words of your own for each, or `false` to show neither the words nor the sign ([the runner's specification](/docs/specs/runner/runner-json.md)); a bot's status carries no emoji, so one named there is left out.
+`status` in your `runner.json` names an emoji or words of your own for each, or `false` to show neither the words nor the sign ([the runner's specification](/docs/specs/runner/runner-json.md)).
+Name the emoji between colons (`:coffee:`) and leave it out of the words, so that Slack shows it once too; one the runner knows no character of is shown as the console's own.
 
 ## Where you have an account at Discord
 

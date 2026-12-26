@@ -4,15 +4,18 @@ A page of [the runner's specification](../runner.md); how the runner decides how
 
 ## The agent's status at Discord
 
-Written from Discord's documentation of a presence and of the typing indicator, and tested against an invented connection and invented answers: neither was seen at Discord yet.
+Written from Discord's documentation of a presence and of the typing indicator, and tested against an invented connection and invented answers.
+The words were seen at Discord (2026-12-26), on a phone at once and in a browser some while later, an emoji among them as it is.
 
 Discord has two places for how an agent stands ([ADR-0170](../../adr/messenger.md)), and the source uses both ([ADR-0327](../../adr/messenger-discord.md)): the words beside the bot's name, and the sign that the bot types.
 
 - **The words** are the bot's custom status.
-  `thinking`, `working` and `limited` are shown with the source's own words, `Thinking`, `Working · a bit slow to reply` and `Recharging`, in the workspace's language where the package speaks it, or with the words `runner.json` names under `status` ([`runner.json`](runner-json.md)).
-  `limited` says the moment the agent is back after them where the product named one (`Recharging · back at 05:40`), and leaves it out where the two together are more than a status holds.
+  `thinking`, `working` and `limited` are shown with the source's own words behind an emoji, `💭 Thinking`, `🛠️ Working · a bit slow to reply` and `🪫 Recharging`, in the workspace's language where the package speaks it, or with the words `runner.json` names under `status` ([`runner.json`](runner-json.md)).
+  `limited` says the moment the agent is back after them where the product named one (`🪫 Recharging · back at 05:40`), and leaves it out where the two together are more than a status holds.
   The words are one line of a hundred characters at the most.
-  A bot's status carries no emoji, so the emoji `runner.json` names is left out.
+  Discord lets no bot fill the field a status has for its emoji, and shows one among the words, so it stands there as a character.
+  It is the one `runner.json` names, where that is among the names the package knows the character of (`status-emoji.ts`: the likely ones, `:eyes:`, `:hourglass:`, `:coffee:`), and the source's own otherwise, for an emoji of a workspace's own say.
+  None is put before words that begin with one of their own, nor where the two together are more than a status holds.
   `idle` takes the words away, and the bot stays shown as there.
 - **They are sent over the connection the source listens on**, since Discord takes a presence over the gateway and by no call: `show` finds the connection its own source holds, by what the source keeps, which the runner hands to both.
   A presence is sent only where its words are others than those that stand, four within twenty seconds at the most, and what the runner said meanwhile is not sent: the latest is, when its turn comes.

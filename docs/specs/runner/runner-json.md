@@ -105,7 +105,7 @@ In the desk, the working directory the runner is started in; written by setup, t
   ```
 
   `after` is the seconds a turn is given, a whole number from 5 to 600.
-  An `emoji` is named between colons as a messenger spells one (`:hourglass:`, small letters, digits, `_`, `+` and `-`), never the character itself.
+  An `emoji` is named between colons as a messenger spells one (`:hourglass:`, small letters, digits, `_`, `+` and `-`), never the character itself; at Discord it is shown as the character, where the package knows it ([The agent's status at Discord](discord-status-and-sending.md#the-agents-status-at-discord)).
   A `text` is one line of plain words, a hundred characters at the most, and sixty for `limited`, whose words go on with `back` where the moment the agent is back is known: a few words, twenty-four characters at the most, with `{time}` in them once, which stands for that moment.
   Anything else under `status`, a key the runner does not know among it, is refused with the rest of the file, in words that say which and why (`runner.json: status.thinking.emoji: is an emoji by its name between colons, as :hourglass:`).
 - `jobs`, left out of the example: the commands the runner runs by itself at an interval, which cost no turn and wake the agent only where one fails or writes ([Jobs](jobs.md), [ADR-0295](../../adr/runner.md)).

@@ -2,6 +2,7 @@ import * as z from "zod/mini";
 import { en } from "../i18n/en.js";
 import { ko } from "../i18n/ko.js";
 import { withoutForbiddenCodePoints } from "../text.js";
+import { STATUS_EMOJI } from "./status-emoji.js";
 import type { AgentStatus, WakeSource } from "./types.js";
 
 // How the `slack` wake source shows an agent account's status (ADR-0170): the member's own
@@ -17,12 +18,6 @@ const SLACK_STATUS_SCOPE = "users.profile:write";
 type Host = Parameters<NonNullable<WakeSource["show"]>>[0];
 type Options = Parameters<NonNullable<WakeSource["show"]>>[2];
 
-/** The emoji of each state where the desk names none. */
-const EMOJI = {
-  thinking: ":thought_balloon:",
-  working: ":hammer_and_wrench:",
-  limited: ":low_battery:",
-} as const;
 /** The most a status says at the messenger, in characters. */
 const MAX_TEXT = 100;
 /**
@@ -148,14 +143,14 @@ function lookOf(status: AgentStatus, options: Options, now: number): Look | unde
   if (status.state !== "limited") {
     const said = options.words[status.state];
     return {
-      emoji: said?.emoji ?? EMOJI[status.state],
+      emoji: said?.emoji ?? STATUS_EMOJI[status.state],
       text: plain(said?.text ?? own[status.state]),
       expires: seconds + (status.state === "thinking" ? THINKING_S : WORKING_S),
       fixed: false,
     };
   }
   const said = options.words.limited;
-  const emoji = said?.emoji ?? EMOJI.limited;
+  const emoji = said?.emoji ?? STATUS_EMOJI.limited;
   const text = plain(said?.text ?? own.limited);
   if (status.until === undefined || status.until <= now) {
     return { emoji, text, expires: seconds + LIMITED_S, fixed: false };

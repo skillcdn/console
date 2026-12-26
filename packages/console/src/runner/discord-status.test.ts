@@ -91,7 +91,12 @@ describe("showDiscordStatus: the words beside the bot's name", () => {
     await t.show({ state: "working" });
     await t.show({ state: "limited" });
     await t.show({ state: "idle" });
-    expect(t.presences()).toEqual(["Thinking", "Working · a bit slow to reply", "Recharging", ""]);
+    expect(t.presences()).toEqual([
+      "💭 Thinking",
+      "🛠️ Working · a bit slow to reply",
+      "🪫 Recharging",
+      "",
+    ]);
     expect(t.socket().sent.at(-1)).toEqual({
       op: 3,
       d: { since: null, activities: [], status: "online", afk: false },
@@ -100,7 +105,7 @@ describe("showDiscordStatus: the words beside the bot's name", () => {
       op: 3,
       d: {
         since: null,
-        activities: [{ type: 4, name: "Custom Status", state: "Recharging" }],
+        activities: [{ type: 4, name: "Custom Status", state: "🪫 Recharging" }],
         status: "online",
         afk: false,
       },
@@ -111,10 +116,10 @@ describe("showDiscordStatus: the words beside the bot's name", () => {
   it("says when the agent is back, where the product named the moment", async () => {
     const t = await connected();
     await t.show({ state: "limited", until: t.now() + 60 * 60_000 });
-    expect(t.presences()).toEqual(["Recharging · back at 05:40"]);
+    expect(t.presences()).toEqual(["🪫 Recharging · back at 05:40"]);
     // A moment that is past is none to say.
     await t.show({ state: "limited", until: t.now() - 1 });
-    expect(t.presences()).toEqual(["Recharging · back at 05:40", "Recharging"]);
+    expect(t.presences()).toEqual(["🪫 Recharging · back at 05:40", "🪫 Recharging"]);
     await t.end();
   });
 
@@ -123,16 +128,16 @@ describe("showDiscordStatus: the words beside the bot's name", () => {
       const t = await connected();
       await t.show({ state: "thinking" }, { language });
       await t.show({ state: "limited", until: t.now() + 60_000 }, { language });
-      expect(t.presences(), language).toEqual(["생각 중", "충전 중 · 05:40에 돌아와요"]);
+      expect(t.presences(), language).toEqual(["💭 생각 중", "🪫 충전 중 · 05:40에 돌아와요"]);
       await t.end();
     }
     const t = await connected();
     await t.show({ state: "thinking" }, { language: "fr" });
-    expect(t.presences()).toEqual(["Thinking"]);
+    expect(t.presences()).toEqual(["💭 Thinking"]);
     await t.end();
   });
 
-  it("shows the desk's words, and no emoji of it", async () => {
+  it("shows the desk's words, behind the desk's emoji as a character and in no field of its own", async () => {
     const t = await connected();
     const words = {
       thinking: { emoji: ":brain:", text: "Reading" },
@@ -143,12 +148,26 @@ describe("showDiscordStatus: the words beside the bot's name", () => {
     await t.show({ state: "working" }, { words });
     await t.show({ state: "limited", until: t.now() + 60_000 }, { words });
     expect(t.presences()).toEqual([
-      "Reading",
-      "Working · a bit slow to reply",
-      "Out · until 05:40",
+      "🧠 Reading",
+      "🔨 Working · a bit slow to reply",
+      "💤 Out · until 05:40",
     ]);
     expect(JSON.stringify(t.socket().sent)).not.toContain(":brain:");
     expect(JSON.stringify(t.socket().sent)).not.toContain("emoji");
+    await t.end();
+  });
+
+  it("shows the source's emoji for a name it does not know, and none before words that begin with one", async () => {
+    const t = await connected();
+    for (const words of [
+      { thinking: { emoji: ":our_own_logo:" } },
+      { thinking: { emoji: ":constructor:", text: "Reading" } },
+      { thinking: { emoji: ":brain:", text: "🛠️ Reading" } },
+      { thinking: { text: "🇰🇷 Reading" } },
+    ]) {
+      await t.show({ state: "thinking" }, { words });
+    }
+    expect(t.presences()).toEqual(["💭 Thinking", "💭 Reading", "🛠️ Reading", "🇰🇷 Reading"]);
     await t.end();
   });
 
@@ -161,12 +180,17 @@ describe("showDiscordStatus: the words beside the bot's name", () => {
     const [words] = t.presences();
     expect(words).toBe(`line oneline two${"x".repeat(84)}`);
     expect([...(words ?? "")]).toHaveLength(100);
-    // The moment is left out where the two together are more than a status holds.
-    await t.show(
-      { state: "limited", until: t.now() + 60_000 },
-      { words: { limited: { text: "y".repeat(95) } } },
-    );
-    expect(t.presences().at(-1)).toBe("y".repeat(95));
+    // The moment is left out where the two together are more than a status holds, and the emoji.
+    for (const [length, shown] of [
+      [95, `🪫 ${"y".repeat(95)}`],
+      [99, "y".repeat(99)],
+    ] as const) {
+      await t.show(
+        { state: "limited", until: t.now() + 60_000 },
+        { words: { limited: { text: "y".repeat(length) } } },
+      );
+      expect(t.presences().at(-1)).toBe(shown);
+    }
     // Words that come to nothing show nothing.
     await t.show({ state: "working" }, { words: { working: { text: " \n " } } });
     expect(t.presences().at(-1)).toBe("");
@@ -180,7 +204,7 @@ describe("showDiscordStatus: the words beside the bot's name", () => {
     await t.show({ state: "thinking" });
     await t.show({ state: "thinking" });
     await t.show({ state: "thinking" });
-    expect(t.presences()).toEqual(["Thinking"]);
+    expect(t.presences()).toEqual(["💭 Thinking"]);
     await t.end();
   });
 
@@ -203,11 +227,11 @@ describe("showDiscordStatus: the words beside the bot's name", () => {
     await t.pass(1);
     await Promise.all(waiting);
     expect(t.presences()).toEqual([
-      "Thinking",
-      "Working · a bit slow to reply",
+      "💭 Thinking",
+      "🛠️ Working · a bit slow to reply",
       "",
-      "Thinking",
-      "Recharging",
+      "💭 Thinking",
+      "🪫 Recharging",
     ]);
     await t.end();
   });
@@ -228,7 +252,7 @@ describe("showDiscordStatus: the words beside the bot's name", () => {
     const t = await connected();
     await t.show({ state: "working" });
     await t.show({ state: "idle", last: true });
-    expect(t.presences()).toEqual(["Working · a bit slow to reply"]);
+    expect(t.presences()).toEqual(["🛠️ Working · a bit slow to reply"]);
     await t.end();
   });
 
@@ -260,7 +284,7 @@ describe("showDiscordStatus: a connection that is not there, or is another", () 
     await t.settle();
     expect(t.socket().sent[0]).toHaveProperty("d.presence", {
       since: null,
-      activities: [{ type: 4, name: "Custom Status", state: "Working · a bit slow to reply" }],
+      activities: [{ type: 4, name: "Custom Status", state: "🛠️ Working · a bit slow to reply" }],
       status: "online",
       afk: false,
     });
@@ -286,7 +310,7 @@ describe("showDiscordStatus: a connection that is not there, or is another", () 
     await t.show({ state: "thinking" });
     t.socket().say(hello());
     await t.settle();
-    expect(t.socket().sent[0]).toHaveProperty("d.presence.activities.0.state", "Thinking");
+    expect(t.socket().sent[0]).toHaveProperty("d.presence.activities.0.state", "💭 Thinking");
     // Discord takes the session not: nothing is shown, and nothing says that it is.
     t.socket().say({ op: 9, d: false });
     await t.settle();
@@ -299,7 +323,7 @@ describe("showDiscordStatus: a connection that is not there, or is another", () 
     await t.pass(3000 + 2500);
     t.socket().say(hello());
     await t.settle();
-    expect(t.socket().sent[0]).toHaveProperty("d.presence.activities.0.state", "Thinking");
+    expect(t.socket().sent[0]).toHaveProperty("d.presence.activities.0.state", "💭 Thinking");
     t.socket().say(ready());
     await t.settle();
     await t.show({ state: "thinking" });
@@ -316,7 +340,7 @@ describe("showDiscordStatus: a connection that is not there, or is another", () 
   it("says once that nothing is shown while a connection is away, and once that it is again", async () => {
     const t = await connected();
     await t.show({ state: "thinking" });
-    expect(t.presences()).toEqual(["Thinking"]);
+    expect(t.presences()).toEqual(["💭 Thinking"]);
     t.socket().end(4000);
     await t.settle();
     await t.show({ state: "thinking" });
@@ -326,10 +350,10 @@ describe("showDiscordStatus: a connection that is not there, or is another", () 
     t.socket().say(dispatch("RESUMED", {}, 2));
     await t.settle();
     // Said again once the session was gone on with, and by nobody twice.
-    expect(t.presences()).toEqual(["Thinking"]);
+    expect(t.presences()).toEqual(["💭 Thinking"]);
     await t.show({ state: "thinking" });
     await t.show({ state: "thinking" });
-    expect(t.presences()).toEqual(["Thinking"]);
+    expect(t.presences()).toEqual(["💭 Thinking"]);
     expect(t.log).toEqual([
       "the discord wake source is connected",
       "the discord wake source's connection was closed (4000); it connects again",
@@ -351,7 +375,7 @@ describe("showDiscordStatus: a connection that is not there, or is another", () 
     await t.settle();
     expect(t.socket().sent[0]).toHaveProperty(
       "d.presence.activities.0.state",
-      "Working · a bit slow to reply",
+      "🛠️ Working · a bit slow to reply",
     );
     t.socket().say(ready(1, { session_id: "session-two" }));
     await t.settle();
@@ -434,7 +458,7 @@ describe("showDiscordStatus: a connection that is not there, or is another", () 
     expect(t.presences()).toEqual([]);
     await t.pass(1);
     await said;
-    expect(t.presences()).toEqual(["Recharging"]);
+    expect(t.presences()).toEqual(["🪫 Recharging"]);
     await t.end();
   });
 
@@ -454,14 +478,14 @@ describe("showDiscordStatus: a connection that is not there, or is another", () 
     await t.end();
     discordShowsAgain(t.kept);
     await t.settle();
-    expect(t.presences()).toEqual(["Thinking"]);
+    expect(t.presences()).toEqual(["💭 Thinking"]);
   });
 
   it("keeps the status of two accounts apart", async () => {
     const one = await connected();
     const other = await connected();
     await one.show({ state: "thinking" });
-    expect(one.presences()).toEqual(["Thinking"]);
+    expect(one.presences()).toEqual(["💭 Thinking"]);
     expect(other.presences()).toEqual([]);
     await one.end();
     await other.end();
