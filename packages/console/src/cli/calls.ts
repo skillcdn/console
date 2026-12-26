@@ -23,15 +23,26 @@ export interface WrittenCalls {
 /**
  * Why a word after an `@` tells nobody: `several` who may work in the project are called so, or
  * `nobody` is, or a member who may not work there, `elsewhere`; or it was `unread`, since it
- * stands right after a name of several words that the console knows nobody of the project by.
+ * stands right after a name of several words that the console knows nobody of the project by; or
+ * it is `past` as many as a comment keeps; or a console of another version reads it `otherwise`.
  */
-export type WhyUncalled = "several" | "elsewhere" | "nobody" | "unread";
+export type WhyUncalled = "several" | "elsewhere" | "nobody" | "unread" | "past" | "otherwise";
 
 export interface UncalledWord {
   /** As written: the whole name where a member is called so, and else the one word. */
   readonly word: string;
-  /** Left out where it is not known who may work in the project. */
-  readonly why?: WhyUncalled;
+  /** The reason, or each that it may be where that is all that is known. */
+  readonly why: readonly WhyUncalled[];
+}
+
+/** What the writer sees of the members, and of the console that read the calls. */
+export interface SeenByWriter<T> {
+  /** Who may work in the project; nothing where that is not known. */
+  readonly within: readonly T[] | undefined;
+  /** Who may not. */
+  readonly outside: readonly T[];
+  /** Whether the console reads calls as this command does: it is of the same version. */
+  readonly alike: boolean;
 }
 
 export interface CallsCameTo<T> {
@@ -58,45 +69,75 @@ const namesAs = <T>(members: readonly NameableMember[], of: T) =>
   [...namesOfMembers(members).held.keys()].map((name) => [name, of] as const);
 
 /**
- * What looks like a call and was kept for nobody. Read by the names that were kept and by the
- * writer's own, since a call may stand right after the end of another (`@io/@mira`).
+ * What looks like a call and was kept for nobody. Read by the names that were `kept` and by the
+ * writer's `own`, since a call may stand right after the end of another (`@io/@mira`).
  */
 function strays({ body, author, mentions }: WrittenCalls) {
   const kept = keptPlaces(body, mentions);
   const read = mentionsIn(
     body,
-    mentionNames([...mentions.map(({ as }) => [as, true] as const), ...namesAs([author], true)]),
+    mentionNames<"kept" | "own">([
+      ...mentions.map(({ as }) => [as, "kept"] as const),
+      ...namesAs([author], "own" as const),
+    ]),
   );
   return {
     named: read.named.filter(({ start }) => !kept.has(start)),
     unknown: read.unknown.filter(({ start }) => !kept.has(start)),
+    doubtful: read.doubtful.filter((start) => !kept.has(start)),
   };
 }
 
 /** Whether all that looks like a call in a comment was kept, so that there is no more to say of it. */
-export const allKept = (written: WrittenCalls): boolean => {
+export const allKept = (written: WrittenCalls): boolean =>
+  Object.values(strays(written)).every((places) => places.length === 0);
+
+/** Whether a comment names as many as it keeps, so that one more is not among them. */
+const isFull = ({ mentions }: WrittenCalls): boolean => mentions.length >= MAX_COMMENT_MENTIONS;
+const pastOf = (written: WrittenCalls) => (isFull(written) ? (["past"] as const) : []);
+
+/** What is known of the calls where who may work in the project is not. */
+function uncalledAlone(written: WrittenCalls, alike: boolean): UncalledWord[] {
   const { named, unknown } = strays(written);
-  return named.length === 0 && unknown.length === 0;
-};
+  const past = pastOf(written);
+  const otherwise = alike ? [] : (["otherwise"] as const);
+  // As the console reads them, which does not know the writer's own name there.
+  const read = mentionsIn(
+    written.body,
+    mentionNames(written.mentions.map(({ as }) => [as, true] as const)),
+  );
+  const here = new Set([...read.named, ...read.unknown].map(({ start }) => start));
+  const places = [
+    // A name that was kept stands there and was not kept there: it begins a longer one, of
+    // several. A console that reads otherwise may have passed over the name itself, whose member
+    // is told by the other call.
+    ...named
+      .filter(({ start, of }) => alike && of === "kept" && here.has(start))
+      .map(({ start, as }) => ({ start, word: `${as} …`, why: ["several", ...past] as const })),
+    ...unknown.map(({ start, word }) => ({
+      start,
+      word,
+      why: here.has(start)
+        ? (["nobody", "several", ...past, ...otherwise] as const)
+        : (["unread"] as const),
+    })),
+  ].sort((one, other) => one.start - other.start);
+  return eachOnce(places, ({ word }) => word).map(({ start: _, ...one }) => one);
+}
 
 /**
- * What the calls came to, read among those the writer sees: `within` who may work in the project
- * and `outside` who may not; nothing of why where who may is not known. The longest name that
- * stands after an `@` says whose it is, and of two that are the same, that of one in the project
- * goes before the writer's, and the writer's before one outside. A call by the writer's own name
- * is no mistake.
+ * What the calls came to, read among those the writer sees; no more than is known without them
+ * where who may work in the project is not. The longest name that stands after an `@` says whose
+ * it is, and of two that are the same, that of one in the project goes before the writer's, and
+ * the writer's before one outside. A call by the writer's own name is no mistake.
  */
 export function callsCameTo<T extends NameableMember>(
   written: WrittenCalls,
-  seen: { readonly within: readonly T[]; readonly outside: readonly T[] } | undefined,
+  seen: SeenByWriter<T>,
 ): CallsCameTo<T> {
   const { body, author, mentions } = written;
-  if (seen === undefined) {
-    const words = strays(written).unknown;
-    return {
-      past: [],
-      uncalled: eachOnce(words, ({ word }) => word).map(({ word }) => ({ word })),
-    };
+  if (seen.within === undefined) {
+    return { past: [], uncalled: uncalledAlone(written, seen.alike) };
   }
   const others = (members: readonly T[]) => members.filter(({ id }) => id !== author.id);
   const names = namesOfMembers(others(seen.within));
@@ -115,7 +156,7 @@ export function callsCameTo<T extends NameableMember>(
   );
   const kept = keptPlaces(body, mentions);
   const told = new Set(mentions.map(({ id }) => id));
-  const full = mentions.length >= MAX_COMMENT_MENTIONS;
+  const full = isFull(written);
   const past: T[] = [];
   const uncalled: UncalledWord[] = [];
   const places = [
@@ -127,17 +168,20 @@ export function callsCameTo<T extends NameableMember>(
       continue;
     }
     if (typeof of === "string") {
-      uncalled.push({ word, why: of });
-    } else if (!here.has(start)) {
-      // Whoever another call of the comment names is told all the same.
-      if (!told.has(of.id)) {
-        uncalled.push({ word, why: "unread" });
-      }
-    } else if (!full) {
-      // The console named nobody by it, so it is the name of another too, whom the writer does not see.
-      uncalled.push({ word, why: "several" });
+      uncalled.push({ word, why: [of] });
+    } else if (here.has(start) && seen.alike && !full) {
+      // A console that reads as this command does named nobody by it, so it is the name of
+      // another too, whom the writer does not see.
+      uncalled.push({ word, why: ["several"] });
     } else if (!told.has(of.id)) {
-      past.push(of);
+      // Whoever another call of the comment names is told all the same.
+      if (!here.has(start)) {
+        uncalled.push({ word, why: ["unread"] });
+      } else if (seen.alike) {
+        past.push(of);
+      } else {
+        uncalled.push({ word, why: ["several", ...pastOf(written), "otherwise"] });
+      }
     }
   }
   return {

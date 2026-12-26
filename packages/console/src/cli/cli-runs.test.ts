@@ -863,6 +863,16 @@ describe("the console command", () => {
     expect(closed.out()).toBe(
       "Commented on #7 Fix the parser.\n@oi tells nobody: nobody who may work in the project is called so, or several are.\n",
     );
+    // The writer's own name is one the console does not know there, and reads no call after.
+    const own = {
+      ...answered,
+      author: { ...PERSON, name: "Alice Moon" },
+      body: "@Alice Moon/@bob",
+      mentions: [],
+    };
+    expect((await fakeConsole(routes(own)).cli('comment 7 "@Alice Moon/@bob"')).out()).toBe(
+      "Commented on #7 Fix the parser.\n@bob tells nobody: no call is read right after the name before it, put a space before the @.\n",
+    );
     const older = await fakeConsole(routes(answered)).cli('comment 7 "@oi look"');
     expect(older.out()).toBe("Commented on #7 Fix the parser.\n");
   });

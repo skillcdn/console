@@ -774,11 +774,32 @@ describe("what a command that wrote on a task answers", () => {
     ).toBe("\nIt names alice, @mira, who are told, unless they turned that off.");
     const lines = formatCalls(
       [],
-      Array.from({ length: 7 }, (_, at) => ({ word: `w${at}`, near: [] })),
+      Array.from({ length: 7 }, (_, at) => ({
+        word: `w${at}`,
+        near: [],
+        why: ["nobody"] as const,
+      })),
     ).split("\n");
     // A line each for five, and the rest counted: hostile words fill no screen.
     expect(lines).toHaveLength(7);
     expect(lines[6]).toBe("2 more words after an @ tell nobody either.");
+    // One reason as it is, and of several there may be each.
+    for (const [why, said] of [
+      [["nobody"], "nobody who may work in the project is called so"],
+      [["nobody", "several"], "nobody who may work in the project is called so, or several are"],
+      [
+        ["nobody", "several", "past", "otherwise"],
+        "nobody who may work in the project is called so, several are, it is past the 50 a comment keeps, or this console, of another version than the command, reads no call there: put a space on each side of it",
+      ],
+      [
+        ["several", "past"],
+        "several who may work in the project are called so, or it is past the 50 a comment keeps",
+      ],
+    ] as const) {
+      expect(formatCalls([], [{ word: "bob", why, near: ["bob"] }])).toBe(
+        `\n@bob tells nobody: ${said}. Near it: bob`,
+      );
+    }
     // Whom a comment names past what it keeps is said as well, on one line, and none of it more.
     const left = (length: number) =>
       formatCalls(

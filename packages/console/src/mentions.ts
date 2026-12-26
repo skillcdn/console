@@ -43,7 +43,7 @@ export interface MentionPlace<T> {
 /** What looks like a call in a text and names nobody: where its `@` stands, and the word after it. */
 export interface UnknownPlace {
   readonly start: number;
-  /** As written; a name that may be for two whole, and else the one word. */
+  /** As written; a name that may be for two whole, and else the one word, without a particle told from it by its script. */
   readonly word: string;
   /** Whether it is a name that may be for two of those there are, and so names neither. */
   readonly shared: boolean;
@@ -52,6 +52,8 @@ export interface UnknownPlace {
 export interface MentionsRead<T> {
   readonly named: readonly MentionPlace<T>[];
   readonly unknown: readonly UnknownPlace[];
+  /** Where the `@` stands of what begins with a figure and names nobody: a name, or a time (`@3pm`). */
+  readonly doubtful: readonly number[];
 }
 
 /**
@@ -69,6 +71,20 @@ const LETTER = /[\p{L}\p{N}\p{M}]/u;
  */
 const RUN_ON =
   /[\p{scx=Hangul}\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}]/u;
+
+/** What an emoji ends with that is a sign over another character: `⚠️`, and `ℹ️` and `1️⃣`, whose letter and figure are of no word. */
+const DRAWN = /^(?:\ufe0e|\ufe0f|\u20e3)$/;
+/** A figure in a circle, or the like, which numbers what stands after it: `①@mira`. */
+const NUMBERS = /\p{No}/u;
+/** Such a figure, or `2️⃣`, right before a call, which is of no word before it: the `②` of `①@mira②@bob`. */
+const NUMBERS_NEXT = /(?:\p{No}|\p{N}\ufe0f?\u20e3)[*_~]*@/uy;
+/** The marks of emphasis. */
+const MARK = /[*_~]/;
+/** The word after an `@`, up to what numbers the next call. */
+const WORD = new RegExp(
+  `^[\\p{L}\\p{N}](?:(?!${NUMBERS_NEXT.source})[\\p{L}\\p{N}\\p{M}_.@-])*`,
+  "u",
+);
 
 /** A text without regard to case, every character where it was. */
 function folded(text: string): string {
@@ -90,28 +106,51 @@ const charBefore = (text: string, at: number): string => {
   return last >= 0xdc00 && last <= 0xdfff && at > 1 ? charAt(text, at - 2) : text.charAt(at - 1);
 };
 
-/** Whether a character goes on with the word before it. */
-const goesOn = (char: string): boolean => char === "_" || (LETTER.test(char) && !RUN_ON.test(char));
+/** Whether a character is of a word whose script parts it from the next. */
+const parted = (char: string): boolean => LETTER.test(char) && !RUN_ON.test(char);
 
-/**
- * Whether a name that is written up to a place ends there, and is not the beginning of another
- * word. A `_` goes on with it where a letter follows, and is a mark of emphasis where none does.
- */
-function endsAt(text: string, end: number): boolean {
-  if (!goesOn(charBefore(text, end))) {
-    return true;
-  }
-  let marks = end;
+/** Whether a word goes on at a place. A `_` goes on with it where a letter follows, and is a mark of emphasis where none does. */
+function goesOnAt(text: string, at: number): boolean {
+  let marks = at;
   while (text.charAt(marks) === "_") {
     marks += 1;
   }
   const next = charAt(text, marks);
-  return marks > end
-    ? !LETTER.test(next)
-    : !goesOn(next) && !(/^[-./@]$/.test(next) && goesOn(charAt(text, end + 1)));
+  NUMBERS_NEXT.lastIndex = marks;
+  if (NUMBERS_NEXT.test(text)) {
+    return false;
+  }
+  return marks > at
+    ? LETTER.test(next)
+    : parted(next) && !DRAWN.test(text.charAt(marks + next.length));
 }
 
-/** Whether the `@` at a place begins a word; `ended` is where the call before it did, whether or not it names anyone, for `@io/@mira`. */
+/** Whether a name that is written up to a place ends there, and is not the beginning of another word. */
+function endsAt(text: string, end: number): boolean {
+  const last = charBefore(text, end);
+  return (
+    (last !== "_" && !parted(last)) ||
+    // A call begins right after such a sign, and so the name that ends in it is over there.
+    (text.charAt(end) === "@" && (NUMBERS.test(last) || DRAWN.test(last))) ||
+    !goesOnAt(text, /^[-./@]$/.test(text.charAt(end)) ? end + 1 : end)
+  );
+}
+
+/**
+ * Where a call ends with what goes with its name, a particle and the marks of its emphasis, so
+ * that one after a `/` there is read: `@io님/@mira`, `**@io**님/@mira`.
+ */
+function pastCall(text: string, end: number): number {
+  let at = end;
+  for (const goes of [LETTER, MARK, RUN_ON]) {
+    for (let char = charAt(text, at); goes.test(char); char = charAt(text, at)) {
+      at += char.length;
+    }
+  }
+  return at;
+}
+
+/** Whether the `@` at a place begins a word; `ended` is where the call before it did (`pastCall`), whether or not it names anyone. */
 function beginsAt(text: string, at: number, ended: number): boolean {
   // A `_` before it is a mark of emphasis where no letter stands before that.
   let marks = at;
@@ -122,7 +161,10 @@ function beginsAt(text: string, at: number, ended: number): boolean {
   if (before === "/" && marks - 1 === ended) {
     return true;
   }
-  if (LETTER.test(before) || /^[./@-]$/.test(before)) {
+  if (
+    /^[./@-]$/.test(before) ||
+    (LETTER.test(before) && !DRAWN.test(before) && !NUMBERS.test(before))
+  ) {
     return false;
   }
   if (marks < at) {
@@ -192,17 +234,38 @@ export function namesOfMembers<T extends NameableMember>(members: readonly T[]):
   ]);
 }
 
-/** The word after an `@` that names nobody, where it looks like a call: not `@types/node`, nor a word without end. */
-function wordAt(text: string, at: number): string | undefined {
-  const word =
-    /^\p{L}[\p{L}\p{N}\p{M}_.@-]*/u.exec(text.slice(at, at + WORD_AT_MOST + 1))?.[0] ?? "";
+/**
+ * A word without the particle at its end, where its script tells the one from the other:
+ * `everyone` of `everyone은`. Never one that would have been read as a name there, so `io_에게`
+ * stays whole, nor of a word that holds both otherwise: `개발1팀`.
+ */
+function calledIn(word: string): string {
+  const all = Array.from(word);
+  const from = all.findIndex((char) => RUN_ON.test(char));
+  return LETTER.test(all[from - 1] ?? "") && all.slice(from).every((char) => RUN_ON.test(char))
+    ? all.slice(0, from).join("")
+    : word;
+}
+
+/**
+ * The word after an `@` that names nobody, where it looks like a call, and where what is written
+ * together with it ends: not `@types/node`, nor a word without end. One that begins with a figure
+ * may be a name or a time.
+ */
+function wordAt(
+  text: string,
+  at: number,
+): { word: string; end: number; doubtful: boolean } | undefined {
+  const word = WORD.exec(text.slice(at, at + WORD_AT_MOST + 1))?.[0] ?? "";
   if (word === "" || word.length > WORD_AT_MOST) {
     return undefined;
   }
   const next = at + word.length;
-  return text.charAt(next) === "/" && goesOn(charAt(text, next + 1))
-    ? undefined
-    : word.replace(/[_.@-]+$/, "");
+  if (text.charAt(next) === "/" && goesOnAt(text, next + 1)) {
+    return undefined;
+  }
+  const bare = word.replace(/[_.@-]+$/, "");
+  return { word: calledIn(bare), end: at + bare.length, doubtful: /^\p{N}/u.test(word) };
 }
 
 /**
@@ -236,6 +299,7 @@ function mentionsInText<T>(text: string, names: MentionNames<T>): MentionsRead<T
   const low = folded(source);
   const named: MentionPlace<T>[] = [];
   const unknown: UnknownPlace[] = [];
+  const doubtful: number[] = [];
   let ended = -1;
   let looked = 0;
   let from = 0;
@@ -255,10 +319,14 @@ function mentionsInText<T>(text: string, names: MentionNames<T>): MentionsRead<T
     });
     const place = stood[start] ?? start;
     if (length === undefined) {
-      const word = wordAt(source, from);
-      if (word !== undefined) {
-        ended = from + word.length;
-        unknown.push({ start: place, word, shared: false });
+      const called = wordAt(source, from);
+      if (called !== undefined) {
+        ended = pastCall(source, called.end);
+        if (called.doubtful) {
+          doubtful.push(place);
+        } else {
+          unknown.push({ start: place, word: called.word, shared: false });
+        }
       }
       continue;
     }
@@ -271,12 +339,9 @@ function mentionsInText<T>(text: string, names: MentionNames<T>): MentionsRead<T
       named.push({ start: place, as, of });
     }
     from = end;
-    // The call ends after what goes with the name, a particle say: `@io님/@mira님`.
-    for (ended = end; LETTER.test(charAt(source, ended)); ) {
-      ended += charAt(source, ended).length;
-    }
+    ended = pastCall(source, end);
   }
-  return { named, unknown };
+  return { named, unknown, doubtful };
 }
 
 // What a comment holds that calls nobody: code, what someone else said, an address. Left blank
@@ -292,8 +357,8 @@ const FENCE = /^(`{3,}(?=[^`]*$)|~{3,})/;
 const ALONE = /^(?:#{1,6}(?:[ \t]|$)|([-*_])[ \t]*(?:\1[ \t]*){2,}$)/;
 /** The line under a paragraph that makes a heading of it. */
 const UNDER = /^(?:=+|-+)$/;
-/** The line under the head of a table, which has a bar in it. */
-const TABLE = /^(?=.*\|)\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?$/;
+/** The line under the head of a table, which has a bar or a colon in it. */
+const TABLE = /^(?=.*[|:])\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?$/;
 /** How many columns further in than what it stands in a line is code. */
 const CODE_FROM = 4;
 /** What a quoted line begins with, before its words: the marks of quotations and of items in them. */
@@ -305,7 +370,9 @@ const quotedAlone = (words: string, open: boolean): boolean => {
     said === "" || FENCE.test(said) || ALONE.test(said) || (!open && /^(?: {4}|\t)/.test(words))
   );
 };
-const ADDRESS = /(?:[a-z][a-z0-9+.-]{0,30}:\/\/|www\.)[^\s<>\0]+|\]\([^()\n\0]*\)/gi;
+/** An address as it is, and what a link's words lead to: a place with no space in it, or in brackets of its own, and a title. */
+const ADDRESS =
+  /(?:[a-z][a-z0-9+.-]{0,30}:\/\/|www\.)[^\s<>\0]+|\]\(\s*(?:(?:<[^<>\n\0]*>|(?!<)(?:[^\s()\0]|\([^\s()\0]*\))+)(?:\s+(?:"(?:[^"\\\0]|\\[^\0])*"|'(?:[^'\\\0]|\\[^\0])*'|\((?:[^()\\\0]|\\[^\0])*\)))?\s*)?\)/gi;
 
 const blank = (text: string): string => "\0".repeat(text.length);
 
@@ -347,6 +414,29 @@ function paragraphRead(text: string): string {
   return (read + text.slice(from)).replaceAll(ADDRESS, blank);
 }
 
+/** Where the bars stand that part the cells of a table's row: one behind a backslash is a cell's own. */
+const barsIn = (row: string): number[] =>
+  [...row.matchAll(/\\[\\|]|\|/g)].flatMap(({ 0: found, index }) => (found === "|" ? [index] : []));
+
+/** How many cells a table's row has, those of the bars around it not among them. */
+function cellsIn(row: string): number {
+  const said = row.trim();
+  const bars = barsIn(said);
+  const around = Number(bars[0] === 0) + Number(bars.at(-1) === said.length - 1);
+  return bars.length + 1 - around;
+}
+
+/** A table's row, whose cells are each read alone: neither code nor an address goes on over a bar. */
+function rowRead(row: string): string {
+  let from = 0;
+  const cells = [...barsIn(row), row.length].map((bar) => {
+    const cell = paragraphRead(row.slice(from, bar));
+    from = bar + 1;
+    return cell;
+  });
+  return cells.join("\0");
+}
+
 /** Where a line goes on after the white space at a place, and in which column: a tab ends at each fourth. */
 function wordsFrom(line: string, from: number, start: number): { at: number; column: number } {
   let at = from;
@@ -363,16 +453,22 @@ interface ParagraphLine {
   readonly quoted: boolean;
 }
 
-/** The lines of one paragraph, read as one: what is code or an address may go on over their ends. */
-function linesRead(lines: readonly ParagraphLine[]): string {
+/**
+ * The lines of one paragraph, read as one: what is code or an address may go on over their ends.
+ * From `head` on they are the rows of a table.
+ */
+function linesRead(lines: readonly ParagraphLine[], head = lines.length): string {
   let whole = "";
-  for (const [at, { line }] of lines.entries()) {
+  for (const [at, { line }] of lines.slice(0, head).entries()) {
     const over = lines[at - 1]?.line;
     // A line with a bar may be a table's row, and no name goes on from one row into the next.
     const end = over === undefined ? "" : (over + line).includes("|") ? "\0" : "\n";
     whole += end + line;
   }
-  const read = paragraphRead(whole);
+  const read = [
+    ...(head > 0 ? [paragraphRead(whole)] : []),
+    ...lines.slice(head).map(({ line }) => rowRead(line)),
+  ].join("\0");
   let said = "";
   for (const { line, quoted } of lines) {
     const part = read.slice(said.length, said.length + line.length + 1);
@@ -388,8 +484,10 @@ function callsRead(markdown: string): string {
     read += said + end;
   };
   let paragraph: ParagraphLine[] = [];
-  /** Whether the paragraph is a table, under whose rows any item may begin. */
-  let table = false;
+  /** Which line of the paragraph is the head of a table, under whose rows any item may begin. */
+  let table: number | undefined;
+  /** What the line over this one says, without what it stands in, where it may be the head of a table. */
+  let over: string | undefined;
   let fence: string | undefined;
   /** The items of lists a line stands in, the innermost last, by the column their words begin at. */
   const items: number[] = [];
@@ -397,9 +495,9 @@ function callsRead(markdown: string): string {
   let bare = false;
   const close = (end?: string) => {
     if (paragraph.length > 0) {
-      put(linesRead(paragraph), end);
+      put(linesRead(paragraph, table), end);
       paragraph = [];
-      table = false;
+      table = undefined;
     }
   };
   // A line end of two characters is one here, with a space before it, so that all stays in its place.
@@ -417,11 +515,16 @@ function callsRead(markdown: string): string {
     // A fence stands in its item, and ends with it where nothing closed it before.
     if (fence !== undefined && (depth === items.length || line.trim() === "")) {
       const mark = /^(`{3,}|~{3,})\s*$/.exec(line.slice(at))?.[1];
-      if (mark?.startsWith(fence) === true) {
+      if (mark?.startsWith(fence) === true && column - (items.at(-1) ?? 0) < CODE_FROM) {
         fence = undefined;
       }
       put(blank(line));
       continue;
+    }
+    // No line goes on with a table's words from further out, nor from as far in as code stands.
+    const left = table !== undefined && depth < items.length;
+    if (left || (table !== undefined && column - (items[depth - 1] ?? 0) >= CODE_FROM)) {
+      close();
     }
     const open = paragraph.length > 0;
     // Whether the line stands in all that the paragraph over it does, and so may be a part of it
@@ -437,7 +540,9 @@ function callsRead(markdown: string): string {
     const itemAt = () => ITEM.exec(line.slice(at, at + ITEM_AT_MOST));
     const rest = line.slice(at);
     let item: RegExpExecArray | null =
-      deep || ALONE.test(rest) || (within && !table && !ITEM_UNDER.test(rest)) ? null : itemAt();
+      deep || ALONE.test(rest) || (within && table === undefined && !ITEM_UNDER.test(rest))
+        ? null
+        : itemAt();
     const begun: boolean = item !== null;
     if (begun) {
       close();
@@ -476,7 +581,19 @@ function callsRead(markdown: string): string {
       continue;
     }
     paragraph.push({ line, quoted });
-    table ||= within && !begun && !deep && TABLE.test(said);
+    if (
+      within &&
+      !begun &&
+      !deep &&
+      TABLE.test(said) &&
+      over !== undefined &&
+      cellsIn(over) === cellsIn(said)
+    ) {
+      table ??= paragraph.length - 2;
+    }
+    // As far in as code stands is no head, nor is the line that left a table as the pages draw it,
+    // but where that begins an item.
+    over = deep || (left && !begun) ? undefined : said;
     if (alone) {
       // A heading is one line, and no name goes on from it into what stands under it.
       close("\0");

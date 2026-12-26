@@ -31,6 +31,8 @@ const written = (
     there.filter(({ id }) => id !== author.id),
   ),
 });
+/** What the writer sees where who may work in the project cannot be read. */
+const UNLISTED = { within: undefined, outside: [], alike: true };
 /** Each call that tells nobody and why, where the writer sees `within` and `outside`. */
 const uncalled = (
   body: string,
@@ -38,8 +40,8 @@ const uncalled = (
   outside: readonly NameableMember[] = [],
   there = within,
 ): string[] =>
-  callsCameTo(written(body, there), { within, outside }).uncalled.map(
-    ({ word, why }) => `${word}: ${why}`,
+  callsCameTo(written(body, there), { within, outside, alike: true }).uncalled.map(
+    ({ word, why }) => `${word}: ${why.join(" or ")}`,
   );
 
 describe("the calls of a comment that tell nobody (ADR-0338)", () => {
@@ -52,27 +54,104 @@ describe("the calls of a comment that tell nobody (ADR-0338)", () => {
     expect(allKept(written("é @이민아 @mira".normalize("NFD"), [...team, MINA]))).toBe(true);
   });
 
-  it("are said with no reason, and the writer's own left out, where who may work there is not known", () => {
+  it("are said with each reason there may be, and the writer's own left out, where who may work there is not known", () => {
     const { uncalled: words, past } = callsCameTo(
       written("@mira, @oi, @Oi and @Alice Moon", [ALICE, MIRA]),
-      undefined,
+      UNLISTED,
     );
-    expect(words).toEqual([{ word: "oi" }]);
+    expect(words).toEqual([{ word: "oi", why: ["nobody", "several"] }]);
     expect(past).toEqual([]);
     // Nor is one who is told by another call said to be told nothing.
     expect(
-      callsCameTo(written("@Alice Moon/@mira, and @mira", [ALICE, MIRA]), undefined).uncalled,
+      callsCameTo(written("@Alice Moon/@mira, and @mira", [ALICE, MIRA]), UNLISTED).uncalled,
     ).toEqual([]);
+  });
+
+  it("are said for what is known of them where who may work there is not", () => {
+    const said = (body: string, there: readonly NameableMember[]) =>
+      callsCameTo(written(body, there), UNLISTED).uncalled;
+    // The console reads no call right after a name it does not know, and the writer's own is one.
+    expect(said("@Alice Moon/@Bob Reed and @oi", [ALICE, BOB])).toEqual([
+      { word: "Bob", why: ["unread"] },
+      { word: "oi", why: ["nobody", "several"] },
+    ]);
+    // A name that was kept stands there, and was not kept there: a longer one does, of several.
+    expect(said("@Mira Fern and @mira", [ALICE, MIRA, TWIN])).toEqual([
+      { word: "Mira …", why: ["several"] },
+    ]);
+  });
+
+  it("may be past as many as a comment keeps too, where who may work there is not known", () => {
+    const many = Array.from({ length: MAX_COMMENT_MENTIONS - 1 }, (_, at) => member(`m${at}`));
+    const fern = member("fern", "Mira Fern");
+    const nova = member("nova", "Nova", "mira");
+    const body = `${many.map(({ login }) => `@${login}`).join(" ")} @mira @Mira Fern @oi`;
+    const there = [...many, nova, fern];
+    expect(callsCameTo(written(body, there), UNLISTED)).toEqual({
+      past: [],
+      uncalled: [
+        { word: "Mira …", why: ["several", "past"] },
+        { word: "oi", why: ["nobody", "several", "past"] },
+      ],
+    });
+  });
+
+  it("are looked for among all the writer sees where one begins with a figure", () => {
+    const kim = member("kim", "3D Kim");
+    const team = [ALICE, BOB];
+    expect(allKept(written("@3D Kim, @3pm", team))).toBe(false);
+    expect(uncalled("@3D Kim/@Bob Reed, @3pm", team, [kim])).toEqual([
+      "3D Kim: elsewhere",
+      "Bob Reed: unread",
+    ]);
+    expect(uncalled("@1팀/@Bob Reed", team)).toEqual([]);
+    expect(callsCameTo(written("@3D Kim", team), UNLISTED).uncalled).toEqual([]);
+  });
+
+  it("are not said to be several's of a console of another version, which may read no call there", () => {
+    const older = (body: string, mentions: WrittenCalls["mentions"] = []): WrittenCalls => ({
+      body,
+      author: ALICE,
+      mentions,
+    });
+    const seen = { within: [ALICE, BOB], outside: [], alike: false };
+    const unlisted = { ...UNLISTED, alike: false };
+    expect(callsCameTo(older("@oi/@Bob Reed"), seen).uncalled).toEqual([
+      { word: "oi", why: ["nobody"] },
+      { word: "Bob Reed", why: ["several", "otherwise"] },
+    ]);
+    expect(callsCameTo(older("⚠️@bob"), unlisted).uncalled).toEqual([
+      { word: "bob", why: ["nobody", "several", "otherwise"] },
+    ]);
+    // Nor, where the comment names as many as it keeps, to be past them, which is not known either.
+    const many = Array.from({ length: MAX_COMMENT_MENTIONS }, (_, at) => member(`m${at}`));
+    const rest = written(many.map(({ login }) => `@${login}`).join(" "), many);
+    const from = "_ask @bob-git._ ".length;
+    const full = older(
+      `_ask @bob-git._ ${rest.body}`,
+      rest.mentions.map((one) => ({ ...one, at: one.at.map((at) => at + from) })),
+    );
+    expect(callsCameTo(full, { ...seen, within: [ALICE, BOB, ...many] })).toEqual({
+      past: [],
+      uncalled: [{ word: "bob-git", why: ["several", "past", "otherwise"] }],
+    });
+    // Whoever it named by another call is told, and nothing is said of the one it passed over.
+    const twice = "@oi/@bob-git: ask @bob-git";
+    const told = older(twice, [{ id: "bob", as: "bob-git", at: [twice.lastIndexOf("@")] }]);
+    expect(callsCameTo(told, seen).uncalled).toEqual([{ word: "oi", why: ["nobody"] }]);
+    expect(callsCameTo(told, unlisted).uncalled).toEqual([
+      { word: "oi", why: ["nobody", "several", "otherwise"] },
+    ]);
   });
 
   it("are none of the writer's own name, but where it begins the name of another", () => {
     const jane = { ...ALICE, name: "Jane" };
     const said = (body: string, within: readonly NameableMember[]) =>
-      callsCameTo(written(body, within, jane), { within, outside: [JANE] }).uncalled;
+      callsCameTo(written(body, within, jane), { within, outside: [JANE], alike: true }).uncalled;
     expect(said("@Jane, @alice-git and @Jane Smith", [jane, BOB])).toEqual([]);
-    expect(said("@Jane Doe", [jane, BOB])).toEqual([{ word: "Jane Doe", why: "elsewhere" }]);
+    expect(said("@Jane Doe", [jane, BOB])).toEqual([{ word: "Jane Doe", why: ["elsewhere"] }]);
     const two = [member("doe-1", "Jane Doe"), member("doe-2", "Jane Doe")];
-    expect(said("@Jane Doe", [jane, ...two])).toEqual([{ word: "Jane Doe", why: "several" }]);
+    expect(said("@Jane Doe", [jane, ...two])).toEqual([{ word: "Jane Doe", why: ["several"] }]);
   });
 
   it("are seen right after another call, whether that names one of the project, the writer or nobody", () => {
@@ -111,8 +190,8 @@ describe("the calls of a comment that tell nobody (ADR-0338)", () => {
     expect(uncalled("@Jane Doe/@Bob Reed: @bob-git", team, [JANE])).toEqual([
       "Jane Doe: elsewhere",
     ]);
-    expect(callsCameTo(written("@mira/@mirra", team), undefined).uncalled).toEqual([
-      { word: "mirra" },
+    expect(callsCameTo(written("@mira/@mirra", team), UNLISTED).uncalled).toEqual([
+      { word: "mirra", why: ["nobody", "several"] },
     ]);
   });
 
@@ -123,6 +202,7 @@ describe("the calls of a comment that tell nobody (ADR-0338)", () => {
 
   it("say that nobody is called so, of the word alone and once", () => {
     expect(uncalled("@oi there, @mira and @Oi", [ALICE, MIRA])).toEqual(["oi: nobody"]);
+    expect(uncalled("@oi에게, @mira and @Oi님", [ALICE, MIRA])).toEqual(["oi: nobody"]);
   });
 
   it("say that several are, whole, where two in the project have the name", () => {
@@ -154,8 +234,9 @@ describe("the calls of a comment that tell nobody (ADR-0338)", () => {
     const jane = callsCameTo(written("@Jane Doe and @Jane Smith", [JANE, BOB], JANE), {
       within: [JANE, BOB],
       outside: [],
+      alike: true,
     });
-    expect(jane.uncalled).toEqual([{ word: "Jane", why: "nobody" }]);
+    expect(jane.uncalled).toEqual([{ word: "Jane", why: ["nobody"] }]);
   });
 
   it("are read in the text as it is composed", () => {
@@ -173,11 +254,12 @@ describe("the members a comment names past as many as it keeps", () => {
     const { past, uncalled: words } = callsCameTo(written(`${body} @oi`, many), {
       within: many,
       outside: [],
+      alike: true,
     });
     expect(past.map(({ id }) => id)).toEqual([
       `m${MAX_COMMENT_MENTIONS}`,
       `m${MAX_COMMENT_MENTIONS + 1}`,
     ]);
-    expect(words).toEqual([{ word: "oi", why: "nobody" }]);
+    expect(words).toEqual([{ word: "oi", why: ["nobody"] }]);
   });
 });

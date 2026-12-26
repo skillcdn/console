@@ -1252,19 +1252,28 @@ export const UNCALLED_AT_MOST = 5;
 export interface Uncalled {
   readonly word: string;
   readonly near: readonly string[];
-  /** Why it does; left out where the members could not be read. */
-  readonly why?: WhyUncalled;
+  /** Why it does, or each reason there may be. */
+  readonly why: readonly WhyUncalled[];
 }
 
-/** Why a word tells nobody, as the line of it says. */
+const UNCALLED_SINCE: Record<WhyUncalled, string> = {
+  nobody: "nobody who may work in the project is called so",
+  several: "several who may work in the project are called so",
+  elsewhere: "that member may not work in this project",
+  unread: "no call is read right after the name before it, put a space before the @",
+  past: `it is past the ${MAX_COMMENT_MENTIONS} a comment keeps`,
+  otherwise:
+    "this console, of another version than the command, reads no call there: put a space on each side of it",
+};
+
+/** Why a word tells nobody, as the line of it says: the reason, or each there may be. */
 const uncalledSince = ({ why }: Uncalled): string =>
-  why === "several"
-    ? "several who may work in the project are called so"
-    : why === "elsewhere"
-      ? "that member may not work in this project"
-      : why === "unread"
-        ? "no call is read right after the name before it, put a space before the @"
-        : `nobody who may work in the project is called so${why === undefined ? ", or several are" : ""}`;
+  why
+    .map((one, nth) => {
+      const said = nth > 0 && one === "several" ? "several are" : UNCALLED_SINCE[one];
+      return nth === 0 ? said : `, ${nth === why.length - 1 ? "or " : ""}${said}`;
+    })
+    .join("");
 
 /**
  * What the calls of a comment came to (ADR-0338), as lines under what a command answers of it:

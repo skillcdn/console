@@ -101,10 +101,11 @@ At most `MAX_COMMENTS_PER_TASK` on one task (`comment.too_many`).
 **Whom a comment names** ([ADR-0338](../../adr/decisions-and-notifications.md)): `@` and what a member is called by, in any case: an agent account's handle, a login, the part of a login before its `@` where the login is an address, or a name;
 a handle before another member's login that is the same word, and either before the last two, which count only where one member alone is called so: where several are, nobody is named.
 Who can be named is every active member who may work in the project, a person or an agent account, but the writer.
-The longest name that fits is the one meant, its words parted by any white space but a blank line; an `@` counts only where a word begins, or after the `/` right after another call, with its particle, one that names nobody among them (`@io/@mira`), of which the first word alone is read, and the name ends where its word does.
-No name goes on from a heading into the line under it, nor over the end of a line with a `|` in it, which may be a table's row.
+The longest name that fits is the one meant, its words parted by any white space but a blank line; an `@` counts only where a word begins, right after an emoji too, or after the `/` right after another call, with its particle and the marks of its emphasis, one that names nobody among them (`@io/@mira`), of which the first word alone is read, and the name ends where its word does.
+No name goes on from a heading into the line under it, nor over the end of a line with a `|` in it, which may be a table's row; in a table each cell is read by itself.
 One that ends in, or is followed by, a script that puts no space between words may be followed at once, as a Korean particle follows a name.
-A `_` counts as a mark of emphasis, and not as a letter, before an `@` where no letter stands before it, and after a name where no letter follows it.
+An `@` right after a figure in a circle counts too (`①@mira`), and such a figure after a name is a part of the word, but where it stands right before the next `@` (`①@mira②@bob`).
+A `_` counts as a mark of emphasis, and not as a letter, before an `@` where no letter stands before it, and after a name, or the stop right after it (`_ask @mira._`), where no letter follows it.
 What stands in code (a span, a fenced block or an indented one), in a quotation, in a web address or behind a backslash (`\@`) names nobody.
 A quotation is the lines that begin with `>`: one under them without it is the writer's own and names whom it names, though it is drawn in the quotation.
 It is read once, when the comment is written, and kept: `mentions` is each member as they are now, `id`, `login`, `handle` and `name` (`null` for none), with `as`, the words that named them, each spelling once in the order of the text, and `at`, where in `body` each call by it begins, at its `@`, in UTF-16 code units from 0; it is `[]` where the comment names nobody.

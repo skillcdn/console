@@ -116,6 +116,24 @@ describe("whom a comment names", () => {
     expect(named("_ask @io_", [low])).toEqual(["low: io_"]);
   });
 
+  it("is found at the end of a sentence in emphasis, whose `_` stands after what ends it", () => {
+    for (const text of [
+      "_Waiting for @io._",
+      "__Ask @io.__",
+      "_ping @io-_",
+      "_ask @io_.",
+      "_@io!_",
+    ]) {
+      expect(named(text), text).toEqual(["io: io"]);
+    }
+    expect(named("_Waiting for @Jane Kim._")).toEqual(["jane: Jane Kim"]);
+    expect(named("_cc @io/@jane._")).toEqual(["io: io", "jane: jane"]);
+    expect(unknown("_Waiting for @ghost._")).toEqual(["ghost"]);
+    for (const text of ["@io._x", "@io.__init__", "@io/_docs_", "@io@_x"]) {
+      expect(named(text), text).toEqual([]);
+    }
+  });
+
   it("ends a name at what ends a sentence, a list of names or a word", () => {
     for (const text of [
       "@io.",
@@ -138,12 +156,69 @@ describe("whom a comment names", () => {
     expect(named("@io님 a/@jane, @io님/a/@jane")).toEqual(["io: io", "io: io"]);
   });
 
+  it("begins right after the `/` after another call that stands in emphasis, or begins with a figure", () => {
+    for (const text of [
+      "_@io_/_@jane_",
+      "_@io_/@jane",
+      "@io/_@jane_",
+      "@io/__@jane__",
+      "**@io**/**@jane**",
+      "**@io**/@jane",
+      "~~@io~~/@jane",
+      "**@io**님/@jane",
+      "_@io/@jane_",
+    ]) {
+      expect(named(text), text).toEqual(["io: io", "jane: jane"]);
+    }
+    expect(named("_@oi_/@io, @oi/_@jane_")).toEqual(["io: io", "jane: jane"]);
+    expect(named("@1팀/@io")).toEqual(["io: io"]);
+    expect(named("a/_@io_, **a**/@io, @types/_x/@io")).toEqual([]);
+  });
+
   it("begins at an `@` that begins a word, and at no other", () => {
     for (const text of ["me@io", "x.@io", "a/@io", "a-@io", "a_@io", "@@io", "7@io", "가@io"]) {
       expect(named(text), text).toEqual([]);
     }
     expect(named("line\n@io")).toEqual(["io: io"]);
     expect(named("😀@io")).toEqual(["io: io"]);
+  });
+
+  it("is told from a sign beside it, though the sign is made of a letter or a figure", () => {
+    for (const sign of ["⚠️", "❗️", "ℹ️", "1️⃣", "👍🏻", "⚠\ufe0e"]) {
+      expect(named(`${sign}@io${sign} look`), sign).toEqual(["io: io"]);
+    }
+    // A figure in a circle numbers what stands after it, and one after a name is a part of the word.
+    for (const text of ["①@io 리뷰", "❶@io", "⑩_@io_"]) {
+      expect(named(text), text).toEqual(["io: io"]);
+    }
+    expect(named("①@io 리뷰, ②@jane 배포")).toEqual(["io: io", "jane: jane"]);
+    expect(unknown("①@ghost, @io²")).toEqual(["ghost", "io²"]);
+    // One right before the next call numbers that, and is of no name before it.
+    for (const text of [
+      "①@io②@jane",
+      "①@io/②@jane",
+      "①@io.②@jane",
+      "①_@io_②_@jane_",
+      "①@io②**@jane**",
+      "1️⃣@io2️⃣@jane",
+    ]) {
+      expect(named(text), text).toEqual(["io: io", "jane: jane"]);
+    }
+    expect(named("①@Jane Kim②@io")).toEqual(["jane: Jane Kim", "io: io"]);
+    // But of the name where a member's own ends in it: the longest is the one meant.
+    const bots = [
+      member("a", "bot"),
+      member("b", "b1", { name: "Bot①" }),
+      member("c", "c1", { name: "Bot②" }),
+    ];
+    expect(named("@Bot①@Bot②", bots)).toEqual(["b: Bot①", "c: Bot②"]);
+    expect(named("@Bot①@Bot②", bots.slice(1))).toEqual(["b: Bot①", "c: Bot②"]);
+    for (const text of ["①@ghost②@io", "①@ghost.②**@io**", "1️⃣@ghost2️⃣@io"]) {
+      expect(named(text), text).toEqual(["io: io"]);
+      expect(unknown(text), text).toEqual(["ghost"]);
+    }
+    // A sign over a letter is a part of the letter.
+    expect(named("x\u0301@io")).toEqual([]);
   });
 
   it("is nobody where the name is two members', and either by what is theirs alone", () => {
@@ -287,6 +362,72 @@ describe("whom a comment names", () => {
     expect(named("\\\\@io")).toEqual(["io: io"]);
   });
 
+  it("ends a fence at a line that stands less than a code's indentation further in than the fence's place", () => {
+    for (const text of [
+      "```md\n1. Run:\n\n    ```sh\n    pnpm check\n    ```\n```\n\n@io look",
+      "```\n\t```\n```\n@io",
+      "```\nx\n   ```\n@io",
+      "- ~~~\n  x\n     ~~~\n  @io",
+    ]) {
+      expect(named(text), text).toEqual(["io: io"]);
+    }
+    for (const text of [
+      "```\n    ```\n@io\n```",
+      "~~~\n\t~~~\n@io\n~~~",
+      "- ```\n      ```\n  @io\n  ```",
+    ]) {
+      expect(named(text), text).toEqual([]);
+    }
+  });
+
+  it("reads each cell of a table by itself, where an address and a code end", () => {
+    const row = (cells: string, over = "a|b\n-|-") => `${over}\n${cells}`;
+    expect(named(row("|https://example.com/pr/1|@io|"))).toEqual(["io: io"]);
+    expect(named(row("a `b | @io ` c"))).toEqual(["io: io"]);
+    expect(named("https://example.com/pr/1|@io\n:-|-")).toEqual(["io: io"]);
+    // A bar behind a backslash is a cell's own, and one in no table parts nothing.
+    expect(named(row("https://example.com/\\|@io | b"))).toEqual([]);
+    for (const over of ["a|b", "a|b\n-|-|-", "a\n---"]) {
+      expect(named(row("https://example.com/|@io", over)), over).toEqual([]);
+    }
+  });
+
+  it("is of no table in a line that stands further out than the table, or as far in as code does", () => {
+    const table = "- Owners:\n  a|b\n  -|-\n  x|y";
+    expect(named(`${table}\nsee \`foo|@io\``)).toEqual([]);
+    expect(named(`${table}\nsee \`foo\n@io\``)).toEqual([]);
+    expect(named(`${table}\nask @io`)).toEqual(["io: io"]);
+    expect(named(`${table}\n  @io|y`)).toEqual(["io: io"]);
+    expect(named("a|b\n-|-\n    @io")).toEqual([]);
+    expect(named("a|b\n-|-\n    code\n@io")).toEqual(["io: io"]);
+    // Such a line is the head of none either.
+    expect(named("Owners:\n    a|b\n-|-\n    @io")).toEqual(["io: io"]);
+    expect(named("- a|b\n  -|-\na|b\n-|-\n    @io")).toEqual(["io: io"]);
+    // An item under one with a table may begin with a table of its own.
+    const item = "- PR|who\n  -|-\n  https://example.com/pr/1|@io";
+    expect(named(`${item}\n${item}`)).toEqual(["io: io", "io: io"]);
+  });
+
+  it("is read in brackets after others that make no link", () => {
+    for (const text of ["see [1](cc @io)", "tasks[0](@io please check)", '[a](b "c" @io)']) {
+      expect(named(text), text).toEqual(["io: io"]);
+    }
+    for (const text of [
+      "[a](@io)",
+      "[a]( /b?by=@io )",
+      "[a](<b c/@io>)",
+      '[a](b "by @io")',
+      "[a](b 'by @io')",
+      "[a](b (by @io))",
+      '[a](b "c \\" by @io")',
+      "[a](b 'c \\' by @io')",
+      "[a](b (c \\) by @io))",
+      "[a](/b_(c)/@io)",
+    ]) {
+      expect(named(text), text).toEqual([]);
+    }
+  });
+
   it("reads a quotation's code on into the lines under it that the quotation takes in, and no further", () => {
     for (const text of ["> see `foo\n@io` bar", "> see `foo\n@io\n> bar` there"]) {
       expect(named(text), text).toEqual([]);
@@ -334,9 +475,29 @@ describe("a call that names nobody", () => {
     ]);
   });
 
+  it("leaves out a particle that its script tells from the word, and a call after it is read all the same", () => {
+    expect(unknown("@everyone은, @ghost-2님 @zoë에게.")).toEqual(["everyone", "ghost-2", "zoë"]);
+    // A word that holds letters of such a script before it, or others after it, stays as it was written.
+    expect(unknown("@개발1팀, @개발1조, @ghost님2")).toEqual(["개발1팀", "개발1조", "ghost님2"]);
+    // A mark between them ends no name, so the word is no name there is, whoever is called io.
+    expect(unknown("@io_에게 and @ghost_에게")).toEqual(["io_에게", "ghost_에게"]);
+    expect(mentionsIn("@ghost님/@io에게", namesOfMembers(ALL))).toMatchObject({
+      named: [{ start: 8, as: "io" }],
+      unknown: [{ start: 0, word: "ghost" }],
+    });
+  });
+
   it("is no package's scope, no number and no bare `@`", () => {
     expect(unknown("@types/node @ 3pm, @3pm @- @")).toEqual([]);
     expect(unknown(`@${"a".repeat(200)}`)).toEqual([]);
+  });
+
+  it("may be one that begins with a figure, as a time does too, and is said to be neither", () => {
+    expect(mentionsIn("@3pm, @1팀/@io and @2/3", namesOfMembers(ALL))).toMatchObject({
+      named: [{ as: "io" }],
+      unknown: [],
+      doubtful: [0, 6],
+    });
   });
 });
 
@@ -391,6 +552,12 @@ describe("a body written to cost", () => {
     ["fences that open and never close", "```a`\n"],
     ["the beginning of an address", "a+a.a-"],
     ["the beginning of a link", "]("],
+    ["the beginning of a link and white space without end", `](${" ".repeat(9000)}`],
+    ["the beginning of a link's title", "](a \"](a '](a ("],
+    ["a link in brackets that never close", "](a(b"],
+    ["bars", "|"],
+    ["cells of a table", "a|`b\n-|-\n|`@a|x://@a|"],
+    ["calls after calls", "@é/_@a_/"],
     ["addresses", "x://@a "],
     ["signs over letters", "@a\u0301"],
     ["one word without end", "@é"],

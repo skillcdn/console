@@ -4276,7 +4276,7 @@ const taskVerdict =
     const project = await session.project();
     const found = await project.task(ref);
     const given = await project.giveVerdict(found.id, { verdict, ...(said ? { words } : {}) });
-    const calls = await callsOf(session, project, given.comment);
+    const calls = await callsOf(io, session, project, given.comment);
     // A verdict is held to no answer (ADR-0255): where a decision about the task still waits,
     // the answer says so, with the line that names it.
     answer(
@@ -4554,6 +4554,7 @@ const following =
  * the console's answer, nor of a console that reads no calls.
  */
 async function callsOf(
+  io: CliIo,
   session: Session,
   project: ProjectClient,
   comment: RestComment | null,
@@ -4571,8 +4572,10 @@ async function callsOf(
     project.members().catch(() => undefined),
     session.client.people().catch(() => undefined),
   ]);
+  const version = io.consoleVersion?.();
+  const alike = io.version === undefined || version === undefined || version === io.version;
   if (listed === undefined) {
-    const { uncalled } = callsCameTo(written, undefined);
+    const { uncalled } = callsCameTo(written, { within: undefined, outside: [], alike });
     return formatCalls(
       mentions,
       uncalled.map((one) => ({ ...one, near: [] })),
@@ -4590,6 +4593,7 @@ async function callsOf(
   const { past, uncalled } = callsCameTo(written, {
     within: [...within.values()],
     outside: everyone.filter(({ id }) => !within.has(id)),
+    alike,
   });
   const near = [...within.values()]
     .filter(({ id }) => id !== author.id)
@@ -4599,7 +4603,7 @@ async function callsOf(
     uncalled.map((one, nth) => ({
       ...one,
       near:
-        one.why === "elsewhere" || one.why === "unread" || nth >= UNCALLED_AT_MOST
+        one.why.includes("elsewhere") || one.why.includes("unread") || nth >= UNCALLED_AT_MOST
           ? []
           : nearNames(one.word, near),
     })),
@@ -4633,7 +4637,7 @@ const comment: Command = async (args, io) => {
   const task = await project.task(ref);
   const written = await project.comment(task.id, { body, files });
   // The words are the caller's own, and are not printed back (ADR-0218): whom they name is.
-  const calls = await callsOf(session, project, written);
+  const calls = await callsOf(io, session, project, written);
   answer(io, session, written, () => `${formatCommented(task, written)}${calls}`);
   return EXIT.ok;
 };
