@@ -5,7 +5,7 @@ A page of [the runner's specification](../runner.md); how the runner decides how
 ## The agent's status at Discord
 
 Written from Discord's documentation of a presence and of the typing indicator, and tested against an invented connection and invented answers.
-The words were seen at Discord (2026-12-26), on a phone at once and in a browser some while later, an emoji among them as it is.
+The words were seen at Discord (2026-12-26), on a phone at once and in a browser some while later, an emoji among them as it is; and so was the sign that the bot types, in a direct conversation and at a mention, which was gone after thirty seconds.
 
 Discord has two places for how an agent stands ([ADR-0170](../../adr/messenger.md)), and the source uses both ([ADR-0327](../../adr/messenger-discord.md)): the words beside the bot's name, and the sign that the bot types.
 
@@ -39,7 +39,7 @@ Not said by Discord's documentation, and assumed: how often a presence may be se
 ## Sending and reading at Discord
 
 Written from Discord's documentation of a message, of a thread, of the limits on requests and of its errors, and tested against invented answers.
-Seen at a real server: a message, a reply, a private thread, long words cut with a block of code closed and opened again, a channel and a thread read, and `unknown_place` ([what was not](../../../skills/running-an-agent/references/what-was-not-seen-run-yet.md)).
+Seen at a real server: a message, a reply, a thread, private or not, or from a message, a forum's post, long words cut with a block of code closed and opened again, a channel and a thread read, and `unknown_place` ([what was not](../../../skills/running-an-agent/references/what-was-not-seen-run-yet.md)).
 
 - **A place** is named as a wake's key names it after the source's name, by ids alone: `discord:<channel>` for a channel, a direct conversation or a thread by its own id, and `discord:<channel>:<id>` for something of that channel.
   The second id is asked of Discord (`GET /channels/{id}`): where it answers a thread whose parent is the channel, the place is that thread, and where it knows no channel by it (`unknown_channel`), the message of the channel is asked for (`GET /channels/{channel}/messages/{id}`), and the place is that message where Discord answers it.

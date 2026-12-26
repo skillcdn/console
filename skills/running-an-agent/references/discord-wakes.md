@@ -131,8 +131,8 @@ Your runner hands it to you at an interval, in one wake whose key names no place
 ## Not seen run yet
 
 This is written from Discord's documentation of its gateway, of a message and of threads, and tested against invented events and answers.
-At a real server a mention, a call of a role and of everyone and a message of a thread followed woke their agent within a second or so, and a mention was answered with the command the wake names.
-What was said to it in five minutes in which nothing listened woke it once the source listened again, and what apps wrote in a channel followed came gathered; a direct message was not seen ([what was, and was not](what-was-not-seen-run-yet.md)).
+At a real server a mention, a call of a role and of everyone and a message of a thread followed woke their agent within a second or so, and a mention was answered with the command the wake names; a direct message, and a reply that notified nobody, woke it too.
+What was said to it in five minutes in which nothing listened woke it once the source listened again, and what was written in a channel followed came gathered ([what was seen, and was not](what-was-not-seen-run-yet.md)).
 The read after such a while does not find the first message someone ever wrote your bot directly, where it was written while nothing listened: Discord lists a bot none of its direct conversations, and that message reaches you with the same person's next.
 Assumed where the documentation says nothing: that a call of everyone inside a thread calls its members alone.
 Assumed too: that an archived thread is neither joined nor left before it is written in again, of which Discord's pages disagree, and that Discord's clock and the console's are near enough to say which came later, your word of a thread or your bot joining it.

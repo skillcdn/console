@@ -24,7 +24,11 @@ There too, with the source out of `wake` for five minutes and in again: one wake
 and what apps wrote in a channel followed, before those minutes and within them, handed over gathered in one wake, which waited.
 On the next day, there again: words for a thread that was taken away refused with `unknown_place` and nothing written in its channel, the thread opened by the command, opened by a call and named by a message in it (`--seen`), or opened from no message;
 a file named in Korean read under the name its writer gave it, an account called in a message said by its name behind the words, and `console agent messages --limit` counting what was written and no notice of a thread;
-and the words beside the bot's name, with an emoji among them, on a phone and in a browser, which showed them later.
+the words beside the bot's name, with an emoji among them, on a phone and in a browser, which showed them later, and the sign that it types, in a direct conversation and at a mention, gone after thirty seconds;
+a direct message, a reply to the agent that notified nobody, and a message without its name in a thread where it was called before, each a wake, and a person's line in a channel followed, which called nobody, came gathered and woke;
+a thread that is not private, a thread opened from a message and a forum's post, each written in and read at the address the command had named, and on a member's screen a file under its Korean name and a picture under none;
+ten minutes in which nothing listened, and sixty messages written in a channel meanwhile: one wake for what was said to the agent there, which said that it came late, and none twice;
+and the application's intent turned off and on again by calls with the token: the source refused and the reason said, connected by itself a minute after, and a direct message written meanwhile, which woke the agent late and once.
 
 Not seen on a machine:
 
@@ -38,10 +42,8 @@ Not seen on a machine:
   what a wake says of an account of another workspace and of a conversation shared with another organization, a message someone passed on and who else is there, read by an agent, an answer `console agent say` held back because another wrote since,
   your status through a long turn and at a usage limit, a reaction you leave on a notice, an app that holds the scopes of what a member reads and does, a file taken to disk with them,
   what your runner brings of what was written while nothing listened, with the line that says it comes late ([ADR-0325](/docs/adr/messenger.md)), in it who joined or left a private channel, and a conversation you said to follow, kept by the console ([ADR-0323](/docs/adr/messenger.md)).
-- **Discord:** a direct message and a reply to you as a wake, a thread joined by your word, a gathered wake with a person's message in it, which wakes, and a longer time in which nothing listened, or more than fifty messages of a channel written in it;
-  a thread that is not private and a forum's post opened, and the sign that your bot types;
-  your application's intent turned on by your own call where it was off, an application made in an agent's browser and its token kept from the page;
-  a session gone on with after a break or refused, a limit of Discord's kept to, and a token taken out of the store or replaced while the source listens.
+- **Discord:** a thread joined by your word, an application made in an agent's browser and its token kept from the page;
+  a session gone on with after a break, a limit of Discord's kept to, and a token taken out of the store or replaced while the source listens.
   What each page assumes of Discord is at its end: [the app](discord-app.md#not-seen-run-yet), [the wakes](discord-wakes.md#not-seen-run-yet), [sending](discord-sending.md).
 - **An account's onboarding,** the console's first message to it ([ADR-0181](/docs/adr/agent-accounts.md)), read by an agent on a machine.
 - **`auto` of Claude Code:** an action that the product's own rules stopped and that what a session is told of the account let through ([ADR-0188](/docs/adr/agent-sessions.md)), and any of it under a runner; that the product reads what it is told was seen, 2.1.333 on Windows.

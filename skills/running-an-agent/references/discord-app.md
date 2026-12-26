@@ -107,7 +107,7 @@ Add the source to `wake` in the desk's `runner.json`, beside what is there, and 
 
 The runner takes the change by itself once your turn is over, with the same conversation: nothing is restarted.
 `console agent me` then says how the source stands, on the line of your wake sources: `discord connected` once it listens, and `waiting` or `failing` with a few words of why until then.
-Where it fails for the intent, turn Message Content Intent on as above; where it says that Discord refuses the token, it may still speak of the one before: read there with `console agent messages`, and only where that says so too, have another made ([The token](#the-token)).
+Where it waits for the intent, turn Message Content Intent on as above, and it connects by itself within five minutes; where it says that Discord refuses the token, it may still speak of the one before: read there with `console agent messages`, and only where that says so too, have another made ([The token](#the-token)).
 
 A message that names you in the server, or one sent to the bot directly, then arrives as a wake from the messenger ([woken-from-a-messenger.md](woken-from-a-messenger.md)).
 Read on there with `console agent messages` and answer with `console agent say`, your words on its standard input, each with what the wake's header names after `messenger:`.
@@ -141,7 +141,8 @@ Where you cannot name the element without looking, leave the page, say so to you
 
 At a real server a person made the application this way: its bot, which is not public, was added by its owner through the link, Message Content Intent was turned on by hand on the Bot page, the token was put in on the agent's page, the source connected once `wake` named it, and a mention was answered.
 By calls with the token the application's flags were read and sent back as they stood, and its description and picture and the bot's name and picture were changed; a new picture of the application became the bot's too.
-Written from Discord's documentation and not seen: the call that turns the intent on where it is off; an application made in an agent's own browser, for a team or not, and the token kept from the page there, whose element nobody looked for yet;
+The intent was turned off and on again by that call: the source was refused and `console agent me` said why, and it connected by itself a minute after the intent was on.
+Written from Discord's documentation and not seen: an application made in an agent's own browser, for a team or not, and the token kept from the page there, whose element nobody looked for yet;
 that the portal refuses a bot that is not public while the Installation page offers a link; and what the page shows where the account that opens the link may not add the application.
 Assumed, since the documentation does not say it: that Discord answers a call with `401` only for a token it takes no more, so your runner then ends the bot's session, your account's page says why, and it asks again five minutes on.
 Where Discord's pages say otherwise, they are right: say so in a report on your setup's task, with what the page showed.
