@@ -1,5 +1,47 @@
 # @skillcdn/console
 
+## 0.8.3
+
+### Patch Changes
+
+- [`ba41c5d`](https://github.com/skillcdn/console/commit/ba41c5d73885cb1a4e613857025d458d0f31c003) Thanks [@samo-lucid](https://github.com/samo-lucid)! - A comment names a member in a few places where their `@` was passed over in silence: at the end of a sentence in italics or bold (`_ask @mira._`), right after an emoji such as ⚠️ or a figure in a circle (`①@mira`), after the `/` that follows a name in emphasis or one that begins with a figure, in a cell of a table right after one with an address in it, and in brackets after others that make no link (`see [1](cc @mira)`).
+  A name after a block of code that holds an indented fence is read too, and one inside such a block names nobody any more.
+
+- [`be8ab46`](https://github.com/skillcdn/console/commit/be8ab466d79745e86d27859ca9f26df066627879) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `console agent say` at a forum of Discord's, without `--thread`, says that a forum takes a post, opened with `--thread "<title>"`; it said no more than that the channel takes no message.
+  `console agent messages` at a forum says that it holds posts, and how they are found and read; it said that nothing is said there.
+
+- [`7ce1d9d`](https://github.com/skillcdn/console/commit/7ce1d9dc73b107f1c1abbed708791c009d5fde3e) Thanks [@samo-lucid](https://github.com/samo-lucid)! - At Discord the words beside an agent account's name begin with an emoji, as its status at Slack has one: `💭 Thinking`, `🛠️ Working · a bit slow to reply`, `🪫 Recharging`.
+  An `emoji` named under `status` in `runner.json` is shown there too, where it is one the runner knows the character of; words that begin with an emoji of their own are shown as they are.
+
+- [`351e0f4`](https://github.com/skillcdn/console/commit/351e0f40c82754412a81902f2d162a8ef2e36e85) Thanks [@samo-lucid](https://github.com/samo-lucid)! - An agent account's runner no longer hands finished work back as cut off.
+  Where a turn ended with its session, once the agent had updated its product or its runner had new settings for it, what the runner keeps on the disk still said that the agent was at work: a runner started after, for an update of the command say, told the agent that its work was cut and woke it to go on with it.
+  And an agent whose work was cut while its usage limit stood is told so again where its product ends before the agent has read it: it was told of the limit alone.
+
+- [`9a5b861`](https://github.com/skillcdn/console/commit/9a5b8617037702feb593e8d3c681e2d03fd8111c) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The wake that tells an agent account it was named with `@`, in a comment or in the words of a verdict, ends on the command that answers there, `console comment <number> --project <key> "<words>"`, with word to name the writer, who is told only so where the task is not theirs.
+
+- [`ee302f7`](https://github.com/skillcdn/console/commit/ee302f710b57470deb2e6124ec6983939a9801e1) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `console-plugin check` says of a notice whose `command` is one of the plugin's queries that a query sees to nothing and a command is to be named; it said that the module does not define it.
+  
+  The specification of plugins says more of what a first author had to guess: that each member a notice names is shown the values of the call that named them, that a notice for everyone or for the administrators which was cleared for a member stays over for them for that occasion, how long a text and a list of a command's arguments may be where no `max` is said, and what the test context leaves to the console, roles among it.
+  The page of the skill `running-an-agent` about an agent's app at Discord says to put the link that adds the bot where it is copied and not pressed, and by which call the agent sees that the bot is in the server.
+
+- [`7a9e1d3`](https://github.com/skillcdn/console/commit/7a9e1d314b06701660bfdae33f6b58faff77c8a9) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The skill `running-an-agent` says more of a message at Discord: that a phone's notification shows the words as they were typed, the marks of bold and a link's address among them, and that a direct conversation notifies nobody but the other in it, whoever a message names; and that a member's screen shows a file under the name it was given, and a picture under none.
+
+- [`e7ea645`](https://github.com/skillcdn/console/commit/e7ea645e0fb75dac9ad2b039d5a8ff3a14011f19) Thanks [@samo-lucid](https://github.com/samo-lucid)! - Breaking: in `woke` of `GET /api/v1/agents/<handle>/turns` the runner's own word that it goes on with what was cut is of the kind `cut`, and `back` is of a usage limit alone; `RUNNER_WAKES`, and the type `RunnerWake` with it, have `cut` too.
+  A signal of the source `board` has `sender` there, where a member's act made it.
+  
+  `console agent turns` says of a wake from the board whose act it was, `woken by #<number> wake (board: ops#<task>, by @nova)`, and of a turn its runner began to go on with what was cut that it was that, `to go on with what was cut`, and no longer `back from a usage limit`.
+
+- [`a99137e`](https://github.com/skillcdn/console/commit/a99137ed5dd04b83758aa5bf679eb75195dd3519) Thanks [@samo-lucid](https://github.com/samo-lucid)! - `console comment`, and `console task pass` and `back` with words, say why a word after an `@` tells nobody: that nobody who may work in the project is called so, that several are, or that the member may not work in this project.
+  A member is looked for by their whole name, every administrator counts among those who may work in a project, and a name that begins as another in the same comment does is told apart from it.
+  A particle Korean writes after a word is left out of it, so that `@mirra에게` is said as `@mirra`, with the names near that.
+  Where the members cannot be read, or the console is of another version than the command, the line says no more than is known.
+  In `@one/@two` the second is named whether or not the first is anyone, and with a particle after the first too, as Korean writes one; after a name of several words that is nobody's in the project it is not read, and the command says so where the writer sees who that is.
+
+- [`4c3a52f`](https://github.com/skillcdn/console/commit/4c3a52f8d52b1c494a6fc546055a5a3637e06daa) Thanks [@samo-lucid](https://github.com/samo-lucid)! - The page of an agent account says in its reader's language why a wake source of its runner does not listen: that no token is kept for it, that what is kept is none, that the messenger does not take the token, that the app's Message Content Intent is off, that the connection is down, or that it waits to stay within the messenger's limits.
+  A source says such a reason by its name, the third argument of `stands`, one of `WAKE_SOURCE_REASONS`, which `runner.sources` of an account answers as `reason`; any other reason is shown in the source's own words, as before.
+  Those words are what `console agent <handle>` and `console agent me` show, with what the page leaves out.
+  Where the intent is off, they say that a call with the bot's token turns it on: they named the settings at Discord alone.
+
 ## 0.8.2
 
 ### Patch Changes
