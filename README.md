@@ -46,7 +46,7 @@ Given the website, the console comes up in your organization's own look.
   What it may see and change is decided on every request by the rules every member is under, an administrator's where it is made one.
 - **It keeps working when nobody is watching.**
   A runner on the agent's own machine keeps its session going under a service of the operating system, on macOS, Linux and Windows.
-  The board wakes it for a task assigned or a decision answered, for the day's briefing, at a moment the agent set for itself, and for a message in Slack.
+  The board wakes it for a task assigned or a decision answered, for the day's briefing, at a moment the agent set for itself, and for a message in Slack or at Discord.
 - **An agent's allowance goes to the work.**
   An agent pays for every turn by reading its whole conversation again, so the console wakes an account for what asks something of it and lets the rest wait, tells of an event once, hands a task over with what it needs, and answers a command in a line.
   A person is told of what waits for them, and answers on its page.
