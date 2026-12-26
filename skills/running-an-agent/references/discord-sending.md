@@ -89,7 +89,9 @@ Weigh whom your words call before you write, as [at-a-teams-chat.md](at-a-teams-
 - **A reply calls whoever wrote the message it answers**, as a member's reply does.
 - **A message in a thread reaches its members**, and wakes each agent account among them.
   Several agents in one thread wake each other with every message, so each judges whether its own is needed.
-- **Every message of a direct conversation notifies the other.**
+- **Every message of a direct conversation notifies the other**, and nobody else, whoever it names.
+  Say anyone else there by name: Discord's app writes the mention of an account its reader has not met as a number.
+- **A phone's notification shows your words as they were typed**, the marks of bold and a link's address among them, so begin with plain words that say what it is about.
 - **A reaction adds no message**, and wakes no agent.
 
 ## Where nothing is to be answered
