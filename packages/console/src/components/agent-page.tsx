@@ -3187,6 +3187,12 @@ export function AgentRunnerFacts(props: { readonly runner: RestAgentRunner | nul
   if (runner === null || (runner.machine === null && runner.product === null)) {
     return <p className="sc-field-hint">{words.none}</p>;
   }
+  // Why a source does not listen: in the reader's language where the reason has a name the pack
+  // has words for, and in the source's own words otherwise.
+  const whyOf = (source: NonNullable<RestAgentRunner["sources"]>[number]): string | undefined =>
+    source.reason !== undefined && Object.hasOwn(words.sourceReasons, source.reason)
+      ? wordOf(words.sourceReasons, source.reason)
+      : source.why;
   const facts: [string, ReactNode][] = [
     ...(runner.machine === null
       ? []
@@ -3219,25 +3225,30 @@ export function AgentRunnerFacts(props: { readonly runner: RestAgentRunner | nul
       : ([
           [
             words.sources,
-            <span key="sources" className="sc-agent-product">
+            // A line for each: what is said of one is not read as the next one's.
+            <div key="sources">
               {runner.sources.map((source) => (
-                <span key={source.name} className="sc-agent-product">
-                  {source.name}
-                  <Badge
-                    tone={
-                      source.state === "connected"
-                        ? "success"
-                        : source.state === "failing"
-                          ? "danger"
-                          : "warning"
-                    }
-                  >
-                    {wordOf(words.sourceStates, source.state)}
-                  </Badge>
-                  {source.why !== undefined && <span className="sc-muted">{source.why}</span>}
-                </span>
+                <div key={source.name}>
+                  <span className="sc-agent-product">
+                    {source.name}
+                    <Badge
+                      tone={
+                        source.state === "connected"
+                          ? "success"
+                          : source.state === "failing"
+                            ? "danger"
+                            : "warning"
+                      }
+                    >
+                      {wordOf(words.sourceStates, source.state)}
+                    </Badge>
+                    {whyOf(source) !== undefined && (
+                      <span className="sc-muted">{whyOf(source)}</span>
+                    )}
+                  </span>
+                </div>
               ))}
-            </span>,
+            </div>,
           ],
         ] as [string, ReactNode][])),
   ];

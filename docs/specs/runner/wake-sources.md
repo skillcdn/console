@@ -109,8 +109,15 @@ interface WakeHost {
   /** Says how the source's gathering stands, in counts and a moment: what the heartbeat carries as `gathering` while the source listens. */
   gathers?(said: { reads: boolean; waiting: number; refused: number; at: number | undefined }): void;
   log(line: string): void;
-  /** Says how the source stands, for the account's page: listening, or not yet, with why in a few words. */
-  stands(state: "connected" | "waiting", why?: string): void;
+  /**
+   * Says how the source stands, for the account's page: listening, or not yet, with why in a few words, and as `reason` the name of it where it is one of these.
+   * The page says a reason that has a name in its reader's language, and the source's own words where it has none; the command always shows the words.
+   */
+  stands(
+    state: "connected" | "waiting",
+    why?: string,
+    reason?: "no_token" | "not_a_token" | "token_refused" | "intent_off" | "unreachable" | "holds_back",
+  ): void;
   /** Asks an address of the messenger: `body` for a call that writes, and of the answer its status and headers beside its JSON, where the host has them. */
   fetch(
     url: string,
@@ -159,6 +166,7 @@ A message whose file the console had not answered with by then is not handed ove
 The console may have taken what it did not answer in time, and one line of the log names all that was no longer waited for.
 Where something of a source that goes on still holds the command's process three seconds later, the process ends all the same, so that what keeps the runner starts the next.
 How each stands is said with the heartbeat ([ADR-0144](../../adr/runner.md)): `waiting` before a source has said anything and where it says it waits, `connected` where it says so, `waiting` again once a source that listened has ended with no error, and `failing`, with that short name, where it ended in an error.
+An error that names its reason, as `reason` and by one of the names `stands` takes, has it said too: Slack's does where the messenger does not take the token (`invalid_auth` say).
 A source tells the agent nothing itself: what it raises goes to the console, `POST /api/v1/agents/me/signals`, which records it as a `wake` from the `messenger`, by nobody, and it comes back on the runner's stream in order, each an entry of its own.
 The console takes 600 wakes a runner raises itself within an hour ([ADR-0132](../../adr/runner.md)): past that it answers `signal.too_many`, and the runner lets go of what its sources raise for a minute, then for twice as long each time it is refused again, a quarter of an hour at most, saying so once.
 What a source heard on its connection and the console did not take, so or because it could not be reached, is not lost where the source reads a gap back: it is raised again as below, in four passes at the most, and let go then.

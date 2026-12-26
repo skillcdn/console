@@ -1,4 +1,5 @@
 import * as z from "zod/mini";
+import type { WakeSourceReason } from "../vocabulary.js";
 import { type DiscordClient, isDiscordToken, snowflakeOf } from "./discord-rest.js";
 import type { WakeHost, WakeSocket } from "./types.js";
 
@@ -26,16 +27,28 @@ const OP = {
   heartbeatAck: 11,
 } as const;
 
+/** Why Discord refuses the bot for good: a short name for a line, and what the source says of it, in its own words and by the name of the reason where it has one. */
+interface Refused {
+  readonly why: string;
+  readonly words: string;
+  readonly reason?: WakeSourceReason;
+}
+const TOKEN_REFUSED: Refused = {
+  why: "authentication_failed",
+  words: "Discord refuses the token kept as discord.bot_token",
+  reason: "token_refused",
+};
+const NOT_A_TOKEN: Refused = {
+  why: "not_a_token",
+  words: "what is kept as discord.bot_token is no token",
+  reason: "not_a_token",
+};
 /**
  * Why Discord closed a connection for good, by the number it closes with: asked again at once,
- * it would close again, and a bot that goes on asking loses its token. Each with what the
- * account's page says of it, in the source's own words.
+ * it would close again, and a bot that goes on asking loses its token.
  */
-const NEVER: Readonly<Record<number, { readonly why: string; readonly words: string }>> = {
-  4004: {
-    why: "authentication_failed",
-    words: "Discord refuses the token kept as discord.bot_token",
-  },
+const NEVER: Readonly<Record<number, Refused>> = {
+  4004: TOKEN_REFUSED,
   4010: { why: "invalid_shard", words: "Discord refuses the connection (invalid_shard)" },
   4011: {
     why: "sharding_required",
@@ -46,7 +59,8 @@ const NEVER: Readonly<Record<number, { readonly why: string; readonly words: str
   4014: {
     why: "disallowed_intents",
     words:
-      "the app's Message Content intent is off: it is turned on in the app's settings at Discord, under Bot",
+      "the app's Message Content intent is off: turn it on by a call with its token, as references/discord-app.md says",
+    reason: "intent_off",
   },
 };
 /** The numbers a session is over with: the next connection begins a new one. */
@@ -203,8 +217,8 @@ type Host = Pick<WakeHost, "socket" | "wait" | "log" | "stands" | "kept"> &
 /** How one connection ended, and what the next one does. */
 type Ended =
   | { readonly next: "stopped" }
-  | { readonly next: "never"; readonly why: string; readonly words: string }
-  /** `held`: whether it stood for a while as a session. `why`: what ended it, in the source's own words, for the account's page. */
+  | ({ readonly next: "never" } & Refused)
+  /** `held`: whether it stood for a while as a session. `why`: what ended it, in the source's own words, which the command shows. */
   | { readonly next: "resume" | "anew"; readonly held: boolean; readonly why: string };
 
 /** The number a socket was closed with, where it is one a socket closes with: the only thing of a close that reaches a line. */
@@ -348,9 +362,9 @@ async function listen(
   /** How many connections in a row ended before one held. */
   let quick = 0;
 
-  const refusedFor = async (why: string, words: string): Promise<string> => {
+  const refusedFor = async ({ why, words, reason }: Refused): Promise<string> => {
     host.log(`the discord wake source is refused by Discord (${why}); it looks again in a while`);
-    host.stands("waiting", words);
+    host.stands("waiting", words, reason);
     await host.wait(DISCORD_REFUSED_WAIT_MS, stopped);
     return stopped.aborted ? "stopped" : why;
   };
@@ -360,9 +374,7 @@ async function listen(
    * the same refusal by the number of a close is.
    */
   const endedAs = async (): Promise<string> =>
-    stopped.aborted
-      ? "stopped"
-      : refusedFor("authentication_failed", NEVER[4004]?.words ?? "unauthorized");
+    stopped.aborted ? "stopped" : refusedFor(TOKEN_REFUSED);
 
   /** One connection, from its opening to its end. */
   const connect = async (address: string): Promise<Ended> => {
@@ -383,7 +395,7 @@ async function listen(
       }
     };
     let closedByUs: "stopped" | "resume" | "anew" | undefined;
-    /** Why the source gave the connection up, as the account's page says it while the next is waited for. */
+    /** Why the source gave the connection up, as the command says it while the next is waited for. */
     let gaveUp = "";
     const close = (how: "stopped" | "resume" | "anew", why = ""): void => {
       if (closedByUs === undefined) {
@@ -689,7 +701,7 @@ async function listen(
   // The token is held to its shape before it stands in a frame, as before it stands in a
   // header: whichever the calls were made with, nothing is asked with what is none.
   if (!signal.aborted && !isDiscordToken(token)) {
-    return refusedFor("not_a_token", "what is kept as discord.bot_token is no token");
+    return refusedFor(NOT_A_TOKEN);
   }
   /** Asks Discord where to connect, for so long and no longer: an answer that never comes holds no source for good. */
   const ask = async (): ReturnType<DiscordClient["gateway"]> => {
@@ -718,13 +730,17 @@ async function listen(
       }
       if (!asked.ok) {
         if (asked.why === "unauthorized") {
-          return refusedFor("authentication_failed", NEVER[4004]?.words ?? asked.why);
+          return refusedFor(TOKEN_REFUSED);
         }
         if (asked.why === "not_a_token") {
-          return refusedFor(asked.why, "what is kept as discord.bot_token is no token");
+          return refusedFor(NOT_A_TOKEN);
         }
         quick += 1;
-        host.stands("waiting", `Discord does not say where to connect (${asked.why})`);
+        host.stands(
+          "waiting",
+          `Discord does not say where to connect (${asked.why})`,
+          "unreachable",
+        );
         // Its own wait at the least, longer each time, and Discord's where that is longer.
         await host.wait(
           Math.min(
@@ -743,6 +759,7 @@ async function listen(
         host.stands(
           "waiting",
           `${asked.remaining}${total} sessions are left to begin at Discord: it waits for the count to be given back`,
+          "holds_back",
         );
         await host.wait(
           Math.min(MAX_BUDGET_WAIT_MS, Math.max(60_000, asked.resetAfter ?? MAX_BUDGET_WAIT_MS)),
@@ -754,7 +771,7 @@ async function listen(
       if (address === undefined) {
         // The address is Discord's own gateway, or it is not opened.
         quick += 1;
-        host.stands("waiting", "Discord named an address that is not its gateway's");
+        host.stands("waiting", "Discord named an address that is not its gateway's", "unreachable");
         await host.wait(Math.min(MAX_PAUSE_MS, 5000 * 2 ** Math.min(quick, 6)), signal);
         continue;
       }
@@ -766,6 +783,7 @@ async function listen(
         host.stands(
           "waiting",
           `${sessions.length} sessions were begun at Discord within the hour: it waits before it begins another`,
+          "holds_back",
         );
         await host.wait(Math.max(1000, (sessions[0] ?? now()) + HOUR_MS - now()), signal);
         continue;
@@ -779,6 +797,7 @@ async function listen(
         host.stands(
           "waiting",
           "Discord does not say how many sessions are left to begin: it waits before it begins one",
+          "holds_back",
         );
         await host.wait(UNSAID_WAIT_MS, signal);
         if (signal.aborted) {
@@ -802,14 +821,14 @@ async function listen(
       return endedAs();
     }
     if (ended.next === "never") {
-      return refusedFor(ended.why, ended.words);
+      return refusedFor(ended);
     }
     if (ended.next === "anew") {
       session = undefined;
       bot = undefined;
     }
     quick = ended.held ? 0 : quick + 1;
-    host.stands("waiting", ended.why);
+    host.stands("waiting", ended.why, "unreachable");
     // Soon where the connection had held, as Discord asks, each bot after a wait of its own;
     // and after longer and longer where one after another ends at once.
     await host.wait(

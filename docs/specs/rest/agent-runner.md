@@ -49,7 +49,8 @@ The console says when it last heard and claims nothing more ([ADR-0020](../../ad
   which the console keeps while the runner is on the same machine, none once the machine's name is another, and answers as `runner.load` of the account to whoever reads its runner, its `machine` part to whoever administers the workspace alone, as `usage`
   what the product last said of its allowance ([ADR-0156](../../adr/transcript-and-usage.md):
   up to eight windows, a name of forty characters on one line, a share from 0 to 1 or `null`, moments), which the console keeps a window at a time until each resets and answers as `usage` of the account, and as `sources`
-  how each wake source the runner keeps beside the console's own stands ([ADR-0144](../../adr/runner.md): `{ "name", "state", "since", "why"?, "gathering"? }`, the state one of `connected`, `waiting` and `failing`, up to ten;
+  how each wake source the runner keeps beside the console's own stands ([ADR-0144](../../adr/runner.md): `{ "name", "state", "since", "why"?, "reason"?, "gathering"? }`, the state one of `connected`, `waiting` and `failing`, up to ten;
+  `why` is the source's own words and `reason` the name of the reason where it has one (`WAKE_SOURCE_REASONS`; a name of up to forty lowercase letters, digits and underscores is taken, since a newer runner may have another), which the account's page says in its reader's language in place of the words;
   `gathering`, where the source gathers and listens ([ADR-0216](../../adr/messenger.md)), is `{ "token", "waiting", "refused", "at" }`:
   whether the account's store keeps the token the source reads a conversation with, how many conversations hold something that waits to be read and how many could not be read (`refused`), 9999 each at most,
   and when it last gathered or began to, `null` where it has not), which the console keeps as last said and answers as `runner.sources` of the account where a runner said any, and as `jobs`, optional,

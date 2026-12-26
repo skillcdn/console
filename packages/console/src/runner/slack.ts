@@ -1,6 +1,7 @@
 import * as z from "zod/mini";
 import { MAX_SIGNAL_LENGTH } from "../limits.js";
 import { firstOf, withoutForbiddenCodePoints } from "../text.js";
+import type { WakeSourceReason } from "../vocabulary.js";
 import { wakeTextOf } from "./message.js";
 import {
   clockAheadOf,
@@ -320,9 +321,16 @@ const openedSchema = z.object({
 
 /** Why the source ended, by a short name of the messenger's or the source's own: what the runner's line says. */
 class SlackError extends Error {
+  /** Why the source ended, by the name the account's page has words for, where it is the token. */
+  readonly reason: WakeSourceReason | undefined;
   constructor(code: string) {
     super(code);
     this.name = `slack.${/^[a-z_]{1,60}$/.test(code) ? code : "refused"}`;
+    // One of another kind is refused too, as the member's token put in for the app's is.
+    this.reason =
+      TOKEN_REFUSED.includes(code) || code === "not_allowed_token_type"
+        ? "token_refused"
+        : undefined;
   }
 }
 
@@ -5187,7 +5195,7 @@ export const slack: WakeSource = {
     const token = await host.secret(SLACK_APP_TOKEN);
     if (token === undefined) {
       host.log(`the slack wake source finds no ${SLACK_APP_TOKEN} in the account's store`);
-      host.stands("waiting", `no ${SLACK_APP_TOKEN} in the account's store`);
+      host.stands("waiting", `no ${SLACK_APP_TOKEN} in the account's store`, "no_token");
       await host.wait(NO_TOKEN_WAIT_MS, signal);
       return;
     }

@@ -2895,6 +2895,14 @@ export const ko: Messages = {
           delivered: (delivered: number, latest: number) => `${latest}개 중 ${delivered}개 전달됨`,
           sources: "깨움 소스",
           sourceStates: { connected: "연결됨", waiting: "대기 중", failing: "실패 중" },
+          sourceReasons: {
+            no_token: "저장된 토큰이 없습니다",
+            not_a_token: "토큰으로 저장된 값이 토큰이 아닙니다",
+            token_refused: "메신저가 저장된 토큰을 받지 않습니다",
+            intent_off: "앱의 Message Content Intent가 꺼져 있습니다",
+            unreachable: "연결이 끊겨 다시 시도하고 있습니다",
+            holds_back: "메신저의 제한을 넘지 않도록 기다렸다가 연결합니다",
+          },
           jobsTitle: "주기 실행",
           jobEnds: {
             ok: "정상 종료",

@@ -105,6 +105,7 @@ export interface RunnerRecord {
         state: string;
         since: string;
         why?: string;
+        reason?: string;
         gathering?: { token: boolean; waiting: number; refused: number; at: string | null };
       }[]
     | undefined;

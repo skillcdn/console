@@ -1,6 +1,11 @@
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
-import type { RestAgent, RestAgentRunner, RestWorkspaceServices } from "../api.js";
+import {
+  type RestAgent,
+  type RestAgentRunner,
+  type RestWorkspaceServices,
+  WAKE_SOURCE_REASONS,
+} from "../api.js";
 import { ENGLISH, KOREAN } from "../i18n/index.js";
 import { drawer, drawn, drawnIn, metersOf, nothing, textOf } from "../testing/drawing.js";
 import { aRunner, aSession, aStanding, HEARD, idOf } from "../testing/fixtures.js";
@@ -235,6 +240,48 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       account: { processes: 41, memory: 3 * 1024 ** 3, cpu: 134, lasting: null },
     };
     expect(drawn(<AgentRunnerFacts runner={{ ...runner, load, jobs: [job] }} />)).toBe(facts);
+  });
+
+  it("says why a wake source waits in its reader's language where the reason has a name, and in the source's words otherwise", () => {
+    const why = "no discord.bot_token in the account's store";
+    const facts = (reason?: string) => (
+      <AgentRunnerFacts
+        runner={{
+          ...runner,
+          sources: [
+            {
+              name: "discord",
+              state: "waiting",
+              since: WHEN,
+              why,
+              ...(reason === undefined ? {} : { reason }),
+            },
+          ],
+        }}
+      />
+    );
+    expect(textOf(drawn(facts("no_token")))).toContain("No token is kept for it");
+    expect(textOf(drawnIn(KOREAN, facts("no_token")))).toContain("저장된 토큰이 없습니다");
+    expect(textOf(drawnIn(KOREAN, facts("no_token")))).not.toContain("discord.bot_token");
+    // Each name the package has has words in every language.
+    for (const pack of [ENGLISH, KOREAN]) {
+      for (const reason of WAKE_SOURCE_REASONS) {
+        const seen = textOf(drawnIn(pack, facts(reason)));
+        expect(seen, reason).not.toContain("discord.bot_token");
+        expect(seen, reason).not.toContain(reason);
+      }
+    }
+    // A name alone is enough.
+    const bare = { name: "chat", state: "waiting", since: WHEN, reason: "unreachable" };
+    expect(
+      textOf(drawnIn(KOREAN, <AgentRunnerFacts runner={{ ...runner, sources: [bare] }} />)),
+    ).toContain("연결이 끊겨 다시 시도하고 있습니다");
+    // A source that names none, and a name a newer runner has.
+    for (const reason of [undefined, "in_turn"]) {
+      expect(textOf(drawnIn(KOREAN, facts(reason)))).toContain(
+        "no discord.bot_token in the account",
+      );
+    }
   });
 
   it("says what keeps its runner only where a login of its OS account does (ADR-0292)", () => {

@@ -65,6 +65,7 @@ The body:
   One name the console would refuse does not cost the account its heartbeat.
 
 - `sources` says how each wake source the runner keeps beside the console's own stands ([ADR-0144](../../adr/runner.md)): its module's name, `connected`, `waiting` or `failing`, since when, and as `why` a line of the source's own where it does not listen, a secret the store does not hold or the name of what ended it.
+  `reason` is the name of why, where it is one of `WAKE_SOURCE_REASONS` ([Wake sources](wake-sources.md)); any other a source gives is left out, and the line is said alone.
   Up to ten.
   A source that gathers ([ADR-0216](../../adr/messenger.md)) says how that stands too, while it listens, as `gathering`:
   `{ "token", "waiting", "refused", "at" }`, whether the account's store keeps the token the source reads a conversation with, how many conversations hold something that waits to be read, how many could not be read, refused by the messenger or failing, each said as 9999 at most, and when it last gathered or began to, `null` where it has not.

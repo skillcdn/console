@@ -21,7 +21,13 @@ import {
   restRunnerHeartbeatInputSchema,
 } from "../schemas.js";
 import { firstOf, hasForbiddenCodePoint, withoutForbiddenCodePoints } from "../text.js";
-import type { AgentStateReason, RunnerLine, TranscriptKind } from "../vocabulary.js";
+import {
+  type AgentStateReason,
+  type RunnerLine,
+  type TranscriptKind,
+  WAKE_SOURCE_REASONS,
+  type WakeSourceReason,
+} from "../vocabulary.js";
 import {
   accountNotesOf,
   UPDATE_WORDS_IN_MESSAGE_AT_MOST,
@@ -1251,7 +1257,12 @@ export function createRunner(options: RunnerOptions): Runner {
   /** How each wake source stands, by its name: what the heartbeat says of them. */
   const sources = new Map<
     string,
-    { state: "connected" | "waiting" | "failing"; since: number; why: string | undefined }
+    {
+      state: "connected" | "waiting" | "failing";
+      since: number;
+      why: string | undefined;
+      reason: WakeSourceReason | undefined;
+    }
   >();
   /** How each wake source's gathering stands (ADR-0216), by its name, as the source last said. */
   const gatherings = new Map<
@@ -4722,6 +4733,7 @@ export function createRunner(options: RunnerOptions): Runner {
         state: one.state,
         since: new Date(one.since).toISOString(),
         ...(why === null ? {} : { why }),
+        ...(one.reason === undefined ? {} : { reason: one.reason }),
         ...(gathering === undefined
           ? {}
           : {
@@ -4743,12 +4755,15 @@ export function createRunner(options: RunnerOptions): Runner {
     name: string,
     state: "connected" | "waiting" | "failing",
     why?: string,
+    said?: unknown,
   ): void => {
+    // A source may be anyone's module: a name that is none of the reasons is left out.
+    const reason = WAKE_SOURCE_REASONS.find((one) => one === said);
     const before = sources.get(name);
-    if (before?.state === state && before.why === why) {
+    if (before?.state === state && before.why === why && before.reason === reason) {
       return;
     }
-    sources.set(name, { state, since: options.now(), why });
+    sources.set(name, { state, since: options.now(), why, reason });
     if (!stopped) {
       push({ t: "heartbeat" });
     }
@@ -5382,7 +5397,7 @@ export function createRunner(options: RunnerOptions): Runner {
       kept,
       began: beganBy,
       log,
-      stands: (state, why) => sourceStands(source.name, state, why),
+      stands: (state, why, reason) => sourceStands(source.name, state, why, reason),
       // How its gathering stands (ADR-0216): said with the next heartbeat, since nobody waits
       // for it as for a source that stopped listening.
       gathers: (said) => {
@@ -5425,7 +5440,12 @@ export function createRunner(options: RunnerOptions): Runner {
       } catch (error) {
         if (!stopped) {
           log(`the wake source ${source.name} ended (${codeOf(error)}); started again`);
-          sourceStands(source.name, "failing", codeOf(error));
+          sourceStands(
+            source.name,
+            "failing",
+            codeOf(error),
+            error instanceof Error && "reason" in error ? error.reason : undefined,
+          );
         }
       }
       wait =

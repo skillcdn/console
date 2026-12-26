@@ -507,9 +507,12 @@ describe.concurrent("the runner", () => {
         if (tries === 1) {
           const failure = new Error("Tom said: the password is hunter2");
           failure.name = "chat.refused";
-          throw failure;
+          throw Object.assign(failure, { reason: "token_refused" });
         }
-        host.stands("waiting", "no chat.token in the account's store");
+        host.stands("waiting", "no chat.token in the account's store", "no_token");
+        await host.wait(60, signal);
+        // A module that is anyone's, with a name for its reason that is none of the console's.
+        host.stands("waiting", "its turn", "Its turn!" as never);
         await host.wait(60, signal);
         host.stands("connected");
         await host.wait(60_000, signal);
@@ -519,6 +522,13 @@ describe.concurrent("the runner", () => {
     await until("the source to be said connected", () =>
       console.beats.some((beat) => beat.sources?.[0]?.state === "connected"),
     );
+    const reasons = new Map(
+      console.beats.flatMap((beat) => beat.sources ?? []).map((one) => [one.why, one.reason]),
+    );
+    expect(reasons.get("chat.refused")).toBe("token_refused");
+    expect(reasons.get("no chat.token in the account's store")).toBe("no_token");
+    expect(reasons.has("its turn")).toBe(true);
+    expect(reasons.get("its turn")).toBeUndefined();
     const said = console.beats
       .flatMap((beat) => beat.sources ?? [])
       .map((one) => `${one.name} ${one.state}${one.why === undefined ? "" : `: ${one.why}`}`);
@@ -528,6 +538,7 @@ describe.concurrent("the runner", () => {
     expect([...new Set(said)].filter((one) => one !== "chat waiting")).toEqual([
       "chat failing: chat.refused",
       "chat waiting: no chat.token in the account's store",
+      "chat waiting: its turn",
       "chat connected",
     ]);
     expect(JSON.stringify(console.beats)).not.toContain("hunter2");

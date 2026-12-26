@@ -125,6 +125,8 @@ export function fakeDiscord(
   const raised: RaisedWake[] = [];
   const log: string[] = [];
   const stood: string[] = [];
+  /** The name of the reason said with each of them, where it had one. */
+  const reasons: (string | undefined)[] = [];
   const askedOf: (readonly WakeAccount[])[] = [];
   const gatherings: Parameters<NonNullable<WakeHost["gathers"]>>[0][] = [];
   const kept = over.kept ?? new Map<string, string>();
@@ -171,8 +173,9 @@ export function fakeDiscord(
     ...(over.every === undefined ? {} : { gatherEvery: () => over.every ?? 0 }),
     now: () => clock,
     log: (line) => log.push(line),
-    stands: (state, why) => {
+    stands: (state, why, reason) => {
       stood.push(why === undefined ? state : `${state}: ${why}`);
+      reasons.push(reason);
     },
     gathers: (said) => {
       gatherings.push({ ...said });
@@ -334,6 +337,7 @@ export function fakeDiscord(
     raised,
     log,
     stood,
+    reasons,
     /** What the source said of its gathering, each time it said it. */
     gatherings,
     now: () => clock,

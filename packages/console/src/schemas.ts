@@ -1166,12 +1166,17 @@ const runnerGathering = z.object({
   refused: gatherCount,
   at: z.nullable(instant),
 });
-/** A wake source as its runner says it stands: by its module's name, since when, and why where it does not listen. */
+/**
+ * A wake source as its runner says it stands: by its module's name, since when, and why where it
+ * does not listen, in the source's own words and by the name of the reason (`WAKE_SOURCE_REASONS`)
+ * where it has one. A name this version does not know is taken too: a newer runner may say one.
+ */
 const runnerSource = z.object({
   name: z.string().check(z.regex(/^[a-z][a-z0-9-]{0,39}$/)),
   state: z.enum(WAKE_SOURCE_STATES),
   since: instant,
   why: z.optional(runnerLine),
+  reason: z.optional(z.string().check(z.regex(/^[a-z][a-z0-9_]{0,39}$/))),
   /** How its gathering stands, where it gathers and listens; left out otherwise. */
   gathering: z.optional(runnerGathering),
 });
@@ -1575,6 +1580,8 @@ export const restAgentRunnerSchema = z.object({
         state: z.string(),
         since: instant,
         why: z.optional(z.string()),
+        /** The name of the reason (`WAKE_SOURCE_REASONS`), where the source has one: a word, as a newer runner may say another. */
+        reason: z.optional(z.string()),
         /** How its gathering stands (ADR-0216), where its runner said: left out otherwise. */
         gathering: z.optional(
           z.object({

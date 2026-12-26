@@ -120,6 +120,8 @@ export function fakeHost(
   const raised: RaisedWake[] = [];
   const log: string[] = [];
   const stood: string[] = [];
+  /** The name of the reason said with each of them, where it had one. */
+  const reasons: (string | undefined)[] = [];
   const gathered: { reads: boolean; waiting: number; refused: number; at: number | undefined }[] =
     [];
   const waited: number[] = [];
@@ -175,8 +177,9 @@ export function fakeHost(
     ...(over.now === undefined ? {} : { now: over.now }),
     ...(over.every === undefined ? {} : { gatherEvery: () => over.every ?? 0 }),
     log: (line) => log.push(line),
-    stands: (state, why) => {
+    stands: (state, why, reason) => {
       stood.push(why === undefined ? state : `${state}: ${why}`);
+      reasons.push(reason);
     },
     gathers: (said) => {
       gathered.push(said);
@@ -277,6 +280,7 @@ export function fakeHost(
     raised,
     log,
     stood,
+    reasons,
     gathered,
     waited,
     closed: () => closed,

@@ -249,6 +249,25 @@ export const WAKE_SOURCE_STATES = ["connected", "waiting", "failing"] as const;
 export type WakeSourceState = (typeof WAKE_SOURCE_STATES)[number];
 
 /**
+ * Why a wake source does not listen, by the names the account's page has words for in its reader's
+ * language: `no_token`, the account's store keeps none for it; `not_a_token`, what it keeps is
+ * none by its shape; `token_refused`, the messenger does not take the one kept; `intent_off`, the app may not be sent what messages say;
+ * `unreachable`, no connection stands and it tries again; `holds_back`, it waits before it
+ * connects again, by the messenger's limits. A source of any other reason says it in its own
+ * words alone, which the page then shows.
+ */
+export const WAKE_SOURCE_REASONS = [
+  "no_token",
+  "not_a_token",
+  "token_refused",
+  "intent_off",
+  "unreachable",
+  "holds_back",
+] as const;
+
+export type WakeSourceReason = (typeof WAKE_SOURCE_REASONS)[number];
+
+/**
  * What a job of a runner wakes its agent for (ADR-0295): `failure`, a run that failed; `output`,
  * a run that wrote something on its standard output; `either`, the one or the other.
  */

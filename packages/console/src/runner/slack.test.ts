@@ -511,13 +511,19 @@ describe("the slack wake source", () => {
       "the slack wake source finds no slack.app_token in the account's store",
     ]);
     expect(at.stood).toEqual(["waiting: no slack.app_token in the account's store"]);
+    expect(at.reasons).toEqual(["no_token"]);
   });
 
   it("ends with the messenger's word when no connection is opened, and opens no address that is not the messenger's", async () => {
     const refused = fakeHost({ opened: { ok: false, error: "invalid_auth" } });
-    await expect(run(refused.host)).rejects.toMatchObject({ name: "slack.invalid_auth" });
+    await expect(run(refused.host)).rejects.toMatchObject({
+      name: "slack.invalid_auth",
+      reason: "token_refused",
+    });
+    const other = fakeHost({ opened: { ok: false, error: "not_allowed_token_type" } });
+    await expect(run(other.host)).rejects.toMatchObject({ reason: "token_refused" });
     const odd = fakeHost({ opened: { ok: false, error: "<b>Nope</b>" } });
-    await expect(run(odd.host)).rejects.toMatchObject({ name: "slack.refused" });
+    await expect(run(odd.host)).rejects.toMatchObject({ name: "slack.refused", reason: undefined });
     // Refused with no word of why, or opened with no address: there is nothing to connect to.
     for (const opened of [{ ok: false }, { ok: true }]) {
       const silent = fakeHost({ opened });

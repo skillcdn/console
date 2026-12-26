@@ -995,6 +995,7 @@ async function seedAgents(
           state: "waiting",
           since: new Date(Date.now() - 600_000).toISOString(),
           why: "no pager.token in the account's store",
+          reason: "no_token",
         },
       ],
     });

@@ -1,4 +1,4 @@
-import type { AgentStateReason, TranscriptKind } from "../vocabulary.js";
+import type { AgentStateReason, TranscriptKind, WakeSourceReason } from "../vocabulary.js";
 import type { WakePart } from "../wake-text.js";
 
 // What the runner's modules are to one another (ADR-0085, docs/specs/runner.md): a driver speaks
@@ -629,9 +629,11 @@ export interface WakeHost {
   log(line: string): void;
   /**
    * Says how the source stands, which the account's page shows (ADR-0144): listening, or not
-   * yet, with why in a few words of the source's own. Never what a message says.
+   * yet, with why in a few words of the source's own. Never what a message says. `reason` is
+   * the name of the reason where it is one of these: the page says it in its reader's language
+   * in place of the words, which the command shows.
    */
-  stands(state: "connected" | "waiting", why?: string): void;
+  stands(state: "connected" | "waiting", why?: string, reason?: WakeSourceReason): void;
   /**
    * Says how the source's gathering stands (ADR-0216), which the heartbeat carries while the
    * source listens and `console agent <handle>` shows: whether the account's store keeps what

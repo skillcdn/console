@@ -112,6 +112,7 @@ describe("the discord wake source", () => {
     const t = begin({ token: undefined });
     await t.settle();
     expect(t.stood).toEqual(["waiting: no discord.bot_token in the account's store"]);
+    expect(t.reasons).toEqual(["no_token"]);
     expect(t.log).toEqual([
       "the discord wake source finds no discord.bot_token in the account's store",
     ]);

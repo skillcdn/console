@@ -532,7 +532,7 @@ export const discord: WakeSource = {
           // The token is gone: so are the calls made with it.
           client = undefined;
           host.log(`the discord wake source finds no ${DISCORD_BOT_TOKEN} in the account's store`);
-          host.stands("waiting", `no ${DISCORD_BOT_TOKEN} in the account's store`);
+          host.stands("waiting", `no ${DISCORD_BOT_TOKEN} in the account's store`, "no_token");
           await host.wait(DISCORD_REFUSED_WAIT_MS, stretch.signal);
           continue;
         }

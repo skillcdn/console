@@ -216,11 +216,21 @@ describe("an agent account's runner (ADR-0085)", () => {
           state: "waiting",
           since,
           why: "no slack.app_token in the account's store",
+          reason: "no_token",
         },
+        // The name a newer runner has for its reason is kept too.
+        { name: "pager", state: "waiting", since, why: "its turn", reason: "in_turn" },
       ],
     });
     expect((await agentOf({ cookie: alice })).runner?.sources).toEqual([
-      { name: "slack", state: "waiting", since, why: "no slack.app_token in the account's store" },
+      {
+        name: "slack",
+        state: "waiting",
+        since,
+        why: "no slack.app_token in the account's store",
+        reason: "no_token",
+      },
+      { name: "pager", state: "waiting", since, why: "its turn", reason: "in_turn" },
     ]);
     // A source that gathers says how that stands, in counts and a moment (ADR-0216): kept and
     // answered as it was said, with the source.

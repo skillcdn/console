@@ -3150,6 +3150,14 @@ export const en = {
           delivered: (delivered: number, latest: number) => `${delivered} of ${latest} delivered`,
           sources: "Wake sources",
           sourceStates: { connected: "connected", waiting: "waiting", failing: "failing" },
+          sourceReasons: {
+            no_token: "No token is kept for it",
+            not_a_token: "What is kept as its token is no token",
+            token_refused: "The messenger does not take the token kept for it",
+            intent_off: "The app's Message Content Intent is off",
+            unreachable: "The connection is down, and it tries again",
+            holds_back: "It waits before it connects, to stay within the messenger's limits",
+          },
           // The jobs the runner runs by itself (ADR-0295): a section of their own.
           jobsTitle: "Jobs",
           jobEnds: {

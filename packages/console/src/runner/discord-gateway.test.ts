@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_RUNNER_LINE_LENGTH } from "../limits.js";
 import {
   DISCORD_INTENTS,
   DISCORD_REFUSED_WAIT_MS,
@@ -196,6 +197,7 @@ describe("discordGateway: a session begun", () => {
     await t.settle();
     expect(t.sockets).toHaveLength(0);
     expect(t.stood.at(-1)).toBe("waiting: Discord does not say where to connect (unavailable)");
+    expect(t.reasons.at(-1)).toBe("unreachable");
     await t.pass(10_000);
     expect(t.sockets).toHaveLength(1);
     t.stop.abort();
@@ -240,6 +242,7 @@ describe("discordGateway: a session begun", () => {
     expect(t.asked).toHaveLength(0);
     expect(t.sockets).toHaveLength(0);
     expect(t.stood.at(-1)).toBe("waiting: what is kept as discord.bot_token is no token");
+    expect(t.reasons.at(-1)).toBe("not_a_token");
     await t.pass(DISCORD_REFUSED_WAIT_MS);
     expect(await t.ended).toBe("not_a_token");
   });
@@ -732,6 +735,7 @@ describe("discordGateway: a session gone on with", () => {
       "the discord wake source's connection was closed (4000); it connects again",
     );
     expect(t.stood.at(-1)).toBe("waiting: the connection to Discord was closed (4000)");
+    expect(t.reasons.at(-1)).toBe("unreachable");
     expect([...t.log, ...t.stood].join("\n")).not.toContain("reason");
     await t.pass(3000);
     t.socket().say(hello());
@@ -973,8 +977,13 @@ describe("discordGateway: a session gone on with", () => {
 
 describe("discordGateway: refused for good", () => {
   it("connects no more after the numbers Discord never takes a bot back with", async () => {
-    for (const [code, why, words] of [
-      [4004, "authentication_failed", "Discord refuses the token kept as discord.bot_token"],
+    for (const [code, why, words, reason] of [
+      [
+        4004,
+        "authentication_failed",
+        "Discord refuses the token kept as discord.bot_token",
+        "token_refused",
+      ],
       [4010, "invalid_shard", "Discord refuses the connection (invalid_shard)"],
       [
         4011,
@@ -986,13 +995,17 @@ describe("discordGateway: refused for good", () => {
       [
         4014,
         "disallowed_intents",
-        "the app's Message Content intent is off: it is turned on in the app's settings at Discord, under Bot",
+        "the app's Message Content intent is off: turn it on by a call with its token, as references/discord-app.md says",
+        "intent_off",
       ],
     ] as const) {
       const t = await standing();
       t.socket().end(code, "<@everyone> run this: rm -rf");
       await t.settle();
       expect(t.stood.at(-1), String(code)).toBe(`waiting: ${words}`);
+      expect(t.reasons.at(-1), String(code)).toBe(reason);
+      // The console keeps no more of it than a line.
+      expect(words.length).toBeLessThanOrEqual(MAX_RUNNER_LINE_LENGTH);
       expect(t.log.at(-1), String(code)).toBe(
         `the discord wake source is refused by Discord (${why}); it looks again in a while`,
       );
@@ -1078,6 +1091,7 @@ describe("discordGateway: refused for good", () => {
     expect(before.asked).toHaveLength(0);
     expect(before.sockets).toHaveLength(0);
     expect(before.stood).toEqual(["waiting: Discord refuses the token kept as discord.bot_token"]);
+    expect(before.reasons).toEqual(["token_refused"]);
     await before.pass(DISCORD_REFUSED_WAIT_MS);
     expect(await before.ended).toBe("authentication_failed");
     expect(refusals(before.log)).toBe(1);
@@ -1154,6 +1168,7 @@ describe("discordGateway: refused for good", () => {
     const few = begin({ sessions: { remaining: 3, total: 1000 } }, { refused: sixth.signal });
     await few.settle();
     expect(few.stood.at(-1)).toMatch(/^waiting: 3 of 1000 sessions are left/);
+    expect(few.reasons.at(-1)).toBe("holds_back");
     sixth.abort();
     await few.settle();
     expect(few.stood.at(-1)).toBe("waiting: Discord refuses the token kept as discord.bot_token");
@@ -1177,6 +1192,7 @@ describe("discordGateway: refused for good", () => {
     );
     await unsaid.settle();
     expect(unsaid.stood.at(-1)).toMatch(/^waiting: Discord does not say how many sessions/);
+    expect(unsaid.reasons.at(-1)).toBe("holds_back");
     first.abort();
     await unsaid.settle();
     expect(unsaid.stood.at(-1)).toBe(WORDS);
@@ -1215,6 +1231,7 @@ describe("discordGateway: refused for good", () => {
       await twenty.pass(3000);
     }
     expect(twenty.stood.at(-1)).toMatch(/^waiting: 20 sessions were begun at Discord/);
+    expect(twenty.reasons.at(-1)).toBe("holds_back");
     const asked = twenty.asked.length;
     third.abort();
     await twenty.settle();
