@@ -158,6 +158,44 @@ const loginList = z
     return logins;
   });
 
+/** What an address may say of where and as whom, which only its part before the `?` may. */
+const ADDRESS_PARAMETERS_REFUSED = [
+  "host",
+  "hostaddr",
+  "port",
+  "user",
+  "password",
+  "dbname",
+  "service",
+] as const;
+
+/**
+ * Whether the address of a workspace's database can be made from this one (ADR-0364), by putting
+ * the workspace's database, role and password in place of its own: one host, a user and a
+ * password before it, a database after it, and nothing among its parameters that the driver
+ * would read over them. A socket's path, several hosts, or a user among the parameters are read
+ * by the driver and not by whatever rewrites the address, which would then sign in to a
+ * workspace's database as somebody else, or fail halfway through a making.
+ */
+function rewritableAddress(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  const database = url.pathname.slice(1);
+  return (
+    url.hostname !== "" &&
+    !url.hostname.includes(",") &&
+    url.username !== "" &&
+    url.password !== "" &&
+    database !== "" &&
+    !database.includes("/") &&
+    ADDRESS_PARAMETERS_REFUSED.every((name) => !url.searchParams.has(name))
+  );
+}
+
 const environmentSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("production"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
@@ -187,6 +225,10 @@ const environmentSchema = z.object({
   CONTROL_DATABASE_URL: z
     .string()
     .regex(/^postgres(ql)?:\/\//, "must be a postgres:// connection string")
+    .refine(
+      (value) => !/^postgres(ql)?:\/\//.test(value) || rewritableAddress(value),
+      "must name one host, with a user and a password before it and a database after it, as postgres://user:password@host:5432/database, and none of them among its parameters: the address of each workspace's database is made from it",
+    )
     .optional(),
   WORKSPACE_HOST_PATTERN: z
     .string()

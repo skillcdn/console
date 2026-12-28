@@ -58,15 +58,40 @@ export interface WorkspaceKeys {
  * The address of a workspace's database at the control database's server: the control database's
  * own, with the workspace's database and role in place of its own. A user or a password among
  * the address's parameters is taken out, which the driver would read over the ones written here,
- * and sign in to the workspace's database as the control database's role.
+ * and sign in to the workspace's database as the control database's role. The configuration
+ * holds the control database's address to a form this can rewrite (`CONTROL_DATABASE_URL`); one
+ * that is not, where the user or the password would not take, is refused here too, with nothing
+ * of the address in what is thrown: Node's own error for an address it does not read carries it
+ * whole.
  */
 export function workspaceDatabaseUrl(controlUrl: string, name: string, password: string): string {
-  const url = new URL(controlUrl);
-  url.username = name;
-  url.password = password;
-  url.pathname = `/${name}`;
-  url.searchParams.delete("user");
-  url.searchParams.delete("password");
+  let url: URL | undefined;
+  try {
+    url = new URL(controlUrl);
+  } catch {
+    url = undefined;
+  }
+  if (url !== undefined) {
+    url.username = name;
+    url.password = password;
+    url.pathname = `/${name}`;
+    url.searchParams.delete("user");
+    url.searchParams.delete("password");
+  }
+  // An address with no host in its authority takes no user: it is left signed in as nobody,
+  // which the driver reads as whoever the environment names.
+  if (
+    url === undefined ||
+    url.hostname === "" ||
+    url.hostname.includes(",") ||
+    url.searchParams.has("host") ||
+    url.username !== name ||
+    decodeURIComponent(url.password) !== password
+  ) {
+    throw new TypeError(
+      "the control database's address is not one a workspace's can be made from: it names one host, with a user and a password before it",
+    );
+  }
   return url.href;
 }
 

@@ -175,6 +175,47 @@ describe("a deployment that holds several workspaces", () => {
     }
   });
 
+  it("holds the control database's address to one a workspace's own can be made from", () => {
+    for (const address of [
+      CONTROL_DATABASE_URL,
+      "postgresql://user:not-a-real-password@db.internal/control",
+      "postgres://user:not-a-real-password@[::1]:5432/control?sslmode=require",
+      "postgres://user:not%2Da%2Dreal%2Dpassword@db.internal:5432/control?application_name=x",
+    ]) {
+      const deployment = loadDeployment({ ...workspaces, CONTROL_DATABASE_URL: address }, noFiles);
+      expect(holdsWorkspaces(deployment) && deployment.control.url, address).toBe(address);
+    }
+    for (const address of [
+      // The host among the parameters, as a socket's path is written, or with nobody before it.
+      "postgres://user:not-a-real-password@/control?host=/var/run/postgresql",
+      "postgresql:///control?host=db.internal&user=user&password=not-a-real-password",
+      "postgres://user:not-a-real-password@db.internal/control?host=other.internal",
+      "postgres://user:not-a-real-password@db.internal/control?hostaddr=192.0.2.1",
+      "postgres://user:not-a-real-password@db.internal/control?port=6432",
+      // Several hosts.
+      "postgres://user:not-a-real-password@db1.internal,db2.internal/control",
+      "postgres://user:not-a-real-password@db1.internal:5432,db2.internal:5432/control",
+      // Nobody to sign in as, nothing to sign in with, or no database.
+      "postgres://db.internal:5432/control",
+      "postgres://user@db.internal:5432/control",
+      "postgres://user:not-a-real-password@db.internal:5432",
+      "postgres://user:not-a-real-password@db.internal:5432/",
+      // Who signs in, or to what, said a second time among the parameters.
+      "postgres://user:not-a-real-password@db.internal/control?user=other",
+      "postgres://user:not-a-real-password@db.internal/control?password=not-a-real-password",
+      "postgres://user:not-a-real-password@db.internal/control?dbname=other",
+      "postgres://user:not-a-real-password@db.internal/control?service=other",
+    ]) {
+      expect(problemsOf({ ...workspaces, CONTROL_DATABASE_URL: address }), address).toEqual([
+        "CONTROL_DATABASE_URL: must name one host, with a user and a password before it and a database after it, as postgres://user:password@host:5432/database, and none of them among its parameters: the address of each workspace's database is made from it",
+      ]);
+    }
+    // One console's own address is read as it was.
+    expect(
+      loadDeployment({ DATABASE_URL: "postgresql:///console?host=/var/run/postgresql" }, noFiles),
+    ).toMatchObject({ database: { url: "postgresql:///console?host=/var/run/postgresql" } });
+  });
+
   it("takes the control database's address from a file, and never says it in a problem", () => {
     const deployment = loadDeployment(
       { ...signIn, CONTROL_DATABASE_URL_FILE: "/run/secrets/control" },
