@@ -68,6 +68,16 @@ const NOT_WITH_WORKSPACES = [
   "GOOGLE_WORKSPACE_DOMAIN",
   "PLUGINS_DIR",
 ] as const;
+/**
+ * What says something of the one console there is, and is read by nothing where there are several,
+ * each with what says it of a workspace there: refused, so that nobody waits for what it says.
+ */
+const OF_ONE_CONSOLE = {
+  DATABASE_POOL_MAX:
+    "WORKSPACE_POOL_MAX says how many connections a process keeps for each workspace",
+  WORKSPACE_NAME:
+    "each workspace has a name of its own, given as it is made (admin workspace new --name)",
+} as const;
 /** What is read only where it does. */
 const WORKSPACES_NAMES = [
   "WORKSPACE_HOST_PATTERN",
@@ -82,6 +92,8 @@ const WORKSPACES_NAMES = [
 const WORKSPACE_CONNECTION_LIMIT = 20;
 /** How many of them a process serving a workspace keeps for it, unless the deployment says. */
 const WORKSPACE_POOL_MAX = 4;
+/** How many a process that does the worker's work holds for a workspace whose jobs it runs. */
+export const WORKER_POOL_MAX = 4;
 /** How long a workspace nobody asks anything of stays built in a process, unless it says. */
 const WORKSPACE_IDLE_SECONDS = 300;
 /** How many workspaces a process keeps built at once, unless it says. */
@@ -963,6 +975,8 @@ export function hostEnvironmentOf(environment: Environment): Record<string, stri
  */
 function controlOf(
   env: z.infer<typeof environmentSchema>,
+  /** The variables as they were set, before what is left out was given its default. */
+  present: Environment,
   /** Whether signing in is configured, or was refused with its own reasons. */
   signInRead: boolean,
   problems: string[],
@@ -991,12 +1005,22 @@ function controlOf(
       `${refused.join(", ")}: not read with CONTROL_DATABASE_URL, where who is in a workspace is listed in it and no plugin runs`,
     );
   }
+  for (const [name, instead] of Object.entries(OF_ONE_CONSOLE)) {
+    if (present[name] !== undefined) {
+      problems.push(`${name}: not read with CONTROL_DATABASE_URL: ${instead}`);
+    }
+  }
   const connectionLimit = env.WORKSPACE_CONNECTION_LIMIT ?? WORKSPACE_CONNECTION_LIMIT;
   const poolMax = env.WORKSPACE_POOL_MAX ?? WORKSPACE_POOL_MAX;
-  if (poolMax > connectionLimit) {
-    // A process alone would be refused its own connections by the workspace's role.
+  const held = poolMax + 1 + (env.WORKER_IN_PROCESS ? WORKER_POOL_MAX : 0);
+  if (held > connectionLimit) {
+    // A process alone would be refused its own connections by the workspace's role. What several
+    // hold together is the operator's to add up: a process knows of no other.
+    const parts = env.WORKER_IN_PROCESS
+      ? `${poolMax} of its pool, 1 that listens and ${WORKER_POOL_MAX} for the worker's work`
+      : `${poolMax} of its pool and 1 that listens`;
     problems.push(
-      `WORKSPACE_POOL_MAX: ${poolMax} is more than WORKSPACE_CONNECTION_LIMIT (${connectionLimit}), all a workspace's database user may hold`,
+      `WORKSPACE_POOL_MAX: one process would hold ${held} connections to a workspace's database (${parts}), and WORKSPACE_CONNECTION_LIMIT lets its user hold ${connectionLimit}`,
     );
   }
   if (problems.length > before) {
@@ -1069,7 +1093,7 @@ export function loadDeployment(
   const address = skillsAddressOf(env.SKILLS_ADDRESS, problems);
   const bucket = bucketOf(env, problems);
   const ca = databaseCaOf(env, problems);
-  const control = controlOf(env, auth !== undefined || signInAmiss, problems);
+  const control = controlOf(env, present, auth !== undefined || signInAmiss, problems);
   if (problems.length > 0) {
     throw new ConfigError(problems);
   }

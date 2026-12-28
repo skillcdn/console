@@ -1,6 +1,6 @@
 import { systemClock } from "../adapters/system-clock.js";
 import { createSecrets } from "../auth/secrets.js";
-import type { Config } from "../config/config.js";
+import { type Config, WORKER_POOL_MAX } from "../config/config.js";
 import { createDatabase, type Database } from "../db/client.js";
 import { Archivist } from "../jobs/archivist.js";
 import { BoardWakes } from "../jobs/board-wakes.js";
@@ -93,7 +93,7 @@ export async function buildWorkerUnit(
   const database = createDatabase({
     connectionString: config.database.url,
     ca: config.database.ca,
-    maxConnections: 4,
+    maxConnections: WORKER_POOL_MAX,
     applicationName: `${APP_NAME}-worker`,
   });
   // The plugins' previews of pictures, drawn in a thread of this process (ADR-0287).

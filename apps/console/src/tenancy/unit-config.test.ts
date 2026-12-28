@@ -22,7 +22,6 @@ function deploymentOf(more: Readonly<Record<string, string | undefined>> = {}): 
       GITHUB_CLIENT_SECRET: drawn(18),
       GOOGLE_CLIENT_ID: "client-id-at-google",
       GOOGLE_CLIENT_SECRET: drawn(18),
-      WORKSPACE_NAME: "The deployment",
       S3_ENDPOINT: "https://files.internal",
       S3_BUCKET: "console-files",
       S3_ACCESS_KEY_ID: drawn(12),
@@ -103,7 +102,8 @@ describe("the configuration of one workspace", () => {
       [...Object.keys(rest), "database", "workspace", "auth", "blobs"].sort(),
     );
     expect(Object.keys(database)).not.toContain("url");
-    expect(workspace.name).toBe("The deployment");
+    // Which names no workspace: the setting that names a console's one is refused here.
+    expect(workspace.name).toBe("Console");
     expect(auth.publicUrl).toBe("https://console.example.com:8443");
     expect(blobs.bucket?.keyPrefix).toBe("console/");
   });

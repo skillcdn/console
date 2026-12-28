@@ -268,15 +268,44 @@ describe("a deployment that holds several workspaces", () => {
         expect(more).toEqual([]);
       }
     }
-    // One process alone may not ask for more than the workspace's role may hold.
-    expect(problemsOf({ ...workspaces, WORKSPACE_POOL_MAX: "21" })).toEqual([
-      "WORKSPACE_POOL_MAX: 21 is more than WORKSPACE_CONNECTION_LIMIT (20), all a workspace's database user may hold",
+  });
+
+  it("has one process alone hold no more at a workspace's database than its user may: the pool, the one that listens, and the worker's", () => {
+    const holding = (more: Record<string, string>) => ({ ...workspaces, ...more });
+    const fitting: Record<string, string>[] = [
+      { WORKSPACE_POOL_MAX: "19" },
+      { WORKSPACE_POOL_MAX: "15", WORKER_IN_PROCESS: "true" },
+      { WORKSPACE_POOL_MAX: "3", WORKSPACE_CONNECTION_LIMIT: "4" },
+    ];
+    for (const fits of fitting) {
+      expect(holdsWorkspaces(loadDeployment(holding(fits), noFiles))).toBe(true);
+    }
+    expect(problemsOf(holding({ WORKSPACE_POOL_MAX: "20" }))).toEqual([
+      "WORKSPACE_POOL_MAX: one process would hold 21 connections to a workspace's database (20 of its pool and 1 that listens), and WORKSPACE_CONNECTION_LIMIT lets its user hold 20",
     ]);
+    // The pool where nothing says how large it is.
+    expect(problemsOf(holding({ WORKSPACE_CONNECTION_LIMIT: "4" }))).toEqual([
+      "WORKSPACE_POOL_MAX: one process would hold 5 connections to a workspace's database (4 of its pool and 1 that listens), and WORKSPACE_CONNECTION_LIMIT lets its user hold 4",
+    ]);
+    expect(problemsOf(holding({ WORKSPACE_POOL_MAX: "16", WORKER_IN_PROCESS: "true" }))).toEqual([
+      "WORKSPACE_POOL_MAX: one process would hold 21 connections to a workspace's database (16 of its pool, 1 that listens and 4 for the worker's work), and WORKSPACE_CONNECTION_LIMIT lets its user hold 20",
+    ]);
+  });
+
+  it("refuses what says something of one console alone, each with what stands in its place", () => {
+    expect(problemsOf({ ...workspaces, WORKSPACE_NAME: "Acme", DATABASE_POOL_MAX: "33" })).toEqual([
+      "DATABASE_POOL_MAX: not read with CONTROL_DATABASE_URL: WORKSPACE_POOL_MAX says how many connections a process keeps for each workspace",
+      "WORKSPACE_NAME: not read with CONTROL_DATABASE_URL: each workspace has a name of its own, given as it is made (admin workspace new --name)",
+    ]);
+    // Set to nothing is not set, as everywhere; and one console reads both.
     expect(
-      problemsOf({ ...workspaces, WORKSPACE_POOL_MAX: "8", WORKSPACE_CONNECTION_LIMIT: "6" }),
-    ).toEqual([
-      "WORKSPACE_POOL_MAX: 8 is more than WORKSPACE_CONNECTION_LIMIT (6), all a workspace's database user may hold",
-    ]);
+      holdsWorkspaces(
+        loadDeployment({ ...workspaces, WORKSPACE_NAME: "", DATABASE_POOL_MAX: "" }, noFiles),
+      ),
+    ).toBe(true);
+    expect(
+      loadDeployment({ DATABASE_URL, WORKSPACE_NAME: "Acme", DATABASE_POOL_MAX: "33" }, noFiles),
+    ).toMatchObject({ workspace: { name: "Acme" }, database: { poolMax: 33 } });
   });
 
   it("reads the console that is taken in for one run, from files too, and says neither in a problem", () => {
