@@ -55,6 +55,14 @@ Purge keeps the role from signing in, ends its sessions, another process's among
 Where another database of the server holds something of that role, as the board a restore put aside does, the role stays, unable to sign in until the plugin is enabled again.
 What a role owns outside its schema, a large object, which any role may make, and the privileges it set for what it makes later, would each keep it from being dropped.
 
+Where a deployment holds several workspaces ([ADR-0372](../../adr/workspaces.md)), the schema is `plugin_<key>` in the workspace's database as here, and the role is another's to make:
+
+- It is named after the workspace's database, `<database>_p_<key>` with `-` written `_`, since a role is the server's and not one database's.
+- The control database's role makes it, gives it its password, its settings and its limit of four, and drops it: the workspace's role holds no right to make a role, and asks through a port that names its own workspace alone.
+- It is let in to that workspace's database and no other, the control database among those that refuse it, which `admin workspace check` reads back.
+- It goes with the workspace: a deletion finds the roles named after the database, whatever the plugins were.
+- A workspace whose database is kept at another server has no `storage:sql`, as the control database's role makes nothing there.
+
 The role may use no schema of the console's, `public` (its tables), `drizzle` (the record of its migrations), `transcript` and `feed_order` (the feeds' order), nor another plugin's:
 a role that may use a schema can name a table in it, and naming one can hold it up before any right on it is asked for, the board's writes and reads,
 its feeds and the console's migrations with it ([ADR-0125](../../adr/live-pages.md), [ADR-0133](../../adr/plugins.md)).
@@ -76,7 +84,7 @@ Where it runs nothing, it is rolled back and its connection kept.
 Where a statement of it is with the database, which may have set itself any timeout, a rollback would wait behind that statement: the session is ended at the server instead, which rolls back and lets go of every lock at once, and the statement is refused (`plugin.timeout`).
 A transaction is ended the same way when its process stops or its plugin is purged (`plugin.unavailable`).
 
-The role's four connections are the deployment's, and each process may open as many.
+The role's four connections are the deployment's, and each process may open as many; where it holds several workspaces they are the plugin's in one of them, beside the workspace's own limit.
 A process gives a session back two seconds after it is done with it, so that the statements of one command share a session and a process that is only done with its sessions keeps no other from them.
 A statement that finds every one taken, which the server says of any process's, waits for one, some five seconds in all, and is then refused (`plugin.unavailable`) in words that say every connection of the plugin's role is taken, and not in the database's, which name the role's limit; a transaction holds its connection until it ends, so four open at once leave none.
 

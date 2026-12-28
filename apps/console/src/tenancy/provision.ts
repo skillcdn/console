@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { hostOfLogin } from "@skillcdn/console/api";
+import { PLUGIN_SQL_CONNECTIONS } from "@skillcdn/console/plugin";
 import type { WorkspacesConfig } from "../config/config.js";
 import { CONNECT_MS, createDatabase } from "../db/client.js";
 import { type OperatorAct, recordOperatorAct } from "../db/control/audit.js";
@@ -11,6 +12,7 @@ import {
   closeControlDatabase,
   type DatabaseRights,
   type Given,
+  isPluginRoleOf,
   isWorkspaceNameTaken,
   MIN_SERVER_VERSION,
   makeWorkspaceDatabase,
@@ -19,6 +21,7 @@ import {
   readControlServer,
   readDatabases,
   readLetIn,
+  readPluginRoles,
   readRoles,
   WORKSPACE_DATABASE_NAME,
 } from "../db/control/cluster.js";
@@ -251,11 +254,12 @@ export const membersAmiss = (
 
 /**
  * What must hold of a workspace's role, or what does not. It makes no role and is a member of
- * none: a role it is a member of is one it made itself while it could, or one somebody gave it,
- * and either is named. No other role acts as it, or could give itself that: whoever does opens
- * its database, and reads it, as it does. How many connections it may hold is compared where a
- * number is given: the making, which has just set it, gives one; the check gives none, since a
- * limit keeps nothing apart and the setting it comes from reaches a workspace when it is made.
+ * its plugins' and of none else: another it is a member of is one it made itself while it could,
+ * or one somebody gave it, and either is named. No other role acts as it, or could give itself
+ * that: whoever does opens its database, and reads it, as it does. How many connections it may
+ * hold is compared where a number is given: the making, which has just set it, gives one; the
+ * check gives none, since a limit keeps nothing apart and the setting it comes from reaches a
+ * workspace when it is made.
  */
 export function roleAmiss(role: RoleRights | undefined, connections: number | undefined): Amiss[] {
   if (role === undefined) {
@@ -267,6 +271,7 @@ export function roleAmiss(role: RoleRights | undefined, connections: number | un
     mend: `alter role ${quoted(name)} ${change}`,
   });
   const actedAsBy = [...role.setBy, ...role.administeredBy];
+  const memberOf = role.memberOf.filter((above) => !isPluginRoleOf(name, above));
   return [
     role.canLogin ? undefined : its("may not sign in", "login"),
     role.superuser ? its("is a superuser", "nosuperuser") : undefined,
@@ -280,16 +285,16 @@ export function roleAmiss(role: RoleRights | undefined, connections: number | un
           `is held to ${role.connectionLimit} connections, not ${connections}`,
           `connection limit ${connections}`,
         ),
-    role.memberOf.length === 0
+    memberOf.length === 0
       ? undefined
       : {
-          said: `its role is a member of ${saidNames(role.memberOf)}${
+          said: `its role is a member of ${saidNames(memberOf)}${
             role.reaches.length === 0
               ? ""
               : `, and so reaches what no workspace's may: ${saidNames(role.reaches)}`
           }`,
           mend: revoked(
-            role.given.filter((one) => one.member === name),
+            role.given.filter((one) => one.member === name && memberOf.includes(one.role)),
             " cascade",
           ),
         },
@@ -328,6 +333,42 @@ export const doorAmiss = ({ role, databases, pids }: AtAnothersDoor, ours: boole
       : ended,
   };
 };
+
+/**
+ * What must hold of the role of one of a workspace's plugins (ADR-0372), or what does not: it
+ * holds no power, is a member of nothing, is held to a number of connections, and nobody acts as
+ * it but the workspace's own role, which holds what it holds. Where it may connect is read of the
+ * databases (`strayConnects`), and one that may not sign in is one that was shut.
+ */
+function pluginRoleAmiss(role: RoleRights, workspace: string): Amiss[] {
+  const { name } = role;
+  const called = `its plugin's role ${saidNames([name])}`;
+  const its = (what: string, change: string): Amiss => ({
+    said: `${called} ${what}`,
+    mend: `alter role ${quoted(name)} ${change}`,
+  });
+  const actedAsBy = [...role.setBy, ...role.administeredBy].filter((one) => one !== workspace);
+  return [
+    role.superuser ? its("is a superuser", "nosuperuser") : undefined,
+    role.createdb ? its("may make databases", "nocreatedb") : undefined,
+    role.createrole ? its("may make roles", "nocreaterole") : undefined,
+    role.replication ? its("may replicate", "noreplication") : undefined,
+    role.bypassrls ? its("passes row security", "nobypassrls") : undefined,
+    role.connectionLimit === -1
+      ? its("is held to no limit of connections", `connection limit ${PLUGIN_SQL_CONNECTIONS}`)
+      : undefined,
+    role.memberOf.length === 0
+      ? undefined
+      : {
+          said: `${called} is a member of ${saidNames(role.memberOf)}`,
+          mend: revoked(
+            role.given.filter((one) => one.member === name),
+            " cascade",
+          ),
+        },
+    actedAsBy.length === 0 ? undefined : membersAmiss(role, called, actedAsBy),
+  ].filter((one) => one !== undefined);
+}
 
 /**
  * What must hold of a workspace's database, or what does not: it is `owner`'s, the control
@@ -405,6 +446,7 @@ export async function workspaceAmiss(
   return [
     ...roleAmiss((await readRoles(control, [name])).get(name), connections),
     ...databaseAmiss((await readDatabases(control)).get(name), server.user),
+    ...(await readPluginRoles(control, name)).flatMap((role) => pluginRoleAmiss(role, name)),
   ];
 }
 
@@ -425,14 +467,14 @@ export const strayAmiss = (stray: Stray, who: string, where: string): Amiss => (
 });
 
 /**
- * Who may connect where they must not: at a workspace's database, anyone but its own role and
- * the one that asks, which owns it; at the control database, anyone but the role that asks and
- * its owner, where that is no workspace's. Read from what each database keeps of who is let in
- * (`readLetIn`), so that a role the registry does not name, or one that holds what a workspace's
- * role holds, is found as another workspace's role is. Each pair is a breach of the separation,
- * and of the database's own: a workspace whose database lets another in is the one that is not
- * held apart, never the one let in. `PUBLIC` is no pair: `workspaceAmiss` and `controlClosed`
- * say it.
+ * Who may connect where they must not: at a workspace's database, anyone but its own role, its
+ * plugins' and the one that asks, which owns it; at the control database, anyone but the role
+ * that asks and its owner, where that is no workspace's. Read from what each database keeps of
+ * who is let in (`readLetIn`), so that a role the registry does not name, or one that holds what
+ * a workspace's role holds, is found as another workspace's role is. Each pair is a breach of the
+ * separation, and of the database's own: a workspace whose database lets another in is the one
+ * that is not held apart, never the one let in. `PUBLIC` is no pair: `workspaceAmiss` and
+ * `controlClosed` say it.
  */
 export async function strayConnects(
   control: ControlDatabase,
@@ -445,7 +487,7 @@ export async function strayConnects(
       const allowed =
         one.database === server.database
           ? role === server.user || (role === one.owner && !WORKSPACE_DATABASE_NAME.test(role))
-          : role === server.user || role === one.database;
+          : role === server.user || role === one.database || isPluginRoleOf(one.database, role);
       if (!allowed) {
         const database = quoted(one.database);
         strays.push({

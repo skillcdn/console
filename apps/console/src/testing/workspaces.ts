@@ -256,7 +256,18 @@ export function workspacesOf(
     for (const database of [...laterDatabases, ...names, controlDatabase]) {
       await dropDatabase(session, database);
     }
-    for (const role of [...laterRoles, ...names, controlRole]) {
+    // The plugins' roles of each workspace (ADR-0372) are named after it: found by search, as
+    // the taking away of a workspace finds them.
+    const { rows: ofPlugins } = await session.query<{ name: string }>(
+      "select rolname as name from pg_roles where rolname ~ '^cw_[0-9a-f]{16}_p_' and left(rolname, 19) = any($1)",
+      [names],
+    );
+    for (const role of [
+      ...laterRoles,
+      ...ofPlugins.map((row) => row.name),
+      ...names,
+      controlRole,
+    ]) {
       await session.query(`drop role if exists ${name(role)}`);
     }
     await session.end();

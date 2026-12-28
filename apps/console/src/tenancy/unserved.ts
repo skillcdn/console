@@ -1,6 +1,6 @@
 import type { Config, WorkspacesConfig } from "../config/config.js";
 import { createDatabase, type Database } from "../db/client.js";
-import { WORKSPACE_DATABASE_NAME } from "../db/control/cluster.js";
+import { pluginRolePattern } from "../db/control/cluster.js";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
 import { getSchemaStatus } from "../db/migrate.js";
 import { readSessionReach, type SessionReach } from "../db/queries/separation.js";
@@ -13,9 +13,9 @@ import type { Logger } from "../logger.js";
 /**
  * What does not hold of a session that is to serve a workspace (ADR-0364), in words for the log:
  * it must be the workspace's own role in the workspace's own database, which is `owner`'s, the
- * control database's role, and lets nobody else in; and hold nothing a workspace's role may not,
- * the control database among it. What another workspace's database lets in is that one's to be
- * refused for, and never this one's (`Neighbours`).
+ * control database's role, and lets nobody else in but its plugins' roles; and hold nothing a
+ * workspace's role may not, the control database among it. What another workspace's database lets
+ * in is that one's to be refused for, and never this one's (`Neighbours`).
  */
 export function reachAmiss(reach: SessionReach, name: string, owner: string): string[] {
   return [
@@ -153,7 +153,8 @@ export async function unservedOver(
         {
           database: decodeURIComponent(control.pathname.slice(1)),
           role: owner,
-          like: WORKSPACE_DATABASE_NAME.source,
+          like: "^cw_[0-9a-f]{16}(_p_|$)",
+          own: pluginRolePattern(row.databaseName),
         },
         neighbours?.names(),
       );

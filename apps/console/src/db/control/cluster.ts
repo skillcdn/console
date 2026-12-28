@@ -17,14 +17,25 @@ import { type ControlDatabase, controlDrizzleOf } from "./client.js";
 export const WORKSPACE_DATABASE_NAME = /^cw_[0-9a-f]{16}$/;
 
 /**
- * What every role of a workspace is called: its own by the workspace's name, and a role made for
- * one part of it, a plugin's schema, by that name with `_p_` and the plugin's key after it. So
- * whatever is made for a workspace says so, and goes with it.
+ * What every role of a workspace is called: its own by the workspace's name, and a plugin's
+ * (ADR-0372) by that name with `_p_` and the plugin's key after it, `-` as `_`. So whatever is
+ * made for a workspace says so, and goes with it.
  */
 const WORKSPACE_ROLE_NAME = /^cw_[0-9a-f]{16}(?:_p_[a-z0-9_]{1,40})?$/;
 
+/** The pattern, as PostgreSQL and the language both read one, of the roles of a workspace's plugins. */
+export const pluginRolePattern = (database: string): string => `^${database}_p_[a-z0-9_]{1,40}$`;
+
+/**
+ * Whether a role is one of a workspace's plugins', by its name. No role of the server but the
+ * control database's and a superuser can make one called so: what makes roles administers the
+ * ones it made, and a workspace's own role makes none.
+ */
+export const isPluginRoleOf = (database: string, role: string): boolean =>
+  WORKSPACE_DATABASE_NAME.test(database) && new RegExp(pluginRolePattern(database)).test(role);
+
 /** What PostgreSQL keeps of a password (`scramVerifier`), the one shape written into a statement as a literal. */
-const VERIFIER =
+export const VERIFIER =
   /^SCRAM-SHA-256\$\d{1,7}:[A-Za-z0-9+/=]{1,64}\$[A-Za-z0-9+/=]{1,64}:[A-Za-z0-9+/=]{1,64}$/;
 
 /**
@@ -39,6 +50,14 @@ export const MIN_SERVER_VERSION = 160_000;
 function named(name: string): Name {
   if (!WORKSPACE_DATABASE_NAME.test(name)) {
     throw new TypeError("not the name of a workspace's database");
+  }
+  return sql.identifier(name);
+}
+
+/** The name of a role of a workspace's, its own or a plugin's, or of its database, as a statement writes one. */
+export function roleNamed(name: string): Name {
+  if (!WORKSPACE_ROLE_NAME.test(name)) {
+    throw new TypeError("not the name of a workspace's role");
   }
   return sql.identifier(name);
 }
@@ -106,7 +125,7 @@ export async function made<T>(doing: string, run: () => Promise<T>, hidden?: str
   }
 }
 
-/** A list of names as one array of text, for a statement that asks about several. */
+/** A list of names as one array of text, for a statement that asks about several; of none, too. */
 const namesOf = (names: readonly string[]): SQL =>
   sql`array[${sql.join(
     names.map((name) => sql`${name}`),
@@ -197,14 +216,14 @@ export interface RoleRights {
   readonly connectionLimit: number;
   /**
    * The roles it is a member of, whatever the membership lets it do. A workspace's role is a
-   * member of none: one it made itself, while it could, is among them, since whoever makes a
-   * role administers it.
+   * member of its plugins' and of no other: one it made itself, while it could, is among them,
+   * since whoever makes a role administers it.
    */
   readonly memberOf: readonly string[];
   /**
    * Those it is a member of, itself or through another, that hold what no workspace's role may:
    * a superuser, a maker of databases, a replicator, one that passes row security, a role the
-   * server predefines, the control database's own, or another workspace's.
+   * server predefines, the control database's own, or another workspace's, its plugins' among them.
    */
   readonly reaches: readonly string[];
   /**
@@ -238,7 +257,7 @@ export async function readRoles(
     administered_by: string[];
     given: Given[];
   }>(
-    sql`select r.rolname as name, r.rolsuper as superuser, r.rolcreatedb as createdb, r.rolcreaterole as createrole, r.rolreplication as replication, r.rolbypassrls as bypassrls, r.rolcanlogin as can_login, r.rolconnlimit as connection_limit, array(select g.rolname::text from pg_auth_members m join pg_roles g on g.oid = m.roleid where m.member = r.oid order by 1) as member_of, array(with recursive above(roleid) as (select m.roleid from pg_auth_members m where m.member = r.oid union select m.roleid from pg_auth_members m join above on m.member = above.roleid) select g.rolname::text from above join pg_roles g on g.oid = above.roleid where g.oid <> r.oid and (g.rolsuper or g.rolcreatedb or g.rolreplication or g.rolbypassrls or g.rolname = current_user or g.rolname ~ '^pg_' or g.rolname ~ ${WORKSPACE_DATABASE_NAME.source}) order by 1) as reaches, array(select distinct g.rolname::text from pg_auth_members m join pg_roles g on g.oid = m.member where m.roleid = r.oid and g.rolname <> current_user and not g.rolsuper and (m.set_option or m.inherit_option) order by 1) as set_by, array(select distinct g.rolname::text from pg_auth_members m join pg_roles g on g.oid = m.member where m.roleid = r.oid and g.rolname <> current_user and not g.rolsuper and m.admin_option order by 1) as administered_by, (select coalesce(json_agg(json_build_object('role', g.rolname, 'member', m.rolname, 'by', pg_get_userbyid(a.grantor)) order by g.rolname, m.rolname, a.grantor), '[]') from pg_auth_members a join pg_roles g on g.oid = a.roleid join pg_roles m on m.oid = a.member where r.oid in (a.roleid, a.member)) as given from pg_roles r where r.rolname = any(${namesOf(names)})`,
+    sql`select r.rolname as name, r.rolsuper as superuser, r.rolcreatedb as createdb, r.rolcreaterole as createrole, r.rolreplication as replication, r.rolbypassrls as bypassrls, r.rolcanlogin as can_login, r.rolconnlimit as connection_limit, array(select g.rolname::text from pg_auth_members m join pg_roles g on g.oid = m.roleid where m.member = r.oid order by 1) as member_of, array(with recursive above(roleid) as (select m.roleid from pg_auth_members m where m.member = r.oid union select m.roleid from pg_auth_members m join above on m.member = above.roleid) select g.rolname::text from above join pg_roles g on g.oid = above.roleid where g.oid <> r.oid and (g.rolsuper or g.rolcreatedb or g.rolreplication or g.rolbypassrls or g.rolname = current_user or g.rolname ~ '^pg_' or (g.rolname ~ '^cw_[0-9a-f]{16}(_p_|$)' and not starts_with(g.rolname, r.rolname || '_p_'))) order by 1) as reaches, array(select distinct g.rolname::text from pg_auth_members m join pg_roles g on g.oid = m.member where m.roleid = r.oid and g.rolname <> current_user and not g.rolsuper and (m.set_option or m.inherit_option) order by 1) as set_by, array(select distinct g.rolname::text from pg_auth_members m join pg_roles g on g.oid = m.member where m.roleid = r.oid and g.rolname <> current_user and not g.rolsuper and m.admin_option order by 1) as administered_by, (select coalesce(json_agg(json_build_object('role', g.rolname, 'member', m.rolname, 'by', pg_get_userbyid(a.grantor)) order by g.rolname, m.rolname, a.grantor), '[]') from pg_auth_members a join pg_roles g on g.oid = a.roleid join pg_roles m on m.oid = a.member where r.oid in (a.roleid, a.member)) as given from pg_roles r where r.rolname = any(${namesOf(names)})`,
   );
   return new Map(
     rows.map((row) => [
@@ -260,6 +279,19 @@ export async function readRoles(
       },
     ]),
   );
+}
+
+/** The roles there are of a workspace's plugins, as the catalogue has them, by name. */
+export async function readPluginRoles(
+  control: ControlDatabase,
+  database: string,
+): Promise<RoleRights[]> {
+  const names = await readWorkspaceRoles(control, database);
+  const roles = await readRoles(
+    control,
+    names.filter((name) => name !== database),
+  );
+  return [...roles.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** A database as the catalogue has it. */
@@ -538,8 +570,10 @@ async function hasItsSchema(at: {
 }
 
 /**
- * Lets a workspace's role make its tables in the schema `public` of its database, which only the
- * database's owner can: the one session the control database's role ever opens in a workspace's
+ * Lets a workspace's role make its tables in the schema `public` of its database, and takes from
+ * `PUBLIC` what every database is made with, that any role let in may use that schema: a role of
+ * the workspace's plugins could name a table there, and so lock it (ADR-0133). Only the
+ * database's owner can do either: the one session the control database's role ever opens in a workspace's
  * database. What a workspace's role leaves in its database is the workspace's, and a session of
  * a stronger role there could be made to run it, so this one is opened before that role was let
  * in, over a copy of `template0` where nothing of anybody's is, and looks names up in the
@@ -562,26 +596,19 @@ async function openPublicSchema(
     });
     try {
       await session.query("set search_path to pg_catalog");
+      await session.query("revoke all on schema public from public");
       await session.query(`grant usage, create on schema public to ${role}`);
-      const { rows } = await session.query<{ held: boolean }>(
-        "select pg_catalog.has_schema_privilege($1, 'public', 'usage') and pg_catalog.has_schema_privilege($1, 'public', 'create') as held",
+      const { rows } = await session.query<{ held: boolean; open: boolean }>(
+        "select pg_catalog.has_schema_privilege($1, 'public', 'usage') and pg_catalog.has_schema_privilege($1, 'public', 'create') as held, pg_catalog.has_schema_privilege('public', 'public', 'usage') as open",
         [name],
       );
-      if (rows[0]?.held !== true) {
-        throw new Error("the grant on the schema public did not take");
+      if (rows[0]?.held !== true || rows[0].open) {
+        throw new Error("the rights on the schema public did not take");
       }
     } finally {
       await session.end().catch(() => {});
     }
   });
-}
-
-/** The name of a role of a workspace, its own or one made for a part of it, as a statement writes one. */
-function roleNamed(name: string): Name {
-  if (!WORKSPACE_ROLE_NAME.test(name)) {
-    throw new TypeError("not the name of a workspace's role");
-  }
-  return sql.identifier(name);
 }
 
 /** The roles there are of the workspace of a name, those made for a part of it first and its own last. */
@@ -591,7 +618,7 @@ export async function readWorkspaceRoles(
 ): Promise<string[]> {
   named(name);
   const { rows } = await controlDrizzleOf(control).execute<{ name: string }>(
-    sql`select rolname::text as name from pg_roles where rolname ~ ${`^${name}(_p_[a-z0-9_]{1,40})?$`} order by rolname = ${name}, 1`,
+    sql`select rolname::text as name from pg_roles where rolname = ${name} or rolname ~ ${pluginRolePattern(name)} order by rolname = ${name}, 1`,
   );
   return rows.map((row) => row.name);
 }

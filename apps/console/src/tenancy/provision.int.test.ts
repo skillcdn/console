@@ -588,7 +588,7 @@ describe("a workspace's database", () => {
     const own = ownerAt(name, password);
     // The server says of such a grant that it took, with a warning that nobody reads.
     await expect(makeWorkspaceDatabase(control, name, own)).rejects.toThrow(
-      "the workspace's role could not be given its schema: the grant on the schema public did not take",
+      "the workspace's role could not be given its schema: the rights on the schema public did not take",
     );
     expect(await refusalAt(own.ownUrl)).toBe("42501");
   });

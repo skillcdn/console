@@ -72,7 +72,7 @@ async function furnish(row: WorkspaceRow): Promise<void> {
   const control = new Client({ connectionString: deployment.config.control.url });
   await control.connect();
   try {
-    await control.query(`create role ${part} with nologin noinherit`);
+    await control.query(`create role ${part} with nologin noinherit connection limit 4`);
   } finally {
     await control.end();
   }

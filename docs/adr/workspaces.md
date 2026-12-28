@@ -60,7 +60,7 @@ Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deplo
 
 Each workspace has a database, copied from `template0`, and a role at the control database's server, both under one name drawn at random: nothing a person typed is in a name there.
 The control database's role owns the databases, and opens each once, as it is made, when it has read back that `PUBLIC` holds nothing on it; a workspace's role holds what it works with in its own, with no right to pass on.
-A workspace's role makes neither databases nor roles, so a plugin's roles here are to be made by the control database's role, each with a limit.
+A workspace's role makes neither databases nor roles, so the control database's role makes a plugin's too (ADR-0372).
 That role makes roles and databases and needs no more: a superuser, or one that may become one, is refused, and a server older than 16, where it could give itself any other.
 Every right, and who is let in, is read back from the catalogue, since PostgreSQL only warns of a grant it could not make; a workspace stays `making`, served to nobody, until all holds.
 One server does not keep apart who waits at a database's door, which any role may hold up by naming it: the check says who does, with what the control database's role runs to end it, and asks for no standing right over sessions (`pg_signal_backend`).
@@ -124,3 +124,15 @@ What is new and asked by nothing fails, with words that say what to add; each te
 Why: the wall is the database's refusal, and what goes round it is a cache or a route written by somebody who never thought of a second workspace.
 Rejected: a list of what to ask, which the next route is left out of; a review as the only reader, which has to remember every time.
 Spec: [apps/console/AGENTS.md](../../apps/console/AGENTS.md), "Rules"; [apps/console/README.md](../../apps/console/README.md), "Tests".
+
+## ADR-0372: The operator chooses the plugins, a workspace turns them on for itself, and a process bounds the hosts of all
+
+`PLUGINS_DIR` is the deployment's, and nobody in a workspace brings code; what is on, consented to and configured is each workspace's, with its own records, schema and roles.
+A plugin's host works for one workspace and never for two, started by the first call into it.
+A process has `WORKSPACES_PLUGIN_HOSTS_AT_MOST` up at once: the idle one unused the longest is ended for the next, one at work never, and no workspace has more than half the places.
+A hook or a job that finds no place waits for its next pass, with no try counted.
+The control database's role makes a plugin's role, named after its workspace's database and let in there alone; a unit asks for its own through a port that names no other.
+A quiet workspace's plugins have a pass of their own, and `migrate` upgrades each workspace's plugins after its schema, a failure that workspace's.
+Why: code is trusted once, by whoever answers for the machine, and memory grows with what is used at once, not with who signed up.
+Rejected: one host for several workspaces, whose memory holds two organizations' data; a host kept up for each; `CREATEROLE` for a workspace's role, which reaches past its database.
+Spec: [host-and-lifecycle.md](../specs/plugins/host-and-lifecycle.md), "Several workspaces"; [records-and-sql.md](../specs/plugins/records-and-sql.md).

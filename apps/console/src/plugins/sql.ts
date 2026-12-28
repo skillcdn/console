@@ -37,6 +37,18 @@ import {
 } from "../db/client.js";
 import { MigrationLockHeldError, takeMigrationLock } from "../db/migrate.js";
 import type { Logger } from "../logger.js";
+import {
+  metAnother,
+  OwnPluginRoles,
+  type PluginRoles,
+  quoted,
+  ROLE_POWERS,
+  RoleChangedAtOnce,
+  refusedForWantOfRight,
+  sqlNameOf,
+} from "./sql-roles.js";
+
+export { roleRefusal, sqlNameOf } from "./sql-roles.js";
 
 /** The bytes a result may hold as JSON: `MAX_PLUGIN_MESSAGE_BYTES`, measured before it crosses to the host. */
 const RESULT_BYTES_AT_MOST = 4 * 1024 * 1024;
@@ -70,15 +82,6 @@ const LOCK_WAIT_KEPT_MS = 60_000;
 /** What is asked on the session of that lock is answered from memory, or not at all. */
 const LOCK_STATEMENT_MS = 10_000;
 const MIGRATION_NAME = /^\d{4}-[a-z0-9-]+\.sql$/;
-/** What a role may hold that a plugin's never does: the column that says so, and how it is taken. */
-const ROLE_POWERS = [
-  ["rolsuper", "nosuperuser"],
-  ["rolcreatedb", "nocreatedb"],
-  ["rolcreaterole", "nocreaterole"],
-  ["rolreplication", "noreplication"],
-  ["rolbypassrls", "nobypassrls"],
-] as const;
-
 export interface PluginSqlOptions {
   readonly database: Database;
   /**
@@ -88,6 +91,17 @@ export interface PluginSqlOptions {
   readonly connectionString: string;
   readonly ca: string | undefined;
   readonly logger: Logger;
+  /**
+   * Who makes the plugins' roles, where the console's own user may not: left out, that user does
+   * (`CREATEROLE`), in its own database.
+   */
+  readonly roles?: PluginRoles | undefined;
+  /**
+   * Whether a role that is what provisioning leaves is left as it is: for a process that is
+   * built and taken down as its workspace is used, whose roles are made at another database,
+   * which it is then not asked. Left out, every start brings each role to what it must be.
+   */
+  readonly keepsFit?: boolean | undefined;
   /** How long an open transaction waits for its plugin; a minute unless a test says otherwise. */
   readonly transactionMs?: number | undefined;
   /** How long one migration of a plugin's may run; what a step of a plugin's life has unless a test says otherwise. */
@@ -113,16 +127,6 @@ export interface SqlResult {
  */
 export const CONSOLE_SCHEMAS: readonly string[] = ["public", "drizzle", "transcript", "feed_order"];
 
-/** The schema and the role of a plugin: its key, with `-` as `_`, after `plugin_`. */
-export function sqlNameOf(key: string): string {
-  return `plugin_${key.replaceAll("-", "_")}`;
-}
-
-/** An identifier quoted for a statement that cannot take it as a parameter. */
-function quoted(identifier: string): string {
-  return `"${identifier.replaceAll('"', '""')}"`;
-}
-
 /** Schemas as a refusal names them. */
 function schemasNamed(schemas: readonly string[]): string {
   return `${schemas.length === 1 ? "the schema" : "the schemas"} ${schemas.map(quoted).join(", ")}`;
@@ -140,28 +144,6 @@ export function closingStatement(schemas: readonly string[], consoleUser: string
         `GRANT USAGE, CREATE ON SCHEMA ${quoted(schema)} TO ${quoted(consoleUser)}; REVOKE ALL ON SCHEMA ${quoted(schema)} FROM PUBLIC;`,
     )
     .join(" ");
-}
-
-/**
- * Whether the database refused a statement for want of a right (`42501`): a revoke by a role that
- * holds nothing on the schema. The ORM throws an error of its own with the driver's as its cause.
- */
-function refusedForWantOfRight(error: unknown): boolean {
-  for (let at: unknown = error, depth = 0; depth < 4; depth += 1) {
-    if (typeof at !== "object" || at === null) {
-      return false;
-    }
-    if ("code" in at && at.code === "42501") {
-      return true;
-    }
-    at = "cause" in at ? at.cause : undefined;
-  }
-  return false;
-}
-
-/** A literal quoted for a statement that cannot take it as a parameter: a role's verifier, a setting. */
-function literal(value: string): string {
-  return `'${value.replaceAll("'", "''")}'`;
 }
 
 /** How many rounds a verifier's key is derived with: what PostgreSQL derives its own with. */
@@ -231,92 +213,6 @@ const NO_PASSWORD =
   "storage:sql needs the database's address to carry its user and password before the host (postgres://user:password@host/database), and neither among its parameters: a plugin's role is given a password derived from it, which every process of the deployment arrives at";
 
 /**
- * Whether the database refused a statement because another session changed the same thing at
- * the same moment: two processes that start together provision the same plugins, and a role, a
- * schema or a grant changed by two at once is refused for one of them ("tuple concurrently
- * updated", or the name taken meanwhile). Whoever was refused goes round again and finds it made.
- */
-function metAnother(error: unknown): boolean {
-  for (let at: unknown = error, depth = 0; depth < 4; depth += 1) {
-    if (typeof at !== "object" || at === null) {
-      return false;
-    }
-    const code = "code" in at ? at.code : undefined;
-    const message = "message" in at && typeof at.message === "string" ? at.message : "";
-    if (
-      code === "23505" ||
-      code === "42710" ||
-      code === "42P06" ||
-      code === "40001" ||
-      code === "40P01" ||
-      (code === "XX000" && /tuple concurrently (?:updated|deleted)/.test(message))
-    ) {
-      return true;
-    }
-    at = "cause" in at ? at.cause : undefined;
-  }
-  return false;
-}
-
-/** The statement that gives a role its password met another process's: said without the statement. */
-class RoleChangedAtOnce extends Error {
-  /** What the database said, as a refusal names it: its code and words, and never the statement. */
-  readonly told: PluginRefusal;
-
-  constructor(told: PluginRefusal) {
-    super(told.message);
-    this.told = told;
-  }
-}
-
-/**
- * What a statement that gave the plugin's role its password failed with, as a refusal that names
- * the role and gives the database's code and words, and nothing of the statement: the ORM's error
- * quotes the statement whole, what it gave as the password in it, in its message, beside it and
- * in its stack, and whatever is thrown here goes on to the log and to the plugin's
- * `plugin.failed` event. The words are the driver's own error's, beneath the ORM's: its message
- * and its detail, which say why without quoting the statement, and are cleared of what was given
- * (`password`, which is the verifier the statement carried) all the same. Nothing of what was
- * thrown is kept as the refusal's cause.
- */
-export function roleRefusal(
-  name: string,
-  doing: "made" | "changed",
-  error: unknown,
-  password: string,
-): PluginRefusal {
-  let driver: unknown = error;
-  for (let depth = 0; depth < 4; depth += 1) {
-    const cause =
-      typeof driver === "object" && driver !== null && "cause" in driver ? driver.cause : undefined;
-    if (typeof cause !== "object" || cause === null) {
-      break;
-    }
-    driver = cause;
-  }
-  // The ORM's error with nothing beneath it says nothing: its message is the statement.
-  const told = driver === error && error instanceof Error && "query" in error ? undefined : driver;
-  const field = (key: string): string | undefined => {
-    const value =
-      typeof told === "object" && told !== null
-        ? (told as Readonly<Record<string, unknown>>)[key]
-        : undefined;
-    return typeof value === "string" && value.length > 0
-      ? value.replaceAll(password, "[password]").slice(0, 300)
-      : undefined;
-  };
-  const code = field("code");
-  const message = field("message");
-  const detail = field("detail");
-  const words =
-    message === undefined ? "" : `, ${message}${detail === undefined ? "" : ` (${detail})`}`;
-  return new PluginRefusal(
-    "plugin.unavailable",
-    `the role ${quoted(name)} could not be ${doing}: the database answered ${code ?? "without a code"}${words}`,
-  );
-}
-
-/**
  * What the process waits for an answer to a question that may take all the time left to what it is
  * asked in, on the clock of `performance.now()`: a plugin's migration, or a transaction of a
  * plugin's. Either may set its statements any timeout, or none, and is ended at the server once
@@ -348,6 +244,7 @@ export class MigrationsWaitRefusal extends PluginRefusal {}
 
 export class PluginSqlService {
   private readonly options: PluginSqlOptions;
+  private readonly roles: PluginRoles;
   /**
    * The plugins whose role this process found fit to sign in as: provisioned here, or made by
    * another process of the deployment and seen to reach nothing of the console's.
@@ -365,11 +262,13 @@ export class PluginSqlService {
 
   constructor(options: PluginSqlOptions) {
     this.options = options;
+    this.roles = options.roles ?? new OwnPluginRoles(options.database);
   }
 
   /**
-   * Whether a plugin may get a schema here: the console's database user may make roles
-   * (`CREATEROLE`), and its address carries the password a plugin's role's is derived from.
+   * Whether a plugin may get a schema here: roles may be made for it, by the console's database
+   * user (`CREATEROLE`) unless others are its to ask, and the database's address carries the
+   * password a plugin's role's is derived from.
    */
   async available(): Promise<boolean> {
     if (rolePassword(this.options.connectionString, "plugin_") === undefined) {
@@ -380,10 +279,7 @@ export class PluginSqlService {
       return false;
     }
     try {
-      const result = await drizzleOf(this.options.database).execute<{ able: boolean }>(
-        sql`select (rolcreaterole or rolsuper) as able from pg_roles where rolname = current_user`,
-      );
-      return result.rows[0]?.able === true;
+      return await this.roles.available();
     } catch (error) {
       this.options.logger.warn(
         { err: error },
@@ -415,14 +311,16 @@ export class PluginSqlService {
    * The console's schemas and the other plugins' that the plugin's role may use or create in,
    * by a grant of its own or through PUBLIC: none, once it is provisioned.
    */
-  private async reachableBy(name: string): Promise<string[]> {
+  private async reachableBy(key: string): Promise<string[]> {
+    const schema = sqlNameOf(key);
+    const role = this.roles.nameOf(key);
     const result = await drizzleOf(this.options.database).execute<{ schema: string }>(sql`
       select n.nspname as schema from pg_namespace n
       where (n.nspname in (${sql.join(
         CONSOLE_SCHEMAS.map((schema) => sql`${schema}`),
         sql`, `,
-      )}) or (starts_with(n.nspname, 'plugin_') and n.nspname <> ${name}))
-        and has_schema_privilege(${name}::name, n.oid, 'USAGE, CREATE')
+      )}) or (starts_with(n.nspname, 'plugin_') and n.nspname <> ${schema}))
+        and has_schema_privilege(${role}::name, n.oid, 'USAGE, CREATE')
       order by n.nspname`);
     return result.rows.map((row) => row.schema);
   }
@@ -478,14 +376,16 @@ export class PluginSqlService {
    * round again: every statement here brings a thing to what it must be, whoever ran it last.
    */
   async provision(key: string): Promise<void> {
-    const name = sqlNameOf(key);
-    const password = rolePassword(this.options.connectionString, name);
+    const password = rolePassword(this.options.connectionString, this.roles.nameOf(key));
     if (password === undefined) {
       throw new PluginRefusal("plugin.unavailable", NO_PASSWORD);
     }
+    if (this.options.keepsFit === true && (await this.kept(key))) {
+      return;
+    }
     for (let attempt = 1; ; attempt += 1) {
       try {
-        await this.provisionOnce(key, name, password);
+        await this.provisionOnce(key, password);
         return;
       } catch (error) {
         const again = error instanceof RoleChangedAtOnce || metAnother(error);
@@ -504,51 +404,45 @@ export class PluginSqlService {
     }
   }
 
-  private async provisionOnce(key: string, name: string, password: string): Promise<void> {
+  /**
+   * Whether the plugin's role is what provisioning leaves and signs in with the password this
+   * process arrives at, so that there is nothing to bring about.
+   */
+  private async kept(key: string): Promise<boolean> {
+    try {
+      await this.fit(key);
+      const client = await this.pool(key).connect();
+      client.release();
+      return true;
+    } catch (error) {
+      if ((error as { code?: unknown }).code === "53300") {
+        // Every session of the role is taken, which is asked once who signs in is known.
+        return true;
+      }
+      this.ready.delete(key);
+      return false;
+    }
+  }
+
+  private async provisionOnce(key: string, password: string): Promise<void> {
     await this.closeToPublic();
     const db = drizzleOf(this.options.database);
-    await db.execute(sql.raw(`create schema if not exists ${quoted(name)}`));
+    const schema = sqlNameOf(key);
+    const role = this.roles.nameOf(key);
+    await db.execute(sql.raw(`create schema if not exists ${quoted(schema)}`));
     // The schema is its role's alone, whatever default privileges the database's keeper set.
-    await db.execute(sql.raw(`revoke all on schema ${quoted(name)} from public`));
-    const roles = await db.execute<Record<(typeof ROLE_POWERS)[number][0], boolean>>(
-      sql`select ${sql.raw(ROLE_POWERS.map(([column]) => column).join(", "))} from pg_roles where rolname = ${name}`,
-    );
-    const role = roles.rows[0];
-    // Only a power the role holds is named to be taken: a database user that is no superuser
-    // may not name SUPERUSER at all, nor CREATEDB without holding it, even to say "no".
-    const taken = ROLE_POWERS.filter(([column]) => role?.[column] === true).map(
-      ([, without]) => without,
-    );
-    // The statement carries what the server keeps of the password, not the password: a server
-    // that logs its statements writes this one down, and so does whatever the ORM throws.
-    const verifier = scramVerifier(password);
-    const statement =
-      role !== undefined
-        ? `alter role ${quoted(name)} with noinherit ${taken.join(" ")} connection limit ${PLUGIN_SQL_CONNECTIONS} password ${literal(verifier)}`
-        : `create role ${quoted(name)} with nologin noinherit nocreatedb nocreaterole nosuperuser connection limit ${PLUGIN_SQL_CONNECTIONS} password ${literal(verifier)}`;
-    try {
-      await db.execute(sql.raw(statement));
-    } catch (error) {
-      // What the ORM throws quotes the statement whole, the verifier in it.
-      const told = roleRefusal(name, role === undefined ? "made" : "changed", error, verifier);
-      throw metAnother(error) ? new RoleChangedAtOnce(told) : told;
-    }
-    // The console's user holds what the role holds, which whoever made a role may give itself:
-    // only so may a user that is no superuser end the role's sessions, at purge and when a
-    // transaction ran past its time, and drop what the role owns. Never the other way round: the
-    // role is a member of nothing, and the console's user may not become it (`set false`).
-    await db.execute(sql.raw(`grant ${quoted(name)} to current_user with inherit true, set false`));
-    await db.execute(sql.raw(`alter role ${quoted(name)} set search_path = ${quoted(name)}`));
-    await db.execute(
-      sql.raw(
-        `alter role ${quoted(name)} set statement_timeout = ${literal(`${this.options.statementMs ?? PLUGIN_SQL_STATEMENT_MS}ms`)}`,
-      ),
-    );
-    await db.execute(sql.raw(`grant usage, create on schema ${quoted(name)} to ${quoted(name)}`));
+    await db.execute(sql.raw(`revoke all on schema ${quoted(schema)} from public`));
+    await this.roles.make(key, {
+      schema,
+      verifier: scramVerifier(password),
+      connections: PLUGIN_SQL_CONNECTIONS,
+      statementMs: this.options.statementMs ?? PLUGIN_SQL_STATEMENT_MS,
+    });
+    await db.execute(sql.raw(`grant usage, create on schema ${quoted(schema)} to ${quoted(role)}`));
     // What the role was given by name elsewhere, by whoever gave it.
-    for (const schema of await this.reachableBy(name)) {
+    for (const other of await this.reachableBy(key)) {
       try {
-        await db.execute(sql.raw(`revoke all on schema ${quoted(schema)} from ${quoted(name)}`));
+        await db.execute(sql.raw(`revoke all on schema ${quoted(other)} from ${quoted(role)}`));
       } catch (error) {
         if (!refusedForWantOfRight(error)) {
           throw error;
@@ -556,27 +450,19 @@ export class PluginSqlService {
       }
     }
     // And what it was made a member of: a role it may become, whatever rights that one holds.
-    for (const granted of await this.memberOf(name)) {
-      try {
-        await db.execute(sql.raw(`revoke ${quoted(granted)} from ${quoted(name)}`));
-      } catch (error) {
-        if (!refusedForWantOfRight(error)) {
-          throw error;
-        }
-      }
+    for (const granted of await this.memberOf(role)) {
+      await this.roles.leave(key, granted);
     }
-    const reachable = await this.reachableBy(name);
-    const member = await this.memberOf(name);
+    const reachable = await this.reachableBy(key);
+    const member = await this.memberOf(role);
     if (reachable.length > 0 || member.length > 0) {
       // Refused for every process of the deployment, not for this one alone: the role signs in
       // nowhere until it is provisioned again, and what it holds open is ended.
       this.ready.delete(key);
-      await this.shut(key, name);
+      await this.shut(key);
       const undo = [
-        ...reachable.map(
-          (schema) => `REVOKE ALL ON SCHEMA ${quoted(schema)} FROM ${quoted(name)};`,
-        ),
-        ...member.map((granted) => `REVOKE ${quoted(granted)} FROM ${quoted(name)};`),
+        ...reachable.map((other) => `REVOKE ALL ON SCHEMA ${quoted(other)} FROM ${quoted(role)};`),
+        ...member.map((granted) => `REVOKE ${quoted(granted)} FROM ${quoted(role)};`),
       ];
       const holds = [
         ...(reachable.length > 0 ? [`may use ${schemasNamed(reachable)}`] : []),
@@ -584,13 +470,13 @@ export class PluginSqlService {
       ];
       throw new PluginRefusal(
         "plugin.unavailable",
-        `the role ${quoted(name)} ${holds.join(" and ")}, which no plugin's role may, and the console's database user may not take it back. The database's owner runs, once: ${undo.join(" ")}`,
+        `the role ${quoted(role)} ${holds.join(" and ")}, which no plugin's role may, and the console's database user may not take it back. The database's owner runs, once: ${undo.join(" ")}`,
       );
     }
     // Only now may the role sign in. It is made unable to, and one that was shut after a refusal
     // stays shut through every statement above: no process comes back as a role that is not yet
     // seen to be fit.
-    await db.execute(sql.raw(`alter role ${quoted(name)} login`));
+    await this.roles.admit(key);
     this.ready.add(key);
   }
 
@@ -611,17 +497,16 @@ export class PluginSqlService {
    * ends the sessions it has: what a refusal of provisioning leaves behind it. What cannot be
    * done of it is said in the log, and the refusal stands either way.
    */
-  private async shut(key: string, name: string): Promise<void> {
+  private async shut(key: string): Promise<void> {
     const pool = this.pools.get(key);
     if (pool !== undefined) {
       this.pools.delete(key);
       void pool.end().catch(() => undefined);
     }
-    const db = drizzleOf(this.options.database);
     try {
-      await db.execute(sql.raw(`alter role ${quoted(name)} nologin`));
-      await db.execute(
-        sql`select pg_terminate_backend(pid) from pg_stat_activity where usename = ${name} and pid <> pg_backend_pid()`,
+      await this.roles.shut(key);
+      await drizzleOf(this.options.database).execute(
+        sql`select pg_terminate_backend(pid) from pg_stat_activity where usename = ${this.roles.nameOf(key)} and pid <> pg_backend_pid()`,
       );
     } catch (error) {
       this.options.logger.error(
@@ -642,18 +527,18 @@ export class PluginSqlService {
     if (this.ready.has(key)) {
       return;
     }
-    const name = sqlNameOf(key);
-    if (rolePassword(this.options.connectionString, name) === undefined) {
+    const role = this.roles.nameOf(key);
+    if (rolePassword(this.options.connectionString, role) === undefined) {
       throw new PluginRefusal("plugin.unavailable", NO_PASSWORD);
     }
     const found = await drizzleOf(this.options.database).execute<{ fit: boolean }>(
       sql`select (r.rolcanlogin
                   and not (${sql.raw(ROLE_POWERS.map(([column]) => `r.${column}`).join(" or "))})
                   and not exists (select 1 from pg_auth_members m where m.member = r.oid)
-                  and exists (select 1 from pg_namespace n where n.nspname = ${name})) as fit
-          from pg_roles r where r.rolname = ${name}`,
+                  and exists (select 1 from pg_namespace n where n.nspname = ${sqlNameOf(key)})) as fit
+          from pg_roles r where r.rolname = ${role}`,
     );
-    if (found.rows[0]?.fit !== true || (await this.reachableBy(name)).length > 0) {
+    if (found.rows[0]?.fit !== true || (await this.reachableBy(key)).length > 0) {
       throw new PluginRefusal("plugin.unavailable", "the plugin's schema is not provisioned");
     }
     this.ready.add(key);
@@ -669,12 +554,13 @@ export class PluginSqlService {
       // Made now, it would be nobody's to end; what a migration needs it for waits for the next start.
       throw new MigrationsWaitRefusal("plugin.unavailable", "the console is stopping; try again");
     }
-    const password = rolePassword(this.options.connectionString, sqlNameOf(key));
+    const role = this.roles.nameOf(key);
+    const password = rolePassword(this.options.connectionString, role);
     if (password === undefined) {
       throw new PluginRefusal("plugin.unavailable", NO_PASSWORD);
     }
     const url = new URL(this.options.connectionString);
-    url.username = sqlNameOf(key);
+    url.username = role;
     // No parameter of the address says who signs in, which the driver would take over these:
     // an address that has one gives no password to derive from, and never comes this far.
     url.password = password;
@@ -1020,7 +906,7 @@ export class PluginSqlService {
     try {
       // By its number and its role both: a number is given to another session once one ended.
       const ended = await drizzleOf(this.options.database).execute<{ ended: boolean }>(
-        sql`select pg_terminate_backend(pid) as ended from pg_stat_activity where pid = ${pid} and usename = ${sqlNameOf(key)}`,
+        sql`select pg_terminate_backend(pid) as ended from pg_stat_activity where pid = ${pid} and usename = ${this.roles.nameOf(key)}`,
       );
       if (ended.rows[0]?.ended !== true) {
         // Something between the console and the database, a pooler, gives a session another
@@ -1214,7 +1100,7 @@ export class PluginSqlService {
    * and signs in nowhere until the plugin is provisioned again.
    */
   async purge(key: string): Promise<void> {
-    const name = sqlNameOf(key);
+    const role = this.roles.nameOf(key);
     for (const [id, open] of [...this.transactions]) {
       if (open.key === key) {
         await this.expire(id, "stopped").catch(() => undefined);
@@ -1225,32 +1111,30 @@ export class PluginSqlService {
     this.ready.delete(key);
     await pool?.end().catch(() => undefined);
     const db = drizzleOf(this.options.database);
-    const role = await db.execute(sql`select 1 from pg_roles where rolname = ${name}`);
-    if (role.rows.length > 0) {
-      await db.execute(sql.raw(`alter role ${quoted(name)} nologin`));
-      await db.execute(
-        sql.raw(`grant ${quoted(name)} to current_user with inherit true, set false`),
-      );
+    const found = await db.execute(sql`select 1 from pg_roles where rolname = ${role}`);
+    if (found.rows.length > 0) {
+      await this.roles.shut(key);
+      await this.roles.hold(key);
       // Waited for: what a session holds open is in the way of dropping it.
       await db.execute(
-        sql`select pg_terminate_backend(pid, ${SESSION_END_MS}::bigint) from pg_stat_activity where usename = ${name} and pid <> pg_backend_pid()`,
+        sql`select pg_terminate_backend(pid, ${SESSION_END_MS}::bigint) from pg_stat_activity where usename = ${role} and pid <> pg_backend_pid()`,
       );
-      await db.execute(sql.raw(`drop owned by ${quoted(name)}`));
+      await db.execute(sql.raw(`drop owned by ${quoted(role)}`));
     }
-    await db.execute(sql.raw(`drop schema if exists ${quoted(name)} cascade`));
-    if (!(await this.keptElsewhere(name))) {
-      await db.execute(sql.raw(`drop role if exists ${quoted(name)}`));
+    await db.execute(sql.raw(`drop schema if exists ${quoted(sqlNameOf(key))} cascade`));
+    if (!(await this.keptElsewhere(role))) {
+      await this.roles.drop(key);
     }
   }
 
   /** Whether another database of the server holds something that is a role's, or that names it. */
-  private async keptElsewhere(name: string): Promise<boolean> {
+  private async keptElsewhere(role: string): Promise<boolean> {
     const found = await drizzleOf(this.options.database).execute(sql`
       select 1
       from pg_shdepend d
       join pg_roles r on r.oid = d.refobjid and d.refclassid = 'pg_authid'::regclass
       join pg_database other on other.oid = d.dbid
-      where r.rolname = ${name} and other.datname <> current_database()
+      where r.rolname = ${role} and other.datname <> current_database()
       limit 1`);
     return found.rows.length > 0;
   }
