@@ -235,7 +235,8 @@ src/
                  drawn and opened), provision.ts (the making of a workspace, every right read
                  back), check.ts and admin.ts (`admin workspace new | list | check`), roles.ts
                  (the image's roles over a control database), rollout.ts (`migrate` over every
-                 workspace, ADR-0369)
+                 workspace, ADR-0369), unit-config.ts (one workspace as a role reads a console)
+                 and rotation.ts (the rotation of one workspace's own secret)
   errors.ts      the base class of errors that cross a boundary, with their stable code
   version.ts     what the process calls itself
 web/             the default UI: one page that mounts the package's composition, built by Vite into
@@ -318,6 +319,8 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   `src/tenancy/host.test.ts` the host a request names, and `src/tenancy/admin.test.ts` the operator's words, each with what a stranger could write; `src/tenancy/roles.int.test.ts` the image's roles over a control database.
   `src/tenancy/rollout.int.test.ts` runs `migrate` over workspaces at a real server ([ADR-0369](../../docs/adr/workspaces.md)): one whose database takes no connection is left behind and named while the others are migrated,
   the run after it, by two at once, migrates it whole; and a making is refused by a build that is not the rollout's, or stays half made where a rollout began meanwhile.
+  `src/tenancy/words.int.test.ts` says the words of one workspace over two: its secret turned, its values sealed again and the one before forgotten while the other's values still open;
+  `verify` and `admin list`, `grant` and `revoke` with the workspace named and refused without, and the operator's record without a login.
 - `src/db/control/control.int.test.ts` covers the control database ([ADR-0363](../../docs/adr/workspaces.md)): its own migrations and their lock, a board's database refused, the record no row of which is changed or removed, and the rotation of what it keeps sealed;
   `src/config/workspaces.test.ts` the configuration of the mode, one database or a control database and never both, and a single console read as before.
 - `src/roles/migrate.int.test.ts` covers the `migrate` role with a plugin in the image, and `src/roles/reseal.int.test.ts` a console while its secret is rotated ([ADR-0127](../../docs/adr/deploy.md)).
@@ -701,6 +704,6 @@ Where a deployment holds several workspaces ([ADR-0363](../../docs/adr/workspace
   `database_password_sealed` is the role's password and `secret_sealed` the workspace's own secret, each sealed under the deployment's secret for a purpose of its own; `secret_previous_sealed` is the one it had before while a rotation of its own lasts, and `database_url_sealed` the whole address of a database kept elsewhere, which nothing writes yet.
   `blob_prefix` is what every key of its files begins with in the bucket, `w/` and its id.
   `state` is `making` until everything of it was made and read back, then `active`; `suspended` and `deleting` are set by nothing yet.
-  `schema_version` and `migrated_at` are the board's migration last applied to its database.
+  `schema_version` and `migrated_at` are the board's migration last applied to its database, written at its making and by each rollout that brought it further ([ADR-0369](../../docs/adr/workspaces.md)).
 - `operator_audit`: a trigger refuses every update, delete and truncate, its owner's and a superuser's alike.
   `workspace_id` references nothing, since the record outlives its workspace; `operator_id` is null for an act run from the image's `admin` role; `detail` never holds a secret or a login.

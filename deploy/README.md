@@ -66,7 +66,7 @@ A variable that is set to an empty value counts as unset; a value that does not 
 | `DATABASE_URL` | all | yes | **yes** | PostgreSQL connection string. |
 | `DATABASE_POOL_MAX` | `api` | no | no | Default `10` connections per process. The plugins' calls on `ctx` hold half of them at most, one at least ([ADR-0239](../docs/adr/plugins.md)). |
 | `DATABASE_CA` | all | no | no | The authority the database's certificate is checked against, as PEM, one certificate or a bundle, where the platform's authority is its own: the chain and the host name are verified, as `sslmode=verify-full` does. For a platform that hands a container no files; also as `DATABASE_CA_FILE`. With it, `DATABASE_URL` carries no `ssl` parameters of its own. |
-| `CONTROL_DATABASE_URL` | `migrate`, `admin` | no | **yes** | In place of `DATABASE_URL`, never beside it: the control database of a deployment that holds several workspaces ([Several workspaces](#several-workspaces)). With it `PUBLIC_URL` and `AUTH_SECRET` are required. Also as `CONTROL_DATABASE_URL_FILE`. |
+| `CONTROL_DATABASE_URL` | `migrate`, `verify`, `admin` | no | **yes** | In place of `DATABASE_URL`, never beside it: the control database of a deployment that holds several workspaces ([Several workspaces](#several-workspaces)). With it `PUBLIC_URL` and `AUTH_SECRET` are required. Also as `CONTROL_DATABASE_URL_FILE`. |
 | `WORKSPACE_HOST_PATTERN`, `WORKSPACE_CONNECTION_LIMIT` | `admin` | no | no | Read only with `CONTROL_DATABASE_URL`: the host a new workspace is given where none is said, `{label}` standing for its short name (`{label}.console.example.com`), and how many connections a workspace's database user may hold at once, default `20`. |
 | `WORKSPACE_NAME` | `api`, `worker` | no | no | What the board is called, on its pages and wherever the console names itself. Conventionally the organization or the person it is for, then Console, as `SkillCDN Console` is named: `Acme Console`, `Jin Console`. Up to 100 characters, one line. Default `Console`. The workspace row is made at boot by whichever role comes first and renamed from here. |
 | `WORKER_IN_PROCESS` | `api` | no | no | Default `false`. `true` makes the `api` role carry the worker's work itself, for an install with one container and no `worker`; the plugins' hooks and jobs then run in the `api` role's plugin hosts, else in hosts the `worker` role spawns of its own, which needs `PLUGINS_DIR` set for it as well. |
@@ -684,7 +684,15 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
 - **`admin workspace list`** says which workspaces there are, and **`admin workspace check`** reads back, for each, what keeps it from the others, and says what does not hold; it ends with `1` then.
 - **Not with it:** `ADMINS`, the organization's app at the git host (`GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_ORG`), `GOOGLE_WORKSPACE_DOMAIN` and `PLUGINS_DIR` stop the process at boot.
   Who is in a workspace is listed in it, so that no setting of the deployment lets anyone into all of them, and no plugin runs there yet.
-- **In this build** the `api`, the `worker` and `verify` do not run over a control database, and end with `78`: `migrate` and `admin workspace` keep the workspaces, which later builds serve.
+- **A workspace's own secret** seals what its database keeps, and is rotated by itself, `AUTH_SECRET` staying as it is, in three steps and in this order.
+  `admin workspace rotate <slug>` turns it: a new secret is drawn, and the one it had is kept beside it, so that every value still opens.
+  A minute later, once every process has read the registry again, `migrate reseal --workspace <slug>` seals the workspace's values again under the new secret, and logs `sealed again` with `left` as it does for one console ([Rotating the secret](#rotating-the-secret)).
+  `admin workspace rotate <slug> --forget` then keeps the secret before no more; it seals again whatever was written under that secret meanwhile, and refuses while a value still opens with it alone.
+  No other workspace's secret or value is read by any of the three.
+- **`verify --workspace <slug> [<month>...]`** checks the transcript of the workspace named, as `verify` checks one console's; without the name it is a usage error (`64`).
+- **`admin list`, `admin grant <login>` and `admin revoke <login>`** keep who administers the workspace `--workspace <slug>` names ([The first administrator](#the-first-administrator)), and are a usage error without it.
+  Each is written to the operator's record with the workspace, and without the login.
+- **In this build** the `api` and the `worker` do not run over a control database, and end with `78`: the words above keep the workspaces, which later builds serve.
 
 Run each of these with the settings the `api` runs with: the secret that seals what the control database keeps is among them.
 

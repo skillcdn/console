@@ -78,6 +78,77 @@ describe("the words after admin, where a deployment holds several workspaces", (
     }
   });
 
+  it("reads the rotation of one workspace's secret, and its end", () => {
+    expect(workspaceStep(["workspace", "rotate", "acme"], undefined)).toEqual({
+      step: "rotate",
+      slug: "acme",
+      forget: false,
+    });
+    for (const args of [
+      ["workspace", "rotate", "acme", "--forget"],
+      ["workspace", "rotate", "--forget", "acme"],
+    ]) {
+      expect(workspaceStep(args, undefined)).toEqual({
+        step: "rotate",
+        slug: "acme",
+        forget: true,
+      });
+    }
+    for (const args of [
+      ["workspace", "rotate"],
+      ["workspace", "rotate", "--forget"],
+      ["workspace", "rotate", "acme", "globex"],
+      ["workspace", "rotate", "acme", "--forget", "--forget"],
+      ["workspace", "rotate", "acme", "--all"],
+      ["workspace", "rotate", "--all"],
+    ]) {
+      expect(workspaceStep(args, PATTERN), args.join(" ")).toEqual(usage);
+    }
+    expect(workspaceStep(["workspace", "rotate", "Acme"], PATTERN)).toEqual({
+      usage:
+        "a workspace's short name is lowercase letters, digits and hyphens, forty at most, a letter or a digit first and last",
+    });
+  });
+
+  it("reads a single console's words only of a workspace that is named", () => {
+    expect(workspaceStep(["list", "--workspace", "acme"], undefined)).toEqual({
+      step: "members",
+      slug: "acme",
+      words: ["list"],
+    });
+    expect(workspaceStep(["--workspace", "acme", "grant", "ada@example.com"], PATTERN)).toEqual({
+      step: "members",
+      slug: "acme",
+      words: ["grant", "ada@example.com"],
+    });
+    expect(workspaceStep(["revoke", "ada", "--workspace", "a-1"], PATTERN)).toEqual({
+      step: "members",
+      slug: "a-1",
+      words: ["revoke", "ada"],
+    });
+    for (const args of [
+      ["list"],
+      ["grant", "ada"],
+      ["revoke", "ada"],
+      ["list", "--workspace"],
+      ["list", "--workspace", "acme", "--workspace", "acme"],
+      ["grant", "--workspace", "acme"],
+      ["list", "all", "--workspace", "acme"],
+      ["delete", "ada", "--workspace", "acme"],
+      ["--workspace", "acme"],
+    ]) {
+      expect(workspaceStep(args, PATTERN), args.join(" ")).toEqual(usage);
+    }
+    expect(workspaceStep(["grant", "not a login", "--workspace", "acme"], PATTERN)).toEqual({
+      usage: "not a login is no login at the git host and no address at Google",
+    });
+    expect(workspaceStep(["list", "--workspace", "cw_0123456789abcdef"], PATTERN)).toEqual({
+      usage:
+        "a workspace's short name is lowercase letters, digits and hyphens, forty at most, a letter or a digit first and last",
+    });
+    expect(usage.usage).toContain("--workspace <slug>");
+  });
+
   it("says what a short name is, for one that is not", () => {
     for (const slug of [
       "Acme",

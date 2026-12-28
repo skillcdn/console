@@ -33,6 +33,18 @@ export function drawWorkspaceKeys(
   };
 }
 
+/**
+ * Draws a workspace a new secret of its own, sealed under the deployment's: what a rotation of
+ * one workspace's secret turns it to (ADR-0369).
+ */
+export function drawWorkspaceSecret(
+  config: WorkspacesConfig,
+  random: Random = randomBytes,
+): string {
+  const secrets = createSecrets(config.auth.secret, config.auth.previousSecret);
+  return secrets.seal("workspace-secret", random(48).toString("base64url"));
+}
+
 /** What a workspace's row keeps sealed, opened. */
 export interface WorkspaceKeys {
   /** The address of its database, signed in as its own role. */

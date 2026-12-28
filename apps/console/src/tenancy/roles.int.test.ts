@@ -8,7 +8,7 @@ import { getControlSchemaStatus } from "../db/control/migrate.js";
 import { latestMigration } from "../db/migrate.js";
 import { deploymentOf } from "../testing/workspaces.js";
 import { WORKSPACE_ADMIN_USAGE } from "./admin.js";
-import { runWorkspacesRole } from "./roles.js";
+import { MIGRATE_USAGE, runWorkspacesRole, VERIFY_USAGE } from "./roles.js";
 
 // The roles of the image where the deployment names a control database (ADR-0363): what each
 // does over it, and that none treats it as a board's.
@@ -64,11 +64,11 @@ describe("the roles of a deployment that holds several workspaces", () => {
     // Run again, it finds nothing to do.
     expect(await runWorkspacesRole(deployment.config, logger, "migrate", [])).toEqual({ left: 0 });
     expect(await runWorkspacesRole(deployment.config, logger, "migrate", ["everything"])).toEqual({
-      usage: "console migrate [reseal]",
+      usage: MIGRATE_USAGE,
     });
   });
 
-  it("admin reads the words of workspaces, and none of a single console's", async () => {
+  it("admin reads the words of workspaces, and a single console's only of a workspace that is named", async () => {
     const { logger } = logged();
     expect(
       await runWorkspacesRole(deployment.config, logger, "admin", ["workspace", "list"]),
@@ -105,9 +105,16 @@ describe("the roles of a deployment that holds several workspaces", () => {
     });
   });
 
-  it("refuses to serve, to work or to verify over the control database, as a setting at fault", async () => {
+  it("verify names the workspace it checks, and reads nothing without the name", async () => {
     const { logger } = logged();
-    for (const role of ["api", "worker", "verify"] as const) {
+    expect(await runWorkspacesRole(deployment.config, logger, "verify", [])).toEqual({
+      usage: VERIFY_USAGE,
+    });
+  });
+
+  it("refuses to serve or to work over the control database, as a setting at fault", async () => {
+    const { logger } = logged();
+    for (const role of ["api", "worker"] as const) {
       const refused = runWorkspacesRole(deployment.config, logger, role, []);
       await expect(refused).rejects.toBeInstanceOf(ConfigError);
       await expect(refused).rejects.toThrow(

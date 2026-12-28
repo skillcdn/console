@@ -40,10 +40,10 @@ Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deplo
 
 ## ADR-0369: The image's roles work over every workspace of a deployment: one rollout, and no workspace made beside it
 
-`migrate` over a deployment that holds several workspaces brings the control database to its build's schema, writes that build's newest migration of the board as the deployment's target, and then migrates every workspace that is made and not being taken away, a few at a time, each under its own database's lock.
-A workspace that fails is left behind and named, the others are not kept waiting for it, and the run ends with `1`; a run after it goes on, and finds nothing to do where nothing is left.
-A workspace is made only by the build whose schema is the target: the making reads it before it begins, and again as it says the workspace made, under a lock the rollout's write waits for.
-One still being made is left to the word that makes it, and counts as nothing left behind: it is served to nobody.
-Why: one command and one exit code are what a deployment's rollout waits for already; a workspace made by another build while a rollout runs would be at a schema no rollout looks at again.
-Rejected: stopping at the first workspace that fails, where one broken database keeps every other from a release; migrating a workspace when it is first served, where the failure is met by a person at a request and the rollout says nothing of it; a migration run by each process at its start, which the replicas would race.
+`migrate` brings the control database to its build's schema, writes that build's newest migration of the board as the deployment's target, and migrates every workspace that is made, a few at a time, each under its own lock.
+One that fails is left behind and named while the others go on, and the run ends with `1`; the next run goes on with it.
+Only the build whose schema is the target makes a workspace: the making reads the target as it begins and again, under a lock the rollout's write waits for, as it says the workspace made.
+`verify`, `migrate reseal` and a single console's `admin` words name one workspace, and run a single console's code over its database under its own secret, which a word of its own rotates.
+Why: one command and one exit code are what a rollout waits for already; a workspace made by another build meanwhile would be at a schema no rollout looks at again.
+Rejected: stopping at the first workspace that fails, where one broken database keeps every other from a release; migrating a workspace when it is first served, where a person meets the failure at a request.
 Spec: [deploy/README.md](../../deploy/README.md), "Several workspaces".

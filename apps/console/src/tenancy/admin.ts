@@ -6,24 +6,31 @@ import { recordOperatorAct } from "../db/control/audit.js";
 import { type ControlDatabase, createControlDatabase } from "../db/control/client.js";
 import { getControlSchemaStatus } from "../db/control/migrate.js";
 import { listWorkspaceRows } from "../db/control/workspaces.js";
+import { createLogger, type Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
-import { type AdminAnswer, adminStep } from "../roles/admin.js";
+import { ADMIN_USAGE, type AdminAnswer, adminStep, runAdmin } from "../roles/admin.js";
 import { APP_NAME } from "../version.js";
 import { checkWorkspaces } from "./check.js";
 import { workspaceHostOf } from "./host.js";
 import type { Random } from "./keys.js";
 import { type NewWorkspace, provisionWorkspace } from "./provision.js";
+import { forgetWorkspaceSecret, turnWorkspaceSecret } from "./rotation.js";
+import { workspaceNamed } from "./unit-config.js";
 
 /**
  * The workspaces of a deployment that holds several, kept by its operator from the image
- * (ADR-0363, ADR-0364), run by hand where the control database is reachable, as `migrate` is:
- * `admin workspace new` makes one, or finishes one a run before left half made; `admin workspace
- * list` says which there are; `admin workspace check` reads back what keeps one from another.
- * Each writes what it did to the operator's record. What it did is written for whoever runs it
- * on the standard output; a refusal on the standard error, and answered `refused`.
+ * (ADR-0363, ADR-0364, ADR-0369), run by hand where the control database is reachable, as
+ * `migrate` is: `admin workspace new` makes one, or finishes one a run before left half made;
+ * `admin workspace list` says which there are; `admin workspace check` reads back what keeps one
+ * from another; `admin workspace rotate` turns one workspace's own secret, and with `--forget`
+ * ends that rotation (`rotation.ts`). The words of a single console, `admin list`, `grant` and
+ * `revoke`, keep who administers the workspace `--workspace` names, and are not read without
+ * it. Each writes what it did to the operator's record, and no login. What it did is written for
+ * whoever runs it on the standard output; a refusal on the standard error, and answered
+ * `refused`.
  */
 export const WORKSPACE_ADMIN_USAGE =
-  "admin workspace new <slug> <login> [--name <name>] [--host <host>] | admin workspace list | admin workspace check";
+  "admin workspace new <slug> <login> [--name <name>] [--host <host>] | admin workspace list | admin workspace check | admin workspace rotate <slug> [--forget] | admin list --workspace <slug> | admin grant <login> --workspace <slug> | admin revoke <login> --workspace <slug>";
 
 /** The most words the command reads, and the most characters of one: more is nobody's mistake. */
 const ARGS_AT_MOST = 12;
@@ -53,23 +60,84 @@ export type WorkspaceStep =
   | { readonly step: "list" }
   | { readonly step: "check" }
   | ({ readonly step: "new" } & NewWorkspace)
+  | { readonly step: "rotate"; readonly slug: string; readonly forget: boolean }
+  /** A single console's words, of the workspace named: `words` is what `adminStep` reads. */
+  | { readonly step: "members"; readonly slug: string; readonly words: readonly string[] }
   | { readonly usage: string };
+
+/** What is said of a short name that is none. */
+const slugUsage = (parsed: { readonly error: z.ZodError }): { readonly usage: string } => ({
+  usage: `a workspace's short name ${parsed.error.issues[0]?.message ?? "is not read"}`,
+});
+
+/**
+ * The workspace a role's words name with `--workspace <slug>`, anywhere among them, and the words
+ * without it; no name where it is not said. Said twice, or with nothing after it, it is not read.
+ */
+export function workspaceFlag(args: readonly string[]):
+  | { readonly slug: string | undefined; readonly rest: readonly string[] }
+  /** Not read: why, where what follows the flag is no short name; nothing where the flag itself is amiss. */
+  | { readonly unread: string | undefined } {
+  const rest: string[] = [];
+  let slug: string | undefined;
+  for (let index = 0; index < args.length; index += 1) {
+    const word = args[index] ?? "";
+    if (word !== "--workspace") {
+      rest.push(word);
+      continue;
+    }
+    const value = args[index + 1];
+    if (value === undefined || slug !== undefined) {
+      return { unread: undefined };
+    }
+    const parsed = slugSchema.safeParse(value);
+    if (!parsed.success) {
+      return { unread: slugUsage(parsed).usage };
+    }
+    slug = parsed.data;
+    index += 1;
+  }
+  return { slug, rest };
+}
 
 /** What the words after `admin` ask for where a deployment holds several workspaces, or why they are not read. */
 export function workspaceStep(
   args: readonly string[],
   hostPattern: string | undefined,
 ): WorkspaceStep {
-  if (
-    args.length > ARGS_AT_MOST ||
-    args.some((word) => word.length > ARG_CHARACTERS_AT_MOST) ||
-    args[0] !== "workspace"
-  ) {
+  if (args.length > ARGS_AT_MOST || args.some((word) => word.length > ARG_CHARACTERS_AT_MOST)) {
     return { usage: WORKSPACE_ADMIN_USAGE };
+  }
+  if (args[0] !== "workspace") {
+    // A single console's words: of one workspace, which is named, or they are not read.
+    const flag = workspaceFlag(args);
+    if ("unread" in flag) {
+      return { usage: flag.unread ?? WORKSPACE_ADMIN_USAGE };
+    }
+    if (flag.slug === undefined) {
+      return { usage: WORKSPACE_ADMIN_USAGE };
+    }
+    const member = adminStep(flag.rest);
+    if ("usage" in member) {
+      return { usage: member.usage === ADMIN_USAGE ? WORKSPACE_ADMIN_USAGE : member.usage };
+    }
+    return { step: "members", slug: flag.slug, words: flag.rest };
   }
   const [, step, ...rest] = args;
   if ((step === "list" || step === "check") && rest.length === 0) {
     return { step };
+  }
+  if (step === "rotate") {
+    const plain = rest.filter((word) => word !== "--forget");
+    const forget = rest.length - plain.length;
+    const [typed, ...more] = plain;
+    if (typed === undefined || more.length > 0 || forget > 1 || typed.startsWith("--")) {
+      return { usage: WORKSPACE_ADMIN_USAGE };
+    }
+    const slug = slugSchema.safeParse(typed);
+    return slug.success
+      ? { step: "rotate", slug: slug.data, forget: forget === 1 }
+      : slugUsage(slug);
   }
   if (step !== "new") {
     return { usage: WORKSPACE_ADMIN_USAGE };
@@ -97,7 +165,7 @@ export function workspaceStep(
   }
   const slug = slugSchema.safeParse(slugTyped);
   if (!slug.success) {
-    return { usage: `a workspace's short name ${slug.error.issues[0]?.message ?? "is not read"}` };
+    return slugUsage(slug);
   }
   const name = nameSchema.safeParse(given.get("--name") ?? slug.data);
   if (!name.success) {
@@ -131,6 +199,8 @@ export interface WorkspaceAdminOptions {
   readonly random?: Random | undefined;
   /** An open control database, where the caller holds one; the words open and close their own otherwise. */
   readonly control?: ControlDatabase | undefined;
+  /** Where a step that seals values again says how many: the role's own, or one made here. */
+  readonly logger?: Logger | undefined;
 }
 
 export async function runWorkspaceAdmin(
@@ -206,6 +276,36 @@ export async function runWorkspaceAdmin(
           : ["to know:", ...checked.notes.map((one) => `  ${one}`)]),
       ];
       return { said: lines.join("\n"), refused: !checked.holds };
+    }
+    if (asked.step === "rotate") {
+      const rotation = {
+        config,
+        control,
+        logger: options.logger ?? createLogger({ level: config.logLevel, role: "admin" }),
+        now,
+        random: options.random,
+      };
+      // Awaited here: the control database is closed once this answers.
+      return await (asked.forget
+        ? forgetWorkspaceSecret(rotation, asked.slug)
+        : turnWorkspaceSecret(rotation, asked.slug));
+    }
+    if (asked.step === "members") {
+      // Who administers one workspace, by a single console's own words over its database. The
+      // record says the act and the workspace, never the login.
+      const named = await workspaceNamed(config, control, asked.slug);
+      const answered: AdminAnswer =
+        "said" in named
+          ? { said: named.said, refused: true }
+          : await runAdmin(named.unit, asked.words);
+      await recordOperatorAct(control, {
+        act: `admin ${asked.words[0]}`,
+        workspaceId: "said" in named ? undefined : named.row.id,
+        outcome: "usage" in answered || answered.refused ? "refused" : "done",
+        detail: { slug: asked.slug },
+        now,
+      });
+      return answered;
     }
     const { step: _step, ...workspace } = asked;
     const made = await provisionWorkspace(

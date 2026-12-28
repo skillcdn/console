@@ -17,7 +17,7 @@ import { getSchemaStatus, latestMigration } from "../db/migrate.js";
 import { workspacesOf } from "../testing/workspaces.js";
 import { runWorkspaceAdmin } from "./admin.js";
 import { openWorkspaceKeys } from "./keys.js";
-import { runWorkspacesRole } from "./roles.js";
+import { MIGRATE_USAGE, runWorkspacesRole } from "./roles.js";
 
 // A rollout over the workspaces of a deployment (ADR-0369), against real databases: `migrate`
 // brings each to this build's schema, leaves behind the one it cannot and says which, and goes on
@@ -196,7 +196,7 @@ describe("migrate, over the workspaces of a deployment", () => {
     expect(last.lines.at(-1)).toMatchObject({ msg: "workspaces migrated", migrated: 0 });
     expect(await Promise.all(["acme", "globex", "initech"].map(rowOf))).toEqual(after);
     expect(await runWorkspacesRole(config, last.logger, "migrate", ["everything"])).toEqual({
-      usage: "console migrate [reseal]",
+      usage: MIGRATE_USAGE,
     });
   });
 });

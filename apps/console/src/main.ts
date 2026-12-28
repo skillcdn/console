@@ -6,7 +6,8 @@ import { migrateStep, ROLES, type Role, selectRole } from "./roles.js";
 // The one entry point of the image: the first argument selects the role (ADR-0002). Exit
 // codes, which the image keeps: 64 for a usage error, 78 for invalid configuration, 70 for an
 // internal failure, and 1 where `verify` found a transcript that does not hold, `migrate
-// reseal` left a value under the secret before, or `admin` refused what it was asked.
+// reseal` left a value under the secret before, `migrate` left a workspace of a deployment that
+// holds several behind (ADR-0369), or `admin` refused what it was asked.
 const EXIT_BROKEN = 1;
 const EXIT_USAGE = 64;
 const EXIT_CONFIG = 78;
