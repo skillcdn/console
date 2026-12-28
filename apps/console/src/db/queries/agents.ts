@@ -5,6 +5,7 @@ import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { agentAccounts, listings, people, workspaces } from "../schema.js";
 import { writeSignal } from "./agent-runners.js";
+import { tellAgent } from "./changes.js";
 import { handleDigest } from "./erasure.js";
 import { type Actor, recordEvent } from "./events.js";
 import {
@@ -577,6 +578,8 @@ export async function updateAgentPersona(
       data: { login: current.login, handle, fields },
       now,
     });
+    // The event tells the lists; the account's own page hears of the account alone.
+    await tellAgent(tx, current.id);
   });
   const changed = await findAgent(database, workspaceId, handle, reader);
   if (changed === undefined) {

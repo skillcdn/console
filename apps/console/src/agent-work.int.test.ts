@@ -285,6 +285,20 @@ describe("what an agent account is at (ADR-0332)", () => {
     await says(DONE);
   });
 
+  it("tells the account's own page of a name, of what it does and of its day that somebody changed", async () => {
+    const named = `agent:${miraId}`;
+    const changes = (body: Record<string, unknown>) => async () =>
+      void (await sendAs(restAgentSchema, alice, "PATCH", agentPath("mira"), body));
+    // The page of an account hears of that account alone: a change told to the lists only
+    // leaves a second reader of the page with the values of before until the next beat.
+    expect(await toldBy(changes({ title: "Keeps the releases" }))).toEqual([named]);
+    expect(await toldBy(changes({ name: "Mira Two" }))).toEqual([named]);
+    expect(await toldBy(changes({ dayStart: "08:30", dayEnd: "17:45" }))).toEqual([named]);
+    // What changes nothing is told to nobody.
+    expect(await toldBy(changes({ title: "Keeps the releases", dayEnd: "17:45" }))).toEqual([]);
+    await changes({ name: "Mira" })();
+  });
+
   it("is at nothing while its work is cut and its runner waits to go on with it (ADR-0321)", async () => {
     await begin();
     await heartbeat();

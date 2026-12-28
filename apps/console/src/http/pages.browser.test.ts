@@ -1876,14 +1876,16 @@ describe("a form two people have open at once", () => {
       await sent(page, "PATCH", path, { title: "Keeps the releases", dayEnd: "17:45" });
       const role = persona.getByLabel("What it does");
       await expect.poll(() => role.inputValue(), { timeout: 10_000 }).toBe("Keeps the releases");
-      await expect.poll(() => day.getByLabel("Ends").inputValue()).toBe("17:45");
+      await expect
+        .poll(() => day.getByLabel("Ends").inputValue(), { timeout: 10_000 })
+        .toBe("17:45");
       expect(await patched(page, persona.getByRole("button", { name: "Save" }))).toEqual({
         name: "Mira Two",
       });
       const saveDay = day.getByRole("button", { name: "Save" });
       await expect.poll(() => saveDay.isEnabled()).toBe(true);
       expect(await patched(page, saveDay)).toEqual({ dayStart: "08:30" });
-      await expect.poll(stands).toMatchObject({
+      await expect.poll(stands, { timeout: 10_000 }).toMatchObject({
         name: "Mira Two",
         title: "Keeps the releases",
         dayStart: "08:30",
