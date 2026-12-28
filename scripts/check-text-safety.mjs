@@ -12,7 +12,7 @@
 // the source writes it as an escape ("\ufe0f"), which a reader sees. A document names it by its
 // number (U+FE0F) or leaves it out.
 import { execFileSync } from "node:child_process";
-import { lstatSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 // biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
@@ -164,25 +164,33 @@ export function shownName(file) {
     .join("");
 }
 
-function main() {
-  // The files of the checkout this is run in, by its folder: a hook that runs the check was
-  // told of a repository by git, and that one is read only where it is this folder's.
-  const files = execFileSync(
-    "git",
-    ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-    { env: ofItsFolder(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
-  )
+/**
+ * What git lists of the checkout this is run in, by its folder: a hook that runs the check was
+ * told of a repository by git, and that one is read only where it is this folder's. Each name
+ * comes as its bytes, a character a byte, so that two names are one only where their bytes are.
+ */
+const listed = (...argv) =>
+  execFileSync("git", ["ls-files", "-z", ...argv], {
+    env: ofItsFolder(),
+    encoding: "latin1",
+    maxBuffer: 64 * 1024 * 1024,
+  })
     .split("\0")
-    .filter((file) => file.length > 0);
+    .filter((name) => name.length > 0);
+
+function main() {
+  // Tracked and gone from the working tree, deleted or renamed and not committed yet, or in a
+  // folder that became a file: it holds nothing, and its name is a name no longer, so that a
+  // name mended by renaming passes. git says which, since it knows a name by its bytes: a name
+  // that is no UTF-8 is not found by what it is read as, and is not gone for that.
+  const gone = new Set(listed("--deleted"));
+  const files = listed("--cached", "--others", "--exclude-standard")
+    .filter((bytes) => !gone.has(bytes))
+    .map((bytes) => Buffer.from(bytes, "latin1").toString("utf8"));
 
   const said = [];
   let read = 0;
   for (const file of files) {
-    // Tracked and gone from the working tree, deleted or renamed and not committed yet: it holds
-    // nothing, and its name is a name no longer, so that a name mended by renaming passes.
-    if (lstatSync(file, { throwIfNoEntry: false }) === undefined) {
-      continue;
-    }
     const shown = shownName(file);
     for (const finding of nameFindingsOf(file)) {
       said.push(`${shown}: its name holds ${nameOf(finding.codePoint)}, ${finding.kind}`);
@@ -195,7 +203,8 @@ function main() {
     try {
       text = readFileSync(file, "utf8");
     } catch (error) {
-      // Gone since it was listed: the same.
+      // Gone since it was listed, or a name that is no UTF-8, refused above and not found by
+      // what it is read as.
       if (error?.code === "ENOENT") {
         continue;
       }

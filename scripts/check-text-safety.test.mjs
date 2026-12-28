@@ -333,12 +333,59 @@ test("the check itself passes over what git ignores and what is gone, and keeps 
   });
   assert.equal(renamed.status, 0, renamed.stderr);
   assert.match(renamed.stdout, /^text safety: 1 files clean\n$/);
+  // A folder that became a file: what was tracked in it is gone, a picture and a page alike.
+  const folded = checkOf(
+    { "a/p.png": "no text", "a/page.md": `was ${of(0x200b)}\n`, "README.md": "# A page\n" },
+    (root) => {
+      git(root, "add", "--all");
+      rmSync(join(root, "a"), { recursive: true });
+      writeFileSync(join(root, "a"), "a file now\n");
+    },
+  );
+  assert.equal(folded.status, 0, folded.stderr);
+  assert.match(folded.stdout, /^text safety: 2 files clean\n$/);
   const released = (text) => checkOf({ "packages/console/CHANGELOG.md": text });
   assert.equal(released(`an entry with ${of(0x26a0, 0xfe0f)}\n`).status, 0);
   const more = released(`an entry with ${of(0x26a0, 0xfe0f)} and ${of(0x200d)}\n`);
   assert.equal(more.status, 1);
   assert.doesNotMatch(more.stderr, /U\+FE0F/);
   assert.match(more.stderr, /CHANGELOG\.md:1: U\+200D/);
+});
+
+test("the check itself refuses a name that is no UTF-8, and takes one for gone by its bytes alone", {
+  // Windows and macOS write such a name as another or refuse it: the test is of what Linux holds.
+  skip: process.platform === "linux" ? false : "a name that is no UTF-8 can be made on Linux alone",
+}, () => {
+  /** A name with one byte that is no UTF-8 in it, which is read as U+FFFD whatever the byte. */
+  const odd = (root, byte = 0xe9) =>
+    Buffer.concat([Buffer.from(join(root, "docs/caf")), Buffer.from([byte]), Buffer.from(".md")]);
+  const hidden = `hidden ${of(0x200b)}\n`;
+  // Not found by the name it is read as, and not gone for that: new, and tracked.
+  for (const tracked of [false, true]) {
+    const kept = checkOf({ "docs/page.md": "a clean page\n" }, (root) => {
+      writeFileSync(odd(root), hidden);
+      if (tracked) git(root, "add", "--all");
+    });
+    assert.equal(kept.status, 1, kept.stdout);
+    assert.match(kept.stderr, /^ {2}docs\/caf.+\.md: its name holds U\+FFFD, /m);
+  }
+  // Mended by renaming: the name git still lists is gone, as git says by its bytes.
+  const mended = checkOf({ "docs/page.md": "a clean page\n" }, (root) => {
+    writeFileSync(odd(root), "a clean page\n");
+    git(root, "add", "--all");
+    renameSync(odd(root), join(root, "docs/cafe.md"));
+  });
+  assert.equal(mended.status, 0, mended.stderr);
+  assert.match(mended.stdout, /^text safety: 2 files clean\n$/);
+  // Two names that are read alike, one gone and one there: the one there is still refused.
+  const twin = checkOf({ "docs/page.md": "a clean page\n" }, (root) => {
+    writeFileSync(odd(root), "a clean page\n");
+    git(root, "add", "--all");
+    rmSync(odd(root));
+    writeFileSync(odd(root, 0xe8), hidden);
+  });
+  assert.equal(twin.status, 1, twin.stdout);
+  assert.match(twin.stderr, /its name holds U\+FFFD, /);
 });
 
 /** Marks the run of this file that the test below starts, which starts none itself. */
