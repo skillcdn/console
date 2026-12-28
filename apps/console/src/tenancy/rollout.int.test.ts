@@ -174,7 +174,8 @@ describe("migrate, over the workspaces of a deployment", () => {
     expect(first.lines.filter((line) => line.level === 40)).toMatchObject([
       {
         slug: "umbrella",
-        msg: "workspace half made, and not migrated: admin workspace new with its name finishes it with this image",
+        msg: "workspace half made, and not migrated: `finish` says the words that finish it, with this image",
+        finish: "admin workspace new umbrella <login> --host umbrella.console.example.com",
       },
     ]);
     expect(first.lines.at(-1)).toMatchObject({

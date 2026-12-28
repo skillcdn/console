@@ -17,6 +17,7 @@ import {
   readDatabases,
   readLetIn,
   readRoles,
+  WORKSPACE_DATABASE_NAME,
 } from "../db/control/cluster.js";
 import { holdMakingLock } from "../db/control/making.js";
 import { readSchemaTarget } from "../db/control/meta.js";
@@ -123,22 +124,33 @@ class Stopped extends Error {
   }
 }
 
-/** A name of the catalogue as a statement an owner is handed writes it. */
-const quoted = (name: string): string => `"${name.replaceAll('"', '""')}"`;
+/** A name of the catalogue as a statement an operator is handed writes it, with nothing in it that a terminal acts on. */
+const quoted = (name: string): string =>
+  `"${name.replaceAll('"', '""').replace(/[^\x20-\x7e]/g, "?")}"`;
 
 /** How many names of the server a line says before it says how many more there are. */
 const NAMES_SAID = 5;
 
 /**
- * What is said where the control database's role is a superuser of its server, or nothing where
- * it is none. What every process of the console signs in with would then be the whole server's,
- * its files and its programs among them, and nothing a workspace's role is refused would be
- * refused to whoever took it: it is refused, by the rollout before it writes anything and by the
- * making, and the check names it.
+ * What is said where the control database's role is a superuser of its server, or may become one,
+ * or nothing where it is none. What every process of the console signs in with would then be the
+ * whole server's, its files and its programs among them, and nothing a workspace's role is
+ * refused would be refused to whoever took it: it is refused, by the rollout before it writes
+ * anything and by the making, and the check names it.
  */
 export function superuserRefusal(server: ControlServer): string | undefined {
-  return server.superuser
-    ? `the control database's role is a superuser, and what every process of the console holds would be the whole server's: have it sign in as a role that may make roles and databases and no more, which a superuser makes: create role <name> login createrole createdb password '<password>'; alter database ${quoted(server.database)} owner to <name>`
+  if (server.superuser) {
+    return `the control database's role is a superuser, and what every process of the console holds would be the whole server's: have it sign in as a role that may make roles and databases and no more, which a superuser makes: create role <name> login createrole createdb password '<password>'; alter database ${quoted(server.database)} owner to <name>`;
+  }
+  return server.superusers.length > 0
+    ? `the control database's role may become a superuser (${saidNames(server.superusers)}), and what every process of the console holds would be the whole server's: have a superuser take that from ${quoted(server.user)}, or out of the role it holds it through: ${revoked(server.superusers.map((above) => [above, server.user]))}`
+    : undefined;
+}
+
+/** What is said of a server whose roles cannot be held apart, or nothing where they can. */
+export function versionRefusal(server: Pick<ControlServer, "version">): string | undefined {
+  return server.version < MIN_SERVER_VERSION
+    ? "the server is older than PostgreSQL 16, and the console's schema needs 18: before 16 a role that may make roles, as the control database's must, may give itself any role of the server"
     : undefined;
 }
 
@@ -148,8 +160,9 @@ export function superuserRefusal(server: ControlServer): string | undefined {
  * workspace, the right to make roles and databases, and no more.
  */
 export function serverRefusal(server: ControlServer): string | undefined {
-  if (server.version < MIN_SERVER_VERSION) {
-    return "the server is older than PostgreSQL 16, and the console's schema needs 18: before 16 a role that may make roles, as the control database's must, may give itself any role of the server";
+  const old = versionRefusal(server);
+  if (old !== undefined) {
+    return old;
   }
   const almighty = superuserRefusal(server);
   if (almighty !== undefined) {
@@ -174,37 +187,72 @@ export function saidNames(names: readonly string[]): string {
     : said.join(", ");
 }
 
+/** Something that does not hold: a line that says it, and the statement that mends it where one does. */
+export interface Amiss {
+  readonly said: string;
+  readonly mend?: string | undefined;
+}
+
+/** What does not hold as an operator reads it: what it is, and what to run at the server. */
+export const amissLine = (amiss: Amiss): string =>
+  amiss.mend === undefined ? amiss.said : `${amiss.said}; mend it with: ${amiss.mend}`;
+
+/** The statements that take a membership away from each of the pairs, as many as a line says. */
+const revoked = (pairs: readonly (readonly [role: string, member: string])[]): string =>
+  pairs
+    .slice(0, NAMES_SAID)
+    .map(([role, member]) => `revoke ${quoted(role)} from ${quoted(member)}`)
+    .join("; ");
+
+/** That others act as the role `name`, which the line calls `called`, or could give themselves that. */
+export const membersAmiss = (name: string, called: string, members: readonly string[]): Amiss => ({
+  said: `other roles may act as ${called}: ${saidNames(members)}`,
+  mend: revoked(members.map((member) => [name, member])),
+});
+
 /**
  * What must hold of a workspace's role, or what does not. It makes no role and is a member of
  * none: a role it is a member of is one it made itself while it could, or one somebody gave it,
- * and either is named. How many connections it may hold is compared where a number is given: the
- * making, which has just set it, gives one; the check gives none, since a limit keeps nothing
- * apart and the setting it comes from reaches a workspace when it is made.
+ * and either is named. No other role acts as it, or could give itself that: whoever does opens
+ * its database, and reads it, as it does. How many connections it may hold is compared where a
+ * number is given: the making, which has just set it, gives one; the check gives none, since a
+ * limit keeps nothing apart and the setting it comes from reaches a workspace when it is made.
  */
-function roleAmiss(
-  role: RoleRights | undefined,
-  connections: number | undefined,
-): string | undefined {
+function roleAmiss(role: RoleRights | undefined, connections: number | undefined): Amiss[] {
   if (role === undefined) {
-    return "its role is not there";
+    return [{ said: "its role is not there" }];
   }
-  const amiss = [
-    role.canLogin ? undefined : "may not sign in",
-    role.superuser ? "is a superuser" : undefined,
-    role.createdb ? "may make databases" : undefined,
-    role.createrole ? "may make roles" : undefined,
-    role.replication ? "may replicate" : undefined,
-    role.bypassrls ? "passes row security" : undefined,
+  const { name } = role;
+  const its = (what: string, change: string): Amiss => ({
+    said: `its role ${what}`,
+    mend: `alter role ${quoted(name)} ${change}`,
+  });
+  const actedAsBy = [...role.setBy, ...role.administeredBy];
+  return [
+    role.canLogin ? undefined : its("may not sign in", "login"),
+    role.superuser ? its("is a superuser", "nosuperuser") : undefined,
+    role.createdb ? its("may make databases", "nocreatedb") : undefined,
+    role.createrole ? its("may make roles", "nocreaterole") : undefined,
+    role.replication ? its("may replicate", "noreplication") : undefined,
+    role.bypassrls ? its("passes row security", "nobypassrls") : undefined,
     connections === undefined || role.connectionLimit === connections
       ? undefined
-      : `is held to ${role.connectionLimit} connections, not ${connections}`,
-    role.reaches.length > 0
-      ? `is a member of ${role.reaches.length} roles that hold more than it may`
-      : role.memberOf.length > 0
-        ? `is a member of ${role.memberOf.length} other roles: ${saidNames(role.memberOf)}`
-        : undefined,
+      : its(
+          `is held to ${role.connectionLimit} connections, not ${connections}`,
+          `connection limit ${connections}`,
+        ),
+    role.memberOf.length === 0
+      ? undefined
+      : {
+          said: `its role is a member of ${saidNames(role.memberOf)}${
+            role.reaches.length === 0
+              ? ""
+              : `, and so reaches what no workspace's may: ${saidNames(role.reaches)}`
+          }`,
+          mend: revoked(role.memberOf.map((above) => [above, name])),
+        },
+    actedAsBy.length === 0 ? undefined : membersAmiss(name, "its role", actedAsBy),
   ].filter((one) => one !== undefined);
-  return amiss.length === 0 ? undefined : `its role ${amiss.join(", ")}`;
 }
 
 /**
@@ -218,26 +266,45 @@ export function databaseAmiss(
   database: DatabaseRights | undefined,
   owner: string,
   making = false,
-): string | undefined {
+): Amiss[] {
   if (database === undefined) {
-    return making ? undefined : "its database is not there";
+    return making ? [] : [{ said: "its database is not there" }];
   }
-  const amiss = [
+  const name = quoted(database.name);
+  return [
     database.owner === owner
       ? undefined
-      : database.owner === database.name
-        ? "belongs to its own role, which may let anyone in"
-        : `belongs to the role ${saidNames([database.owner])}, not to the control database's`,
+      : {
+          said:
+            database.owner === database.name
+              ? "its database belongs to its own role, which may let anyone in"
+              : `its database belongs to the role ${saidNames([database.owner])}, not to the control database's`,
+          // Handed on, a database's list of rights calls the new owner by what the old one held:
+          // where that was the workspace's role, it is let in again.
+          mend: `alter database ${name} owner to ${quoted(owner)}; grant connect, create, temporary on database ${name} to ${name}`,
+        },
     database.owner !== database.name && database.ownRoleGrants
-      ? "may be opened to others by its own role"
+      ? {
+          said: "its database may be opened to others by its own role",
+          mend: `revoke grant option for all on database ${name} from ${name} cascade`,
+        }
       : undefined,
     database.publicConnects && (database.allowsConnections || !making)
-      ? "is open to every role of the server"
+      ? {
+          said: "its database is open to every role of the server",
+          mend: `revoke all on database ${name} from public`,
+        }
       : undefined,
-    database.allowsConnections || making ? undefined : "takes no connection",
-    database.template ? "is a template" : undefined,
+    database.allowsConnections || making
+      ? undefined
+      : {
+          said: "its database takes no connection",
+          mend: `alter database ${name} allow_connections true`,
+        },
+    database.template
+      ? { said: "its database is a template", mend: `alter database ${name} is_template false` }
+      : undefined,
   ].filter((one) => one !== undefined);
-  return amiss.length === 0 ? undefined : `its database ${amiss.join(", ")}`;
 }
 
 /**
@@ -249,47 +316,74 @@ export async function workspaceAmiss(
   server: Pick<ControlServer, "user">,
   name: string,
   connections?: number,
-): Promise<string[]> {
-  const role = (await readRoles(control, [name])).get(name);
-  const database = (await readDatabases(control)).get(name);
+): Promise<Amiss[]> {
   return [
-    roleAmiss(role, connections),
-    // Whoever may become the role opens its database, and reads it, as it does.
-    role !== undefined && role.setBy.length > 0
-      ? `${role.setBy.length} other roles may act as its role`
-      : undefined,
-    databaseAmiss(database, server.user),
-  ].filter((one) => one !== undefined);
+    ...roleAmiss((await readRoles(control, [name])).get(name), connections),
+    ...databaseAmiss((await readDatabases(control)).get(name), server.user),
+  ];
 }
+
+/** A role let in at a database where it must not be. */
+export interface Stray {
+  readonly role: string;
+  readonly database: string;
+  /** What takes it out again; nothing where it comes in through a role it is a member of. */
+  readonly mend?: string | undefined;
+}
+
+/** A stray as something that does not hold: `who` it is, and at `where`, as the line calls them. */
+export const strayAmiss = (stray: Stray, who: string, where: string): Amiss => ({
+  said: `${who} may connect to ${where}${
+    stray.mend === undefined ? ", through a role it is a member of" : ""
+  }`,
+  mend: stray.mend,
+});
 
 /**
  * Who may connect where they must not: at a workspace's database, anyone but its own role and
- * the one that asks, which owns it; at the control database, anyone but its owner and the role
- * that asks. Read from what each database keeps of who is let in (`readLetIn`), so that a role
- * the registry does not name, or one that holds what a workspace's role holds, is found as
- * another workspace's role is. Each pair is a breach of the separation, and of the database's
- * own: a workspace whose database lets another in is the one that is not held apart, never the
- * one let in. `PUBLIC` is no pair: `workspaceAmiss` and `controlClosed` say it.
+ * the one that asks, which owns it; at the control database, anyone but the role that asks and
+ * its owner, where that is no workspace's. Read from what each database keeps of who is let in
+ * (`readLetIn`), so that a role the registry does not name, or one that holds what a workspace's
+ * role holds, is found as another workspace's role is. Each pair is a breach of the separation,
+ * and of the database's own: a workspace whose database lets another in is the one that is not
+ * held apart, never the one let in. `PUBLIC` is no pair: `workspaceAmiss` and `controlClosed`
+ * say it.
  */
 export async function strayConnects(
   control: ControlDatabase,
   server: { readonly database: string; readonly user: string },
   names: readonly string[],
-): Promise<{ readonly role: string; readonly database: string }[]> {
-  const pairs: { role: string; database: string }[] = [];
+): Promise<Stray[]> {
+  const strays: Stray[] = [];
   for (const one of await readLetIn(control, [server.database, ...names])) {
     for (const role of one.roles) {
       const allowed =
         one.database === server.database
-          ? role === one.owner || role === server.user
-          : role === one.database || role === server.user;
+          ? role === server.user || (role === one.owner && !WORKSPACE_DATABASE_NAME.test(role))
+          : role === server.user || role === one.database;
       if (!allowed) {
-        pairs.push({ role, database: one.database });
+        const database = quoted(one.database);
+        strays.push({
+          role,
+          database: one.database,
+          mend:
+            role === one.owner
+              ? `alter database ${database} owner to ${quoted(server.user)}`
+              : one.granted.includes(role)
+                ? `revoke connect on database ${database} from ${quoted(role)}`
+                : undefined,
+        });
       }
     }
   }
-  return pairs;
+  return strays;
 }
+
+/** That every role of the server may open the registry, and what its database's owner runs. */
+export const controlOpen = (server: Pick<ControlServer, "database" | "user">): Amiss => ({
+  said: "the control database is open to every role of the server",
+  mend: `grant connect on database ${quoted(server.database)} to ${quoted(server.user)}; revoke connect on database ${quoted(server.database)} from public`,
+});
 
 /**
  * Closes the control database to every role of the server but its own, where it is not closed,
@@ -305,9 +399,10 @@ export async function controlClosed(
   if (await open()) {
     await closeControlDatabase(control);
     if (await open()) {
+      const { said, mend } = controlOpen(server);
       return {
         closed: false,
-        said: `the control database is open to every role of the server, and its own role may not close it: have its owner run: grant connect on database ${quoted(server.database)} to ${quoted(server.user)}; revoke connect on database ${quoted(server.database)} from public`,
+        said: `${said}, and its own role may not close it: have its owner run: ${mend}`,
       };
     }
   }
@@ -492,9 +587,9 @@ async function makeWorkspace(options: ProvisionOptions, asked: NewWorkspace): Pr
       );
     }
     const opened = password;
-    const stop = (step: ProvisionStep, amiss: readonly string[]): void => {
+    const stop = (step: ProvisionStep, amiss: readonly Amiss[]): void => {
       if (amiss.length > 0) {
-        throw new Stopped(step, amiss.join("; "));
+        throw new Stopped(step, amiss.map(amissLine).join("; "));
       }
     };
     const at = async <T>(step: ProvisionStep, run: () => Promise<T>): Promise<T> => {
@@ -512,10 +607,7 @@ async function makeWorkspace(options: ProvisionOptions, asked: NewWorkspace): Pr
         connections: config.control.connectionLimit,
       });
       const role = (await readRoles(control, [name])).get(name);
-      stop(
-        "role",
-        [roleAmiss(role, config.control.connectionLimit)].filter((one) => one !== undefined),
-      );
+      stop("role", roleAmiss(role, config.control.connectionLimit));
     });
     await at("database", async () => {
       await makeWorkspaceDatabase(control, name, {
@@ -564,15 +656,15 @@ async function makeWorkspace(options: ProvisionOptions, asked: NewWorkspace): Pr
       );
       // Its own database and the control database, and no other's: one that lets this role in is
       // that workspace's breach, which the check names, and would else stop every making.
-      const stray = (await strayConnects(control, server, [name])).filter(
-        (pair) => pair.role === name || pair.database === name,
+      const strays = (await strayConnects(control, server, [name])).filter(
+        (one) => one.role === name || one.database === name,
       );
       stop(
         "separation",
-        stray.map((pair) =>
-          pair.database === name
-            ? `the role ${saidNames([pair.role])} may connect to its database`
-            : "its role may connect to the control database",
+        strays.map((one) =>
+          one.database === name
+            ? strayAmiss(one, `the role ${saidNames([one.role])}`, "its database")
+            : strayAmiss(one, "its role", "the control database"),
         ),
       );
     });

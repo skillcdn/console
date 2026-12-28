@@ -250,7 +250,7 @@ export async function runWorkspaceAdmin(
                   (row) =>
                     `  ${row.slug} (${row.name}), ${row.host}, ${row.state}, ${
                       row.schemaVersion === null ? "no schema yet" : `schema ${row.schemaVersion}`
-                    }`,
+                    }, database ${row.databaseName}`,
                 ),
               ].join("\n"),
         refused: false,

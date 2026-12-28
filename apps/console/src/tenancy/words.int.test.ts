@@ -322,7 +322,7 @@ describe("the rotation of one workspace's secret", () => {
       for (const [state, said] of [
         [
           "making",
-          "globex is half made, and served to nobody: admin workspace new with its name finishes it",
+          "globex is half made, and served to nobody: finish it with admin workspace new globex <login> --host globex.console.example.com",
         ],
         ["deleting", "globex is being taken away"],
       ] as const) {

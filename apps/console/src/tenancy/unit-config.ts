@@ -103,6 +103,16 @@ export interface WorkspaceRefusal {
 }
 
 /**
+ * The words that finish a workspace half made, whole but for whom it is for: the login a run
+ * before was given is kept nowhere at the deployment. The name stands between quotes as a shell
+ * reads them, since it is whatever the operator called the board.
+ */
+export function wordsToFinish(row: Pick<WorkspaceRow, "slug" | "name" | "host">): string {
+  const called = row.name === row.slug ? "" : ` --name '${row.name.replaceAll("'", "'\\''")}'`;
+  return `admin workspace new ${row.slug} <login> --host ${row.host}${called}`;
+}
+
+/**
  * The workspace a word names by its short name, or why the word is refused: the control database
  * is not at this build's schema, nobody is called so, it is half made or being taken away, or
  * what its row keeps sealed does not open. A suspended one is found: what an operator does to
@@ -134,7 +144,7 @@ export async function workspaceNamed(
   if (row.state === "making") {
     return {
       why: "making",
-      said: `${slug} is half made, and served to nobody: admin workspace new with its name finishes it`,
+      said: `${slug} is half made, and served to nobody: finish it with ${wordsToFinish(row)}`,
     };
   }
   if (row.state === "deleting") {

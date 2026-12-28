@@ -20,6 +20,7 @@ import { APP_NAME } from "../version.js";
 import { openWorkspaceKeys } from "./keys.js";
 import { wordsOf } from "./provision.js";
 import { severalAtATime } from "./several.js";
+import { wordsToFinish } from "./unit-config.js";
 
 // A rollout over the workspaces of a deployment (ADR-0369): what `migrate` does after the control
 // database is at this build's schema. It writes the version it brings every workspace to, so that
@@ -82,8 +83,8 @@ export async function rollOutWorkspaces(
     const due = rows.filter((row) => row.state === "active" || row.state === "suspended");
     for (const row of making) {
       logger.warn(
-        { slug: row.slug },
-        "workspace half made, and not migrated: admin workspace new with its name finishes it with this image",
+        { slug: row.slug, finish: wordsToFinish(row) },
+        "workspace half made, and not migrated: `finish` says the words that finish it, with this image",
       );
     }
     const behind: string[] = [];

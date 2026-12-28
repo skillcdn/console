@@ -671,18 +671,20 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
 
 - **The control database** is named in place of `DATABASE_URL`, never beside it.
   Its address names one host, a user and a password before it and a database after it (`postgres://user:password@host:5432/database`).
-  A socket's path, several hosts, or a host, a port, a user, a password, a database or a service among its parameters are refused at boot: the console makes each workspace's own address from this one, and signs in to a workspace's database as that workspace's user alone.
+  Several hosts, or `host` (a socket's path is given so), `hostaddr`, `port`, `user`, `password`, `dbname` or `service` among its parameters, are refused at boot: the console makes each workspace's own address from this one, and signs in to a workspace's database as that workspace's user alone.
+  Any other parameter is the database driver's to read or to ignore, as it ignores `database`.
   It keeps which workspaces there are, the host each answers at, and, sealed under `AUTH_SECRET`, what opens each one's own database; and the record of what the operator did.
   It keeps no person, no session, no token and nothing a workspace holds: those are in the workspace's database.
 - **A database and a user a workspace**, at the control database's server, both under one name drawn at random (`cw_` and sixteen digits), which says nothing of whose it is.
   The database is its user's alone: every other user of the server is refused at it, another workspace's among them, and so is each workspace's user at the control database.
   It is copied from `template0`: nothing a user left in `template1` or the maintenance database, which every user of a server may open, comes into it.
-  The control database's user owns it, so that a workspace's user lets nobody in, not even at its own; `admin workspace check` says what to run where somebody was let in.
-  A workspace's user makes neither databases nor users. One made by a build before this rule may make users: `admin workspace check` names it, and `ALTER ROLE <name> NOCREATEROLE;`, run as the control database's user, takes that away.
+  The control database's user owns it, so that a workspace's user lets nobody in, not even at its own.
+  A workspace's user makes neither databases nor users; one made by a build before this rule may, and `admin workspace check` names it with the statement that takes that away.
 - **The server** is PostgreSQL 18, as one console's is.
   What keeps the workspaces apart asks for 16 or later, and an older server is refused: there, a user that may make roles, as the control database's must, may give itself any role of the server.
-  The control database's user may make databases and roles, and holds no more.
-  A superuser is refused, by `migrate` before it writes anything and by `admin workspace new`, and named by `admin workspace check`: what every process of the console signs in with would be the whole server's.
+  The control database's user may make databases and roles, and needs no more.
+  A superuser, or a user that may become one through a role it is a member of, is refused, by `migrate` before it writes anything and by `admin workspace new`, and named by `admin workspace check`: what every process of the console signs in with would be the whole server's.
+  What else it holds, as a managed server's first user does (replication, no row security, a role the server predefines), is refused nowhere, and said by the check as something to know.
   On a server whose first user is a superuser, as the compose file's is, that user makes it once: `CREATE ROLE console_control LOGIN CREATEROLE CREATEDB PASSWORD '<password>';` then `CREATE DATABASE console_control OWNER console_control;`, and `CONTROL_DATABASE_URL` names that user and that database.
   It owns the control database, or its owner closes that database to the other users once; `admin workspace new` says the statements to run where it is open.
 - **`migrate`** brings the control database to the build's schema and closes it to every other user of the server, then brings every workspace to the build's schema, four at a time, a suspended one too ([ADR-0369](../docs/adr/workspaces.md)).
@@ -691,7 +693,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   `why` is what the database said, that another run held the workspace's migrations' lock, or that what the control database keeps sealed of the workspace does not open under `AUTH_SECRET`.
   Where that workspace's database answers, the run writes the schema it holds into the registry, so that `admin workspace list` says of it what `admin workspace check` says.
   Mend what the line says and run `migrate` again: it goes on with what is left, and does nothing where nothing is.
-  A workspace half made is not migrated, and is said as a warning; `admin workspace new` with its name finishes it.
+  A workspace half made is not migrated, and is said as a warning, whose `finish` is the command that finishes it, whole but for the login.
   `migrate reseal` reads what the control database keeps sealed when `AUTH_SECRET` is rotated ([Rotating the secret](#rotating-the-secret)).
 - **`worker`** does the worker's work for every workspace, from one process or several; with `WORKER_IN_PROCESS=true` the `api` does it itself, as here, from when it is ready.
   A workspace that was used in the last ten minutes is awake: its jobs run by their own timers, as one console's do, and start at once when it is used again.
@@ -723,8 +725,10 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   Every process of the deployment holds its own: what all of them may hold at one workspace's database, `WORKSPACE_POOL_MAX` plus one for each `api` and four for each that does the worker's work, stays under `WORKSPACE_CONNECTION_LIMIT`, and the workspaces in use at once times that, under what the server takes.
 - **The probes** `/healthz` and `/readyz` are answered at any host and open no workspace.
   The `api` listens before the control database answers, and is ready once it has read which workspaces there are, which needs `migrate` to have run; from then on it serves who is signed in while the control database is away.
-- **`admin workspace list`** says which workspaces there are, and **`admin workspace check`** reads back, for each, what keeps it from the others, and says what does not hold; it ends with `1` then.
-  Who is let in at each database is read from the database itself, so that a user the console did not make, let in at a workspace's database or at the control database, is named as another workspace's is.
+- **`admin workspace list`** says which workspaces there are, each with its database, whose name is its user's too, and **`admin workspace check`** reads back, for each, what keeps it from the others, and says what does not hold; it ends with `1` then.
+  Who is let in at each database is read from the database itself, so that a user the console did not make, let in at a workspace's database or at the control database, is named as another workspace's is; and so is whoever may act as a workspace's user or as the control database's.
+  A line of what does not hold names the workspace and its database, and ends with the statement that mends it, where one does.
+  Run it as the control database's user, or as a superuser where the server refuses that one; a role given to another is taken back by whoever gave it, or by a superuser.
 - **Signing in** goes through the front door, the origin of `PUBLIC_URL` ([ADR-0362](../docs/adr/workspaces.md)): the callback address registered at each provider is `PUBLIC_URL/auth/<provider>/callback`, as one console's is ([Signing in](#signing-in)), and a workspace made later needs nothing registered.
   A workspace's pages send a person there and take them back with a proof that is read once and is good for a minute; the session that follows is that workspace's alone.
   The proof is good only by a row the front door has written in that workspace's database once the provider said who signed in, and the workspace deletes the row as it reads the proof: `AUTH_SECRET` by itself signs nobody in, whoever holds it, and neither does the secret it replaced.

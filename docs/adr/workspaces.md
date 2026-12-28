@@ -58,7 +58,7 @@ Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deplo
 Each workspace has a database, copied from `template0`, and a role at the control database's server, both under one name drawn at random: nothing a person typed is in a name there.
 The control database's role owns the databases, and opens each once, as it is made and before anyone else could; `PUBLIC` holds nothing on them, and a workspace's role what it works with in its own, with no right to pass on.
 A workspace's role makes neither databases nor roles, so a plugin's roles here are to be made by the control database's role, each with a limit.
-That role makes roles and databases and holds no more: a superuser is refused, and a server older than 16, where it could give itself any other.
+That role makes roles and databases and needs no more: a superuser, or one that may become one, is refused, and a server older than 16, where it could give itself any other.
 Every right, and who is let in, is read back from the catalogue, since PostgreSQL only warns of a grant it could not make; a workspace stays `making`, served to nobody, until all holds.
 What is amiss at a workspace's own database, or its role let in at the control database, keeps that workspace from being made and from being served, and no other.
 Why: what keeps one workspace's rows from another's is the database's own refusal, which no query can forget.

@@ -115,24 +115,44 @@ export interface ControlServer {
   readonly superuser: boolean;
   readonly createdb: boolean;
   readonly createrole: boolean;
+  readonly replication: boolean;
+  readonly bypassrls: boolean;
+  /**
+   * The superusers it is a member of, itself or through another role: by any of what a
+   * membership gives, administering it among them, it may make itself one of them.
+   */
+  readonly superusers: readonly string[];
+  /** The roles the server predefines that it is a member of, itself or through another. */
+  readonly predefined: readonly string[];
 }
 
 export async function readControlServer(control: ControlDatabase): Promise<ControlServer> {
-  const { rows } = await controlDrizzleOf(control).execute<{
+  const db = controlDrizzleOf(control);
+  const { rows } = await db.execute<{
     version: number;
     database: string;
     user: string;
     superuser: boolean;
     createdb: boolean;
     createrole: boolean;
+    replication: boolean;
+    bypassrls: boolean;
   }>(
-    sql`select current_setting('server_version_num')::int as version, current_database() as database, current_user as user, r.rolsuper as superuser, r.rolcreatedb as createdb, r.rolcreaterole as createrole from pg_roles r where r.rolname = current_user`,
+    sql`select current_setting('server_version_num')::int as version, current_database() as database, current_user as user, r.rolsuper as superuser, r.rolcreatedb as createdb, r.rolcreaterole as createrole, r.rolreplication as replication, r.rolbypassrls as bypassrls from pg_roles r where r.rolname = current_user`,
   );
   const [server] = rows;
   if (server === undefined) {
     throw new Error("the control database did not say who its role is");
   }
-  return server;
+  if (server.version < MIN_SERVER_VERSION) {
+    // Refused for its version, whoever its role is: what a membership gives is not kept apart
+    // in its catalogue, and asking for it would fail before that could be said.
+    return { ...server, superusers: [], predefined: [] };
+  }
+  const { rows: held } = await db.execute<{ superusers: string[]; predefined: string[] }>(
+    sql`with recursive above(roleid) as (select m.roleid from pg_auth_members m join pg_roles r on r.oid = m.member where r.rolname = current_user and (m.admin_option or m.inherit_option or m.set_option) union select m.roleid from pg_auth_members m join above on m.member = above.roleid where m.admin_option or m.inherit_option or m.set_option), held as (select g.rolname::text as name, g.rolsuper from above join pg_roles g on g.oid = above.roleid) select array(select name from held where rolsuper order by 1) as superusers, array(select name from held where name ~ '^pg_' order by 1) as predefined`,
+  );
+  return { ...server, superusers: [], predefined: [], ...held[0] };
 }
 
 /** A role as the catalogue has it. */
@@ -158,8 +178,13 @@ export interface RoleRights {
    * server predefines, the control database's own, or another workspace's.
    */
   readonly reaches: readonly string[];
-  /** The roles that may become it (`set role`), and so open its database as it does. */
+  /**
+   * The roles that act as it, by becoming it (`set role`) or by inheriting what it holds.
+   * Without the superusers, whom no right holds, and without the role that asks.
+   */
   readonly setBy: readonly string[];
+  /** The others that administer it, and may so give themselves either with one statement. */
+  readonly administeredBy: readonly string[];
 }
 
 /** The roles named that are there, as the catalogue has them. */
@@ -179,8 +204,9 @@ export async function readRoles(
     member_of: string[];
     reaches: string[];
     set_by: string[];
+    administered_by: string[];
   }>(
-    sql`select r.rolname as name, r.rolsuper as superuser, r.rolcreatedb as createdb, r.rolcreaterole as createrole, r.rolreplication as replication, r.rolbypassrls as bypassrls, r.rolcanlogin as can_login, r.rolconnlimit as connection_limit, array(select g.rolname::text from pg_auth_members m join pg_roles g on g.oid = m.roleid where m.member = r.oid order by 1) as member_of, array(with recursive above(roleid) as (select m.roleid from pg_auth_members m where m.member = r.oid union select m.roleid from pg_auth_members m join above on m.member = above.roleid) select g.rolname::text from above join pg_roles g on g.oid = above.roleid where g.oid <> r.oid and (g.rolsuper or g.rolcreatedb or g.rolreplication or g.rolbypassrls or g.rolname = current_user or g.rolname ~ '^pg_' or g.rolname ~ ${WORKSPACE_DATABASE_NAME.source}) order by 1) as reaches, array(select distinct g.rolname::text from pg_auth_members m join pg_roles g on g.oid = m.member where m.roleid = r.oid and m.set_option order by 1) as set_by from pg_roles r where r.rolname = any(${namesOf(names)})`,
+    sql`select r.rolname as name, r.rolsuper as superuser, r.rolcreatedb as createdb, r.rolcreaterole as createrole, r.rolreplication as replication, r.rolbypassrls as bypassrls, r.rolcanlogin as can_login, r.rolconnlimit as connection_limit, array(select g.rolname::text from pg_auth_members m join pg_roles g on g.oid = m.roleid where m.member = r.oid order by 1) as member_of, array(with recursive above(roleid) as (select m.roleid from pg_auth_members m where m.member = r.oid union select m.roleid from pg_auth_members m join above on m.member = above.roleid) select g.rolname::text from above join pg_roles g on g.oid = above.roleid where g.oid <> r.oid and (g.rolsuper or g.rolcreatedb or g.rolreplication or g.rolbypassrls or g.rolname = current_user or g.rolname ~ '^pg_' or g.rolname ~ ${WORKSPACE_DATABASE_NAME.source}) order by 1) as reaches, array(select distinct g.rolname::text from pg_auth_members m join pg_roles g on g.oid = m.member where m.roleid = r.oid and g.rolname <> current_user and not g.rolsuper and (m.set_option or m.inherit_option) order by 1) as set_by, array(select distinct g.rolname::text from pg_auth_members m join pg_roles g on g.oid = m.member where m.roleid = r.oid and g.rolname <> current_user and not g.rolsuper and m.admin_option order by 1) as administered_by from pg_roles r where r.rolname = any(${namesOf(names)})`,
   );
   return new Map(
     rows.map((row) => [
@@ -197,6 +223,7 @@ export async function readRoles(
         memberOf: row.member_of,
         reaches: row.reaches,
         setBy: row.set_by,
+        administeredBy: row.administered_by.filter((name) => !row.set_by.includes(name)),
       },
     ]),
   );
@@ -257,6 +284,8 @@ export interface LetIn {
    * the superusers, whom no right holds, and without `PUBLIC`, which `DatabaseRights` says.
    */
   readonly roles: readonly string[];
+  /** Those among them that `CONNECT` was granted to, by name: what one statement takes back. */
+  readonly granted: readonly string[];
 }
 
 /**
@@ -276,8 +305,9 @@ export async function readLetIn(
     database: string;
     owner: string;
     roles: string[];
+    granted: string[];
   }>(
-    sql`with recursive named as (select d.oid, d.datname, d.datdba, coalesce(d.datacl, acldefault('d', d.datdba)) as acl from pg_database d where d.datname = any(${namesOf(databases)})), holds(db, role) as (select n.oid, a.grantee from named n cross join lateral aclexplode(n.acl) a where a.privilege_type = 'CONNECT' and a.grantee <> 0 union select n.oid, n.datdba from named n union select h.db, m.member from holds h join pg_auth_members m on m.roleid = h.role where m.inherit_option) select n.datname::text as database, pg_get_userbyid(n.datdba)::text as owner, array(select distinct r.rolname::text from holds h join pg_roles r on r.oid = h.role where h.db = n.oid and not r.rolsuper order by 1) as roles from named n order by 1`,
+    sql`with recursive named as (select d.oid, d.datname, d.datdba, coalesce(d.datacl, acldefault('d', d.datdba)) as acl from pg_database d where d.datname = any(${namesOf(databases)})), holds(db, role) as (select n.oid, a.grantee from named n cross join lateral aclexplode(n.acl) a where a.privilege_type = 'CONNECT' and a.grantee <> 0 union select n.oid, n.datdba from named n union select h.db, m.member from holds h join pg_auth_members m on m.roleid = h.role where m.inherit_option) select n.datname::text as database, pg_get_userbyid(n.datdba)::text as owner, array(select distinct r.rolname::text from holds h join pg_roles r on r.oid = h.role where h.db = n.oid and not r.rolsuper order by 1) as roles, array(select distinct r.rolname::text from aclexplode(n.acl) a join pg_roles r on r.oid = a.grantee where a.privilege_type = 'CONNECT' order by 1) as granted from named n order by 1`,
   );
   return rows;
 }

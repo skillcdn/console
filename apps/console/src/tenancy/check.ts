@@ -2,17 +2,30 @@ import type { WorkspacesConfig } from "../config/config.js";
 import { createDatabase } from "../db/client.js";
 import type { ControlDatabase } from "../db/control/client.js";
 import {
-  MIN_SERVER_VERSION,
+  type ControlServer,
   readControlServer,
   readDatabases,
   readRoles,
 } from "../db/control/cluster.js";
-import { listWorkspaceRows } from "../db/control/workspaces.js";
+import { listWorkspaceRows, type WorkspaceRow } from "../db/control/workspaces.js";
 import { getSchemaStatus } from "../db/migrate.js";
 import { APP_NAME } from "../version.js";
 import { frontDoorHostOf } from "./host.js";
 import { openWorkspaceKeys } from "./keys.js";
-import { databaseAmiss, saidNames, strayConnects, workspaceAmiss } from "./provision.js";
+import {
+  type Amiss,
+  amissLine,
+  controlOpen,
+  databaseAmiss,
+  membersAmiss,
+  saidNames,
+  strayAmiss,
+  strayConnects,
+  superuserRefusal,
+  versionRefusal,
+  workspaceAmiss,
+} from "./provision.js";
+import { wordsToFinish } from "./unit-config.js";
 
 // The check an operator runs over a deployment's workspaces (ADR-0364): what the separation
 // rests on, read back from the catalogue for every workspace the registry names, and what else
@@ -24,7 +37,7 @@ const NAMES_AT_MOST = 20;
 export interface WorkspacesChecked {
   /** Whether everything the separation rests on holds. */
   readonly holds: boolean;
-  /** What does not, a line each. */
+  /** What does not, a line each: whose it is, its database's name, and the statement that mends it. */
   readonly amiss: readonly string[];
   /** What holds and is worth knowing: a workspace half made, one behind, a database open that is nobody's. */
   readonly notes: readonly string[];
@@ -38,6 +51,26 @@ const listed = (names: readonly string[]): string =>
   names.length <= NAMES_AT_MOST
     ? names.join(", ")
     : `${names.slice(0, NAMES_AT_MOST).join(", ")} and ${names.length - NAMES_AT_MOST} more`;
+
+/** A workspace as a line of the check names it: its database, and its role, carry the second name. */
+const calledOf = (row: Pick<WorkspaceRow, "slug" | "databaseName">): string =>
+  `${row.slug} (${row.databaseName})`;
+
+/**
+ * What the control database's role holds that the console has no use for, or nothing: said and
+ * not refused, since a managed server's first user is a member of the roles that watch a server,
+ * and is what an operator there may have.
+ */
+function heldBeside(server: ControlServer): string | undefined {
+  const held = [
+    server.bypassrls ? "passes row security" : undefined,
+    server.replication ? "may replicate the server" : undefined,
+    server.predefined.length > 0 ? `is a member of ${saidNames(server.predefined)}` : undefined,
+  ].filter((one) => one !== undefined);
+  return held.length === 0
+    ? undefined
+    : `the control database's role (${server.user}) ${held.join(", ")}: the console needs none of it, and whoever took that role would hold it too`;
+}
 
 /**
  * Reads back, for every workspace the registry names, what its role and its database are at the
@@ -53,57 +86,70 @@ export async function checkWorkspaces(
   const amiss: string[] = [];
   const notes: string[] = [];
   const server = await readControlServer(control);
-  if (server.version < MIN_SERVER_VERSION) {
-    amiss.push(
-      "the server is older than PostgreSQL 16, and the console's schema needs 18: before 16 a role that may make roles, as the control database's must, may give itself any role of the server",
-    );
-  }
-  if (server.superuser) {
-    amiss.push(
-      "the control database's role is a superuser: what every process of the console holds is the whole server's",
-    );
-  }
   const rows = await listWorkspaceRows(control);
+  const old = versionRefusal(server);
+  if (old !== undefined) {
+    // Nothing else is read there: its catalogue does not say what the rest asks.
+    return { holds: false, amiss: [old], notes, workspaces: rows.length, behind: 0 };
+  }
+  const almighty = superuserRefusal(server);
+  if (almighty !== undefined) {
+    amiss.push(almighty);
+  }
+  const beside = heldBeside(server);
+  if (beside !== undefined) {
+    notes.push(beside);
+  }
+  // Whoever acts as the control database's role opens the registry, and every workspace's
+  // database with it.
+  const own = (await readRoles(control, [server.user])).get(server.user);
+  const asControl = own?.setBy ?? [];
+  if (asControl.length > 0) {
+    amiss.push(amissLine(membersAmiss(server.user, "the control database's role", asControl)));
+  }
+  if (own !== undefined && own.administeredBy.length > 0) {
+    notes.push(
+      `${saidNames(own.administeredBy)} may give the control database's role (${server.user}) to whom it likes, itself among them: so may a server's first user with a role it made, and nobody else should`,
+    );
+  }
   const databases = await readDatabases(control);
   if (databases.get(server.database)?.publicConnects !== false) {
-    amiss.push("the control database is open to every role of the server");
+    amiss.push(amissLine(controlOpen(server)));
   }
   const names = rows.map((row) => row.databaseName);
   const frontDoor = frontDoorHostOf(config.auth.publicUrl);
   const roles = await readRoles(control, names);
+  const amissOf = (row: WorkspaceRow, found: readonly Amiss[]): void => {
+    amiss.push(...found.map((one) => `${calledOf(row)}: ${amissLine(one)}`));
+  };
   let behind = 0;
   for (const row of rows) {
     if (row.host === frontDoor) {
       // No making leaves this: the deployment's own address was moved to a workspace's host.
       amiss.push(
-        `${row.slug}: its host is the deployment's own (PUBLIC_URL), where its front door answers`,
+        `${calledOf(row)}: its host is the deployment's own (PUBLIC_URL), where its front door answers`,
       );
     }
     if (row.state === "making") {
       behind += 1;
       notes.push(
-        `${row.slug} is half made, and served to nobody: admin workspace new with its name finishes it`,
+        `${calledOf(row)} is half made, and served to nobody: finish it with ${wordsToFinish(row)}`,
       );
       // What a making never leaves, whatever step it stopped at.
-      const left = databaseAmiss(databases.get(row.databaseName), server.user, true);
-      if (left !== undefined) {
-        amiss.push(`${row.slug}: ${left}`);
-      }
+      amissOf(row, databaseAmiss(databases.get(row.databaseName), server.user, true));
       continue;
     }
     if (row.databaseUrlSealed !== null) {
       // Kept at another server, whose catalogue this role does not read.
       notes.push(`${row.slug} keeps its database elsewhere: its rights are not read from here`);
     } else {
-      for (const one of await workspaceAmiss(control, server, row.databaseName)) {
-        amiss.push(`${row.slug}: ${one}`);
-      }
+      amissOf(row, await workspaceAmiss(control, server, row.databaseName));
       // No part of what keeps one workspace from another, and so a thing to know: the setting
       // reaches a workspace when it is made, and may have been changed since.
       const held = roles.get(row.databaseName)?.connectionLimit;
       if (held !== undefined && held !== config.control.connectionLimit) {
         notes.push(
-          `${row.slug}'s role is held to ${held === -1 ? "no limit of connections" : `${held} connections`}, where WORKSPACE_CONNECTION_LIMIT says ${config.control.connectionLimit}: the setting reaches a workspace when it is made`,
+          `${calledOf(row)}: its role is held to ${held === -1 ? "no limit of connections" : `${held} connections`}, where WORKSPACE_CONNECTION_LIMIT says ${config.control.connectionLimit}: the setting reaches a workspace when it is made`,
         );
       }
     }
@@ -113,7 +159,7 @@ export async function checkWorkspaces(
     const keys = openWorkspaceKeys(config, row);
     if (keys === undefined) {
       amiss.push(
-        `${row.slug}: what the control database keeps sealed of it does not open under the deployment's secret`,
+        `${calledOf(row)}: what the control database keeps sealed of it does not open under the deployment's secret`,
       );
       continue;
     }
@@ -126,7 +172,7 @@ export async function checkWorkspaces(
     try {
       if (!(await database.ping())) {
         amiss.push(
-          `${row.slug}: its role does not reach its database with what the control database keeps`,
+          `${calledOf(row)}: its role does not reach its database with what the control database keeps`,
         );
       } else {
         const board = await getSchemaStatus(database);
@@ -139,23 +185,26 @@ export async function checkWorkspaces(
       await database.close();
     }
   }
-  const slugOf = new Map(rows.map((row) => [row.databaseName, row.slug]));
-  for (const pair of await strayConnects(control, server, names)) {
-    const whose = slugOf.get(pair.role);
-    if (pair.database === server.database) {
-      amiss.push(
-        whose === undefined
-          ? `the role ${saidNames([pair.role])} may connect to the control database`
-          : `${whose}: its role may connect to the control database`,
-      );
-    } else {
+  const rowOf = new Map(rows.map((row) => [row.databaseName, row]));
+  for (const stray of await strayConnects(control, server, names)) {
+    if (stray.mend === undefined && asControl.includes(stray.role)) {
+      // Let in everywhere as the control database's role, which is said once, above.
+      continue;
+    }
+    const whose = rowOf.get(stray.role);
+    const who =
+      whose === undefined
+        ? `the role ${saidNames([stray.role])}`
+        : `the role of ${calledOf(whose)}`;
+    const where = rowOf.get(stray.database);
+    if (where !== undefined) {
       // The breach is the database's that lets it in, whoever is let in: a role the registry
       // does not name, or another workspace's, which can do nothing about it.
-      amiss.push(
-        `${slugOf.get(pair.database) ?? pair.database}: ${
-          whose === undefined ? `the role ${saidNames([pair.role])}` : `the role of ${whose}`
-        } may connect to its database`,
-      );
+      amissOf(where, [strayAmiss(stray, who, "its database")]);
+    } else if (whose !== undefined) {
+      amissOf(whose, [strayAmiss(stray, "its role", "the control database")]);
+    } else {
+      amiss.push(amissLine(strayAmiss(stray, who, "the control database")));
     }
   }
   const others = [...databases.values()]
@@ -164,7 +213,7 @@ export async function checkWorkspaces(
         database.publicConnects &&
         database.allowsConnections &&
         database.name !== server.database &&
-        !slugOf.has(database.name),
+        !rowOf.has(database.name),
     )
     .map((database) => database.name);
   if (others.length > 0) {

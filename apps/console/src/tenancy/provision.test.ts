@@ -15,6 +15,10 @@ const server: ControlServer = {
   superuser: false,
   createdb: true,
   createrole: true,
+  replication: false,
+  bypassrls: false,
+  superusers: [],
+  predefined: [],
 };
 
 describe("a server a workspace is made at", () => {
@@ -37,6 +41,15 @@ describe("a server a workspace is made at", () => {
         `the control database's role is a superuser, and what every process of the console holds would be the whole server's: have it sign in as a role that may make roles and databases and no more, which a superuser makes: create role <name> login createrole createdb password '<password>'; alter database "console_control" owner to <name>`,
       );
     }
+  });
+
+  it("is none whose role may become a superuser, and one whose role holds what the check only says", () => {
+    expect(serverRefusal({ ...server, superusers: ["root", 'odd"name'] })).toBe(
+      `the control database's role may become a superuser ("root", "odd\\"name"), and what every process of the console holds would be the whole server's: have a superuser take that from "console_control", or out of the role it holds it through: revoke "root" from "console_control"; revoke "odd""name" from "console_control"`,
+    );
+    expect(
+      serverRefusal({ ...server, replication: true, bypassrls: true, predefined: ["pg_monitor"] }),
+    ).toBeUndefined();
   });
 
   it("is none whose role may not make roles, or databases, and says which", () => {
