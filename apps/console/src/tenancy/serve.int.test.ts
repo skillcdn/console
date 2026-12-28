@@ -219,7 +219,7 @@ describe("the api of a deployment that holds several workspaces", () => {
   });
 
   it("is not moved by a header a stranger sends: two hosts, a forwarded host, none at all", async () => {
-    // A forwarded host from a peer that is no proxy of the deployment's is noise.
+    // A forwarded host is noise.
     const forwarded = await serving.ask(hostOf("acme"), REST_ROUTES.me, {
       headers: { ...bearer(ada), "x-forwarded-host": hostOf("globex") },
     });
@@ -722,7 +722,7 @@ describe("a process that keeps as many workspaces as it may", () => {
 });
 
 describe("behind a proxy the deployment trusts", () => {
-  it("serves the host the proxy says the request named, and none where it says it badly", async () => {
+  it("serves the host in Host, and is moved by no header the proxy passes on", async () => {
     const behind = await serveWorkspaces(
       deployment.configWith({ ...here, TRUSTED_PROXIES: "127.0.0.1/32" }),
     );
@@ -731,21 +731,22 @@ describe("behind a proxy the deployment trusts", () => {
         async () => expect((await behind.ask("probe", "/readyz")).status).toBe(200),
         WAIT,
       );
-      const forwarded = await behind.ask("upstream.internal", REST_ROUTES.me, {
+      // What a client writes and the proxy passes on: the workspace is the one asked for, and
+      // what a rule of the proxy's own holds by name is held.
+      for (const passedOn of [hostOf("globex"), `${hostOf("globex")}, ${hostOf("acme")}`, ""]) {
+        const crossed = await behind.ask(hostOf("acme"), REST_ROUTES.me, {
+          headers: { ...bearer(ada), "x-forwarded-host": passedOn },
+        });
+        expect(meOf(crossed), passedOn).toMatchObject({
+          workspace: { name: "acme" },
+          person: { login: "ada" },
+        });
+      }
+      // A proxy that sends a name of its own in Host is answered as nobody, whatever else it says.
+      const renamed = await behind.ask("upstream.internal", REST_ROUTES.me, {
         headers: { "x-forwarded-host": hostOf("globex") },
       });
-      expect(meOf(forwarded).workspace.name).toBe("globex");
-      // Another workspace's host in the proxy's header, with the first in Host: the proxy's word.
-      const crossed = await behind.ask(hostOf("acme"), REST_ROUTES.me, {
-        headers: { ...bearer(ada), "x-forwarded-host": hostOf("globex") },
-      });
-      expect(meOf(crossed)).toMatchObject({ workspace: { name: "globex" }, person: null });
-      const garbled = await behind.ask(hostOf("acme"), REST_ROUTES.me, {
-        headers: { "x-forwarded-host": `${hostOf("globex")}, ${hostOf("acme")}` },
-      });
-      expect([garbled.status, garbled.json()]).toEqual([404, NOTHING]);
-      // A proxy that forwards none leaves the name it was sent.
-      expect(meOf(await behind.ask(hostOf("acme"), REST_ROUTES.me)).workspace.name).toBe("acme");
+      expect([renamed.status, renamed.json()]).toEqual([404, NOTHING]);
     } finally {
       await behind.stop();
     }

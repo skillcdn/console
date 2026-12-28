@@ -1,8 +1,6 @@
 import { AUTH_ROUTES, REST_ROUTES } from "@skillcdn/console/api";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
 import { errorBody } from "../http/app.js";
-import type { ClientAddressResolver } from "../http/client-address.js";
-import { peerAddressOf } from "../http/request-context.js";
 import { type RefusalCode, statusOf } from "../refusals.js";
 import { normalizeHost } from "./host.js";
 import { type Units, WorkspaceUnserved } from "./units.js";
@@ -12,9 +10,6 @@ import { type Units, WorkspaceUnserved } from "./units.js";
 // of its own, so a cookie, a page's storage and a link belong to one workspace by the browser's
 // own rule; the deployment's own origin is the front door, and any other name is nobody's.
 
-/** The header a proxy the deployment trusts says in which host the request named, where it sends its own in `Host`. */
-const FORWARDED_HOST = "x-forwarded-host";
-
 /** A request that asks for nothing to change. */
 const READS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -22,22 +17,16 @@ const READS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);
 const WAKING_READS: ReadonlySet<string> = new Set([`${REST_ROUTES.agents}/me/signals/stream`]);
 
 /**
- * The host a request is for, as the registry keeps one, or nothing where it names none. From a
- * peer the deployment trusts as its proxy, the header the proxy forwards the name in decides
- * where it is there, and one written badly names nothing: the other header is never read in its
- * place. From anyone else that header is noise, and `Host` decides; a request that carries none
- * is read by the address it was sent to.
+ * The host a request is for, as the registry keeps one, or nothing where it names none. `Host`
+ * says it and no other header does, a trusted proxy's `X-Forwarded-Host` neither: a proxy that
+ * passes on what a client wrote there would have the client choose the workspace, past whatever
+ * the proxy itself holds by name. More than one names nothing. A request that carries none is
+ * read by the address it was sent to.
  */
-export function hostOfRequest(
-  request: { readonly headers: Headers; readonly url: string },
-  trusted: boolean,
-): string | undefined {
-  if (trusted) {
-    const forwarded = request.headers.get(FORWARDED_HOST);
-    if (forwarded !== null) {
-      return normalizeHost(forwarded);
-    }
-  }
+export function hostOfRequest(request: {
+  readonly headers: Headers;
+  readonly url: string;
+}): string | undefined {
   const named = request.headers.get("host");
   if (named !== null) {
     return normalizeHost(named);
@@ -133,8 +122,6 @@ export interface FrontOptions {
    */
   readonly workspaceOf: (host: string) => Promise<WorkspaceRow | undefined>;
   readonly units: Units;
-  /** Says which peers are the deployment's proxies, whose word on the host is taken. */
-  readonly addresses: Pick<ClientAddressResolver, "isTrusted">;
   /**
    * Whether the process is ready to serve: its registry read and the control database's schema
    * this build's. Asked on every readiness probe; never throws.
@@ -225,7 +212,7 @@ export function createFront(options: FrontOptions): Front {
           ? answer(200, { status: "ready" })
           : answer(503, { status: state.status });
       }
-      const host = hostOfRequest(request, options.addresses.isTrusted(peerAddressOf(env)));
+      const host = hostOfRequest(request);
       if (host === undefined) {
         return nothingHere();
       }

@@ -18,12 +18,12 @@ Spec: [runtime.md](../architecture/runtime.md), "Runtime: one image, several rol
 
 A process that serves several workspaces has one HTTP server, and the host a request names says whose it is: no path, no cookie and no claim of a token does.
 Each workspace is served at a host of its own, so that a browser keeps one workspace's cookies, storage and links from another's by its own rule; the deployment's own origin is the front door, and any other name is answered as nothing, with no word of a workspace in it.
-The host is read from `Host`, or from `X-Forwarded-Host` where the peer is a proxy the deployment trusts, and from nobody else; what is not plainly one name is nobody's.
+The host is read from `Host` and from nothing else, a trusted proxy's `X-Forwarded-Host` neither; what is not plainly one name is nobody's.
 A suspended workspace is read and takes no change, and its streams are let go: no runner is handed what wakes its agent; one being made or taken away is answered as no workspace; one that cannot be served is unavailable alone, with when to ask again and nothing of why.
 The probes are the process's own: answered at every name, waking no workspace.
 A unit asks no provider who anyone is: people arrive signed in.
 Why: an origin is the one line a browser holds itself, and a host is read before anything a client may forge.
-Rejected: a path a workspace, where all share one origin's cookies and storage; a header or a token that names the workspace, which whoever sends it writes; a workspace's own readiness as the process's, where one workspace's database takes every other out of service.
+Rejected: a path a workspace, where all share one origin's cookies and storage; a header or a token that names the workspace, which whoever sends it writes; `X-Forwarded-Host` from a trusted proxy, which hands on what a client wrote there, past what the proxy holds by name; a workspace's own readiness as the process's, where one workspace's database takes every other out of service.
 Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deployment"; [deploy/README.md](../../deploy/README.md), "Several workspaces".
 
 ## ADR-0362: People sign in to a workspace at the front door, proved by a ticket read once

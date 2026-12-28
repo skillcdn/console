@@ -623,6 +623,9 @@ They ask three things of the proxy:
   Over HTTP/1.1 a browser opens six connections to a host at once, counted over all windows of a profile, and each stream keeps one of them for itself: measured on a bare page that holds one stream, the seventh window in view no longer loads in Chromium and WebKit, and the tenth in Firefox.
   A console reached without TLS on one's own machine is HTTP/1.1 and has this limit.
 
+**A deployment that holds several workspaces asks one thing more: the proxy sends the `Host` the client named, unchanged** ([Several workspaces](#several-workspaces)).
+Many send the name of the server behind them unless they are told otherwise.
+
 The client address and the request id are read from the proxy's headers only when the proxy's address is in `TRUSTED_PROXIES`; from anyone else, the headers are ignored and the client is the peer.
 With `x-forwarded-for`, the chain is walked from the nearest proxy and the first address that is not a trusted proxy is the client.
 A proxy on the same host, such as a tunnel's connector beside the container, is the loopback, which has two addresses: `TRUSTED_PROXIES=127.0.0.1,::1`, so that the header is believed whichever the proxy connects over.
@@ -735,7 +738,8 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   A run whose machine left the network holds nobody up for long: the server lets go of it within about a minute, and what it goes on with once it is back changes nobody another run let in.
 - **The `api`** serves every workspace from one process, each at its own host: a request is its `Host`'s, and no path, cookie or token says otherwise ([ADR-0361](../docs/adr/workspaces.md)).
   Each workspace's host is a name of its own in DNS and in the certificate, at the same scheme and port as `PUBLIC_URL`, which is a name and never an address in numbers; `PUBLIC_URL` itself is the front door, where people sign in.
-  Behind a proxy named in `TRUSTED_PROXIES`, `X-Forwarded-Host` says the host where the proxy sends one, and `Host` where it sends none: a proxy that passes `Host` on unchanged needs nothing more ([Behind a reverse proxy](#behind-a-reverse-proxy)).
+  A proxy in front passes the client's `Host` on unchanged: `X-Forwarded-Host` is not read, whoever sends it, so that no client chooses a workspace past what the proxy holds by name ([Behind a reverse proxy](#behind-a-reverse-proxy)).
+  Behind one that sends a name of its own, every address, the front door's too, answers `404` with `There is nothing at this path.`, while the probes are answered and the `api` is ready.
   A name that is no workspace's, and a workspace being made, is answered `404`; one that cannot be served, `503` with `Retry-After`, and why is in the log by the workspace's id.
 - **What a process keeps of a workspace** is opened when someone asks something of it and closed `WORKSPACE_IDLE_SECONDS` after the last request or open stream: `WORKSPACE_POOL_MAX` connections to its database and one that listens.
   A process keeps `WORKSPACES_AWAKE_AT_MOST` workspaces open at once and never more, and closes the one unused the longest for another.

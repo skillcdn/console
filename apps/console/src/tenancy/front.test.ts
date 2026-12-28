@@ -1,7 +1,6 @@
 import { AUTH_ROUTES } from "@skillcdn/console/api";
 import { describe, expect, it } from "vitest";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
-import { createClientAddressResolver, parseCidr } from "../http/client-address.js";
 import type { ApiUnit } from "../roles/api.js";
 import { createFront, hostOfRequest, refusedWhileSuspended } from "./front.js";
 import { type Units, WorkspaceUnserved } from "./units.js";
@@ -14,10 +13,10 @@ const request = (headers: Record<string, string>, url = "https://sent.example.co
 
 describe("the host a request is for", () => {
   it("is the one its Host header names, as the registry keeps one", () => {
-    expect(hostOfRequest(request({ host: "Acme.Console.Example.com:443" }), false)).toBe(
+    expect(hostOfRequest(request({ host: "Acme.Console.Example.com:443" }))).toBe(
       "acme.console.example.com",
     );
-    expect(hostOfRequest(request({ host: "acme.console.example.com." }), false)).toBe(
+    expect(hostOfRequest(request({ host: "acme.console.example.com." }))).toBe(
       "acme.console.example.com",
     );
   });
@@ -35,44 +34,28 @@ describe("the host a request is for", () => {
       "user@acme.console.example.com",
       "",
     ]) {
-      expect(hostOfRequest(request({ host }), false), host).toBeUndefined();
+      expect(hostOfRequest(request({ host })), host).toBeUndefined();
     }
   });
 
   it("is read from the address the request was sent to where it carries no header", () => {
-    expect(hostOfRequest(request({}, "https://acme.console.example.com/x"), false)).toBe(
+    expect(hostOfRequest(request({}, "https://acme.console.example.com/x"))).toBe(
       "acme.console.example.com",
     );
-    expect(hostOfRequest(request({}, "http://0.0.0.0:8080/x"), false)).toBeUndefined();
+    expect(hostOfRequest(request({}, "http://0.0.0.0:8080/x"))).toBeUndefined();
   });
 
-  it("takes a forwarded name from a proxy the deployment trusts, and from nobody else", () => {
-    const both = request({
-      host: "acme.console.example.com",
-      "x-forwarded-host": "globex.console.example.com",
-    });
-    expect(hostOfRequest(both, false)).toBe("acme.console.example.com");
-    expect(hostOfRequest(both, true)).toBe("globex.console.example.com");
-    // A proxy that forwards none leaves the name it was sent.
-    expect(hostOfRequest(request({ host: "acme.console.example.com" }), true)).toBe(
-      "acme.console.example.com",
-    );
-  });
-
-  it("never falls back to Host where the proxy's own header names nothing", () => {
-    for (const forwarded of [
-      "globex.console.example.com, acme.console.example.com",
-      "10.0.0.7",
-      "",
-      "globex.console.example.com:port",
-    ]) {
-      expect(
-        hostOfRequest(
-          request({ host: "acme.console.example.com", "x-forwarded-host": forwarded }),
-          true,
-        ),
-        forwarded,
-      ).toBeUndefined();
+  it("is read from no other header, whatever one says", () => {
+    for (const [name, value] of [
+      ["x-forwarded-host", "globex.console.example.com"],
+      ["x-forwarded-host", ""],
+      ["forwarded", "host=globex.console.example.com"],
+      ["x-original-host", "globex.console.example.com"],
+      ["x-host", "globex.console.example.com"],
+    ] as const) {
+      const sent = request({ host: "acme.console.example.com", [name]: value });
+      expect(hostOfRequest(sent), name).toBe("acme.console.example.com");
+      expect(hostOfRequest(request({ host: "", [name]: value })), name).toBeUndefined();
     }
   });
 });
@@ -198,29 +181,12 @@ function frontOf(
       return rows.find((one) => one.host === host);
     },
     units,
-    addresses: createClientAddressResolver({
-      trustedProxies: [parseCidr("10.0.0.0/8")].filter((one) => one !== undefined),
-      header: "x-forwarded-for",
-    }),
     ready: async () =>
       over.ready === false ? { ready: false, status: "control_unreachable" } : { ready: true },
     frontDoor: over.frontDoor,
   });
-  const ask = (
-    host: string,
-    path = "/api/v1/me",
-    init: RequestInit & { peer?: string; forwarded?: string } = {},
-  ) =>
-    front.fetch(
-      new Request(`https://sent.example.com${path}`, {
-        ...init,
-        headers: {
-          host,
-          ...(init.forwarded === undefined ? {} : { "x-forwarded-host": init.forwarded }),
-        },
-      }),
-      init.peer === undefined ? undefined : { incoming: { socket: { remoteAddress: init.peer } } },
-    );
+  const ask = (host: string, path = "/api/v1/me", init: RequestInit = {}) =>
+    front.fetch(new Request(`https://sent.example.com${path}`, { ...init, headers: { host } }));
   return { front, ask, entered, left, streams };
 }
 
@@ -269,26 +235,6 @@ describe("routing by host", () => {
       expect(await answered.json()).toEqual(NOTHING);
       expect(entered).toEqual([]);
     }
-  });
-
-  it("believes a forwarded host from the deployment's proxy alone", async () => {
-    const { ask, entered } = frontOf([acme, globex]);
-    const stranger = await ask("acme.console.example.com", "/api/v1/me", {
-      peer: "203.0.113.9",
-      forwarded: "globex.console.example.com",
-    });
-    expect(await stranger.text()).toBe("board of acme");
-    const proxy = await ask("acme.console.example.com", "/api/v1/me", {
-      peer: "10.1.2.3",
-      forwarded: "globex.console.example.com",
-    });
-    expect(await proxy.text()).toBe("board of globex");
-    const garbled = await ask("acme.console.example.com", "/api/v1/me", {
-      peer: "10.1.2.3",
-      forwarded: "globex.console.example.com, acme.console.example.com",
-    });
-    expect(garbled.status).toBe(404);
-    expect(entered).toEqual([acme.id, globex.id]);
   });
 
   it("has the front door answer at the deployment's own origin, and nothing where there is none", async () => {

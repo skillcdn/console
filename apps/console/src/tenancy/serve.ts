@@ -4,7 +4,6 @@ import { ConfigError, type WorkspacesConfig } from "../config/config.js";
 import { createControlDatabase } from "../db/control/client.js";
 import { getControlSchemaStatus } from "../db/control/migrate.js";
 import { noteWorkspaceActive } from "../db/control/workspaces.js";
-import { createClientAddressResolver } from "../http/client-address.js";
 import { startServer } from "../http/server.js";
 import type { Logger } from "../logger.js";
 import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
@@ -209,10 +208,6 @@ export async function runWorkspacesApi(
       return registry.byHost(named);
     },
     units,
-    addresses: createClientAddressResolver({
-      trustedProxies: config.http.trustedProxies,
-      header: config.http.clientIpHeader,
-    }),
     ready: async () =>
       registry === undefined ? { ready: false, status: waitingFor } : { ready: true },
     // Handed the connection too: the front door's own log says where a request came from.
