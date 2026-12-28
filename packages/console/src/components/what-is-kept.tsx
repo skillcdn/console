@@ -15,6 +15,12 @@ export interface WhatIsKeptProps {
   readonly contact?: string | null | undefined;
   /** The address of the installation's own policy, shown as a link where it is one over `https`. */
   readonly policyLink?: string | null | undefined;
+  /**
+   * The way on for whoever reads the page before signing in: the address of the sign-in page and
+   * the workspace's name, drawn as a link above the title. Left out for a member, whose pages
+   * are around this one.
+   */
+  readonly signIn?: { readonly href: string; readonly workspace: string } | undefined;
 }
 
 interface Row {
@@ -46,6 +52,11 @@ export function WhatIsKept(props: WhatIsKeptProps) {
   const { agent, time } = words;
   return (
     <>
+      {props.signIn !== undefined && (
+        <p className="sc-doc-crumbs">
+          <a href={props.signIn.href}>{words.signIn(props.signIn.workspace)}</a>
+        </p>
+      )}
       <div className="sc-page-head">
         <h1 className="sc-page-title">{words.title}</h1>
       </div>
@@ -55,6 +66,8 @@ export function WhatIsKept(props: WhatIsKeptProps) {
         title={agent.title}
         rows={[
           agent.account,
+          agent.machine,
+          agent.elsewhere,
           {
             name: agent.transcript.name,
             says: agent.transcript.says(TRANSCRIPT_READ_DAYS, TRANSCRIPT_CONSOLE_DAYS),
@@ -73,6 +86,7 @@ export function WhatIsKept(props: WhatIsKeptProps) {
           },
           time.signIns,
           time.transcripts,
+          time.log,
         ]}
       />
       <Kept title={words.removal.title} rows={words.removal.rows} />

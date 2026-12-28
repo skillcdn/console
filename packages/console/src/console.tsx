@@ -5426,13 +5426,15 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
         </Ground>
       );
     } else if (data.me.person === null && route.name === "kept") {
-      // What the console keeps is read before signing in (ADR-0347), by whoever is asked to.
+      // What the console keeps is read before signing in (ADR-0347), by whoever is asked to; the
+      // way on from it is the sign-in page, which any address but this one shows them.
       here = words.kept.title;
       content = (
         <Ground>
           <WhatIsKept
             contact={data.me.workspace.contact}
             policyLink={data.me.workspace.policyLink}
+            signIn={{ href: PATHS.projects, workspace: title }}
           />
         </Ground>
       );

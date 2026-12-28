@@ -90,7 +90,9 @@ Spec: [rest/workspace.md](../specs/rest/workspace.md), "`PATCH /api/v1/workspace
 ## ADR-0347: What the console keeps is said on a page anyone reads, in the console's own sentences
 
 `/kept` says what is stored of a person and of an agent account, who reads it, for how long and how it is removed: to whoever is asked to sign in, from the sign-in page before they do, and to every member, from their menu.
-The sentences are the console's own, each of what the code does, in every language the pages speak, with the figures read from the constants the code keeps; what a deployment sets, how long a sign-in lasts, is said as set by whoever runs it.
+The sentences are the console's own, each of what the code does, in every language the pages speak, with the figures read from the constants the code keeps; what a deployment sets, how long a sign-in lasts or its log is kept, is said as set by whoever runs it.
+A test of the app lists every table of the console's schemas with the rows that say what it holds of a member, or with why it holds nothing of one, so that a table added later fails until a sentence covers it.
+Read before signing in, the page leads on to the sign-in page, by the workspace's name.
 An installation adds two things of its own on the workspace's settings, shown under them: whom to ask, in a line, and the `https` address of a policy of its own.
 Removal names what an administrator does, taking a member out and erasing one who is out (ADR-0352), and no command.
 Why: people recruited in public are asked for an account at their identity provider before anyone told them what is kept of it, and whoever runs an installation otherwise has nowhere to say whom to ask.

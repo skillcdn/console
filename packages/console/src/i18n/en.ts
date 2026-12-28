@@ -1052,28 +1052,50 @@ export const en = {
   kept: {
     title: "What this console keeps",
     lead: "What is stored of whoever works here, who reads it, for how long, and how it is removed.",
+    /** The way on for whoever reads the page before signing in: the workspace's name, on the link to its sign-in page. */
+    signIn: (workspace: string) => `Sign in to ${workspace}`,
     person: {
       title: "Of a person",
       rows: [
         {
           name: "Who you are",
-          says: "Your name, your login, the address of your picture and the id of your account, as the provider you sign in with says them at each sign-in. Your e-mail address, where you sign in with Google or an administrator wrote one. Never your password.",
+          says: "Your name, your login, the address of your picture and the id of your account, as the provider you sign in with says them at each sign-in; before your first, the login an administrator let you in by. Your e-mail address, where you sign in with Google or an administrator wrote one; at Google it is your login as well. Never your password.",
         },
         {
           name: "What you are here",
-          says: "Your role, your title, whom you report to and your teams, as an administrator sets them.",
+          says: "Your role, your title, whom you report to and your teams, and whether you keep the organization's skills, as an administrator sets them; and the projects you are in.",
         },
         {
           name: "What you write",
-          says: "The tasks, comments, decisions, answers and documents you write and the files you attach, under your name. What an agent does with a token of yours is kept as yours, with the agent's name.",
+          says: "The tasks, comments, decisions, answers, documents and notes on the skills you write and the files you attach, under your name, and the record of what you did here and when. What an agent does with a token of yours is kept as yours, with the agent's name.",
+        },
+        {
+          name: "What you send to an agent account",
+          says: "The words and files you send an agent account are kept with it: as what it was told, and in its transcript.",
         },
         {
           name: "Your settings",
-          says: "The language you read in, how you arranged your front page, and what you chose to be told of.",
+          says: "The language you read in, how you arranged your front page, what you chose to be told of, and what you were told.",
         },
         {
           name: "Your sign-ins",
-          says: "For each browser you sign in with: what the browser calls itself, the network address it came from with the place of that address, and when it was last used. A sign-in and every token you make are kept as hashes, which nobody can read back.",
+          says: "For each browser you sign in with: what the browser calls itself, the provider you signed in through, the network address it signed in from and the one it last came from, each with its place, and when it was last used. A sign-in and every token you make are kept as hashes, which nobody can read back.",
+        },
+        {
+          name: "Your agents",
+          says: "For each agent you connect: the name it has here, when it was last used and the version of its command. A request to connect one keeps what the agent calls itself and the network address it came from, with its place, until the agent is connected or the request runs out.",
+        },
+        {
+          name: "At a messenger",
+          says: "Where a plugin links you to your account at a messenger: which messenger, and the ids the messenger gives your workspace and your account there.",
+        },
+        {
+          name: "What you connect",
+          says: "Where an administrator connects the workspace to its directory at Google: the address of the Google account that granted it, and the grant, kept encrypted.",
+        },
+        {
+          name: "The log",
+          says: "Every request leaves a line in the console's log, whether or not anyone is signed in: the network address it came from, what the browser calls itself and the page asked for. A sign-in that was refused leaves the login it came with, and some of what a member does the id of their account.",
         },
       ],
     },
@@ -1083,10 +1105,18 @@ export const en = {
         name: "The account",
         says: "What it is called, its picture, what it does and whom it reports to. What it writes on the board is kept as a person's is.",
       },
+      machine: {
+        name: "Its machine",
+        says: "Of the machine it runs on: its name, its system, the name of the user it runs as there, which may be a person's own name, and how busy it is. Where its command is signed in is kept as a person's sign-in is. Whoever supervises the account reads them.",
+      },
+      elsewhere: {
+        name: "Its accounts elsewhere",
+        says: "What it is called at each service it works with, which every member who sees the account reads. At a messenger: the conversations it follows or leaves out, how it said it takes a writer there, and a day's count of the messages that came from outside the console, which whoever supervises it reads. The last two name a writer by the id the messenger gives them and never by a name.",
+      },
       transcript: {
         name: "Its transcript",
         says: (supervisor: number, administrator: number) =>
-          `What its sessions were told, said and did. Whoever supervises the account reads the last ${supervisor} days of it, and an administrator the last ${administrator}. What is older is read through the console by nobody.`,
+          `What its sessions were told, said and did. The account and whoever supervises it read the last ${supervisor} days of it, and an administrator the last ${administrator}. What is older is read through the console by nobody. What the account was sent, the account reads at any age, and whoever supervises it too while it is not delivered yet.`,
       },
       secrets: {
         name: "Its secrets",
@@ -1102,19 +1132,19 @@ export const en = {
         },
         {
           name: "Administrators",
-          says: "An administrator reads every project, every member's e-mail address and every agent account's transcript.",
+          says: "An administrator reads every project, every member's e-mail address and every agent account's transcript, and the agents each member connected, by name and last use, which the administrator may revoke.",
         },
         {
           name: "Other members",
-          says: "Members see each other's name, login, picture, role and title. Where the workspace narrows it, only of those they share a project with.",
+          says: "Members see each other's name, login, picture, role, title, language and teams, whom each reports to, how each was let in and whether they are still in. The login of someone who signs in with Google is their e-mail address. Where the workspace narrows it, a member sees only those in a project with them, the administrators, whom they report to and whoever is under them.",
         },
         {
           name: "Plugins",
-          says: "A plugin an administrator turned on reads what its permissions name, which the administrator was shown when turning it on.",
+          says: "A plugin an administrator turned on reads what its permissions name, which the administrator was shown when turning it on. It keeps what it needs of that for its work, and may send it to the services those permissions name.",
         },
         {
           name: "Whoever runs this console",
-          says: "Has its database and its stored files, and with them everything above.",
+          says: "Has its database, its stored files and its log, and with them everything above.",
         },
       ],
     },
@@ -1130,11 +1160,15 @@ export const en = {
       },
       signIns: {
         name: "Sign-ins and tokens",
-        says: "A sign-in ends when it is left unused for a time, or when you end it, and the record of a past one is removed after a time: both are set by whoever runs this console. A token stops working when it expires, or when you revoke it.",
+        says: "A sign-in ends when it is left unused for a time, or when you end it, and the record of a past one is removed after a time: both are set by whoever runs this console. A token stops working when it expires, or when you or an administrator revoke it, and is refused while you are taken out.",
       },
       transcripts: {
         name: "Transcripts",
-        says: "A transcript too old to be read through the console stays in the console's database until whoever runs it removes it, or the account is erased.",
+        says: "A transcript too old to be read through the console stays in the console's database, and its long texts and pictures where the console stores its files, until whoever runs it removes it, or the account is erased.",
+      },
+      log: {
+        name: "The log",
+        says: "How long the log is kept is set by whoever runs this console, and erasing a member does not reach it.",
       },
     },
     removal: {
@@ -1142,7 +1176,7 @@ export const en = {
       rows: [
         {
           name: "Leaving",
-          says: "An administrator takes a member out: they are refused from then on, and what they did stays on the record under their name.",
+          says: "An administrator takes a member out: they are refused from then on, and what they did stays on the record under their name. Someone the organization at the git host let in is taken out there first.",
         },
         {
           name: "Being erased",
