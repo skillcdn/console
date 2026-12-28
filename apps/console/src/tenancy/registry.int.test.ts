@@ -160,12 +160,19 @@ describe("the registry of workspaces", () => {
   });
 
   it("asks the control database nothing for a host it does not know, however many a stranger sends", async () => {
-    // A control database of the registry's own, closed once the registry is read: whatever
-    // asked it anything from here on would fail, and say so.
+    // A control database of the registry's own, under a name of its own at the server: what
+    // its sessions last ran, and when, is the server's to say, and a question asked over it
+    // would change that, whether it was answered, failed or said nothing.
     const own = createControlDatabase({
       connectionString: deployment.config.control.url,
       applicationName: "console-test-registry",
     });
+    const sessions = async (): Promise<unknown[]> =>
+      (
+        await untold.query(
+          "select pid, state_change, query from pg_stat_activity where application_name = 'console-test-registry' order by pid",
+        )
+      ).rows;
     const said: unknown[][] = [];
     const logger = pino({ level: "silent" });
     for (const level of ["warn", "error"] as const) {
@@ -173,16 +180,34 @@ describe("the registry of workspaces", () => {
         said.push(line);
       });
     }
-    const registry = await registryOf({ control: own, logger });
-    await own.close();
-    const before = registry.status();
-    for (let host = 0; host < 5_000; host += 1) {
-      expect(registry.byHost(`stranger-${host}.console.example.com`)).toBeUndefined();
+    try {
+      const registry = await registryOf({ control: own, logger });
+      // Its first readings went over this handle, the one it takes once it listens among them:
+      // once they are over, what the server remembers of the handle stays as it is.
+      const pause = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 300));
+      let asked = await sessions();
+      for (let tries = 0; tries < 30; tries += 1) {
+        await pause();
+        const again = await sessions();
+        if (JSON.stringify(again) === JSON.stringify(asked)) {
+          break;
+        }
+        asked = again;
+      }
+      expect(asked.length).toBeGreaterThan(0);
+      const before = registry.status();
+      for (let host = 0; host < 5_000; host += 1) {
+        expect(registry.byHost(`stranger-${host}.console.example.com`)).toBeUndefined();
+      }
+      expect(registry.byHost("acme.console.example.com")).toMatchObject({ id: acme.id });
+      // Long enough for a question asked beside the answer to have reached the server.
+      await pause();
+      expect(await sessions()).toEqual(asked);
+      expect(said).toEqual([]);
+      expect(registry.status()).toEqual(before);
+    } finally {
+      await own.close();
     }
-    expect(registry.byHost("acme.console.example.com")).toMatchObject({ id: acme.id });
-    // No query, so none that failed: nothing was logged, and the registry is as it was read.
-    expect(said).toEqual([]);
-    expect(registry.status()).toEqual(before);
   });
 
   it("finds a workspace nobody told it of once it has read again, and not before", async () => {
