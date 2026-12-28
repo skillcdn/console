@@ -138,10 +138,14 @@ Spec: [deploy/README.md](../../deploy/README.md), "Testing a move between releas
 
 ## ADR-0345: An installation moves to another release with its own script, which never moves it back unasked
 
-`install.sh --update` moves the files of an installation to the newest release, and `--release` to the one named: the image of that release is taken first, its tag is checked out, from a tag or a branch alike, and the script of those files takes over with the settings kept.
-A run that was not asked to moves no installation back, and every run ends by naming the release that answers, read from the running console.
+`install.sh --update` moves the files of an installation to the newest release of the line of versions it runs, and `--release` to the one named: the image of that release is taken first, its tag is checked out, from a tag or a branch alike, and the script of those files takes over with the settings kept.
+A newer line is said in the run's last line and crossed by name alone, once what its changelog marks `Breaking:` was done.
+A run that was not asked to moves no installation back: which release runs is read from the settings, else from the label of the image that runs, and a run that cannot read it stops.
+A move stops with nothing changed over changes and commits made on the host, which it names with the way to carry them over, and starts no release before 0.9.0.
+Where the console does not start, the script says so, that nothing kept was removed, and the two ways on; every run names the release that answers, read from the running console.
 One guide says what an installation is made of and what is lost with each part, the backup, the move, the way back and the restore into an emptied database, in commands that were each run against an installation.
 Why: the contract named a way to a newer release that moves nothing in a clone of a tag, which is what the trial's skill makes; no backup and no order of a restore were written down; and an older checkout run again put an older console in the place of a newer one.
 Rejected: `git pull`, right on a branch alone and moving to whatever `main` holds, released or not; an updater of its own, a second script to keep equal to the first;
+the newest release whatever its line, which crosses a line on the day an operator wanted a fix;
 the newer script fetched from an address and run, which no tag of the checkout names; a restore over the database that is there, which loses the only copy of what was written since; a backup the console makes of itself, which needs a place off the host that only its operator has.
 Spec: [deploy/upgrading.md](../../deploy/upgrading.md), "Moving to a newer release" and "Restoring a backup".

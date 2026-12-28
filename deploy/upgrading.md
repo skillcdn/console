@@ -58,17 +58,36 @@ Then take [a backup](#a-backup).
 **From a checkout**, which is what a clone of a release is:
 
 ```sh
-./install.sh --update              # to the newest release
+./install.sh --update              # to the newest release of the line the installation is on
 ./install.sh --release 0.9.1       # or to the one named
 ```
+
+A line of versions is a version's first two numbers, 0.9 say, and `--update` stays on the line of the release that runs.
+Where a newer line is out, the last line of the run says so and nothing moves there: a line is crossed by name, `./install.sh --release 0.10.0`, once what the changelog marks `Breaking:` from its first release on was read and what comes before the console was done, the plugins published for that line among it ([versions](../docs/specs/versions.md#to-the-next-line)).
 
 The script reads the releases from where the checkout was cloned, and takes the image of the one it moves to before any file moves: a release whose image is not published yet changes nothing.
 It then checks out the tag of that release and hands over to the script of those files, which runs that release's `migrate` and then starts it, with every setting kept ([Rollout contract](README.md#rollout-contract)).
 A checkout of a tag and one of a branch are moved alike, and are at the tag afterwards.
-It stops, with nothing changed, where files of the checkout were changed on the host.
 The other options go with it as with any run: `--verify` checks the image of the release moved to.
 
-Its last line names the release that answers, read from the running console:
+It stops with nothing changed, and says which of these it met:
+
+- **Files of the checkout changed on the host** and not committed, which the move would write over.
+- **Commits made on the host**, which no branch of the remote and no tag has, a volume put elsewhere in `compose.yaml` say: the move would start the console without them.
+  The script names them and prints five commands that carry them over, to be run one by one: the commits kept under a name, the files of the release taken without a start, the commits put on top, the console started.
+  What a fork keeps on a branch of the remote the checkout was cloned from is the remote's, and is the fork's to bring to the release.
+- **Nothing says which release runs**: the settings name the image by `latest` or by a digest alone, and neither the console's container nor that image names a version in its label, as the images of the releases do.
+  The release is then named, `--release <version>`.
+- **The remote knows no release as new as the one that runs**, as a mirror that stood still does: `--update` moves nothing back.
+- **Git refuses the checkout**, as it does one another user cloned: git's own words are printed, and the script is run as that user.
+
+**Where the console does not start**, the script ends by saying so: after a `migrate` that failed the console is stopped, and stays so until one of two things is done.
+Nothing that was kept was removed: the database, the files and the settings are there, and whatever part of a `migrate` was applied, the release that ran before runs on it where that release is 0.9.0 or later ([Moving back](#moving-back)).
+Why is in what the script printed above its last lines, and in `docker compose logs migrate api`.
+Either what those lines name is mended and the script run again, which goes on from where `migrate` stopped; or the installation goes back to the release that ran before, with the command the script prints, `./install.sh --release 0.9.0` say.
+To a release before 0.9.0 that command takes the files without a start, and the backup is restored under them, as [Moving back](#moving-back) says.
+
+A run that went well ends by naming the release that answers, read from the running console:
 
 ```text
 SkillCDN Console 0.9.1 is running at http://127.0.0.1:11199 (image ghcr.io/skillcdn/console:0.9.1@sha256:...).
@@ -115,14 +134,22 @@ What the later release wrote and the earlier one does not know is left as it is.
 ./install.sh --release 0.9.0       # the release before, named
 ```
 
-The files and the image go back, the `migrate` of the earlier release finds nothing to apply, and the last line names the release that answers.
-Moving back is always asked for by name: run with nothing asked from files older than the release that runs, the script stops and says the two ways on.
+The files and the image go back, the `migrate` of the earlier release finds nothing to apply, and the script names the release that answers.
+Moving back is always asked for by name: run with nothing asked from files older than the release that runs, the script stops and says the two ways on, and `--update` goes to no release older than the one that runs.
 An installation with an image of its own names the image of before, `--image <the image of before>`, and one without internet puts the files of the bundle of before over its own and runs `./install.sh --offline`.
 
 What moving back costs beside the console, the commands on the agents' machines and the plugins in the image, is in the [rollout contract](README.md#rollout-contract).
 
-To a release two lines back, or before 0.9.0, nothing is promised.
-The way back there is the backup taken before the move, [restored](#restoring-a-backup) under the files of that release.
+To a release two lines back, or before 0.9.0, nothing is promised, and the script starts no release before 0.9.0: named one, it stops and says so.
+The way back there is the backup taken before the move, restored under the files of that release, which are taken without a start:
+
+```sh
+./install.sh --release 0.8.3 --no-start
+```
+
+The files are those of 0.8.3 then and the settings name its image, while the console still runs the release gone back from.
+[Restoring a backup](#restoring-a-backup) goes on from there with its own commands, in the same directory: the script its last command runs is that of 0.8.3 by then, and starts 0.8.3 on the restored database.
+Forward again from those files is the one move by hand, [above](#moving-to-a-newer-release).
 
 ## Restoring a backup
 
@@ -155,7 +182,7 @@ docker compose exec -T postgres psql -U console -d postgres -c 'ALTER DATABASE c
 ./install.sh
 ```
 
-Otherwise prove it, before anything is removed: the last line of the script names the release, a person signs in and finds their work, a file opens, an agent account reads a secret of its own.
+Otherwise prove it, before anything is removed: the script names the release that answers, a person signs in and finds their work, a file opens, an agent account reads a secret of its own.
 Only then:
 
 ```sh

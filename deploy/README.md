@@ -302,10 +302,14 @@ At the end it says who administers, and an `ADMINS` line still in the file, whic
 
 The console does not start on half of signing in, so the script writes none of it before a provider is there, and stops where the file holds a half.
 Run again at any time, it keeps every setting and brings the console up on what it is told.
-A newer release is `deploy/install.sh --update` ([ADR-0345](../docs/adr/deploy.md)): the script reads the releases from where the checkout was cloned, takes the image of the newest before any file moves, checks out its tag, from a checkout of a tag or of a branch alike, and hands over to the script of those files.
-`--release <version>` names the release instead, a newer one or the one before to move back; an installation without internet puts the files of the newer bundle over its own and runs `./install.sh --offline`.
-Run with nothing asked from files older than the release that runs, it stops and says the two ways on: no run moves an installation back unasked.
-Its last line names the release that answers, read from the running console, which is the check that a move was made.
+A newer release is `deploy/install.sh --update` ([ADR-0345](../docs/adr/deploy.md)): the script reads the releases from where the checkout was cloned, takes the image of the newest of the line of versions the installation runs before any file moves, checks out its tag, from a checkout of a tag or of a branch alike, and hands over to the script of those files.
+A newer line it names in its last line and does not take.
+`--release <version>` names the release instead: a newer one, the first of the next line once what its changelog marks `Breaking:` was done, or the one before to move back; an installation without internet puts the files of the newer bundle over its own and runs `./install.sh --offline`.
+No run moves an installation back unasked: run with nothing asked from files older than the release that runs, it stops and says the two ways on, and `--update` goes to no older release than the one that runs.
+Which release runs it reads from the settings, and where they name the image by no number, from the label of the console's container and of that image; where nothing says it, it stops.
+It moves no files over changes or commits made on the host, which it names with the commands that carry them over, and starts no release before 0.9.0, of which nothing is promised on a later one's database.
+Where the console does not start, it says that it is stopped, that nothing kept was removed, where the reason is and the two ways on.
+It ends by naming the release that answers, read from the running console, which is the check that a move was made.
 [upgrading.md](upgrading.md) is the whole procedure, with the backup that comes first.
 A trial from nothing to a first task, with the command connected and a project made, is the skill [`trying-a-console`](../skills/trying-a-console/SKILL.md).
 
@@ -802,7 +806,7 @@ A command from 0.8.1 works with no console before it, since none before it keeps
 A move to a console of the next line begins before this contract, with the plugins and the agent accounts' runners, and ends after it, with each machine's command and the pages left open: [versions](../docs/specs/versions.md#to-the-next-line) gives the order.
 Where one machine's command serves several consoles, they move in one sitting and the command after them; a console still on the line before is reached meanwhile with that line's command (`npm exec --package=@skillcdn/console@<its version> -- console ...`).
 
-Going back to the image before is promised from 0.9.0 on: an installation that moved up runs the release it ran before on the database as it now is, and what the later release wrote that the earlier does not know is left as it is ([upgrading.md](upgrading.md#moving-back)).
+Going back to the image before is promised from 0.9.0 on: an installation runs any release of its line, and any of the line before, on the database as it now is, and what the later release wrote that the earlier does not know is left as it is ([upgrading.md](upgrading.md#moving-back)).
 CI tries it on every change, from the release before to the image of the change and back ([Testing a move between releases](#testing-a-move-between-releases)).
 To a release before 0.9.0 it is safe only while the new one has written nothing the old one cannot read; from then on, roll forward, or restore the backup taken before the move.
 Where a command of the release gone back from works with no console before it, as one of 0.8.1 does, the commands go back with the image: such a command refuses the console of before as too old, and an agent account's runner installs a newer command by itself and never an older one.

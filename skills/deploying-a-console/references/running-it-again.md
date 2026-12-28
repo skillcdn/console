@@ -8,7 +8,7 @@ A command here runs in a shell set as [resources.md](resources.md) "Conventions"
 
 | What changes | What it takes |
 |---|---|
-| A new version of the console | The next release tag's commit as `CONSOLE_REF` in `deploy/console.env`, found as [the-first-deployment.md](the-first-deployment.md) says under "The console's version" of its inputs; `console-ui/`, where there is one, moved to the same version of the package, so that the pages and the server stay one release; a push, which builds the image and rolls it, `migrate` first; then the version read back, below. |
+| A new version of the console | The commit of the newest release tag of the console's line of versions as `CONSOLE_REF` in `deploy/console.env`, found as said below; `console-ui/`, where there is one, moved to the same version of the package, so that the pages and the server stay one release; a push, which builds the image and rolls it, `migrate` first; then the version read back, below. |
 | A plugin installed, updated or removed | The package named in `plugins/package.json` at an exact version or a tag of a git host, and the lockfile written beside it: `cd plugins && npm install --save-exact --package-lock-only --ignore-scripts <package>@<version>` (`npm uninstall --package-lock-only <package>` to remove), as [deploy/README.md "Plugins in the image"](/deploy/README.md#plugins-in-the-image) says; then a push, and the plugin enabled on the console |
 | A new connector | `CLOUDFLARED_VERSION` in `deploy/console.env`, the connector's newest release, which `gh api repos/cloudflare/cloudflared/releases/latest --jq .tag_name` prints; a push. |
 | The next size | The numbers of the task definitions set to the next size's (sizing.md "The sizes"), `API_COUNT` and `WORKER_COUNT` in `deploy/console.env`; to `large`, `deploy/worker.task.json` written as [the-task-definitions.md](the-task-definitions.md) gives it and `WORKER_IN_PROCESS` dropped from the api task; the database's class changed with one command, when nobody works (sizing.md "Growing"); the estimate of the new size at the plan; a push. |
@@ -23,7 +23,8 @@ A command here runs in a shell set as [resources.md](resources.md) "Conventions"
 
 Some of these need more than their row:
 
-- A new version of the console: a release of the next line, 0.8 after 0.7, is no push alone.
+- A new version of the console: the release is the newest of the line of versions the console is on, 0.9 say, found as [the-first-deployment.md](the-first-deployment.md) says under "The console's version" of its inputs, with the pattern `'refs/tags/@skillcdn/console@0.9.*'`.
+  A release of the next line, 0.10 after 0.9, is no push alone, and is taken on the person's word alone: where one is out, say so at the plan, and stay on the line unless they ask to cross.
   It refuses every command and leaves off every plugin of the line before, so the plugins and the agent accounts' runners are made ready ahead of the push, and the commands and the pages left open follow it, in the order [versions](/docs/specs/versions.md#to-the-next-line) gives: read it at the plan, and name each of its steps there.
   When the run is green, read the version back: `curl -sS -D - -o scratch/me.txt https://<hostname>/api/v1/me | grep -i '^console-version'` names the release that answers, which is the check that the move was made.
   From 0.9.0 on a release is moved back the same way, `CONSOLE_REF` set to the commit of the release before and a push: the release before runs on the database as it now is, and no backup is restored for it ([the guide to upgrading](/deploy/upgrading.md#moving-back)), at what the [rollout contract](/deploy/README.md#rollout-contract) says it costs beside the console.
