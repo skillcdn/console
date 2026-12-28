@@ -17,6 +17,7 @@ import { makeInvitation } from "./db/queries/agent-invitations.js";
 import { keepReport } from "./db/queries/agent-reports.js";
 import { sendSignal } from "./db/queries/agent-runners.js";
 import { setSecret } from "./db/queries/agent-secrets.js";
+import { changeSettings } from "./db/queries/agent-settings.js";
 import { keepOwnWake } from "./db/queries/agent-wakes.js";
 import { approveConnectRequest } from "./db/queries/connect.js";
 import { setFollow } from "./db/queries/notifications.js";
@@ -532,6 +533,13 @@ describe("a request under way while its member is erased", () => {
             key: "late",
             text: "{}",
             perHour: 10,
+            now,
+          }),
+        settings: () =>
+          changeSettings(h.database, {
+            account: late,
+            actor,
+            change: { conversation: "daily" },
             now,
           }),
         session: () =>

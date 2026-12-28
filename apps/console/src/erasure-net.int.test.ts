@@ -533,6 +533,7 @@ async function supervises(
 ): Promise<void> {
   const at = (...parts: string[]) => agentPath(handle, ...parts);
   await act("PATCH", at(), { accounts: { slack: `${handle}-there` } });
+  await act("PATCH", at("settings"), { settings: { cloud: { repository: `${handle}/desk` } } });
   await act("POST", at("signals"), { kind: "tell", text: "Words." });
   await act("POST", at("secret-offers"), { name: "mail.password", value: "v" });
   await act("PUT", at("secrets", "api.key"), { value: "v" });
@@ -681,6 +682,10 @@ async function runsItself(who: Member): Promise<void> {
     over: true,
     events: [{ kind: "assistant", text: `I am ${ACCOUNT.handle}.` }],
   });
+  // How it runs, by its desk's file first and by its own word after.
+  const cloud = { repository: `${ACCOUNT.login}/desk` };
+  await act("POST", mine("settings", "moved"), { settings: { cloud } });
+  await act("PATCH", mine("settings"), { settings: { cloud: null, conversation: "daily" } });
   const wake = { kind: "wake", source: "messenger", key: "C1", text: "Words.", waits: false };
   await act("POST", mine("signals"), wake);
   await act("POST", mine("wakes"), { key: "daily", at: tomorrow(), text: "Look." });

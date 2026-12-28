@@ -14,7 +14,7 @@ import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { agentSettings } from "../schema.js";
 import { tellAgent } from "./changes.js";
 import { type Actor, recordEvent } from "./events.js";
-import type { PersonRecord } from "./people.js";
+import { notErased, type PersonRecord } from "./people.js";
 
 // An agent account's settings (ADR-0385, docs/specs/runner/settings.md): what the account is on
 // whichever machine its runner is, and where it has none. Kept as one small document of names,
@@ -98,6 +98,7 @@ export async function beginSettings(tx: Transaction, personId: string, now: Date
 
 /** The account's row, made when there was none, and held for the change that follows. */
 async function locked(tx: Transaction, personId: string): Promise<Row> {
+  await notErased(tx, personId);
   await tx.insert(agentSettings).values({ personId, settings: {} }).onConflictDoNothing();
   const [row] = await tx
     .select()
@@ -142,7 +143,12 @@ async function write(
       workspaceId: account.workspaceId,
       kind: "person.updated",
       actor: input.actor,
-      data: { login: account.login, handle: account.handle, fields: ["settings"] },
+      data: {
+        login: account.login,
+        handle: account.handle,
+        personId: account.id,
+        fields: ["settings"],
+      },
       now,
     });
     // A page of the account that is open elsewhere shows them as they are now.
