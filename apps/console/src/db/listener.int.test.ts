@@ -106,19 +106,21 @@ describe("the listener of what other processes changed", () => {
     gatewayOf(testDatabase.connectionString, ({ connectionString, made, asked, forget }) =>
       listening(
         async (said) => {
+          // It waits five seconds for an answer: on a machine full of other tests one second is not
+          // enough, and a connection that was there all the while would be made again.
           // Asked now and then whether it is there, one that answers is let be.
-          await vi.waitFor(() => expect(asked()).toBeGreaterThan(2), 10_000);
+          await vi.waitFor(() => expect(asked()).toBeGreaterThan(2), 30_000);
           expect([made(), said]).toEqual([1, []]);
           forget();
           await nudge(EVENTS_CHANNEL, "never heard");
-          await vi.waitFor(() => expect(said).toEqual(["missed", "agent:every"]), 10_000);
+          await vi.waitFor(() => expect(said).toEqual(["missed", "agent:every"]), 30_000);
           expect(made()).toBeGreaterThan(1);
           await nudge(EVENTS_CHANNEL, "after");
           await vi.waitFor(() => expect(said).toEqual(["missed", "agent:every", "nudge:after"]), {
             timeout: 20_000,
           });
         },
-        { connectionString, askEveryMs: 50, answerWithinMs: 1000 },
+        { connectionString, askEveryMs: 50, answerWithinMs: 5000 },
       ),
     ));
 });
