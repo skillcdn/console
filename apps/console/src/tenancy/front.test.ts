@@ -171,6 +171,7 @@ function frontOf(
           fetch: () => new Response(`board of ${found.slug}`),
           signIn: [],
           drain: () => undefined,
+          issueSignInTicket: async () => undefined,
           close: async () => undefined,
         };
         return { unit, leave: () => void left.push(found.id) };
@@ -356,6 +357,7 @@ describe("routing by host", () => {
           },
           signIn: [],
           drain: () => undefined,
+          issueSignInTicket: async () => undefined,
           close: async () => undefined,
         },
         leave: () => void left.push(found.id),

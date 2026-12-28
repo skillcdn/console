@@ -15,14 +15,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createSecrets, pkceChallenge, sealJson } from "../auth/secrets.js";
 import { createDatabase, type Database } from "../db/client.js";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
-import { spendSignInTicket } from "../db/queries/sign-in-tickets.js";
+import { issueSignInTicket, spendSignInTicket } from "../db/queries/sign-in-tickets.js";
 import { Previews } from "../previews/previews.js";
 import { createApi } from "../roles/api.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
 import { PREVIEW_THREAD } from "../testing/harness.js";
 import { deploymentOf } from "../testing/workspaces.js";
 import { createFrontDoor, type FrontDoor } from "./front-door.js";
-import { sealSignInTicket } from "./tickets.js";
+import { openSignInTicket, sealSignInTicket, ticketRowId } from "./tickets.js";
 import { workspaceConfigOf } from "./unit-config.js";
 
 // Signing in where a deployment holds several workspaces (ADR-0362): the front door and two
@@ -47,6 +47,8 @@ const clock = { now: () => new Date(Date.now() + ahead) };
 const registry = new Map<string, WorkspaceRow>();
 /** Every ticket a browser was handed, to look for in what was logged. */
 const tickets = new Set<string>();
+/** The workspaces the front door had a ticket's row written at, in order. */
+const issued: string[] = [];
 
 interface Served {
   readonly row: WorkspaceRow;
@@ -217,7 +219,22 @@ const count = async (workspace: Served, sql: string, values: unknown[] = []): Pr
   const found = await workspace.sql.query<{ n: string }>(sql, values);
   return Number(found.rows[0]?.n);
 };
-const spent = (workspace: Served) => count(workspace, "select count(*) as n from sign_in_tickets");
+/**
+ * Whether a ticket's row waits at a workspace: 1 while the front door issued it there and nobody
+ * read it, 0 otherwise. The ticket has to open for the workspace `of`, as the deployment opens it.
+ */
+const waiting = (workspace: Served, ticket: string, of: Served = workspace): Promise<number> => {
+  const opened = openSignInTicket(
+    createSecrets(deployment.config.auth.secret),
+    of.row.id,
+    ticket,
+    clock.now(),
+  );
+  if (opened === undefined) {
+    throw new Error("the ticket does not open for that workspace");
+  }
+  return count(workspace, "select count(*) as n from sign_in_tickets where id = $1", [opened.id]);
+};
 const sessionsOf = (workspace: Served) =>
   count(workspace, "select count(*) as n from sessions where ended_at is null");
 
@@ -230,6 +247,14 @@ beforeAll(async () => {
   door = createFrontDoor({
     config: deployment.config,
     registry: { byId: (id) => registry.get(id) },
+    issue: async (workspace, ticket) => {
+      const served = [one, two].find((each) => each.row.id === workspace);
+      if (served === undefined) {
+        throw new Error("no unit of that workspace");
+      }
+      issued.push(workspace);
+      await issueSignInTicket(served.database, { ...ticket, now: clock.now() });
+    },
     providers: [provider],
     logger,
     clock,
@@ -322,11 +347,13 @@ describe("signing in through the front door", () => {
     expect(mine.body?.signIn).toEqual([
       { key: "gh", label: "GitHub", admits: { organization: null, domains: [] } },
     ]);
-    expect(await spent(one)).toBe(1);
+    // The ticket was issued at her workspace and nowhere else, and its row went with the reading.
+    expect(issued.at(-1)).toBe(one.row.id);
+    expect(await waiting(one, ticket)).toBe(0);
 
     // What signs her in at one workspace is nothing at the other.
     expect((await me(two, { cookie: browser.cookies(one.origin) })).body?.person).toBeNull();
-    expect(await spent(two)).toBe(0);
+    expect(await waiting(two, ticket, one)).toBe(0);
   });
 
   it("has no address a provider could send anyone back to at a workspace", async () => {
@@ -377,8 +404,9 @@ describe("signing in through the front door", () => {
     expect(sentTo(refused)).toBe("/?sign_in=failed");
     expect(browser.cookies(two.origin)).toBe("");
     expect(await sessionsOf(two)).toBe(before);
-    // Not one of its own: it was not even spent there.
-    expect(await spent(two)).toBe(0);
+    // Not one of its own: nothing was looked for there, and its row waits where it was issued.
+    expect(await waiting(two, ticket, one)).toBe(0);
+    expect(await waiting(one, ticket)).toBe(1);
   });
 
   it("reads a ticket once", async () => {
@@ -386,10 +414,11 @@ describe("signing in through the front door", () => {
     const { handed, ticket } = await toTicket(browser, one, "alice");
     // What a thief would need beside the ticket: the cookie of the browser that asked.
     const cookie = browser.cookies(one.origin);
+    expect(await waiting(one, ticket)).toBe(1);
     const done = await browser.follow(handed, FRONT_DOOR);
     expect(sentTo(done)).toBe("/");
     const before = await sessionsOf(one);
-    const rows = await spent(one);
+    expect(await waiting(one, ticket)).toBe(0);
 
     const again = await new Browser().get(
       `${one.origin}${AUTH_ROUTES.ticket}?ticket=${encodeURIComponent(ticket)}`,
@@ -399,7 +428,6 @@ describe("signing in through the front door", () => {
     expect(sentTo(again)).toBe("/?sign_in=failed");
     expect(again.headers.getSetCookie().some((set) => set.includes("console_session"))).toBe(false);
     expect(await sessionsOf(one)).toBe(before);
-    expect(await spent(one)).toBe(rows);
   });
 
   it("refuses a ticket in a browser that did not ask, and spends it by the asking", async () => {
@@ -433,13 +461,11 @@ describe("signing in through the front door", () => {
   it("refuses a ticket past its minute", async () => {
     const browser = new Browser();
     const { handed } = await toTicket(browser, one, "alice");
-    const before = await spent(one);
     ahead += 61_000;
     try {
       const done = await browser.follow(handed, FRONT_DOOR);
       expect(sentTo(done)).toBe("/?sign_in=failed");
       expect(browser.cookies(one.origin)).toBe("");
-      expect(await spent(one)).toBe(before);
     } finally {
       ahead -= 61_000;
     }
@@ -455,6 +481,130 @@ describe("signing in through the front door", () => {
     }
   });
 
+  it("signs nobody in with a ticket the front door did not issue, though the deployment's secret sealed it", async () => {
+    // Whoever learned the deployment's secret can seal everything a ticket says: the workspace's
+    // id and the challenge travel in an address, and an account's id and login are the
+    // provider's to show. Nothing of it makes the row the front door leaves at the workspace.
+    const alice = provider.people.alice;
+    if (alice === undefined) {
+      throw new Error("the provider knows no alice");
+    }
+    const forge = (challenge: string): string =>
+      sealSignInTicket(
+        createSecrets(deployment.config.auth.secret),
+        { workspace: one.row.id, provider: "gh", account: alice, challenge },
+        clock.now(),
+      ).sealed;
+    const browser = new Browser();
+    const begun = await begin(browser, one, "/p/web");
+    const challenge = locationOf(begun, one.origin)?.searchParams.get("challenge") ?? "";
+    const sessions = await sessionsOf(one);
+    const asked = { ...provider.calls };
+
+    const refused = await browser.get(
+      `${one.origin}${AUTH_ROUTES.ticket}?ticket=${encodeURIComponent(forge(challenge))}`,
+    );
+    // As every ticket that signs nobody in is answered, by what the browser itself holds.
+    expect(sentTo(refused)).toBe("/p/web?sign_in=failed");
+    expect(refused.headers.getSetCookie().some((set) => set.includes("console_session"))).toBe(
+      false,
+    );
+    expect(browser.cookies(one.origin)).toBe("");
+    expect(
+      sentTo(
+        await new Browser().get(
+          `${one.origin}${AUTH_ROUTES.ticket}?ticket=${encodeURIComponent(forge(challenge))}`,
+        ),
+      ),
+    ).toBe("/?sign_in=expired");
+    expect(await sessionsOf(one)).toBe(sessions);
+    expect(provider.calls).toEqual(asked);
+
+    // The same ticket with its row is one: the row alone was missing.
+    const again = locationOf(await begin(browser, one, "/p/web"), one.origin);
+    const real = sealSignInTicket(
+      createSecrets(deployment.config.auth.secret),
+      {
+        workspace: one.row.id,
+        provider: "gh",
+        account: alice,
+        challenge: again?.searchParams.get("challenge") ?? "",
+      },
+      clock.now(),
+    );
+    await issueSignInTicket(one.database, {
+      id: real.id,
+      expiresAt: real.expiresAt,
+      now: clock.now(),
+    });
+    const taken = await browser.get(
+      `${one.origin}${AUTH_ROUTES.ticket}?ticket=${encodeURIComponent(real.sealed)}`,
+    );
+    expect(sentTo(taken)).toBe("/p/web");
+    expect(browser.cookies(one.origin)).toMatch(/^__Host-console_session=/);
+  });
+
+  it("signs nobody in with a ticket sealed over the row of one the front door issued", async () => {
+    // Whoever learned the deployment's secret has an account at the provider too, as anyone may:
+    // the front door issues them a ticket, row and all, and they read everything it says. What
+    // they seal next, to say another person in answer to their own browser's question, is not
+    // the ticket that row was written for.
+    const alice = provider.people.alice;
+    if (alice === undefined) {
+      throw new Error("the provider knows no alice");
+    }
+    const secrets = createSecrets(deployment.config.auth.secret);
+    const browser = new Browser();
+    const own = await toTicket(browser, one, "bob", "/p/web");
+    const issuedOne = openSignInTicket(secrets, one.row.id, own.ticket, clock.now());
+    if (issuedOne === undefined) {
+      throw new Error("the ticket the front door issued does not open");
+    }
+    expect(await waiting(one, own.ticket)).toBe(1);
+    // The same browser asks again, and holds what answers the new challenge.
+    const begun = await begin(browser, one, "/p/web");
+    const forged = sealJson(
+      secrets,
+      "workspace-ticket",
+      {
+        // What names the issued ticket's row, carried wherever a ticket could carry an id.
+        jti: issuedOne.id,
+        id: issuedOne.id,
+        aud: one.row.id,
+        provider: "gh",
+        account: { accountId: alice.accountId, login: alice.login },
+        challenge: locationOf(begun, one.origin)?.searchParams.get("challenge") ?? "",
+        exp: issuedOne.expiresAt.getTime(),
+      },
+      issuedOne.expiresAt,
+    );
+    const sessions = await sessionsOf(one);
+    const refused = await browser.get(
+      `${one.origin}${AUTH_ROUTES.ticket}?ticket=${encodeURIComponent(forged)}`,
+    );
+    expect(sentTo(refused)).toBe("/p/web?sign_in=failed");
+    expect(browser.cookies(one.origin)).toBe("");
+    expect(await sessionsOf(one)).toBe(sessions);
+    // The issued ticket's row was not touched: nothing but that very ticket spends it.
+    expect(await waiting(one, own.ticket)).toBe(1);
+    // Nor does the issued ticket spelled another way, which a lenient reader of its letters
+    // would take for the same: its row is named by the ticket as it was sealed.
+    for (const spelled of [
+      `${own.ticket}=`,
+      own.ticket.replaceAll("-", "+").replaceAll("_", "/"),
+    ]) {
+      if (spelled === own.ticket) {
+        continue;
+      }
+      await begin(browser, one, "/p/web");
+      const again = await browser.get(
+        `${one.origin}${AUTH_ROUTES.ticket}?ticket=${encodeURIComponent(spelled)}`,
+      );
+      expect(sentTo(again)).toBe("/p/web?sign_in=failed");
+    }
+    expect(await waiting(one, own.ticket)).toBe(1);
+  });
+
   it("refuses a ticket sealed with the workspace's own secret, and not the deployment's", async () => {
     const browser = new Browser();
     const challenge = locationOf(await begin(browser, one))?.searchParams.get("challenge") ?? "";
@@ -463,13 +613,14 @@ describe("signing in through the front door", () => {
       throw new Error("the provider knows no alice");
     }
     const exp = clock.now().getTime() + 60_000;
+    const held = (ticket: string) =>
+      count(one, "select count(*) as n from sign_in_tickets where id = $1", [ticketRowId(ticket)]);
     // Everything a ticket says, said for this workspace and this browser, under the one secret
-    // a workspace holds.
+    // a workspace holds; and its row, which a workspace can write in its own database.
     const forged = sealJson(
       createSecrets(one.secret),
       "workspace-ticket",
       {
-        jti: randomUUID(),
         aud: one.row.id,
         provider: "gh",
         account: { accountId: alice.accountId, login: alice.login },
@@ -478,24 +629,47 @@ describe("signing in through the front door", () => {
       },
       new Date(exp),
     );
+    await issueSignInTicket(one.database, {
+      id: ticketRowId(forged),
+      expiresAt: new Date(exp),
+      now: clock.now(),
+    });
     const refused = await browser.get(
       `${one.origin}${AUTH_ROUTES.ticket}?ticket=${encodeURIComponent(forged)}`,
     );
     expect(sentTo(refused)).toBe("/?sign_in=failed");
     expect(browser.cookies(one.origin)).toBe("");
+    // Its row was not even looked for: what does not open under the deployment's secret is read
+    // no further.
+    expect(await held(forged)).toBe(1);
 
-    // The same words under the deployment's secret are a ticket: the seal alone was the fault.
+    // The same words under the deployment's secret, with their own row, are a ticket: the seal
+    // alone was the fault.
     const again = locationOf(await begin(browser, one))?.searchParams.get("challenge") ?? "";
-    const real = sealSignInTicket(
+    const real = sealJson(
       createSecrets(deployment.config.auth.secret),
-      { workspace: one.row.id, provider: "gh", account: alice, challenge: again },
-      clock.now(),
+      "workspace-ticket",
+      {
+        aud: one.row.id,
+        provider: "gh",
+        account: { accountId: alice.accountId, login: alice.login },
+        challenge: again,
+        exp,
+      },
+      new Date(exp),
     );
+    await issueSignInTicket(one.database, {
+      id: ticketRowId(real),
+      expiresAt: new Date(exp),
+      now: clock.now(),
+    });
     const taken = await browser.get(
       `${one.origin}${AUTH_ROUTES.ticket}?ticket=${encodeURIComponent(real)}`,
     );
     expect(sentTo(taken)).toBe("/");
     expect(browser.cookies(one.origin)).toMatch(/^__Host-console_session=/);
+    expect(await held(real)).toBe(0);
+    expect(await held(forged)).toBe(1);
   });
 
   it("refuses what is no ticket at all, whatever it is", async () => {
@@ -646,13 +820,12 @@ describe("signing in through the front door", () => {
 
   it("refuses at the workspace a person it does not list, and writes nothing of them", async () => {
     const browser = new Browser();
-    const before = await spent(one);
-    const { handed, done } = await signIn(browser, one, "bob", "/p/web");
+    const { handed, ticket, done } = await signIn(browser, one, "bob", "/p/web");
     // The front door decides nothing: it hands the ticket over, and the workspace says no.
     expect(locationOf(handed)?.searchParams.has("ticket")).toBe(true);
     expect(sentTo(done)).toBe("/p/web?sign_in=refused");
     expect(browser.cookies(one.origin)).toBe("");
-    expect(await spent(one)).toBe(before + 1);
+    expect(await waiting(one, ticket)).toBe(0);
     expect(await count(one, "select count(*) as n from people where lower(login) = 'bob'")).toBe(0);
   });
 
@@ -790,42 +963,55 @@ describe("signing in through the front door", () => {
   });
 });
 
-describe("the tickets a workspace has read", () => {
-  it("spends one once, among presentations at once", async () => {
+describe("the tickets issued for a workspace", () => {
+  const soon = (now: Date): Date => new Date(now.getTime() + 60_000);
+
+  it("spends one once, among presentations at once, and none the front door did not issue", async () => {
     const id = randomUUID();
     const now = new Date();
-    const expiresAt = new Date(now.getTime() + 60_000);
+    await issueSignInTicket(one.database, { id, expiresAt: soon(now), now });
     const answers = await Promise.all(
-      Array.from({ length: 8 }, () => spendSignInTicket(one.database, { id, expiresAt, now })),
+      Array.from({ length: 8 }, () => spendSignInTicket(one.database, { id, now })),
     );
     expect(answers.filter(Boolean)).toHaveLength(1);
-    expect(await spendSignInTicket(one.database, { id, expiresAt, now })).toBe(false);
-    // Each workspace keeps its own: the other never saw it.
-    expect(await spendSignInTicket(two.database, { id, expiresAt, now })).toBe(true);
+    expect(await spendSignInTicket(one.database, { id, now })).toBe(false);
+    // Each workspace keeps its own: the other was issued none.
+    expect(await spendSignInTicket(two.database, { id, now })).toBe(false);
+    // And an id nobody issued is nobody's, however often it is presented.
+    expect(await spendSignInTicket(one.database, { id: randomUUID(), now })).toBe(false);
   });
 
-  it("lets go of the ones long over, and of no other", async () => {
+  it("spends none whose time is over, though its row is there", async () => {
+    const id = randomUUID();
     const now = new Date();
-    const ago = (minutes: number): Date => new Date(now.getTime() - minutes * 60_000);
-    const [long, lately] = [randomUUID(), randomUUID()];
-    // Each as its own time had it: spent while it was good.
-    expect(
-      await spendSignInTicket(two.database, { id: long, expiresAt: ago(61), now: ago(62) }),
-    ).toBe(true);
-    expect(
-      await spendSignInTicket(two.database, { id: lately, expiresAt: ago(59), now: ago(60) }),
-    ).toBe(true);
-    const held = (id: string) =>
-      count(two, "select count(*) as n from sign_in_tickets where id = $1", [id]);
-    expect(await held(long)).toBe(1);
-    expect(
-      await spendSignInTicket(two.database, {
-        id: randomUUID(),
-        expiresAt: new Date(now.getTime() + 60_000),
-        now,
-      }),
-    ).toBe(true);
-    expect(await held(long)).toBe(0);
-    expect(await held(lately)).toBe(1);
+    await issueSignInTicket(two.database, { id, expiresAt: soon(now), now });
+    const held = () => count(two, "select count(*) as n from sign_in_tickets where id = $1", [id]);
+    expect(await held()).toBe(1);
+    // At its very end it is over, as its seal is.
+    expect(await spendSignInTicket(two.database, { id, now: soon(now) })).toBe(false);
+    // And the reading that found it over took its row along.
+    expect(await held()).toBe(0);
+  });
+
+  it("lets go of the ones nobody read once their time is over, a hundred a call, and of no other", async () => {
+    const now = new Date();
+    const over = new Date(now.getTime() - 1);
+    const left = (when: Date) =>
+      count(two, "select count(*) as n from sign_in_tickets where expires_at = $1", [when]);
+    await two.sql.query("delete from sign_in_tickets");
+    await two.sql.query(
+      "insert into sign_in_tickets (id, expires_at) select gen_random_uuid(), $1 from generate_series(1, 150)",
+      [over],
+    );
+    const live = randomUUID();
+    // An issue takes a hundred of them along, and a reading the rest.
+    await issueSignInTicket(two.database, { id: live, expiresAt: soon(now), now });
+    expect(await left(over)).toBe(50);
+    expect(await spendSignInTicket(two.database, { id: randomUUID(), now })).toBe(false);
+    expect(await left(over)).toBe(0);
+    // The one still good is there until it is read.
+    expect(await left(soon(now))).toBe(1);
+    expect(await spendSignInTicket(two.database, { id: live, now })).toBe(true);
+    expect(await left(soon(now))).toBe(0);
   });
 });

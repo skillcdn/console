@@ -459,6 +459,8 @@ Nobody is signed out, and no token an agent holds changes.
 1. **Roll out the new secret beside the old one.**
    Set `AUTH_SECRET` to a new value of at least 32 characters, and `AUTH_SECRET_PREVIOUS` to the value `AUTH_SECRET` had, wherever `AUTH_SECRET` is set; roll every role out.
    From then on the console opens what either sealed, and seals with the new one.
+   One thing the old secret opens no more, where the deployment holds [several workspaces](#several-workspaces): the proof a sign-in is taken back to its workspace with.
+   A sign-in that is between the front door and its workspace while the roles roll out may be told to try again, and goes through then.
    The `api` logs `a previous secret is read beside the current one` at every start while this lasts.
 2. **Seal again what the old one sealed.**
    Once every replica runs with the two, run the `migrate` role with the word `reseal`, with the settings the `api` runs with:
@@ -714,6 +716,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   Who is let in at each database is read from the database itself, so that a user the console did not make, let in at a workspace's database or at the control database, is named as another workspace's is.
 - **Signing in** goes through the front door, the origin of `PUBLIC_URL` ([ADR-0362](../docs/adr/workspaces.md)): the callback address registered at each provider is `PUBLIC_URL/auth/<provider>/callback`, as one console's is ([Signing in](#signing-in)), and a workspace made later needs nothing registered.
   A workspace's pages send a person there and take them back with a proof that is read once and is good for a minute; the session that follows is that workspace's alone.
+  The proof is good only by a row the front door has written in that workspace's database once the provider said who signed in, and the workspace deletes the row as it reads the proof: `AUTH_SECRET` by itself signs nobody in, whoever holds it, and neither does the secret it replaced.
   The provider's app lets any account of the provider authorize, not those of the operator's organization alone: who is in a workspace is listed in it.
   The command signs in at a workspace's own origin, as at one console.
   A suspended workspace still lets in whoever has signed in to it before: they read it, and nothing in it is changed, what it says of them included.

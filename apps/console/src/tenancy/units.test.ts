@@ -105,6 +105,7 @@ function unitsOf(
         fetch: () => new Response(unitConfig.workspace.name),
         signIn: [],
         drain: () => void did.push("drain"),
+        issueSignInTicket: async () => void did.push("issue"),
         close: async () => void did.push("close"),
       };
       builds.push({ config: unitConfig, shared, unit, did });

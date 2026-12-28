@@ -98,7 +98,7 @@ const TABLES: Readonly<Record<string, Placed>> = {
   "public.tokens": { rows: [SIGN_INS, AGENTS] },
   "public.connect_requests": { rows: [AGENTS] },
   "public.sign_in_tickets": {
-    none: "the id of a ticket a sign-in was proved with, and when it ends: nothing of who signed in",
+    none: "a digest of a sign-in ticket the front door issued and nobody read yet, and when it ends: nothing of who signs in, and the row goes at the reading or once its time is over",
   },
   "public.messenger_accounts": { rows: [MESSENGER] },
   // What they write, and the record of what they did.

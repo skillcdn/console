@@ -41,8 +41,6 @@ const MAX_TICKET_LENGTH = 8192;
 
 /** What a ticket says once the front door's seal on it was opened: the front door's own writing, and still read with a schema. */
 export const signInTicketSchema = z.object({
-  /** The ticket's own id, by which it is spent. */
-  jti: z.uuid(),
   /** The workspace it is for, as the registry names it. */
   aud: z.string().min(1).max(64),
   provider: z.enum(PROVIDER_KEYS),
@@ -60,6 +58,10 @@ export const signInTicketSchema = z.object({
 
 /** A ticket opened for the workspace it was sealed for. */
 export interface SignInTicket {
+  /**
+   * What its row at the workspace is named by, and it is spent by: a digest of the ticket as it
+   * was sealed, and nothing the ticket says of itself.
+   */
   readonly id: string;
   readonly provider: ProviderKey;
   /** Who signed in at the provider, as it said. Never a domain: a ticket vouches for no Workspace. */
@@ -89,7 +91,8 @@ export interface FrontDoorSignIn {
   readonly providers: readonly { readonly key: ProviderKey; readonly label: string }[];
   /**
    * Opens a ticket: what it says, where the front door sealed it for this workspace and its time
-   * is not over, and nothing otherwise, without a word of why.
+   * is not over, and nothing otherwise, without a word of why. One that opens is not yet one the
+   * front door issued: that is its row in this workspace's database, which the reading spends.
    */
   openTicket(sealed: string, now: Date): SignInTicket | undefined;
 }
@@ -208,10 +211,12 @@ export class TicketLogin {
     }
     // Spent before anything else is asked of it, whatever comes of the rest: a ticket that
     // reached this workspace in a browser that cannot use it is of no use to another afterwards.
-    if (!(await spendSignInTicket(database, { id: ticket.id, expiresAt: ticket.expiresAt, now }))) {
+    // What is spent is the row the front door left here when it issued the ticket: a seal that
+    // opens proves what a ticket says, and never that one was issued.
+    if (!(await spendSignInTicket(database, { id: ticket.id, now }))) {
       logger.warn(
         { provider: ticket.provider },
-        "a sign-in ticket was refused: it was presented before",
+        "a sign-in ticket was refused: it was read before, or the front door issued none such",
       );
       return refused();
     }

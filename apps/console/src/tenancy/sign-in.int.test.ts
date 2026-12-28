@@ -1,12 +1,14 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import process from "node:process";
 import { AUTH_ROUTES, REST_ROUTES, restMeSchema } from "@skillcdn/console/api";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createSecrets, sealJson } from "../auth/secrets.js";
 import { setWorkspaceState, type WorkspaceRow } from "../db/control/workspaces.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
 import { deploymentOf } from "../testing/workspaces.js";
 import { type Answered, type Serving, serveWorkspaces } from "../testing/workspaces-api.js";
+import { openSignInTicket, TICKET_TTL_MS, ticketRowId } from "./tickets.js";
 
 // Signing in as the image serves it (ADR-0361, ADR-0362): the `api` role of a deployment that
 // holds two workspaces, asked over a socket by browsers that name the host they mean and keep
@@ -40,9 +42,17 @@ function whereTo(answered: Answered, from = `https://${FRONT}`): URL {
   return new URL(location, from);
 }
 
-/** A browser: the cookies each host set in it, sent back to that host and to no other. */
+/**
+ * A browser: the cookies each host set in it, sent back to that host and to no other. It asks
+ * the process every test of the file shares, unless it is made for another.
+ */
 class Browser {
   readonly #jars = new Map<string, Map<string, string>>();
+  readonly #at: Serving | undefined;
+
+  constructor(at?: Serving) {
+    this.#at = at;
+  }
 
   /** The Cookie header this browser sends a host. */
   cookies(host: string): string {
@@ -53,7 +63,7 @@ class Browser {
   async get(url: string, headers: Record<string, string> = {}): Promise<Answered> {
     const { host, pathname, search } = new URL(url);
     const cookie = this.cookies(host);
-    const answered = await serving.ask(host, `${pathname}${search}`, {
+    const answered = await (this.#at ?? serving).ask(host, `${pathname}${search}`, {
       headers: { ...(cookie === "" ? {} : { cookie }), ...headers },
     });
     const jar = this.#jars.get(host) ?? new Map<string, string>();
@@ -103,6 +113,50 @@ async function toTicket(browser: Browser, slug: string, person: string, returnTo
 async function signIn(browser: Browser, slug: string, person: string, returnTo?: string) {
   const walked = await toTicket(browser, slug, person, returnTo);
   return { ...walked, done: await browser.get(whereTo(walked.handed).href) };
+}
+
+/**
+ * A ticket nobody issued, as whoever holds `secret` would seal it: for Acme, for the browser's own
+ * sign-in begun there a moment ago, saying the provider's own words of its administrator. With
+ * `over`, a ticket the front door did issue to somebody, it claims that one's row wherever a
+ * ticket could carry an id. Answers what the workspace said of it.
+ */
+async function forged(browser: Browser, secret: string, over?: string): Promise<Answered> {
+  const alice = provider.people.alice;
+  if (alice === undefined) {
+    throw new Error("the provider knows no alice");
+  }
+  // What the workspace sends to the front door travels in an address: the challenge is no secret.
+  const begun = await browser.get(
+    `${originOf("acme")}${AUTH_ROUTES.login("gh")}?return_to=%2Fp%2Fweb`,
+    {
+      "sec-fetch-site": "same-origin",
+    },
+  );
+  const challenge = whereTo(begun, originOf("acme")).searchParams.get("challenge") ?? "";
+  expect(challenge).not.toBe("");
+  const ends = new Date(Date.now() + TICKET_TTL_MS);
+  const ticket = sealJson(
+    createSecrets(secret),
+    "workspace-ticket",
+    {
+      ...(over === undefined ? {} : { id: ticketRowId(over), jti: ticketRowId(over) }),
+      aud: acme.id,
+      provider: "gh",
+      account: { accountId: alice.accountId, login: alice.login },
+      challenge,
+      exp: ends.getTime(),
+    },
+    ends,
+  );
+  // Perfect but for its row: whoever reads tickets under that secret opens it, and reads Alice.
+  expect(openSignInTicket(createSecrets(secret), acme.id, ticket, new Date())?.account.login).toBe(
+    "Alice",
+  );
+  tickets.add(ticket);
+  return browser.get(
+    `${originOf("acme")}${AUTH_ROUTES.ticket}?ticket=${encodeURIComponent(ticket)}`,
+  );
 }
 
 /** What `/api/v1/me` answers a browser at a workspace. */
@@ -211,6 +265,35 @@ describe("signing in to a workspace of a deployment that holds several", () => {
     expect((await me(browser, "acme")).person).toMatchObject({ login: "Alice" });
     const again = await new Browser().get(whereTo(handed).href);
     expect(again.headers.location).toBe("/?sign_in=expired");
+  });
+
+  it("signs nobody in with a ticket the deployment's secret sealed and its front door did not issue", async () => {
+    const browser = new Browser();
+    const asked = { ...provider.calls };
+    // Everything right but the row the front door leaves at the workspace, which no secret writes.
+    const answered = await forged(browser, deployment.config.auth.secret);
+    expect(answered.headers.location).toBe("/p/web?sign_in=failed");
+    expect(browser.cookies(hostOf("acme"))).not.toContain("console_session");
+    expect((await me(browser, "acme")).person).toBeNull();
+    // No provider was asked: there was no sign-in.
+    expect(provider.calls).toEqual(asked);
+    // The browser itself signs in a moment later, as anyone does.
+    expect((await signIn(browser, "acme", "alice", "/p/web")).done.headers.location).toBe("/p/web");
+  });
+
+  it("signs nobody in as another over the row of their own sign-in", async () => {
+    // Anyone has an account at the provider, so whoever holds the secret has a ticket issued to
+    // themselves whenever they like, listed at the workspace or not. Its row is no other ticket's.
+    const browser = new Browser();
+    const { handed } = await toTicket(browser, "acme", "bob", "/p/web");
+    const own = whereTo(handed).searchParams.get("ticket") ?? "";
+    expect(own).not.toBe("");
+    const asked = { ...provider.calls };
+    const answered = await forged(browser, deployment.config.auth.secret, own);
+    expect(answered.headers.location).toBe("/p/web?sign_in=failed");
+    expect(browser.cookies(hostOf("acme"))).not.toContain("console_session");
+    expect((await me(browser, "acme")).person).toBeNull();
+    expect(provider.calls).toEqual(asked);
   });
 
   it("refuses a person the workspace does not list, though the provider says who they are", async () => {
@@ -445,4 +528,65 @@ describe("a workspace that is suspended", () => {
     },
     SLOW,
   );
+});
+
+describe("a deployment whose secret was replaced", () => {
+  // The rotation's first step (ADR-0127): a new secret, and the one before read beside it until
+  // the last step. Whoever learned the one before holds it all that while.
+  const current = randomBytes(36).toString("base64url");
+  let rotated: Serving;
+
+  beforeAll(async () => {
+    rotated = await serveWorkspaces(
+      deployment.configWith({
+        AUTH_SECRET: current,
+        AUTH_SECRET_PREVIOUS: deployment.config.auth.secret,
+        SHUTDOWN_GRACE_SECONDS: "5",
+      }),
+      { providers: [provider] },
+    );
+    await vi.waitFor(
+      async () => expect((await rotated.ask("probe", "/readyz")).status).toBe(200),
+      WAIT,
+    );
+  }, 240_000);
+
+  afterAll(async () => {
+    await rotated?.stop();
+  });
+
+  it("signs nobody in with a ticket somebody sealed under the secret before, nor under its own", async () => {
+    // The workspaces are served over what the secret before sealed of them, and people sign in.
+    const signedIn = new Browser(rotated);
+    expect((await signIn(signedIn, "acme", "alice", "/p/web")).done.headers.location).toBe(
+      "/p/web",
+    );
+    expect((await me(signedIn, "acme")).person).toMatchObject({ login: "Alice", role: "admin" });
+
+    for (const [sealedUnder, secret] of [
+      ["the secret before", deployment.config.auth.secret],
+      ["its own", current],
+    ] as const) {
+      // With no row, and over the row of the forger's own sign-in, issued a moment ago.
+      for (const issued of [false, true]) {
+        const said = `${sealedUnder}, ${issued ? "over an issued row" : "with no row"}`;
+        const browser = new Browser(rotated);
+        const own = issued
+          ? whereTo((await toTicket(browser, "acme", "bob")).handed).searchParams.get("ticket")
+          : undefined;
+        expect(own, said).not.toBeNull();
+        const asked = { ...provider.calls };
+        const answered = await forged(browser, secret, own ?? undefined);
+        expect(answered.headers.location, said).toBe("/p/web?sign_in=failed");
+        expect(browser.cookies(hostOf("acme")), said).not.toContain("console_session");
+        expect((await me(browser, "acme")).person, said).toBeNull();
+        expect(provider.calls, said).toEqual(asked);
+      }
+    }
+    // And the process said of them what it says of any ticket: nothing of the ticket.
+    const logged = JSON.stringify(rotated.lines);
+    for (const ticket of tickets) {
+      expect(logged.includes(ticket)).toBe(false);
+    }
+  });
 });

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import type { ProviderKey } from "@skillcdn/console/api";
 import { openJson, type Secrets, sealJson } from "../auth/secrets.js";
 import { type SignInTicket, signInTicketSchema } from "../auth/ticket-login.js";
@@ -8,11 +8,46 @@ import type { ProviderAccount } from "../ports/identity-provider.js";
 // at the provider, for one workspace, in answer to one browser's challenge, good for a minute and
 // read once. It is sealed under the deployment's secret with a purpose of its own, so nothing a
 // workspace seals, and nothing else the deployment seals, is ever read as one.
+//
+// The seal says what a ticket says, and is not what makes one good: the front door has a row
+// written at the workspace for each ticket it issues, and a ticket with no row signs nobody in.
+// The row is named by a digest of the ticket as sealed, so it is that ticket's and no other's.
+// So whoever learned the deployment's secret signs in as themselves, as before, and as nobody else.
 
 /** How long a ticket is good for: the time of one redirect, with room for a slow one. */
 export const TICKET_TTL_MS = 60_000;
 
-/** Seals a ticket for a workspace. `secrets` is the deployment's sealer. */
+/** A ticket sealed, with what its row at the workspace is written from. */
+export interface SealedSignInTicket {
+  /** What the browser carries to the workspace. */
+  readonly sealed: string;
+  /** What its row is named by ({@link ticketRowId}). */
+  readonly id: string;
+  readonly expiresAt: Date;
+}
+
+/**
+ * What a ticket's row at its workspace is named by: a digest of the ticket as it is sealed, in
+ * the shape the column takes. A row is then one ticket's, letter for letter. An id carried
+ * inside the seal would be its sealer's to write: whoever learned the deployment's secret could
+ * have a ticket issued to themselves, read its id, and seal a second ticket under that id which
+ * says anyone.
+ */
+export function ticketRowId(sealed: string): string {
+  const hex = createHash("sha256").update(`sign-in-ticket\n${sealed}`).digest("hex");
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20, 32),
+  ].join("-");
+}
+
+/**
+ * Seals a ticket for a workspace. `secrets` is the deployment's sealer. The ticket signs nobody
+ * in until its row is written at the workspace, which is its issuer's to have done.
+ */
 export function sealSignInTicket(
   secrets: Secrets,
   ticket: {
@@ -24,14 +59,13 @@ export function sealSignInTicket(
     readonly challenge: string;
   },
   now: Date,
-): string {
+): SealedSignInTicket {
   const exp = now.getTime() + TICKET_TTL_MS;
   const { accountId, login, name, avatarUrl, email } = ticket.account;
-  return sealJson(
+  const sealed = sealJson(
     secrets,
     "workspace-ticket",
     {
-      jti: randomUUID(),
       aud: ticket.workspace,
       provider: ticket.provider,
       // What the workspace writes down of a person, and no more: a domain the provider vouched
@@ -42,12 +76,15 @@ export function sealSignInTicket(
     },
     new Date(exp),
   );
+  return { sealed, id: ticketRowId(sealed), expiresAt: new Date(exp) };
 }
 
 /**
- * Opens a ticket for one workspace: what it says where the deployment sealed it for that very
- * workspace and its time is not over, and nothing otherwise. What is handed to a workspace's
- * unit is this function bound to its id, and never the sealer.
+ * Opens a ticket for one workspace: what it says where the deployment's current secret sealed
+ * it for that very workspace and its time is not over, and nothing otherwise. The secret the
+ * deployment had before opens none, though a rotation still reads everything else under it: a
+ * secret is replaced because someone may have learned it. What is handed to a workspace's unit
+ * is this function bound to its id, and never the sealer.
  */
 export function openSignInTicket(
   secrets: Secrets,
@@ -55,13 +92,15 @@ export function openSignInTicket(
   sealed: string,
   now: Date,
 ): SignInTicket | undefined {
-  const parsed = signInTicketSchema.safeParse(openJson(secrets, "workspace-ticket", sealed, now));
+  const parsed = signInTicketSchema.safeParse(
+    openJson(secrets, "workspace-ticket", sealed, now, "current"),
+  );
   if (!parsed.success || parsed.data.aud !== workspace || parsed.data.exp <= now.getTime()) {
     return undefined;
   }
-  const { jti, provider, account, challenge, exp } = parsed.data;
+  const { provider, account, challenge, exp } = parsed.data;
   return {
-    id: jti,
+    id: ticketRowId(sealed),
     provider,
     account: {
       accountId: account.accountId,

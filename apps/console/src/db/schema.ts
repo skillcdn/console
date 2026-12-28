@@ -1994,15 +1994,17 @@ export const connectRequests = pgTable(
 );
 
 /**
- * The tickets a sign-in was proved to this workspace with, where the deployment holds several and
- * people sign in at its front door (ADR-0362): the id of each ticket presented here, so that none
- * is read twice, and when the ticket ends. Nothing of who signed in, and never the ticket. A row
- * goes some time after its ticket's end, when a later one is presented.
+ * The tickets the front door issued for this workspace and nobody read yet, where the deployment
+ * holds several and people sign in at its front door (ADR-0362). A row is what its ticket is good
+ * by: the front door has it written once a provider said who signed in, the first reading of the
+ * ticket deletes it, and a ticket with no row signs nobody in, whatever sealed it. Nothing of who
+ * signs in, and never the ticket. A row nobody read goes once past its end, when a later ticket is
+ * issued or read.
  */
 export const signInTickets = pgTable(
   "sign_in_tickets",
   {
-    /** The ticket's own id, drawn at random by the front door. */
+    /** A digest of the ticket as it was sealed: the row is that ticket's, and no other's. */
     id: uuid().primaryKey(),
     expiresAt: instant().notNull(),
     createdAt: createdAt(),

@@ -42,7 +42,8 @@ import { openSignInTicket, sealSignInTicket } from "./tickets.js";
 // It holds no database. A request costs it one look in the process's memory at most, for a
 // workspace named as one is, and what a stranger sends is refused by its shape or by its seal
 // before anything is asked: the provider hears only of an answer whose state this browser's
-// own cookie holds.
+// own cookie holds, and a workspace is asked to write a ticket's row only once the provider
+// said who signed in.
 
 const WORKSPACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -59,6 +60,17 @@ export interface FrontDoorOptions {
   readonly config: WorkspacesConfig;
   /** The workspaces, as the process has them in memory: a sign-in waits on no database. */
   readonly registry: Pick<WorkspaceRegistry, "byId">;
+  /**
+   * Has the row of a ticket written in the database of the workspace it is for, by whoever
+   * holds that workspace's unit: the front door holds no database of its own. Called once a
+   * sign-in the provider answered for, before the browser is sent on; where it rejects, no
+   * ticket is handed out. A ticket is good by this row and not by its seal, so that the
+   * deployment's secret alone signs nobody in.
+   */
+  readonly issue: (
+    workspace: string,
+    ticket: { readonly id: string; readonly expiresAt: Date },
+  ) => Promise<void>;
   readonly logger: Logger;
   /** The identity providers, in place of the ones the configuration names; for tests. */
   readonly providers?: readonly IdentityProvider[] | undefined;
@@ -82,7 +94,8 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
   /** Where a workspace answers: what its own unit takes for its origin, read by the same words. */
   const originOf = (workspace: WorkspaceRow): string => workspaceOriginOf(origin, workspace.host);
   // The deployment's own sealer: what a workspace's unit is handed of it is the reading of its
-  // own tickets, and no more.
+  // own tickets, and no more. The secret before is read for a sign-in in flight here, begun
+  // before a rotation, and never for a ticket (`openSignInTicket`).
   const secrets = createSecrets(config.auth.secret, config.auth.previousSecret);
   const providers = new Map(
     (options.providers ?? identityProvidersOf(config.auth, `${APP_NAME}/${APP_VERSION}`)).map(
@@ -238,23 +251,28 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
       );
       return back(TICKET_ERROR_PARAM, "failed");
     }
+    const ticket = sealSignInTicket(
+      secrets,
+      { workspace: workspace.id, provider: provider.key, account, challenge: pending.challenge },
+      clock.now(),
+    );
+    // Issued before it is handed out: the row at the workspace is what makes the ticket good,
+    // and it is written here alone, after a provider said who signed in. Whoever seals a ticket
+    // without coming this way has no row for it.
+    try {
+      await options.issue(workspace.id, { id: ticket.id, expiresAt: ticket.expiresAt });
+    } catch (failure) {
+      logger.warn(
+        { err: failure, provider: provider.key, workspace: workspace.id },
+        "a sign-in did not complete: its workspace could not be handed the ticket",
+      );
+      return back(TICKET_ERROR_PARAM, "failed");
+    }
     logger.info(
       { provider: provider.key, workspace: workspace.id },
       "a sign-in at the front door was handed to its workspace",
     );
-    return back(
-      TICKET_PARAM,
-      sealSignInTicket(
-        secrets,
-        {
-          workspace: workspace.id,
-          provider: provider.key,
-          account,
-          challenge: pending.challenge,
-        },
-        clock.now(),
-      ),
-    );
+    return back(TICKET_PARAM, ticket.sealed);
   });
 
   app.notFound((c) => c.json(errorBody("not_found", "There is nothing at this path."), 404));

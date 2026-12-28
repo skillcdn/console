@@ -101,6 +101,21 @@ export async function runWorkspacesApi(
   const door = createFrontDoor({
     config,
     registry: { byId: (id) => registry?.byId(id) },
+    // A ticket's row is written by the unit of the workspace it is for, over that workspace's
+    // own pool, built where none is: the request that brings the ticket would build it a moment
+    // later. The front door is handed this and no database.
+    issue: async (workspace, ticket) => {
+      const row = registry?.byId(workspace);
+      if (row === undefined) {
+        throw new Error("the registry holds no such workspace");
+      }
+      const entered = await units.enter(row);
+      try {
+        await entered.unit.issueSignInTicket(ticket);
+      } finally {
+        entered.leave();
+      }
+    },
     logger,
     providers: options.providers,
   });

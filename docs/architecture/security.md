@@ -18,6 +18,8 @@
   The organization at the git host is read with requests the console signs with the app's private key, and nothing of the host is kept beyond an installation token that expires ([ADR-0022](../adr/workspace.md)).
   A project's pack token is kept sealed with the deployment's secret, sent to the SkillCDN deployment and nowhere else, and shown to nobody ([ADR-0028](../adr/pack.md)).
   The deployment's secret is replaced without losing what it sealed: the secret before is read beside it while a rotation lasts, and the `migrate` role's `reseal` seals again what only that one opens ([ADR-0127](../adr/deploy.md)).
+  Where a deployment holds several workspaces, that secret seals the ticket a sign-in is proved to a workspace with, and signs nobody in by itself: a ticket is good only by a row the front door has written in the workspace's database once a provider said who signed in, named by a digest of that very ticket, which the first reading deletes,
+  and it opens under the current secret alone, so the one before, read for everything else while a rotation lasts, is no way in ([ADR-0362](../adr/workspaces.md)).
   The command keeps a login per console in the person's own configuration directory, sends each token to the console that issued it and no other ([ADR-0027](../adr/sign-in.md)), never takes one on the command line, and never prints one.
 - **Sessions and connections are seen by whom they are for.**
   A person sees each of their sessions with what it runs on, read from what the browser said of itself by SkillCDN's own reading and never by a second one here ([ADR-0290](../adr/sign-in.md)), where it signed in from and where it was last seen, the place as the proxy in front names it, and ends any;

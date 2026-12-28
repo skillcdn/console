@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { createSecrets, sealJson } from "../auth/secrets.js";
-import { openSignInTicket, sealSignInTicket, TICKET_TTL_MS } from "./tickets.js";
+import { openSignInTicket, sealSignInTicket, TICKET_TTL_MS, ticketRowId } from "./tickets.js";
 
 // The ticket of a sign-in at the front door (ADR-0362), by itself: what opens one, and the many
 // things that do not.
@@ -24,8 +24,9 @@ const account = {
   domain: "acme.test",
   email: undefined,
 };
-const sealed = (workspace = ONE): string =>
+const issued = (workspace = ONE) =>
   sealSignInTicket(deployment, { workspace, provider: "gh", account, challenge: CHALLENGE }, NOW);
+const sealed = (workspace = ONE): string => issued(workspace).sealed;
 
 describe("a sign-in ticket", () => {
   it("says who signed in, to the workspace it was sealed for, and nothing of a domain", () => {
@@ -68,17 +69,73 @@ describe("a sign-in ticket", () => {
     expect(TICKET_TTL_MS).toBe(60_000);
   });
 
-  it("opens under no other secret, and under the one the deployment had before while it is read", () => {
+  it("is sealed with what its row is written from: what names it, and its end", () => {
+    const ticket = issued();
+    expect(ticket.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    expect(ticket.expiresAt).toEqual(later(TICKET_TTL_MS));
+    expect(openSignInTicket(deployment, ONE, ticket.sealed, NOW)).toMatchObject({
+      id: ticket.id,
+      expiresAt: ticket.expiresAt,
+    });
+  });
+
+  it("names its row by the ticket as sealed, and by nothing its sealer could write in it", () => {
+    const ticket = issued();
+    expect(ticket.id).toBe(ticketRowId(ticket.sealed));
+    // The same words sealed again are another ticket, with another row.
+    expect(issued().id).not.toBe(ticket.id);
+    // Whoever holds the secret reads a ticket and seals a second that claims to be it, an id
+    // written wherever one could be: what opens names its own row, and not the first's.
+    const claimed = sealJson(
+      deployment,
+      "workspace-ticket",
+      {
+        id: ticket.id,
+        jti: ticket.id,
+        aud: ONE,
+        provider: "gh",
+        account: { accountId: "1002", login: "bob" },
+        challenge: CHALLENGE,
+        exp: ticket.expiresAt.getTime(),
+      },
+      ticket.expiresAt,
+    );
+    const opened = openSignInTicket(deployment, ONE, claimed, NOW);
+    expect(opened?.account.login).toBe("bob");
+    expect(opened?.id).toBe(ticketRowId(claimed));
+    expect(opened?.id).not.toBe(ticket.id);
+    // A ticket spelled another way, where a reader lenient with its letters still opens it, has
+    // no row either: the row is the ticket's letter for letter.
+    for (const spelled of [
+      `${ticket.sealed}=`,
+      ticket.sealed.replaceAll("-", "+").replaceAll("_", "/"),
+    ]) {
+      if (spelled !== ticket.sealed) {
+        expect(openSignInTicket(deployment, ONE, spelled, NOW)?.id).not.toBe(ticket.id);
+      }
+    }
+  });
+
+  it("opens under no other secret, the one the deployment had before among them", () => {
     const workspace = createSecrets(drawn());
     expect(openSignInTicket(workspace, ONE, sealed(), NOW)).toBeUndefined();
+    // A rotation reads everything else under the secret before (ADR-0127), and never a ticket:
+    // a secret is replaced because someone may have learned it, and a ticket says who signed in.
     const rotated = createSecrets(drawn(), before);
-    expect(openSignInTicket(rotated, ONE, sealed(), NOW)).toBeDefined();
+    expect(openSignInTicket(rotated, ONE, sealed(), NOW)).toBeUndefined();
+    expect(rotated.open("workspace-ticket", sealed())).toBeDefined();
+    // What the rotated deployment seals itself, it opens.
+    const fresh = sealSignInTicket(
+      rotated,
+      { workspace: ONE, provider: "gh", account, challenge: CHALLENGE },
+      NOW,
+    );
+    expect(openSignInTicket(rotated, ONE, fresh.sealed, NOW)).toBeDefined();
   });
 
   it("is nothing another purpose sealed, though the words are a ticket's", () => {
     const exp = NOW.getTime() + TICKET_TTL_MS;
     const words = {
-      jti: "0196f3a2-7c1e-7d4b-9a53-2f6c1b8e4d12",
       aud: ONE,
       provider: "gh",
       account: { accountId: "1001", login: "Alice" },
@@ -113,7 +170,6 @@ describe("a sign-in ticket", () => {
   it("is nothing where what was sealed is not a ticket's words", () => {
     const exp = NOW.getTime() + TICKET_TTL_MS;
     const words = {
-      jti: "0196f3a2-7c1e-7d4b-9a53-2f6c1b8e4d12",
       aud: ONE,
       provider: "gh",
       account: { accountId: "1001", login: "Alice" },
@@ -129,7 +185,7 @@ describe("a sign-in ticket", () => {
       );
     expect(open(words)).toBeDefined();
     for (const wrong of [
-      { ...words, jti: "one" },
+      { ...words, aud: 7 },
       { ...words, provider: "elsewhere" },
       { ...words, challenge: "short" },
       { ...words, account: { login: "Alice" } },

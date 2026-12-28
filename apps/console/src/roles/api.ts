@@ -23,6 +23,7 @@ import { Tokens } from "../auth/tokens.js";
 import { type AuthConfig, type Config, ConfigError } from "../config/config.js";
 import { createDatabase, type Database } from "../db/client.js";
 import { startEventListener } from "../db/listener.js";
+import { issueSignInTicket } from "../db/queries/sign-in-tickets.js";
 import { ensureWorkspace, type WorkspaceRecord } from "../db/queries/workspaces.js";
 import { createApp } from "../http/app.js";
 import { type AppAuth, createAccess } from "../http/auth.js";
@@ -562,6 +563,12 @@ export interface ApiUnit {
    */
   drain(): void;
   /**
+   * Writes down, in this unit's database, that the front door issued a sign-in ticket for its
+   * workspace (ADR-0362): the row without which no ticket signs anyone in here, whatever sealed
+   * it. For the front door's maker alone; no request of the unit's own reaches it.
+   */
+  issueSignInTicket(ticket: { readonly id: string; readonly expiresAt: Date }): Promise<void>;
+  /**
    * Releases everything the unit opened, in the order the role always closed them: the listener's
    * connection, the jobs, the plugins and their host, a thread of previews of its own, and the
    * pool last. Called after `drain`, once the requests in flight have finished.
@@ -745,6 +752,8 @@ async function wireApiUnit(
       shuttingDown = true;
       feed.close();
     },
+    issueSignInTicket: (ticket) =>
+      issueSignInTicket(database, { ...ticket, now: systemClock.now() }),
     async close() {
       await listener.close();
       await janitor?.close();
