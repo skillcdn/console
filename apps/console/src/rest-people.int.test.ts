@@ -14,6 +14,7 @@ import {
   restTeamsSchema,
   restTokenCreatedSchema,
   restWorkspaceSchema,
+  rollAvatar,
 } from "@skillcdn/console/api";
 import { eq } from "drizzle-orm";
 import { pino } from "pino";
@@ -580,6 +581,39 @@ describe("who sees whom (ADR-0035)", () => {
       expect(nobody.items).toEqual([]);
       expect(nobody.found).toBeUndefined();
       expect((await get(member, `${REST_ROUTES.people}?login=`)).status).toBe(400);
+      // An agent account is found so by its handle, with what it is called and drawn by. The row
+      // is written past the API, which would tell the workspace, and goes again at once.
+      const avatarParts = rollAvatar("mira");
+      const rows = drizzleOf(h.database);
+      const [asker] = await rows
+        .select({ workspaceId: peopleTable.workspaceId })
+        .from(peopleTable)
+        .where(eq(peopleTable.id, ownerId));
+      const [mira] = await rows
+        .insert(peopleTable)
+        .values({
+          workspaceId: asker?.workspaceId ?? "",
+          kind: "agent",
+          host: "gh",
+          login: "mira-acme",
+          handle: "mira",
+          avatarParts,
+          managerId: adminId,
+        })
+        .returning({ id: peopleTable.id });
+      try {
+        const agent = await readAs(restPeopleSchema, owner, `${REST_ROUTES.people}?login=@Mira`);
+        expect(agent.items).toEqual([]);
+        expect(agent.found).toMatchObject({
+          id: mira?.id,
+          login: "mira-acme",
+          kind: "agent",
+          handle: "mira",
+          avatarParts,
+        });
+      } finally {
+        await rows.delete(peopleTable).where(eq(peopleTable.id, mira?.id ?? ""));
+      }
       // The workspace's own events say who is in: not Bob's to read while narrowed.
       const events = await get(member, `${REST_ROUTES.events}?after=0`);
       expect(events.status).toBe(403);
