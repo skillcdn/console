@@ -44,6 +44,7 @@ What follows from it:
 - **A turn begins for what asks something of the account.**
   A signal wakes or waits ([ADR-0214](../adr/decisions-and-notifications.md)): work to begin, a comment, a decision, an answer and a verdict to give wake it; news of a task waits, and is read with whatever wakes the account next.
   At a messenger, what is said to the account wakes it, and everything else written where it is a member is gathered and handed over at an interval ([ADR-0216](../adr/messenger.md)).
+  What someone outside the console says to it is handed over gathered too, until the account answers there or says otherwise of the writer ([ADR-0354](../adr/messenger.md), [ADR-0355](../adr/messenger.md)).
 - **One event is told once, where its record is.**
   A task up for review wakes whoever judges it, with the words its run ended with, and the verdict is one act that tells the worker ([ADR-0215](../adr/runs-and-reviews.md));
   a judge who needs a person's word first asks it as a decision about the task, with no run, and is woken by the answer ([ADR-0255](../adr/runs-and-reviews.md)); nothing asks a member to say elsewhere what the board told.

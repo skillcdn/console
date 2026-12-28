@@ -3,6 +3,7 @@ import {
   MAX_AGENT_FOLLOWED,
   MAX_AGENT_LISTENED,
 } from "../limits.js";
+import { DISCORD_OUTSIDE } from "./discord-outsiders.js";
 import { discordFails, isSnowflake, momentOfSnowflake, snowflakeBefore } from "./discord-rest.js";
 import {
   GAP_MARKS,
@@ -14,6 +15,7 @@ import {
   gapWoke,
 } from "./messenger-gap.js";
 import { keep as keepLatest, toldAs, toldBy } from "./messenger-kept.js";
+import { outsidersKept, outsidersKeptFits } from "./messenger-outsiders.js";
 
 export { toldAs };
 
@@ -215,6 +217,8 @@ export function discordKeptFits(kept: Map<string, string>, now?: number): void {
     // The moments a gap is told by, and the marks of what woke while one is read (ADR-0325).
     const fits =
       gapKeptFits(name, value, toldThen) ??
+      // What is kept of what outsiders wrote (ADR-0354): counts, ids and moments.
+      outsidersKeptFits(DISCORD_OUTSIDE, name, value) ??
       (KEPT_ID.test(name)
         ? SNOWFLAKE.test(value)
         : KEPT_MESSAGE.test(name)
@@ -251,7 +255,8 @@ const keptApart = (name: string): boolean =>
   KEPT_DIRECT.test(name) ||
   KEPT_SAID.test(name) ||
   KEPT_UNSEEN.test(name) ||
-  gapKept(name);
+  gapKept(name) ||
+  outsidersKept(name);
 
 /**
  * The places kept under one kind of name, the latest kept first: the direct conversations the

@@ -5,6 +5,7 @@ import {
   MAX_RUNNER_GATHER_COUNT,
   MAX_RUNNER_LINE_LENGTH,
   MAX_RUNNER_OFFERS,
+  MAX_RUNNER_OUTSIDE_NAMED,
   MAX_TRANSCRIPT_ATTACHMENTS,
   MAX_TRANSCRIPT_BATCH,
   MAX_TRANSCRIPT_BATCH_BYTES,
@@ -27,6 +28,7 @@ import {
   type TranscriptKind,
   WAKE_SOURCE_REASONS,
   type WakeSourceReason,
+  WRITER_HOWS,
 } from "../vocabulary.js";
 import {
   accountNotesOf,
@@ -110,7 +112,12 @@ import type {
   WakeHost,
   WakeListen,
   WakeSource,
+  WakeWriterWord,
 } from "./types.js";
+
+/** An account at a messenger, as the console takes one a runner names: an id, never a name. */
+const WRITER_NAMED = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
 import {
   type Limited,
   limitWords,
@@ -1297,6 +1304,18 @@ export function createRunner(options: RunnerOptions): Runner {
   const gatherings = new Map<
     string,
     { reads: boolean; waiting: number; refused: number; at: number | undefined }
+  >();
+  /** What outsiders wrote to the account at each wake source's messenger in a day (ADR-0354), by its name, as the source last counted. */
+  const outsides = new Map<
+    string,
+    {
+      day: number;
+      messages: number;
+      wakes: number;
+      left: number;
+      waiting: number;
+      most: readonly { readonly writer: string; readonly messages: number }[];
+    }
   >();
   /**
    * The wake sources that show how the agent stands (ADR-0170), by name: the host each runs
@@ -4908,6 +4927,11 @@ export function createRunner(options: RunnerOptions): Runner {
           ? Math.max(0, Math.min(MAX_RUNNER_GATHER_COUNT, Math.trunc(count)))
           : 0;
       const at = gathering?.at;
+      // What outsiders wrote there in a day is said while the source listens, as counts and
+      // the accounts that wrote most, each held to what the console takes.
+      const outside = one.state === "connected" ? outsides.get(name) : undefined;
+      const tally = (count: number): number =>
+        Number.isFinite(count) ? Math.max(0, Math.min(9_999_999, Math.trunc(count))) : 0;
       return {
         name,
         state: one.state,
@@ -4925,6 +4949,23 @@ export function createRunner(options: RunnerOptions): Runner {
                   at === undefined || !Number.isFinite(at) || Math.abs(at) > 8.64e15
                     ? null
                     : new Date(at).toISOString(),
+              },
+            }),
+        ...(outside === undefined ||
+        !Number.isFinite(outside.day) ||
+        Math.abs(outside.day) > 8.64e15
+          ? {}
+          : {
+              outside: {
+                day: new Date(outside.day).toISOString(),
+                messages: tally(outside.messages),
+                wakes: tally(outside.wakes),
+                left: tally(outside.left),
+                waiting: tally(outside.waiting),
+                most: outside.most
+                  .filter((each) => WRITER_NAMED.test(each.writer))
+                  .slice(0, MAX_RUNNER_OUTSIDE_NAMED)
+                  .map((each) => ({ writer: each.writer, messages: tally(each.messages) })),
               },
             }),
       };
@@ -5461,6 +5502,30 @@ export function createRunner(options: RunnerOptions): Runner {
     return places;
   };
 
+  /** What each source was last handed of the account's words of writers, by its name, with the reading it was made of. */
+  const writersBy = new Map<
+    string,
+    { readonly of: RestListens | undefined; readonly words: readonly WakeWriterWord[] }
+  >();
+  /** What the account said of writers at one source's messenger (ADR-0355), as that source spells an account. */
+  const writerWordsOf = (source: WakeSource): readonly WakeWriterWord[] => {
+    const handed = writersBy.get(source.name);
+    if (handed !== undefined && handed.of === listens) {
+      return handed.words;
+    }
+    const words: readonly WakeWriterWord[] = (listens?.writers ?? []).flatMap((item) => {
+      const writer = item.source === source.name ? source.writer?.(item.writer) : undefined;
+      // A way of taking a writer this version does not know is no word: who wrote decides.
+      const how = WRITER_HOWS.find((one) => one === item.how);
+      const at = Date.parse(item.at);
+      return writer === undefined || how === undefined
+        ? []
+        : [{ writer, how, at: Number.isNaN(at) ? 0 : at }];
+    });
+    writersBy.set(source.name, { of: listens, words });
+    return words;
+  };
+
   /** What the wake sources have on their way to the console, and the wait for them as the runner ends. */
   const ending = sourcesEnd({
     quietMs: timing.sourcesEndMs,
@@ -5493,6 +5558,28 @@ export function createRunner(options: RunnerOptions): Runner {
     const host: WakeHost = {
       secret: async (name) => secretValues.get(name),
       listens: () => listensOf(source),
+      // What the account said of writers (ADR-0355), and what the desk says of what outsiders
+      // cost (ADR-0354), each the source's own where the desk says nothing.
+      writerWords: () => writerWordsOf(source),
+      ...(config.gather?.outsiders === undefined
+        ? {}
+        : {
+            outsiders: () => {
+              const said = config.gather?.outsiders;
+              return {
+                ...(said?.every === undefined ? {} : { every: said.every * 60_000 }),
+                ...(said?.hour === undefined ? {} : { hour: said.hour }),
+                ...(said?.day === undefined ? {} : { day: said.day }),
+              };
+            },
+          }),
+      // Whether a turn is under way, which an outsider's word does not break into, and
+      // whether a wake of a key waits to be handed to the agent still.
+      atWork: () => session?.turn === true,
+      holds: (key) => pending.some((signal) => signal.kind === "wake" && signal.key === key),
+      outside: (said) => {
+        outsides.set(source.name, { ...said });
+      },
       raise: async (raised) => {
         // The console takes so many wakes a runner raises itself within an hour (ADR-0132):
         // past that, what the sources raise is let go for a while, longer each time, and said

@@ -88,6 +88,12 @@ const MAX_STATUS_AFTER = 600;
  */
 export const MIN_GATHER_EVERY = 15;
 export const MAX_GATHER_EVERY = 24 * 60;
+/**
+ * The most wakes at once a desk may let one outsider cause within an hour, and outsiders
+ * altogether within a day (ADR-0354). Where it says none, the source's own: twenty and a hundred.
+ */
+export const MAX_OUTSIDERS_AN_HOUR = 600;
+export const MAX_OUTSIDERS_A_DAY = 10_000;
 /** How a status is shown: its emoji and its words, each the source's own where left out. */
 const statusLook = (most: number) =>
   z.optional(
@@ -305,6 +311,43 @@ export const runnerConfigSchema = z.object({
             z.gte(MIN_GATHER_EVERY, `is ${MIN_GATHER_EVERY} minutes at the least`),
             z.lte(MAX_GATHER_EVERY, `is ${MAX_GATHER_EVERY} minutes at the most`),
           ),
+      ),
+      /**
+       * What people outside the console write to the account (ADR-0354), which costs its
+       * manager turns nobody of the team asked for: `every` so many minutes it is handed
+       * over in one wake, left out every thirty; `hour` is how many wakes at once one such
+       * writer causes within an hour, in a conversation the account answered in or by its own
+       * word, left out twenty; and `day` how many all of them cause within a day, left out a
+       * hundred. Past either bound what they write is handed over gathered, and with 0 it
+       * always is. Whom the account takes how is its own to say, and no setting of the desk.
+       */
+      outsiders: z.optional(
+        z.strictObject({
+          every: z.optional(
+            z
+              .int("is a whole number of minutes")
+              .check(
+                z.gte(MIN_GATHER_EVERY, `is ${MIN_GATHER_EVERY} minutes at the least`),
+                z.lte(MAX_GATHER_EVERY, `is ${MAX_GATHER_EVERY} minutes at the most`),
+              ),
+          ),
+          hour: z.optional(
+            z
+              .int("is a whole number of wakes")
+              .check(
+                z.gte(0, "is 0 at the least"),
+                z.lte(MAX_OUTSIDERS_AN_HOUR, `is ${MAX_OUTSIDERS_AN_HOUR} at the most`),
+              ),
+          ),
+          day: z.optional(
+            z
+              .int("is a whole number of wakes")
+              .check(
+                z.gte(0, "is 0 at the least"),
+                z.lte(MAX_OUTSIDERS_A_DAY, `is ${MAX_OUTSIDERS_A_DAY} at the most`),
+              ),
+          ),
+        }),
       ),
     }),
   ),

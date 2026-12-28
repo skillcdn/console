@@ -3,6 +3,7 @@
 A page of [the runner's specification](../runner.md); what every wake source is to the runner is in [Wake sources](wake-sources.md).
 
 - **What wakes nobody is gathered, and handed over at an interval** ([ADR-0216](../../adr/messenger.md)).
+  What is said to the account by someone outside the console is gathered apart from this, by who wrote and at an interval of its own ([What people outside the console write](messenger-outsiders.md)).
   A message written in a conversation the member is in, in the conversation itself, outside any thread or sent to it too, that wakes nobody by the rules of [the source](slack.md#which-slack-messages-wake-the-agent) is noted by its conversation:
   the source keeps the moment of the oldest such message since it last handed the conversation over, whichever was noted first (`fresh:<conversation>`, among what it keeps, and with `gathered` never let go for the latest two thousand names, which a busy hour's wakes would otherwise do before the interval), and reads nothing for it.
   Not a message of a direct conversation, which wakes; not the member's own; not a reply in a thread the account does not follow, whose thread's first message says how many replies stand under it; and not in a conversation the account left out by its word (`console agent listen slack:C0123ABCD --off`).

@@ -22,6 +22,7 @@ import {
   MAX_AGENT_LISTENED,
   MAX_AGENT_SECRET_BYTES,
   MAX_AGENT_SECRET_NAME_LENGTH,
+  MAX_AGENT_WRITERS,
   MAX_BODY_LENGTH,
   MAX_CATEGORY_KEY_LENGTH,
   MAX_CATEGORY_NAME_LENGTH,
@@ -61,6 +62,7 @@ import {
   MAX_RUNNER_LASTING,
   MAX_RUNNER_LINE_LENGTH,
   MAX_RUNNER_OFFERS,
+  MAX_RUNNER_OUTSIDE_NAMED,
   MAX_RUNNER_PROGRAM_LENGTH,
   MAX_RUNNER_SOURCES,
   MAX_RUNNER_USAGE_WINDOWS,
@@ -144,6 +146,7 @@ import {
   TURN_ENDS,
   WAKE_SOURCE_STATES,
   WEEK_STARTS,
+  WRITER_HOWS,
 } from "./vocabulary.js";
 
 /** A line of text a person wrote: trimmed, bounded, and free of characters that hide. */
@@ -1100,6 +1103,7 @@ export const RESERVED_HANDLES: readonly string[] = [
   "messages",
   "say",
   "listen",
+  "hear",
   "tell",
   "interrupt",
   "stop",
@@ -1212,6 +1216,27 @@ const runnerGathering = z.object({
   refused: gatherCount,
   at: z.nullable(instant),
 });
+/** A count of messages or of wakes a runner says of a day: held to a number no day reaches. */
+const outsideCount = z.int().check(z.gte(0), z.lte(9_999_999));
+/** An account at a messenger, as that messenger spells its id: never a name. */
+const writerAccount = z.string().check(z.regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/));
+/**
+ * What people outside the console wrote to the account at a wake source's messenger in a day
+ * (ADR-0354), as its runner counts it: when the day began, how many messages they said to it,
+ * how many wakes those caused, a hand-over counted as one, how many were left by the account's
+ * own word, how many wait to be handed over, and who wrote most, by the account the messenger
+ * gives them. Counts and ids, never a word of a message nor a name.
+ */
+const runnerOutside = z.object({
+  day: instant,
+  messages: outsideCount,
+  wakes: outsideCount,
+  left: outsideCount,
+  waiting: outsideCount,
+  most: z
+    .array(z.object({ writer: writerAccount, messages: outsideCount }))
+    .check(z.maxLength(MAX_RUNNER_OUTSIDE_NAMED)),
+});
 /**
  * A wake source as its runner says it stands: by its module's name, since when, and why where it
  * does not listen, in the source's own words and by the name of the reason (`WAKE_SOURCE_REASONS`)
@@ -1225,6 +1250,8 @@ const runnerSource = z.object({
   reason: z.optional(z.string().check(z.regex(/^[a-z][a-z0-9_]{0,39}$/))),
   /** How its gathering stands, where it gathers and listens; left out otherwise. */
   gathering: z.optional(runnerGathering),
+  /** What outsiders wrote to the account there that day, where its source counts it; left out otherwise. */
+  outside: z.optional(runnerOutside),
 });
 /**
  * A job as its runner says it (ADR-0295): what the desk's `runner.json` names, a command the
@@ -1421,6 +1448,7 @@ export type RestOwnWakes = z.infer<typeof restOwnWakesSchema>;
 
 /** A wake source by its name, as `runner.json` names one and a wake's key begins with it. */
 const listenSource = z.string().check(z.regex(/^[a-z][a-z0-9-]{0,39}$/));
+
 /**
  * A place an agent account listens at (ADR-0190), as a wake's key names one after its source: a
  * conversation, or a thread of one after a colon, each spelled as a messenger spells an id or a
@@ -1440,15 +1468,35 @@ const listenPlace = z
  * let go, which is kept as said, since the account's runner follows a thread by itself too.
  */
 export const restListensInputSchema = z.object({
-  listens: z
-    .array(
-      z.object({
-        source: listenSource,
-        place: listenPlace,
-        off: z.optional(z.boolean()),
-      }),
-    )
-    .check(z.minLength(1), z.maxLength(MAX_AGENT_LISTENED)),
+  listens: z.optional(
+    z
+      .array(
+        z.object({
+          source: listenSource,
+          place: listenPlace,
+          off: z.optional(z.boolean()),
+        }),
+      )
+      .check(z.minLength(1), z.maxLength(MAX_AGENT_LISTENED)),
+  ),
+  /**
+   * What the account says of a writer at a messenger (ADR-0355), by the account that
+   * messenger gives them: how it takes what they say to it from now on. `now` wakes it at
+   * once, `gathered` has it handed over at an interval, `off` leaves it with a count, and
+   * `default` takes the word back, so that who they are decides again. One of the two lists
+   * is sent at the least.
+   */
+  writers: z.optional(
+    z
+      .array(
+        z.object({
+          source: listenSource,
+          writer: writerAccount,
+          how: z.enum([...WRITER_HOWS, "default"]),
+        }),
+      )
+      .check(z.minLength(1), z.maxLength(MAX_AGENT_WRITERS)),
+  ),
 });
 export type RestListensInput = z.infer<typeof restListensInputSchema>;
 
@@ -1473,6 +1521,14 @@ export type RestListen = z.infer<typeof restListenSchema>;
 export const restListensSchema = z.object({
   items: z.array(restListenSchema),
   revision: z.int().check(z.gte(0)),
+  /**
+   * What the account said of writers (ADR-0355), by source and account: how it takes each, and
+   * when it said so. How is read as a word, so that one a newer console keeps is shown as it
+   * came. Left out by a console of before these words.
+   */
+  writers: z.optional(
+    z.array(z.object({ source: z.string(), writer: z.string(), how: z.string(), at: instant })),
+  ),
 });
 export type RestListens = z.infer<typeof restListensSchema>;
 
@@ -1635,6 +1691,17 @@ export const restAgentRunnerSchema = z.object({
             waiting: z.int(),
             refused: z.int(),
             at: z.nullable(instant),
+          }),
+        ),
+        /** What outsiders wrote to the account there in a day (ADR-0354), where its runner said: left out otherwise. */
+        outside: z.optional(
+          z.object({
+            day: instant,
+            messages: z.int(),
+            wakes: z.int(),
+            left: z.int(),
+            waiting: z.int(),
+            most: z.array(z.object({ writer: z.string(), messages: z.int() })),
           }),
         ),
       }),

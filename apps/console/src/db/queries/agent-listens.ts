@@ -1,7 +1,7 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf } from "../client.js";
-import { agentListens, agentRunners } from "../schema.js";
+import { agentListens, agentRunners, agentWriters } from "../schema.js";
 import { lockedRunner } from "./agent-runners.js";
 import type { PersonRecord } from "./people.js";
 
@@ -21,10 +21,27 @@ export interface ListenRecord {
   readonly at: Date;
 }
 
-/** Where an account listens, with how many times it said so anew: what its runner's heartbeat is answered too. */
+/** How an account takes a writer at a messenger by its own word (ADR-0355), as its row says. */
+export interface WriterWordRecord {
+  readonly source: string;
+  /** The account the messenger gives the writer. */
+  readonly writer: string;
+  readonly how: string;
+  readonly at: Date;
+}
+
+/** Where an account listens and how it takes whom, with how many times it said either anew: what its runner's heartbeat is answered too. */
 export interface ListensRecord {
   readonly items: readonly ListenRecord[];
+  readonly writers: readonly WriterWordRecord[];
   readonly revision: number;
+}
+
+/** An account's word is kept of as many writers as it may say one of: one more is refused. */
+export class WriterWordError extends DomainError {
+  constructor() {
+    super("agent.too_many_writers", "the account said its word of as many writers as it may");
+  }
 }
 
 /** An account leaves as many conversations out as it may: one more is refused. */
@@ -57,7 +74,17 @@ export async function listensOf(database: Database, personId: string): Promise<L
     .from(agentListens)
     .where(eq(agentListens.personId, personId))
     .orderBy(asc(agentListens.source), asc(agentListens.place));
-  return { items: rows, revision: runner?.listens ?? 0 };
+  const writers = await db
+    .select({
+      source: agentWriters.source,
+      writer: agentWriters.writer,
+      how: agentWriters.how,
+      at: agentWriters.setAt,
+    })
+    .from(agentWriters)
+    .where(eq(agentWriters.personId, personId))
+    .orderBy(asc(agentWriters.source), asc(agentWriters.writer));
+  return { items: rows, writers, revision: runner?.listens ?? 0 };
 }
 
 /**
@@ -83,6 +110,14 @@ export async function sayListens(
       readonly place: string;
       readonly off?: boolean | undefined;
     }[];
+    /**
+     * What it says of writers (ADR-0355): how it takes each from now on, or `default`, which
+     * takes its word of one back. One more than `writersMost` is refused.
+     */
+    readonly writers?:
+      | readonly { readonly source: string; readonly writer: string; readonly how: string }[]
+      | undefined;
+    readonly writersMost?: number | undefined;
     /** The agent the account said it through, when with a token. */
     readonly agent: string | undefined;
     /** How many conversations an account leaves out, and how many threads and how many conversations followed its word is kept of; the package's bounds. */
@@ -167,6 +202,46 @@ export async function sayListens(
           set: row,
         });
       held.set(name, { source: said.source, place: said.place, off, setAt: now });
+    }
+    if (input.writers !== undefined && input.writers.length > 0) {
+      const most = input.writersMost ?? Number.MAX_SAFE_INTEGER;
+      const known = new Set(
+        (
+          await tx
+            .select({ source: agentWriters.source, writer: agentWriters.writer })
+            .from(agentWriters)
+            .where(eq(agentWriters.personId, account.id))
+        ).map((row) => nameOf(row.source, row.writer)),
+      );
+      for (const said of input.writers) {
+        const name = nameOf(said.source, said.writer);
+        if (said.how === "default") {
+          await tx
+            .delete(agentWriters)
+            .where(
+              and(
+                eq(agentWriters.personId, account.id),
+                eq(agentWriters.source, said.source),
+                eq(agentWriters.writer, said.writer),
+              ),
+            );
+          known.delete(name);
+          continue;
+        }
+        // A word let go of by itself would have someone the account left wake it again.
+        if (!known.has(name) && known.size >= most) {
+          throw new WriterWordError();
+        }
+        const row = { how: said.how, agent: input.agent ?? null, setAt: now };
+        await tx
+          .insert(agentWriters)
+          .values({ personId: account.id, source: said.source, writer: said.writer, ...row })
+          .onConflictDoUpdate({
+            target: [agentWriters.personId, agentWriters.source, agentWriters.writer],
+            set: row,
+          });
+        known.add(name);
+      }
     }
     await tx
       .update(agentRunners)

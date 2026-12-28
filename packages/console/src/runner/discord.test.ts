@@ -571,9 +571,12 @@ describe("the discord wake source", () => {
     expect(Object.fromEntries(t.kept)).toEqual({ [KEPT_LISTENED]: String(AT) });
     await t.event("MESSAGE_CREATE", typed({ ...own, id: idAt(8000), mentions: [{ id: BOT }] }));
     expect(t.raised).toHaveLength(0);
+    // And when it wrote there: what is written to it there next wakes it at once for a
+    // while, whoever writes it (ADR-0354).
     expect(Object.fromEntries(t.kept)).toEqual({
       [KEPT_LISTENED]: String(AT),
       [followedAs(CHANNEL)]: idAt(8000),
+      [`out:o:${CHANNEL}`]: String(AT - 8000),
     });
     // What wakes nobody there is noted by the first such message, until it is handed over.
     await t.event("MESSAGE_CREATE", typed({ id: idAt(7000) }));
@@ -586,7 +589,7 @@ describe("the discord wake source", () => {
     await t.event("THREAD_CREATE", threadOf({ newly_created: true }));
     await t.event("MESSAGE_CREATE", typed({ id: idAt(5000), channel_id: THREAD }));
     expect(t.raised).toHaveLength(0);
-    expect(t.kept.size).toBe(3);
+    expect(t.kept.size).toBe(4);
     // Its own message in a direct conversation keeps that conversation too.
     await t.event(
       "MESSAGE_CREATE",

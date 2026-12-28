@@ -791,7 +791,9 @@ describe("a wake from Discord, raised", () => {
       const t = machine([typed({ id: idAt(60_000) })], { writers: () => [] });
       await t.raise(mention(), [SERVER], AbortSignal.abort(why));
       expect(t.asked).toEqual([]);
-      expect(t.askedOf).toEqual([]);
+      // Who wrote is asked all the same where too many wait, in a wait of its own: whether
+      // the message wakes at all goes by it (ADR-0354), and a flood is where that matters.
+      expect(t.askedOf).toEqual(why === "stopped" ? [] : [[{ workspace: SERVER, account: TOM }]]);
       expect(t.lines()[2]).toBe(`# What was said there before it could not be read (${why})`);
     }
   });

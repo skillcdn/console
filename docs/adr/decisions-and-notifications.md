@@ -124,3 +124,13 @@ Why: an agent account reads what wakes it, and nothing wakes it for a mail or fo
 Rejected: a sentence in the desk's `AGENTS.md`, which every session of every account reads for what concerns one moment of a day (ADR-0174); a wake of its own at an hour of its own, one more turn a day; the console reading the accounts and waking the account for what arrived, which would hold the credentials of every account elsewhere (ADR-0087);
 a line that names the mailbox alone, since a notice comes at a git host or a service too and not every one is mailed.
 Spec: [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes"; [your-day.md](../../skills/running-an-agent/references/your-day.md), "Your day".
+
+## ADR-0356: A wake someone outside the console causes waits for its writer to be done and breaks into no turn
+
+A wake at a messenger caused by someone outside the console (ADR-0354) is raised once nothing more was written in that conversation for a quarter of a minute, a minute after the first message at the most, and brings what was written meanwhile: a burst is one wake.
+It is not raised while a turn of the account's is under way: it waits for the turn's end, ten minutes at the most.
+What was gathered and falls due in a turn is raised as a signal that waits (ADR-0214), read with whatever wakes the account next; where nothing does, a wake of one line brings it once the account is free.
+A member's message waits for none of this.
+Why: people write one thought in several messages, and every wake is a turn that reads everything again (ADR-0213); a stranger's words steering a turn move the account's work at a stranger's will.
+Rejected: every writer made to wait alike, a delay for the team that saves few turns; an outsider's wake dropped while the account works, which loses a conversation it is in; the gathered wake held until the account is idle, which a long turn makes hours.
+Spec: [runner/messenger-outsiders.md](../specs/runner/messenger-outsiders.md), "A wake at once of an outsider's" and "The hand-over".

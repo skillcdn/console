@@ -4,6 +4,7 @@ A page of [the runner's specification](../runner.md); what every wake source is 
 Written from Discord's documentation and tested against invented events and answers, as [the source](discord.md) is: what of it was seen at Discord, and what was not, is [one list](../../../skills/running-an-agent/references/what-was-not-seen-run-yet.md).
 
 - **What wakes nobody in a channel the account follows is gathered, and handed over at an interval** ([ADR-0216](../../adr/messenger.md), [ADR-0323](../../adr/messenger.md)).
+  What is said to the account by someone outside the console is gathered apart from this, by who wrote and at an interval of its own ([What people outside the console write](messenger-outsiders.md)).
   What is noted is in [Where the account listens at Discord](discord.md#where-the-account-listens-at-discord): a message written in a followed channel, outside its threads, that wakes nobody, by its channel (`fresh:<channel>`).
   The interval, how many conversations one wake reads and names, how many messages it carries of each, how much of each, and the wait for all it reads are those of every source that gathers ([What the `slack` wake source gathers](slack-gathering.md)); this page says what is Discord's own.
   - **When.**

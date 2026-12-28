@@ -1076,6 +1076,7 @@ function AgentListens(props: {
       <h2 className="sc-section-title">{words.title}</h2>
       <AgentListenList
         listens={found.value?.items}
+        writers={found.value?.writers}
         failed={found.failed !== undefined}
         services={props.services}
       />

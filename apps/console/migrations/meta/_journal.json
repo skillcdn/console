@@ -666,6 +666,13 @@
       "when": 1798457716199,
       "tag": "0094_workspace_public_lines",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1798458975739,
+      "tag": "0095_agent_writers",
+      "breakpoints": true
     }
   ]
 }

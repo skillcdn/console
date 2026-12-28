@@ -42,6 +42,7 @@ import type {
   RestEvents,
   RestGoal,
   RestListen,
+  RestListens,
   RestListing,
   RestMember,
   RestMention,
@@ -376,6 +377,8 @@ export function formatAgent(
   listens: readonly RestListen[] = [],
   /** How its conversation stands (ADR-0233, ADR-0265), where the asker reads its transcript. */
   conversation?: RestAgentConversation | undefined,
+  /** How it takes whom at a messenger by its own word (ADR-0355), where the asker reads that. */
+  writers: NonNullable<RestListens["writers"]> = [],
 ): string {
   const { runner } = agent;
   return [
@@ -454,6 +457,12 @@ export function formatAgent(
           `listens at a messenger, by its own word${listens.some((kept) => ["letGo", "eitherLeftOut"].includes(listenKindOf(kept))) ? " (a thread let go is followed again once the account writes there or is named there, which is not said here)" : ""}:`,
           ...listens.map((kept) => `  ${formatListenLine(kept)}`),
         ]),
+    ...(writers.length === 0
+      ? []
+      : [
+          "takes a writer at a messenger, by its own word (a supervisor of its own wakes it whatever it says):",
+          ...writers.map((word) => `  ${formatWriterLine(word)}`),
+        ]),
     agent.supervised
       ? "You supervise it: an administrator, or above it in the reporting line."
       : "You do not supervise it.",
@@ -493,9 +502,42 @@ export function formatWakeSource(source: NonNullable<RestAgentRunner["sources"]>
     source.state === "connected"
       ? `${source.name} connected since ${moment(source.since)}`
       : `${source.name} ${source.state}${why} since ${moment(source.since)}`;
-  return source.gathering === undefined
-    ? stands
-    : `${stands}, ${formatGathering(source.gathering, source.name)}`;
+  const gathered =
+    source.gathering === undefined
+      ? stands
+      : `${stands}, ${formatGathering(source.gathering, source.name)}`;
+  return source.outside === undefined ? gathered : `${gathered}; ${formatOutside(source.outside)}`;
+}
+
+/**
+ * What people outside the console wrote to an account at a wake source's messenger in a day
+ * (ADR-0354), as its runner last counted: how many messages, how many wakes those caused, how
+ * many it left by its own word, how many wait to be handed over, and who wrote most, by the
+ * account the messenger gives them. The day is the one every machine agrees on, from 00:00 UTC.
+ */
+export function formatOutside(
+  outside: NonNullable<NonNullable<RestAgentRunner["sources"]>[number]["outside"]>,
+): string {
+  const count = (many: number, what: string): string => `${many} ${what}${many === 1 ? "" : "s"}`;
+  const most = outside.most.map((one) => `${one.writer} ${one.messages}`).join(", ");
+  return [
+    `outside the console since ${moment(outside.day)}: ${count(outside.messages, "message")} in ${count(outside.wakes, "wake")}`,
+    ...(outside.left === 0 ? [] : [`${outside.left} left by its word`]),
+    ...(outside.waiting === 0 ? [] : [`${outside.waiting} waiting to be handed over`]),
+    ...(most === "" ? [] : [`most from ${most}`]),
+  ].join(", ");
+}
+
+/** How an account takes a writer by its own word (ADR-0355), in a few words. */
+const WRITER_TAKEN: Record<string, string> = {
+  now: "wakes you at once",
+  gathered: "handed to you gathered",
+  off: "left: neither woken for nor gathered, counted",
+};
+
+/** An account's word of a writer at a messenger (ADR-0355), a line as the command names one. */
+export function formatWriterLine(word: NonNullable<RestListens["writers"]>[number]): string {
+  return `${word.source}:${word.writer}  ${WRITER_TAKEN[word.how] ?? word.how}, since ${moment(word.at)}`;
 }
 
 /**

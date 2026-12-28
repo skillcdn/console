@@ -4,6 +4,7 @@ import {
   MAX_AGENT_CONVERSATIONS_FOLLOWED,
   MAX_AGENT_FOLLOWED,
   MAX_AGENT_LISTENED,
+  MAX_AGENT_WRITERS,
   REST_ROUTES,
   restListensSchema,
   restRunnerHeartbeatSchema,
@@ -45,6 +46,8 @@ const kept = async (headers: Record<string, string>, handle = "me") =>
   await readAs(restListensSchema, headers, agentPath(handle, "listens"));
 const placesOf = (listens: { items: { source: string; place: string; off: boolean }[] }) =>
   listens.items.map((item) => `${item.source}:${item.place}${item.off ? " off" : ""}`);
+const wordsOf = (listens: { writers?: { source: string; writer: string; how: string }[] }) =>
+  (listens.writers ?? []).map((one) => `${one.source}:${one.writer} ${one.how}`);
 /** Has a place said a minute earlier than it was: whether a later word counts anew shows then on a clock of any fineness. */
 const aMinuteEarlier = async (place: string) => {
   await drizzleOf(h.database).execute(
@@ -86,7 +89,7 @@ beforeAll(async () => {
 
 describe("where an agent account listens by its own word (ADR-0190, ADR-0216, ADR-0323)", () => {
   it("is nowhere until the account says, and the heartbeat counts no saying", async () => {
-    expect(await kept(bearer(command))).toEqual({ items: [], revision: 0 });
+    expect(await kept(bearer(command))).toEqual({ items: [], revision: 0, writers: [] });
     expect((await heartbeat()).listens).toBe(0);
   });
 
@@ -196,7 +199,7 @@ describe("where an agent account listens by its own word (ADR-0190, ADR-0216, AD
     expect(person.status).toBe(404);
     expect(await errorOf(person)).toBe("agent.not_found");
     // Another account's own is its own: Otis listens nowhere.
-    expect(await kept({ cookie: otis })).toEqual({ items: [], revision: 0 });
+    expect(await kept({ cookie: otis })).toEqual({ items: [], revision: 0, writers: [] });
   });
 
   it("is the account's own to say: no supervisor, no other account, no token it made and no other origin", async () => {
@@ -483,5 +486,172 @@ describe("where an agent account listens by its own word (ADR-0190, ADR-0216, AD
     });
     expect(large.status).toBe(413);
     expect(await kept(bearer(command))).toEqual(before);
+  });
+});
+
+describe("how an agent account takes a writer at a messenger by its own word (ADR-0355)", () => {
+  it("keeps its word of a writer, one word a writer, takes it back with default, and counts each saying", async () => {
+    const before = await kept(bearer(command));
+    expect(wordsOf(before)).toEqual([]);
+    const first = await said({
+      writers: [
+        { source: "slack", writer: "U0GUEST", how: "now" },
+        { source: "discord", writer: "111122223333444455", how: "off" },
+      ],
+    });
+    expect(wordsOf(first)).toEqual(["discord:111122223333444455 off", "slack:U0GUEST now"]);
+    expect(first.revision).toBe(before.revision + 1);
+    // A word of a writer moves no place it listens at.
+    expect(first.items).toEqual(before.items);
+    // Said another way, the word is replaced: a writer is taken one way.
+    const again = await said({
+      writers: [{ source: "slack", writer: "U0GUEST", how: "gathered" }],
+    });
+    expect(wordsOf(again)).toEqual(["discord:111122223333444455 off", "slack:U0GUEST gathered"]);
+    expect(again.revision).toBe(first.revision + 1);
+    // The same account at another messenger is another writer.
+    const other = await said({ writers: [{ source: "discord", writer: "U0GUEST", how: "now" }] });
+    expect(wordsOf(other)).toEqual([
+      "discord:111122223333444455 off",
+      "discord:U0GUEST now",
+      "slack:U0GUEST gathered",
+    ]);
+    // The heartbeat counts it with where it listens: the runner reads the list again once.
+    expect((await heartbeat()).listens).toBe(other.revision);
+    // Taken back, and one it said nothing of taken back the same: nothing is wrong with either.
+    const back = await said({
+      writers: [
+        { source: "slack", writer: "U0GUEST", how: "default" },
+        { source: "slack", writer: "U0NOBODY", how: "default" },
+      ],
+    });
+    expect(wordsOf(back)).toEqual(["discord:111122223333444455 off", "discord:U0GUEST now"]);
+    expect(back.revision).toBe(other.revision + 1);
+    // A place and a writer in one saying are kept together and counted once.
+    const both = await said({
+      listens: [{ source: "slack", place: "C0OPS", off: true }],
+      writers: [{ source: "discord", writer: "U0GUEST", how: "default" }],
+    });
+    expect(wordsOf(both)).toEqual(["discord:111122223333444455 off"]);
+    expect(placesOf(both)).toEqual(placesOf(before));
+    expect(both.revision).toBe(back.revision + 1);
+  });
+
+  it("is read by the account and its supervisors, and said by the account alone", async () => {
+    const own = await kept(bearer(command));
+    expect(wordsOf(own)).toEqual(["discord:111122223333444455 off"]);
+    expect(await kept({ cookie: alice }, "mira")).toEqual(own);
+    for (const cookie of [bob, otis]) {
+      expect((await get(cookie, agentPath("mira", "listens"))).status).toBe(403);
+    }
+    const one = { writers: [{ source: "slack", writer: "U0BOSS", how: "off" }] };
+    // A supervisor says nothing for it, and a token it made is not the account.
+    expect((await say(fromPages(alice), one)).status).toBe(404);
+    expect((await send(alice, "POST", agentPath("mira", "listens"), one)).status).toBe(404);
+    const token = (
+      await sendAs(restTokenCreatedSchema, mira, "POST", REST_ROUTES.tokens, { name: "a hand" })
+    ).secret;
+    const helper = await say(bearer(token), one);
+    expect(helper.status).toBe(403);
+    expect(await errorOf(helper)).toBe("agent.own_command");
+    expect((await say({ cookie: mira, origin: "https://elsewhere.example" }, one)).status).toBe(
+      403,
+    );
+    expect(await kept(bearer(command))).toEqual(own);
+    // Another account's word is its own.
+    const others = restListensSchema.parse(await (await say(fromPages(otis), one)).json());
+    expect(wordsOf(others)).toEqual(["slack:U0BOSS off"]);
+    expect(await kept(bearer(command))).toEqual(own);
+  });
+
+  it("reads a writer as data: an account as a messenger spells one, a way of the four, and nothing kept of a saying refused", async () => {
+    const before = await kept(bearer(command));
+    const writer = (value: unknown, how: unknown = "now", source: unknown = "slack") => ({
+      writers: [{ source, writer: value, how }],
+    });
+    for (const body of [
+      { writers: [] },
+      { writers: "slack:U0GUEST" },
+      { writers: [{ source: "slack", writer: "U0GUEST" }] },
+      { writers: [{ source: "slack", how: "now" }] },
+      { writers: [{ writer: "U0GUEST", how: "now" }] },
+      writer("U0GUEST", "now", "Slack"),
+      writer("U0GUEST", "now", "slack:U0GUEST"),
+      writer(""),
+      writer("U0 GUEST"),
+      writer("U0GUEST\nU0ELSE"),
+      writer("slack:U0GUEST"),
+      writer("@guest"),
+      writer("../U0GUEST"),
+      writer("U0GUEST<script>"),
+      writer(`U0GUEST${String.fromCodePoint(0x202e)}`),
+      writer("U".repeat(65)),
+      writer({ $ne: "" }),
+      writer("U0GUEST", "loud"),
+      writer("U0GUEST", ""),
+      writer("U0GUEST", "NOW"),
+      writer("U0GUEST", true),
+      {
+        writers: Array.from({ length: MAX_AGENT_WRITERS + 1 }, (_, index) => ({
+          source: "slack",
+          writer: `U0X${index}`,
+          how: "off",
+        })),
+      },
+      // A place that reads well beside a writer that does not: neither is kept.
+      {
+        listens: [{ source: "slack", place: "C0BESIDE", off: true }],
+        writers: [{ source: "slack", writer: "U0 GUEST", how: "now" }],
+      },
+    ]) {
+      const refused = await say(bearer(command), body);
+      expect(refused.status, JSON.stringify(body).slice(0, 80)).toBe(400);
+      expect(await errorOf(refused)).toBe("request.invalid");
+    }
+    expect(await kept(bearer(command))).toEqual(before);
+  });
+
+  it("keeps its word of so many writers, refuses one more whole, and makes room where one is taken back", async () => {
+    // Otis said its word of one already.
+    const before = await kept({ cookie: otis });
+    expect(wordsOf(before)).toEqual(["slack:U0BOSS off"]);
+    const sayAs = async (body: unknown) => await say(fromPages(otis), body);
+    const many = Array.from({ length: MAX_AGENT_WRITERS - 1 }, (_, index) => ({
+      source: "discord",
+      writer: String(100000000000000000n + BigInt(index)),
+      how: "gathered",
+    }));
+    const full = restListensSchema.parse(await (await sayAs({ writers: many })).json());
+    expect(full.writers?.length).toBe(MAX_AGENT_WRITERS);
+    // One more is refused, and with it the place said beside it: a saying is kept whole or not.
+    const more = await sayAs({
+      listens: [{ source: "slack", place: "C0BESIDE", off: true }],
+      writers: [{ source: "slack", writer: "U0MORE", how: "off" }],
+    });
+    expect(more.status).toBe(409);
+    expect(await errorOf(more)).toBe("agent.too_many_writers");
+    expect(await kept({ cookie: otis })).toEqual(full);
+    // One it said already is said another way, whatever is kept.
+    const changed = restListensSchema.parse(
+      await (await sayAs({ writers: [{ source: "slack", writer: "U0BOSS", how: "now" }] })).json(),
+    );
+    expect(wordsOf(changed)).toContain("slack:U0BOSS now");
+    expect(changed.writers?.length).toBe(MAX_AGENT_WRITERS);
+    // One taken back in the saying makes room for the one after it.
+    const swapped = restListensSchema.parse(
+      await (
+        await sayAs({
+          writers: [
+            { source: "slack", writer: "U0BOSS", how: "default" },
+            { source: "slack", writer: "U0MORE", how: "off" },
+          ],
+        })
+      ).json(),
+    );
+    expect(swapped.writers?.length).toBe(MAX_AGENT_WRITERS);
+    expect(wordsOf(swapped)).toContain("slack:U0MORE off");
+    expect(wordsOf(swapped)).not.toContain("slack:U0BOSS now");
+    // Nothing of Mira's moved.
+    expect(wordsOf(await kept(bearer(command)))).toEqual(["discord:111122223333444455 off"]);
   });
 });

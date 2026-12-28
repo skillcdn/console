@@ -222,6 +222,7 @@ import {
   formatNotificationSettings,
   formatNotifications,
   formatOptions,
+  formatOutside,
   formatOwnWakeLine,
   formatPackNoteClosed,
   formatPackNoteLeft,
@@ -266,6 +267,7 @@ import {
   formatWork,
   formatWorkspace,
   formatWorkspacePublic,
+  formatWriterLine,
   gathersWhere,
   type KeeperCalled,
   localized,
@@ -8308,6 +8310,78 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
   throw failed(`${nothing}${whose}`);
 };
 
+const AGENT_HEAR_USAGE =
+  "Name the writer by the account a wake names them by: console agent hear [<source>:<account>] [--now | --gathered | --off | --default]";
+
+// How an agent account takes what a writer at a messenger says to it is its own to say
+// (ADR-0355): at once, gathered, left with a count, or by who they are again. Kept with the
+// account at the console, as where it listens is, and taken by its runner with the next
+// heartbeat; with no argument, what it said and what outsiders wrote to it today. The wake
+// source the key begins with says whether the rest names an account, before the console is
+// asked.
+const agentHear = async (args: readonly string[], io: CliIo): Promise<number> => {
+  const { values, positionals } = parse(args, {
+    now: { type: "boolean" },
+    gathered: { type: "boolean" },
+    off: { type: "boolean" },
+    default: { type: "boolean" },
+  });
+  const said = (["now", "gathered", "off", "default"] as const).filter((how) => on(values, how));
+  const [key] = positionals;
+  if (positionals.length > 1 || said.length > 1 || (key === undefined) !== (said.length === 0)) {
+    throw misuse(AGENT_HEAR_USAGE);
+  }
+  const how = said[0];
+  if (key === undefined || how === undefined) {
+    const session = await open(io, values);
+    const [found, account] = await Promise.all([
+      session.client.listens("me"),
+      session.client.agent("me").catch(() => undefined),
+    ]);
+    const counted = (account?.runner?.sources ?? []).flatMap((source) =>
+      source.outside === undefined ? [] : [`${source.name}: ${formatOutside(source.outside)}`],
+    );
+    const words = found.writers ?? [];
+    answer(io, session, { writers: words, revision: found.revision }, () =>
+      [
+        words.length === 0
+          ? "You said nothing of any writer: who wrote decides. A member of the console wakes you at once, and so does a full member of your Slack workspace; what people outside the console say to you is handed to you gathered, every thirty minutes unless your runner.json says otherwise (gather.outsiders), and wakes you at once for an hour where you answered.\nTake a writer otherwise: console agent hear <source>:<account> --now | --gathered | --off"
+          : words.map(formatWriterLine).join("\n"),
+        ...counted,
+      ].join("\n"),
+    );
+    return EXIT.ok;
+  }
+  const named = /^([a-z][a-z0-9-]{0,39}):(.+)$/.exec(key);
+  const source =
+    named?.[1] === undefined ? undefined : ownRunnerModules({ user: "" }).wakeSources.get(named[1]);
+  if (named?.[2] === undefined || source?.writer === undefined) {
+    throw misuse(
+      `No wake source of this command takes a writer ${key.includes(":") ? `as ${key.slice(0, key.indexOf(":"))} names one` : "so"}. ${AGENT_HEAR_USAGE}`,
+    );
+  }
+  const writer = source.writer(named[2]);
+  if (writer === undefined) {
+    throw misuse(
+      `${named[2]} names no account as the ${source.name} wake source names one: by the id the messenger gives it, as a wake says who wrote, never by a name. ${AGENT_HEAR_USAGE}`,
+    );
+  }
+  const session = await open(io, values);
+  const found = await session.client.listen({ writers: [{ source: source.name, writer, how }] });
+  const taken = "Your runner takes it with its next heartbeat, within half a minute.";
+  const whom = `${source.name}:${writer}`;
+  answer(io, session, { writers: found.writers ?? [], revision: found.revision }, () =>
+    how === "now"
+      ? `What ${whom} says to you wakes you at once, within what your runner.json lets an outsider cause (gather.outsiders). ${taken}\nBy who they are again: console agent hear ${whom} --default`
+      : how === "gathered"
+        ? `What ${whom} says to you is handed to you gathered, with what others wrote, and wakes you at once nowhere. ${taken}\nBy who they are again: console agent hear ${whom} --default`
+        : how === "off"
+          ? `What ${whom} says to you is left: you are neither woken for it nor handed it, and it is counted. A supervisor of yours wakes you whatever you say of them. ${taken}\nHow many were left: console agent hear\nBy who they are again: console agent hear ${whom} --default`
+          : `Your word of ${whom} is taken back: who they are decides. ${taken}`,
+  );
+  return EXIT.ok;
+};
+
 const AGENT_LISTEN_USAGE =
   "Say where, as a wake's header names it after messenger: console agent listen [<source>:<conversation>[:<thread>]] [--off]";
 
@@ -9784,6 +9858,9 @@ const agent: Command = async (args, io) => {
   if (args[0] === "listen") {
     return agentListen(args.slice(1), io);
   }
+  if (args[0] === "hear") {
+    return agentHear(args.slice(1), io);
+  }
   if (args[0] === "invite") {
     return agentInvite(args.slice(1), io);
   }
@@ -9853,11 +9930,12 @@ const agent: Command = async (args, io) => {
     // nothing where the asker is neither.
     // How large its conversation is (ADR-0233), for whoever reads its transcript: read beside
     // where it listens, and left out where the asker does not.
-    const [listens, conversation] = await Promise.all([
+    // And how it takes whom there (ADR-0355), which the same answer holds.
+    const [said, conversation] = await Promise.all([
       session.client
         .listens(handle)
-        .then((kept) => kept.items)
-        .catch(() => []),
+        .then((kept) => ({ listens: kept.items, writers: kept.writers ?? [] }))
+        .catch(() => ({ listens: [], writers: [] })),
       found.supervised || found.hours !== undefined
         ? session.client
             .agentTurns(handle, { since: new Date(io.now()).toISOString(), limit: 1 })
@@ -9870,10 +9948,11 @@ const agent: Command = async (args, io) => {
       session,
       {
         ...found,
-        ...(listens.length === 0 ? {} : { listens }),
+        ...(said.listens.length === 0 ? {} : { listens: said.listens }),
+        ...(said.writers.length === 0 ? {} : { writers: said.writers }),
         ...(conversation === undefined ? {} : { conversation }),
       },
-      () => formatAgent(found, io.now(), listens, conversation),
+      () => formatAgent(found, io.now(), said.listens, conversation, said.writers),
     );
     return EXIT.ok;
   }

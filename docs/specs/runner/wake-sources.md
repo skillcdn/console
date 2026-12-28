@@ -12,6 +12,8 @@ interface WakeSource {
   run?(host: WakeHost, signal: AbortSignal): Promise<void>;
   /** The place the words after the source's name in a key name, a conversation or a thread of one; nothing for what names none. */
   place?(where: string): { conversation: string; thread?: string } | undefined;
+  /** The account the words after the source's name in a word of a writer name, as its wakes spell whoever wrote; nothing for what names none. */
+  writer?(named: string): string | undefined;
   /** Reads the latest of what was said where one of its wakes was raised, for `console agent messages`. */
   read?(
     host: Pick<WakeHost, "secret" | "fetch" | "writers">,
@@ -108,6 +110,16 @@ interface WakeHost {
   gatherEvery?(): number;
   /** Says how the source's gathering stands, in counts and a moment: what the heartbeat carries as `gathering` while the source listens. */
   gathers?(said: { reads: boolean; waiting: number; refused: number; at: number | undefined }): void;
+  /** What the account said of how it takes a writer, the writers of this source alone: asked at every message, as `listens` is. */
+  writerWords?(): readonly { writer: string; how: "now" | "gathered" | "off"; at: number }[];
+  /** What the desk says of what people outside the console write (`gather.outsiders`): the interval in milliseconds, and the wakes at once of one writer in an hour and of all of them in a day. */
+  outsiders?(): { every?: number; hour?: number; day?: number };
+  /** Whether a turn of the agent's is under way: what someone outside the console writes breaks into none. */
+  atWork?(): boolean;
+  /** Whether a wake this source raised under that key is not handed to the product yet. */
+  holds?(key: string): boolean;
+  /** Says the day's counts of what people outside the console wrote: what the heartbeat carries as `outside` while the source listens. */
+  outside?(said: { day: number; messages: number; wakes: number; left: number; waiting: number; most: { writer: string; messages: number }[] }): void;
   log(line: string): void;
   /**
    * Says how the source stands, for the account's page: listening, or not yet, with why in a few words, and as `reason` the name of it where it is one of these.
@@ -179,6 +191,7 @@ The runner gives the source its clock (`now`) and the interval the desk names (`
 A source says of a wake whether it waits (`waits`, [ADR-0214](../../adr/decisions-and-notifications.md)): the runner sends the word with the wake, and holds a wake that waits as [a signal that waits](how-a-signal-reaches-the-product.md).
 No wake is raised by an account's listening to a conversation whole, and the runner holds none to a share of the hour: of the wakes it raises, the console's own bound (above) is the one there is.
 `slack` and `discord` gather ([What the `slack` wake source gathers](slack-gathering.md), [What the `discord` wake source gathers](discord-gathering.md)), by one clock and within the same bounds.
+What people outside the console say to the account is gathered too, apart from that and at an interval of its own, by who wrote ([What people outside the console write](messenger-outsiders.md)).
 
 **What was written while nothing listened is brought once a source listens again** ([ADR-0325](../../adr/messenger.md)).
 A messenger sends nothing again that no connection of the source's heard: what was written while the runner was down, or its socket broken, would otherwise reach the agent only with the next message in the same place.

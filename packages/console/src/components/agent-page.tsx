@@ -44,6 +44,7 @@ import {
   type RestAgentSession,
   type RestAgentUsageWindow,
   type RestListen,
+  type RestListens,
   type RestPerson,
   type RestSignal,
   type RestTranscriptEvent,
@@ -3235,6 +3236,13 @@ export function AgentRunnerFacts(props: { readonly runner: RestAgentRunner | nul
                       <span className="sc-muted">{whyOf(source)}</span>
                     )}
                   </span>
+                  {source.outside !== undefined && outsideSaid(source.outside) && (
+                    <div className="sc-small sc-muted">
+                      {outsideLine(words.outside, source.outside)}
+                      {" · "}
+                      <Time iso={source.outside.day} precision="day" />
+                    </div>
+                  )}
                 </div>
               ))}
             </div>,
@@ -3363,9 +3371,44 @@ export function AgentElsewhereList(props: AgentElsewhereListProps) {
   );
 }
 
+type RunnerOutside = NonNullable<NonNullable<RestAgentRunner["sources"]>[number]["outside"]>;
+
+/** Whether a day's counts of a source say anything: a source nobody outside wrote at has no line. */
+const outsideSaid = (outside: RunnerOutside): boolean =>
+  outside.messages > 0 || outside.left > 0 || outside.waiting > 0;
+
+/**
+ * What people outside the console wrote to the account at a source in a day (ADR-0354), in a
+ * line: how many messages in how many wakes, then how many it left by its own word, how many
+ * wait to be handed over and who wrote most, each only where there is one. Counts, and the ids
+ * a messenger gives, which the runner sent and are shown as words.
+ */
+function outsideLine(
+  words: {
+    readonly counts: (messages: number, wakes: number) => string;
+    readonly left: (count: number) => string;
+    readonly waiting: (count: number) => string;
+    readonly most: (writers: string) => string;
+  },
+  outside: RunnerOutside,
+): string {
+  return [
+    words.counts(outside.messages, outside.wakes),
+    ...(outside.left > 0 ? [words.left(outside.left)] : []),
+    ...(outside.waiting > 0 ? [words.waiting(outside.waiting)] : []),
+    ...(outside.most.length > 0
+      ? [words.most(outside.most.map((one) => `${one.writer} (${one.messages})`).join(", "))]
+      : []),
+  ].join(" · ");
+}
+
+type WriterWord = NonNullable<RestListens["writers"]>[number];
+
 export interface AgentListenListProps {
   /** Where the account listens, as the console answered; left out until it did. */
   readonly listens: readonly RestListen[] | undefined;
+  /** How it takes whom at a messenger by its own word (ADR-0355); none from a console of before. */
+  readonly writers?: readonly WriterWord[] | undefined;
   /** Whether the read failed: said in the list's place, apart from an account that listens nowhere. */
   readonly failed?: boolean | undefined;
   /** The services of the workspace, by which a place at one of its messengers is opened there. */
@@ -3417,6 +3460,39 @@ function ListenGroup(props: {
   );
 }
 
+/** Whom the account takes another way than it would by itself (ADR-0355): a row a writer, by the account a messenger gives them, with how and the day it said so. */
+function WriterGroup(props: { readonly writers: readonly WriterWord[] }) {
+  const words = useWords().agents.page.settings.listens;
+  const { shown, rest, more } = usePaged(props.writers, SHORT_PAGE_SIZE);
+  if (props.writers.length === 0) {
+    return null;
+  }
+  return (
+    <section className="sc-agent-listen-group" aria-label={words.writers}>
+      <h3 className="sc-subtitle">
+        {words.writers} <span className="sc-column-count">{props.writers.length}</span>
+      </h3>
+      <ul className="sc-divided sc-agent-secret-list">
+        {shown.map((one) => {
+          const name = `${one.source}:${one.writer}`;
+          return (
+            <li key={name} className="sc-small sc-agent-secret">
+              <code className="sc-agent-listen-place">{name}</code>
+              <span className="sc-muted">
+                {/* A way a newer console keeps is shown as it came. */}
+                {wordOf(words.hows, one.how)}
+                {" · "}
+                <Time iso={one.at} precision="day" />
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <ShowMore rest={rest} pageSize={SHORT_PAGE_SIZE} onMore={more} />
+    </section>
+  );
+}
+
 /**
  * What an agent account said of where it listens at a messenger (ADR-0190, ADR-0216,
  * ADR-0323), to be read (ADR-0209): what it follows, then what it left out of what is gathered
@@ -3425,10 +3501,12 @@ function ListenGroup(props: {
  * at a messenger the workspace names is opened there from its row, since an id says nothing to
  * a person. Nothing here changes it, and the page names no command: what a page says is what is
  * needed, never who does it (ADR-0184). A place is a name the account sent, shown as words.
+ * Under them, whom it takes another way than it would by itself (ADR-0355), read the same.
  */
 export function AgentListenList(props: AgentListenListProps) {
   const words = useWords().agents.page.settings.listens;
   const { listens } = props;
+  const writers = props.writers ?? [];
   const order = useMemo(() => listensInOrder(listens ?? []), [listens]);
   return (
     <div>
@@ -3440,12 +3518,13 @@ export function AgentListenList(props: AgentListenListProps) {
         ) : (
           <Spinner label={words.loading} />
         )
-      ) : listens.length === 0 ? (
+      ) : listens.length === 0 && writers.length === 0 ? (
         <p className="sc-field-hint">{words.empty}</p>
       ) : (
         <div className="sc-agent-listens">
           <ListenGroup title={words.followed} listens={order.followed} services={props.services} />
           <ListenGroup title={words.left} listens={order.left} services={props.services} />
+          <WriterGroup writers={writers} />
         </div>
       )}
       <p className="sc-field-hint">{words.intro}</p>

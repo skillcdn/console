@@ -40,6 +40,7 @@ import {
   discordToCome,
   discordWriterOf,
 } from "./discord-message.js";
+import { DISCORD_OUTSIDE, discordTaken } from "./discord-outsiders.js";
 import {
   DISCORD_CHANNEL,
   type DiscordClient,
@@ -50,6 +51,7 @@ import {
   snowflakeBefore,
 } from "./discord-rest.js";
 import { gapMark, lateLine, saidTooAlone, saidTooOf, saidTooUnfit } from "./messenger-gap.js";
+import { askedOnce, outsidersOf } from "./messenger-outsiders.js";
 import { within } from "./messenger-reads.js";
 import {
   carriedOf,
@@ -234,6 +236,8 @@ interface Prior {
 
 /** What a wake is told of a read of a gap (ADR-0325), by whoever raises it. */
 export interface DiscordGapTold {
+  /** Whether whoever raises took the message already by who wrote it (`discordTaken`, ADR-0354): it is not taken twice. */
+  readonly judged?: boolean | undefined;
   /** The message reaches the agent late, read after a gap or by a gathering: its wake says so after its first line. */
   readonly late?: boolean | undefined;
   /**
@@ -766,6 +770,15 @@ export async function raiseDiscordWake(
   if (discordHas(host.kept, first, state?.awaited)) {
     return true;
   }
+  // Who wrote decides whether it wakes at once (ADR-0354): what is held for the hand-over, or
+  // left by the account's word, is nothing a wake is owed for. A read found it, of a gap or a
+  // gathering's, so it waits for no writer to be done.
+  if (gap.judged !== true) {
+    const how = await discordTaken(host, first, servers, reading);
+    if (how === "held" || how === "left") {
+      return true;
+    }
+  }
   // By Discord's clock, which its message's moment is of, where an answer of its said it.
   const late =
     gap.late === true
@@ -774,7 +787,7 @@ export async function raiseDiscordWake(
   const { parts, prior, heard } = await within(host, reading, async (until) => {
     // Who wrote, as the console says it (ADR-0164), is asked beside the read of the place and
     // not after it: a messenger that does not answer costs the wake's first line nothing.
-    const writer = writersOf(host, discordAccountsOf(message, servers), until);
+    const writer = writersOf(askedOnce(host), discordAccountsOf(message, servers), until);
     const heard = await placed(client, first, state, until);
     const { where } = heard;
     let hears: ReturnType<typeof discordHearsOf> | undefined;
@@ -939,6 +952,10 @@ export async function raiseDiscordWake(
   }
   if (prior.upTo !== undefined) {
     keepBrought(host.kept, where.id, prior.upTo);
+    // What an outsider wrote there before it the wake carried: it waits for no hand-over.
+    if (host.now !== undefined) {
+      outsidersOf(host, DISCORD_OUTSIDE).brought(where.id, prior.upTo);
+    }
   } else if (where.thread && !host.kept.has(broughtAs(where.id))) {
     // Nothing of the place was brought: a thread is kept by name all the same, which is how a
     // read after a gap finds it where no session names it any more (ADR-0325).

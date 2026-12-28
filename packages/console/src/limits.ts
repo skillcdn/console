@@ -160,6 +160,14 @@ export const OWN_WAKE_KEY = "wake";
 export const MAX_AGENT_LISTENED = 50;
 export const MAX_AGENT_FOLLOWED = 100;
 export const MAX_AGENT_CONVERSATIONS_FOLLOWED = 100;
+/**
+ * Of how many writers at its messengers an agent account's word is kept, of how it takes what
+ * they say to it (ADR-0355): one more is refused, since a word let go of by itself would have
+ * someone the account left wake it again. And how many writers a runner names as those who
+ * wrote most in a day.
+ */
+export const MAX_AGENT_WRITERS = 200;
+export const MAX_RUNNER_OUTSIDE_NAMED = 3;
 /** How many signals one page of an account's record carries when none is asked for, and the most it may. */
 /** How many files a supervisor sends with one tell, pictures among them, together within `MAX_FILE_BYTES`. */
 export const MAX_SIGNAL_ATTACHMENTS = 8;

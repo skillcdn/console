@@ -7,6 +7,7 @@ import {
   MAX_AGENT_CONVERSATIONS_FOLLOWED,
   MAX_AGENT_FOLLOWED,
   MAX_AGENT_LISTENED,
+  MAX_AGENT_WRITERS,
   MAX_FILE_BYTES,
   MAX_OWN_WAKE_DAYS,
   MAX_OWN_WAKES,
@@ -43,6 +44,7 @@ import {
   type ListensRecord,
   listensOf,
   sayListens,
+  WriterWordError,
 } from "../db/queries/agent-listens.js";
 import {
   findRunner,
@@ -173,6 +175,13 @@ const restListens = (kept: ListensRecord): RestListens => ({
     at: listen.at.toISOString(),
   })),
   revision: kept.revision,
+  // How the account takes whom by its own word (ADR-0355).
+  writers: kept.writers.map((one) => ({
+    source: one.source,
+    writer: one.writer,
+    how: one.how,
+    at: one.at.toISOString(),
+  })),
 });
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -313,10 +322,18 @@ export function registerAgentRunnerRest(
     if (!parsed.success) {
       return invalid(c, problemOf(parsed.error.issues));
     }
+    if (parsed.data.listens === undefined && parsed.data.writers === undefined) {
+      return invalid(c, "Say a place you listen at (listens) or a writer (writers).");
+    }
     try {
+      // How an account takes a writer is its own to say as well (ADR-0355), of anyone: who
+      // supervises it is asked when a message arrives, and a supervisor's word wakes it
+      // whatever stands here.
       const kept = await sayListens(database, {
         account: caller.person,
-        listens: parsed.data.listens,
+        listens: parsed.data.listens ?? [],
+        writers: parsed.data.writers,
+        writersMost: MAX_AGENT_WRITERS,
         agent: actorOf(caller).agent,
         conversations: MAX_AGENT_LISTENED,
         threads: MAX_AGENT_FOLLOWED,
@@ -330,6 +347,15 @@ export function registerAgentRunnerRest(
           errorBody(
             "agent.too_many_listens",
             `An account leaves at most ${MAX_AGENT_LISTENED} conversations out of what is gathered for it. Put one back first.`,
+          ),
+          409,
+        );
+      }
+      if (error instanceof WriterWordError) {
+        return c.json(
+          errorBody(
+            "agent.too_many_writers",
+            `An account's word is kept of at most ${MAX_AGENT_WRITERS} writers. Take one back first: console agent hear <source>:<account> --default`,
           ),
           409,
         );

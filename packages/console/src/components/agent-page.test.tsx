@@ -716,4 +716,88 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       "듣는 곳을 불러오지 못했습니다.",
     );
   });
+
+  it("lists whom the account takes another way by its own word, each with how, under where it listens (ADR-0355)", () => {
+    const writers = [
+      { source: "discord", writer: "111122223333444455", how: "off", at: WHEN },
+      { source: "slack", writer: "U0GUEST", how: "now", at: WHEN },
+      { source: "slack", writer: "U0VENDOR", how: "gathered", at: WHEN },
+      // A way a newer console keeps is shown as it came, and what it is called is shown as words.
+      { source: "<b>chat</b>", writer: "<i>one</i>", how: "later", at: WHEN },
+    ];
+    const listens = [{ source: "slack", place: "C0789IJKL", off: false, at: WHEN }];
+    const seen = drawn(<AgentListenList listens={listens} writers={writers} />);
+    const group =
+      /<section class="sc-agent-listen-group" aria-label="Writers">.*?<\/section>/.exec(
+        seen,
+      )?.[0] ?? "";
+    expect(group).toContain('Writers <span class="sc-column-count">4</span>');
+    expect(textOf(group)).toMatch(
+      /discord:111122223333444455\s*Not taken.*slack:U0GUEST\s*At once.*slack:U0VENDOR\s*Gathered.*later/,
+    );
+    expect(group).toContain("&lt;b&gt;chat&lt;/b&gt;:&lt;i&gt;one&lt;/i&gt;");
+    expect(group).not.toContain("<b>");
+    // A row of a writer opens nothing and changes nothing: no link, no button.
+    expect(group).not.toContain("<a ");
+    expect(group).not.toContain("<button");
+    // An account that listens nowhere by its word and said one of a writer shows the writer.
+    const alone = drawn(<AgentListenList listens={[]} writers={writers.slice(0, 1)} />);
+    expect(alone).not.toContain("Nowhere by its own word.");
+    expect(alone).toContain("discord:111122223333444455");
+    // A console of before these words answers none, and the page is as it was.
+    expect(drawn(<AgentListenList listens={listens} />)).not.toContain("Writers");
+    expect(drawn(<AgentListenList listens={listens} writers={[]} />)).not.toContain("Writers");
+    // More than a page of them is a press at a time.
+    const many = Array.from({ length: 15 }, (_, index) => ({
+      source: "slack",
+      writer: `U0X${index}`,
+      how: "off",
+      at: WHEN,
+    }));
+    expect(drawn(<AgentListenList listens={[]} writers={many} />)).toContain("sc-show-more");
+    const korean = textOf(drawnIn(KOREAN, <AgentListenList listens={listens} writers={writers} />));
+    expect(korean).toMatch(/작성자\s*4.*받지 않음.*바로 전달.*모아서 전달/);
+  });
+
+  it("says under a wake source what people outside the console wrote in a day, in counts (ADR-0354)", () => {
+    const outside = {
+      day: WHEN,
+      messages: 1000,
+      wakes: 2,
+      left: 40,
+      waiting: 3,
+      most: [
+        { writer: "U0GUEST", messages: 900 },
+        { writer: "<b>U0ODD</b>", messages: 60 },
+      ],
+    };
+    const facts = (said: typeof outside) => (
+      <AgentRunnerFacts
+        runner={{
+          ...runner,
+          sources: [{ name: "slack", state: "connected", since: WHEN, outside: said }],
+        }}
+      />
+    );
+    const seen = drawn(facts(outside));
+    expect(textOf(seen)).toContain(
+      "From outside the console: 1000 messages in 2 wakes · 40 not taken · 3 waiting · most from U0GUEST (900), &lt;b&gt;U0ODD&lt;/b&gt; (60) · ",
+    );
+    // An id a runner sent is shown as words.
+    expect(seen).not.toContain("<b>U0ODD");
+    expect(textOf(drawnIn(KOREAN, facts(outside)))).toContain(
+      "콘솔 밖에서 온 메시지 1000개, 깨움 2회 · 받지 않음 40개 · 전달 대기 3개 · 많이 보낸 계정 U0GUEST (900)",
+    );
+    // What is none is not said, and one is one.
+    const one = textOf(
+      drawn(facts({ ...outside, messages: 1, wakes: 1, left: 0, waiting: 0, most: [] })),
+    );
+    expect(one).toContain("From outside the console: 1 message in 1 wake · ");
+    expect(one).not.toContain("not taken");
+    expect(one).not.toContain("waiting ·");
+    expect(one).not.toContain("most from");
+    // A day nobody outside wrote in has no line.
+    const none = { ...outside, messages: 0, wakes: 0, left: 0, waiting: 0, most: [] };
+    expect(textOf(drawn(facts(none)))).not.toContain("outside the console");
+  });
 });

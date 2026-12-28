@@ -37,6 +37,7 @@ import {
   TASK_STATES,
   TRANSCRIPT_KINDS,
   WEEK_STARTS,
+  WRITER_HOWS,
 } from "@skillcdn/console/api";
 import { sql } from "drizzle-orm";
 import {
@@ -600,6 +601,14 @@ export const agentRunners = pgTable(
           why?: string;
           reason?: string;
           gathering?: { token: boolean; waiting: number; refused: number; at: string | null };
+          outside?: {
+            day: string;
+            messages: number;
+            wakes: number;
+            left: number;
+            waiting: number;
+            most: { writer: string; messages: number }[];
+          };
         }[]
       >(),
     /**
@@ -822,6 +831,31 @@ export const agentListens = pgTable(
     setAt: instant().notNull(),
   },
   (table) => [primaryKey({ columns: [table.personId, table.source, table.place] })],
+);
+
+/**
+ * How an agent account takes what a writer at a messenger says to it, by its own word
+ * (ADR-0355): the wake source by its name, the writer by the account that messenger gives
+ * them, an id and never a name, and how, at once, gathered or left. Said by the account, read
+ * by its runner and its supervisors. No row for a writer is who they are deciding.
+ */
+export const agentWriters = pgTable(
+  "agent_writers",
+  {
+    personId: uuid()
+      .notNull()
+      .references(() => people.id, { onDelete: "cascade" }),
+    source: text().notNull(),
+    writer: text().notNull(),
+    how: text().notNull(),
+    /** The agent the account said it through, when with a token. */
+    agent: text(),
+    setAt: instant().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.personId, table.source, table.writer] }),
+    check("agent_writers_how_check", sql`${table.how} in (${sql.raw(literals(WRITER_HOWS))})`),
+  ],
 );
 
 /**

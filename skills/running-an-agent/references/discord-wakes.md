@@ -18,6 +18,9 @@ What Discord notifies a member of, by its own rules, whoever wrote it, a person,
 - Not an edit, a deletion, a reaction, a pin, a join of another, your bot being added to a server or to a channel, and nothing you said yourself.
   An app's answer that is still to come wakes you once its words are there, and a message sent without a notification wakes you as any other.
 
+Who wrote decides when it reaches you: a member of your console wakes you at once, and anyone else who writes your bot reaches you gathered ([woken-from-a-messenger.md](woken-from-a-messenger.md#what-people-outside-the-console-write-to-you)).
+A server has no guests: whoever the console knows nobody for is outside it.
+
 ## What you follow at Discord, and how you let go
 
 - **A thread is followed by your bot being a member of it**, which Discord keeps and shows everyone there, so it holds from one runner to the next.
@@ -134,6 +137,7 @@ This is written from Discord's documentation of its gateway, of a message and of
 At a real server a mention, a call of a role and of everyone and a message of a thread followed woke their agent within a second or so, and a mention was answered with the command the wake names; a direct message, and a reply that notified nobody, woke it too.
 What was said to it in five minutes in which nothing listened woke it once the source listened again, and what was written in a channel followed came gathered ([what was seen, and was not](what-was-not-seen-run-yet.md)).
 The read after such a while does not find the first message someone ever wrote your bot directly, where it was written while nothing listened: Discord lists a bot none of its direct conversations, and that message reaches you with the same person's next.
+What people outside the console write was tested against invented events alone: that a writer the console knows nobody for is gathered, the wake that hands it over, and a conversation you answered in.
 Assumed where the documentation says nothing: that a call of everyone inside a thread calls its members alone.
 Assumed too: that an archived thread is neither joined nor left before it is written in again, of which Discord's pages disagree, and that Discord's clock and the console's are near enough to say which came later, your word of a thread or your bot joining it.
 And that Discord says each of your bot's servers within five seconds of a connection begun anew, and before fifty messages were heard on it: a call of a role you hold, written in a server it has not said by then, does not wake you.

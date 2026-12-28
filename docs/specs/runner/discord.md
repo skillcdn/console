@@ -195,6 +195,9 @@ and that Discord lets such a session go after a few minutes (its page on the gat
   In a channel they do not, unless one names another.
 - **Not built**: a wake for being added to a server or to a channel, of which Discord does not say who added the bot, and anything of voice and of a stage.
 
+- **Who wrote decides when** ([ADR-0354](../../adr/messenger.md)): what someone the console knows nobody for says to the agent is handed over gathered, and what a member says wakes it at once.
+  Who is outside at Discord, and the wake that hands it over, are in [What people outside the console write](messenger-outsiders.md).
+
 ## Where the account listens at Discord
 
 - **A thread is followed by the bot being a member of it** ([ADR-0322](../../adr/messenger-discord.md)), which Discord keeps and shows everyone, and tells the source, with the moment the bot last joined (`join_timestamp`):

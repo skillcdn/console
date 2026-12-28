@@ -1,4 +1,9 @@
-import type { AgentStateReason, TranscriptKind, WakeSourceReason } from "../vocabulary.js";
+import type {
+  AgentStateReason,
+  TranscriptKind,
+  WakeSourceReason,
+  WriterHow,
+} from "../vocabulary.js";
 import type { WakePart } from "../wake-text.js";
 
 // What the runner's modules are to one another (ADR-0085, docs/specs/runner.md): a driver speaks
@@ -601,6 +606,22 @@ export interface WakeListen {
   readonly at: number;
 }
 
+/**
+ * How an account takes what a writer at a messenger says to it, by its own word (ADR-0355):
+ * `now`, it wakes at once, someone outside the console too; `gathered`, it is handed over
+ * gathered, a member's too; `off`, it is neither, and counted. No word is the source's own
+ * rule: a member at once, an outsider gathered.
+ */
+export type { WriterHow };
+
+/** What an account said of a writer, as the console keeps it for a wake source: the account as the source spells one. */
+export interface WakeWriterWord {
+  readonly writer: string;
+  readonly how: WriterHow;
+  /** When it was said, in milliseconds since the epoch; `0` where nothing says. */
+  readonly at: number;
+}
+
 /** What a wake source is given of the runner and of the machine. */
 export interface WakeHost {
   /** A secret of the account's store, by name; nothing where it keeps none. */
@@ -613,6 +634,46 @@ export interface WakeHost {
    * `console agent listen`.
    */
   listens(): readonly WakeListen[];
+  /**
+   * What the account said of how it takes a writer (ADR-0355), the writers of this source
+   * alone, asked at every message as `listens` is. Left out by a host that keeps none: every
+   * writer is then taken by the source's own rule.
+   */
+  writerWords?(): readonly WakeWriterWord[];
+  /**
+   * What the desk says of what people outside the console write (`runner.json`,
+   * `gather.outsiders`, ADR-0354): how often it is handed over, in milliseconds, how many wakes
+   * at once one of them causes within an hour, and all of them within a day. Each left out is
+   * the source's own.
+   */
+  outsiders?(): {
+    readonly every?: number | undefined;
+    readonly hour?: number | undefined;
+    readonly day?: number | undefined;
+  };
+  /** Whether a turn of the agent's is under way: what someone outside the console writes breaks into none (ADR-0356). Left out by a host that cannot say. */
+  atWork?(): boolean;
+  /**
+   * Whether a wake this source raised under that key is not handed to the product yet: one that
+   * waits (ADR-0214) is held until something wakes the agent, and a source that raised one for
+   * want of a turn to break into looks here whether it was read. Left out by a host that
+   * cannot say, where a source raises nothing that waits for that reason.
+   */
+  holds?(key: string): boolean;
+  /**
+   * Says the day's counts of what people outside the console wrote to the account (ADR-0354),
+   * which the heartbeat carries while the source listens: counts, a moment and a few accounts
+   * by their ids, never a name and never a word of a message. Left out by a host that shows
+   * none.
+   */
+  outside?(said: {
+    readonly day: number;
+    readonly messages: number;
+    readonly wakes: number;
+    readonly left: number;
+    readonly waiting: number;
+    readonly most: readonly { readonly writer: string; readonly messages: number }[];
+  }): void;
   /**
    * Raises a wake: the console records it, and it reaches the agent in order, the source's own
    * lines under the session's mark and everything else as someone else's words. Answers
@@ -767,6 +828,13 @@ export interface WakeSource {
   place?(
     where: string,
   ): { readonly conversation: string; readonly thread?: string | undefined } | undefined;
+  /**
+   * The account the words after the source's name in a word of a writer name (ADR-0355), as the
+   * source's wakes spell whoever wrote, or nothing for what names none: asked by the account's
+   * own command before the console is told, and by the runner of what the console keeps. Left
+   * out by a source that takes every writer alike.
+   */
+  writer?(named: string): string | undefined;
   /**
    * Reads the latest of what was said where a wake of the source's was raised, named as the
    * wake's key names it after the source's own name: for the account's own command, where a wake

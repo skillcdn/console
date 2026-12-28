@@ -108,6 +108,12 @@ export interface Gathering {
   /** Says how the gathering stands: each time the clock looks, and once it gathered. */
   tell(): Promise<void>;
   /**
+   * How often it is handed over, in milliseconds, where that is another interval than the
+   * desk's for what wakes nobody (`gatherEveryOf`): what people outside the console wrote has
+   * one of its own (ADR-0354).
+   */
+  every?(): number;
+  /**
    * Whether the hand-over is held for now, by something else that reads the same messenger
    * within one limit on requests: a read of what was written while nothing listened, say
    * (`GapWatch.reads`). The interval is counted on from the look that hands over, not from
@@ -156,7 +162,7 @@ export function gatherClock(
       gathering.mark(now());
       return;
     }
-    if (at !== undefined && now() - at < gatherEveryOf(host)) {
+    if (at !== undefined && now() - at < (gathering.every?.() ?? gatherEveryOf(host))) {
       return;
     }
     // Held: the next look that is not hands over, and the interval is counted from that one.

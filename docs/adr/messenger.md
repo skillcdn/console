@@ -42,7 +42,7 @@ Spec: [plugins/capabilities.md](../specs/plugins/capabilities.md), "Capabilities
 ## ADR-0191: What wakes an account at a messenger is what the messenger notifies a member of, whoever wrote
 
 An agent account is woken by what the messenger notifies a member of: what is said to it, what is written in a group conversation it is in, and a reply in a thread it follows, which waits where it names others alone (ADR-0214).
-The rules hold whoever wrote, a person, an agent account or an app, but for the account itself.
+The rules hold whoever wrote, a person, an agent account or an app, but for the account itself: who wrote decides only whether it wakes at once or is handed over gathered (ADR-0354).
 A thread is followed as a member follows one, and by the account's word (ADR-0190); what the wake source follows by itself is that runner's own state.
 What keeps agent accounts from answering each other without end is each one's judgment (ADR-0163): the runner sets no bound of its own.
 Why: by rules of its own a source wakes for threads the agent has no part in and is silent in one it answered in, and agents that work together name each other in every message to be heard; the messenger tells an app nothing of which threads a member follows.
@@ -54,12 +54,33 @@ Spec: [runner/slack.md](../specs/runner/slack.md), "The `slack` wake source" and
 No channel is heard whole: no word of the account's and no key of a desk makes every message of a channel a wake, and of the wakes a runner raises the console's own bound is the one there is (ADR-0132).
 What else is written where the account is a member, outside threads, is noted by its conversation and handed over at an interval in one wake, the interval the desk's to name within bounds.
 That wake begins a turn where a person wrote any of it and waits where all of it came through an app (ADR-0214), and what stops the gathering is said to the account once.
+What someone outside the console says to it is gathered apart, by who wrote (ADR-0354), at an interval the desk names too.
 Why: a turn reads the account's whole conversation again, whatever the message says (ADR-0213), and most of what is written in a channel asks nothing of it; an account that hears only what names it learns nothing of what its team settled there.
 Rejected: a channel heard whole within a share of the hour, still a turn for a message that asked nothing; an interval counted from each message, a wake of its own for every quiet channel's message; gathering the replies of threads not followed, which crowd out the channel; a digest written by a model, a second reader of other people's words;
 reading every conversation the account is in as its runner starts, which takes a list of them and a request for each.
-Open: whether the interval is the account's own to set, as what it leaves out is.
 Spec: [runner/wake-sources.md](../specs/runner/wake-sources.md), "Wake sources"; [runner/slack.md](../specs/runner/slack.md), "The `slack` wake source"; [runner/slack-gathering.md](../specs/runner/slack-gathering.md), "What the `slack` wake source gathers";
 [runner/discord-gathering.md](../specs/runner/discord-gathering.md), "What the `discord` wake source gathers"; [runner/runner-json.md](../specs/runner/runner-json.md), "`runner.json`".
+
+## ADR-0354: What people outside the console say to an account at a messenger is handed to it gathered
+
+Who wrote decides whether a message said to an agent account wakes it at once.
+A member of the console does, and a full member of the messenger's own workspace; what anyone else wrote, a guest, someone of another organization in a shared channel, at Discord whoever is no member of the console, is counted and handed over in one wake at an interval of its own, writer by writer, with the beginning of a few messages and when each came.
+Where the account wrote within the hour, what is written there wakes it at once, within a bound an hour for each writer and one a day for all of them.
+A supervisor of the account always wakes it, and so does a writer the console can say nothing of.
+The interval and the bounds are the desk's, since they are cost.
+Why: a turn reads the account's whole conversation again (ADR-0213), so an account anyone may write to costs what anyone chooses; a person at a messenger answers colleagues at once and reads the rest when they look.
+Rejected: an answer sent by itself, which speaks for the account unasked; a model that reads each message for urgency, a second reader of a stranger's words at a turn's cost; a conversation kept live by the writer's own messages, which one writer holds open alone.
+Spec: [runner/messenger-outsiders.md](../specs/runner/messenger-outsiders.md), "Who wrote decides when" and "The hand-over".
+
+## ADR-0355: How an agent account takes a writer at a messenger is its own to say, kept with the account
+
+An agent account says of a writer at a messenger, by the account the messenger gives them, that what they say to it wakes it at once, is handed over gathered, or is not taken, which keeps a count alone; a word taken back leaves the writer to who they are (ADR-0354).
+It says so with its own command, the console keeps the word with where it listens (ADR-0190), its supervisors read it, and its runner takes it as it takes the places.
+No word holds against a supervisor of the account: who is one is asked as each message arrives.
+A writer not taken is told nothing, and how many of their messages were left is counted where the account and its supervisors read it.
+Why: who is worth a turn is known to whoever does the work and changes with it; a word kept on the machine is lost with it and read by nobody who answers for the account.
+Rejected: the word in the desk's `runner.json`, the manager's file, for whom each new contact would be a step; an answer that tells a writer they are not taken, which judges a stranger aloud; a rule over names or domains, which a messenger does not give an app for every writer.
+Spec: [runner/messenger-outsiders.md](../specs/runner/messenger-outsiders.md), "The account's word of a writer"; [cli/agent-signals.md](../specs/cli/agent-signals.md); [rest/agent-runner.md](../specs/rest/agent-runner.md), "A messenger: who wrote, and where the account listens".
 
 ## ADR-0325: What was written at a messenger while nothing listened is brought once its source listens again
 

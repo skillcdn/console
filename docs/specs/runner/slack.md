@@ -78,6 +78,9 @@ it is tested against invented answers, and was not seen in a workspace.
   A joining is told once: the two ways the messenger says one, and either come again, are one within five minutes, by the moment the source keeps for the channel (`joined:<conversation>`), which is the event's own, or the second it was sent in where it names none; where the console did not take the wake, nothing is kept.
   Where the member joined by itself, where nothing names who added it, or where the event does not say which member it was delivered for, nobody is woken.
 
+- **Who wrote decides when** ([ADR-0354](../../adr/messenger.md)): what someone outside the console says to the agent, a guest of the workspace or an account of another one, is handed over gathered, and what a member says wakes it at once.
+  Who is outside at Slack, what the source asks Slack for it, and the wake that hands it over are in [What people outside the console write](messenger-outsiders.md).
+
 ## What was written at Slack while nothing listened
 
 - **What was written while nothing listened is read once the source listens again** ([ADR-0325](../../adr/messenger.md)), by the moments and the rules every source has for it ([Wake sources](wake-sources.md)): the runner down, its machine asleep or the socket broken, for ten seconds or more, or a socket this runner saw break, however soon the next stands.

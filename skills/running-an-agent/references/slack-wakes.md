@@ -15,6 +15,9 @@ What the messenger notifies a member of, by the messenger's own rules, whoever w
 - Not a reply in a thread you do not follow, not an edit, a join of another, a deletion or a reaction, and nothing you said yourself.
   And not, at once, what is written in a channel without naming you: that reaches you gathered ([below](#what-reaches-you-gathered)).
 
+Who wrote decides when it reaches you: a member of your console and a full member of your workspace wake you at once, and a guest or someone of another organization in a shared channel reaches you gathered ([woken-from-a-messenger.md](woken-from-a-messenger.md#what-people-outside-the-console-write-to-you)).
+A guest is told from a full member with the user scope `users:read` of [your app](slack-app.md): without it each is taken as a full member, and your runner's log says so once.
+
 ## Where one message wakes several agents
 
 In a group conversation every agent account is woken by one message, in a channel every one it names or calls, and in a thread every one that follows it, whoever wrote, another of you too; none sees what another is about to answer.

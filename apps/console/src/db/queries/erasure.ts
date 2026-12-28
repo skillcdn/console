@@ -13,6 +13,7 @@ import {
   agentSecrets,
   agentSignals,
   agentWakes,
+  agentWriters,
   comments,
   connectRequests,
   events,
@@ -134,6 +135,8 @@ export async function erasePerson(
     await tx.delete(agentInvitations).where(eq(agentInvitations.personId, personId));
     await tx.delete(agentAccounts).where(eq(agentAccounts.personId, personId));
     await tx.delete(agentListens).where(eq(agentListens.personId, personId));
+    // And how it took whom there: the ids a messenger gives other people.
+    await tx.delete(agentWriters).where(eq(agentWriters.personId, personId));
     await tx.delete(agentSecretOffers).where(eq(agentSecretOffers.personId, personId));
     await tx.delete(agentSecretAccesses).where(eq(agentSecretAccesses.personId, personId));
     await tx.delete(agentSecrets).where(eq(agentSecrets.personId, personId));

@@ -144,6 +144,7 @@ export {
   MAX_AGENT_SECRETS,
   MAX_AGENT_SESSIONS_PER_HOUR,
   MAX_AGENT_STATE_CHANGES_PER_HOUR,
+  MAX_AGENT_WRITERS,
   MAX_ARTIFACTS_PER_RUN,
   MAX_BODY_DIFF_LENGTH,
   MAX_BODY_DIFF_LINE_LENGTH,
@@ -1005,5 +1006,6 @@ export {
   type WakeSourceState,
   WEEK_STARTS,
   type WeekStart,
+  WRITER_HOWS,
 } from "./vocabulary.js";
 export { type WakePart, wakePartsOf, wakeTextOf } from "./wake-text.js";

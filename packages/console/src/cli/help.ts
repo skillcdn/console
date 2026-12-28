@@ -10,6 +10,7 @@ import {
   MAX_AGENT_SECRET_BYTES,
   MAX_AGENT_SECRET_NAME_LENGTH,
   MAX_AGENT_SECRETS,
+  MAX_AGENT_WRITERS,
   MAX_ARTIFACTS_PER_RUN,
   MAX_BODY_LENGTH,
   MAX_CATEGORIES,
@@ -466,6 +467,10 @@ const SKILLS_AS_DATA: PageHelp = {
   ],
 };
 
+/** What two forms of `agent` are, in the list of its forms: one line for both. */
+const AGENT_HEARS =
+  "The account's own: where it listens at a messenger, and how it takes each writer.";
+
 export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
   login: {
     usage:
@@ -689,7 +694,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         synopsis: "Makes an agent account, for an administrator.",
         about: [
           "Makes an agent account, for an administrator (ADR-0084): a member of its own, which signs in through the identity provider as itself. The member's row is written at once, so that work is assigned to it before anyone signed in as it. It is made in no project (ADR-0181): a private one lists it with console member add, and its setup waits on its record as the console's first message to it. The pages make one from proposals: Agents, Add an agent account.",
-          "<handle>: what it is called by, which never changes.\n--login: the account it will sign in with, a login at the git host or an address at Google, which its setup finds there; where the workspace names its identity service and none is said, it is made of the workspace's short name, the handle and its domain. --host says the provider where the login's shape does not.\n--name, the handle capitalized when left out; --title, what it does; --manager, whom it reports to, you when left out.\n--seed: what its avatar is rolled from.\n--convert: a member who carries the login already becomes the account, for good, with everything they did and their role; without it such a login is refused.",
+          "<handle>: what it is called by, which never changes.\n--login: the account it will sign in with, a login at the git host or an address at Google, which its setup finds there; where the workspace names its identity service and none is said, it is made of the workspace's short name, the handle and its domain. --host says the provider where the login's shape does not.\n--name, the handle capitalized when left out; --title, what it does; --manager, whom it reports to, you when left out.\n--seed: its avatar's seed.\n--convert: a member who carries the login already becomes the account, for good, with everything they did and their role; without it such a login is refused.",
           "At a git host the console asks the organization which account the login is and binds the row to it (ADR-0126): the answer says confirmed, and that account alone is let in; or not confirmed, and the account is let in once it is a member there. Where this console reads no organization at the host, whoever holds the login is let in until the account has signed in.",
         ].join("\n\n"),
         limits: [
@@ -792,8 +797,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       },
       listen: {
         usage: "agent listen [<source>:<conversation>[:<thread>]] [--off]",
-        synopsis:
-          "The account's own: a thread or a conversation it follows, a conversation it leaves out.",
+        synopsis: AGENT_HEARS,
         about: [
           "The account's own (ADR-0190, ADR-0216), on the command signed in as the account: what it says of where it listens at a messenger, asking nobody. A place is named as a wake's header names it after messenger:, by the ids the messenger gives it, never by a name.",
           "listen slack:C0123ABCD:1762800000.000100: it follows that thread, and a reply there wakes it. A thread it began, answered in or was named in it follows already. With --off the thread is let go, until the agent writes or is named there again. At Discord (discord:<channel>:<id>) to follow a thread is to be its member: its runner joins it, and leaves it with --off; a message's id stands for a thread begun from it later.\nlisten slack:C0123ABCD --off: that conversation is left out of what is gathered. Without --off it is followed, which puts one left out back, and at Discord has a channel gathered.\nAlone, it lists what the account said, a line each, with since when.",
@@ -806,6 +810,21 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           "agent.not_found: only an agent account says where it listens",
           "agent.own_command: said by the account itself, signed in, not with a token it made",
           "agent.too_many_listens: the account leaves as many conversations out as it may; put one back first",
+        ],
+      },
+      hear: {
+        usage: "agent hear [<source>:<account>] [--now | --gathered | --off | --default]",
+        synopsis: AGENT_HEARS,
+        about: [
+          "The account's own (ADR-0354, ADR-0355), on the command signed in as the account. Who wrote decides whether what is said to it wakes it at once: a member of the console does, a person or an agent account, and so does a full member of its Slack workspace. What people outside the console say to it, a guest at Slack, someone of another company in a shared channel, at Discord whoever is no member of the console, is handed to it gathered in one wake, every thirty minutes: writer by writer, how many messages, when, and the beginning of the first and the latest. Where the account answered, what is written there wakes it at once for an hour after its last word. Where the console cannot say who wrote, the message wakes it as before.",
+          "A writer is named as a wake names who wrote, by the account the messenger gives them, never by a name: hear slack:U0123ABCD, hear discord:123456789012345678.\n--now: what they say to it wakes it at once.\n--gathered: it is handed over gathered, and wakes at once nowhere.\n--off: it is left, neither woken for nor gathered; how many were left is counted.\n--default: the word is taken back, and who they are decides.\nAlone, it lists what the account said, and what outsiders wrote to it today: how many messages, in how many wakes, who wrote most.",
+          "A supervisor of the account wakes it at once whatever it says of them. Its manager bounds what outsiders cost in the desk's runner.json, gather.outsiders: every, the minutes between two hand-overs, 15 at the least; hour, how many wakes at once one outsider causes within an hour, 20 unless said; day, how many all of them cause within a day, 100 unless said. Past a bound what they write is handed over gathered. Its supervisors read the words and the counts with console agent <handle>.",
+        ].join("\n\n"),
+        limits: [`its word of up to ${MAX_AGENT_WRITERS} writers`],
+        refusals: [
+          "agent.not_found: only an agent account says how it takes a writer",
+          "agent.own_command: said by the account itself, signed in, not with a token it made",
+          "agent.too_many_writers: its word is kept of as many writers as it may; take one back with --default first",
         ],
       },
       secrets: AGENT_SECRETS,
@@ -1639,7 +1658,7 @@ export const COMMAND_GROUPS: readonly {
       },
       {
         commands: ["agents", "agent"],
-        says: "the agent accounts; one, or tell, stop, restart, reset, wake, set, signals, turns, messages, say, listen, invite",
+        says: "the agent accounts; one, or tell, stop, restart, reset, wake, set, signals, turns, messages, say, listen, hear, invite",
       },
       {
         commands: ["secrets", "secret"],
@@ -1753,16 +1772,19 @@ function renderPage(
   return `${parts.join("\n")}\n`;
 }
 
-/** The forms of a command that have a page, the words that open one page on one line, in the table's order. */
+/**
+ * The forms of a command that have a page, in the table's order: the words that open one page
+ * on one line, and those whose pages say the same of themselves in a line, which is said once.
+ */
 function formLines(name: string, forms: Readonly<Record<string, PageHelp>>): string[] {
-  const byPage = new Map<PageHelp, string[]>();
+  const bySynopsis = new Map<string, string[]>();
   for (const [word, page] of Object.entries(forms)) {
-    byPage.set(page, [...(byPage.get(page) ?? []), word]);
+    bySynopsis.set(page.synopsis, [...(bySynopsis.get(page.synopsis) ?? []), word]);
   }
   return [
     "",
     `Its other forms, each in full with console help ${name} <form>:`,
-    ...[...byPage].map(([page, words]) => `  ${words.join(", ")}: ${page.synopsis}`),
+    ...[...bySynopsis].map(([synopsis, words]) => `  ${words.join(", ")}: ${synopsis}`),
   ];
 }
 

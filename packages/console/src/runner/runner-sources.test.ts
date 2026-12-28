@@ -659,6 +659,27 @@ describe.concurrent("the runner", () => {
     setup({ config: { gather: { every: 30 } }, sources: [said.source] });
     expect((await said.host()).gatherEvery?.()).toBe(30 * 60_000);
   });
+
+  it("gives a wake source what the desk says outsiders may cost, and says whether a turn is under way (ADR-0354)", async ({
+    setup,
+  }) => {
+    const own = listening();
+    setup({ sources: [own.source] });
+    const first = await own.host();
+    // The source's own bounds where the desk says none; no turn is under way, nothing waits.
+    expect(first.outsiders).toBeUndefined();
+    expect(first.atWork?.()).toBe(false);
+    expect(first.holds?.("chat:outside")).toBe(false);
+    expect(first.writerWords?.()).toEqual([]);
+
+    const said = listening();
+    setup({
+      config: { gather: { outsiders: { every: 20, hour: 5 } } },
+      sources: [said.source],
+    });
+    // The interval in milliseconds, as a source counts, and only what the desk said.
+    expect((await said.host()).outsiders?.()).toEqual({ every: 20 * 60_000, hour: 5 });
+  });
 });
 
 describe.concurrent("the runner, of what it keeps on the machine (ADR-0166)", () => {

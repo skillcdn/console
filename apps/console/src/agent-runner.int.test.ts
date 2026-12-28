@@ -242,6 +242,67 @@ describe("an agent account's runner (ADR-0085)", () => {
     expect((await agentOf({ cookie: alice })).runner?.sources).toEqual([
       { name: "slack", state: "connected", since, gathering },
     ]);
+    // What people outside the console wrote to it in a day (ADR-0354), in counts and the ids
+    // a messenger gives: kept and answered as it was said, with the source.
+    const outside = {
+      day: since,
+      messages: 1000,
+      wakes: 2,
+      left: 40,
+      waiting: 3,
+      most: [
+        { writer: "U0GUEST", messages: 900 },
+        { writer: "111122223333444455", messages: 60 },
+      ],
+    };
+    await heartbeat({
+      reason: "resumed",
+      sources: [{ name: "slack", state: "connected", since, gathering, outside }],
+    });
+    expect((await agentOf({ cookie: alice })).runner?.sources).toEqual([
+      { name: "slack", state: "connected", since, gathering, outside },
+    ]);
+    expect((await agentOf(bearer(command))).runner?.sources?.[0]?.outside).toEqual(outside);
+    // Counts and ids alone: a name, a word of a message or a list past its bound is refused whole.
+    for (const said of [
+      { ...outside, messages: -1 },
+      { ...outside, wakes: 1.5 },
+      { ...outside, left: 10_000_000 },
+      { ...outside, day: "today" },
+      { ...outside, most: [{ writer: "a guest", messages: 1 }] },
+      { ...outside, most: [{ writer: "U0GUEST<script>", messages: 1 }] },
+      { ...outside, most: [...outside.most, ...outside.most] },
+      { messages: 1 },
+    ]) {
+      const refused = await send(
+        bearer(command),
+        "PUT",
+        RUNNER,
+        beat({ sources: [{ name: "slack", state: "connected", since, outside: said }] }),
+      );
+      expect(refused.status, JSON.stringify(said).slice(0, 60)).toBe(400);
+    }
+    expect((await agentOf({ cookie: alice })).runner?.sources).toEqual([
+      { name: "slack", state: "connected", since, gathering, outside },
+    ]);
+    // What a runner says beside the counts is not kept: no word of a message has a place here.
+    const wordy = {
+      ...outside,
+      words: "hello",
+      most: [{ writer: "U0GUEST", messages: 900, words: "hello" }],
+    };
+    await heartbeat({
+      reason: "resumed",
+      sources: [{ name: "slack", state: "connected", since, outside: wordy }],
+    });
+    expect((await agentOf({ cookie: alice })).runner?.sources).toEqual([
+      {
+        name: "slack",
+        state: "connected",
+        since,
+        outside: { ...outside, most: [{ writer: "U0GUEST", messages: 900 }] },
+      },
+    ]);
     await heartbeat({ reason: "resumed", sources: [{ name: "slack", state: "connected", since }] });
     expect((await agentOf(bearer(command))).runner?.sources).toEqual([
       { name: "slack", state: "connected", since },

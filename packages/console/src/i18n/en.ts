@@ -258,6 +258,8 @@ export const en = {
     "agent.too_many_accounts": "The account records as many accounts held elsewhere as one may.",
     "agent.too_many_listens":
       "The account leaves as many conversations out of what is gathered for it as it may. It puts one back first.",
+    "agent.too_many_writers":
+      "The account said how it takes as many writers as it may. It takes its word of one back first.",
     "setup.not_found":
       "No setup has that code: it was never made, its day has passed, or the account's command has signed in already.",
     "secret.not_found": "The account keeps no secret of that name.",
@@ -3313,6 +3315,15 @@ export const en = {
           delivered: (delivered: number, latest: number) => `${delivered} of ${latest} delivered`,
           sources: "Wake sources",
           sourceStates: { connected: "connected", waiting: "waiting", failing: "failing" },
+          // What people outside the console wrote to the account at a source in a day
+          // (ADR-0354): how many messages, in how many wakes, and what stands beside them.
+          outside: {
+            counts: (messages: number, wakes: number) =>
+              `From outside the console: ${messages} ${messages === 1 ? "message" : "messages"} in ${wakes} ${wakes === 1 ? "wake" : "wakes"}`,
+            left: (count: number) => `${count} not taken`,
+            waiting: (count: number) => `${count} waiting`,
+            most: (writers: string) => `most from ${writers}`,
+          },
           sourceReasons: {
             no_token: "No token is kept for it",
             not_a_token: "What is kept as its token is no token",
@@ -3381,6 +3392,9 @@ export const en = {
           followed: "Following",
           // A conversation left out of what is gathered, and a thread let go.
           left: "Left out",
+          // Whom it takes another way than it would by itself, by its own word (ADR-0355).
+          writers: "Writers",
+          hows: { now: "At once", gathered: "Gathered", off: "Not taken" },
           places: {
             conversation: "Conversation",
             thread: "Thread",

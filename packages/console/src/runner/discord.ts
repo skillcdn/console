@@ -38,10 +38,12 @@ import {
   keepFollowed,
 } from "./discord-kept.js";
 import { type DiscordMessage, discordMessageOf, discordPlaceOf } from "./discord-message.js";
+import { DISCORD_OUTSIDE, discordTaken } from "./discord-outsiders.js";
 import {
   DISCORD_BOT_TOKEN,
   type DiscordClient,
   discordClient,
+  isSnowflake,
   momentOfSnowflake,
   snowflakeOf,
 } from "./discord-rest.js";
@@ -55,6 +57,7 @@ import {
 import { discordThreads } from "./discord-threads.js";
 import { raiseDiscordWake } from "./discord-wake.js";
 import { gapWatch, KEPT_LISTENED } from "./messenger-gap.js";
+import { outsiderBounds, outsidersOf } from "./messenger-outsiders.js";
 import { gatherClock, wakeQueue } from "./messenger-queue.js";
 import type { WakeHost, WakeSource } from "./types.js";
 
@@ -135,12 +138,15 @@ export const discord: WakeSource = {
       }
       return shown;
     };
+    // What people outside the console write is taken by who wrote it (ADR-0354), where the
+    // host says a moment: without one nothing is handed over, and everything wakes as it did.
+    const outside = host.now === undefined ? undefined : outsidersOf(host, DISCORD_OUTSIDE);
     const hear = (heard: DiscordHeard): void => {
       const calls = client;
       if (calls === undefined) {
         return;
       }
-      queue.hear(async (reading) => {
+      const raise = async (reading: AbortSignal): Promise<void> => {
         const has = await raiseDiscordWake(
           host,
           calls,
@@ -149,6 +155,7 @@ export const discord: WakeSource = {
           reading,
           state,
           {
+            judged: true,
             // While a gap is read, what the wake carries of it that was said to the agent says
             // so: told by Discord's clock, as its answers to these calls say it.
             toAgent: (message) =>
@@ -169,7 +176,41 @@ export const discord: WakeSource = {
         }
         // Joined by no wake that went up, or not taken by Discord with this one: still to do.
         threads.follows(heard.where.id);
-      }, shows(heard));
+      };
+      const writer = heard.message.author?.id;
+      // Whose message is taken by who wrote it: an account's, where the host hands over.
+      const judges =
+        outside !== undefined && writer !== undefined && heard.message.author?.webhook !== true;
+      // Nothing shows that the agent has a message of a writer whose last one was held, and
+      // the bot types only once the message is known to wake.
+      const shown = shows(heard, !judges) && !(judges && outside.quiet(writer));
+      queue.hear(async (reading) => {
+        if (!judges || discordHas(host.kept, heard, state.awaited)) {
+          return raise(reading);
+        }
+        // What is held for the hand-over or left by the account's word goes no further, and
+        // an outsider's wake at once waits for its writer to be done, a later message of the
+        // place taking its turn.
+        const how = await discordTaken(host, heard, [...state.servers.keys()], reading).catch(
+          () => "wake" as const,
+        );
+        if (how === "held" || how === "left") {
+          return;
+        }
+        if (shown) {
+          types(heard);
+        }
+        if (how === "settle") {
+          outside.settle(
+            host,
+            { place: heard.where.id, writer },
+            () => queue.hear(raise, shown),
+            () => undefined,
+          );
+          return;
+        }
+        await raise(reading);
+      }, shown);
     };
 
     // The moment the source last knew itself to listen is kept while a session stands, and what
@@ -263,6 +304,28 @@ export const discord: WakeSource = {
       },
       signal,
     );
+    // What outsiders wrote is handed over at an interval of its own (ADR-0354), in the one
+    // order of wakes: it reads nothing at Discord, so it waits for no session. Each look says
+    // the day's counts, and looks after a hand-over that waited for the agent's turn.
+    const outsideClock =
+      outside === undefined
+        ? undefined
+        : gatherClock(
+            host,
+            queue,
+            {
+              name: "discord, of people outside the console,",
+              every: () => outsiderBounds(host).every,
+              last: outside.handedAt,
+              mark: outside.mark,
+              gather: () => outside.handOver(host),
+              tell: async () => {
+                await outside.look(host);
+                host.outside?.(outside.counts());
+              },
+            },
+            signal,
+          );
 
     // What the account said of a thread is brought about at Discord (ADR-0322): the bot joins
     // one it said to follow and leaves one it let go, and joins one the account wrote in, each
@@ -354,6 +417,8 @@ export const discord: WakeSource = {
         if (read === undefined) {
           discordStateWrote(state, where.id, message.id);
           watch.left()?.places.own(where.id, message.id);
+          // What is written there wakes at once for a while: the account is in the conversation.
+          outside?.own(where.id, message.at);
         }
         // A place nothing says the kind of may be a thread, and is one the account wrote in then.
         const unsure = state.begun.get(where.id)?.unsure === true;
@@ -623,6 +688,9 @@ export const discord: WakeSource = {
         await looks;
         await stretch?.end();
         await clock.end();
+        await outsideClock?.end();
+        // A wake that waited for its writer to be done goes up now.
+        outside?.end();
         // A pass under way reads no further: what it has not read or raised, the next goes on
         // from.
         await watch.end();
@@ -642,6 +710,7 @@ export const discord: WakeSource = {
     }
   },
   place: discordPlaceOf,
+  writer: (named) => (isSnowflake(named) ? named : undefined),
   show: (host, status, options) => showDiscordStatus(host, status, options),
   // How the account writes and reads there by its own command (ADR-0192, ADR-0326): the lines
   // a wake ends with and names what was said before with are taken as they are written.

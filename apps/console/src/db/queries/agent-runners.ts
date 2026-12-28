@@ -107,6 +107,14 @@ export interface RunnerRecord {
         why?: string;
         reason?: string;
         gathering?: { token: boolean; waiting: number; refused: number; at: string | null };
+        outside?: {
+          day: string;
+          messages: number;
+          wakes: number;
+          left: number;
+          waiting: number;
+          most: { writer: string; messages: number }[];
+        };
       }[]
     | undefined;
   /** The jobs its runner runs by itself, as it last said (ADR-0295); none where it says none. */

@@ -1,0 +1,910 @@
+import { MAX_SIGNAL_LENGTH } from "../limits.js";
+import { firstOf } from "../text.js";
+import { wakeTextOf } from "./message.js";
+import { GATHER_MARGIN } from "./messenger-gather.js";
+import { GATHER_LEAST_MS } from "./messenger-queue.js";
+import { ENDED, unlessEnded } from "./messenger-reads.js";
+import { stretchOf } from "./messenger-words.js";
+import type { WakeAccount, WakeHost, WakePart, WakeWriter, WriterHow } from "./types.js";
+
+// Who wrote decides whether what is said to an agent account wakes it at once (ADR-0354),
+// whichever messenger a source listens to. A member of the console wakes it as ever; someone
+// outside the console is gathered, and handed over at an interval of its own in one wake,
+// writer by writer; a conversation the account answered in wakes at once for a while, within a
+// bound a writer and a bound a day; and the account says of a writer how it takes them. What an
+// outsider is at a messenger, and how a writer and a place are said, is each source's own.
+//
+// Kept among what a source keeps (`WakeHost.kept`): counts, ids and moments under names that
+// begin `out:`, never a word of a message. The beginning of a message a hand-over carries is
+// held in memory alone, so a runner started again hands over the counts and where to read.
+
+/** How often what outsiders wrote is handed over where the desk says nothing, and the least it may say. */
+export const OUTSIDERS_EVERY_MS = 30 * 60_000;
+export const OUTSIDERS_LEAST_MS = GATHER_LEAST_MS;
+/** How many wakes at once one outsider causes within an hour, and outsiders altogether within a day, where the desk says nothing. */
+export const OUTSIDERS_AN_HOUR = 20;
+export const OUTSIDERS_A_DAY = 100;
+/** For how long after the account's last word in a place what an outsider writes there wakes at once. */
+export const OUTSIDERS_LIVE_MS = 60 * 60_000;
+/**
+ * How long a wake at once of an outsider's waits for the writer to be done: so long after the
+ * latest message, and no longer than the most after the first. While the agent is at work it
+ * waits for the turn to end besides, no longer than the last of them.
+ */
+export const OUTSIDERS_SETTLE_MS = 15_000;
+export const OUTSIDERS_SETTLE_MOST_MS = 60_000;
+export const OUTSIDERS_AT_WORK_MOST_MS = 10 * 60_000;
+const SETTLE_LOOK_MS = 5000;
+/** How long after a hand-over went up waiting it is first looked at whether the agent read it. */
+const WAITED_LOOK_MS = 60_000;
+/** For how long what the console said of a writer is gone by, and for how long that it said nothing. */
+const STANDS_FOR_MS = 10 * 60_000;
+const UNKNOWN_FOR_MS = 60_000;
+/** How many writers, and how many places a writer wrote in, are kept by name: the latest. */
+export const OUTSIDERS_WRITERS_MOST = 150;
+export const OUTSIDERS_PLACES_MOST = 150;
+/** How much of a message a hand-over carries, how many of a place, and how many writers the page is told wrote most. */
+const BEGINNING = 300;
+const CARRIED_EACH = 3;
+export const OUTSIDERS_MOST_NAMED = 3;
+const HOUR_MS = 60 * 60_000;
+const DAY_MS = 24 * HOUR_MS;
+
+/**
+ * Who a writer is to the agent, for whether their word wakes it at once: a supervisor of its
+ * own, another member of the console, a full member of the messenger's workspace the console
+ * knows nobody for, someone outside, or nobody the console can say anything of.
+ */
+export type WriterStands = "supervisor" | "member" | "colleague" | "outsider" | "unknown";
+
+/** What a messenger's own is in how its source keeps and says what outsiders wrote. */
+export interface OutsiderShape {
+  /** The source's name, as a wake's key begins with it, and its messenger as a line names it. */
+  readonly source: string;
+  readonly messenger: string;
+  /** Whether a text is an account, a place and a message as the source spells them. */
+  readonly writer: (text: string) => boolean;
+  readonly place: (text: string) => boolean;
+  readonly message: (text: string) => boolean;
+  /** Whether the one message was written before the other, and when one was, in milliseconds since the epoch. */
+  readonly before: (one: string, other: string) => boolean;
+  readonly writtenAt: (message: string) => number;
+  /** A writer and a place as a line says them where this run heard nothing of them. */
+  readonly who: (writer: string) => string;
+  readonly where: (place: string) => string;
+}
+
+/** A message said to the agent, as its source hands it to be taken. */
+export interface OutsiderWritten {
+  readonly writer: string;
+  readonly place: string;
+  readonly message: string;
+  readonly stands: WriterStands;
+  /** Whether its wake would wait anyway (ADR-0214): said to others in a thread the account follows. */
+  readonly waits: boolean;
+  /** Whether it was said in a direct conversation, which a hand-over says first. */
+  readonly direct: boolean;
+  /** The writer and the place as a line of the source's says them. */
+  readonly who: string;
+  readonly where: string;
+  /** The message's words, of which the beginning is held in memory for the hand-over. */
+  readonly words: string;
+}
+
+/**
+ * How a message is taken: it wakes at once; it wakes once its writer is done (`settle`), an
+ * outsider's; it is held for the hand-over; or it is left, by the account's word, with a count.
+ */
+export type OutsiderTaken = "wake" | "settle" | "held" | "left";
+
+/** The day's counts of what outsiders wrote to an account, as its runner says them (ADR-0354). */
+export interface OutsideCounts {
+  /** When the day began, in milliseconds since the epoch, by the clock every machine agrees on. */
+  readonly day: number;
+  /** How many messages outsiders said to the account that day, how many wakes those caused, and how many were left by its word. */
+  readonly messages: number;
+  readonly wakes: number;
+  readonly left: number;
+  /** How many messages wait to be handed over. */
+  readonly waiting: number;
+  /** Who wrote most that day, the first few: an account as the messenger spells it, never a name. */
+  readonly most: readonly { readonly writer: string; readonly messages: number }[];
+}
+
+const HANDED = "out:handed";
+const DAY = "out:day";
+const REST = "out:rest";
+const LEFT = "out:left";
+const WAITED = "out:waited";
+const WRITER = "out:w:";
+const PLACE = "out:p:";
+const OWN = "out:o:";
+
+/** Whether a name is one of these, which a source keeps apart from its latest names: they bound themselves. */
+export const outsidersKept = (name: string): boolean => name.startsWith("out:");
+
+const NUMBER = /^[0-9]{1,16}$/;
+const numbers = (value: string, count: number): number[] | undefined => {
+  const fields = value.split(" ");
+  return fields.length === count && fields.every((one) => NUMBER.test(one))
+    ? fields.map(Number)
+    : undefined;
+};
+
+interface WriterKept {
+  day: number;
+  messages: number;
+  wakes: number;
+  /** The hour its wakes at once are counted in, by when it began, and how many they are. */
+  hourFrom: number;
+  hourWakes: number;
+  /** How many of its messages were left by the account's word, since that word. */
+  left: number;
+  /** The latest message of its own that was left, so that one sent again is counted once. */
+  last: string;
+}
+
+interface PlaceKept {
+  /** How many messages wait to be handed over, and the first of them. */
+  count: number;
+  first: string;
+  /** The latest message of the writer's heard there, and the latest that was held for a hand-over. */
+  last: string;
+  held: string;
+}
+
+const NONE = "-";
+
+/** A day's counts: the messages of outsiders, the wakes at once they caused, what was left, and the hand-overs that woke. */
+interface Day {
+  readonly messages: number;
+  readonly wakes: number;
+  readonly left: number;
+  readonly handed: number;
+}
+
+function writerOf(value: string | undefined, shape: OutsiderShape): WriterKept | undefined {
+  const fields = (value ?? "").split(" ");
+  const counted = numbers(fields.slice(0, 6).join(" "), 6);
+  const last = fields[6] ?? "";
+  if (counted === undefined || fields.length !== 7 || !(last === NONE || shape.message(last))) {
+    return undefined;
+  }
+  const [day = 0, messages = 0, wakes = 0, hourFrom = 0, hourWakes = 0, left = 0] = counted;
+  return { day, messages, wakes, hourFrom, hourWakes, left, last };
+}
+
+function placeOf(value: string | undefined, shape: OutsiderShape): PlaceKept | undefined {
+  const [count = "", first = "", last = "", held = "", ...more] = (value ?? "").split(" ");
+  if (
+    more.length > 0 ||
+    !NUMBER.test(count) ||
+    !shape.message(last) ||
+    !(first === NONE || shape.message(first)) ||
+    !(held === NONE || shape.message(held))
+  ) {
+    return undefined;
+  }
+  return { count: Number(count), first, last, held };
+}
+
+/** The writer and the place a name of a place holds, or nothing where it holds none. */
+function namedOf(
+  name: string,
+  shape: OutsiderShape,
+): { readonly writer: string; readonly place: string } | undefined {
+  if (!name.startsWith(PLACE)) {
+    return undefined;
+  }
+  const rest = name.slice(PLACE.length);
+  const at = rest.indexOf("/");
+  const writer = rest.slice(0, Math.max(0, at));
+  const place = rest.slice(at + 1);
+  return at > 0 && shape.writer(writer) && shape.place(place) ? { writer, place } : undefined;
+}
+
+/**
+ * Whether what stands under one of these names fits its shape (ADR-0166), or nothing for a name
+ * that is none of them: read back from a file of the desk, where anything may stand, each is
+ * held to counts, moments and ids before anything goes by it.
+ */
+export function outsidersKeptFits(
+  shape: OutsiderShape,
+  name: string,
+  value: string,
+): boolean | undefined {
+  if (!outsidersKept(name)) {
+    return undefined;
+  }
+  if (name === HANDED || name === WAITED || name === REST || name === LEFT) {
+    return NUMBER.test(value);
+  }
+  if (name === DAY) {
+    return numbers(value, 5) !== undefined;
+  }
+  if (name.startsWith(WRITER)) {
+    return shape.writer(name.slice(WRITER.length)) && writerOf(value, shape) !== undefined;
+  }
+  if (name.startsWith(OWN)) {
+    return shape.place(name.slice(OWN.length)) && NUMBER.test(value);
+  }
+  return namedOf(name, shape) !== undefined && placeOf(value, shape) !== undefined;
+}
+
+/** What a hand-over carries of a message: its id, when it was written and the beginning of its words. */
+interface Begun {
+  readonly message: string;
+  readonly words: string;
+  readonly cut: number;
+}
+
+/** What is held in memory beside what is kept, for one runner. */
+interface Memory {
+  /** The messages a hand-over carries of a place, by the place's name: the first, and the latest. */
+  readonly begun: Map<string, { first: Begun | undefined; latest: Begun[] }>;
+  /** A writer and a place as a line says them, and whether the place is a direct conversation. */
+  readonly who: Map<string, string>;
+  readonly where: Map<string, { readonly says: string; readonly direct: boolean }>;
+  /** What the console said of a writer, and until when it is gone by. */
+  readonly stands: Map<string, { readonly stands: WriterStands; readonly until: number }>;
+  /** How a writer's last message was taken: one held or left shows nobody that the agent has it. */
+  readonly quiet: Map<string, boolean>;
+  /** The wakes that wait for their writer to be done, by place. */
+  readonly settling: Map<string, Settling>;
+  /** When the source last handed over or first listened, where nothing is kept of outsiders yet. */
+  marked: number | undefined;
+  /** What the console answered of an account a moment ago, for the wake that follows the asking. */
+  readonly answered: Map<string, { readonly answer: WakeWriter; readonly until: number }>;
+}
+
+interface Settling {
+  readonly writer: string;
+  readonly first: number;
+  readonly waiting: AbortController;
+  readonly raise: () => void;
+  readonly dropped: () => void;
+}
+
+const MEMORY = new WeakMap<object, Memory>();
+const MAX_REMEMBERED = 2000;
+
+function memoryOf(kept: object): Memory {
+  const memory = MEMORY.get(kept) ?? {
+    begun: new Map(),
+    who: new Map(),
+    where: new Map(),
+    stands: new Map(),
+    quiet: new Map(),
+    settling: new Map(),
+    marked: undefined,
+    answered: new Map(),
+  };
+  MEMORY.set(kept, memory);
+  return memory;
+}
+
+/** Remembers one more under a name, the latest so many. */
+function remember<Value>(map: Map<string, Value>, name: string, value: Value): void {
+  map.delete(name);
+  map.set(name, value);
+  for (const oldest of map.keys()) {
+    if (map.size <= MAX_REMEMBERED) {
+      break;
+    }
+    map.delete(oldest);
+  }
+}
+
+type OutsiderHost = Pick<WakeHost, "kept"> &
+  Partial<Pick<WakeHost, "now" | "outsiders" | "writerWords" | "atWork" | "holds" | "log">>;
+
+/** The bounds a desk says (`runner.json`, `gather.outsiders`), each the source's own where it says none. */
+export function outsiderBounds(host: Pick<OutsiderHost, "outsiders">): {
+  readonly every: number;
+  readonly hour: number;
+  readonly day: number;
+} {
+  const said = host.outsiders?.();
+  return {
+    every: Math.max(OUTSIDERS_LEAST_MS, said?.every ?? OUTSIDERS_EVERY_MS),
+    hour: Math.max(0, said?.hour ?? OUTSIDERS_AN_HOUR),
+    day: Math.max(0, said?.day ?? OUTSIDERS_A_DAY),
+  };
+}
+
+/** What a source does with what outsiders write, by what it keeps. */
+export interface Outsiders {
+  /** How the account takes a writer by its own word, or nothing where it said none. */
+  word(writer: string): WriterHow | undefined;
+  /** What the console said of a writer a while ago, where it is gone by still. */
+  stood(writer: string): WriterStands | undefined;
+  /** Remembers what was said of a writer, for a while: a short one where it was not said for sure. */
+  stands(writer: string, stands: WriterStands, sure?: boolean): void;
+  /** Whether nothing shows that the agent has a writer's message: the last one was held or left. */
+  quiet(writer: string): boolean;
+  /** Takes a message said to the agent: counts it, and says whether it wakes (`OutsiderTaken`). */
+  take(written: OutsiderWritten): OutsiderTaken;
+  /** The account wrote in a place: what is written there wakes at once for a while, and nothing waits there. */
+  own(place: string, at: number): void;
+  /** A wake brought the agent what was said in a place up to a message: that waits no more. */
+  brought(place: string, upTo: string): void;
+  /**
+   * Has a wake at once of an outsider's wait for its writer to be done (`OUTSIDERS_SETTLE_MS`):
+   * `raise` is called once nothing more was written in the place for so long, and the turn
+   * under way ended; a later message of the place takes the earlier one's turn, which is
+   * `dropped` and counted as no wake, the later wake carrying it among what was said before.
+   */
+  settle(
+    host: Pick<WakeHost, "wait">,
+    said: { readonly place: string; readonly writer: string },
+    raise: () => void,
+    dropped: () => void,
+  ): void;
+  /** Ends the waits: what waited is raised now. */
+  end(): void;
+  /** When the source last handed over, or first listened, and keeps that moment. */
+  handedAt(): number | undefined;
+  mark(at: number): void;
+  /** Hands over what waits, in one wake, and says a hand-over that waited for the agent's turn. */
+  handOver(host: Pick<WakeHost, "raise" | "log">): Promise<void>;
+  /** Looks whether a hand-over that waited is read by now, and wakes for it where the agent is free. */
+  look(host: Pick<WakeHost, "raise" | "log">): Promise<void>;
+  /** The day's counts. */
+  counts(): OutsideCounts;
+}
+
+/** The key a hand-over is raised under: it names no place. */
+export const outsidersKey = (source: string): string => `${source}:outside`;
+
+/**
+ * What a source does with what outsiders write (`Outsiders`), by what it keeps: one for every
+ * run of the source in one runner, since what is held in memory goes by the map of what it
+ * keeps, which a runner hands every run as the same.
+ */
+export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders {
+  const { kept } = host;
+  const memory = memoryOf(kept);
+  const now = (): number => host.now?.() ?? Date.now();
+  const today = (): number => Math.floor(now() / DAY_MS);
+  const set = (name: string, value: string): void => {
+    kept.delete(name);
+    kept.set(name, value);
+  };
+  const numberAt = (name: string): number => {
+    const value = kept.get(name);
+    return value !== undefined && NUMBER.test(value) ? Number(value) : 0;
+  };
+  const dayOf = (): Day => {
+    const [day = -1, messages = 0, wakes = 0, left = 0, handed = 0] =
+      numbers(kept.get(DAY) ?? "", 5) ?? [];
+    return day === today()
+      ? { messages, wakes, left, handed }
+      : { messages: 0, wakes: 0, left: 0, handed: 0 };
+  };
+  const keepDay = (day: Day): void =>
+    set(DAY, `${today()} ${day.messages} ${day.wakes} ${day.left} ${day.handed}`);
+  const writerAt = (writer: string): WriterKept => {
+    const was = writerOf(kept.get(`${WRITER}${writer}`), shape);
+    const fresh = { day: today(), messages: 0, wakes: 0, hourFrom: 0, hourWakes: 0, left: 0 };
+    if (was === undefined) {
+      return { ...fresh, last: NONE };
+    }
+    return was.day === today() ? was : { ...was, day: today(), messages: 0, wakes: 0 };
+  };
+  const keepWriter = (writer: string, one: WriterKept): void => {
+    set(
+      `${WRITER}${writer}`,
+      `${one.day} ${one.messages} ${one.wakes} ${one.hourFrom} ${one.hourWakes} ${one.left} ${one.last}`,
+    );
+    hold(WRITER, OUTSIDERS_WRITERS_MOST);
+  };
+  const placeAs = (writer: string, place: string): string => `${PLACE}${writer}/${place}`;
+  const keepPlace = (name: string, one: PlaceKept): void => {
+    set(name, `${one.count} ${one.first} ${one.last} ${one.held}`);
+    hold(PLACE, OUTSIDERS_PLACES_MOST);
+  };
+  /** Takes back the count of a wake that went up as part of a later one. */
+  const uncount = (writer: string): void => {
+    const day = dayOf();
+    keepDay({ ...day, wakes: Math.max(0, day.wakes - 1) });
+    const one = writerAt(writer);
+    keepWriter(writer, {
+      ...one,
+      wakes: Math.max(0, one.wakes - 1),
+      hourWakes: Math.max(0, one.hourWakes - 1),
+    });
+  };
+  /** Lets go of the oldest names of a kind past its bound: what waited under one is counted on, unnamed. */
+  const hold = (kind: string, most: number): void => {
+    const names = [...kept.keys()].filter((name) => name.startsWith(kind));
+    for (const oldest of names.slice(0, Math.max(0, names.length - most))) {
+      const waiting = kind === PLACE ? (placeOf(kept.get(oldest), shape)?.count ?? 0) : 0;
+      if (waiting > 0) {
+        set(REST, String(numberAt(REST) + waiting));
+      }
+      kept.delete(oldest);
+      memory.begun.delete(oldest);
+    }
+  };
+  /** Every place something is kept of, with the writer it is of. */
+  const places = (): {
+    readonly name: string;
+    readonly writer: string;
+    readonly place: string;
+    readonly one: PlaceKept;
+  }[] =>
+    [...kept].flatMap(([name, value]) => {
+      const named = namedOf(name, shape);
+      const one = named === undefined ? undefined : placeOf(value, shape);
+      return named === undefined || one === undefined ? [] : [{ name, ...named, one }];
+    });
+  const word = (writer: string): WriterHow | undefined =>
+    host.writerWords?.().find((one) => one.writer === writer)?.how;
+  const ago = (at: number): string => `${stretchOf(Math.max(0, (now() - at) / 1000))} ago`;
+  const counted = (count: number, what: string): string =>
+    `${count} ${what}${count === 1 ? "" : "s"}`;
+
+  const self: Outsiders = {
+    word,
+    stood: (writer) => {
+      const was = memory.stands.get(writer);
+      return was !== undefined && now() < was.until ? was.stands : undefined;
+    },
+    stands: (writer, stands, sure = true) =>
+      remember(memory.stands, writer, {
+        stands,
+        until: now() + (stands === "unknown" || !sure ? UNKNOWN_FOR_MS : STANDS_FOR_MS),
+      }),
+    quiet: (writer) => memory.quiet.get(writer) === true,
+    take(written) {
+      const { writer, place, message, stands } = written;
+      const taken = (how: OutsiderTaken): OutsiderTaken => {
+        remember(memory.quiet, writer, how === "held" || how === "left");
+        return how;
+      };
+      // A supervisor's word wakes at once, whatever the account said of them.
+      if (stands === "supervisor") {
+        return taken("wake");
+      }
+      const how = word(writer);
+      const outsider = stands === "outsider";
+      if (how === undefined && !outsider) {
+        return taken("wake");
+      }
+      // Said to others in a thread the account follows, its wake waits as it did (ADR-0214),
+      // and costs no turn of its own: nothing is gathered of it but by the account's word.
+      if (written.waits && how !== "gathered" && how !== "off") {
+        return taken("wake");
+      }
+      const one = writerAt(writer);
+      if (how === "off") {
+        // Neither woken nor gathered: a count, and one sent again counted once.
+        if (one.last === NONE || shape.before(one.last, message)) {
+          keepWriter(writer, { ...one, left: one.left + 1, last: message });
+          const day = dayOf();
+          keepDay({ ...day, left: day.left + 1, messages: day.messages + (outsider ? 1 : 0) });
+          set(LEFT, String(numberAt(LEFT) + 1));
+        }
+        return taken("left");
+      }
+      const name = placeAs(writer, place);
+      const was = placeOf(kept.get(name), shape);
+      if (was !== undefined && !shape.before(was.last, message)) {
+        // Heard already, the event sent again say, and counted once: held or handed over, it
+        // is owed no wake; a wake of its own that did not go up is owed still.
+        const held = was.held !== NONE && !shape.before(was.held, message);
+        return held ? taken("held") : "wake";
+      }
+      remember(memory.who, writer, written.who);
+      remember(memory.where, place, { says: written.where, direct: written.direct });
+      if (outsider) {
+        const day = dayOf();
+        keepDay({ ...day, messages: day.messages + 1 });
+        one.messages += 1;
+      }
+      one.left = 0;
+      const answered = numberAt(`${OWN}${place}`);
+      const live = answered > 0 && now() - answered < OUTSIDERS_LIVE_MS;
+      const bounds = outsiderBounds(host);
+      const hourWakes = now() - one.hourFrom < HOUR_MS ? one.hourWakes : 0;
+      const wakes =
+        how !== "gathered" &&
+        (!outsider ||
+          ((how === "now" || live) && hourWakes < bounds.hour && dayOf().wakes < bounds.day));
+      if (wakes) {
+        if (outsider) {
+          const day = dayOf();
+          keepDay({ ...day, wakes: day.wakes + 1 });
+          one.wakes += 1;
+          one.hourFrom = hourWakes === 0 ? now() : one.hourFrom;
+          one.hourWakes = hourWakes + 1;
+        }
+        keepWriter(writer, one);
+        // Kept as heard there, so that the event sent again is counted once.
+        keepPlace(name, {
+          count: was?.count ?? 0,
+          first: was?.first ?? NONE,
+          last: message,
+          held: was?.held ?? NONE,
+        });
+        return taken(outsider ? "settle" : "wake");
+      }
+      keepWriter(writer, one);
+      if (!kept.has(HANDED) && memory.marked !== undefined) {
+        set(HANDED, String(memory.marked));
+      }
+      const count = (was?.count ?? 0) + 1;
+      keepPlace(name, {
+        count,
+        first: count === 1 ? message : (was?.first ?? message),
+        last: message,
+        held: message,
+      });
+      const cut = written.words.length > BEGINNING ? written.words.length : 0;
+      const begun: Begun = {
+        message,
+        words: cut === 0 ? written.words : `${firstOf(written.words, BEGINNING)}…`,
+        cut,
+      };
+      const held = (count === 1 ? undefined : memory.begun.get(name)) ?? {
+        first: undefined,
+        latest: [],
+      };
+      if (count === 1) {
+        held.first = begun;
+      } else {
+        held.latest = [...held.latest, begun].slice(-(CARRIED_EACH - 1));
+      }
+      remember(memory.begun, name, held);
+      return taken("held");
+    },
+    own(place, at) {
+      if (!shape.place(place)) {
+        return;
+      }
+      const was = numberAt(`${OWN}${place}`);
+      set(`${OWN}${place}`, String(Math.max(was, Math.floor(Math.min(at, now())))));
+      hold(OWN, OUTSIDERS_PLACES_MOST);
+      for (const { name, one } of places()) {
+        if (name.endsWith(`/${place}`) && one.count > 0) {
+          keepPlace(name, { ...one, count: 0, first: NONE });
+          memory.begun.delete(name);
+        }
+      }
+    },
+    brought(place, upTo) {
+      for (const { name, one } of places()) {
+        if (name.endsWith(`/${place}`) && one.count > 0 && !shape.before(upTo, one.last)) {
+          keepPlace(name, { ...one, count: 0, first: NONE });
+          memory.begun.delete(name);
+        }
+      }
+    },
+    settle(waiter, { place, writer }, raise, dropped) {
+      const was = memory.settling.get(place);
+      const first = was?.first ?? now();
+      if (was !== undefined) {
+        was.waiting.abort();
+        was.dropped();
+        uncount(was.writer);
+      }
+      const waiting = new AbortController();
+      const one: Settling = { writer, first, waiting, raise, dropped };
+      memory.settling.set(place, one);
+      void (async (): Promise<void> => {
+        const quiet = Math.max(
+          0,
+          Math.min(OUTSIDERS_SETTLE_MS, first + OUTSIDERS_SETTLE_MOST_MS - now()),
+        );
+        await waiter.wait(quiet, waiting.signal).catch(() => undefined);
+        // A turn under way is not broken into by an outsider: the wake goes up when it ended.
+        while (
+          !waiting.signal.aborted &&
+          host.atWork?.() === true &&
+          now() - first < OUTSIDERS_AT_WORK_MOST_MS
+        ) {
+          await waiter.wait(SETTLE_LOOK_MS, waiting.signal).catch(() => undefined);
+        }
+        if (memory.settling.get(place) === one) {
+          memory.settling.delete(place);
+          one.raise();
+        }
+      })();
+    },
+    end() {
+      for (const [place, one] of [...memory.settling]) {
+        memory.settling.delete(place);
+        one.waiting.abort();
+        one.raise();
+      }
+    },
+    handedAt: () => {
+      const at = kept.get(HANDED);
+      return at !== undefined && NUMBER.test(at) ? Number(at) : memory.marked;
+    },
+    // Kept once anything of an outsider is: an account nobody outside writes to keeps nothing.
+    mark: (at) => {
+      memory.marked = Math.max(0, Math.floor(at));
+      if ([...kept.keys()].some((name) => outsidersKept(name))) {
+        set(HANDED, String(memory.marked));
+      }
+    },
+    async handOver(raiser) {
+      const waiting = places().filter(({ one }) => one.count > 0);
+      const rest = numberAt(REST);
+      if (waiting.length === 0 && rest === 0) {
+        return;
+      }
+      // A direct conversation first, where nobody else answers; then whoever waited longest.
+      const direct = (place: string): boolean => memory.where.get(place)?.direct === true;
+      const order = [...waiting].sort(
+        (one, other) =>
+          Number(direct(other.place)) - Number(direct(one.place)) ||
+          shape.writtenAt(one.one.first) - shape.writtenAt(other.one.first),
+      );
+      const messages = order.reduce((sum, { one }) => sum + one.count, 0) + rest;
+      const writers = new Set(order.map(({ writer }) => writer)).size;
+      const first: WakePart = {
+        says: `Gathered from ${shape.messenger}: ${counted(messages, "message")} of ${counted(writers, "writer")} said to you since the last time, none of which woke you: people outside the console, and whoever you take so. Where you answer, what is written wakes you at once for an hour after. To take a writer otherwise: console agent hear ${shape.source}:<account> --now | --gathered | --off`,
+      };
+      const lineOf = ({ writer, place, one }: (typeof order)[number], here: string): WakePart => ({
+        says: `${memory.who.get(writer) ?? shape.who(writer)}, ${counted(one.count, "message")} in ${memory.where.get(place)?.says ?? shape.where(place)}, ${
+          one.count === 1 || one.first === one.last
+            ? ago(shape.writtenAt(one.last))
+            : `the first ${ago(shape.writtenAt(one.first))} and the latest ${ago(shape.writtenAt(one.last))}`
+        }${here}. Read there: console agent messages ${shape.source}:${place}`,
+      });
+      const said = order.map((entry) => {
+        const begun = memory.begun.get(entry.name);
+        const carried = [
+          ...(begun?.first === undefined ? [] : [begun.first]),
+          ...(begun?.latest ?? []),
+        ];
+        const here =
+          carried.length === 0
+            ? ", none of them here"
+            : carried.length === entry.one.count
+              ? ""
+              : `, the first${carried.length === 1 ? "" : ` and the latest${carried.length === 2 ? "" : ` ${carried.length - 1}`}`} of them here`;
+        const whole: WakePart[] = [
+          lineOf(entry, here),
+          ...carried.flatMap((each): WakePart[] => [
+            {
+              says: `${ago(shape.writtenAt(each.message))}, the message ${each.message}${each.cut === 0 ? "" : `, cut after ${BEGINNING} of its ${each.cut} characters`}`,
+            },
+            { words: each.words },
+          ]),
+        ];
+        return { entry, whole, brief: lineOf(entry, ", none of them here") };
+      });
+      const left = numberAt(LEFT);
+      const after: WakePart[] = [
+        ...(left === 0
+          ? []
+          : [
+              {
+                says: `Left by your word meanwhile, neither woken for nor gathered: ${counted(left, "message")}. Whose, and how many of each: console agent hear`,
+              },
+            ]),
+      ];
+      const lengthOf = (parts: readonly WakePart[]): number =>
+        wakeTextOf(parts, Number.MAX_SAFE_INTEGER).length;
+      // Room for the line that counts whoever is not named, which is written last.
+      let room = MAX_SIGNAL_LENGTH - GATHER_MARGIN - 200 - lengthOf([first, ...after]);
+      const parts: WakePart[] = [first];
+      let unnamed = rest;
+      const named: typeof said = [];
+      for (const one of said) {
+        const short = lengthOf([one.brief]) + 1;
+        if (short <= room) {
+          named.push(one);
+          room -= short;
+        } else {
+          unnamed += one.entry.one.count;
+        }
+      }
+      for (const one of named) {
+        const more = lengthOf(one.whole) - lengthOf([one.brief]);
+        if (more <= room) {
+          parts.push(...one.whole);
+          room -= more;
+        } else {
+          parts.push(one.brief);
+        }
+      }
+      if (unnamed > 0) {
+        parts.push({
+          says: `And ${counted(unnamed, "message")} more, not named here: read them at the messenger`,
+        });
+      }
+      parts.push(...after);
+      // At work, the agent is not woken for it: it reads it in the turn under way where its
+      // product takes a message within one, and otherwise with whatever wakes it next.
+      const waits = host.atWork?.() === true && host.holds !== undefined;
+      const key = outsidersKey(shape.source);
+      const took = await raiser
+        .raise({ key, parts, ...(waits ? { waits: true } : {}) })
+        .catch((error: unknown) => {
+          raiser.log(
+            `what ${shape.source} gathered of outsiders was not handed over (${error instanceof Error ? error.name : "error"})`,
+          );
+          return false;
+        });
+      if (!took) {
+        return;
+      }
+      for (const { name, one } of order) {
+        const is = placeOf(kept.get(name), shape);
+        if (is === undefined) {
+          continue;
+        }
+        // What was noted while the wake went up waits on, from after what was handed over.
+        const more = Math.max(0, is.count - one.count);
+        keepPlace(name, { ...is, count: more, first: more === 0 ? NONE : is.last });
+        if (more === 0) {
+          memory.begun.delete(name);
+        }
+      }
+      kept.delete(REST);
+      kept.delete(LEFT);
+      if (waits) {
+        set(WAITED, String(now()));
+      } else {
+        kept.delete(WAITED);
+        const day = dayOf();
+        keepDay({ ...day, handed: day.handed + 1 });
+      }
+    },
+    async look(raiser) {
+      if (!kept.has(WAITED)) {
+        return;
+      }
+      // The wake comes back on the runner's stream a moment after the console took it:
+      // whether the agent has it by now is looked at from the look after.
+      if (now() - numberAt(WAITED) < WAITED_LOOK_MS) {
+        return;
+      }
+      const key = outsidersKey(shape.source);
+      if (host.holds?.(key) !== true) {
+        // Read in the turn it was raised in, or with what woke the agent since.
+        kept.delete(WAITED);
+        return;
+      }
+      if (host.atWork?.() === true) {
+        return;
+      }
+      const took = await raiser
+        .raise({
+          key,
+          parts: [
+            {
+              says: `Gathered from ${shape.messenger} while you were at work: what people outside the console said to you is handed to you with this wake`,
+            },
+          ],
+        })
+        .catch(() => false);
+      if (took) {
+        kept.delete(WAITED);
+        const day = dayOf();
+        keepDay({ ...day, handed: day.handed + 1 });
+      }
+    },
+    counts() {
+      const day = dayOf();
+      const most = [...kept]
+        .flatMap(([name, value]) => {
+          const one = name.startsWith(WRITER) ? writerOf(value, shape) : undefined;
+          return one === undefined || one.day !== today() || one.messages === 0
+            ? []
+            : [{ writer: name.slice(WRITER.length), messages: one.messages }];
+        })
+        .sort((one, other) => other.messages - one.messages)
+        .slice(0, OUTSIDERS_MOST_NAMED);
+      return {
+        day: today() * DAY_MS,
+        messages: day.messages,
+        wakes: day.wakes + day.handed,
+        left: day.left,
+        waiting: places().reduce((sum, { one }) => sum + one.count, 0) + numberAt(REST),
+        most,
+      };
+    },
+  };
+  return self;
+}
+
+/**
+ * What the console says of who wrote, for whether a message wakes at once (ADR-0164,
+ * ADR-0354): a supervisor of the agent's or another member, where the console knows the
+ * account as one's; `stranger` where it is told the accounts of a workspace the agent is in
+ * and this is none of them; and `unknown` where it says nothing: it is not asked, does not
+ * answer in time, or is told no account there at all, no plugin linking any. `accounts` are the
+ * writer's, as the source asks of them; `beside` are asked for whether the console is told of
+ * their workspaces alone, and never for who they are.
+ */
+export async function consoleStands(
+  host: Pick<WakeHost, "writers" | "kept"> & Partial<Pick<WakeHost, "now">>,
+  accounts: readonly WakeAccount[],
+  beside: readonly WakeAccount[],
+  until: AbortSignal,
+): Promise<"supervisor" | "member" | "stranger" | "unknown"> {
+  if (host.writers === undefined || accounts.length === 0 || until.aborted) {
+    return "unknown";
+  }
+  const theirs = new Set(accounts.map(keyOf));
+  const asked = new Map([...accounts, ...beside].map((one) => [keyOf(one), one]));
+  try {
+    const answered = await unlessEnded(until, host.writers([...asked.values()], until));
+    if (answered === ENDED) {
+      return "unknown";
+    }
+    let told = false;
+    let member = false;
+    const memory = memoryOf(host.kept);
+    const fresh = (host.now?.() ?? Date.now()) + UNKNOWN_FOR_MS;
+    // An account the console answered nothing of is one it is told nothing of.
+    for (const one of asked.values()) {
+      remember(memory.answered, keyOf(one), {
+        answer: { ...one, told: false, member: null },
+        until: fresh,
+      });
+    }
+    for (const one of answered) {
+      if (!asked.has(keyOf(one))) {
+        continue;
+      }
+      remember(memory.answered, keyOf(one), { answer: one, until: fresh });
+      if (one.told !== true) {
+        continue;
+      }
+      told = true;
+      if (theirs.has(keyOf(one)) && one.member !== null && typeof one.member === "object") {
+        if (one.member.supervisor === true) {
+          return "supervisor";
+        }
+        member = true;
+      }
+    }
+    return member ? "member" : told ? "stranger" : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+const keyOf = (one: WakeAccount): string => `${one.workspace} ${one.account}`;
+
+/**
+ * The host as a wake's own line asks it who wrote (ADR-0164), with what the console answered
+ * of the same accounts a moment ago, when the message was taken by who wrote it: the one
+ * answer serves both, and the console is asked once a message as it was. Asked of anyone else,
+ * or later, it asks the console.
+ */
+export function askedOnce(
+  host: Pick<WakeHost, "writers" | "kept"> & Partial<Pick<WakeHost, "now">>,
+): Pick<WakeHost, "writers"> {
+  const ask = host.writers;
+  if (ask === undefined) {
+    return {};
+  }
+  return {
+    writers: async (accounts, signal) => {
+      const memory = memoryOf(host.kept);
+      const now = host.now?.() ?? Date.now();
+      const held = accounts.flatMap((one) => {
+        const was = memory.answered.get(keyOf(one));
+        return was !== undefined && now < was.until ? [was.answer] : [];
+      });
+      return accounts.length > 0 && held.length === accounts.length ? held : ask(accounts, signal);
+    },
+  };
+}
+
+/** What a line says after a writer of how they stand to the console, where the source's own words say nothing of it. */
+export const standsSaid = (stands: WriterStands): string =>
+  stands === "outsider"
+    ? ", outside the console"
+    : stands === "colleague"
+      ? ", a member of your workspace the console knows nobody for"
+      : stands === "member"
+        ? ", a member of the console"
+        : "";

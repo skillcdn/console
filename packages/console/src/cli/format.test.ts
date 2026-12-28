@@ -51,6 +51,7 @@ import {
   formatListenLine,
   formatLoad,
   formatOperationUsage,
+  formatOutside,
   formatPersonLine,
   formatPluginGrantLine,
   formatProject,
@@ -70,6 +71,7 @@ import {
   formatVerdict,
   formatWakeSource,
   formatWork,
+  formatWriterLine,
   rulesMark,
   setMomentZone,
   TASK_BRIEF_AT_MOST,
@@ -1071,6 +1073,47 @@ describe("a review that waits on a decision (ADR-0255)", () => {
     // Nothing more is said where none waits.
     expect(formatVerdict({ task: task({ state: "done" }), comment: null }, "pass", read)).toBe(
       "Passed #7 Fix the parser: it is done now.",
+    );
+  });
+});
+
+describe("what outsiders wrote to an account in a day, in the line of its source (ADR-0354)", () => {
+  const source = { name: "slack", state: "connected", since: "2026-11-20T08:32:00.000Z" };
+  const day = "2026-11-20T00:00:00.000Z";
+  it("says how many messages in how many wakes, what was left and waits, and who wrote most", () => {
+    const outside = {
+      day,
+      messages: 212,
+      wakes: 9,
+      left: 30,
+      waiting: 4,
+      most: [
+        { writer: "U0GUEST", messages: 150 },
+        { writer: "U0EXT", messages: 40 },
+      ],
+    };
+    const said = formatWakeSource({ ...source, outside });
+    expect(said.startsWith(`${formatWakeSource(source)}; outside the console since `)).toBe(true);
+    expect(said).toContain(
+      ": 212 messages in 9 wakes, 30 left by its word, 4 waiting to be handed over, most from U0GUEST 150, U0EXT 40",
+    );
+    expect(formatOutside(outside)).toBe(said.slice(formatWakeSource(source).length + 2));
+    // A quiet day is said in a few words, and one message as one.
+    expect(formatOutside({ day, messages: 1, wakes: 1, left: 0, waiting: 0, most: [] })).toMatch(
+      /: 1 message in 1 wake$/,
+    );
+    expect(formatOutside({ day, messages: 0, wakes: 0, left: 0, waiting: 0, most: [] })).toMatch(
+      /: 0 messages in 0 wakes$/,
+    );
+  });
+
+  it("says an account's word of a writer in a line, and a way of taking one it does not know as it came", () => {
+    const at = "2026-11-20T09:00:00.000Z";
+    expect(formatWriterLine({ source: "slack", writer: "U0GUEST", how: "now", at })).toMatch(
+      /^slack:U0GUEST {2}wakes you at once, since /,
+    );
+    expect(formatWriterLine({ source: "discord", writer: "6000", how: "later", at })).toMatch(
+      /^discord:6000 {2}later, since /,
     );
   });
 });

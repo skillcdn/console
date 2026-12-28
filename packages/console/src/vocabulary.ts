@@ -249,6 +249,15 @@ export const WAKE_SOURCE_STATES = ["connected", "waiting", "failing"] as const;
 export type WakeSourceState = (typeof WAKE_SOURCE_STATES)[number];
 
 /**
+ * How an agent account takes what a writer at a messenger says to it, by its own word
+ * (ADR-0355): `now`, it wakes at once; `gathered`, it is handed over at an interval with what
+ * others wrote; `off`, it is neither, and counted. With no word, who the writer is decides.
+ */
+export const WRITER_HOWS = ["now", "gathered", "off"] as const;
+
+export type WriterHow = (typeof WRITER_HOWS)[number];
+
+/**
  * Why a wake source does not listen, by the names the account's page has words for in its reader's
  * language: `no_token`, the account's store keeps none for it; `not_a_token`, what it keeps is
  * none by its shape; `token_refused`, the messenger does not take the one kept; `intent_off`, the app may not be sent what messages say;

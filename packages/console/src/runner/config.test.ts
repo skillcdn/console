@@ -207,6 +207,69 @@ describe("runner.json", () => {
   });
 });
 
+describe("what a runner.json says of what people outside the console cost (ADR-0354)", () => {
+  const read = (gather: unknown) => parseRunnerConfig(JSON.stringify({ gather }));
+
+  it("reads the interval and the two bounds, each left out for the source's own", () => {
+    for (const outsiders of [
+      {},
+      { every: 15 },
+      { every: 1440, hour: 0, day: 0 },
+      { hour: 600, day: 10_000 },
+      { every: 30, hour: 20, day: 100 },
+    ]) {
+      expect(read({ outsiders }), JSON.stringify(outsiders)).toEqual({
+        ok: true,
+        config: expect.objectContaining({ gather: { outsiders } }),
+      });
+    }
+    // Beside the interval of what wakes nobody, which it leaves as it was.
+    expect(read({ every: 60, outsiders: { every: 30 } })).toMatchObject({
+      ok: true,
+      config: { gather: { every: 60, outsiders: { every: 30 } } },
+    });
+  });
+
+  it("refuses what does not read, and says which key and why", () => {
+    for (const [outsiders, word] of [
+      // Never more often than the floor of every gathering, which keeps it from a wake a message.
+      [{ every: 14 }, "gather.outsiders.every: is 15 minutes at the least"],
+      [{ every: 0 }, "gather.outsiders.every"],
+      [{ every: -30 }, "gather.outsiders.every"],
+      [{ every: 1441 }, "gather.outsiders.every: is 1440 minutes at the most"],
+      [{ every: 30.5 }, "gather.outsiders.every: is a whole number of minutes"],
+      [{ every: "30" }, "gather.outsiders.every"],
+      [{ every: null }, "gather.outsiders.every"],
+      [{ every: 9_007_199_254_740_991 }, "gather.outsiders.every"],
+      [{ hour: -1 }, "gather.outsiders.hour: is 0 at the least"],
+      [{ hour: 601 }, "gather.outsiders.hour: is 600 at the most"],
+      [{ hour: 2.5 }, "gather.outsiders.hour: is a whole number of wakes"],
+      [{ hour: "many" }, "gather.outsiders.hour"],
+      [{ hour: [20] }, "gather.outsiders.hour"],
+      [{ day: -1 }, "gather.outsiders.day: is 0 at the least"],
+      [{ day: 10_001 }, "gather.outsiders.day: is 10000 at the most"],
+      [{ day: { most: 100 } }, "gather.outsiders.day"],
+      [{ day: true }, "gather.outsiders.day"],
+      // A key the runner does not know is a word spelled wrong, said and not passed over: whom
+      // the account takes how is its own to say, and no setting of the desk.
+      [{ daily: 100 }, "gather.outsiders"],
+      [{ writers: { U0GUEST: "now" } }, "gather.outsiders"],
+      [{ live: 120 }, "gather.outsiders"],
+      [{ __proto__: null, constructor: { prototype: { day: 1 } } }, "gather.outsiders"],
+    ] as const) {
+      const answer = read({ outsiders });
+      const said = JSON.stringify(outsiders);
+      expect(answer.ok, said).toBe(false);
+      expect(answer.ok ? "" : answer.problem, said).toContain(word);
+    }
+    for (const outsiders of [30, "every 30", [], null, true]) {
+      const answer = read({ outsiders });
+      expect(answer.ok, JSON.stringify(outsiders)).toBe(false);
+      expect(answer.ok ? "" : answer.problem).toContain("gather.outsiders");
+    }
+  });
+});
+
 describe("the jobs a runner.json names", () => {
   const PROBE = {
     name: "probe",

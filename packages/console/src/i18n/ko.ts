@@ -209,6 +209,8 @@ export const ko: Messages = {
       "한 계정이 기록할 수 있는 만큼의 외부 계정이 이미 기록되어 있습니다.",
     "agent.too_many_listens":
       "계정이 모아서 받는 내용에서 뺄 수 있는 대화 수를 다 채웠습니다. 하나를 먼저 되돌려야 합니다.",
+    "agent.too_many_writers":
+      "계정이 받는 방식을 정해 둘 수 있는 작성자 수를 다 채웠습니다. 하나를 먼저 기본으로 되돌려야 합니다.",
     "setup.not_found":
       "이 코드로 진행할 설정이 없습니다. 코드를 만든 적이 없거나, 기한이 지났거나, 계정의 명령이 이미 로그인했습니다.",
     "secret.not_found": "이 계정에 그런 이름의 시크릿이 없습니다.",
@@ -3043,6 +3045,13 @@ export const ko: Messages = {
           delivered: (delivered: number, latest: number) => `${latest}개 중 ${delivered}개 전달됨`,
           sources: "깨움 소스",
           sourceStates: { connected: "연결됨", waiting: "대기 중", failing: "실패 중" },
+          outside: {
+            counts: (messages: number, wakes: number) =>
+              `콘솔 밖에서 온 메시지 ${messages}개, 깨움 ${wakes}회`,
+            left: (count: number) => `받지 않음 ${count}개`,
+            waiting: (count: number) => `전달 대기 ${count}개`,
+            most: (writers: string) => `많이 보낸 계정 ${writers}`,
+          },
           sourceReasons: {
             no_token: "저장된 토큰이 없습니다",
             not_a_token: "토큰으로 저장된 값이 토큰이 아닙니다",
@@ -3107,6 +3116,8 @@ export const ko: Messages = {
             "계정이 직접 정한 곳입니다. 제외한 곳에서도 계정을 부르면 전해집니다. 여기서는 볼 수만 있습니다.",
           followed: "팔로우 중",
           left: "제외",
+          writers: "작성자",
+          hows: { now: "바로 전달", gathered: "모아서 전달", off: "받지 않음" },
           places: {
             conversation: "대화",
             thread: "스레드",

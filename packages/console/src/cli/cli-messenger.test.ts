@@ -780,4 +780,135 @@ describe("configuring, as the person", () => {
       );
     });
   });
+
+  describe("how an account takes what a writer says to it (ADR-0354, ADR-0355)", () => {
+    const LISTENS = "POST /api/v1/agents/me/listens";
+    const word = (writer: string, how: string, source = "slack") => ({
+      source,
+      writer,
+      how,
+      at: WHEN,
+    });
+    /** The account as the console answers it: with no runner heard from, it counts nothing. */
+    const ACCOUNT = {
+      person: {
+        id: "0199c4d8-0000-7000-8000-000000000009",
+        login: "acme-mira",
+        name: "Mira",
+        kind: "agent",
+        handle: "mira",
+      },
+      manager: null,
+      supervised: false,
+      state: null,
+      runner: null,
+    };
+    const asked = (...answers: Answer[]) =>
+      fakeConsole({
+        [LISTENS]: answers,
+        "GET /api/v1/agents/me": { body: ACCOUNT },
+        "GET /api/v1/agents/me/listens": {
+          body: {
+            items: [],
+            revision: 7,
+            writers: [
+              word("U0GUEST", "now"),
+              word("U0LOUD", "off"),
+              word("600000000000000009", "gathered", "discord"),
+              // A way of taking a writer a newer console keeps is shown as it came.
+              word("U0LATER", "quietly"),
+            ],
+          },
+        },
+      });
+
+    it("says how it takes a writer, named by the account a wake names them by, and answers with what that does", async () => {
+      const said = { body: { items: [], revision: 8, writers: [word("U0GUEST", "now")] } };
+      const { calls, cli } = asked(said, said, said, said, said);
+      const now = await cli("agent hear slack:U0GUEST --now");
+      expect(now.out()).toBe(
+        "What slack:U0GUEST says to you wakes you at once, within what your runner.json lets an outsider cause (gather.outsiders). Your runner takes it with its next heartbeat, within half a minute.\nBy who they are again: console agent hear slack:U0GUEST --default\n",
+      );
+      expect(calls.at(-1)?.body).toEqual({
+        writers: [{ source: "slack", writer: "U0GUEST", how: "now" }],
+      });
+      const gathered = await cli("agent hear slack:U0GUEST --gathered");
+      expect(gathered.out()).toContain(
+        "What slack:U0GUEST says to you is handed to you gathered, with what others wrote, and wakes you at once nowhere.",
+      );
+      const off = await cli("agent hear discord:600000000000000009 --off");
+      expect(off.out()).toBe(
+        "What discord:600000000000000009 says to you is left: you are neither woken for it nor handed it, and it is counted. A supervisor of yours wakes you whatever you say of them. Your runner takes it with its next heartbeat, within half a minute.\nHow many were left: console agent hear\nBy who they are again: console agent hear discord:600000000000000009 --default\n",
+      );
+      expect(calls.at(-1)?.body).toEqual({
+        writers: [{ source: "discord", writer: "600000000000000009", how: "off" }],
+      });
+      const back = await cli("agent hear slack:U0GUEST --default");
+      expect(back.out()).toBe(
+        "Your word of slack:U0GUEST is taken back: who they are decides. Your runner takes it with its next heartbeat, within half a minute.\n",
+      );
+      expect(calls.at(-1)?.body).toEqual({
+        writers: [{ source: "slack", writer: "U0GUEST", how: "default" }],
+      });
+      // The console's answer whole, for a script.
+      const json = await cli("agent hear slack:U0GUEST --now --json");
+      expect(JSON.parse(json.out())).toEqual({ writers: [word("U0GUEST", "now")], revision: 8 });
+    });
+
+    it("lists what the account said, a line each, and says what is so where it said nothing", async () => {
+      const { cli } = asked();
+      const listed = await cli("agent hear");
+      expect(listed.out()).toBe(
+        [
+          `slack:U0GUEST  wakes you at once, since ${WHEN}`,
+          `slack:U0LOUD  left: neither woken for nor gathered, counted, since ${WHEN}`,
+          `discord:600000000000000009  handed to you gathered, since ${WHEN}`,
+          `slack:U0LATER  quietly, since ${WHEN}`,
+          "",
+        ].join("\n"),
+      );
+      // A console of before these words answers no writers at all: nothing was said.
+      const older = fakeConsole({
+        "GET /api/v1/agents/me": { body: ACCOUNT },
+        "GET /api/v1/agents/me/listens": { body: { items: [], revision: 0 } },
+      });
+      const nothing = await older.cli("agent hear");
+      expect(nothing.out()).toBe(
+        "You said nothing of any writer: who wrote decides. A member of the console wakes you at once, and so does a full member of your Slack workspace; what people outside the console say to you is handed to you gathered, every thirty minutes unless your runner.json says otherwise (gather.outsiders), and wakes you at once for an hour where you answered.\nTake a writer otherwise: console agent hear <source>:<account> --now | --gathered | --off\n",
+      );
+    });
+
+    it("asks for an account as its source spells one and one way of taking it, before the console is asked, and says the console's refusal", async () => {
+      const { calls, cli, refuses } = asked(
+        refusalOf(
+          409,
+          "agent.too_many_writers",
+          "An account's word is kept of at most 200 writers. Take one back first: console agent hear <source>:<account> --default",
+        ),
+      );
+      for (const args of [
+        ["agent", "hear", "--off"],
+        ["agent", "hear", "slack:U0GUEST"],
+        ["agent", "hear", "slack:U0GUEST", "--now", "--off"],
+        ["agent", "hear", "U0GUEST", "--now"],
+        ["agent", "hear", "console:U0GUEST", "--now"],
+        ["agent", "hear", "chat:U0GUEST", "--now"],
+        ["agent", "hear", "slack:", "--now"],
+        ["agent", "hear", "slack:@tom", "--off"],
+        ["agent", "hear", "slack:Tom Example", "--off"],
+        ["agent", "hear", "slack:C0OPS:1762800000.000100", "--off"],
+        ["agent", "hear", "discord:tom#1234", "--gathered"],
+        ["agent", "hear", "discord:12345", "--gathered"],
+        ["agent", "hear", "slack:U0GUEST", "slack:U0ELSE", "--now"],
+      ]) {
+        const unsaid = await cli(args, { exit: EXIT.usage });
+        expect(unsaid.err(), args.join(" ")).toContain("console agent hear");
+      }
+      await refuses("agent hear slack:tom --off", "never by a name");
+      expect(calls).toEqual([]);
+      await refuses("agent hear slack:U0MORE --off", "agent.too_many_writers", {
+        exit: EXIT.failed,
+      });
+    });
+  });
 });

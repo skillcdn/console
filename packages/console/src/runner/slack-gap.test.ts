@@ -7506,11 +7506,14 @@ describe("the slack wake source", () => {
 
     it("says how many of what was said before were said to the agent where the wake's own read fails with no answer of the messenger's at all, the account's token not being answered for", async () => {
       // Whether a wake is about to read what was said before its message: the console is asked
-      // who wrote at that moment, and the account's token is asked for right after it.
+      // who wrote at that moment, and the account's token is asked for right after it. What
+      // the console said of a writer is gone by for a while (ADR-0354), so each try is made
+      // a while after the one before it, and asks anew.
       let raising = false;
+      let clock = T0 + 3 * HOUR;
       const one = fakeHost({
         member: TOKEN,
-        now: () => T0 + 3 * HOUR,
+        now: () => clock,
         kept: listened(T0),
         arrives: [HELLO],
         writers: () => {
@@ -7532,6 +7535,7 @@ describe("the slack wake source", () => {
         secret: async (name) => {
           if (name === SLACK_USER_TOKEN && raising) {
             raising = false;
+            clock += 11 * 60_000;
             throw new TypeError("connect ECONNREFUSED hunter2");
           }
           return one.host.secret(name);
