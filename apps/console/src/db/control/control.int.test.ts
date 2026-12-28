@@ -18,8 +18,10 @@ import {
 import { getControlSchemaStatus, migrateControlDatabase } from "./migrate.js";
 import { CONTROL_RESEALED_PURPOSES, CONTROL_SEALED_KINDS, resealControl } from "./reseal.js";
 import {
+  beginWorkspaceRotation,
   CONTROL_CHANNEL,
   findWorkspaceRow,
+  forgetWorkspaceSecretBefore,
   insertWorkspaceRow,
   listWorkspaceRows,
   markWorkspaceMade,
@@ -406,6 +408,57 @@ describe("the rotation of the deployment's secret, over the control database", (
       "workspace-database",
       "workspace-secret",
     ]);
+  });
+});
+
+describe("the rotation of one workspace's secret, as its row is written", () => {
+  it("is begun from the secret its caller read, with none kept before it, and ended for the one its caller read", async () => {
+    const { control } = deployment;
+    const row = await newRow("umbrella", { secretSealed: "v1.first" });
+    const other = await newRow("wonka", { secretSealed: "v1.first" });
+    expect(await insertWorkspaceRow(control, row)).toBe("inserted");
+    expect(await insertWorkspaceRow(control, other)).toBe("inserted");
+    const done = {
+      act: "workspace rotate",
+      workspaceId: row.id,
+      outcome: "done",
+      detail: { slug: "umbrella" },
+      now,
+    } as const;
+    const secrets = async (id = row.id): Promise<(string | null | undefined)[]> => {
+      const found = await findWorkspaceRow(control, { id });
+      return [found?.secretSealed, found?.secretPreviousSealed];
+    };
+    const turns = async (): Promise<number> =>
+      (await listOperatorActs(control)).filter((act) => act.workspaceId === row.id).length;
+
+    // Read before another run turned it: nothing is written, the record neither. Were it, the
+    // secret in the row would be kept nowhere, and what it sealed would open under nothing.
+    expect(
+      await beginWorkspaceRotation(control, row.id, { was: "v1.older", next: "v1.second", done }),
+    ).toBe(false);
+    expect(await secrets()).toEqual(["v1.first", null]);
+    expect(await turns()).toBe(0);
+    expect(
+      await beginWorkspaceRotation(control, row.id, { was: "v1.first", next: "v1.second", done }),
+    ).toBe(true);
+    expect(await secrets()).toEqual(["v1.second", "v1.first"]);
+    expect(await turns()).toBe(1);
+    // While one is kept before it, the secret is not turned again: the first would be lost.
+    expect(
+      await beginWorkspaceRotation(control, row.id, { was: "v1.second", next: "v1.third", done }),
+    ).toBe(false);
+    expect(await secrets()).toEqual(["v1.second", "v1.first"]);
+    expect(await turns()).toBe(1);
+
+    // Ended for the secret before its caller found nothing under, and for no other.
+    expect(await forgetWorkspaceSecretBefore(control, row.id, "v1.older")).toBe(false);
+    expect(await secrets()).toEqual(["v1.second", "v1.first"]);
+    expect(await forgetWorkspaceSecretBefore(control, row.id, "v1.first")).toBe(true);
+    expect(await secrets()).toEqual(["v1.second", null]);
+    expect(await forgetWorkspaceSecretBefore(control, row.id, "v1.first")).toBe(false);
+    // Another workspace whose row says the same is no part of any of it.
+    expect(await secrets(other.id)).toEqual(["v1.first", null]);
   });
 });
 
