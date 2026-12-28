@@ -145,6 +145,12 @@ export interface ApiPorts {
    * alone leaves a console that is reached with a token and by nothing else.
    */
   readonly signInElsewhere?: boolean | undefined;
+  /**
+   * Whether this is a workspace that is suspended (ADR-0361): what asks for a change is refused
+   * before it reaches here, and a sign-in through the front door, which is let through, writes
+   * the session of somebody written down and nothing else. Left out, it is not.
+   */
+  readonly suspended?: boolean | undefined;
   /** How many bytes of pictures from elsewhere are kept in memory. Left out, a console's own share. */
   readonly pictureCacheBytes?: number | undefined;
 }
@@ -312,6 +318,7 @@ export function createApi(
               logger,
               origin,
               secure,
+              suspended: ports.suspended === true,
             }),
       // The sign-in page says under each button who gets in through it: the organization at the
       // git host, the Workspace domains, or only the logins an administrator listed.
@@ -524,6 +531,11 @@ export interface ApiUnitShared {
    * `frontDoor` says the same; this is what holds where none was handed over.
    */
   readonly signInElsewhere?: boolean | undefined;
+  /**
+   * Whether the unit's workspace is suspended (ADR-0361): a sign-in in it writes the session of
+   * somebody written down and nothing else. Left out, it is not.
+   */
+  readonly suspended?: boolean | undefined;
   /** How many bytes of pictures from elsewhere the unit keeps in memory. Left out, a console's own share. */
   readonly pictureCacheBytes?: number | undefined;
   /**
@@ -632,6 +644,7 @@ async function wireApiUnit(
     plugins,
     previews,
     signInElsewhere,
+    suspended: shared.suspended,
     pictureCacheBytes: shared.pictureCacheBytes,
   });
   // What any process changes reaches this one's subscribers through the database's own channel.

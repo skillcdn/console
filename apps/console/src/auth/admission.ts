@@ -1,6 +1,6 @@
 import type { ProviderKey } from "@skillcdn/console/api";
 import type { Database } from "../db/client.js";
-import { type PersonRecord, savePerson } from "../db/queries/people.js";
+import { findPersonOfAccount, type PersonRecord, savePerson } from "../db/queries/people.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import type { ProviderAccount } from "../ports/identity-provider.js";
@@ -72,6 +72,44 @@ export async function admitAccount(
   logger.info(
     { person: person.id, joined, source: admission.source, provider },
     "a person signed in",
+  );
+  return person;
+}
+
+/**
+ * Lets in the account of somebody the workspace has written down, and writes nothing of them: the
+ * sign-in of a workspace that is suspended, which is read and takes no change (ADR-0361). What a
+ * sign-in otherwise writes is left as it stood: the name and the picture as the provider says
+ * them now, the time, a listing bound, a person taken back in, the joining of someone new, and
+ * what the board is told of each. `new` for an account nobody has signed in to this workspace
+ * with, listed or not: nobody joins while that lasts. `refused` for somebody written down who is
+ * out, or whom nothing lets in any more, as at any sign-in.
+ */
+export async function admitKnownAccount(
+  options: AdmissionOptions,
+  provider: ProviderKey,
+  account: ProviderAccount,
+): Promise<PersonRecord | "refused" | "new"> {
+  const { database, membership, logger } = options;
+  const workspaceId = await options.workspaceId();
+  const person = await findPersonOfAccount(database, workspaceId, provider, account.accountId);
+  if (person === undefined || !person.signedIn) {
+    logger.info(
+      { login: account.login, provider },
+      "a sign-in was refused: the workspace is suspended, and nobody signs in to it for the first time",
+    );
+    return "new";
+  }
+  if (
+    !membership.allows(person) ||
+    (await membership.admit(database, workspaceId, provider, account)) === undefined
+  ) {
+    logger.info({ login: account.login, provider }, "a sign-in was refused: not a member");
+    return "refused";
+  }
+  logger.info(
+    { person: person.id, provider },
+    "a person signed in to a suspended workspace: nothing of them was written",
   );
   return person;
 }

@@ -535,12 +535,14 @@ describe("signing in through the front door", () => {
       browser.get(`${FRONT_DOOR}/auth/${key}/login?${new URLSearchParams(query)}`);
     const suspended = { ...one.row, id: randomUUID(), state: "suspended" as const };
     const making = { ...one.row, id: randomUUID(), state: "making" as const };
+    const deleting = { ...one.row, id: randomUUID(), state: "deleting" as const };
     registry.set(suspended.id, suspended);
     registry.set(making.id, making);
+    registry.set(deleting.id, deleting);
     try {
       for (const response of [
         await login({ workspace: randomUUID(), challenge }),
-        await login({ workspace: suspended.id, challenge }),
+        await login({ workspace: deleting.id, challenge }),
         await login({ workspace: making.id, challenge }),
         await login({ workspace: "one", challenge }),
         await login({ challenge }),
@@ -555,9 +557,12 @@ describe("signing in through the front door", () => {
         expect(response.headers.get("location")).toBeNull();
       }
       expect((await login({ workspace: one.row.id, challenge })).status).toBe(302);
+      // A suspended workspace is read and taken away by its people, who must get in to do it.
+      expect((await login({ workspace: suspended.id, challenge })).status).toBe(302);
     } finally {
       registry.delete(suspended.id);
       registry.delete(making.id);
+      registry.delete(deleting.id);
     }
   });
 
@@ -565,7 +570,7 @@ describe("signing in through the front door", () => {
     const browser = new Browser();
     const atDoor = await browser.follow(await begin(browser, one), one.origin);
     const asked = { ...provider.calls };
-    registry.set(one.row.id, { ...one.row, state: "suspended" });
+    registry.set(one.row.id, { ...one.row, state: "deleting" });
     try {
       const response = await browser.get(answered(atDoor, "alice"));
       expect(response.status).toBe(400);

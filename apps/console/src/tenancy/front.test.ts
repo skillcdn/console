@@ -1,3 +1,4 @@
+import { AUTH_ROUTES } from "@skillcdn/console/api";
 import { describe, expect, it } from "vitest";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
 import { createClientAddressResolver, parseCidr } from "../http/client-address.js";
@@ -90,6 +91,13 @@ describe("a suspended workspace", () => {
       ["get", "/api/v1/tasks"],
     ] as const) {
       expect(refusedWhileSuspended(method, path), `${method} ${path}`).toBe(false);
+    }
+  });
+
+  it("lets its people in: the steps of a sign-in are read, and none of them takes a change", () => {
+    for (const path of [AUTH_ROUTES.login("gh"), AUTH_ROUTES.login("google"), AUTH_ROUTES.ticket]) {
+      expect(refusedWhileSuspended("GET", path), `GET ${path}`).toBe(false);
+      expect(refusedWhileSuspended("POST", path), `POST ${path}`).toBe(true);
     }
   });
 

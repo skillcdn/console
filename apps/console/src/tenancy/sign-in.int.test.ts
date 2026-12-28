@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import process from "node:process";
 import { AUTH_ROUTES, REST_ROUTES, restMeSchema } from "@skillcdn/console/api";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { WorkspaceRow } from "../db/control/workspaces.js";
+import { setWorkspaceState, type WorkspaceRow } from "../db/control/workspaces.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
 import { deploymentOf } from "../testing/workspaces.js";
 import { type Answered, type Serving, serveWorkspaces } from "../testing/workspaces-api.js";
@@ -17,12 +18,17 @@ const FRONT = "console.example.com";
 const hostOf = (slug: string): string => `${slug}.${FRONT}`;
 const originOf = (slug: string): string => `https://${hostOf(slug)}`;
 const WAIT = { timeout: 20_000, interval: 50 };
+/** For a test that has a workspace's unit built twice over, and waits to be heard in between: long beside a check that loads the server. */
+const SLOW = 120_000;
 
 const deployment = deploymentOf(process.env.TEST_DATABASE_URL);
 const provider = createFixtureProvider("gh");
 /** Every ticket a browser was handed, to look for in what was logged. */
 const tickets = new Set<string>();
 let acme: WorkspaceRow;
+/** The two that are suspended in their tests: one Alice has signed in to, one she is only listed in. */
+let initech: WorkspaceRow;
+let umbrella: WorkspaceRow;
 let serving: Serving;
 
 /** Where an answer sends the browser, read from the address it asked at. */
@@ -113,6 +119,8 @@ const me = async (browser: Browser, slug: string, cookie?: string) =>
 beforeAll(async () => {
   acme = await deployment.make("acme", { administrator: "alice" });
   await deployment.make("globex", { administrator: "alice" });
+  initech = await deployment.make("initech", { administrator: "alice" });
+  umbrella = await deployment.make("umbrella", { administrator: "alice" });
   serving = await serveWorkspaces(deployment.configWith({ SHUTDOWN_GRACE_SECONDS: "5" }), {
     providers: [provider],
   });
@@ -120,7 +128,8 @@ beforeAll(async () => {
     async () => expect((await serving.ask("probe", "/readyz")).status).toBe(200),
     WAIT,
   );
-}, 240_000);
+  // Four workspaces are made, each a database brought to the build's schema.
+}, 480_000);
 
 afterAll(async () => {
   await serving?.stop();
@@ -252,4 +261,188 @@ describe("signing in to a workspace of a deployment that holds several", () => {
     // What a unit says at its start as one console's operator would read it is not said here.
     expect(logged).not.toContain("admin grant");
   });
+});
+
+/**
+ * What a workspace's own database keeps of who is in it, read as the server's superuser: what
+ * only a test asks, to say that a sign-in wrote this and nothing else.
+ */
+async function keptIn(row: WorkspaceRow) {
+  const sql = new Client({ connectionString: deployment.adminUrlOf(row.databaseName) });
+  await sql.connect();
+  try {
+    const rows = async (text: string): Promise<unknown[]> =>
+      (await sql.query<{ row: unknown }>(text)).rows.map((one) => one.row);
+    return {
+      people: await rows("select to_jsonb(p) as row from people p order by p.id"),
+      listings: await rows("select to_jsonb(l) as row from listings l order by l.id"),
+      events: await rows("select to_jsonb(e.kind) as row from events e order by e.id"),
+      sessions: (await rows("select to_jsonb(s.id) as row from sessions s")).length,
+    };
+  } finally {
+    await sql.end();
+  }
+}
+
+/** Writes in a workspace's own database as the server's superuser: what no request could. */
+async function writtenIn(row: WorkspaceRow, text: string): Promise<void> {
+  const sql = new Client({ connectionString: deployment.adminUrlOf(row.databaseName) });
+  await sql.connect();
+  try {
+    await sql.query(text);
+  } finally {
+    await sql.end();
+  }
+}
+
+describe("a workspace that is suspended", () => {
+  const suspended = {
+    error: {
+      code: "workspace.suspended",
+      message: "This workspace is suspended: it can be read, and nothing in it can be changed.",
+    },
+  };
+  const fromItsPages = (slug: string, cookie: string) => ({
+    ...(cookie === "" ? {} : { cookie }),
+    origin: originOf(slug),
+    "sec-fetch-site": "same-origin",
+    "content-type": "application/json",
+  });
+  const write = (slug: string, cookie: string): Promise<Answered> =>
+    serving.ask(hostOf(slug), REST_ROUTES.projects, {
+      method: "POST",
+      headers: fromItsPages(slug, cookie),
+      body: JSON.stringify({ key: "lab", name: "Laboratory" }),
+    });
+  /** The registry is told with the change's commit, and heard a moment after. */
+  const heard = (slug: string, status: "suspended" | "active") =>
+    vi.waitFor(async () => {
+      const answered = (await write(slug, "")).status;
+      expect(answered === 403).toBe(status === "suspended");
+    }, WAIT);
+
+  it(
+    "lets in somebody it has written down, to read it, and writes nothing of them but the session",
+    async () => {
+      // Alice joins while the workspace takes changes: from then on it has her written down.
+      expect((await signIn(new Browser(), "initech", "alice")).done.headers.location).toBe("/");
+      // What the provider says of her now is not what the workspace wrote: a sign-in of a
+      // workspace that takes changes would write it again.
+      await writtenIn(initech, "update people set name = 'As she was', avatar_url = null");
+      await setWorkspaceState(deployment.control, initech.id, "suspended");
+      await heard("initech", "suspended");
+      const before = await keptIn(initech);
+      expect(before.people).toHaveLength(1);
+
+      // A session ends, and a workspace nobody could sign in to would keep its board from its
+      // people: the whole sign-in goes through, at the workspace and at the front door.
+      const browser = new Browser();
+      const { begun, handed, done } = await signIn(browser, "initech", "alice", "/p/web");
+      expect(begun.status).toBe(302);
+      expect(whereTo(handed).searchParams.get("ticket")).not.toBeNull();
+      expect(done.headers.location).toBe("/p/web");
+      expect(await me(browser, "initech")).toMatchObject({
+        workspace: { name: "initech" },
+        person: { login: "Alice", name: "As she was", role: "admin" },
+      });
+      // The session is all it wrote: her row is as it stood, the time of her last sign-in and what
+      // she is called with it, and the board was told of nothing.
+      const after = await keptIn(initech);
+      expect(after.people).toEqual(before.people);
+      expect(after.listings).toEqual(before.listings);
+      expect(after.events).toEqual(before.events);
+      expect(after.sessions).toBe(before.sessions + 1);
+
+      // Signed in, she reads it.
+      const read = await browser.get(`${originOf("initech")}${REST_ROUTES.projects}`);
+      expect(read.status).toBe(200);
+      // And changes nothing: what a page of the workspace itself sends is refused before it is the
+      // workspace's to answer.
+      const cookie = browser.cookies(hostOf("initech"));
+      const refused = await write("initech", cookie);
+      expect(refused.status).toBe(403);
+      expect(refused.json()).toEqual(suspended);
+      expect(
+        (await browser.get(`${originOf("initech")}${REST_ROUTES.projects}`)).text,
+      ).not.toContain("Laboratory");
+      // No agent is woken by it: the stream a runner reads its signals from stays refused, to
+      // whoever is signed in.
+      const signals = await browser.get(
+        `${originOf("initech")}${REST_ROUTES.agents}/me/signals/stream`,
+      );
+      expect(signals.status).toBe(403);
+      expect(signals.json()).toEqual(suspended);
+      // She signs out, as from any workspace.
+      const out = await serving.ask(hostOf("initech"), AUTH_ROUTES.logout, {
+        method: "POST",
+        headers: fromItsPages("initech", cookie),
+      });
+      expect(out.status).toBe(204);
+      expect((await me(new Browser(), "initech", cookie)).person).toBeNull();
+    },
+    SLOW,
+  );
+
+  it(
+    "refuses somebody it has written down who is out, and takes nobody back in",
+    async () => {
+      // Initech is suspended still, and Alice was taken out of it: her listing stands, on which a
+      // workspace that takes changes would take her back in at her next sign-in.
+      await writtenIn(initech, "update people set status = 'deactivated', deactivated_at = now()");
+      const before = await keptIn(initech);
+      const browser = new Browser();
+      const { done } = await signIn(browser, "initech", "alice", "/p/web");
+      // Told as anyone who is out is told, and nothing was written: she is out as she was.
+      expect(done.headers.location).toBe("/p/web?sign_in=refused");
+      expect((await me(browser, "initech")).person).toBeNull();
+      const after = await keptIn(initech);
+      expect(after.people).toEqual(before.people);
+      expect(after.listings).toEqual(before.listings);
+      expect(after.events).toEqual(before.events);
+      expect(after.sessions).toBe(before.sessions);
+    },
+    SLOW,
+  );
+
+  it(
+    "takes nobody new: a first sign-in is refused, and leaves no person and no event behind",
+    async () => {
+      // Alice is listed as its administrator and has never signed in to it.
+      await setWorkspaceState(deployment.control, umbrella.id, "suspended");
+      await heard("umbrella", "suspended");
+      const before = await keptIn(umbrella);
+      expect(before.people).toEqual([]);
+      expect(before.listings).toHaveLength(1);
+
+      // Whoever the workspace lists, and whoever it does not, is told the same: that it is
+      // suspended, in words of its own, and nothing of whether they are listed.
+      for (const person of ["alice", "bob"]) {
+        const browser = new Browser();
+        const { handed, done } = await signIn(browser, "umbrella", person, "/p/web");
+        expect(whereTo(handed).searchParams.get("ticket"), person).not.toBeNull();
+        expect(done.headers.location, person).toBe("/p/web?sign_in=suspended");
+        expect((await me(browser, "umbrella")).person, person).toBeNull();
+      }
+      // Nobody was written down, nobody's listing was bound, and the board was told of no joining.
+      const after = await keptIn(umbrella);
+      expect(after.people).toEqual([]);
+      expect(after.listings).toEqual(before.listings);
+      expect(after.events).toEqual(before.events);
+      expect(after.sessions).toBe(0);
+
+      // Served again, it takes her as any workspace takes its administrator's first sign-in.
+      await setWorkspaceState(deployment.control, umbrella.id, "active");
+      await heard("umbrella", "active");
+      const browser = new Browser();
+      expect((await signIn(browser, "umbrella", "alice", "/p/web")).done.headers.location).toBe(
+        "/p/web",
+      );
+      expect((await me(browser, "umbrella")).person).toMatchObject({
+        login: "Alice",
+        role: "admin",
+      });
+      expect((await keptIn(umbrella)).events).toContain("person.joined");
+    },
+    SLOW,
+  );
 });

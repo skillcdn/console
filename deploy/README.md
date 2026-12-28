@@ -716,6 +716,8 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   A workspace's pages send a person there and take them back with a proof that is read once and is good for a minute; the session that follows is that workspace's alone.
   The provider's app lets any account of the provider authorize, not those of the operator's organization alone: who is in a workspace is listed in it.
   The command signs in at a workspace's own origin, as at one console.
+  A suspended workspace still lets in whoever has signed in to it before: they read it, and nothing in it is changed, what it says of them included.
+  Nobody signs in to it for the first time while it is suspended, listed or not, and the page says so.
 - **Not with it:** `ADMINS`, the organization's app at the git host (`GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_ORG`), `GOOGLE_WORKSPACE_DOMAIN` and `PLUGINS_DIR` stop the process at boot, and `WORKER_IN_PROCESS=true` stops the `api`.
   Who is in a workspace is listed in it, so that no setting of the deployment lets anyone into all of them, and no plugin runs there yet.
 - **A workspace's own secret** seals what its database keeps, and is rotated by itself, `AUTH_SECRET` staying as it is, in three steps and in this order.

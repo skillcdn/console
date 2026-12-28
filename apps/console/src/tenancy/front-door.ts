@@ -115,13 +115,20 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
   const redirectUri = (provider: IdentityProvider): string =>
     `${origin}${AUTH_ROUTES.callback(provider.key)}`;
   /**
-   * A workspace people may sign in to now: one the registry has, and has as `active`. A
+   * A workspace people may sign in to now: one the registry has as `active`, or as `suspended`.
+   * A suspended workspace is read and taken away by its people and takes no change (ADR-0361);
+   * a session ends, so one nobody could sign in to would keep its board from them. Who of them
+   * is let in is the workspace's to say, as ever: a suspended one takes nobody new. A
    * workspace's host is never the deployment's own, and one that names it is sent nobody: what
    * answers there is the front door, which reads no ticket.
    */
   const servedOf = (id: string | undefined): WorkspaceRow | undefined => {
     const workspace = id !== undefined && WORKSPACE_ID.test(id) ? registry.byId(id) : undefined;
-    return workspace?.state === "active" && originOf(workspace) !== origin ? workspace : undefined;
+    return workspace !== undefined &&
+      (workspace.state === "active" || workspace.state === "suspended") &&
+      originOf(workspace) !== origin
+      ? workspace
+      : undefined;
   };
   /** Nothing of a sign-in is kept by a browser or a proxy, nor told to the page that follows. */
   const unkept = (c: Context<AppEnv>): void => {

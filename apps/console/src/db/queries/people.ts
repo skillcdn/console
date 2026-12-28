@@ -730,6 +730,33 @@ export async function savePerson(
   });
 }
 
+/**
+ * The member an account of a provider is known as, or nothing: the row that carries the
+ * provider's own id of the account, whatever the account is called now. Read, and nothing is
+ * written: what a sign-in that may write nothing of a person is decided by (ADR-0361). An erased
+ * row is bound to no account, and is nobody's to be found as.
+ */
+export async function findPersonOfAccount(
+  database: Database,
+  workspaceId: string,
+  host: ProviderKey,
+  hostAccountId: string,
+): Promise<PersonRecord | undefined> {
+  const [row] = await drizzleOf(database)
+    .select(personColumns(people))
+    .from(people)
+    .where(
+      and(
+        eq(people.workspaceId, workspaceId),
+        eq(people.host, host),
+        eq(people.hostAccountId, hostAccountId),
+        isNull(people.erasedAt),
+      ),
+    )
+    .limit(1);
+  return row === undefined ? undefined : toPerson(row);
+}
+
 export async function findPerson(
   database: Database,
   workspaceId: string,

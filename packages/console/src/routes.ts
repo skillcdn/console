@@ -171,10 +171,11 @@ export const RETURN_TO_PARAM = "return_to";
 /**
  * The parameter by which the server tells a page that a sign-in did not complete: the person
  * said no at the provider, the attempt was not finished in time or in the browser that began
- * it, the provider did not confirm it, or the account is not a member of the workspace.
+ * it, the provider did not confirm it, the account is not a member of the workspace, or the
+ * workspace is suspended and the account has never signed in to it (ADR-0361).
  */
 export const SIGN_IN_PARAM = "sign_in";
-export const SIGN_IN_FAILURES = ["denied", "expired", "failed", "refused"] as const;
+export const SIGN_IN_FAILURES = ["denied", "expired", "failed", "refused", "suspended"] as const;
 export type SignInFailure = (typeof SIGN_IN_FAILURES)[number];
 
 export function isSignInFailure(value: string | null | undefined): value is SignInFailure {

@@ -64,6 +64,8 @@ and a quiet one gets one pass of every job every five minutes, its pool closed a
 The `api` role serves them from one HTTP server, routed by host (`src/tenancy/front.ts`, [ADR-0361](../adr/workspaces.md)): the host is read from `Host`, or from `X-Forwarded-Host` where the peer is one of `TRUSTED_PROXIES`, and from nothing else of the request.
 The origin of `PUBLIC_URL` is the front door, where people sign in; a workspace's host is answered by its unit; any other name, and a workspace being made or taken away, is answered `404` with nothing of a workspace in it.
 A suspended workspace is read: a request that asks for a change, other than signing out, is answered `403 workspace.suspended`, and so is the stream a runner reads its signals from.
+Whoever has signed in to it before still signs in, a session being what ends, and the session is all that sign-in writes: what the workspace says of them stays as it stood, and the board is told nothing.
+Nobody signs in to it for the first time, listed or not: the page is told `sign_in=suspended`, and no person, listing or event is written.
 What was open in a workspace when it is suspended, such a stream among it, is let go: its state is part of what its unit was built for.
 A unit is built the first time its workspace is asked something (`src/tenancy/units.ts`, [ADR-0360](../adr/workspaces.md)), once however many ask, over that same configuration of its row, with `WORKSPACE_POOL_MAX` connections, no provider and no worker's job.
 Before anything is wired on its pool the process reads, as the workspace's own role, what that session holds and whether it reaches the control database or another workspace's ([ADR-0364](../adr/workspaces.md)), and whether its schema is the build's.

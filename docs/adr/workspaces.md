@@ -33,6 +33,7 @@ A workspace asks no provider who a person is: it sends the browser to the front 
 The ticket says who signed in, for that workspace and in answer to that challenge, sealed under the deployment's secret, which no workspace holds, and good for a minute.
 The workspace spends it at its first reading, before anything else is asked of it, and signs in only the browser whose cookie answers the challenge.
 The front door decides nothing and remembers nobody: who is in a workspace is that workspace's listing.
+A suspended workspace lets in whoever it has written down, and nobody new.
 Why: a provider's app has one callback, and a workspace made tomorrow must not need the provider told; a ticket spent on arrival is of no use to whoever learns its address afterwards, the one who began the sign-in among them.
 Rejected: a callback address a workspace, registered one by one at the provider; a session cookie over a parent domain, which every workspace's pages would carry to the others; a ticket spent only once its browser is confirmed, which a sign-in begun by another could still use for the rest of its minute.
 Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deployment"; [deploy/README.md](../../deploy/README.md), "Several workspaces".

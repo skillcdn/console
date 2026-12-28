@@ -11,7 +11,7 @@ import type { Database } from "../db/client.js";
 import { spendSignInTicket } from "../db/queries/sign-in-tickets.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
-import { admitAccount } from "./admission.js";
+import { admitAccount, admitKnownAccount } from "./admission.js";
 import { LOGIN_TTL_MS, type LoginStep, pendingCookie, safeReturnTo } from "./login.js";
 import type { Membership } from "./membership.js";
 import { openJson, pkceChallenge, type Secrets, sameSecret, sealJson } from "./secrets.js";
@@ -114,6 +114,11 @@ export interface TicketLoginOptions {
   readonly origin: string;
   /** Whether that origin is served over TLS. */
   readonly secure: boolean;
+  /**
+   * Whether the workspace is suspended (ADR-0361): it is read and takes no change, so a sign-in
+   * lets in whoever it has written down and writes the session alone, and nobody new joins.
+   */
+  readonly suspended?: boolean | undefined;
 }
 
 export class TicketLogin {
@@ -224,10 +229,15 @@ export class TicketLogin {
       return refused();
     }
     const { returnTo } = pending;
-    const person = await admitAccount(this.#options, ticket.provider, {
-      ...ticket.account,
-      domain: undefined,
-    });
+    const account = { ...ticket.account, domain: undefined };
+    const person =
+      this.#options.suspended === true
+        ? await admitKnownAccount(this.#options, ticket.provider, account)
+        : await admitAccount(this.#options, ticket.provider, account);
+    if (person === "new") {
+      // Told in words of its own: the workspace is suspended, and adds nobody while it is.
+      return failed("suspended", returnTo);
+    }
     if (person === "refused") {
       return failed("refused", returnTo);
     }

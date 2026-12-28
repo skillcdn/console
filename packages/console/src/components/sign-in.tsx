@@ -105,7 +105,9 @@ export function SignIn(props: SignInProps) {
       <h1 className="sc-sign-in-title">{props.title}</h1>
       <p className="sc-muted">{words.lead}</p>
       {props.failure !== undefined && (
-        <Callout tone={props.failure === "refused" ? "warning" : "info"}>
+        <Callout
+          tone={props.failure === "refused" || props.failure === "suspended" ? "warning" : "info"}
+        >
           {/* Whoever was refused is who the workspace's line is for. */}
           {props.failure === "refused" && helps(props.help) ? (
             <>

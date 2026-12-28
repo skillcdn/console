@@ -50,8 +50,12 @@ export function hostOfRequest(
 /**
  * Whether a workspace that is suspended refuses the request: every one that asks for a change,
  * but signing out, and the read that would wake an agent. What is left reads the board and
- * takes it away, which a suspended workspace still gives. A path is compared as the routes read
- * one, its escapes undone; one whose escapes do not read is refused.
+ * takes it away, which a suspended workspace still gives, and lets its people in to do so: the
+ * steps of a sign-in in the workspace are reads by their method, its `login` and the reading of
+ * the ticket the front door hands back (ADR-0362). What they write there is the workspace's to
+ * hold to: the ticket spent, and the session of somebody it has written down (`TicketLogin`).
+ * A path is compared as the routes read one, its escapes undone; one whose escapes do not read
+ * is refused.
  */
 export function refusedWhileSuspended(method: string, path: string): boolean {
   const verb = method.toUpperCase();

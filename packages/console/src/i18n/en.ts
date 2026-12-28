@@ -641,6 +641,8 @@ export const en = {
       expired: "The sign-in took too long or was finished in another browser. Try again.",
       failed: "The sign-in did not complete. Try again in a moment.",
       refused: "This account is not a member of the board. Ask whoever runs it to add you.",
+      suspended:
+        "This workspace is suspended, and nobody new is let in. Only those who signed in to it before can sign in, to read it.",
     } satisfies Record<SignInFailure, string>,
   },
 

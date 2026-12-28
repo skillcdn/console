@@ -309,6 +309,9 @@ export function createUnits(options: UnitsOptions): Units {
         // configuration names, a unit with none would be a board that is nobody's.
         signInElsewhere: true,
         frontDoor: options.signIn?.(row.id),
+        // A unit is built for its workspace's state, and again when that changes: a suspended
+        // one signs in whoever it has written down, and writes nothing else.
+        suspended: row.state === "suspended",
         pictureCacheBytes: UNIT_PICTURE_CACHE_BYTES,
         before: admit(row, log),
       });
