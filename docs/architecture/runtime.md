@@ -48,7 +48,9 @@ The control database keeps which workspaces there are, the host each answers at,
 It keeps no person, no session and no token.
 Each workspace has a database and a role of its own at the control database's server, under one name drawn at random, and is refused at every other ([ADR-0364](../adr/workspaces.md)); every right is read back from the catalogue before a workspace is said made.
 A process holds the registry in memory (`src/tenancy/registry.ts`): it finds a workspace by the host a request names, hears of a change on the control database's own channel, reads again on a timer, and goes on answering while the control database is away.
-The operator keeps the workspaces from the image: `migrate` brings the control database to the build's schema, and `admin workspace new`, `list` and `check` make one, list them and read back what keeps them apart ([deploy/README.md](../../deploy/README.md#several-workspaces)).
+The operator keeps the workspaces from the image: `migrate` brings the control database and then every workspace to the build's schema, one it cannot left behind and named while the others go on ([ADR-0369](../adr/workspaces.md)),
+and `admin workspace new`, `list` and `check` make one, list them and read back what keeps them apart ([deploy/README.md](../../deploy/README.md#several-workspaces)).
+A workspace is made only by the build a rollout last ran with (`src/tenancy/rollout.ts`).
 The `api`, the `worker` and `verify` do not run over a control database yet: serving the workspaces, each as a unit of its own, is built on this.
 
 ## Data and storage

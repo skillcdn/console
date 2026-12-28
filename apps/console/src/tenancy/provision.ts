@@ -17,6 +17,7 @@ import {
   readDatabases,
   readRoles,
 } from "../db/control/cluster.js";
+import { readSchemaTarget } from "../db/control/meta.js";
 import {
   findWorkspaceRow,
   insertWorkspaceRow,
@@ -26,7 +27,7 @@ import {
   reviseUnmadeWorkspace,
   type WorkspaceRow,
 } from "../db/control/workspaces.js";
-import { migrateDatabase } from "../db/migrate.js";
+import { latestMigration, migrateDatabase } from "../db/migrate.js";
 import { grantAdministrator } from "../db/queries/admins.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { scramVerifier } from "../plugins/sql.js";
@@ -44,7 +45,9 @@ import {
 // for done because its statement passed: PostgreSQL only warns of a grant or a revoke it could
 // not make, so every right is read back from the catalogue, and a workspace stays `making`, and
 // is served to nobody, until all of it holds. A run that stopped anywhere is finished by running
-// it again: every step brings a thing to what it must be, whoever ran it last.
+// it again: every step brings a thing to what it must be, whoever ran it last. A workspace is
+// made by the build whose schema the deployment's rollout brings every workspace to (ADR-0369),
+// and by no other: one made at another version would be one no rollout looks at again.
 
 /** What a workspace is asked to be made with; each already read at the edge (`tenancy/admin.ts`). */
 export interface NewWorkspace {
@@ -60,7 +63,15 @@ export interface NewWorkspace {
 
 /** Where the making stood when it stopped. */
 export type ProvisionStep =
-  "server" | "control" | "row" | "role" | "database" | "schema" | "administrator" | "separation";
+  | "server"
+  | "control"
+  | "version"
+  | "row"
+  | "role"
+  | "database"
+  | "schema"
+  | "administrator"
+  | "separation";
 
 export type Provisioned =
   | {
@@ -212,7 +223,7 @@ export async function controlClosed(
 }
 
 /** The words of whatever stopped a step, never a statement: the database's own, or the error's. */
-function wordsOf(error: unknown): string {
+export function wordsOf(error: unknown): string {
   if (error instanceof Stopped || error instanceof ClusterRefusal) {
     return error.message;
   }
@@ -264,7 +275,7 @@ export async function provisionWorkspace(
   if (server.version < MIN_SERVER_VERSION) {
     return refused(
       "server",
-      "several workspaces need PostgreSQL 16 or later: on an older server a role that may make roles may change any other, and a workspace's role may make its own",
+      "the server is older than PostgreSQL 16, and the console's schema needs 18: before 16 a role that may make roles may change any other, and a workspace's role may make its own",
     );
   }
   if (!server.superuser && !(server.createdb && server.createrole)) {
@@ -276,6 +287,18 @@ export async function provisionWorkspace(
   const closed = await controlClosed(control);
   if (!closed.closed) {
     return refused("control", closed.said);
+  }
+  // The version every workspace is being brought to is this build's, or nothing is made: said
+  // before anything is written, and read once more, under a lock, as the workspace is said made.
+  const building = latestMigration()?.tag ?? "none";
+  const target = await readSchemaTarget(control);
+  if (target !== building) {
+    return refused(
+      "version",
+      target === undefined
+        ? "no rollout has run over this deployment yet: run migrate with this image first"
+        : `this image's schema (${building}) is not the one the deployment's workspaces are being brought to (${target}): run migrate with this image first, or make the workspace with the image migrate last ran with`,
+    );
   }
 
   // Its row: found half made, or written now, before anything is made at the server, so that
@@ -419,7 +442,14 @@ export async function provisionWorkspace(
         ),
       );
     });
-    if (!(await markWorkspaceMade(control, workspace.id, { schemaVersion: latest, now }))) {
+    const marked = await markWorkspaceMade(control, workspace.id, { schemaVersion: latest, now });
+    if (marked === "off_target") {
+      throw new Stopped(
+        "version",
+        "a rollout to another version began while it was being made: the image that rolls out finishes it",
+      );
+    }
+    if (marked === "not_making") {
       throw new Stopped("row", "another run made it, or took it away, meanwhile");
     }
     await record("done", workspace.id, { resumed, administrator });

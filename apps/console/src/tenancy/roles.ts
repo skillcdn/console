@@ -10,14 +10,16 @@ import { migrateStep, type Role } from "../roles.js";
 import { APP_NAME } from "../version.js";
 import { runWorkspaceAdmin } from "./admin.js";
 import { controlClosed } from "./provision.js";
+import { rollOutWorkspaces } from "./rollout.js";
 
-// The roles of the image where the deployment names a control database (ADR-0363): the same
-// words, each doing over the control database what it does over a console's one database.
+// The roles of the image where the deployment names a control database (ADR-0363, ADR-0369): the
+// same words, each doing over the control database and the workspaces it names what it does over
+// a console's one database.
 
 /**
- * `migrate` there: brings the control database to this build's schema, under a lock of its own,
- * and closes it to every role of the server but its own, where its role may. Safe to run again,
- * and by several at once.
+ * The first half of `migrate` there: brings the control database to this build's schema, under a
+ * lock of its own, and closes it to every role of the server but its own, where its role may.
+ * Safe to run again, and by several at once. The workspaces follow (`rollOutWorkspaces`).
  */
 export async function runControlMigrate(
   config: WorkspacesConfig,
@@ -133,7 +135,8 @@ export async function runWorkspacesRole(
       return runControlReseal(config, logger);
     }
     await runControlMigrate(config, logger);
-    return { left: 0 };
+    // Then every workspace, to the same build: how many were left behind is the role's answer.
+    return rollOutWorkspaces(config, logger);
   }
   if (role === "admin") {
     return runWorkspaceAdmin(config, args);

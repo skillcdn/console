@@ -48,7 +48,7 @@ export async function checkWorkspaces(
   const server = await readControlServer(control);
   if (server.version < MIN_SERVER_VERSION) {
     amiss.push(
-      "the server is older than PostgreSQL 16: a role that may make roles may change any other there",
+      "the server is older than PostgreSQL 16, and the console's schema needs 18: before 16 a role that may make roles may change any other",
     );
   }
   const rows = await listWorkspaceRows(control);

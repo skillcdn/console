@@ -3,8 +3,10 @@ import { Client } from "pg";
 import { afterAll, beforeAll } from "vitest";
 import { holdsWorkspaces, loadDeployment, type WorkspacesConfig } from "../config/config.js";
 import { type ControlDatabase, createControlDatabase } from "../db/control/client.js";
+import { writeSchemaTarget } from "../db/control/meta.js";
 import { migrateControlDatabase } from "../db/control/migrate.js";
 import { listWorkspaceRows, type WorkspaceRow } from "../db/control/workspaces.js";
+import { latestMigration } from "../db/migrate.js";
 import { DEV_DATABASE_URL } from "../db/testing.js";
 import { type NewWorkspace, provisionWorkspace } from "../tenancy/provision.js";
 import { lazily } from "./api.js";
@@ -148,6 +150,11 @@ export function workspacesOf(
     const config = configWith({});
     const pool = createControlDatabase({ connectionString: controlUrl });
     control = pool;
+    if (options.migrated !== false) {
+      // As `migrate` leaves it: the version this build brings every workspace to, without which
+      // none is made (ADR-0369).
+      await writeSchemaTarget(pool, latestMigration()?.tag ?? "none", new Date());
+    }
     const made: WorkspaceRow[] = [];
     const make = async (slug: string, over: Partial<NewWorkspace> = {}): Promise<WorkspaceRow> => {
       const provisioned = await provisionWorkspace(

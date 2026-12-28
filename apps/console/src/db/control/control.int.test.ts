@@ -7,7 +7,7 @@ import { deploymentOf } from "../../testing/workspaces.js";
 import { getSchemaStatus, MigrationLockHeldError } from "../migrate.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../testing.js";
 import { listOperatorActs, recordOperatorAct } from "./audit.js";
-import { readMeta, SCHEMA_TARGET, writeMeta } from "./meta.js";
+import { readMeta, readSchemaTarget, SCHEMA_TARGET, writeMeta, writeSchemaTarget } from "./meta.js";
 import { getControlSchemaStatus, migrateControlDatabase } from "./migrate.js";
 import { CONTROL_RESEALED_PURPOSES, CONTROL_SEALED_KINDS, resealControl } from "./reseal.js";
 import {
@@ -204,11 +204,20 @@ describe("a workspace's row", () => {
       expect(
         await reviseUnmadeWorkspace(control, acme.id, { name: "Acme", host: "acme.example.org" }),
       ).toBe("revised");
+      // Made at the version the rollout brings every workspace to, and at no other.
       expect(await markWorkspaceMade(control, acme.id, { schemaVersion: "0001_x", now })).toBe(
-        true,
+        "off_target",
       );
+      await writeSchemaTarget(control, "0001_x", now);
       expect(await markWorkspaceMade(control, acme.id, { schemaVersion: "0002_y", now })).toBe(
-        false,
+        "off_target",
+      );
+      expect((await findWorkspaceRow(control, { id: acme.id }))?.state).toBe("making");
+      expect(await markWorkspaceMade(control, acme.id, { schemaVersion: "0001_x", now })).toBe(
+        "made",
+      );
+      expect(await markWorkspaceMade(control, acme.id, { schemaVersion: "0001_x", now })).toBe(
+        "not_making",
       );
       expect(
         await reviseUnmadeWorkspace(control, acme.id, { name: "Other", host: "other.example.org" }),
@@ -318,10 +327,14 @@ describe("the operator's record", () => {
 describe("a fact of the deployment", () => {
   it("is kept by its key, and written over", async () => {
     const { control } = deployment;
-    expect(await readMeta(control, SCHEMA_TARGET)).toBeUndefined();
-    await writeMeta(control, SCHEMA_TARGET, "0001_x", now);
-    await writeMeta(control, SCHEMA_TARGET, "0002_y", new Date(now.getTime() + 1000));
-    expect(await readMeta(control, SCHEMA_TARGET)).toBe("0002_y");
+    expect(await readMeta(control, "a_fact")).toBeUndefined();
+    await writeMeta(control, "a_fact", "0001_x", now);
+    await writeMeta(control, "a_fact", "0002_y", new Date(now.getTime() + 1000));
+    expect(await readMeta(control, "a_fact")).toBe("0002_y");
+    // The rollout's target is one of them, by a key of its own.
+    await writeSchemaTarget(control, "0003_z", now);
+    expect(await readSchemaTarget(control)).toBe("0003_z");
+    expect(await readMeta(control, SCHEMA_TARGET)).toBe("0003_z");
   });
 });
 

@@ -1,11 +1,12 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import {
   type ControlDatabase,
   type ControlDrizzle,
   type ControlTransaction,
   controlDrizzleOf,
 } from "./client.js";
-import { controlWorkspaces, type WorkspaceState } from "./schema.js";
+import { SCHEMA_TARGET } from "./meta.js";
+import { controlMeta, controlWorkspaces, type WorkspaceState } from "./schema.js";
 
 // The workspaces of a deployment, as the control database keeps them (ADR-0363). What a row
 // keeps sealed comes and goes sealed: nothing here opens a value. Every change is told on the
@@ -166,18 +167,108 @@ export async function reviseUnmadeWorkspace(
 
 /**
  * Says a workspace made: `active`, with the version its database was migrated to. Only one that
- * is `making` is: answers whether it was.
+ * is `making` is (`not_making` otherwise), and only at the version the deployment's rollout is
+ * bringing every workspace to (ADR-0369): the target is read under a lock the rollout's own
+ * write waits for, so that a workspace is either made before a rollout began, and migrated by
+ * it, or refused here (`off_target`) and finished by the build that rolls out. Never made at a
+ * version no rollout will look at again.
  */
 export async function markWorkspaceMade(
   control: ControlDatabase,
   id: string,
   made: { readonly schemaVersion: string; readonly now: Date },
-): Promise<boolean> {
+): Promise<"made" | "not_making" | "off_target"> {
   return controlDrizzleOf(control).transaction(async (tx) => {
+    const [target] = await tx
+      .select({ value: controlMeta.value })
+      .from(controlMeta)
+      .where(eq(controlMeta.key, SCHEMA_TARGET))
+      .for("share");
+    if (target?.value !== made.schemaVersion) {
+      return "off_target";
+    }
     const changed = await tx
       .update(controlWorkspaces)
       .set({ state: "active", schemaVersion: made.schemaVersion, migratedAt: made.now })
       .where(and(eq(controlWorkspaces.id, id), eq(controlWorkspaces.state, "making")))
+      .returning({ id: controlWorkspaces.id });
+    if (changed.length === 0) {
+      return "not_making";
+    }
+    await told(tx, id);
+    return "made";
+  });
+}
+
+/**
+ * Writes the version a rollout brought a workspace's database to, and when, where it is not the
+ * one written already: answers whether it wrote. A run that finds nothing to do tells nobody.
+ */
+export async function noteWorkspaceMigrated(
+  control: ControlDatabase,
+  id: string,
+  migrated: { readonly schemaVersion: string; readonly now: Date },
+): Promise<boolean> {
+  return controlDrizzleOf(control).transaction(async (tx) => {
+    const changed = await tx
+      .update(controlWorkspaces)
+      .set({ schemaVersion: migrated.schemaVersion, migratedAt: migrated.now })
+      .where(
+        and(
+          eq(controlWorkspaces.id, id),
+          sql`${controlWorkspaces.schemaVersion} is distinct from ${migrated.schemaVersion}`,
+        ),
+      )
+      .returning({ id: controlWorkspaces.id });
+    if (changed.length === 0) {
+      return false;
+    }
+    await told(tx, id);
+    return true;
+  });
+}
+
+/**
+ * Begins a rotation of a workspace's own secret (ADR-0369): the secret it has becomes the one
+ * before, and `next`, sealed already, the one it has. Only where no secret before is kept, and
+ * the secret is still the one the caller read (`was`): a rotation under way is finished first.
+ */
+export async function beginWorkspaceRotation(
+  control: ControlDatabase,
+  id: string,
+  rotation: { readonly was: string; readonly next: string },
+): Promise<boolean> {
+  return controlDrizzleOf(control).transaction(async (tx) => {
+    const changed = await tx
+      .update(controlWorkspaces)
+      .set({ secretSealed: rotation.next, secretPreviousSealed: rotation.was })
+      .where(
+        and(
+          eq(controlWorkspaces.id, id),
+          eq(controlWorkspaces.secretSealed, rotation.was),
+          isNull(controlWorkspaces.secretPreviousSealed),
+        ),
+      )
+      .returning({ id: controlWorkspaces.id });
+    if (changed.length === 0) {
+      return false;
+    }
+    await told(tx, id);
+    return true;
+  });
+}
+
+/** Ends a rotation of a workspace's secret: the one before, still the one the caller read, is kept no more. */
+export async function forgetWorkspaceSecretBefore(
+  control: ControlDatabase,
+  id: string,
+  was: string,
+): Promise<boolean> {
+  return controlDrizzleOf(control).transaction(async (tx) => {
+    const changed = await tx
+      .update(controlWorkspaces)
+      .set({ secretPreviousSealed: null })
+      .where(and(eq(controlWorkspaces.id, id), eq(controlWorkspaces.secretPreviousSealed, was)))
       .returning({ id: controlWorkspaces.id });
     if (changed.length === 0) {
       return false;

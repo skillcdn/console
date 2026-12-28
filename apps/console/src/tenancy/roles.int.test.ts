@@ -3,7 +3,9 @@ import process from "node:process";
 import { pino } from "pino";
 import { describe, expect, it } from "vitest";
 import { ConfigError } from "../config/config.js";
+import { readSchemaTarget } from "../db/control/meta.js";
 import { getControlSchemaStatus } from "../db/control/migrate.js";
+import { latestMigration } from "../db/migrate.js";
 import { deploymentOf } from "../testing/workspaces.js";
 import { WORKSPACE_ADMIN_USAGE } from "./admin.js";
 import { runWorkspacesRole } from "./roles.js";
@@ -12,6 +14,7 @@ import { runWorkspacesRole } from "./roles.js";
 // does over it, and that none treats it as a board's.
 
 const deployment = deploymentOf(process.env.TEST_DATABASE_URL, { migrated: false });
+const LATEST = latestMigration()?.tag ?? "none";
 
 /** A logger that keeps what it was told, a line an entry. */
 function logged(): { logger: pino.Logger; lines: Record<string, unknown>[] } {
@@ -52,8 +55,12 @@ describe("the roles of a deployment that holds several workspaces", () => {
     expect(lines.map((line) => line.msg)).toEqual([
       "control migrations applied",
       "the control database is closed to every role but its own",
+      "workspaces migrated",
     ]);
     expect(lines[0]).toMatchObject({ latest: "0000_control" });
+    // The rollout over the workspaces, of which there is none yet: its target is written.
+    expect(lines[2]).toMatchObject({ target: LATEST, workspaces: 0, migrated: 0, behind: [] });
+    expect(await readSchemaTarget(deployment.control)).toBe(LATEST);
     // Run again, it finds nothing to do.
     expect(await runWorkspacesRole(deployment.config, logger, "migrate", [])).toEqual({ left: 0 });
     expect(await runWorkspacesRole(deployment.config, logger, "migrate", ["everything"])).toEqual({

@@ -669,7 +669,14 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   What keeps the workspaces apart asks for 16 or later, and an older server is refused: there, a user that may make roles may change any other.
   The control database's user may make databases and roles (`ALTER ROLE <user> CREATEDB CREATEROLE;` by a superuser), and is no superuser.
   It owns the control database, or its owner closes that database to the other users once; `admin workspace new` says the statements to run where it is open.
-- **`migrate`** brings the control database to the build's schema and closes it to every other user of the server; `migrate reseal` reads what it keeps sealed when `AUTH_SECRET` is rotated ([Rotating the secret](#rotating-the-secret)).
+- **`migrate`** brings the control database to the build's schema and closes it to every other user of the server, then brings every workspace to the build's schema, four at a time, a suspended one too ([ADR-0369](../docs/adr/workspaces.md)).
+  It logs `workspace migrated` for each, with the schema it is at (`latest`) and, where this run brought it there, the one it was at (`from`), and ends with `workspaces migrated`.
+  One it could not migrate is left behind while the others go on: it logs `workspace left behind` with the workspace's short name (`slug`) and what the database said (`why`), ends with `workspaces left behind`, whose `behind` names each, and exits with `1`.
+  Mend what the line says and run `migrate` again: it goes on with what is left, and does nothing where nothing is.
+  A workspace half made is not migrated, and is said as a warning; `admin workspace new` with its name finishes it.
+  `migrate reseal` reads what the control database keeps sealed when `AUTH_SECRET` is rotated ([Rotating the secret](#rotating-the-secret)).
+- **A rollout** is one console's: `migrate` with the new image first, then the roles that serve.
+  From the moment `migrate` begins, its image alone makes a workspace: `admin workspace new` from another build is refused, and says to run `migrate` with its own image first, so that no workspace is made at a schema the rollout has passed.
 - **`admin workspace new <slug> <login> [--name <name>] [--host <host>]`** makes a workspace: its database and user, the schema, and `<login>` listed as its first administrator.
   Every right is read back from the server before the workspace is said made; one that stopped halfway is `making`, served to nobody, and the same words again finish it.
 - **`admin workspace list`** says which workspaces there are, and **`admin workspace check`** reads back, for each, what keeps it from the others, and says what does not hold; it ends with `1` then.

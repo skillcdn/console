@@ -1,0 +1,130 @@
+import { systemClock } from "../adapters/system-clock.js";
+import type { WorkspacesConfig } from "../config/config.js";
+import { createControlDatabase } from "../db/control/client.js";
+import { writeSchemaTarget } from "../db/control/meta.js";
+import { listWorkspaceRows, noteWorkspaceMigrated } from "../db/control/workspaces.js";
+import { latestMigration, MIGRATE_ROLE_LOCK_WAIT_MS, migrateDatabase } from "../db/migrate.js";
+import type { Logger } from "../logger.js";
+import type { Clock } from "../ports/clock.js";
+import { APP_NAME } from "../version.js";
+import { openWorkspaceKeys } from "./keys.js";
+import { wordsOf } from "./provision.js";
+import { severalAtATime } from "./several.js";
+
+// A rollout over the workspaces of a deployment (ADR-0369): what `migrate` does after the control
+// database is at this build's schema. It writes the version it brings every workspace to, so that
+// no build but this one makes a workspace from then on, and then migrates each workspace's
+// database as `migrate` migrates a console's one, a few at a time. One that fails is left behind
+// and said; the others are not kept waiting for it, and a run after this one goes on with it.
+
+/** How many workspaces are migrated at once. */
+export const ROLLOUT_AT_A_TIME = 4;
+
+export interface RolloutOptions {
+  /** How long it waits, each time it asks, while another run holds a workspace's migrations' lock. */
+  readonly lockWaitMs?: number | undefined;
+  readonly clock?: Clock | undefined;
+}
+
+/**
+ * Migrates every workspace of the deployment that is made and not being taken away: a suspended
+ * one too, which is served again as it is. One still being made is left to `admin workspace new`,
+ * which finishes it at this build's schema, and is said. Safe to run again, and by several at
+ * once: each workspace's migrations run under its own database's lock, and a workspace that is
+ * at this build's schema already is found so. Answers how many were left behind.
+ */
+export async function rollOutWorkspaces(
+  config: WorkspacesConfig,
+  logger: Logger,
+  options: RolloutOptions = {},
+): Promise<{ readonly left: number }> {
+  const clock = options.clock ?? systemClock;
+  const lockWaitMs = options.lockWaitMs ?? MIGRATE_ROLE_LOCK_WAIT_MS;
+  const target = latestMigration()?.tag ?? "none";
+  const control = createControlDatabase({
+    connectionString: config.control.url,
+    ca: config.database.ca,
+    maxConnections: ROLLOUT_AT_A_TIME,
+    applicationName: `${APP_NAME}-migrate`,
+  });
+  try {
+    // Before any workspace is read: one made from here on is made by this build, or not at all,
+    // and one made until now is in the list below.
+    await writeSchemaTarget(control, target, clock.now());
+    const rows = await listWorkspaceRows(control);
+    const making = rows.filter((row) => row.state === "making");
+    const due = rows.filter((row) => row.state === "active" || row.state === "suspended");
+    for (const row of making) {
+      logger.warn(
+        { slug: row.slug },
+        "workspace half made, and not migrated: admin workspace new with its name finishes it with this image",
+      );
+    }
+    const behind: string[] = [];
+    let migrated = 0;
+    await severalAtATime(due, ROLLOUT_AT_A_TIME, async (row) => {
+      const keys = openWorkspaceKeys(config, row);
+      if (keys === undefined) {
+        behind.push(row.slug);
+        logger.error(
+          { slug: row.slug },
+          "workspace left behind: what the control database keeps sealed of it does not open under the deployment's secret",
+        );
+        return;
+      }
+      try {
+        const { latest, indexes } = await migrateDatabase(keys.databaseUrl, {
+          ca: config.database.ca,
+          lock: {
+            waitMs: lockWaitMs,
+            onWait: (holder) =>
+              logger.info({ slug: row.slug, holder }, "waiting for the migrations' lock"),
+          },
+        });
+        const changed = await noteWorkspaceMigrated(control, row.id, {
+          schemaVersion: latest,
+          now: clock.now(),
+        });
+        migrated += changed ? 1 : 0;
+        // One line a workspace, as a console's one database has its own: what it is at, whether
+        // this run brought it there, and the indexes it built or could not.
+        const said = {
+          slug: row.slug,
+          latest,
+          from: changed ? row.schemaVersion : undefined,
+          built: indexes.built,
+          failed: indexes.failed.length,
+        };
+        if (indexes.failed.length === 0) {
+          logger.info(said, "workspace migrated");
+        } else {
+          logger.error({ ...said, left: indexes.failed }, "workspace migrated");
+        }
+      } catch (error) {
+        behind.push(row.slug);
+        logger.error({ slug: row.slug, why: wordsOf(error) }, "workspace left behind");
+      }
+    });
+    behind.sort();
+    // The line whoever rolls a version out reads: how many workspaces this run brought to the
+    // target, and each one it could not, by name. No plugin runs over several workspaces in this
+    // build, so no upgrade of a plugin's records is run either, and the line says so.
+    const said = {
+      target,
+      workspaces: rows.length,
+      migrated,
+      behind,
+      making: making.map((row) => row.slug),
+      deleting: rows.filter((row) => row.state === "deleting").length,
+      pluginUpgrades: "none: no plugin runs over several workspaces",
+    };
+    if (behind.length === 0) {
+      logger.info(said, "workspaces migrated");
+    } else {
+      logger.error(said, "workspaces left behind");
+    }
+    return { left: behind.length };
+  } finally {
+    await control.close();
+  }
+}

@@ -30,10 +30,20 @@ Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deplo
 
 Each workspace has a database at the control database's server and a role that owns it, both under one name drawn at random: a name at the server says nothing of whose it is, and nothing a person typed is ever part of one.
 `PUBLIC` holds nothing on that database, nor `CONNECT` on the control database, so a workspace's role is refused at every database but its own, and so is a role it makes itself.
-The role may make roles, which PostgreSQL 16 or later holds to those it made; an older server is refused.
+The role may make roles, which PostgreSQL holds to those it made from 16 on: an older server is refused, and the schema needs 18.
 The control database's role is no superuser: it acts as the owner only to close the new database, and gives that up.
 No grant or revoke is taken for done, since PostgreSQL only warns of one it could not make: each is read back from the catalogue, and a workspace stays `making`, served to nobody, until all of it holds; the same words again finish it.
 An operator's check reads the same back of every workspace, and a process that serves them is to refuse one whose separation does not hold.
 Why: what keeps one workspace's rows from another's is the database's own refusal, which no query of the console can forget.
 Rejected: a schema a workspace with row security, where one missed policy shows another's rows; one role for every database, which any process could cross; names made of the workspace's own, which put what a person typed into statements.
 Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deployment"; [deploy/README.md](../../deploy/README.md), "Several workspaces".
+
+## ADR-0369: The image's roles work over every workspace of a deployment: one rollout, and no workspace made beside it
+
+`migrate` over a deployment that holds several workspaces brings the control database to its build's schema, writes that build's newest migration of the board as the deployment's target, and then migrates every workspace that is made and not being taken away, a few at a time, each under its own database's lock.
+A workspace that fails is left behind and named, the others are not kept waiting for it, and the run ends with `1`; a run after it goes on, and finds nothing to do where nothing is left.
+A workspace is made only by the build whose schema is the target: the making reads it before it begins, and again as it says the workspace made, under a lock the rollout's write waits for.
+One still being made is left to the word that makes it, and counts as nothing left behind: it is served to nobody.
+Why: one command and one exit code are what a deployment's rollout waits for already; a workspace made by another build while a rollout runs would be at a schema no rollout looks at again.
+Rejected: stopping at the first workspace that fails, where one broken database keeps every other from a release; migrating a workspace when it is first served, where the failure is met by a person at a request and the rollout says nothing of it; a migration run by each process at its start, which the replicas would race.
+Spec: [deploy/README.md](../../deploy/README.md), "Several workspaces".

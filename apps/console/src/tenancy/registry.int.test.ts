@@ -3,6 +3,7 @@ import process from "node:process";
 import { Client } from "pg";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { writeSchemaTarget } from "../db/control/meta.js";
 import {
   findWorkspaceRow,
   insertWorkspaceRow,
@@ -43,7 +44,8 @@ async function rowOf(slug: string): Promise<WorkspaceRow> {
       now,
     }),
   ).toBe("inserted");
-  expect(await markWorkspaceMade(control, id, { schemaVersion: "0001_fixture", now })).toBe(true);
+  await writeSchemaTarget(control, "0001_fixture", now);
+  expect(await markWorkspaceMade(control, id, { schemaVersion: "0001_fixture", now })).toBe("made");
   const row = await findWorkspaceRow(control, { id });
   if (row === undefined) {
     throw new Error("the row is not there");
