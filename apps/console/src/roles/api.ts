@@ -755,6 +755,9 @@ async function checkSkillsDirectory(config: Config, logger: Logger): Promise<voi
  * cleanly.
  */
 export async function runApi(config: Config, logger: Logger): Promise<void> {
+  // Listened for before anything is built, as the worker does: a signal that comes while the
+  // role still starts ends it once it has started, where it was lost.
+  const stopped = shutdownSignal();
   const web = await webRootOf(config, logger);
   await checkSkillsDirectory(config, logger);
   const unit = await buildApiUnit(config, logger, { web });
@@ -776,7 +779,7 @@ export async function runApi(config: Config, logger: Logger): Promise<void> {
     "api listening",
   );
 
-  const signal = await shutdownSignal();
+  const signal = await stopped;
   logger.info({ signal }, "shutting down");
   // Readiness fails from here on; the feed lets its streams go, the listener stops accepting,
   // requests in flight finish.

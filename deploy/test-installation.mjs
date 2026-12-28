@@ -362,18 +362,41 @@ function startRole(step, release, role, at) {
     ],
     `the ${role} of ${release.name} did not start`,
   );
-  return { container, what: `the ${role} of ${release.name}`, startedAt: Date.now() };
+  return {
+    container,
+    role,
+    what: `the ${role} of ${release.name}`,
+    startedAt: Date.now(),
+    listens: release.listens === true,
+  };
 }
 
 /** Stops a role as a rollout does, and holds it to having run until then and to a clean exit. */
-async function stopRole({ container, what, startedAt }) {
+async function stopRole({ container, role, what, startedAt, listens }) {
   // A role that cannot start on what it finds has stopped by itself well within this time.
   await sleep(Math.max(0, startedAt + 10_000 - Date.now()));
   const state = (format) => mustDocker(["inspect", "--format", format, container], what);
   expect(state("{{.State.Running}}") === "true", `${what} stopped by itself`);
+  if (role === "worker") {
+    // A worker answers nothing that could be asked: its log says when it runs. A release from
+    // 0.9.0 on listens for the signal by then; one before listened only once its first sweeps
+    // were done, and a signal before that was lost and the container killed at the timeout.
+    await until(`${what} saying that it runs`, 90, async () => {
+      const logs = docker(["logs", container]);
+      return /worker running|could not be found at start/u.test(logs.stdout + logs.stderr)
+        ? true
+        : undefined;
+    });
+  }
   mustDocker(["stop", "-t", "30", container], `${what} was not stopped`);
   const code = state("{{.State.ExitCode}}");
-  expect(code === "0", `${what} did not shut down cleanly: exit code ${code}`);
+  if (listens) {
+    expect(code === "0", `${what} did not shut down cleanly: exit code ${code}`);
+  } else if (code !== "0") {
+    say(
+      `   ${what} ended with ${code} when it was stopped: a release before 0.9.0 may lose a signal that comes while it starts`,
+    );
+  }
 }
 
 async function ready(at, who) {
@@ -543,7 +566,9 @@ async function holds(at, held, who) {
 
 async function upgrade({ image, from, back }) {
   const before = releaseBefore(from);
-  const under = { image, name: `the image under test (${image})` };
+  // The image under test is held to a clean end of its roles, and so is a release from 0.9.0 on.
+  before.listens = backIsPromised(before.version);
+  const under = { image, name: `the image under test (${image})`, listens: true };
   const port = await freePort();
   const at = { base: `http://127.0.0.1:${port}`, port };
   const release = JSON.parse(

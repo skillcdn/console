@@ -43,8 +43,12 @@ const RUN_CLOSE_INTERVAL_MS = 15 * 60_000;
  * when the process has shut down cleanly.
  */
 export async function runWorker(config: Config, logger: Logger): Promise<void> {
+  // Listened for before anything is built: a signal that comes while the first sweeps run is
+  // kept until they are done. Asked for after them, it was lost, since the first process of a
+  // container ignores a signal nobody listens for, and the worker was killed at its stop timeout.
+  const stopped = shutdownSignal();
   const unit = await buildWorkerUnit(config, logger);
-  const signal = await shutdownSignal();
+  const signal = await stopped;
   logger.info({ signal }, "shutting down");
   await unit.close();
   logger.info("shutdown complete");
