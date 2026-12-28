@@ -47,6 +47,7 @@ docs
 !apps/console/README.md
 !apps/console/AGENTS.md
 !deploy/README.md
+!deploy/upgrading.md
 !deploy/AGENTS.md
 !examples/agent-desk/AGENTS.md
 !examples/person-desk/AGENTS.md

@@ -4,10 +4,17 @@
 # none, and brings compose.yaml up. Run again, it keeps every setting that is there and brings
 # the console up on what it is told; nothing it writes is ever printed. The image it pulls is
 # written to the settings by its digest, so the installation runs that image, whatever its tag
-# means later, until this script is run again (ADR-0249).
+# means later, until this script is run again (ADR-0249). With --update it first moves these
+# files to the newest release, and with --release to the one named (ADR-0345): the way to a
+# newer release, and the way back to the one before (upgrading.md).
 #
 # Usage: install.sh [options]
 #
+#   --update       first move these files, a git checkout, to the newest release: its tag is
+#                  fetched from where the checkout was cloned, and that release's script runs
+#                  with the other options. The settings and everything kept stay as they are
+#   --release VERSION
+#                  the same, to the release named: a newer one, or the one before to move back
 #   --image REF    the console image; unless said, the image of the release these files are of
 #   --build        build the image from this checkout instead, as skillcdn-console
 #   --verify       before anything is written or started, check that the image was built by the
@@ -46,6 +53,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 registry_image=ghcr.io/skillcdn/console
+# The tag of a release in the console's repository is this, an @ and the version.
+package=@skillcdn/console
 # Who builds the image of a release, which --verify checks: the release workflow of the
 # console's repository on its main branch, as GitHub Actions names the job that signed.
 source_repo=skillcdn/console
@@ -58,6 +67,8 @@ registrar_port=11196
 # The script that registers one, where the console's image carries its own skills.
 registrar=/app/packs/skillcdn/console/skills/deploying-a-console/scripts/github-app.mjs
 
+update=false
+wanted=""
 image=""
 build=false
 verify=false
@@ -77,8 +88,18 @@ fail() {
   exit 1
 }
 
+# What this run is told beside --update and --release, which the script of the release moved to
+# is told in turn.
+rest=()
 while [ $# -gt 0 ]; do
   case "$1" in
+    --update | --release) ;;
+    --image | --url | --port | --bind | --packs | --org | --admins | --github-url) [ $# -lt 2 ] || rest+=("$1" "$2") ;;
+    *) rest+=("$1") ;;
+  esac
+  case "$1" in
+    --update) update=true; shift ;;
+    --release) [ $# -ge 2 ] || fail "--release takes a version, such as 0.9.0"; update=true; wanted=$2; shift 2 ;;
     --image) [ $# -ge 2 ] || fail "--image takes an image reference"; image=$2; shift 2 ;;
     --build) build=true; shift ;;
     --verify) verify=true; shift ;;
@@ -92,7 +113,7 @@ while [ $# -gt 0 ]; do
     --github-url) [ $# -ge 2 ] || fail "--github-url takes an origin"; github_url=$2; shift 2 ;;
     --offline) offline=true; shift ;;
     --no-start) start=false; shift ;;
-    -h | --help) sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) fail "unknown option: $1 (see --help)" ;;
   esac
 done
@@ -139,6 +160,9 @@ if $build && $offline; then
 fi
 if $build && $verify; then
   fail "--verify checks where an image of a registry came from; --build makes the image here"
+fi
+if $update && $offline; then
+  fail "an installation without internet moves with a newer bundle: copy the bundle's files over this directory, and run ./install.sh --offline there (upgrading.md)"
 fi
 
 command -v docker >/dev/null 2>&1 || fail "docker is not installed"
@@ -229,6 +253,102 @@ elif [ -f "$here/../packages/console/package.json" ]; then
   release=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$here/../packages/console/package.json" | head -n 1)
 fi
 
+# The three numbers of a release, with spaces between, or nothing for what is none.
+numbers() {
+  case "$1" in
+    "" | *[!0-9.]* | .* | *. | *..*) return 0 ;;
+  esac
+  local IFS=.
+  # shellcheck disable=SC2086
+  set -- $1
+  if [ $# -eq 3 ]; then
+    echo "$1 $2 $3"
+  fi
+}
+
+# Whether the first release is newer than the second. Neither, where one of them is no release.
+newer() {
+  local a b
+  a=$(numbers "$1")
+  b=$(numbers "$2")
+  if [ -z "$a" ] || [ -z "$b" ]; then
+    return 1
+  fi
+  # shellcheck disable=SC2086
+  set -- $a $b
+  if [ "$1" -ne "$4" ]; then
+    [ "$1" -gt "$4" ]
+  elif [ "$2" -ne "$5" ]; then
+    [ "$2" -gt "$5" ]
+  else
+    [ "$3" -gt "$6" ]
+  fi
+}
+
+# Whether the installation runs the image of a release, which follows the release these files
+# are of, or has none yet; an image of its own it keeps.
+follows_releases() {
+  case "$(setting CONSOLE_IMAGE)" in
+    "" | "$registry_image" | "$registry_image":* | "$registry_image"@*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Moves these files to another release (--update, --release, ADR-0345): its tag is fetched from
+# where this checkout was cloned and checked out, and the script of that release then runs in
+# place of this one, with the other options. Nothing of the installation is touched here: the
+# settings and the packs are no files of the checkout. The shell has read this function whole
+# before it runs, and never reads on in a file that changed under it: every way out of it after
+# the files moved ends the script or hands over to the other one.
+move_files() {
+  local top tag changed
+  [ -z "$wanted" ] || [ -n "$(numbers "$wanted")" ] || fail "--release is a version of the console, such as 0.9.0"
+  command -v git >/dev/null 2>&1 || fail "git is not installed, and it fetches the files of a release"
+  top=$(git -C "$here" rev-parse --show-toplevel 2>/dev/null) ||
+    fail "these files are no git checkout, so no release can be fetched into them. Take the files of the release, a clone of its tag or a bundle, put $env_file beside their install.sh, and run that (upgrading.md)"
+  if [ -z "$wanted" ]; then
+    wanted=$(git -C "$top" ls-remote --tags --refs origin "refs/tags/$package@*" 2>/dev/null |
+      sed -n 's#^.*refs/tags/.*@\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$#\1#p' |
+      sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1) || wanted=""
+    [ -n "$wanted" ] || fail "the releases could not be read from where this checkout was cloned (git ls-remote origin); name one with --release <version>"
+  fi
+  # An image of the installation's own is no release's: the files move, and the image is said.
+  if [ -z "$image" ] && ! $build && ! follows_releases; then
+    echo "this installation runs an image of its own, $(setting CONSOLE_IMAGE), and keeps it: name the one to run with --image"
+  fi
+  if [ "$wanted" = "$release" ]; then
+    echo "these files are of $release already"
+    return 0
+  fi
+  changed=$(git -C "$top" status --porcelain --untracked-files=no) || fail "git could not say whether files of this checkout were changed"
+  [ -z "$changed" ] || fail "files of this checkout were changed here, and moving to $wanted would write over them: put the changes aside first (git -C $top status); nothing was changed"
+  # The image before the files: a release whose image is not published yet moves nothing.
+  if [ -z "$image" ] && ! $build && follows_releases; then
+    echo "taking the image of $wanted before any file moves"
+    docker pull "$registry_image:$wanted" >/dev/null 2>&1 ||
+      fail "no image of $wanted could be pulled from $registry_image: the release is not published there yet, or no registry answered. Nothing was changed"
+    rest+=(--image "$registry_image:$wanted")
+  fi
+  tag=$package@$wanted
+  echo "fetching the files of $wanted"
+  if [ "$(git -C "$top" rev-parse --is-shallow-repository 2>/dev/null)" = true ]; then
+    git -C "$top" fetch --quiet --depth 1 origin "refs/tags/$tag:refs/tags/$tag" || fail "the tag $tag could not be fetched from where this checkout was cloned; nothing was changed"
+  else
+    git -C "$top" fetch --quiet origin "refs/tags/$tag:refs/tags/$tag" || fail "the tag $tag could not be fetched from where this checkout was cloned; nothing was changed"
+  fi
+  git -C "$top" checkout --quiet --detach "refs/tags/$tag" || fail "the files of $wanted could not be checked out; the installation runs as it did"
+  echo "these files are of $wanted now, and were of ${release:-no release} before; the installation follows"
+  exec bash "$here/install.sh" ${rest[@]+"${rest[@]}"}
+}
+if $update; then
+  move_files
+  # The release asked for is the one these files are of: the image is that release's, whatever
+  # the installation ran, so that a move back that was asked for is made.
+  if [ -z "$image" ] && ! $build && follows_releases; then
+    image=$registry_image:$release
+  fi
+fi
+
 if $offline; then
   # An installation without internet is made from a bundle, and a bundle is held to its digests:
   # without them nothing says that what arrived is what was made, so nothing is installed.
@@ -270,7 +390,16 @@ pull=true
 if [ -z "$image" ]; then
   kept=$(setting CONSOLE_IMAGE)
   case "$kept" in
-    "" | "$registry_image" | "$registry_image":* | "$registry_image"@*) image=$registry_image:${release:-latest} ;;
+    "" | "$registry_image" | "$registry_image":* | "$registry_image"@*)
+      # A run that was not asked to moves no installation back: files of an older release than
+      # the one that runs, as a checkout is after --image named a newer one, stop here.
+      runs=${kept#"$registry_image":}
+      runs=${runs%%@*}
+      if newer "$runs" "$release"; then
+        fail "this installation runs $runs, and these files are of $release: running them would move it back. Move the files forward with $0 --update, or say which release to run with $0 --release <version>"
+      fi
+      image=$registry_image:${release:-latest}
+      ;;
     *) image=$kept; pull=false ;;
   esac
 fi
@@ -475,8 +604,16 @@ done
 $ready || fail "the console did not become ready; see: (cd $here && docker compose logs migrate api)"
 [ -z "$admins" ] || grant_admins
 
+# The release that answers, as the console says it in every answer of its API: asked inside its
+# container, so that the host needs nothing more for it. It is what the line below names, and
+# after a move it is the check that the move was made.
+answers=$(MSYS_NO_PATHCONV=1 docker compose exec -T api node -e 'fetch("http://127.0.0.1:11199/api/v1/me").then((answer) => console.log(answer.headers.get("console-version") ?? ""), () => {})' 2>/dev/null | tr -d '\r' | head -n 1) || answers=""
+case "$answers" in
+  *[!0-9A-Za-z.+-]*) answers="" ;;
+esac
+
 echo
-echo "SkillCDN Console ${release:+$release }is running at http://127.0.0.1:$listening (image $image)."
+echo "SkillCDN Console ${answers:+$answers }is running at http://127.0.0.1:$listening (image $image)."
 if $provider; then
   echo "People sign in at $(setting PUBLIC_URL)."
   administrators=$(docker compose run --rm --no-deps -T api admin list 2>/dev/null | tr -d '\r' || true)

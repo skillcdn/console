@@ -147,8 +147,9 @@ fi
 mkdir -p "$out/images"
 out=$(cd "$out" && pwd)
 
-# These files, as the installation runs them. The settings file is the installation's own.
-for file in compose.yaml install.sh README.md; do
+# These files, as the installation runs them, with the guide to what comes after the first
+# install. The settings file is the installation's own.
+for file in compose.yaml install.sh README.md upgrading.md; do
   cp "$here/$file" "$out/$file"
 done
 cp "$here/../.env.example" "$out/.env.example"

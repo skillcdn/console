@@ -1,0 +1,173 @@
+# Upgrading an installation
+
+For whoever keeps a console running: what an installation holds, the backup that comes before every move, the way to a newer release and the way back, and how a backup is restored, on the same host or on a new one ([ADR-0345](../docs/adr/deploy.md)).
+The commands are those of the smallest install, the one [`install.sh`](install.sh) makes from [`compose.yaml`](compose.yaml) ([README.md](README.md#the-smallest-install-and-a-closed-network)).
+They are run in the directory that holds `compose.yaml` and the settings file `.env`, where the script is `./install.sh`: `deploy/` of a checkout, or the directory an installation without internet was made in.
+Each was run as it is written here against an installation made for the purpose, with work in it.
+A deployment on a platform holds the same things in the platform's services and keeps the same order with the platform's tools; for the reference deployment that is [running-it-again.md](../skills/deploying-a-console/references/running-it-again.md) of its skill.
+
+## What an installation holds
+
+| What | Where the smallest install keeps it | Without it |
+|---|---|---|
+| The database | The volume `postgres-data` of the compose project, `skillcdn-console_postgres-data` unless the project was named otherwise | Everything on the board is gone: the people with their tokens and sessions, the projects and what is on them, the agent accounts with their secrets and transcripts, what the plugins keep, and, where no bucket is set, the files. |
+| The files | Rows of the database; where the settings name a bucket (`S3_*`, [The bucket](README.md#the-bucket)), its objects | The board still names a file that was handed in or attached, and nobody can read it. |
+| The settings, `.env` | Beside `compose.yaml`, readable by its owner alone | Two of its values cannot be made again, `AUTH_SECRET` and `POSTGRES_PASSWORD` (below); the rest is written or registered again. |
+| The packs | `packs/` beside `compose.yaml`, or the directory `--packs` named | The organization's packs are not served until the directory is synchronized again from where they are kept; nothing of them is in the database. |
+| The plugins' code | The organization's own image, or the directory mounted at `PLUGINS_DIR` | Built again from the list and its lockfile ([Plugins in the image](README.md#plugins-in-the-image)); what the plugins keep is in the database and among the files. |
+
+- **`AUTH_SECRET`** keys everything the console seals.
+  A console started with another one answers as before and opens none of it: the pack tokens of the workspace and of its projects, a plugin's secret settings, every value of an agent account's secret store, the secrets offered to one that still wait, and the grant the Workspace's directory is read with.
+  An agent account that asks for its secret is answered `409 secret.unreadable`, and each value is entered again by whoever holds it.
+  People stay signed in and every token goes on working: those are kept as hashes, which no secret opens.
+- **`POSTGRES_PASSWORD`** is the password the database in the volume was made with.
+  A settings file made anew carries another one, which that database refuses; a backup restored into a new installation takes the new installation's.
+
+Not of the installation: the command, the desk and the `runner.json` on each agent account's machine, and the token each person's command holds.
+A restored console knows them as it did, by their hashes.
+
+## A backup
+
+Before every move, and as often as the work is worth: nothing of the smallest install backs itself up.
+
+```sh
+docker compose exec -T postgres pg_dump -U console -d console --format=custom > console-backup.dump
+docker compose exec -T postgres pg_dumpall -U console --roles-only --no-role-passwords > console-backup-roles.sql
+cp -p .env console-backup.env
+```
+
+- **The first** is the database as it stood at one moment, taken while the console runs: nothing is stopped for it.
+  `docker compose exec -T postgres pg_restore --list < console-backup.dump | grep -c "TABLE DATA"` says how many tables it holds the rows of, which is no proof: a backup is proved by restoring it once, as [a new host](#a-new-host) does.
+- **The second** names the roles of the database and holds no password: the console's own, and one for each plugin that keeps a schema of its own (`storage:sql`), which owns the plugin's tables.
+  The first file does not carry them, and is refused on a host that has no such role.
+- **The third** holds every secret of the installation.
+  It is kept as the settings are, readable by its owner alone, and not beside the database's copy where another place can be had: whoever holds the two opens everything that was sealed.
+- **A bucket**, where the settings name one, is copied by the store's own means after the first command: an object is written once, under the digest of its bytes, so the later copy holds what the earlier file names.
+- **The packs** are copies already, of where the organization keeps them.
+
+The three files leave the host: a backup on the disk that fails is none.
+
+## Moving to a newer release
+
+Read what the releases passed over say first, in the changelog, `packages/console/CHANGELOG.md` of the repository: a release that begins a line of versions names what goes before the console and what follows it ([versions](../docs/specs/versions.md#to-the-next-line)).
+Then take [a backup](#a-backup).
+
+**From a checkout**, which is what a clone of a release is:
+
+```sh
+./install.sh --update              # to the newest release
+./install.sh --release 0.9.1       # or to the one named
+```
+
+The script reads the releases from where the checkout was cloned, and takes the image of the one it moves to before any file moves: a release whose image is not published yet changes nothing.
+It then checks out the tag of that release and hands over to the script of those files, which runs that release's `migrate` and then starts it, with every setting kept ([Rollout contract](README.md#rollout-contract)).
+A checkout of a tag and one of a branch are moved alike, and are at the tag afterwards.
+It stops, with nothing changed, where files of the checkout were changed on the host.
+The other options go with it as with any run: `--verify` checks the image of the release moved to.
+
+Its last line names the release that answers, read from the running console:
+
+```text
+SkillCDN Console 0.9.1 is running at http://127.0.0.1:11199 (image ghcr.io/skillcdn/console:0.9.1@sha256:...).
+```
+
+The same is read at any time from the header every answer of the API carries:
+
+```sh
+curl -sD - -o /dev/null http://127.0.0.1:11199/api/v1/me | grep -i '^console-version'
+```
+
+**An installation with an image of its own**, an organization's with its plugins or its pages, keeps that image: `--update` moves the files and says so.
+Build the organization's image from the image of the new release, and name it in the same run: `./install.sh --update --image <the new image>`.
+
+**Files of a release before 0.9.0** have no `--update`, and `git pull` in a clone of a tag moves nothing.
+Their one move is made by hand, and every later one with the script:
+
+```sh
+git fetch --depth 1 origin tag "@skillcdn/console@0.9.0"
+git checkout "@skillcdn/console@0.9.0"
+./install.sh
+```
+
+**Without internet**, the bundle of the newer release is made where there is internet ([An installation without internet](README.md#an-installation-without-internet)) and carried in.
+Its files are put over the installation's, in the directory that holds `.env`, and its script is run there:
+
+```sh
+cp -R <the new bundle>/. .
+./install.sh --offline
+```
+
+Run from the new bundle's own directory instead, the script finds no settings and makes new ones, whose database password the database that is there refuses: the script fails, `migrate` logs `password authentication failed`, and the console is down until the script is run in the installation's directory.
+Nothing is lost by it.
+
+Every change to the console is tried this way before it is released: an installation of the release before, with work in it, is moved to the image of the change and held to what it kept ([Testing a move between releases](README.md#testing-a-move-between-releases)).
+
+## Moving back
+
+From 0.9.0 on, an installation that moved up runs the release it ran before on the database as it now is: a migration adds, and takes away nothing such a release uses ([Rollout contract](README.md#rollout-contract)).
+What the later release wrote and the earlier one does not know is left as it is.
+
+```sh
+./install.sh --release 0.9.0       # the release before, named
+```
+
+The files and the image go back, the `migrate` of the earlier release finds nothing to apply, and the last line names the release that answers.
+Moving back is always asked for by name: run with nothing asked from files older than the release that runs, the script stops and says the two ways on.
+An installation with an image of its own names the image of before, `--image <the image of before>`, and one without internet puts the files of the bundle of before over its own and runs `./install.sh --offline`.
+
+What moving back costs beside the console, the commands on the agents' machines and the plugins in the image, is in the [rollout contract](README.md#rollout-contract).
+
+To a release before 0.9.0 nothing is promised.
+The way back there is the backup taken before the move, [restored](#restoring-a-backup) under the files of that release.
+
+## Restoring a backup
+
+A backup is restored into a database that holds nothing, and the database that is there is put aside, never written over: it is the only copy of what was written since the backup until the restored one is seen to be right.
+Say first, to whoever works on the board, from when the board will be: what was written after the backup is not in it.
+
+```sh
+docker compose stop api
+docker compose exec -T postgres psql -U console -d postgres -c 'ALTER DATABASE console RENAME TO console_before'
+docker compose exec -T postgres createdb -U console -T template0 console
+docker compose exec -T postgres psql -U console -d postgres --quiet < console-backup-roles.sql
+docker compose exec -T postgres pg_restore -U console -d console --exit-on-error < console-backup.dump
+./install.sh
+```
+
+1. The console stops, so that nothing is written and nothing holds the database open.
+2. The database that is there is put aside under another name, and an empty one is made from `template0`, which holds nothing of this installation.
+3. The roles' file answers `ERROR:  role "console" already exists`, and the same for every role the host has: that is expected, and the roles it lacks are made.
+4. `pg_restore` ends with `0`, or the restore has failed and is undone, below.
+   Pointed at a database that holds something it stops at its first statement, `schema "drizzle" already exists`, and has changed nothing.
+   Without the owners (`--no-owner`) a plugin's tables would be the console's, and the plugin's role is refused its own table.
+5. The script starts the console: the `migrate` it runs first brings a backup of an earlier release to the release of the files, and the console, as it starts, gives each plugin's role its password again.
+
+A restore that failed, or that is given up while the database put aside is still there, is undone by removing the new database and giving the old one its name back:
+
+```sh
+docker compose stop api
+docker compose exec -T postgres dropdb -U console console
+docker compose exec -T postgres psql -U console -d postgres -c 'ALTER DATABASE console_before RENAME TO console'
+./install.sh
+```
+
+Otherwise prove it, before anything is removed: the last line of the script names the release, a person signs in and finds their work, a file opens, an agent account reads a secret of its own.
+Only then:
+
+```sh
+docker compose exec -T postgres dropdb -U console console_before
+```
+
+A backup taken before `AUTH_SECRET` was replaced opens with the secret of then: it is given as `AUTH_SECRET_PREVIOUS` beside the one of now, and sealed again as [Rotating the secret](README.md#rotating-the-secret) says from its second step.
+A bucket is restored by the store's own means; objects written after the backup stay in it, named by nothing.
+
+## A new host
+
+1. Carry the three files of the backup, the packs' directory, and the files of the release: a clone of its tag, or the bundle.
+2. Put the settings in place before the script first runs, `cp -p console-backup.env .env` beside `compose.yaml`: the script keeps the settings it finds, and says so.
+3. Run the script as the installation was first made, with `--offline` from a bundle and `--image` for an image of the organization's own.
+   The console that answers is empty.
+4. [Restore the backup](#restoring-a-backup) into it.
+5. Where the origin people use is the same, nothing is registered again; where it changed, the provider is given the new callback and `--url` the new origin ([Signing in](README.md#signing-in)).
+
+Without the settings of the old host the same steps end in a console that holds the whole board and opens nothing that was sealed, with signing in registered anew: see `AUTH_SECRET` [above](#what-an-installation-holds).

@@ -1,6 +1,7 @@
 # Decisions: deploy
 
-The one image and its roles, the database with its sessions and its indexes, the bucket, rotating the deployment's secret, the reference deployment, and how a release reaches a host: its image, the smallest install, a bundle, and the check of who built it.
+The one image and its roles, the database with its sessions and its indexes, the bucket, rotating the deployment's secret, the reference deployment, and how a release reaches a host: its image, the smallest install, a bundle, and the check of who built it;
+then what a release waits for before it is published, and how an installation is moved between releases, tested to keep what it holds, backed up and restored.
 How the package is published and versioned is in [repository.md](repository.md), how the first administrator is made in [workspace.md](workspace.md), and what a plugin's role may do in the database in [plugins.md](plugins.md).
 The order the database's feeds are read in is in [live-pages.md](live-pages.md).
 How these pages are kept is in [README.md](README.md).
@@ -128,3 +129,13 @@ Why: what an installation holds is lost by one migration nobody tried against da
 Rejected: a test on an empty database, which finds a migration that fails and not one that loses; a dump of an old database as a fixture, which ages and holds what nothing writes any more;
 the way back promised before 0.9.0, whose migrations were written under no such rule; down migrations, which lose what the later release wrote and are run by nobody until the day they must work; refusing every contraction, since what a line of before read goes at some time.
 Spec: [deploy/README.md](../../deploy/README.md), "Testing a move between releases" and "Rollout contract".
+
+## ADR-0345: An installation moves to another release with its own script, which never moves it back unasked
+
+`install.sh --update` moves the files of an installation to the newest release, and `--release` to the one named: the image of that release is taken first, its tag is checked out, from a tag or a branch alike, and the script of those files takes over with the settings kept.
+A run that was not asked to moves no installation back, and every run ends by naming the release that answers, read from the running console.
+One guide says what an installation is made of and what is lost with each part, the backup, the move, the way back and the restore into an emptied database, in commands that were each run against an installation.
+Why: the contract named a way to a newer release that moves nothing in a clone of a tag, which is what the trial's skill makes; no backup and no order of a restore were written down; and an older checkout run again put an older console in the place of a newer one.
+Rejected: `git pull`, right on a branch alone and moving to whatever `main` holds, released or not; an updater of its own, a second script to keep equal to the first;
+the newer script fetched from an address and run, which no tag of the checkout names; a restore over the database that is there, which loses the only copy of what was written since; a backup the console makes of itself, which needs a place off the host that only its operator has.
+Spec: [deploy/upgrading.md](../../deploy/upgrading.md), "Moving to a newer release" and "Restoring a backup".

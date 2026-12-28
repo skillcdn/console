@@ -10,8 +10,9 @@ A deployment's own registry, pipeline, infrastructure definitions, DNS, TLS and 
 | [`Dockerfile`](Dockerfile) | The one multi-stage image, from a base named by its version and its digest. Roles `api`, `worker` and `migrate`, `verify` for whoever keeps the database and `admin` for whoever operates the image, are selected by the container command. |
 | [`compose.dev.yaml`](compose.dev.yaml) | Local development dependencies (PostgreSQL 18 on `127.0.0.1:5433`, next to a SkillCDN development database on 5432; a second one for the integration tests on 5434, held in memory; and a bucket with the S3 API on 7070). Not a production topology. |
 | [`compose.yaml`](compose.yaml) | The smallest install: the image next to PostgreSQL on one machine, the worker inside the api, the files in the database, the packs read from a directory. For a trial, one machine, or a closed network ([below](#the-smallest-install-and-a-closed-network)). |
-| [`install.sh`](install.sh) | Makes the smallest install on one host: the settings file with a database password of its own making, the image of the release, written there by its digest, `compose.yaml` brought up and waited for ([Installing with the script](#installing-with-the-script)). With `--offline`, from a bundle and nothing else; with `--verify`, only on an image the release workflow built ([Verifying a release](#verifying-a-release)). |
+| [`install.sh`](install.sh) | Makes the smallest install on one host: the settings file with a database password of its own making, the image of the release, written there by its digest, `compose.yaml` brought up and waited for ([Installing with the script](#installing-with-the-script)). With `--offline`, from a bundle and nothing else; with `--verify`, only on an image the release workflow built ([Verifying a release](#verifying-a-release)); with `--update`, to a newer release. |
 | [`bundle.sh`](bundle.sh) | Makes the bundle an installation without internet is made from: the images, these files, the command for the agents' machines, and the digest of every file ([An installation without internet](#an-installation-without-internet)). With `--verify`, only of an image the release workflow built. |
+| [`upgrading.md`](upgrading.md) | For whoever keeps an installation: what it holds, the backup, the way to a newer release and the way back, restoring a backup, a new host. |
 | [`test-installation.mjs`](test-installation.mjs) | Moves an installation with work in it from the release before to an image, and back where that is promised, and holds it to what it kept ([Testing a move between releases](#testing-a-move-between-releases)). |
 | [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Lint, build, typecheck, tests (integration tests run against a PostgreSQL service container), a secret scan, and an image build that is then exercised, an installation of the release before moved up to it |
 | [`../.github/workflows/release.yml`](../.github/workflows/release.yml) | Versions and publishes `@skillcdn/console` from the pending changesets: a pull request that bumps the version and the changelog, and, once it is merged and the checks of that commit passed, a publish through the registry's trusted publishing, with provenance and no stored secret ([ADR-0007](../docs/adr/repository.md)); the version's major and minor are SkillCDN's ([ADR-0034](../docs/adr/repository.md)). |
@@ -247,6 +248,18 @@ docker build -f deploy/Dockerfile -t skillcdn-console .    # where the machine r
 POSTGRES_PASSWORD=... docker compose -f deploy/compose.yaml up -d
 ```
 
+Nothing of the smallest install backs itself up.
+What it holds is the database's volume, the settings file and the packs' directory, and a backup is three commands, run in `deploy/` while the console runs:
+
+```sh
+docker compose exec -T postgres pg_dump -U console -d console --format=custom > console-backup.dump
+docker compose exec -T postgres pg_dumpall -U console --roles-only --no-role-passwords > console-backup-roles.sql
+cp -p .env console-backup.env
+```
+
+The third holds every secret of the installation, and the three leave the host.
+[upgrading.md](upgrading.md) says what each holds, what is lost without it, and how a backup is restored, here or on a new host.
+
 ### Installing with the script
 
 On a host with docker and its compose plugin, from a checkout of a release:
@@ -286,7 +299,12 @@ An installation that names a provider keeps it, and the app stays among its owne
 At the end it says who administers, and an `ADMINS` line still in the file, which is read no more.
 
 The console does not start on half of signing in, so the script writes none of it before a provider is there, and stops where the file holds a half.
-Run again at any time, it keeps every setting and brings the console up on what it is told: a new release is `git pull` and the script again, or the script of the new bundle.
+Run again at any time, it keeps every setting and brings the console up on what it is told.
+A newer release is `deploy/install.sh --update` ([ADR-0345](../docs/adr/deploy.md)): the script reads the releases from where the checkout was cloned, takes the image of the newest before any file moves, checks out its tag, from a checkout of a tag or of a branch alike, and hands over to the script of those files.
+`--release <version>` names the release instead, a newer one or the one before to move back; an installation without internet puts the files of the newer bundle over its own and runs `./install.sh --offline`.
+Run with nothing asked from files older than the release that runs, it stops and says the two ways on: no run moves an installation back unasked.
+Its last line names the release that answers, read from the running console, which is the check that a move was made.
+[upgrading.md](upgrading.md) is the whole procedure, with the backup that comes first.
 A trial from nothing to a first task, with the command connected and a project made, is the skill [`trying-a-console`](../skills/trying-a-console/SKILL.md).
 
 ### An installation without internet
@@ -299,7 +317,7 @@ deploy/bundle.sh                 # writes ./skillcdn-console-bundle
 deploy/bundle.sh --verify        # the same, only if the release workflow built the image
 ```
 
-The bundle holds the images, the console's of that release and the database's, saved together; `compose.yaml`, `install.sh`, this file, `.env.example` and the license; the command for the agents' machines, `@skillcdn/console` of the same release with everything it depends on, as a cache npm installs from;
+The bundle holds the images, the console's of that release and the database's, saved together; `compose.yaml`, `install.sh`, this file, [`upgrading.md`](upgrading.md), `.env.example` and the license; the command for the agents' machines, `@skillcdn/console` of the same release with everything it depends on, as a cache npm installs from;
 `VERSION`, which names what was taken along, the release, the console's image with the digest it was pulled under and what verified it, and the database's image; and `SHA256SUMS`, the digest of every file.
 `--platform linux/arm64` takes the images of another platform than the machine's, `--image` another console image with `--no-pull` for one this host built, `--no-command` leaves the command out, and `--verify` makes the bundle only of an image the release workflow built ([Verifying a release](#verifying-a-release)).
 Nothing of an installation's own is in a bundle: no settings, no secret, no pack.
@@ -323,6 +341,8 @@ npm install -g --offline --cache <the bundle>/command @skillcdn/console@<version
 
 which installs the command with the console's skills, on whatever system the machine runs, asking no registry.
 The package's tarball alone does not install there: npm asks a registry for what it depends on.
+
+A newer release comes in the same way: the bundle of that release is carried in, its files are put over the installation's, in the directory that holds the settings, and `./install.sh --offline` is run there ([upgrading.md](upgrading.md#moving-to-a-newer-release)).
 
 What else a closed network needs: it reaches no git host and no SkillCDN deployment either, and no picture from elsewhere, which the console fetches for the pages ([ADR-0048](../docs/adr/documents-and-files.md)), so a page that names one shows its words instead.
 The packs, each a directory in the SkillCDN Format, are synchronized by any means into the directory `--packs` named, `packs/` beside the compose file unless said, which serves `<name>` under it as `/local/org/<name>` (`PACKS_OWNER` in the settings file names the organization in place of `org`);
@@ -748,9 +768,9 @@ A command from 0.8.1 works with no console before it, since none before it keeps
 A move to a console of the next line begins before this contract, with the plugins and the agent accounts' runners, and ends after it, with each machine's command and the pages left open: [versions](../docs/specs/versions.md#to-the-next-line) gives the order.
 Where one machine's command serves several consoles, they move in one sitting and the command after them; a console still on the line before is reached meanwhile with that line's command (`npm exec --package=@skillcdn/console@<its version> -- console ...`).
 
-Going back to the image before is promised from 0.9.0 on: an installation that moved up runs the release it ran before on the database as it now is, and what the later release wrote that the earlier does not know is left as it is.
+Going back to the image before is promised from 0.9.0 on: an installation that moved up runs the release it ran before on the database as it now is, and what the later release wrote that the earlier does not know is left as it is ([upgrading.md](upgrading.md#moving-back)).
 CI tries it on every change, from the release before to the image of the change and back ([Testing a move between releases](#testing-a-move-between-releases)).
-To a release before 0.9.0 it is safe only while the new one has written nothing the old one cannot read; from then on, roll forward.
+To a release before 0.9.0 it is safe only while the new one has written nothing the old one cannot read; from then on, roll forward, or restore the backup taken before the move.
 Where a command of the release gone back from works with no console before it, as one of 0.8.1 does, the commands go back with the image: such a command refuses the console of before as too old, and an agent account's runner installs a newer command by itself and never an older one.
 So no agent account's runner works with that console until the command on its machine is put back by hand, `npm install -g @skillcdn/console@<the version gone back to>` or as it was installed; a runner its service keeps then starts again on it by itself, unless its desk names what the older command does not have.
 A desk whose `runner.json` names a wake source the older command does not have, as `discord` is to a command of 0.8.0, is refused whole by that command at its first read: the runner ends before any session begins, its service starts it again and it ends again, and the agent has no session to mend its own file in.
@@ -780,6 +800,7 @@ node deploy/test-installation.mjs upgrade --image skillcdn-console --from ghcr.i
 The release before is the newest version of the changelog that the registry of the releases has an image of, which is public: the test signs in nowhere, and needs docker, Node.js 24 and nothing else.
 What it starts carries the name of its run and is removed however it ends; it publishes no port but on the loopback, and touches no installation of the host.
 CI runs it in the image job on every change, so a change that would lose what an installation holds, or that the release before cannot run beside, fails before it is merged or released.
+The moves an operator makes by hand, with the scripts, are [upgrading.md](upgrading.md).
 
 ## Repository settings checklist
 
