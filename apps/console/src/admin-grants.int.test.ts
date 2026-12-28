@@ -316,8 +316,9 @@ describe("the administrator of a workspace still being made (ADR-0364)", () => {
       // A harness whose own listings are made, so that what is listed after stays.
       const h = createHarness(fresh, { providers: [createFixtureProvider("gh")], listed: [] });
       await h.request(REST_ROUTES.me);
+      const at = new Date("2026-01-02T03:04:05.678Z");
       const alone = (login: string) =>
-        listAdministratorAlone(database, { workspaceId: id, host: "gh", login, now: now() });
+        listAdministratorAlone(database, { workspaceId: id, host: "gh", login, now: at });
       expect(await alone("alcie")).toEqual({ outcome: "listed", unlisted: [] });
       // The same login again, however it is spelled, changes nothing.
       expect(await alone("Alcie")).toEqual({ outcome: "listed", unlisted: [] });
@@ -338,6 +339,12 @@ describe("the administrator of a workspace still being made (ADR-0364)", () => {
         { login: "alice", role: "admin" },
         { login: "carol", role: null },
       ]);
+      // Dated by the console's clock, which an erasure compares it with, and not by the server's.
+      const [dated] = await drizzleOf(database)
+        .select({ createdAt: listings.createdAt })
+        .from(listings)
+        .where(eq(listings.login, "alice"));
+      expect(dated?.createdAt).toEqual(at);
       // The board is told of each, by nobody.
       const told = await drizzleOf(database)
         .select({ kind: events.kind, data: events.data })

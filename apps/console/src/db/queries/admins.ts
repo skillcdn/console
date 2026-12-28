@@ -276,9 +276,15 @@ export async function listAdministratorAlone(
       });
     }
     if (asked === undefined) {
-      await tx
-        .insert(listings)
-        .values({ workspaceId, host, login, personId: null, listedById: null, role: "admin" });
+      await tx.insert(listings).values({
+        workspaceId,
+        host,
+        login,
+        personId: null,
+        listedById: null,
+        role: "admin",
+        createdAt: now,
+      });
       await recordEvent(tx, {
         workspaceId,
         kind: "person.listed",
