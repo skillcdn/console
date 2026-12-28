@@ -217,4 +217,42 @@ describe("a role that was told to stop before its modules were loaded", () => {
     expect(said.slice(-2)).toEqual(["shutting down", "shutdown complete"]);
     await vi.waitFor(async () => expect(await sessionsAt(globex)).toEqual([]), 10_000);
   });
+
+  it("ends the api whose port is taken with what the system said, and nothing left open behind it", async () => {
+    // What stays open keeps the process: one that neither serves nor ends is never started again.
+    const ended = vi.spyOn(Pool.prototype, "end");
+    const closed = vi.spyOn(Previews.prototype, "close");
+    const holder = createServer();
+    await new Promise<void>((resolve, reject) => {
+      holder.once("error", reject);
+      holder.listen(0, "127.0.0.1", resolve);
+    });
+    try {
+      const { logger, said } = kept();
+      const address = holder.address();
+      await expect(
+        runApi(
+          loadConfig({
+            DATABASE_URL: globex.connectionString,
+            WORKSPACE_NAME: "Globex",
+            HOST: "127.0.0.1",
+            PORT: String(typeof address === "object" ? address?.port : address),
+          }),
+          logger,
+          // Nobody stops it: it ends by itself.
+          new Promise<string>(() => {}),
+        ),
+      ).rejects.toMatchObject({ code: "EADDRINUSE" });
+      expect(said).not.toContain("api listening");
+      expect(ended).toHaveBeenCalledTimes(1);
+      expect(closed).toHaveBeenCalledTimes(1);
+      await vi.waitFor(async () => expect(await sessionsAt(globex)).toEqual([]), 10_000);
+    } finally {
+      ended.mockRestore();
+      closed.mockRestore();
+      await new Promise<void>((resolve) => {
+        holder.close(() => resolve());
+      });
+    }
+  });
 });

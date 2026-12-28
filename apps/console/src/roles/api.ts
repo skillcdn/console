@@ -831,14 +831,23 @@ export async function runApi(
   const web = await webRootOf(config, logger);
   await checkSkillsDirectory(config, logger);
   const unit = await buildApiUnit(config, logger, { web });
-  const server = await startServer({
-    fetch: unit.fetch,
-    host: config.http.host,
-    port: config.http.port,
-    keepAliveMs: config.http.keepAliveMs,
-    requestTimeoutMs: config.http.requestTimeoutMs,
-    logger,
-  });
+  let server: Awaited<ReturnType<typeof startServer>>;
+  try {
+    server = await startServer({
+      fetch: unit.fetch,
+      host: config.http.host,
+      port: config.http.port,
+      keepAliveMs: config.http.keepAliveMs,
+      requestTimeoutMs: config.http.requestTimeoutMs,
+      logger,
+    });
+  } catch (error) {
+    // The port could not be taken. What the unit holds open would keep a process that serves
+    // nobody, and whatever runs it would never see it end.
+    unit.drain();
+    await unit.close();
+    throw error;
+  }
   logger.info(
     {
       host: config.http.host,
