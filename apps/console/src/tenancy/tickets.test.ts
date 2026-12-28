@@ -79,6 +79,13 @@ describe("a sign-in ticket", () => {
     });
   });
 
+  it("names its row by 128 bits of the ticket's digest, which nobody finds a second ticket for", () => {
+    // Whoever holds the secret seals as many tickets as they like, to look for one whose name is
+    // that of a row issued to themselves: how far off that is, is how long the name is. Written
+    // out here, so that no shorter one passes: the first half of a SHA-256.
+    expect(ticketRowId("v1.a-ticket-as-sealed")).toBe("290ce61a-b0eb-859d-2527-49538ea0d493");
+  });
+
   it("names its row by the ticket as sealed, and by nothing its sealer could write in it", () => {
     const ticket = issued();
     expect(ticket.id).toBe(ticketRowId(ticket.sealed));
