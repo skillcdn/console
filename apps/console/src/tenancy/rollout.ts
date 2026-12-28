@@ -116,9 +116,13 @@ export async function rollOutWorkspaces(
       const keys = openWorkspaceKeys(config, row);
       if (keys === undefined) {
         behind.push(row.slug);
+        // The line of every workspace left behind, with why: this one was not tried at all.
         logger.error(
-          { slug: row.slug },
-          "workspace left behind: what the control database keeps sealed of it does not open under the deployment's secret",
+          {
+            slug: row.slug,
+            why: "what the control database keeps sealed of it does not open under the deployment's secret",
+          },
+          "workspace left behind",
         );
         return;
       }

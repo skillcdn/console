@@ -302,7 +302,12 @@ export async function controlClosed(
   return { closed: true };
 }
 
-/** The words of whatever stopped a step, never a statement: the database's own, or the error's. */
+/**
+ * The words of whatever stopped a step: the database's own, or the error's; never a statement, a
+ * credential or a row's content. They may name a host and a port, as a connection that was
+ * refused says them, or a database or a role. So they are for the operator alone: the answer to
+ * their word, their record, and the log of the role they run.
+ */
 export function wordsOf(error: unknown): string {
   if (error instanceof Stopped || error instanceof ClusterRefusal) {
     return error.message;

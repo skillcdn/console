@@ -134,11 +134,14 @@ describe("migrate, over the workspaces of a deployment", () => {
     await setWorkspaceState(control, (await rowOf("initech")).id, "suspended");
     await rowOnly("umbrella");
     await setWorkspaceState(control, await rowOnly("vandelay"), "deleting");
+    // And one is made, with nothing of it that opens under the deployment's secret.
+    const wonka = await rowOnly("wonka");
+    await setWorkspaceState(control, wonka, "active");
     // The image before this one rolled out last.
     await writeSchemaTarget(control, PREVIOUS, new Date());
 
     const first = logged();
-    expect(await runWorkspacesRole(config, first.logger, "migrate", [])).toEqual({ left: 1 });
+    expect(await runWorkspacesRole(config, first.logger, "migrate", [])).toEqual({ left: 2 });
     expect(await readSchemaTarget(control)).toBe(LATEST);
     const migrated = first.lines.filter((line) => line.msg === "workspace migrated");
     expect(migrated.map((line) => line.slug).sort()).toEqual(["acme", "initech"]);
@@ -149,9 +152,21 @@ describe("migrate, over the workspaces of a deployment", () => {
     });
     // One that was there already is said so: nothing is written of it.
     expect(migrated.find((line) => line.slug === "initech")).not.toHaveProperty("from");
-    expect(first.lines.filter((line) => line.msg === "workspace left behind")).toMatchObject([
+    // One line for each left behind, with why: what its database said, or that it was not
+    // reached at all.
+    expect(
+      first.lines
+        .filter((line) => line.msg === "workspace left behind")
+        .sort((one, other) => String(one.slug).localeCompare(String(other.slug))),
+    ).toMatchObject([
       { level: 50, slug: "globex", why: expect.stringContaining("55000") },
+      {
+        level: 50,
+        slug: "wonka",
+        why: "what the control database keeps sealed of it does not open under the deployment's secret",
+      },
     ]);
+    expect(first.lines.filter((line) => line.level === 50)).toHaveLength(3);
     expect(first.lines.filter((line) => line.level === 40)).toMatchObject([
       {
         slug: "umbrella",
@@ -162,9 +177,9 @@ describe("migrate, over the workspaces of a deployment", () => {
       level: 50,
       msg: "workspaces left behind",
       target: LATEST,
-      workspaces: 5,
+      workspaces: 6,
       migrated: 1,
-      behind: ["globex"],
+      behind: ["globex", "wonka"],
       making: ["umbrella"],
       deleting: 1,
       pluginUpgrades: "none: no plugin runs over several workspaces",
@@ -177,6 +192,7 @@ describe("migrate, over the workspaces of a deployment", () => {
 
     // Mended, and run again by two at once: the one left behind is migrated whole, once.
     await admin.query(`alter database ${name} allow_connections true`);
+    await setWorkspaceState(control, wonka, "deleting");
     const again = [logged(), logged()] as const;
     expect(
       await Promise.all(

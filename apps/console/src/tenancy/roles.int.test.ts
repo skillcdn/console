@@ -37,6 +37,50 @@ describe("the roles of a deployment that holds several workspaces", () => {
       refused: true,
       said: "the control database is not reachable, or does not hold this build's schema yet (0000_control): run migrate first",
     });
+    // The words that name one workspace say so too, and write nothing there: its record is
+    // not made yet.
+    const behind = {
+      refused: true,
+      said: "the control database does not hold this build's schema yet (0000_control): run migrate first",
+    };
+    expect(
+      await runWorkspacesRole(deployment.config, logger, "verify", ["--workspace", "acme"]),
+    ).toEqual(behind);
+    expect(
+      await runWorkspacesRole(deployment.config, logger, "migrate", [
+        "reseal",
+        "--workspace",
+        "acme",
+      ]),
+    ).toEqual(behind);
+  });
+
+  it("verify and migrate reseal of a workspace end as a failure where the control database does not answer", async () => {
+    const { logger } = logged();
+    // The control database at a port nothing listens at.
+    const address = new URL(deployment.config.control.url);
+    address.port = "1";
+    const away = {
+      ...deployment.config,
+      control: { ...deployment.config.control, url: address.href },
+    };
+    for (const [role, words] of [
+      ["verify", ["--workspace", "acme"]],
+      ["migrate", ["reseal", "--workspace", "acme"]],
+    ] as const) {
+      // Not the answer of a transcript that does not hold, or of a value left under the secret
+      // before: whoever watches the code would be told of one when a server was restarted.
+      await expect(runWorkspacesRole(away, logger, role, words), role).rejects.toThrow(
+        "the control database does not answer",
+      );
+    }
+    // An `admin` word says it and refuses, as a single console's does over its database.
+    expect(await runWorkspacesRole(away, logger, "admin", ["list", "--workspace", "acme"])).toEqual(
+      {
+        refused: true,
+        said: "the control database is not reachable, or does not hold this build's schema yet (0000_control): run migrate first",
+      },
+    );
   });
 
   it("migrate brings the control database to this build's schema and closes it to every other role", async () => {

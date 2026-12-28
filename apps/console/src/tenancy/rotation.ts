@@ -5,9 +5,10 @@ import type { ControlDatabase } from "../db/control/client.js";
 import { beginWorkspaceRotation, forgetWorkspaceSecretBefore } from "../db/control/workspaces.js";
 import type { Logger } from "../logger.js";
 import { runReseal } from "../roles/reseal.js";
+import { APP_NAME } from "../version.js";
 import { drawWorkspaceSecret, type Random } from "./keys.js";
 import { REGISTRY_REFRESH_EVERY_MS } from "./registry.js";
-import { workspaceNamed } from "./unit-config.js";
+import { type NamedWorkspace, workspaceNamed, workspaceSchemaOf } from "./unit-config.js";
 
 // The rotation of one workspace's own secret (ADR-0369), which seals what its database keeps: as
 // the deployment's secret is rotated (ADR-0127), with the registry's row in place of the two
@@ -49,25 +50,58 @@ export interface RotationOptions {
 }
 
 /**
+ * Why a word that reads a workspace's sealed values is refused before it reads any: its database
+ * is behind this build's schema, and a sealing over it would end in a statement that fails on
+ * what it lacks. Nothing where it is at the build's. Rejects where the database does not answer,
+ * as the sealing itself would.
+ */
+async function unmigrated({ row, unit }: NamedWorkspace): Promise<string | undefined> {
+  const schema = await workspaceSchemaOf(unit, `${APP_NAME}-migrate`);
+  if (schema.away) {
+    throw new Error(`the database of ${row.slug} does not answer`);
+  }
+  return schema.current
+    ? undefined
+    : `the database of ${row.slug} does not hold this build's schema yet (${schema.expected}): run migrate first`;
+}
+
+/**
  * `migrate reseal --workspace <slug>`: seals again, under the workspace's current secret, every
  * value its database keeps that only its secret before opens, and says how many of each kind, as
- * the step over a console's database does. Refused where the workspace keeps no secret before:
- * no rotation of it is under way. Answers how many values the secret before still opens alone.
+ * the step over a console's database does. Refused where the workspace keeps no secret before,
+ * no rotation of it being under way, and where its database is behind this build's schema; a
+ * refusal is written to the operator's record as a refused turn is. Answers how many values the
+ * secret before still opens alone.
  */
 export async function resealWorkspace(
   options: RotationOptions,
   slug: string,
 ): Promise<{ readonly left: number } | RotationAnswer> {
   const { config, control, now } = options;
+  const refused = async (said: string, workspaceId?: string): Promise<RotationAnswer> => {
+    await recordOperatorAct(control, {
+      act: "workspace reseal",
+      workspaceId,
+      outcome: "refused",
+      detail: { slug },
+      now,
+    });
+    return { said, refused: true };
+  };
   const named = await workspaceNamed(config, control, slug);
   if ("said" in named) {
-    return { said: named.said, refused: true };
+    // A control database behind this build's schema is written nothing, the refusal neither.
+    return named.why === "schema" ? { said: named.said, refused: true } : refused(named.said);
   }
   if (named.unit.auth?.previousSecret === undefined) {
-    return {
-      said: `${slug} keeps no secret before its own: admin workspace rotate ${slug} turns its secret first`,
-      refused: true,
-    };
+    return refused(
+      `${slug} keeps no secret before its own: admin workspace rotate ${slug} turns its secret first`,
+      named.row.id,
+    );
+  }
+  const behind = await unmigrated(named);
+  if (behind !== undefined) {
+    return refused(behind, named.row.id);
   }
   const { left, resealed } = await runReseal(
     named.unit,
@@ -173,6 +207,12 @@ export async function forgetWorkspaceSecret(
   if (row.secretPreviousSealed === null) {
     await record("refused", row.id);
     return { said: `${slug} keeps no secret before its own: nothing to forget`, refused: true };
+  }
+  // Before its sealing reads a value, and before a wait is asked for that would end here anyway.
+  const behind = await unmigrated(named);
+  if (behind !== undefined) {
+    await record("refused", row.id);
+    return { said: behind, refused: true };
   }
   // The turn's age, by the record the turn was written with. One the record does not hold, or
   // one after this run's own clock, is not known to be old: the secret is kept.

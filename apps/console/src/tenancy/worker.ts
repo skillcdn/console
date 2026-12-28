@@ -1,11 +1,9 @@
 import { systemClock } from "../adapters/system-clock.js";
 import type { Config, WorkspacesConfig } from "../config/config.js";
-import { createDatabase } from "../db/client.js";
 import { type ControlDatabase, createControlDatabase } from "../db/control/client.js";
 import { getControlSchemaStatus } from "../db/control/migrate.js";
 import { WORKSPACE_AWAKE_CHANNEL, type WorkspaceRow } from "../db/control/workspaces.js";
 import { startChannelListener } from "../db/listener.js";
-import { getSchemaStatus } from "../db/migrate.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
@@ -14,7 +12,7 @@ import { shutdownSignal, untilStopped } from "../stop.js";
 import { APP_NAME } from "../version.js";
 import { openRegistry, type WorkspaceRegistry } from "./registry.js";
 import { atMost, severalAtATime } from "./several.js";
-import { workspaceConfigOf } from "./unit-config.js";
+import { workspaceConfigOf, workspaceSchemaOf } from "./unit-config.js";
 
 // The `worker` role over a deployment that holds several workspaces (ADR-0369). A workspace's
 // jobs are the worker's unit over its database (ADR-0360), the code a single console runs. One
@@ -167,24 +165,11 @@ export async function startWorkspacesWorker(
 
   /**
    * Whether a workspace's database holds this build's schema, or a later one's: asked of the
-   * database itself, before every start and every pass, on a connection that is closed after.
-   * What its row says is what a rollout wrote, and a database put back from a copy, or one a
-   * rollout could not migrate, is not where its row says. One behind gets no job from a build
-   * its schema is older than.
+   * database itself, before every start and every pass, whatever its row says. One behind gets
+   * no job from a build its schema is older than, and neither does one that does not answer.
    */
-  const atSchema = async (unit: Config): Promise<boolean> => {
-    const database = createDatabase({
-      connectionString: unit.database.url,
-      ca: unit.database.ca,
-      maxConnections: 1,
-      applicationName: `${APP_NAME}-worker`,
-    });
-    try {
-      return (await getSchemaStatus(database)).current;
-    } finally {
-      await database.close();
-    }
-  };
+  const atSchema = async (unit: Config): Promise<boolean> =>
+    (await workspaceSchemaOf(unit, `${APP_NAME}-worker`)).current;
 
   /** A workspace's jobs, built and passed once; nothing, and why said, where it gets none. Rejects where they cannot be built. */
   const open = async (row: WorkspaceRow): Promise<WorkerUnit | undefined> => {

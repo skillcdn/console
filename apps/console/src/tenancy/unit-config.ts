@@ -1,7 +1,9 @@
 import type { Config, WorkspacesConfig } from "../config/config.js";
+import { createDatabase } from "../db/client.js";
 import type { ControlDatabase } from "../db/control/client.js";
 import { getControlSchemaStatus } from "../db/control/migrate.js";
 import { findWorkspaceRow, type WorkspaceRow } from "../db/control/workspaces.js";
+import { getSchemaStatus } from "../db/migrate.js";
 import { workspaceOriginOf } from "./host.js";
 import { openWorkspaceKeys } from "./keys.js";
 
@@ -54,44 +56,89 @@ export function workspaceConfigOf(
   };
 }
 
+/**
+ * How a workspace's own database stands to this build's schema, asked of the database itself on
+ * a connection that is closed after: what the registry's row says is what a rollout wrote, and
+ * a database put back from a copy is not where its row says. `away` where it holds less than
+ * the build's because it did not answer at all.
+ */
+export async function workspaceSchemaOf(
+  unit: Config,
+  applicationName: string,
+): Promise<{ readonly current: boolean; readonly expected: string; readonly away: boolean }> {
+  const database = createDatabase({
+    connectionString: unit.database.url,
+    ca: unit.database.ca,
+    maxConnections: 1,
+    applicationName,
+  });
+  try {
+    const schema = await getSchemaStatus(database);
+    return { ...schema, away: !schema.current && !(await database.ping()) };
+  } finally {
+    await database.close();
+  }
+}
+
 /** A workspace an operator's word names, with the configuration a role reads of it. */
 export interface NamedWorkspace {
   readonly row: WorkspaceRow;
   readonly unit: Config;
 }
 
+/** Why a word that names a workspace is refused, in the words said to whoever asked. */
+export interface WorkspaceRefusal {
+  readonly said: string;
+  /**
+   * What is amiss: the control database's `schema`, behind this build's, where nothing is
+   * written to it, the refusal neither; `nobody` called so; a workspace `making` or `deleting`;
+   * or what its row keeps `sealed`, which does not open.
+   */
+  readonly why: "schema" | "nobody" | "making" | "deleting" | "sealed";
+}
+
 /**
  * The workspace a word names by its short name, or why the word is refused: the control database
  * is not at this build's schema, nobody is called so, it is half made or being taken away, or
  * what its row keeps sealed does not open. A suspended one is found: what an operator does to
- * one is not serving it.
+ * one is not serving it. Rejects where the control database does not answer: that refuses no
+ * word, and a role ends there as it does where a console's one database is away.
  */
 export async function workspaceNamed(
   config: WorkspacesConfig,
   control: ControlDatabase,
   slug: string,
-): Promise<NamedWorkspace | { readonly said: string }> {
+): Promise<NamedWorkspace | WorkspaceRefusal> {
   const schema = await getControlSchemaStatus(control);
   if (!schema.current) {
+    if (!(await control.ping())) {
+      throw new Error("the control database does not answer");
+    }
     return {
-      said: `the control database is not reachable, or does not hold this build's schema yet (${schema.expected}): run migrate first`,
+      why: "schema",
+      said: `the control database does not hold this build's schema yet (${schema.expected}): run migrate first`,
     };
   }
   const row = await findWorkspaceRow(control, { slug });
   if (row === undefined) {
-    return { said: `no workspace is called ${slug}: admin workspace list says which there are` };
+    return {
+      why: "nobody",
+      said: `no workspace is called ${slug}: admin workspace list says which there are`,
+    };
   }
   if (row.state === "making") {
     return {
+      why: "making",
       said: `${slug} is half made, and served to nobody: admin workspace new with its name finishes it`,
     };
   }
   if (row.state === "deleting") {
-    return { said: `${slug} is being taken away` };
+    return { why: "deleting", said: `${slug} is being taken away` };
   }
   const unit = workspaceConfigOf(config, row);
   if (unit === undefined) {
     return {
+      why: "sealed",
       said: `what the control database keeps sealed of ${slug} does not open under the deployment's secret`,
     };
   }

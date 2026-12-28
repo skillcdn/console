@@ -5,7 +5,12 @@ import { pino } from "pino";
 import { describe, expect, it } from "vitest";
 import { createSecrets } from "../auth/secrets.js";
 import { listOperatorActs } from "../db/control/audit.js";
-import { findWorkspaceRow, type WorkspaceRow } from "../db/control/workspaces.js";
+import {
+  findWorkspaceRow,
+  setWorkspaceState,
+  type WorkspaceRow,
+} from "../db/control/workspaces.js";
+import { latestMigration } from "../db/migrate.js";
 import { workspacesOf } from "../testing/workspaces.js";
 import { runWorkspaceAdmin, WORKSPACE_ADMIN_USAGE } from "./admin.js";
 import { openWorkspaceKeys, type WorkspaceKeys } from "./keys.js";
@@ -17,6 +22,7 @@ import { MIGRATE_USAGE, runWorkspacesRole, VERIFY_USAGE } from "./roles.js";
 // its own secret, and no other's.
 
 const deployment = workspacesOf(process.env.TEST_DATABASE_URL, ["acme", "globex"]);
+const LATEST = latestMigration()?.tag ?? "none";
 
 /** A logger that keeps what it was told, a line an entry. */
 function logged(): { logger: pino.Logger; lines: Record<string, unknown>[] } {
@@ -125,6 +131,49 @@ describe("the rotation of one workspace's secret", () => {
       said: "acme keeps a secret before its own already: migrate reseal --workspace acme, then admin workspace rotate acme --forget, end that rotation first",
     });
 
+    // Its database behind this build's schema, as one a rollout left behind: neither word reads
+    // a value of it, each says what to run first, and no secret is forgotten.
+    const forget = ["workspace", "rotate", "acme", "--forget"];
+    const behind = {
+      refused: true,
+      said: `the database of acme does not hold this build's schema yet (${LATEST}): run migrate first`,
+    };
+    const newest = await at(
+      acme,
+      async (session) =>
+        (
+          await session.query<{ hash: string; created_at: string }>(
+            "delete from drizzle.__drizzle_migrations where created_at = (select max(created_at) from drizzle.__drizzle_migrations) returning hash, created_at",
+          )
+        ).rows[0],
+    );
+    try {
+      expect(await run("migrate", ["reseal", "--workspace", "acme"])).toEqual(behind);
+      expect(await adminAt(minutes(1), forget)).toEqual(behind);
+    } finally {
+      await at(acme, (session) =>
+        session.query(
+          "insert into drizzle.__drizzle_migrations (hash, created_at) values ($1, $2)",
+          [newest?.hash, newest?.created_at],
+        ),
+      );
+    }
+    // Its database away, each ends as a failure, and not as a refusal of what was asked.
+    const name = deployment.admin.escapeIdentifier(acme.databaseName);
+    await deployment.admin.query(`alter database ${name} allow_connections false`);
+    try {
+      await expect(run("migrate", ["reseal", "--workspace", "acme"])).rejects.toThrow(
+        "the database of acme does not answer",
+      );
+      await expect(adminAt(minutes(1), forget)).rejects.toThrow(
+        "the database of acme does not answer",
+      );
+    } finally {
+      await deployment.admin.query(`alter database ${name} allow_connections true`);
+    }
+    expect(await rowOf("acme")).toEqual(turned);
+    expect(createSecrets(turning.secret).open("pack-token", await kept(acme))).toBeUndefined();
+
     // Sealed again: the new secret alone opens it.
     expect(await run("migrate", ["reseal", "--workspace", "acme"])).toEqual({ left: 0 });
     expect(lines.at(-1)).toMatchObject({
@@ -224,9 +273,12 @@ describe("the rotation of one workspace's secret", () => {
       .filter((act) => act.workspaceId === acme.id && act.act !== "workspace new")
       .sort((a, b) => a.id.localeCompare(b.id));
     expect(acts.map((act) => [act.act, act.outcome, act.detail])).toEqual([
+      ["workspace reseal", "refused", { slug: "acme" }],
       ["workspace rotate forget", "refused", { slug: "acme" }],
       ["workspace rotate", "done", { slug: "acme" }],
       ["workspace rotate", "refused", { slug: "acme" }],
+      ["workspace reseal", "refused", { slug: "acme" }],
+      ["workspace rotate forget", "refused", { slug: "acme" }],
       ["workspace reseal", "done", { slug: "acme", left: 0, resealed: 1 }],
       ["workspace rotate forget", "refused", { slug: "acme" }],
       ["workspace rotate forget", "refused", { slug: "acme", left: 0, resealed: 1 }],
@@ -235,7 +287,7 @@ describe("the rotation of one workspace's secret", () => {
       ["workspace rotate forget", "done", { slug: "acme", left: 0, resealed: 0 }],
     ]);
     // The turn stands in the record at the time it was made, which is where its end reads it.
-    expect(acts[1]?.at).toEqual(minutes(0));
+    expect(acts[2]?.at).toEqual(minutes(0));
     const written = JSON.stringify(await listOperatorActs(deployment.control));
     for (const secret of [was.secret, turning.secret, ofAcme, late, later]) {
       expect(written).not.toContain(secret);
@@ -251,6 +303,52 @@ describe("the rotation of one workspace's secret", () => {
       refused: true,
       said: "no workspace is called nobody: admin workspace list says which there are",
     });
+    // Both refusals stand in the operator's record, of no workspace.
+    expect(
+      (await listOperatorActs(deployment.control, 2)).map((act) => [
+        act.act,
+        act.outcome,
+        act.workspaceId,
+        act.detail,
+      ]),
+    ).toEqual([
+      ["workspace rotate", "refused", null, { slug: "nobody" }],
+      ["workspace reseal", "refused", null, { slug: "nobody" }],
+    ]);
+
+    // Half made, or being taken away, a workspace is worked on by no word that names one.
+    const globex = await rowOf("globex");
+    try {
+      for (const [state, said] of [
+        [
+          "making",
+          "globex is half made, and served to nobody: admin workspace new with its name finishes it",
+        ],
+        ["deleting", "globex is being taken away"],
+      ] as const) {
+        await setWorkspaceState(deployment.control, globex.id, state);
+        for (const [role, words] of [
+          ["verify", ["--workspace", "globex"]],
+          ["migrate", ["reseal", "--workspace", "globex"]],
+          ["admin", ["list", "--workspace", "globex"]],
+          ["admin", ["workspace", "rotate", "globex"]],
+          ["admin", ["workspace", "rotate", "globex", "--forget"]],
+        ] as const) {
+          expect(await run(role, words), `${state}: ${role} ${words.join(" ")}`).toEqual({
+            refused: true,
+            said,
+          });
+        }
+      }
+      // Suspended, it is: what an operator does to one is not serving it.
+      await setWorkspaceState(deployment.control, globex.id, "suspended");
+      expect(await run("verify", ["--workspace", "globex"])).toEqual({ left: 0 });
+      expect(await run("admin", ["list", "--workspace", "globex"])).toMatchObject({
+        refused: false,
+      });
+    } finally {
+      await setWorkspaceState(deployment.control, globex.id, "active");
+    }
     for (const words of [
       ["--workspace", "acme"],
       ["reseal", "--workspace"],

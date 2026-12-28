@@ -337,6 +337,7 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   the target is moved before the workspaces are read, and the image before, run after this one's rollout, migrates nothing, writes nothing and makes no workspace;
   and a making is refused by a build that is not the rollout's, or stays half made where a rollout began meanwhile.
   `src/tenancy/words.int.test.ts` says the words of one workspace over two: its secret turned, its values sealed again and the one before forgotten while the other's values still open;
+  one whose database is behind the build's schema refused before a value is read, and one half made or being taken away worked on by no word;
   `verify` and `admin list`, `grant` and `revoke` with the workspace named and refused without, and the operator's record without a login.
   `src/tenancy/worker.int.test.ts` runs the `worker` over three workspaces, reading what a job did from each one's own database: the awake one keeps its jobs, the quiet one gets its pass and no pool, the suspended one nothing;
   a notification wakes one at once and ten minutes of a clock the test moves put it back; one whose database is away keeps no other waiting; one whose database is behind the build's schema gets no job, whatever its row says; and no session is left once it is closed.

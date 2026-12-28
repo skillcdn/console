@@ -686,7 +686,8 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   It owns the control database, or its owner closes that database to the other users once; `admin workspace new` says the statements to run where it is open.
 - **`migrate`** brings the control database to the build's schema and closes it to every other user of the server, then brings every workspace to the build's schema, four at a time, a suspended one too ([ADR-0369](../docs/adr/workspaces.md)).
   It logs `workspace migrated` for each, with the schema it is at (`latest`) and, where this run brought it there, the one it was at (`from`), and ends with `workspaces migrated`.
-  One it could not migrate is left behind while the others go on: it logs `workspace left behind` with the workspace's short name (`slug`) and what the database said (`why`), ends with `workspaces left behind`, whose `behind` names each, and exits with `1`.
+  One it could not migrate is left behind while the others go on: it logs `workspace left behind` with the workspace's short name (`slug`) and `why`, ends with `workspaces left behind`, whose `behind` names each, and exits with `1`.
+  `why` is what the database said, that another run held the workspace's migrations' lock, or that what the control database keeps sealed of the workspace does not open under `AUTH_SECRET`.
   Where that workspace's database answers, the run writes the schema it holds into the registry, so that `admin workspace list` says of it what `admin workspace check` says.
   Mend what the line says and run `migrate` again: it goes on with what is left, and does nothing where nothing is.
   A workspace half made is not migrated, and is said as a warning; `admin workspace new` with its name finishes it.
@@ -738,7 +739,8 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   Then it seals again, itself, what the secret before still opens, and where that was anything it says how many and keeps the secret: run it again a few minutes later, and it forgets once a sealing finds none.
   What it cannot know is a process that has not read the control database since the turn: one the control database does not answer goes on with what it read, and seals under the secret before for as long.
   See that every process of the deployment reaches the control database, or restart it, before these words.
-  No other workspace's secret or value is read by any of the three.
+  `migrate reseal --workspace` and `--forget` ask the workspace's database for its schema first: one behind the image's is refused with what to run, before a value is read, and its secret before is kept.
+  What any of the three refuses is in the operator's record too, and no other workspace's secret or value is read by any of them.
 - **`verify --workspace <slug> [<month>...]`** checks the transcript of the workspace named, as `verify` checks one console's; without the name it is a usage error (`64`).
 - **`admin list`, `admin grant <login>` and `admin revoke <login>`** keep who administers the workspace `--workspace <slug>` names ([The first administrator](#the-first-administrator)), and are a usage error without it.
   Each is written to the operator's record with the workspace, and without the login.
@@ -749,6 +751,17 @@ Run each of these with the settings the `api` runs with: the secret that seals w
 
 - Exit codes: `64` for a usage error (no role, an unknown one, or a word a role does not read), `78` for invalid configuration, `70` for a failure the process could not recover from, and `1` where `verify` found a transcript that does not hold, `migrate reseal` left a value under the secret before, or `admin` refused a grant or a revoke ([The first administrator](#the-first-administrator)).
   `admin workspace` ends with `1` too, where it refused what was asked or found something that does not hold ([Several workspaces](#several-workspaces)).
+- Over a control database the codes mean the same, role by role:
+  - `migrate` ends with `1` where it left a workspace behind, one whose migrations' lock another run held for five minutes among them, and every other workspace is migrated.
+    It ends with `70`, and no workspace is migrated, where the control database does not answer or its own migrations' lock is not got; with `78` where that database's user is a superuser; and with `0`, nothing written, where a later image rolled the deployment out.
+  - `migrate reseal --workspace` ends with `1` where a value is left under the secret before, and `verify --workspace` where the transcript does not hold: each logs what it found.
+    Both end with `1` as well where they refuse the workspace named, which is one line on the standard error and none of those in the log.
+    Where the control database or the workspace's own does not answer, both end with `70`: a server that was away is never told as a transcript that does not hold.
+  - `admin` ends with `1` where the control database does not answer or is behind the image's schema, as one console's does over its database; `admin workspace rotate <slug> --forget` with `70` where the workspace's own does not answer.
+  - `api` ends with `78` where `PUBLIC_URL` names an address in numbers, or `WORKER_IN_PROCESS` is `true`.
+    A control database that does not answer, or is behind the image's schema, ends it neither at its start nor later: it listens and answers the probes, and is ready once it has read which workspaces there are.
+  - `worker` ends with `70` where, at its start, the control database does not answer or is behind the image's schema: start it again once `migrate` has run.
+    Once it runs it stays, and goes on with the workspaces it read while the control database is away.
 - `GET /healthz` is liveness.
   `GET /readyz` is readiness: the database reachable, the schema at least at the version this build ships, the workspace found, and not shutting down.
 - `SIGTERM` or `SIGINT`: readiness fails, the listener stops accepting, requests in flight finish, idle connections close, and the process exits within `SHUTDOWN_GRACE_SECONDS`; what is still open then is cut off.
@@ -761,7 +774,10 @@ Run each of these with the settings the `api` runs with: the secret that seals w
   the run going through and the next one building them ([ADR-0285](../docs/adr/deploy.md)), and with plugins in the image ends with `plugin upgrades applied`, which says how many steps ran (`steps`) and how many plugins are left behind their code (`failed`,
   their keys in `behind`), as an error where there is one; `migrate reseal` logs `sealed again`, and after it `the previous secret opened no value` where that secret opened none and some values open with neither ([Rotating the secret](#rotating-the-secret));
   `api` logs `serving the UI` (with a UI), `files go to the bucket` (with a bucket) and `api listening`, whose `signIn` lists the providers set.
-  Over a control database, `migrate` logs `control migrations applied`, then `the control database is closed to every role but its own`, or as a warning what its owner runs where it is not.
+  Over a control database, `migrate` logs `control migrations applied`, then `the control database is closed to every role but its own`, or as a warning what its owner runs where it is not;
+  then `workspace migrated` or, as an error, `workspace left behind` for each workspace (`slug`); and at its end `workspaces migrated` or, as an error, `workspaces left behind`, each with the schema it brings them to (`target`), how many it brought there (`migrated`) and those it could not (`behind`).
+  An image older than the one that rolled out last logs, in place of all that follows the control database's lines, the one warning `the deployment's workspaces are at a later image's schema: this image migrates none of them and writes nothing`.
+  `migrate reseal --workspace` logs `sealed again` and `verify --workspace` logs `transcript verified`, each with the workspace's `slug`; `worker` logs `worker running over the workspaces`.
 
 ## Verifying a release
 
