@@ -1,7 +1,9 @@
 import { describe, expect } from "vitest";
 import { createCodexCloudDriver } from "./codex-cloud.js";
-import { codexCloud } from "./testing/codex-cloud.js";
+import type { DriverHost } from "./registry.js";
+import { CLOUD_REFUSALS, type CloudTurn, codexCloud } from "./testing/codex-cloud.js";
 import { type FakeConsole, it, TOKEN, until } from "./testing/runner.js";
+import type { Driver, DriverMessage } from "./types.js";
 
 // The runner over the `codex-cloud` driver as it ships, with a stand-in for the product's
 // command (`testing/codex-cloud.ts`): what becomes of a signal where a message is a call, and a
@@ -10,17 +12,50 @@ import { type FakeConsole, it, TOKEN, until } from "./testing/runner.js";
 const ENVIRONMENT = "env-desk-1";
 const FILE = "0199c4d8-0000-7000-8000-0000000000a1";
 
-function cloud() {
-  const world = codexCloud({ environments: [ENVIRONMENT] });
-  const driver = createCodexCloudDriver({
+function cloud(over: Partial<DriverHost> = {}) {
+  const world = codexCloud({ environments: [ENVIRONMENT], exists: () => true });
+  const ships = createCodexCloudDriver({
     spawn: world.spawn,
     cwd: "/home/mira/desk",
     cloud: { environment: ENVIRONMENT },
     // A message that is held is tried again at once.
     timing: { holdMs: [5], holdAtMostMs: 600_000 },
+    ...over,
   });
-  return { world, driver, calls: () => world.calls.filter((call) => call.args[0] === "exec") };
+  // What the runner handed the driver, whatever the driver then did with it: a test waits for
+  // a message to be in the driver's hands, and not for a while.
+  const sent: DriverMessage[] = [];
+  const driver: Driver = {
+    ...ships,
+    start(options) {
+      const session = ships.start(options);
+      return {
+        ...session,
+        send: async (message) => {
+          sent.push(message);
+          await session.send(message);
+        },
+      };
+    },
+  };
+  return {
+    world,
+    driver,
+    sent,
+    calls: () => world.calls.filter((call) => call.args[0] === "exec"),
+    /** The words of every turn the provider took, in every thread. */
+    turns: () =>
+      [...world.threads.values()].flatMap((thread) => thread.turns.map((turn) => turn.text)),
+  };
 }
+/** Waits until a turn is over on the record of the session begun `index`th. */
+const turnOver = (made: { readonly console: FakeConsole }, index: number): Promise<void> =>
+  until(`a turn of session ${index} to be over`, () =>
+    made.console.record(index).includes("status: The turn completed."),
+  );
+/** How many times a word stands in what the provider took. */
+const times = (turns: readonly string[], word: string): number =>
+  turns.join("\n").split(word).length - 1;
 
 describe.concurrent("a runner over the codex-cloud driver", () => {
   it("hands a signal over as one call, counts it delivered when a turn began with it, and writes nothing where it runs", async ({
@@ -103,5 +138,87 @@ describe.concurrent("a runner over the codex-cloud driver", () => {
     // One thread, and one turn in it: the first message was not sent a second time.
     expect(world.threads.size).toBe(1);
     expect([...world.threads.values()][0]?.turns).toHaveLength(1);
+  });
+});
+
+// A message the product took is never the runner's to send again (ADR-0384): under a desk
+// away the driver says a turn over only once nothing waits, so what was sent since the agent
+// was last done holds messages whose turns are long over.
+describe.concurrent("a message whose turn began, under the codex-cloud driver", () => {
+  const refusals: readonly (readonly [string, CloudTurn])[] = [
+    [
+      "the service could not be reached for the next",
+      { refuses: "Error: thread/resume failed: gRPC failed: RpcStatus { code: 14, .. }" },
+    ],
+    ["nobody is signed in for the next", { refuses: CLOUD_REFUSALS.signedOut }],
+  ];
+  for (const [how, refusal] of refusals) {
+    it(`is sent no second time where ${how}`, async ({ setup }) => {
+      const { world, driver, calls, sent, turns } = cloud();
+      const made = setup({ ships: driver, config: { driver: "codex-cloud" }, coolDownMs: 20 });
+      world.next({ holds: true }, refusal);
+      made.console.signal({ text: "DEPLOY-A" });
+      await until("the first to be taken", () => made.saved.at(-1)?.delivered === 1);
+      made.console.signal({ text: "ASK-B" });
+      await until("the second to wait with the driver", () => sent.length === 2);
+      calls()[0]?.finish("A is deployed");
+      await until("the second to be taken", () => made.saved.at(-1)?.delivered === 2);
+      await turnOver(made, 2);
+      // Three calls: the first's turn, the refusal, and the second's turn after the cool-down.
+      expect(calls()).toHaveLength(3);
+      expect(times(turns(), "DEPLOY-A")).toBe(1);
+      expect(times(turns(), "ASK-B")).toBe(1);
+    });
+  }
+
+  it("is sent no second time where the next was held for as long as the driver holds one", async ({
+    setup,
+  }) => {
+    const { world, driver, calls, sent, turns } = cloud({
+      timing: { holdMs: [5], holdAtMostMs: 0 },
+    });
+    const made = setup({ ships: driver, config: { driver: "codex-cloud" }, coolDownMs: 20 });
+    world.next({ holds: true });
+    made.console.signal({ text: "DEPLOY-A" });
+    await until("the first to be taken", () => made.saved.at(-1)?.delivered === 1);
+    made.console.signal({ text: "ASK-B" });
+    await until("the second to wait with the driver", () => sent.length === 2);
+    const [thread] = [...world.threads.values()];
+    calls()[0]?.finish("A is deployed");
+    // A turn of somebody else's runs in the thread at once, and the driver gives the message back.
+    if (thread !== undefined) {
+      thread.active = true;
+    }
+    await until("the message to be the runner's again", () =>
+      made.console.record().some((line) => line.includes("The product refused the turn.")),
+    );
+    if (thread !== undefined) {
+      thread.active = false;
+    }
+    await until("the second to be taken", () => made.saved.at(-1)?.delivered === 2);
+    await turnOver(made, 2);
+    expect(times(turns(), "DEPLOY-A")).toBe(1);
+    expect(times(turns(), "ASK-B")).toBe(1);
+  });
+
+  it("is sent no second time where its turn answered and then failed for the sign-in", async ({
+    setup,
+  }) => {
+    const { world, driver, calls } = cloud();
+    const made = setup({ ships: driver, config: { driver: "codex-cloud" }, coolDownMs: 20 });
+    world.next({ holds: true });
+    made.console.signal({ text: "DEPLOY-A" });
+    await until("the first to be taken", () => made.saved.at(-1)?.delivered === 1);
+    calls()[0]?.child.says({
+      type: "item.completed",
+      item: { type: "agent_message", text: "Deployed; checking now." },
+    });
+    calls()[0]?.fail("unexpected status 401 Unauthorized");
+    await until("the session to end", () => made.console.ended.length === 1);
+    // What comes next is handed over after the cool-down, without the message that turn began with.
+    made.console.signal({ text: "ASK-B" });
+    await until("a second call", () => calls().length >= 2);
+    expect(calls()[1]?.input).toContain("ASK-B");
+    expect(calls()[1]?.input).not.toContain("DEPLOY-A");
   });
 });

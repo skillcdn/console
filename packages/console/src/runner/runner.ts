@@ -4586,8 +4586,19 @@ export function createRunner(options: RunnerOptions): Runner {
         if (event.reason === "start" || event.reason === "sign_in") {
           // What a reset gave one more try and the product did not start with again is let
           // go: on the record as never read, with a line that says so, and sent no more.
-          const again = target.sent.filter((signal) => !lastTry.has(signal.number));
-          const gone = target.sent.filter((signal) => lastTry.has(signal.number));
+          // Under a desk away, of what was sent only what the product has not said it took: a
+          // driver there says a turn over once nothing waits with it, so what was sent since
+          // the agent was last done may hold a message whose turn began, and is long over
+          // (ADR-0384). Sent again, the agent would act on it twice.
+          const still = away
+            ? new Set(target.handed.flatMap(({ signals }) => signals.map(({ number }) => number)))
+            : undefined;
+          const sent =
+            still === undefined
+              ? target.sent
+              : target.sent.filter((signal) => still.has(signal.number));
+          const again = sent.filter((signal) => !lastTry.has(signal.number));
+          const gone = sent.filter((signal) => lastTry.has(signal.number));
           if (gone.length > 0) {
             for (const message of target.handed) {
               if (!message.written) {
