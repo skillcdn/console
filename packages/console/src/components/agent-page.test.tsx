@@ -719,7 +719,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
 
   it("lists whom the account takes another way by its own word, each with how, under where it listens (ADR-0355)", () => {
     const writers = [
-      { source: "discord", writer: "111122223333444455", how: "off", at: WHEN },
+      { source: "discord", writer: "600000000000000042", how: "off", at: WHEN },
       { source: "slack", writer: "U0GUEST", how: "now", at: WHEN },
       { source: "slack", writer: "U0VENDOR", how: "gathered", at: WHEN },
       // A way a newer console keeps is shown as it came, and what it is called is shown as words.
@@ -733,7 +733,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       )?.[0] ?? "";
     expect(group).toContain('Writers <span class="sc-column-count">4</span>');
     expect(textOf(group)).toMatch(
-      /discord:111122223333444455\s*Not taken.*slack:U0GUEST\s*At once.*slack:U0VENDOR\s*Gathered.*later/,
+      /discord:600000000000000042\s*Not taken.*slack:U0GUEST\s*At once.*slack:U0VENDOR\s*Gathered.*later/,
     );
     expect(group).toContain("&lt;b&gt;chat&lt;/b&gt;:&lt;i&gt;one&lt;/i&gt;");
     expect(group).not.toContain("<b>");
@@ -743,7 +743,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     // An account that listens nowhere by its word and said one of a writer shows the writer.
     const alone = drawn(<AgentListenList listens={[]} writers={writers.slice(0, 1)} />);
     expect(alone).not.toContain("Nowhere by its own word.");
-    expect(alone).toContain("discord:111122223333444455");
+    expect(alone).toContain("discord:600000000000000042");
     // A console of before these words answers none, and the page is as it was.
     expect(drawn(<AgentListenList listens={listens} />)).not.toContain("Writers");
     expect(drawn(<AgentListenList listens={listens} writers={[]} />)).not.toContain("Writers");

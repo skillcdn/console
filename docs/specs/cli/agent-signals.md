@@ -129,7 +129,7 @@ Some commands need more than their row:
   and, where it sent or stopped among its messages, with `taken`, the places under which what a reply left was kept until the sending took it away, the one named among them, or the conversation named where a thread opened under it took its words,
   and `stale`, the places whose kept words should be gone and could not be taken away, or the place named where what is kept could not be read, each where there is any.
 - `agent hear [<source>:<account>] [--now | --gathered | --off | --default]`: How the account takes what a writer says to it at a messenger ([What people outside the console write](../runner/messenger-outsiders.md)).
-  The writer is named as a wake names who wrote, by the account the messenger gives them (`slack:U0123ABCD`, `discord:123456789012345678`), which the wake source of that name reads (`WakeSource.writer`): a name it does not read is a misuse, and the console is not asked.
+  The writer is named as a wake names who wrote, by the account the messenger gives them (`slack:U0123ABCD`, `discord:600000000000000001`), which the wake source of that name reads (`WakeSource.writer`): a name it does not read is a misuse, and the console is not asked.
   `--now` wakes the account at once, for someone outside the console too; `--gathered` hands it over gathered, a member's too; `--off` takes neither, and counts; `--default` takes the word back; one of the four is needed with a writer, and no more than one.
   It answers how the writer is taken from now on, and the line that takes the word back.
   Alone it lists the words, one a line, and under them the day's counts of each wake source that says any: the messages from outside the console, the wakes, what was left and what waits, and who wrote most.

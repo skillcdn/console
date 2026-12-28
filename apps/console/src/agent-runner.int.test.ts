@@ -252,7 +252,7 @@ describe("an agent account's runner (ADR-0085)", () => {
       waiting: 3,
       most: [
         { writer: "U0GUEST", messages: 900 },
-        { writer: "111122223333444455", messages: 60 },
+        { writer: "600000000000000042", messages: 60 },
       ],
     };
     await heartbeat({

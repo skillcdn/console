@@ -496,10 +496,10 @@ describe("how an agent account takes a writer at a messenger by its own word (AD
     const first = await said({
       writers: [
         { source: "slack", writer: "U0GUEST", how: "now" },
-        { source: "discord", writer: "111122223333444455", how: "off" },
+        { source: "discord", writer: "600000000000000042", how: "off" },
       ],
     });
-    expect(wordsOf(first)).toEqual(["discord:111122223333444455 off", "slack:U0GUEST now"]);
+    expect(wordsOf(first)).toEqual(["discord:600000000000000042 off", "slack:U0GUEST now"]);
     expect(first.revision).toBe(before.revision + 1);
     // A word of a writer moves no place it listens at.
     expect(first.items).toEqual(before.items);
@@ -507,12 +507,12 @@ describe("how an agent account takes a writer at a messenger by its own word (AD
     const again = await said({
       writers: [{ source: "slack", writer: "U0GUEST", how: "gathered" }],
     });
-    expect(wordsOf(again)).toEqual(["discord:111122223333444455 off", "slack:U0GUEST gathered"]);
+    expect(wordsOf(again)).toEqual(["discord:600000000000000042 off", "slack:U0GUEST gathered"]);
     expect(again.revision).toBe(first.revision + 1);
     // The same account at another messenger is another writer.
     const other = await said({ writers: [{ source: "discord", writer: "U0GUEST", how: "now" }] });
     expect(wordsOf(other)).toEqual([
-      "discord:111122223333444455 off",
+      "discord:600000000000000042 off",
       "discord:U0GUEST now",
       "slack:U0GUEST gathered",
     ]);
@@ -525,21 +525,21 @@ describe("how an agent account takes a writer at a messenger by its own word (AD
         { source: "slack", writer: "U0NOBODY", how: "default" },
       ],
     });
-    expect(wordsOf(back)).toEqual(["discord:111122223333444455 off", "discord:U0GUEST now"]);
+    expect(wordsOf(back)).toEqual(["discord:600000000000000042 off", "discord:U0GUEST now"]);
     expect(back.revision).toBe(other.revision + 1);
     // A place and a writer in one saying are kept together and counted once.
     const both = await said({
       listens: [{ source: "slack", place: "C0OPS", off: true }],
       writers: [{ source: "discord", writer: "U0GUEST", how: "default" }],
     });
-    expect(wordsOf(both)).toEqual(["discord:111122223333444455 off"]);
+    expect(wordsOf(both)).toEqual(["discord:600000000000000042 off"]);
     expect(placesOf(both)).toEqual(placesOf(before));
     expect(both.revision).toBe(back.revision + 1);
   });
 
   it("is read by the account and its supervisors, and said by the account alone", async () => {
     const own = await kept(bearer(command));
-    expect(wordsOf(own)).toEqual(["discord:111122223333444455 off"]);
+    expect(wordsOf(own)).toEqual(["discord:600000000000000042 off"]);
     expect(await kept({ cookie: alice }, "mira")).toEqual(own);
     for (const cookie of [bob, otis]) {
       expect((await get(cookie, agentPath("mira", "listens"))).status).toBe(403);
@@ -652,6 +652,6 @@ describe("how an agent account takes a writer at a messenger by its own word (AD
     expect(wordsOf(swapped)).toContain("slack:U0MORE off");
     expect(wordsOf(swapped)).not.toContain("slack:U0BOSS now");
     // Nothing of Mira's moved.
-    expect(wordsOf(await kept(bearer(command)))).toEqual(["discord:111122223333444455 off"]);
+    expect(wordsOf(await kept(bearer(command)))).toEqual(["discord:600000000000000042 off"]);
   });
 });
