@@ -873,7 +873,7 @@ describe("the slack wake source", () => {
           });
         },
       });
-      await vi.waitFor(() => expect(pages).toBe(3));
+      await vi.waitFor(() => expect(pages).toBe(3), { timeout: 15_000 });
       expect(slow.waited).toEqual([5000]);
       over();
       await slowly;
@@ -1589,7 +1589,7 @@ describe("the slack wake source", () => {
         },
         stop.signal,
       );
-      await vi.waitFor(() => expect(at.sent).toHaveLength(3));
+      await vi.waitFor(() => expect(at.sent).toHaveLength(3), { timeout: 15_000 });
       expect(at.raised).toEqual([]);
       stop.abort();
       await running;

@@ -88,7 +88,7 @@ describe("the runner's host", () => {
       { CONSOLE_RUNNER_KEEPER: String(await ended()) },
       { keeperPauseMs: 5 },
     );
-    expect(await within(left.untilStopped(), 2000)).toBeUndefined();
+    expect(await within(left.untilStopped(), 15_000)).toBeUndefined();
   });
 
   it("ends a process that something still holds, some time after its runner, and holds none itself", async () => {
@@ -100,7 +100,7 @@ describe("the runner's host", () => {
       createRunnerHost(tmpdir(), {}, { leaveMs: 20 }).leave?.();
       expect(timers()).toBe(before);
       expect(exit).not.toHaveBeenCalled();
-      await vi.waitFor(() => expect(exit).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(exit).toHaveBeenCalledTimes(1), { timeout: 15_000 });
       // With the code the command ended with, which the process was told.
       expect(exit).toHaveBeenCalledWith();
     } finally {
@@ -308,7 +308,7 @@ describe("the runner's host", () => {
     try {
       // A runner told to stop ends with the timer still set: it is not what keeps it.
       expect(timer.hasRef()).toBe(false);
-      await vi.waitFor(() => expect(ran).toBeGreaterThan(1));
+      await vi.waitFor(() => expect(ran).toBeGreaterThan(1), { timeout: 15_000 });
     } finally {
       clearInterval(timer);
     }

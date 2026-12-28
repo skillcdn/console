@@ -240,7 +240,7 @@ describe("the queue", () => {
     });
     const drawing = made.of("hung", loads(picture("hang")), 512, "ann");
     // The thread is drawing the first; these wait.
-    await vi.waitFor(() => expect(made.running).toBe(true));
+    await vi.waitFor(() => expect(made.running).toBe(true), { timeout: 20_000 });
     const annWaits = made.of("a1", loads(picture(undefined, 1)), 512, "ann");
     expect(await made.of("a2", loads(picture(undefined, 2)), 512, "ann")).toEqual({
       kind: "none",

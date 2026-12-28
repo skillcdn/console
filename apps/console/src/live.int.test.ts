@@ -250,14 +250,12 @@ describe("the names of what changed", () => {
     try {
       const window = await open({ cookie: alice }, undefined, slower);
       const from = performance.now();
-      // Ten at a time: every write waits for its workspace's row behind the ones before it, and
-      // a hundred at once, on a machine whose cores the other test files keep busy, left the
-      // last of them waiting past the five seconds a statement waits for a lock.
-      for (let batch = 0; batch < 10; batch += 1) {
+      // Four at a time: every write waits for its workspace's row behind the ones before it, and
+      // ten at once, on a machine whose cores the other test files keep busy, left the last of
+      // them waiting past the five seconds a statement waits for a lock.
+      for (let batch = 0; batch < 25; batch += 1) {
         await Promise.all(
-          Array.from({ length: 10 }, (_, index) =>
-            writeTask(WEB, `Imported ${batch * 10 + index}`),
-          ),
+          Array.from({ length: 4 }, (_, index) => writeTask(WEB, `Imported ${batch * 4 + index}`)),
         );
       }
       await window.hears("project:web");

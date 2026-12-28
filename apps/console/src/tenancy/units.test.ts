@@ -141,7 +141,7 @@ const unserved = async (entering: Promise<unknown>): Promise<WorkspaceUnserved> 
 
 /** Waits until a unit has been told to let its streams go, and has closed or not yet. */
 const did = (built: Built | undefined, what: readonly string[]): Promise<void> =>
-  vi.waitFor(() => expect(built?.did).toEqual(what));
+  vi.waitFor(() => expect(built?.did).toEqual(what), { timeout: 20_000 });
 
 describe("the configuration of a workspace's unit", () => {
   it("is the deployment's, with what is the workspace's own in place of it", () => {
@@ -690,14 +690,16 @@ describe("a workspace someone asks something of", () => {
     pass(61_000);
     (await units.enter(acme)).leave();
     // Said once a minute, not once a workspace.
-    await vi.waitFor(() =>
-      expect(
-        lines.filter(
-          (line) =>
-            line.msg ===
-            "the control database was not told that a workspace is in use: its work may begin later",
-        ),
-      ).toHaveLength(2),
+    await vi.waitFor(
+      () =>
+        expect(
+          lines.filter(
+            (line) =>
+              line.msg ===
+              "the control database was not told that a workspace is in use: its work may begin later",
+          ),
+        ).toHaveLength(2),
+      { timeout: 20_000 },
     );
     await units.close();
   });

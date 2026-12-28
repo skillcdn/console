@@ -17,8 +17,12 @@ export default defineConfig({
     update: "none",
     // Some tests here start a process, write a tree of files or draw a picture pixel by pixel.
     // `pnpm check` runs every workspace's tests at once, and on a machine busy with that each
-    // has taken longer than the five seconds a test gets by default, a different one each run.
-    testTimeout: 20_000,
+    // has taken longer than the five seconds a test gets by default, a different one each run, and
+    // longer than twenty to start and end one process. The bound ends a test that hangs: it is no
+    // measure of a slow one.
+    testTimeout: 60_000,
+    // The same for what a test waits to see (`expect.poll`), which gets one second by default.
+    expect: { poll: { timeout: 15_000 } },
     // The runner's tests wait on short timers and share nothing, so those of a file run side by
     // side: what this bounds is what waits at once, not what computes.
     maxConcurrency: 16,

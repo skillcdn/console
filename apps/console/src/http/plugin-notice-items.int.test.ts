@@ -261,8 +261,9 @@ describe("a notice of a plugin about several things at once", () => {
     expect(kept.length).toBeLessThan(all.length);
     expect(kept).toEqual(expect.arrayContaining(all.slice(-MAX_NOTICE_ITEMS)));
     await clear("guests");
-    // Six hundred transactions one after another, each a dozen questions to the database.
-  }, 240_000);
+    // Six hundred transactions one after another, each a dozen questions to the database: half a
+    // second each on a machine that does all its other work beside them.
+  }, 600_000);
 
   it("keeps of what is over the last of it alone, what they closed apart from the rest", async () => {
     const ref = await refOf("guests");

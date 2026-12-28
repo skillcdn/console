@@ -95,11 +95,12 @@ describe.each(DRIVERS)(
           events.push(event);
         }
       })();
-      await vi.waitFor(() =>
-        expect(events).toContainEqual(expect.objectContaining({ type: "conversation" })),
+      await vi.waitFor(
+        () => expect(events).toContainEqual(expect.objectContaining({ type: "conversation" })),
+        { timeout: 15_000 },
       );
       await session.send(message("Go."));
-      await vi.waitFor(() => expect(product.sent.join("\n")).toContain("Go."));
+      await vi.waitFor(() => expect(product.sent.join("\n")).toContain("Go."), { timeout: 15_000 });
       return { product, session, events, read };
     }
 
@@ -299,7 +300,7 @@ describe("the codex-cloud driver, as every driver", () => {
       }
     })();
     await session.send(message("Go."));
-    await vi.waitFor(() => expect(events).toContainEqual({ type: "taken" }));
+    await vi.waitFor(() => expect(events).toContainEqual({ type: "taken" }), { timeout: 15_000 });
     return { product, session, events, read };
   }
 
@@ -468,11 +469,13 @@ describe("the claude-cloud driver, as every driver", () => {
       await session.send(message("Go."));
       product.writes(`${wrote}\n`);
       product.exits(null, "SIGSEGV");
-      await vi.waitFor(() =>
-        expect(events.at(-1)).toEqual({
-          type: "outcome_unknown",
-          what: "[the end, 4000 at most]",
-        }),
+      await vi.waitFor(
+        () =>
+          expect(events.at(-1)).toEqual({
+            type: "outcome_unknown",
+            what: "[the end, 4000 at most]",
+          }),
+        { timeout: 15_000 },
       );
       expect(asked).toEqual([kept]);
       // The session is open still: a call is no session, and the next message is a call as any.
@@ -491,7 +494,7 @@ describe("the claude-cloud driver, as every driver", () => {
     const session = driverOf(product).start({ ...OPTIONS, resume: SESSION });
     const { events, read } = heard(session);
     await session.send(message("Go."));
-    await vi.waitFor(() => expect(product.ended()).toBe(true));
+    await vi.waitFor(() => expect(product.ended()).toBe(true), { timeout: 15_000 });
     vi.useFakeTimers();
     const stopping = session.stop();
     await vi.advanceTimersByTimeAsync(Math.max(0, ms - 1));

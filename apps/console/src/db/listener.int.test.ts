@@ -60,7 +60,9 @@ describe("the listener of what other processes changed", () => {
     listening(async (said) => {
       await nudge(EVENTS_CHANNEL, "plugin:leave");
       await nudge(AGENTS_CHANNEL, "an-account");
-      await vi.waitFor(() => expect(said).toEqual(["nudge:plugin:leave", "agent:an-account"]));
+      await vi.waitFor(() => expect(said).toEqual(["nudge:plugin:leave", "agent:an-account"]), {
+        timeout: 20_000,
+      });
     }));
 
   it("comes back once its connection is lost, says that something may have been missed, and hears again", () =>
@@ -70,7 +72,7 @@ describe("the listener of what other processes changed", () => {
         await vi.waitFor(() => expect(said).toEqual(["missed", "agent:every"]), 10_000);
         said.length = 0;
         await nudge(EVENTS_CHANNEL, "after");
-        await vi.waitFor(() => expect(said).toEqual(["nudge:after"]));
+        await vi.waitFor(() => expect(said).toEqual(["nudge:after"]), { timeout: 20_000 });
         said.length = 0;
       }
     }));
@@ -78,7 +80,7 @@ describe("the listener of what other processes changed", () => {
   it("is over once it is closed, with no connection left and none made again", () =>
     listening(async (said, listener) => {
       await listener.close();
-      await vi.waitFor(async () => expect(await connections()).toBe(0));
+      await vi.waitFor(async () => expect(await connections()).toBe(0), { timeout: 20_000 });
       await nudge(EVENTS_CHANNEL, "too late");
       expect(await connections()).toBe(0);
       expect(said).toEqual([]);
@@ -112,7 +114,9 @@ describe("the listener of what other processes changed", () => {
           await vi.waitFor(() => expect(said).toEqual(["missed", "agent:every"]), 10_000);
           expect(made()).toBeGreaterThan(1);
           await nudge(EVENTS_CHANNEL, "after");
-          await vi.waitFor(() => expect(said).toEqual(["missed", "agent:every", "nudge:after"]));
+          await vi.waitFor(() => expect(said).toEqual(["missed", "agent:every", "nudge:after"]), {
+            timeout: 20_000,
+          });
         },
         { connectionString, askEveryMs: 50, answerWithinMs: 1000 },
       ),

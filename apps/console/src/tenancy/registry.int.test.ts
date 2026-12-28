@@ -119,13 +119,15 @@ describe("the registry of workspaces", () => {
       heard.push(...changes);
     });
     await setWorkspaceState(deployment.control, acme.id, "suspended");
-    await vi.waitFor(() => expect(registry.byId(acme.id)?.state).toBe("suspended"));
+    await vi.waitFor(() => expect(registry.byId(acme.id)?.state).toBe("suspended"), {
+      timeout: 20_000,
+    });
     expect(heard).toEqual([{ id: acme.id, before: acme, after: { ...acme, state: "suspended" } }]);
     expect(registry.byHost("acme.console.example.com")?.state).toBe("suspended");
 
     // One made after it was opened is found by its host as soon as it is told.
     const globex = await rowOf("globex");
-    await vi.waitFor(() => expect(registry.byId(globex.id)).toEqual(globex));
+    await vi.waitFor(() => expect(registry.byId(globex.id)).toEqual(globex), { timeout: 20_000 });
     expect(registry.byHost("globex.console.example.com")).toEqual(globex);
     expect(heard.at(-1)).toMatchObject({ id: globex.id, after: globex });
 
@@ -138,10 +140,14 @@ describe("the registry of workspaces", () => {
       after.push(...changes);
     });
     await setWorkspaceState(deployment.control, globex.id, "suspended");
-    await vi.waitFor(() => expect(registry.byId(globex.id)?.state).toBe("suspended"));
+    await vi.waitFor(() => expect(registry.byId(globex.id)?.state).toBe("suspended"), {
+      timeout: 20_000,
+    });
     expect(after).toMatchObject([{ id: globex.id, after: { state: "suspended" } }]);
     await setWorkspaceState(deployment.control, globex.id, "active");
-    await vi.waitFor(() => expect(registry.byId(globex.id)?.state).toBe("active"));
+    await vi.waitFor(() => expect(registry.byId(globex.id)?.state).toBe("active"), {
+      timeout: 20_000,
+    });
     failing();
     later();
 
@@ -149,16 +155,20 @@ describe("the registry of workspaces", () => {
     stop();
     const told = heard.length;
     await setWorkspaceState(deployment.control, acme.id, "active");
-    await vi.waitFor(() => expect(registry.byId(acme.id)?.state).toBe("active"));
+    await vi.waitFor(() => expect(registry.byId(acme.id)?.state).toBe("active"), {
+      timeout: 20_000,
+    });
     expect(heard).toHaveLength(told);
   });
 
   it("reads again on its timer what nobody told it", async () => {
     const registry = await registryOf({ refreshEveryMs: 40 });
     await untold.query("update workspaces set name = 'Acme Renamed' where id = $1", [acme.id]);
-    await vi.waitFor(() => expect(registry.byId(acme.id)?.name).toBe("Acme Renamed"));
+    await vi.waitFor(() => expect(registry.byId(acme.id)?.name).toBe("Acme Renamed"), {
+      timeout: 20_000,
+    });
     await untold.query("update workspaces set name = 'acme' where id = $1", [acme.id]);
-    await vi.waitFor(() => expect(registry.byId(acme.id)?.name).toBe("acme"));
+    await vi.waitFor(() => expect(registry.byId(acme.id)?.name).toBe("acme"), { timeout: 20_000 });
   });
 
   it("asks the control database nothing for a host it does not know, however many a stranger sends", {
@@ -255,15 +265,20 @@ describe("the registry of workspaces", () => {
       await admin.query(`alter database "${controlDatabase}" allow_connections true`);
     }
     // Back, and changed while the registry's connection was still being made again.
-    await vi.waitFor(async () => {
-      await setWorkspaceState(control, acme.id, "suspended");
-    });
+    await vi.waitFor(
+      async () => {
+        await setWorkspaceState(control, acme.id, "suspended");
+      },
+      { timeout: 20_000 },
+    );
     await vi.waitFor(() => expect(registry.byId(acme.id)?.state).toBe("suspended"), {
       timeout: 10_000,
     });
     expect(registry.status().reachable).toBe(true);
     await setWorkspaceState(control, acme.id, "active");
-    await vi.waitFor(() => expect(registry.byId(acme.id)?.state).toBe("active"));
+    await vi.waitFor(() => expect(registry.byId(acme.id)?.state).toBe("active"), {
+      timeout: 20_000,
+    });
   });
 
   it(
@@ -339,11 +354,11 @@ describe("the registry of workspaces", () => {
           [deployment.controlDatabase],
         )
       ).rows[0].n;
-    await vi.waitFor(async () => expect(await sessions()).toBeGreaterThan(0));
+    await vi.waitFor(async () => expect(await sessions()).toBeGreaterThan(0), { timeout: 20_000 });
     for (const one of opened.splice(0)) {
       await one.close();
     }
-    await vi.waitFor(async () => expect(await sessions()).toBe(0));
+    await vi.waitFor(async () => expect(await sessions()).toBe(0), { timeout: 20_000 });
     expect(registry.byHost("acme.console.example.com")).toMatchObject({ id: acme.id });
     expect(registry.byHost("never.console.example.com")).toBeUndefined();
   });
