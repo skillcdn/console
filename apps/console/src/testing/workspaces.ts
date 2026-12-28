@@ -7,7 +7,7 @@ import { writeSchemaTarget } from "../db/control/meta.js";
 import { migrateControlDatabase } from "../db/control/migrate.js";
 import { listWorkspaceRows, type WorkspaceRow } from "../db/control/workspaces.js";
 import { latestMigration } from "../db/migrate.js";
-import { DEV_DATABASE_URL } from "../db/testing.js";
+import { DEV_DATABASE_URL, dropDatabase } from "../db/testing.js";
 import { type NewWorkspace, provisionWorkspace, wordsOf } from "../tenancy/provision.js";
 import { lazily } from "./api.js";
 
@@ -250,7 +250,7 @@ export function workspacesOf(
     await control?.close();
     // Databases first: what a role holds on one goes with it, and a role that holds nothing goes.
     for (const database of [...laterDatabases, ...names, controlDatabase]) {
-      await session.query(`drop database if exists ${name(database)} with (force)`);
+      await dropDatabase(session, database);
     }
     for (const role of [...laterRoles, ...names, controlRole]) {
       await session.query(`drop role if exists ${name(role)}`);

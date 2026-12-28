@@ -65,6 +65,51 @@ const atDatabase = (adminUrl: string, name: string): string => {
   return url.href;
 };
 
+/** How long one try at dropping a database may take, which a server that is not held up needs a part of. */
+const DROP_WITHIN_MS = 20_000;
+
+/**
+ * Drops a database with whoever is connected to it. The server first waits until every session it
+ * has took note, in whatever database, and one in the middle of its sign-in takes none until that
+ * ends or a minute is over: a connection some test left half made holds up every other test's
+ * end. So a try that takes long is given up and made again, which a drop cut short allows, and
+ * where none goes through the error says who was in the way.
+ */
+export async function dropDatabase(admin: Client, name: string): Promise<void> {
+  const { rows } = await admin.query<{ bound: string }>(
+    "select current_setting('statement_timeout') as bound",
+  );
+  try {
+    for (let tries = 1; ; tries += 1) {
+      await admin.query("select set_config('statement_timeout', $1, false)", [
+        String(DROP_WITHIN_MS),
+      ]);
+      try {
+        await admin.query(`drop database if exists ${admin.escapeIdentifier(name)} with (force)`);
+        return;
+      } catch (error) {
+        if ((error as { code?: unknown }).code !== QUERY_CANCELED) {
+          throw error;
+        }
+        if (tries === 4) {
+          const others = (await admin.query(WHO_IS_THERE)).rows;
+          throw new Error(`the database ${name} could not be dropped: ${JSON.stringify(others)}`, {
+            cause: error,
+          });
+        }
+      }
+    }
+  } finally {
+    await admin.query("select set_config('statement_timeout', $1, false)", [rows[0]?.bound ?? "0"]);
+  }
+}
+const QUERY_CANCELED = "57014";
+const WHO_IS_THERE = `select pid, backend_type, datname, usename, application_name, state, wait_event_type,
+    wait_event, (clock_timestamp() - backend_start)::text as age, left(query, 80) as query
+  from pg_stat_activity
+  where pid <> pg_backend_pid() and state is distinct from 'idle'
+  order by backend_start`;
+
 const isThere = async (admin: Client, name: string): Promise<boolean> =>
   (await admin.query("select 1 from pg_database where datname = $1", [name])).rowCount === 1;
 
@@ -145,9 +190,7 @@ export async function createTestDatabase(
       const cleanup = new Client({ connectionString: adminUrl });
       await cleanup.connect();
       try {
-        await cleanup.query(
-          `drop database if exists ${cleanup.escapeIdentifier(name)} with (force)`,
-        );
+        await dropDatabase(cleanup, name);
       } finally {
         await cleanup.end();
       }
