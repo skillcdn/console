@@ -85,6 +85,7 @@ import {
   type RelayStore,
   relayBrowser,
 } from "../runner/browser-relay.js";
+import { claudeHookOf, claudeReportOf } from "../runner/claude-report.js";
 import {
   DEFAULT_RUNNER_CONFIG,
   parseRunnerConfig,
@@ -400,6 +401,16 @@ export interface CliIo {
   readonly readFile: (path: string) => Promise<string>;
   /** A file handed in, as bytes. */
   readonly readBytes: (path: string) => Promise<Uint8Array>;
+  /**
+   * The last `most` bytes of a file, and whether it holds more before them: for a file that
+   * grows for as long as a conversation does (`agent record`). Left out, the file is read whole.
+   */
+  readonly readTail?:
+    | ((
+        path: string,
+        most: number,
+      ) => Promise<{ readonly bytes: Uint8Array; readonly partial: boolean }>)
+    | undefined;
   /**
    * A file read from the console, written at a path, or into a directory under its name; says
    * where. With `private`, the file is the OS account's alone to read, whatever was there;
@@ -6585,7 +6596,7 @@ const agents: Command = async (args, io) => {
 };
 
 const AGENT_USAGE =
-  "Say which agent account, or what to do: console agent <handle|me>, or console agent new|tell|interrupt|stop|restart|reset|wake|set|signals|messages|secrets|secret|invite|setup ...";
+  "Say which agent account, or what to do: console agent <handle|me>, or console agent new|tell|interrupt|stop|restart|reset|wake|set|signals|record|messages|secrets|secret|invite|setup ...";
 
 // An administrator makes an agent account with flags, where the pages make one from a form
 // (ADR-0084): the member's row at once, its login let in. What is left out is proposed: the
@@ -9828,6 +9839,58 @@ const desk: Command = async (args, io) => {
 
 // One agent account by its handle; with --avatar, its picture written as a file (ADR-0084): the
 // parts are drawn here, by the package's own function, and the console sends no picture.
+/** How much of the end of the product's record of a conversation a report is made from: a turn's lines, of a record of any length. */
+const RECORD_TAIL_BYTES = 16 * 1024 * 1024;
+
+// `agent record` (ADR-0383), run by a hook of the product where the product works on a machine
+// the account's runner cannot reach, as a turn ends: it reads what the hook is handed on
+// standard input, makes a report of the turn from the product's own record of it, and sends
+// it as the account. It prints nothing on standard output, and never ends with 2, which the
+// product reads of a hook as "do not stop, and read this": whatever fails is one line on
+// standard error and the end 1, and the turn ends as it would have.
+const agentRecord = async (args: readonly string[], io: CliIo): Promise<number> => {
+  try {
+    const { values, positionals } = parse(args, {});
+    if (positionals.length > 0) {
+      throw failed(
+        "console agent record takes no word: a hook of the product hands it, on standard input, where the conversation's record is.",
+      );
+    }
+    const hook = claudeHookOf(await io.readStdin());
+    if (hook?.transcript === undefined) {
+      throw failed(
+        "Standard input names no record of a conversation: console agent record is run by a hook of the product, which hands it one.",
+      );
+    }
+    const session = await open(io, values);
+    const tail =
+      io.readTail === undefined
+        ? { bytes: await io.readBytes(hook.transcript), partial: false }
+        : await io.readTail(hook.transcript, RECORD_TAIL_BYTES);
+    const lines = new TextDecoder().decode(tail.bytes).split("\n");
+    if (tail.partial) {
+      // The first line of an end begins in its middle.
+      lines.shift();
+    }
+    const report = claudeReportOf(lines, hook, tail.partial);
+    if (report === undefined) {
+      // No line of a turn: nothing to report, and nothing failed.
+      return EXIT.ok;
+    }
+    await session.client.sendAgentReport(report);
+    return EXIT.ok;
+  } catch (error) {
+    const words =
+      error instanceof ApiError
+        ? `${error.code}: ${error.message}`
+        : error instanceof Error
+          ? error.message
+          : "it failed";
+    io.stderr(`console agent record: ${words.split("\n")[0] ?? ""}\n`);
+    return EXIT.failed;
+  }
+};
+
 const agent: Command = async (args, io) => {
   if (args[0] === "new") {
     return agentNew(args.slice(1), io);
@@ -9847,6 +9910,9 @@ const agent: Command = async (args, io) => {
   }
   if (args[0] === "signals") {
     return agentSignals(args.slice(1), io);
+  }
+  if (args[0] === "record") {
+    return agentRecord(args.slice(1), io);
   }
   if (args[0] === "turns") {
     return agentTurns(args.slice(1), io);

@@ -159,6 +159,24 @@ export async function listSecrets(database: Database, accountId: string): Promis
 }
 
 /**
+ * The values of the account's secrets, opened to be taken out of what the account's own session
+ * sent the console (ADR-0383): answered to nobody and kept nowhere, so nothing is noted on the
+ * account's record, which is of values set, read and removed. One this deployment's key does
+ * not open is passed over.
+ */
+export async function secretValuesOf(
+  database: Database,
+  secrets: Secrets,
+  accountId: string,
+): Promise<string[]> {
+  const rows = await drizzleOf(database)
+    .select({ name: agentSecrets.name, sealed: agentSecrets.sealed })
+    .from(agentSecrets)
+    .where(eq(agentSecrets.personId, accountId));
+  return rows.flatMap((row) => opened(secrets, accountId, row.name, row.sealed) ?? []);
+}
+
+/**
  * Sets a secret, a new one or over the one there was, and notes it on the account's record:
  * by the account itself, or seeded by a supervisor. An account keeps a bounded number.
  */

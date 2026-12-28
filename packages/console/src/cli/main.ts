@@ -27,6 +27,7 @@ import {
   readSecret,
   readStdin,
   readStdinSoFar,
+  readTailAt,
   stdinLines,
   writeBytesAt,
 } from "./terminal.js";
@@ -73,6 +74,7 @@ process.exitCode = await runCli(process.argv.slice(2), {
   terminal: process.stdout.isTTY === true,
   readFile: readFileAt,
   readBytes: readBytesAt,
+  readTail: readTailAt,
   writeBytes: writeBytesAt,
   store: createFileStore(configDir),
   unsent: createUnsentStore(configDir),

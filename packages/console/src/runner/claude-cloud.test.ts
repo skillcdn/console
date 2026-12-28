@@ -409,7 +409,6 @@ describe("the claude-cloud driver", () => {
       await made.session.send(message("Go."));
       await until("the message to be taken", () => made.count("taken") === 1);
       made.session.told?.({
-        signal: 7,
         text: report({
           model: "claude-opus-5-6",
           effort: "xhigh",
@@ -449,7 +448,7 @@ describe("the claude-cloud driver", () => {
       const made = started();
       await made.session.send(message("Go."));
       await until("the message to be taken", () => made.count("taken") === 1);
-      made.session.told?.({ signal: 7, text: report() });
+      made.session.told?.({ text: report() });
       await until("the turn to be over", () => made.count("turn_completed") === 1);
       expect(made.events.at(-1)).toEqual({ type: "turn_completed", tokens: undefined });
       // A count of nothing read is no report at all.
@@ -462,13 +461,12 @@ describe("the claude-cloud driver", () => {
       const made = started({ host: { timing: { reportMs: [600_000, 5] } } });
       await made.session.send(message("First."));
       await until("the message to be taken", () => made.count("taken") === 1);
-      made.session.told?.({ signal: 7, text: report({ key: "turn-1" }) });
+      made.session.told?.({ text: report({ key: "turn-1" }) });
       await until("the first turn to be over", () => made.count("turn_completed") === 1);
       await made.session.send(message("Second."));
       await until("the second to be let go", () => made.count("turn_completed") === 2);
       expect(made.events.at(-1)).toEqual({ type: "turn_completed", known: false });
       made.session.told?.({
-        signal: 9,
         text: report({ key: "turn-2", events: [{ kind: "assistant", text: "late" }] }),
       });
       await until("the report to be read", () => made.count("turn_completed") === 3);
@@ -487,8 +485,8 @@ describe("the claude-cloud driver", () => {
         over: false,
         events: [{ kind: "assistant", text: "so far" }],
       });
-      made.session.told?.({ signal: 7, text: part });
-      made.session.told?.({ signal: 8, text: part });
+      made.session.told?.({ text: part });
+      made.session.told?.({ text: part });
       await tick();
       expect(
         made.events.filter((event) => event.type === "event" && event.kind === "assistant"),
@@ -498,7 +496,7 @@ describe("the claude-cloud driver", () => {
 
     it("says how much a report left out", async () => {
       const made = started();
-      made.session.told?.({ signal: 7, text: report({ left: 12 }) });
+      made.session.told?.({ text: report({ left: 12 }) });
       await until("the turn to be over", () => made.count("turn_completed") === 1);
       expect(made.events.at(-2)).toEqual(
         expect.objectContaining({
@@ -538,8 +536,8 @@ describe("the claude-cloud driver", () => {
       ["a model that is an option", report({ model: "--help" })],
     ])("reads nothing of %s, and says once that it does not read", async (_what, text) => {
       const made = started();
-      made.session.told?.({ signal: 7, text });
-      made.session.told?.({ signal: 8, text });
+      made.session.told?.({ text });
+      made.session.told?.({ text });
       await until("the word", () => made.count("unknown") === 1);
       await tick();
       expect(made.events.at(-1)).toEqual({
@@ -559,7 +557,6 @@ describe("the claude-cloud driver", () => {
         },
       });
       made.session.told?.({
-        signal: 7,
         text: JSON.stringify({
           key: "turn-1",
           over: false,
@@ -711,7 +708,7 @@ describe("the claude-cloud driver", () => {
       await made.session.send(message("More."));
       await vi.advanceTimersByTimeAsync(0);
       expect(taken()).toBe(2);
-      made.session.told?.({ signal: 7, text: report({ key: "turn-2-a", over: false }) });
+      made.session.told?.({ text: report({ key: "turn-2-a", over: false }) });
       await vi.advanceTimersByTimeAsync(2 * 3_600_000 - 1);
       expect(unheard()).toBe(1);
       await vi.advanceTimersByTimeAsync(1);
@@ -733,7 +730,7 @@ describe("the claude-cloud driver", () => {
       expect(made.folders).toEqual({ made: 1, removed: 1 });
       await expect(made.session.send(message("More."))).rejects.toThrow("takes no more input");
       // A report that comes after is another session's to read.
-      made.session.told?.({ signal: 7, text: report() });
+      made.session.told?.({ text: report() });
       await tick();
       expect(made.events.at(-1)).toEqual({ type: "ended", how: "exited" });
     });
@@ -921,5 +918,99 @@ describe("the stand-in for the command", () => {
     expect(out.out).toEqual([JSON.stringify({ ok: true, session_id: out.there.id })]);
     expect(out.exit).toEqual({ code: 0, signal: null });
     expect(out.there.messages).toEqual(["Go."]);
+  });
+});
+
+describe("a turn's end that comes while a message has no answer yet", () => {
+  // The runner counts everything it handed over as taken where a turn ends: an end said while
+  // a call is under way would count a message as taken that the call may yet refuse.
+  it("is not said by itself where the message is then taken: the turn goes on with it, and its end says what both read", async () => {
+    const made = started();
+    await made.session.send(message("Go."));
+    await until("the first to be taken", () => made.count("taken") === 1);
+    made.world.next({ holds: true });
+    await made.session.send(message("More."));
+    await until("the second call", () => made.calls().length === 2);
+    made.session.told?.({
+      text: report({ key: "turn-1", tokens: { read: 100, written: 5, context: 100 } }),
+    });
+    await tick();
+    await tick();
+    expect(made.count("turn_completed")).toBe(0);
+    made.calls()[1]?.finish();
+    await until("the second to be taken", () => made.count("taken") === 2);
+    await tick();
+    expect(made.count("turn_completed")).toBe(0);
+    made.session.told?.({
+      text: report({ key: "turn-2", tokens: { read: 40, cached: 30, written: 2, context: 140 } }),
+    });
+    await until("the end", () => made.count("turn_completed") === 1);
+    expect(made.events.at(-1)).toEqual({
+      type: "turn_completed",
+      tokens: { read: 140, cached: 30, written: 7, context: 140 },
+    });
+  });
+
+  it("is the message's own where no turn was under way as it was sent, and is said once the call answered", async () => {
+    const made = started();
+    made.world.next({ holds: true });
+    await made.session.send(message("Say yes."));
+    await until("the call", () => made.calls().length === 1);
+    // A turn that was over before the command that began it had ended.
+    made.session.told?.({ text: report({ key: "turn-1", tokens: { read: 100, written: 1 } }) });
+    await tick();
+    expect(made.count("turn_completed")).toBe(0);
+    made.calls()[0]?.finish();
+    await until("the end", () => made.count("turn_completed") === 1);
+    expect(made.events.slice(-2).map((event) => event.type)).toEqual(["taken", "turn_completed"]);
+    // The next one finds no turn under way, and its end is waited for as any other's.
+    await made.session.send(message("Go."));
+    await until("the second to be taken", () => made.count("taken") === 2);
+    await tick();
+    expect(made.count("turn_completed")).toBe(1);
+  });
+
+  it("is said after the call's own end where nothing tells whether the message was taken", async () => {
+    const made = started();
+    await made.session.send(message("Go."));
+    await until("the first to be taken", () => made.count("taken") === 1);
+    made.world.next({ holds: true });
+    await made.session.send(message("More."));
+    await until("the second call", () => made.calls().length === 2);
+    made.session.told?.({ text: report({ tokens: { read: 100, written: 5 } }) });
+    await tick();
+    expect(made.count("turn_completed")).toBe(0);
+    await made.session.interrupt();
+    await until("the end", () => made.count("turn_completed") === 1);
+    expect(made.events.slice(-2).map((event) => event.type)).toEqual([
+      "outcome_unknown",
+      "turn_completed",
+    ]);
+    expect(made.events.at(-1)).toEqual({
+      type: "turn_completed",
+      tokens: { read: 100, cached: undefined, written: 5, context: undefined },
+    });
+  });
+
+  it("holds the word that nothing was heard of a turn the same way", async () => {
+    const made = started({ host: { timing: { reportMs: [30, 30] } } });
+    await made.session.send(message("Go."));
+    await until("the first to be taken", () => made.count("taken") === 1);
+    made.world.next({ holds: true });
+    await made.session.send(message("More."));
+    await until("the second call", () => made.calls().length === 2);
+    // Longer than a turn is waited for: nothing is said while the call has no answer.
+    await new Promise((resolve) => setTimeout(resolve, 90));
+    expect(made.lines()).not.toContain("turn_unheard");
+    expect(made.count("turn_completed")).toBe(0);
+    await made.session.interrupt();
+    await until("the end", () => made.count("turn_completed") === 1);
+    expect(made.events.slice(-3).map((event) => event.type)).toEqual([
+      "outcome_unknown",
+      "event",
+      "turn_completed",
+    ]);
+    expect(made.lines().at(-1)).toBe("turn_unheard");
+    expect(made.events.at(-1)).toEqual({ type: "turn_completed", known: false });
   });
 });

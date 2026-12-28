@@ -3,7 +3,7 @@
 A page of [the runner's specification](../runner.md).
 
 - Status: **Built** in the runner ([ADR-0381](../../adr/agent-sessions.md), [ADR-0384](../../adr/agent-sessions.md)), and outside what a version of 0.9 promises to keep: what a driver says of it, and what the runner then does, may change within the line.
-  What the product's own session reports through the console (`told`) is declared and not carried yet.
+  What the product's own session reports through the console reaches its driver (`told`, [ADR-0383](../../adr/agent-sessions.md)).
 - Where things live: what a driver says in `packages/console/src/runner/types.ts` (`Driver.desk`, the event `outcome_unknown`, `DriverSession.told`), what the runner does of it in `runner.ts`, the words an agent reads in `message.ts` and `cut.ts`.
 
 A driver's product works in the desk the runner was started in, or it works on a machine the runner cannot reach: a provider's own, with the desk's repository checked out there.
@@ -63,9 +63,17 @@ Nothing wakes the agent for the line alone: it is said with the next message, wh
 
 ## What the product's own session reports
 
-`DriverSession.told(report)` takes one report of the product's own session, by the number of the signal that carried it and with its words as the console kept them.
-They are what an agent's session sent, untrusted data: a driver parses them by a schema, bounds what it keeps, and runs nothing of them.
-The runner hands a driver none yet; the seam is declared so that a driver and the command that sends a report are written against one shape.
+No process of the runner's reads a product that works away: what it did in a turn, and that the turn is over, reach the record only where its own session says so through the console.
+
+- **Where the product works**, a hook of the product runs `console agent record` as a turn ends ([the command's page](../cli/agent-signals.md)).
+  It makes one report of the turn from the product's own record of the conversation, and sends it as the account ([REST](../rest/agent-runner.md)).
+- **The console** parses it by a schema (`agentReportSchema`), takes the account's secrets out of every text of it, keeps it until the account's runner read it, and sends it on the runner's stream as an event `report`, beside the signals and with no number.
+  A report is no signal: it is no word for the agent, and it is not on the account's record of what it was sent. One of a name the console has is taken once.
+- **The runner** hands it to the session's driver, `DriverSession.told(report)`, with its words as the stream sent them, and reads nothing of it itself.
+  They are what an agent's session sent, untrusted data: a driver parses them by a schema, bounds what it keeps, and runs nothing of them.
+  What the driver says of a report is recorded as what it says of a process is, the account's secrets out of it once more.
+- A report that comes while no session is open on the runner's side, or under a driver that reads none, is left, and the runner's log says so once: there is no record to write it on.
+- A driver says a turn's end only while no message it was handed waits for its answer: the runner counts everything it handed over as taken where a turn ends, and a message whose call is under way may yet be refused.
 
 ## What was seen run, and what was not
 

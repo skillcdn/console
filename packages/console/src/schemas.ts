@@ -1132,6 +1132,7 @@ export const RESERVED_HANDLES: readonly string[] = [
   "secret",
   "secrets",
   "signals",
+  "record",
   "turns",
   "messages",
   "say",
@@ -1921,6 +1922,18 @@ export const agentReportSchema = z.object({
   left: z.optional(count),
 });
 export type AgentReport = z.infer<typeof agentReportSchema>;
+
+/**
+ * What `POST /api/v1/agents/me/reports` is sent (ADR-0383): one report of a turn, by the
+ * account's own command where its product works. The console takes the account's secrets out
+ * of it, keeps it until the account's runner read it, and sends it on the runner's stream.
+ */
+export const restAgentReportInputSchema = agentReportSchema;
+export type RestAgentReportInput = z.infer<typeof restAgentReportInputSchema>;
+
+/** What that route answers: whether the console had a report of that name already, which changes nothing. */
+export const restAgentReportKeptSchema = z.object({ known: z.boolean() });
+export type RestAgentReportKept = z.infer<typeof restAgentReportKeptSchema>;
 
 /**
  * What `POST /api/v1/agents/me/signals` is sent, by an account's own runner (ADR-0085): a wake

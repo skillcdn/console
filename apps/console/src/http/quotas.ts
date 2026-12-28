@@ -1,4 +1,5 @@
 import {
+  MAX_AGENT_REPORTS_PER_HOUR,
   MAX_AGENT_SESSIONS_PER_HOUR,
   MAX_AGENT_STATE_CHANGES_PER_HOUR,
   MAX_DECISIONS_PER_PROJECT,
@@ -46,6 +47,8 @@ export interface Quotas {
   readonly ownWakesPerHour: number;
   /** The new conversations an agent account begins for itself within an hour (ADR-0154). */
   readonly ownResetsPerHour: number;
+  /** The reports of its turns an agent account's own session sends within an hour (ADR-0383). */
+  readonly agentReportsPerHour: number;
   readonly agentStateChangesPerHour: number;
   /**
    * How many bytes the files of one project hold together: those runs hand in, those put in
@@ -69,6 +72,7 @@ export const DEFAULT_QUOTAS: Quotas = {
   runnerWakesPerHour: MAX_RUNNER_WAKES_PER_HOUR,
   ownWakesPerHour: MAX_OWN_WAKES_PER_HOUR,
   ownResetsPerHour: MAX_OWN_RESETS_PER_HOUR,
+  agentReportsPerHour: MAX_AGENT_REPORTS_PER_HOUR,
   agentStateChangesPerHour: MAX_AGENT_STATE_CHANGES_PER_HOUR,
   fileBytesPerProject: Number.POSITIVE_INFINITY,
 };

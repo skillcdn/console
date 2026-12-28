@@ -88,6 +88,7 @@ console agent new <handle> --manager
 console agent new <handle> --name
 console agent new <handle> --seed
 console agent new <handle> --title
+console agent record
 console agent reset <handle>
 console agent reset <handle> --file
 console agent reset me "<why>"

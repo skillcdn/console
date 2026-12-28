@@ -69,9 +69,12 @@ An interrupt, and a message to be read now, end a call that has not answered the
 The call ends when the session took the message, and the turn then runs where nobody here reads it.
 
 - **A report of the session** says what it did and that its turn is over ([A desk away](a-desk-away.md#what-the-products-own-session-reports)).
+  A hook of the product makes it there, as a turn ends: `console agent record`, run by the `Stop` hook the desk away carries in `.claude/settings.json`, reads the product's own record of the conversation and sends the turn it ends with.
   The driver reads one by a schema (`agentReportSchema`), as untrusted data, and says its lines on the record: what the agent said and thought, its tool calls and their results, each cut to the record's bound, then the turn's end with the counts the report carries.
   A report that carries no count says none, never zero ([ADR-0391](../../adr/transcript-and-usage.md)).
   One that does not read as a report is said once as a line of an unknown kind and changes nothing; one heard a second time, by its key, is read once.
+  An end that comes while a call has not answered is not said by itself: where the call's message is then taken, the turn is read as going on with it, and its end says what both read; where it is not, the end is said after what the call's own end says.
+  Where no turn was under way as the call began, the end is the message's own, of a turn that was over before the call was, and is said once the message is taken.
 - **With no report**, the driver waits ten minutes for the first word of a turn, and two hours after a report that did not end it, and then lets the turn go: the record says that nothing told its end (`turn_unheard`), a turn is over by that line for whoever reads the record, and the runner writes no word that it completed, with no count.
   A report that arrives after that is read all the same.
 - **Nothing here stops a turn.**
@@ -113,6 +116,9 @@ Where the answer is JSON, the same words follow `Error: failed to send message t
   the words read from the standard input, 75 KB of them among it; a session named by its address, of which the command reads the id; an empty home for the product, read as nobody signed in; and `claude auth status --json` signed in and not.
   No call left anything in its folder.
 - **Held by tests** that call nobody (`claude-cloud.test.ts`, `runner-claude-cloud.test.ts`, `drivers.test.ts`), against the stand-in: each row of both tables, the runner's delivery over the driver as it ships, a report's lines and a turn let go, and what the command prints and what a report says read as hostile.
+  The report's whole way is held against the console itself (`apps/console/src/agent-reports.int.test.ts`): lines shaped as the product writes them, the report `console agent record` makes of them, the route, the stream, the runner over this driver, and the lines on the session's record.
+- **Run by hand** for the report: one headless turn of the real product in a scratch folder with a `Stop` hook (2.1.358, Windows, 2026-12-28), from which the shape of what a hook is handed and of the record's lines was read.
+  `console agent record` itself was not run by a real hook.
 - **Not seen**: a message taken by a session, whose answer the tests invent; a message sent while a turn runs there, and whether the session puts it into that turn; a report of a real session there, and its hooks running there at all;
   a call that hangs, and one ended by an interrupt; a reset under a real session; a usage limit, whose words there are not known; a sign-in that ran out; a call lost to the network;
   the driver through the runner with a console; the driver on a Mac or on Linux; an agent account at work on a task under it.

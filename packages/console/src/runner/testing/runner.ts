@@ -216,6 +216,8 @@ export function fakeConsole() {
   const kept = new Map<string, RestTranscriptEventInput[]>();
   const uploads: string[] = [];
   const signals: RestSignal[] = [];
+  /** What the product's own session reported, as the stream sends each once. */
+  const reports: string[] = [];
   /** The wakes the runner raised itself, from a wake source. */
   const raised: {
     source: string;
@@ -357,11 +359,15 @@ export function fakeConsole() {
       }
       return { signal: { number: signal.number }, kept: null };
     },
-    signalStream: (after, abort) => {
+    signalStream: (after, abort, heard) => {
       streams.push(after);
       return (async function* () {
         let cursor = after;
         while (!abort.aborted) {
+          // As the console does: a report is sent once, to whoever reads the stream.
+          for (const report of reports.splice(0)) {
+            heard?.(report);
+          }
           const next = signals.find((signal) => signal.number > cursor);
           if (next !== undefined) {
             cursor = next.number;
@@ -501,6 +507,13 @@ export function fakeConsole() {
     read,
     fetched,
     says,
+    /** Sends what the product's own session reported: on the stream, beside the signals. */
+    report(text: string): void {
+      reports.push(text);
+      for (const listener of [...listeners]) {
+        listener();
+      }
+    },
     /** Sends a signal: the next number of the record. */
     signal(over: Partial<RestSignal> = {}): RestSignal {
       const signal: RestSignal = {

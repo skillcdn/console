@@ -112,6 +112,8 @@ const TABLES: Readonly<Record<string, Placed>> = {
   },
   "public.agent_signals": { rows: [SENDS, TRANSCRIPT] },
   "public.agent_signal_files": { rows: [SENDS, TRANSCRIPT] },
+  // What a session where the product works reports of a turn, until the runner has it.
+  "public.agent_reports": { rows: [TRANSCRIPT] },
   "public.agent_accounts": { rows: [ELSEWHERE, WRITES] },
   "public.agent_listens": { rows: [ELSEWHERE] },
   "public.agent_writers": { rows: [ELSEWHERE] },

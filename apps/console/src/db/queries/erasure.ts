@@ -24,6 +24,7 @@ import {
   agentAccounts,
   agentInvitations,
   agentListens,
+  agentReports,
   agentRunners,
   agentSecretAccesses,
   agentSecretApprovals,
@@ -172,6 +173,7 @@ async function forgetKept(tx: Transaction, personId: string): Promise<string[]> 
   await tx.delete(agentRunners).where(eq(agentRunners.personId, personId));
   await tx.delete(agentWakes).where(eq(agentWakes.personId, personId));
   await tx.delete(agentSignals).where(eq(agentSignals.personId, personId));
+  await tx.delete(agentReports).where(eq(agentReports.personId, personId));
   await tx.delete(agentInvitations).where(eq(agentInvitations.personId, personId));
   await tx.delete(agentAccounts).where(eq(agentAccounts.personId, personId));
   await tx.delete(agentListens).where(eq(agentListens.personId, personId));

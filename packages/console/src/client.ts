@@ -24,6 +24,8 @@ import {
   type RestAgentInvitationState,
   type RestAgentPatch,
   type RestAgentProposals,
+  type RestAgentReportInput,
+  type RestAgentReportKept,
   type RestAgentSecret,
   type RestAgentSecretAccesses,
   type RestAgentSecretApproval,
@@ -190,6 +192,7 @@ import {
   restAgentInvitationMadeSchema,
   restAgentInvitationStateSchema,
   restAgentProposalsSchema,
+  restAgentReportKeptSchema,
   restAgentSchema,
   restAgentSecretAccessesSchema,
   restAgentSecretApprovalSchema,
@@ -1055,9 +1058,20 @@ export interface ConsoleClient {
   /**
    * The runner's stream of the account's signals after number `after`, in order, as they are
    * sent, until the console ends it or `signal` says to stop. What does not read as a signal is
-   * left out.
+   * left out. What the product's own session reported through the console (ADR-0383) comes on
+   * the same stream, each report once: `reports` is handed its words as they were sent, which
+   * are untrusted data and parsed by whoever reads them.
    */
-  signalStream(after: number, signal: AbortSignal): AsyncIterable<RestSignal>;
+  signalStream(
+    after: number,
+    signal: AbortSignal,
+    reports?: (text: string) => void,
+  ): AsyncIterable<RestSignal>;
+  /**
+   * What a session of the account's product reports of one turn (ADR-0383), by the account's
+   * own command where the product works: `known` where the console had the report already.
+   */
+  sendAgentReport(input: RestAgentReportInput): Promise<RestAgentReportKept>;
   /** Raises a wake of the runner's own, from a wake source on its machine: it comes back in order on the stream. */
   raiseWake(input: Omit<RestRunnerWake, "kind">): Promise<RestSignal>;
   /**
@@ -2388,7 +2402,9 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
       request("POST", `${base}${agentPath("me", "listens")}`, input, restListensSchema, signal),
     sendOwnReset: (input) =>
       request("POST", `${base}${agentPath("me", "reset")}`, input, restSignalSchema),
-    async *signalStream(after, signal) {
+    sendAgentReport: (input) =>
+      request("POST", `${base}${agentPath("me", "reports")}`, input, restAgentReportKeptSchema),
+    async *signalStream(after, signal, reports) {
       let response: Response;
       try {
         response = await send(`${base}${agentPath("me", "signals", "stream")}?after=${after}`, {
@@ -2417,6 +2433,10 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
       }
       try {
         for await (const block of readSse(response.body, signal)) {
+          if (block.event === "report") {
+            reports?.(block.data);
+            continue;
+          }
           if (block.event !== "signal") {
             continue;
           }

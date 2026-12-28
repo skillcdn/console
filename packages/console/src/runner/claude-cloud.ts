@@ -113,6 +113,24 @@ const tokensOf = (tokens: AgentReport["tokens"]): TurnTokens | undefined =>
         context: tokens.context,
       };
 
+/** What two stretches of a turn read together: each count summed, and the context of the later one. */
+const together = (
+  before: AgentReport["tokens"],
+  after: AgentReport["tokens"],
+): AgentReport["tokens"] => {
+  if (before === undefined || after === undefined) {
+    return before ?? after;
+  }
+  const sum = (a: number | undefined, b: number | undefined): number | undefined =>
+    a === undefined && b === undefined ? undefined : (a ?? 0) + (b ?? 0);
+  return {
+    read: before.read + after.read,
+    cached: sum(before.cached, after.cached),
+    written: sum(before.written, after.written),
+    context: after.context ?? before.context,
+  };
+};
+
 /** How one call ended, for what the session does next. */
 type Outcome =
   /** The session took the messages: a turn runs there, or begins. */
@@ -184,6 +202,14 @@ function sessionOf(
   let watch = 0;
   /** Whether it was said, of the turn under way, that nothing here stops it. */
   let goesOnSaid = false;
+  /**
+   * A turn's end that came while a message handed here had no answer yet: said once the message
+   * has one. The runner counts what it handed over as taken where a turn ends, and a message
+   * whose call is under way may yet be refused.
+   */
+  let held: { readonly known: boolean } | undefined;
+  /** What a turn read whose end was not said by itself: counted with the end that is said next. */
+  let carried: AgentReport["tokens"];
   const unknown = new Set<string>();
   /** The reports read, by their names, the oldest first. */
   const reports: string[] = [];
@@ -216,6 +242,36 @@ function sessionOf(
     }
   };
 
+  /** Says that the turn is over: by the session's own word (`known`), or because nothing was heard of it. */
+  const sayEnd = (known: boolean): void => {
+    turn = false;
+    goesOnSaid = false;
+    watch += 1;
+    held = undefined;
+    if (known) {
+      const tokens = carried;
+      carried = undefined;
+      emit({ type: "turn_completed", tokens: tokensOf(tokens) });
+      return;
+    }
+    emit(
+      lineEvent(
+        "turn_unheard",
+        "Nothing was heard of the turn from where the product works: whether it is over is not known, and it is waited for no longer. A session reports its turns once its desk has the hooks of a desk away.",
+      ),
+      { type: "turn_completed", known: false },
+    );
+  };
+
+  /** A turn's end: said at once where nothing handed here waits for its answer, and after that answer otherwise. */
+  const endOf = (known: boolean): void => {
+    if (busy || waiting.length > 0) {
+      held = { known: known || held?.known === true };
+      return;
+    }
+    sayEnd(known);
+  };
+
   /**
    * Waits for word of the turn under way, from now: where none comes in time, its end is not
    * known. Said so, and the turn is waited for no longer: what runs there goes on, and a report
@@ -228,15 +284,7 @@ function sessionOf(
       if (mine !== watch || !turn || over || stopping) {
         return;
       }
-      turn = false;
-      goesOnSaid = false;
-      emit(
-        lineEvent(
-          "turn_unheard",
-          "Nothing was heard of the turn from where the product works: whether it is over is not known, and it is waited for no longer. A session reports its turns once its desk has the hooks of a desk away.",
-        ),
-        { type: "turn_completed", known: false },
-      );
+      endOf(false);
     });
   };
 
@@ -423,15 +471,25 @@ function sessionOf(
     busy = true;
     try {
       while (!over && !stopping && waiting.length > 0) {
+        const under = turn;
         const outcome = await call(waiting.splice(0));
-        if (outcome === "taken") {
-          // A turn runs with it there, or begins: its end is the session's to say.
+        if (outcome === "taken" && (under || held === undefined || waiting.length > 0)) {
+          // A turn runs with it there, or begins: its end is the session's to say. An end that
+          // came while the call was under way was the turn's before the message, or of a turn
+          // the message joined: the turn is read as going on with it, and its end says what
+          // both read. Where no turn was under way, the end is of the one the message began, a
+          // short one, and is said below.
+          held = undefined;
           turn = true;
           watches();
         }
       }
     } finally {
       busy = false;
+    }
+    if (held !== undefined && !over && !stopping) {
+      // Nothing was taken that goes on: the end that waited is said.
+      sayEnd(held.known);
     }
   };
 
@@ -557,10 +615,8 @@ function sessionOf(
         );
       }
       if (told.over) {
-        turn = false;
-        goesOnSaid = false;
-        watch += 1;
-        emit({ type: "turn_completed", tokens: tokensOf(told.tokens) });
+        carried = together(carried, told.tokens);
+        endOf(true);
       } else if (turn) {
         // Word of a turn that goes on: its end is waited for from here.
         watches();

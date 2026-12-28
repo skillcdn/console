@@ -293,6 +293,8 @@ export const en = {
     "transcript.too_many": "The session took as many events within the hour as one may.",
     "transcript.too_many_sessions": "The account began as many sessions within the hour as it may.",
     "signal.too_many": "The account's runner raised as many wakes within the hour as it may.",
+    "agent.too_many_reports":
+      "The account's session reported as many turns within the hour as it may.",
     "wake.too_many": "The account keeps as many wakes for later as it may.",
     "agent.stopped":
       "A supervisor stopped the agent: it begins no conversation for itself until a supervisor starts it again.",
@@ -1121,7 +1123,7 @@ export const en = {
       transcript: {
         name: "Its transcript",
         says: (supervisor: number, administrator: number) =>
-          `What its sessions were told, said and did. The account and whoever supervises it read the last ${supervisor} days of it, and an administrator the last ${administrator}. What is older is read through the console by nobody. What the account was sent, the account reads at any age, and whoever supervises it too while it is not delivered yet.`,
+          `What its sessions were told, said and did. The account and whoever supervises it read the last ${supervisor} days of it, and an administrator the last ${administrator}. What is older is read through the console by nobody. What the account was sent, the account reads at any age, and whoever supervises it too while it is not delivered yet. What a session where the product works reports of a turn waits for the account's runner, which alone reads it, and its words are removed once the runner has them.`,
       },
       secrets: {
         name: "Its secrets",

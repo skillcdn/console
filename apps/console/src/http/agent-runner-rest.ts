@@ -11,10 +11,12 @@ import {
   MAX_FILE_BYTES,
   MAX_OWN_WAKE_DAYS,
   MAX_OWN_WAKES,
+  MAX_REPORT_BYTES,
   MAX_SIGNAL_ATTACHMENTS,
   MAX_SIGNALS_PAGE_LIMIT,
   OWN_WAKE_KEY,
   REST_ROUTES,
+  type RestAgentReportKept,
   type RestListens,
   type RestOwnWake,
   type RestOwnWakeRaised,
@@ -23,6 +25,7 @@ import {
   type RestSignal,
   type RestSignals,
   type RestWriters,
+  restAgentReportInputSchema,
   restFileInputSchema,
   restListensInputSchema,
   restOwnResetInputSchema,
@@ -34,10 +37,12 @@ import {
   SIGNAL_KINDS,
   SIGNALS_PAGE_LIMIT,
 } from "@skillcdn/console/api";
+import { redactorOf } from "@skillcdn/console/runner";
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import { signalsReadFrom } from "../auth/policy.js";
+import type { Secrets } from "../auth/secrets.js";
 import type { Database } from "../db/client.js";
 import {
   ListenError,
@@ -46,6 +51,7 @@ import {
   sayListens,
   WriterWordError,
 } from "../db/queries/agent-listens.js";
+import { keepReport, reportsSent, reportsToSend } from "../db/queries/agent-reports.js";
 import {
   findRunner,
   findSignalFile,
@@ -58,6 +64,7 @@ import {
   StoppedError,
   sendSignal,
 } from "../db/queries/agent-runners.js";
+import { secretValuesOf } from "../db/queries/agent-secrets.js";
 import {
   cancelOwnWake,
   keepOwnWake,
@@ -81,8 +88,9 @@ import type { BlobStore } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
 import type { Previews } from "../previews/previews.js";
 import { createAgentGuards } from "./agent-guards.js";
+import { reportWithheld } from "./agent-report.js";
 import { errorBody } from "./app.js";
-import { type Access, type AccessCaller, foreignOrigin } from "./auth.js";
+import { type Access, type AccessCaller, foreignOrigin, signInRequired } from "./auth.js";
 import {
   downloadResponse,
   type KeptPictureType,
@@ -98,6 +106,8 @@ import { restPerson } from "./rest-shapes.js";
 export interface AgentRunnerRestDependencies {
   readonly database: Database;
   readonly access: Access;
+  /** Opens the values of an account's secrets, to take them out of what its session reports; left out where nobody signs in. */
+  readonly secrets: Secrets | undefined;
   /** Where the files sent with a tell are kept, among the board's files. */
   readonly blobs: BlobStore;
   /** The previews of the pictures among them (ADR-0287). */
@@ -127,6 +137,8 @@ const PICTURE_TYPES: ReadonlyMap<string, KeptPictureType> = new Map([
  */
 const SUPERVISORS_ONLY =
   "Nobody supervises themselves: a tell, an interruption, a stop, a start and a setting are an account's supervisors' to send, never its own. What an account raises for itself is a wake or a new conversation of its own.";
+/** How many reports one look of a stream sends before it looks again. */
+const REPORTS_PAGE = 20;
 /** How many signals one look of a stream sends before it looks again. */
 const STREAM_PAGE = 100;
 /** The largest number a signal has: what the column that keeps it takes. */
@@ -196,7 +208,8 @@ export function registerAgentRunnerRest(
   app: Hono<AppEnv>,
   dependencies: AgentRunnerRestDependencies,
 ): void {
-  const { database, access, blobs, previews, feed, quotas, clock, logger, plugins } = dependencies;
+  const { database, access, secrets, blobs, previews, feed, quotas, clock, logger, plugins } =
+    dependencies;
   const wakes = feed.agents;
   const OWN = `${REST_ROUTES.agents}/me`;
 
@@ -426,7 +439,26 @@ export function registerAgentRunnerRest(
                 data: JSON.stringify(restSignal(signal)),
               });
             }
-            if (signals.length === STREAM_PAGE) {
+            // What the account's own session reported (ADR-0383): beside the signals and with
+            // no number, so that a signal's place on the stream is a signal's alone, and a
+            // command that knows no report passes it over.
+            const reports = await reportsToSend(database, accountId, REPORTS_PAGE);
+            for (const report of reports) {
+              await stream.writeSSE({ event: "report", data: report.text });
+            }
+            // Said to be sent where the stream still stood once they were written: a write to
+            // one that broke fails without a word, and its reports are the next stream's. One
+            // that was read as its stream ended comes twice, and the driver knows it by its name.
+            if (!open) {
+              break;
+            }
+            await reportsSent(
+              database,
+              accountId,
+              reports.map((report) => report.key),
+              clock.now(),
+            );
+            if (signals.length === STREAM_PAGE || reports.length === REPORTS_PAGE) {
               continue;
             }
             const how = await wakes.wait(accountId, mark);
@@ -443,6 +475,75 @@ export function registerAgentRunnerRest(
         logger.warn({ err: error, requestId: c.get("requestId") }, "a signals stream failed");
       },
     );
+  });
+
+  // What a session of the account's product reports of one turn (ADR-0383), by the account's
+  // own command where the product works: the account's own word of its own work, sent from a
+  // machine nobody here controls. Parsed and bounded here, the account's secrets taken out of
+  // every text of it with the values the console holds (the tools' answers among them are
+  // where an agent reads a secret), kept as data until the account's runner read it, and
+  // never run. One of a name the account sent before changes nothing.
+  app.post(`${OWN}/reports`, tooLarge, async (c) => {
+    if (!access.presentsToken(c) && !access.fromOwnPages(c)) {
+      return foreignOrigin(c);
+    }
+    const caller = await own(c);
+    if (caller instanceof Response) {
+      return caller;
+    }
+    if (secrets === undefined) {
+      return signInRequired(c);
+    }
+    let json: unknown;
+    try {
+      json = await c.req.json();
+    } catch {
+      return invalid(c, "The request body is not readable JSON.");
+    }
+    const parsed = restAgentReportInputSchema.safeParse(json);
+    if (!parsed.success) {
+      return invalid(c, problemOf(parsed.error.issues));
+    }
+    if (Buffer.byteLength(JSON.stringify(parsed.data), "utf8") > MAX_REPORT_BYTES) {
+      return c.json(
+        errorBody("request.too_large", `A report holds ${MAX_REPORT_BYTES} bytes at the most.`),
+        413,
+      );
+    }
+    const accountId = caller.person.id;
+    const report = reportWithheld(
+      parsed.data,
+      redactorOf(await secretValuesOf(database, secrets, accountId)),
+    );
+    if (report === undefined) {
+      return invalid(c, "key: a report is named by no value of the account's secrets.");
+    }
+    const kept = await keepReport(database, {
+      account: accountId,
+      key: report.key,
+      text: JSON.stringify(report),
+      perHour: quotas.agentReportsPerHour,
+      now: clock.now(),
+    });
+    if (kept === "too_many") {
+      c.header("retry-after", "60");
+      return c.json(
+        errorBody(
+          "agent.too_many_reports",
+          "The account's session reported as many turns within the hour as it may.",
+        ),
+        429,
+      );
+    }
+    if (kept === "kept") {
+      wakes.nudge(accountId);
+      logger.info(
+        { agent: accountId, requestId: c.get("requestId") },
+        "an account's session reported a turn",
+      );
+    }
+    const answer: RestAgentReportKept = { known: kept === "known" };
+    return c.json(answer, kept === "known" ? 200 : 201);
   });
 
   // A wake the runner raises itself (ADR-0085), from a wake source on its machine: a messenger

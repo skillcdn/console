@@ -24,6 +24,7 @@ import {
   agentAccounts,
   agentInvitations,
   agentListens,
+  agentReports,
   agentSecretAccesses,
   agentSecretApprovals,
   agentSecretOffers,
@@ -92,6 +93,7 @@ const QUILL = {
   said: "qb-transcript-words-8842",
   told: "qb-signal-words-8842",
   wake: "qb-wake-words-8842",
+  report: "qb-report-words-8842",
   secret: "QB_SECRET_8842",
 } as const;
 
@@ -310,6 +312,7 @@ const GOES = [
   "public.agent_runners.person_id",
   "public.agent_wakes.person_id",
   "public.agent_signals.person_id",
+  "public.agent_reports.person_id",
   "public.agent_invitations.person_id",
   "public.agent_accounts.person_id",
   "public.agent_listens.person_id",
@@ -934,6 +937,9 @@ describe("an agent account erased", () => {
       await db()
         .insert(agentWakes)
         .values({ personId: quillId, key: "daily", at: now, text: QUILL.wake, createdAt: now });
+      await db()
+        .insert(agentReports)
+        .values({ personId: quillId, key: "a-turn", text: QUILL.report, createdAt: now });
       await db().insert(agentAccounts).values({
         personId: quillId,
         service: "slack",

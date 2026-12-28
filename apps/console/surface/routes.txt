@@ -166,6 +166,7 @@ POST /api/v1/agents/:handle/secret-offers
 POST /api/v1/agents/:handle/sessions/:id/events/:n/seal
 POST /api/v1/agents/:handle/signals
 POST /api/v1/agents/me/listens
+POST /api/v1/agents/me/reports
 POST /api/v1/agents/me/reset
 POST /api/v1/agents/me/secret-offers/:id/take
 POST /api/v1/agents/me/sessions

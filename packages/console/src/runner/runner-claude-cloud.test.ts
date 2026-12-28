@@ -29,7 +29,85 @@ function cloud(over: Parameters<typeof claudeCloud>[0] = {}, named = true) {
   };
 }
 
+/** A report of a turn, as `console agent record` makes one and the console sends it on the stream. */
+const reported = (over: Record<string, unknown> = {}): string =>
+  JSON.stringify({
+    key: "0199c4d8-0000-7000-8000-0000000000f4",
+    over: true,
+    model: "claude-opus-5-6",
+    effort: "xhigh",
+    version: "2.1.358",
+    tokens: { read: 2313, cached: 2200, written: 28, context: 1203 },
+    events: [
+      { kind: "thinking", text: "I will run it." },
+      { kind: "tool_call", text: `echo ${TOKEN}`, tool: "Bash", id: "toolu_01A" },
+      { kind: "tool_result", text: `${TOKEN}\n`, id: "toolu_01A" },
+      { kind: "assistant", text: "Deployed." },
+    ],
+    ...over,
+  });
+
 describe.concurrent("a runner over the claude-cloud driver", () => {
+  it("writes what the session reported of a turn on the record, the secrets out of it, and ends the turn with what it read", async ({
+    setup,
+  }) => {
+    const { driver, config, calls } = cloud();
+    const made = setup({
+      ships: driver,
+      config,
+      before: (at: FakeConsole) => {
+        at.secrets.set("git.token", TOKEN);
+      },
+    });
+    made.console.signal({ text: "Deploy it." });
+    await until("the signal to be counted", () => made.saved.at(-1)?.delivered === 1);
+    made.console.report(reported());
+    await made.console.turnOver();
+    const record = made.console.record();
+    expect(record.slice(-5)).toEqual([
+      "thinking: I will run it.",
+      "tool_call: echo [withheld]",
+      "tool_result: [withheld]\n",
+      "assistant: Deployed.",
+      "status: The turn completed.",
+    ]);
+    expect(JSON.stringify(made.console.kept)).not.toContain(TOKEN);
+    expect(made.console.lines("turn_unheard")).toEqual([]);
+    // What the turn read, as the session counted it, and what it ran with.
+    const facts = [...made.console.kept.values()].flat().at(-1)?.data;
+    expect(facts).toMatchObject({ read: 2313, cached: 2200, written: 28, context: 1203 });
+    await until("the heartbeat to say the model", () =>
+      made.console.beats.some((beat) => beat.running?.model === "claude-opus-5-6"),
+    );
+    // The same report sent again, by a stream that broke say, is read once.
+    made.console.report(reported());
+    // What nobody here controls is read by a schema, and never becomes a line as it stands.
+    made.console.report("<script>alert(1)</script>");
+    made.console.report(JSON.stringify({ key: "x y", over: true, events: [] }));
+    made.console.signal({ text: "And the docs." });
+    await until("the second signal to be counted", () => made.saved.at(-1)?.delivered === 2);
+    expect(calls()).toHaveLength(2);
+    const after = made.console.record();
+    expect(after.filter((line) => line === "status: The turn completed.")).toHaveLength(1);
+    expect(JSON.stringify(after)).not.toContain("<script>");
+  });
+
+  it("leaves a report that comes while no session is open, and says so once in its log", async ({
+    setup,
+  }) => {
+    const { driver, config, calls } = cloud();
+    const made = setup({ ships: driver, config });
+    await until("the stream", () => made.console.streams.length === 1);
+    made.console.report(reported());
+    made.console.report(reported({ key: "another" }));
+    await until("the log", () =>
+      made.log.some((line) => line.includes("reported while no session")),
+    );
+    expect(made.log.filter((line) => line.includes("reported while no session"))).toHaveLength(1);
+    expect(made.console.begun).toEqual([]);
+    expect(calls()).toEqual([]);
+  });
+
   it("hands a signal over as one call, counts it delivered once the session took it, and writes nothing where it runs", async ({
     setup,
   }) => {

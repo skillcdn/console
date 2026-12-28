@@ -1,4 +1,4 @@
-import { chmod, readFile, stat, writeFile } from "node:fs/promises";
+import { chmod, open, readFile, stat, writeFile } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import process from "node:process";
 import type { Readable } from "node:stream";
@@ -148,6 +148,33 @@ export function readFileAt(path: string): Promise<string> {
 /** A file named on the command line, as bytes: what is handed in. */
 export function readBytesAt(path: string): Promise<Uint8Array> {
   return readFile(path);
+}
+
+/**
+ * The last `most` bytes of a file, and whether it holds more before them: a file that grows
+ * for as long as a conversation does is not read whole for its end.
+ */
+export async function readTailAt(
+  path: string,
+  most: number,
+): Promise<{ readonly bytes: Uint8Array; readonly partial: boolean }> {
+  const file = await open(path, "r");
+  try {
+    const { size } = await file.stat();
+    const from = Math.max(0, size - most);
+    const bytes = new Uint8Array(size - from);
+    let read = 0;
+    while (read < bytes.length) {
+      const { bytesRead } = await file.read(bytes, read, bytes.length - read, from + read);
+      if (bytesRead === 0) {
+        break;
+      }
+      read += bytesRead;
+    }
+    return { bytes: bytes.subarray(0, read), partial: from > 0 };
+  } finally {
+    await file.close();
+  }
 }
 
 /**

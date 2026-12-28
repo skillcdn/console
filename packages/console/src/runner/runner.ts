@@ -840,6 +840,8 @@ interface OpenSession {
 
 type Message =
   | { readonly t: "signal"; readonly signal: RestSignal }
+  /** What the product's own session reported through the console, as the stream sent it: for the session's driver. */
+  | { readonly t: "report"; readonly text: string }
   | {
       readonly t: "driver";
       readonly session: OpenSession;
@@ -5845,11 +5847,33 @@ export function createRunner(options: RunnerOptions): Runner {
     }
   };
 
+  /**
+   * What the product's own session reported through the console (ADR-0383), handed to the
+   * session's driver, which reads it as it reads what a process writes. Untrusted data: nothing
+   * of it is read here. Left where no session is open or where its driver reads none, which is
+   * said once in the log: there is no record to write it on.
+   */
+  const onReport = (text: string): void => {
+    if (session?.driver.told === undefined) {
+      sayOnce(
+        "report",
+        session === undefined
+          ? "the product's own session reported while no session was open here: the report was left"
+          : "the product's own session reported, and this driver reads no report: it was left",
+      );
+      return;
+    }
+    sayOver("report");
+    session.driver.told({ text });
+  };
+
   /** Reads the account's signals as they are sent, from the last one received on, for as long as the runner runs. */
   const listen = async (): Promise<void> => {
     while (!stopped) {
       try {
-        for await (const signal of client.signalStream(received, abort.signal)) {
+        for await (const signal of client.signalStream(received, abort.signal, (text) =>
+          push({ t: "report", text }),
+        )) {
           received = Math.max(received, signal.number);
           sayOver("stream");
           push({ t: "signal", signal });
@@ -6212,6 +6236,8 @@ export function createRunner(options: RunnerOptions): Runner {
           try {
             if (message.t === "signal") {
               await onSignal(message.signal);
+            } else if (message.t === "report") {
+              onReport(message.text);
             } else if (message.t === "driver") {
               await onDriver(message.session, message.event, message.unread);
             } else if (message.t === "answered") {

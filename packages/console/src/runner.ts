@@ -4,6 +4,7 @@
 
 export { acpMode, createAcpDriver } from "./runner/acp.js";
 export { createClaudeDriver } from "./runner/claude.js";
+export { type ClaudeHook, claudeHookOf, claudeReportOf } from "./runner/claude-report.js";
 export { createCodexDriver } from "./runner/codex.js";
 export {
   DEFAULT_RUNNER_CONFIG,

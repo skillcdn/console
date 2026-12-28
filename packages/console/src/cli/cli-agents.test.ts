@@ -1662,3 +1662,164 @@ describe("a member named by login, by @handle or by a handle alone", () => {
     expect(twice.calls.map((call) => call.key)).toEqual(["GET /api/v1/agents"]);
   });
 });
+
+describe("agent record: what a hook of the product reports of a turn (ADR-0383)", () => {
+  // Lines shaped as Claude Code wrote them into its record of a conversation; every id is invented.
+  const line = (value: unknown): string => JSON.stringify(value);
+  const LAST = "0199c4d8-0000-7000-8000-0000000000f4";
+  const RECORD = [
+    line({
+      type: "user",
+      uuid: "0199c4d8-0000-7000-8000-0000000000e1",
+      message: { content: "Earlier." },
+    }),
+    line({ type: "system", subtype: "stop_hook_summary" }),
+    line({
+      type: "user",
+      uuid: "0199c4d8-0000-7000-8000-0000000000f0",
+      message: { content: "Run it." },
+    }),
+    line({
+      type: "assistant",
+      uuid: LAST,
+      version: "2.1.358",
+      message: {
+        id: "msg_a",
+        model: "claude-opus-5-6",
+        content: [{ type: "text", text: "done" }],
+        usage: { input_tokens: 3, cache_read_input_tokens: 1200, output_tokens: 8 },
+      },
+    }),
+    "",
+  ].join("\n");
+  const HOOK = line({
+    session_id: "0199c4d8-0000-7000-8000-0000000000c1",
+    transcript_path: "/home/mira/.claude/projects/desk/s.jsonl",
+    hook_event_name: "Stop",
+    effort: { level: "xhigh" },
+  });
+  const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+  it("reads what the hook hands it, makes the report of the turn the record ends with, and sends it as the account", async () => {
+    const { calls, cli } = fakeConsole({
+      "POST /api/v1/agents/me/reports": { status: 201, body: { known: false } },
+    });
+    const read: string[] = [];
+    const ran = await cli("agent record", {
+      readStdin: async () => HOOK,
+      readBytes: async (path) => {
+        read.push(path);
+        return bytes(RECORD);
+      },
+    });
+    expect(read).toEqual(["/home/mira/.claude/projects/desk/s.jsonl"]);
+    expect(calls.map((call) => call.key)).toEqual(["POST /api/v1/agents/me/reports"]);
+    expect(calls[0]?.body).toEqual({
+      key: LAST,
+      over: true,
+      model: "claude-opus-5-6",
+      effort: "xhigh",
+      version: "2.1.358",
+      tokens: { read: 1203, cached: 1200, written: 8, context: 1203 },
+      events: [{ kind: "assistant", text: "done" }],
+    });
+    // A hook's caller reads what it prints: it prints nothing.
+    expect(ran.out()).toBe("");
+    expect(ran.err()).toBe("");
+  });
+
+  it("reads the end of a long record alone, and says that the turn may begin before it", async () => {
+    const { calls, cli } = fakeConsole({
+      "POST /api/v1/agents/me/reports": { status: 200, body: { known: true } },
+    });
+    const asked: [string, number][] = [];
+    await cli("agent record", {
+      readStdin: async () => HOOK,
+      readTail: async (path, most) => {
+        asked.push([path, most]);
+        // The end of a record, from the middle of a line on.
+        const whole = RECORD.split("\n").slice(2).join("\n");
+        return { bytes: bytes(`f-a-line","x":1}\n${whole}`), partial: true };
+      },
+    });
+    expect(asked).toEqual([["/home/mira/.claude/projects/desk/s.jsonl", 16 * 1024 * 1024]]);
+    expect(calls[0]?.body).toMatchObject({
+      key: LAST,
+      events: [{ kind: "assistant", text: "done" }],
+      left: 1,
+    });
+  });
+
+  it("never ends with what the product reads of a hook as a word not to stop: whatever fails is one line and the end 1", async () => {
+    const { calls, cli } = fakeConsole({
+      "POST /api/v1/agents/me/reports": [
+        refusalOf(429, "agent.too_many_reports", "As many as an hour takes."),
+        refusalOf(403, "agent.own_command", "Asked by the account itself."),
+      ],
+    });
+    const hooked = { readStdin: async () => HOOK, readBytes: async () => bytes(RECORD) };
+    for (const [args, over, says] of [
+      [
+        ["agent", "record"],
+        hooked,
+        "console agent record: agent.too_many_reports: As many as an hour takes.\n",
+      ],
+      [
+        ["agent", "record"],
+        hooked,
+        "console agent record: agent.own_command: Asked by the account itself.\n",
+      ],
+      // What is no flag and no word of it is a failure, not a misuse.
+      [["agent", "record", "--no-such-flag"], hooked, /^console agent record: .+\n$/],
+      [
+        ["agent", "record", "a-word"],
+        hooked,
+        /^console agent record: console agent record takes no word/,
+      ],
+      // What a hook did not hand over: nothing, or words that name no record.
+      [
+        ["agent", "record"],
+        { readStdin: async () => "" },
+        /^console agent record: Standard input names no record/,
+      ],
+      [
+        ["agent", "record"],
+        { readStdin: async () => line({ hook_event_name: "Stop" }) },
+        /names no record/,
+      ],
+      // A record that is not there.
+      [
+        ["agent", "record"],
+        {
+          readStdin: async () => HOOK,
+          readBytes: async () => {
+            throw new Error("ENOENT: no such file\nat somewhere");
+          },
+        },
+        "console agent record: ENOENT: no such file\n",
+      ],
+      // Nobody signed in.
+      [["agent", "record"], { ...hooked, env: {} }, /^console agent record: .+\n$/],
+    ] as const) {
+      const ran = await cli(args, { ...over, exit: EXIT.failed });
+      expect(ran.out()).toBe("");
+      expect(ran.err()).toMatch(
+        typeof says === "string"
+          ? new RegExp(`^${says.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`)
+          : says,
+      );
+      expect(ran.err().trimEnd().split("\n").length).toBeLessThanOrEqual(2);
+    }
+    expect(calls).toHaveLength(2);
+  });
+
+  it("sends nothing where the record holds no line of a turn, and that is no failure", async () => {
+    const { calls, cli } = fakeConsole({});
+    const ran = await cli("agent record", {
+      readStdin: async () => HOOK,
+      readBytes: async () => bytes(`${line({ type: "system", subtype: "stop_hook_summary" })}\n`),
+    });
+    expect(calls).toEqual([]);
+    expect(ran.err()).toBe("");
+  });
+});

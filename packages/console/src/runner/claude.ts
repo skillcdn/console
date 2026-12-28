@@ -135,7 +135,7 @@ function momentOf(value: unknown): number | undefined {
  * what it wrote, thoughts among it; the last two where the object says them. Nothing where it
  * says no input at all.
  */
-function countedOf(
+export function countedOf(
   usage: unknown,
 ): { read: number; cached: number | undefined; written: number | undefined } | undefined {
   if (!isObject(usage)) {
@@ -219,7 +219,7 @@ function limitOf(line: Json, said: string): { readonly until: number | undefined
 }
 
 /** One line of the product's output as an object with a type, or nothing for anything else. */
-function lineOf(line: string): Json | undefined {
+export function lineOf(line: string): Json | undefined {
   if (line.trim().length === 0) {
     return undefined;
   }
@@ -232,7 +232,7 @@ function lineOf(line: string): Json | undefined {
 }
 
 /** A tool's input as a person reads it: the command of a shell, the path of a file, or the input whole and bounded. */
-function inputOf(input: unknown, cut: Cut): string {
+export function inputOf(input: unknown, cut: Cut): string {
   if (isObject(input)) {
     const line = textOf(input.command) ?? textOf(input.file_path) ?? textOf(input.path);
     if (line !== undefined && Object.keys(input).length <= 3) {
@@ -294,7 +294,7 @@ function subagentOf(tool: string, input: unknown, cut: Cut): string | undefined 
 }
 
 /** The pictures and the text of what a tool returned: a string, or blocks of text and pictures. */
-function resultOf(
+export function resultOf(
   content: unknown,
   name: string,
 ): { readonly text: string; readonly pictures: Picture[] } {

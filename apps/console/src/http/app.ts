@@ -188,6 +188,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
   registerAgentRunnerRest(app, {
     database,
     access,
+    secrets: auth?.secrets,
     blobs,
     previews: dependencies.previews,
     feed,

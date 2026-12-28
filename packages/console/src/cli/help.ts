@@ -7,6 +7,7 @@ import {
   MAX_AGENT_FOLLOWED,
   MAX_AGENT_LENGTH,
   MAX_AGENT_LISTENED,
+  MAX_AGENT_REPORTS_PER_HOUR,
   MAX_AGENT_SECRET_BYTES,
   MAX_AGENT_SECRET_NAME_LENGTH,
   MAX_AGENT_SECRETS,
@@ -51,6 +52,8 @@ import {
   MAX_PROJECT_SYMBOL_LENGTH,
   MAX_PROJECTS_PER_WORKSPACE,
   MAX_QUESTION_LENGTH,
+  MAX_REPORT_EVENTS,
+  MAX_REPORT_TEXT_LENGTH,
   MAX_REPORTS_PER_RUN,
   MAX_RULES_LENGTH,
   MAX_RUNS_PER_TASK,
@@ -678,7 +681,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "One agent account and how it stands; or one made, told, stopped, started, woken, invited or set up, and its own words and places at a messenger.",
     about: [
       "One agent account by its handle, with or without the @, its login, or me (your own): how it stands, its conversation's size in tokens where you read its transcript, and whether you supervise it. The flags are the account's own to use, and a supervisor's.",
-      "--avatar <file> writes its avatar as a PNG of 1024 pixels a side, to the path or into a directory under the handle's name, for the profile of its account elsewhere.\n--account <service>=<name>, once for each, records the accounts it holds elsewhere (ADR-0089), github=acme-mira say, never a secret, so that whoever takes the account out reads what to close; =none takes one away.\n--day-start and --day-end keep the hours of its day, in the workspace's time zone (ADR-0085): at the start, 09:00 where none is said, the console sends it the day's briefing, and on the week's first day the week's; at the end, where it has one, the day's wrap, which says what it asks; none takes an hour away.",
+      "--avatar <file> writes its avatar as a PNG of 1024 pixels a side, to the path or into a directory under the handle's name, for the profile of its account elsewhere.\n--account <service>=<name> records the accounts it holds elsewhere (ADR-0089), never a secret, so that whoever takes the account out reads what to close; =none takes one away.\n--day-start and --day-end keep the hours of its day, in the workspace's time zone (ADR-0085): at the start, 09:00 where none is said, the console sends it the day's briefing, and on the week's first day the week's; at the end, where it has one, the day's wrap, which says what it asks; none takes an hour away.",
     ].join("\n\n"),
     limits: [
       `handle: ${MIN_HANDLE_LENGTH} to ${MAX_HANDLE_LENGTH} lowercase letters, digits and hyphens, a letter or a digit first and last`,
@@ -695,7 +698,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         synopsis: "Makes an agent account, for an administrator.",
         about: [
           "Makes an agent account, for an administrator (ADR-0084): a member of its own, which signs in through the identity provider as itself. The member's row is written at once, so that work is assigned to it before anyone signed in as it. It is made in no project (ADR-0181): a private one lists it with console member add, and its setup waits on its record as the console's first message to it. The pages make one from proposals: Agents, Add an agent account.",
-          "<handle>: what it is called by, which never changes.\n--login: the account it will sign in with, a login at the git host or an address at Google, which its setup finds there; where the workspace names its identity service and none is said, it is made of the workspace's short name, the handle and its domain. --host says the provider where the login's shape does not.\n--name, the handle capitalized when left out; --title, what it does; --manager, whom it reports to, you when left out.\n--seed: its avatar's seed.\n--convert: a member who carries the login already becomes the account, for good, with everything they did and their role; without it such a login is refused.",
+          "<handle>: what it is called by, which never changes.\n--login: the account it will sign in with, a login at the git host or an address at Google, which its setup finds there; where the workspace names its identity service and none is said, it is made of the workspace's short name, the handle and its domain. --host says the provider where the login's shape does not.\n--name, the handle capitalized if left out; --title, what it does; --manager, whom it reports to, you if left out.\n--seed: its avatar's seed.\n--convert: a member who carries the login already becomes the account, for good, with everything they did and their role; without it such a login is refused.",
           "At a git host the console asks the organization which account the login is and binds the row to it (ADR-0126): the answer says confirmed, and that account alone is let in; or not confirmed, and the account is let in once it is a member there. Where this console reads no organization at the host, whoever holds the login is let in until the account has signed in.",
         ].join("\n\n"),
         limits: [
@@ -758,6 +761,22 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         about:
           "The record of what the account was sent, the newest first: who told the agent what, and when, and of each whether it is delivered, the product having taken it or the record saying what became of it, or waiting for that, as the account's runner last said (ADR-0131). A supervisor reads an account's; the account reads its own as console agent signals me. --before <number> reads on from an older one. --files <number>, of the account's own alone, prints no record: it writes the files of that signal under work/inbox/<number>/ of the folder it runs in, over a file of the same name there, for an account whose runner is not on the machine it works on.",
         refusals: ["agent.not_found: no agent account has that handle, or it is not yours to see"],
+      },
+      record: {
+        usage: "agent record",
+        synopsis: "A hook's report of a turn.",
+        about: [
+          "The account's own (ADR-0383), on the command signed in as the account, where its product works on a machine its runner cannot reach: a hook of the product runs it as a turn ends, and hands it on standard input where the product keeps its record of the conversation. It makes a report of that turn from the record, what the agent said and thought, the tools it called and what they answered, each within a bound, with what the turn read where the product counted it, and sends it to the console; the account's runner reads it there as the lines of the session's record and as the turn's end. It reads Claude Code's record.",
+          "It prints nothing, and ends with 0, or with 1 and one line on standard error where it could not: never with 2, which the product reads of a hook as a word not to stop. The console takes the account's secrets out of a report as it takes it, keeps it until the runner read it, and takes one of the same turn once. The desk away of console runner desk has the hooks that run it.",
+        ].join("\n\n"),
+        limits: [
+          `a report holds the latest ${MAX_REPORT_EVENTS} of what the agent did in the turn, each text ${MAX_REPORT_TEXT_LENGTH} characters at the most, and says how many it left; ${MAX_AGENT_REPORTS_PER_HOUR} reports an hour`,
+        ],
+        refusals: [
+          "agent.not_found: only an agent account reports its turns",
+          "agent.own_command: sent by the account itself, signed in, not with a token it made",
+          "agent.too_many_reports: as many reports within the hour as an account sends",
+        ],
       },
       turns: {
         usage: "agent turns <handle|me> [--since <day>] [--before <moment>] [--limit <n>]",

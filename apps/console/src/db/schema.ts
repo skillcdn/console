@@ -778,6 +778,29 @@ export const agentSignals = pgTable(
 );
 
 /**
+ * What a session of an agent account's product reported of one turn (ADR-0383), kept until
+ * the account's runner read it: the account's own word of its own work, with its secrets out
+ * of it as the console took it. `key` names the report, so that one sent twice is one; once
+ * the runner was sent it (`sentAt`), its words are kept no longer.
+ */
+export const agentReports = pgTable(
+  "agent_reports",
+  {
+    personId: uuid()
+      .notNull()
+      .references(() => people.id, { onDelete: "cascade" }),
+    key: text().notNull(),
+    text: text().notNull(),
+    sentAt: instant(),
+    createdAt: instant().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.personId, table.key] }),
+    index("agent_reports_created_idx").on(table.personId, table.createdAt),
+  ],
+);
+
+/**
  * The invitation that leads a machine to an agent account (ADR-0088): the hash of a code that
  * says which account a setup is for, and gives nobody the account. One per account, made again
  * in place of the one before, good until its day or until the account's command has signed in.

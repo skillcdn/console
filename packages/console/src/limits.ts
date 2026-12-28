@@ -209,6 +209,8 @@ export const MAX_RUNNER_WAKES_PER_HOUR = 600;
 export const SIGN_IN_TOLD_DAYS = 3;
 /** How many wakes an agent account raises for itself within an hour, those kept for later among them when they are raised (ADR-0145). */
 export const MAX_OWN_WAKES_PER_HOUR = 30;
+/** How many reports of its turns an agent account's own session sends within an hour (ADR-0383). */
+export const MAX_AGENT_REPORTS_PER_HOUR = 600;
 /** How many times an agent account begins a new conversation for itself within an hour (ADR-0154). */
 export const MAX_OWN_RESETS_PER_HOUR = 6;
 export const MAX_AGENT_STATE_CHANGES_PER_HOUR = 20;

@@ -38,7 +38,7 @@ What goes is everything that says who the member was.
 - A listing of the login they carried that nobody signed in with, where it was made before they were taken out.
   One an administrator made after that is that administrator's word: it stays, and so does the `person.listed` line that says it.
 - An agent account's word of how it takes a writer ([ADR-0355](../../adr/messenger.md)), where the writer is an account at a messenger said to be theirs: the word goes with the id, who they are decides again, and that account's runner reads its words anew.
-- Of an agent account besides: its secrets with their offers and the record of who read them, its signals and wakes, what it listens to, its machines, its invitation, and its sessions with their transcript, turns and files.
+- Of an agent account besides: its secrets with their offers and the record of who read them, its signals and wakes, what its sessions reported of their turns, what it listens to, its machines, its invitation, and its sessions with their transcript, turns and files.
 - The name of the agent they acted through, kept beside what they did: `agent` of a task, a comment, a run, a goal, a page, its versions and its files, a note on skills, a signal, a decision's answer and its outcome, a record of a plugin, what they set up or offered an agent account and an event of the feed becomes `an agent`.
 - Where they connected the Workspace's directory, the grant is dropped and the board told `workspace.directory_changed`; the grant is not revoked at Google.
 - Where they kept the organization's skills, nobody does.

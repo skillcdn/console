@@ -201,14 +201,13 @@ export interface DriverMessage {
 }
 
 /**
- * What a product's own session reported of itself through the console (ADR-0381), where the
- * product works on a machine the runner cannot reach and its driver reads no process of it: one
- * report, by the number of the signal that carried it and with its words as the console kept
- * them. They are what an agent's session sent, untrusted data: a driver parses them by a schema,
- * bounds what it keeps, and runs nothing of them.
+ * What a product's own session reported of itself through the console (ADR-0381, ADR-0383),
+ * where the product works on a machine the runner cannot reach and its driver reads no process
+ * of it: one report, with its words as the console sent them on the account's stream. They are
+ * what an agent's session sent, untrusted data: a driver parses them by a schema, bounds what
+ * it keeps, and runs nothing of them.
  */
 export interface DriverReport {
-  readonly signal: number;
   readonly text: string;
 }
 

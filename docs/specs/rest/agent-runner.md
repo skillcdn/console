@@ -68,6 +68,9 @@ The console says when it last heard and claims nothing more ([ADR-0020](../../ad
 - `GET /api/v1/agents/me/signals/stream?after=<number>` is a stream of server-sent events, each `signal` with a signal as its data and its number as its id, from the number after `after` on, in order, with a comment in the silences.
   `Last-Event-ID` is read in place of `after` where it is further on.
   The stream ends when the command's session does, and when the process closes.
+  What the account's own session reported of a turn (below) comes on the same stream as an event `report`, with the report as its data and no id:
+  it is no signal and has no number, and a command that knows no such event passes it over.
+  One whose stream ended before it was written, or as it was, comes on the next stream, so a reader knows a report by its `key`; one written to a connection that is gone and that the console has not heard the end of yet is lost, and the runner lets its turn go as one nothing was heard of.
   It counts among the streams the account holds (`feed.too_many`).
 
 ## The record of signals
@@ -127,6 +130,17 @@ It answers `201` with the signal: a `reset` of the account's record, `source: "p
 It changes nothing of how the agent stands: while a supervisor's stop stands it is `agent.stopped` (`409`), with nothing recorded, and it takes no stop away.
 An account begins 6 within an hour, counted apart from what a supervisor sends: one more is `signal.too_many` (`429`), with `retry-after`.
 A browser's session asks from the console's own pages alone (`auth.forbidden_origin`).
+
+**What a session of an account's product reports of a turn** ([ADR-0383](../../adr/agent-sessions.md), [ADR-0391](../../adr/transcript-and-usage.md)).
+`POST /api/v1/agents/me/reports`, for an agent account on a session of its own and never a token it made (`agent.own_command`; `agent.not_found` for anyone else), sent by `console agent record` where the account's product works on a machine its runner cannot reach ([A desk away](../runner/a-desk-away.md)).
+It takes one report (`agentReportSchema`): `{ "key", "over", "model"?, "effort"?, "version"?, "tokens"?: { "read", "cached"?, "written"?, "context"? }, "events": [{ "kind", "text", "tool"?, "id"?, "error"? }], "left"? }`.
+`key` names the report, by the last line of the turn it is of; `over` says that the turn ended; `kind` is `assistant`, `thinking`, `tool_call` or `tool_result`; `left` is how many more the report had no room for.
+A report holds 200 events of 2,000 characters each at the most and 48 KiB in all (`request.invalid`, `request.too_large`), and a count of nothing read is left out, never sent as zero.
+The console takes the values of the account's secrets out of every text of it, as the account's runner does of what it records, keeps it as data until that runner read it, and runs nothing of it: `201` with `{ "known": false }`.
+A report of a name the account sent before changes nothing: `200` with `{ "known": true }`.
+A report whose own name holds a value of the account's secrets is `request.invalid`.
+An account's session reports 600 within an hour: one more is `agent.too_many_reports` (`429`), with `retry-after`.
+The console keeps the latest 200 of an account by their names, and the words of one only until its runner was sent it.
 
 ## A messenger: who wrote, and where the account listens
 
