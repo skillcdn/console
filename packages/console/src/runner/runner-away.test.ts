@@ -377,6 +377,7 @@ describe.concurrent("a message of which nothing says whether the product took it
     session.emit(...STARTED, { type: "outcome_unknown", what: "" });
     await until("the signal to be counted", () => at.saved.at(-1)?.delivered === 101);
     // A range more than the runner keeps: the oldest goes, and the record says how many with it.
+    await until("the line", () => at.console.lines("outcome_unknown").length === 1);
     expect(at.console.lines("outcome_unknown")).toEqual([{ numbers: "#101", older: 1 }]);
     expect(at.console.record().at(-1)).toContain(
       "1 older signal in doubt is named to the agent no more, and counted for it",

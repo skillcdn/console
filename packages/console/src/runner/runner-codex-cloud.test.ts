@@ -640,7 +640,9 @@ describe.concurrent("pictures, under the codex-cloud driver", () => {
     expect(calls()).toHaveLength(2);
     expect(flags(calls()[0]?.args)).toBe(1);
     expect(calls()[0]?.input).toContain("attached picture, shown to you");
-    expect(made.console.record().join("\n")).toContain("(os error 2)");
+    await until("the refusal on the record", () =>
+      made.console.record().join("\n").includes("(os error 2)"),
+    );
     // Handed over again after the cool-down, without the picture and with what writes it.
     expect(flags(calls()[1]?.args)).toBe(0);
     expect(calls()[1]?.input).toContain(
