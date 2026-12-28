@@ -77,13 +77,13 @@ Why: a rollout waits for one command and one exit code already; a workspace made
 Rejected: stopping at the first failure, where one broken database keeps the others from a release; migrating a workspace when it is first served, where a person meets the failure; timers for every workspace, which spend connections on the idle.
 Spec: [deploy/README.md](../../deploy/README.md), "Several workspaces".
 
-## ADR-0370: A workspace can be kept unchanged or taken away whole, by a word its operator says again until it is done
+## ADR-0370: A workspace can be left with everything and taken away whole, by words said again until they are done
 
-`suspend` keeps a workspace as it is: whoever is in it reads it, nothing in it is changed, and no job runs; `resume` serves it again.
-`delete` takes one away, once its short name is said twice: it is served to nobody first, then its sessions, its database, its roles, its files and its row go, in that order, so that the registry names it for as long as anything of it is left.
-Each step finds what is there and goes on from it, by the server's catalogue and the bucket's own listing and never by a list kept beside them, so a run that stopped anywhere is finished by the same words.
-It is said deleted only once nothing of it is found; what could not be taken away is said, and ends the run with `1`.
-The operator's record keeps one line of it, its id and the moment, beside the earlier lines, which are never rewritten.
-Why: whoever leaves is owed that a workspace deleted is gone, and that is only true of what was looked for; half a deletion that said nothing would be a promise broken without a sign.
-Rejected: a grace period kept by the console, which is what suspending is for; removing the row first, which forgets where the rest is; a deletion that reads the workspace to count what it holds.
-Spec: [deploy/README.md](../../deploy/README.md), "Several workspaces".
+`suspend` keeps a workspace as it is, read and not changed, with no job run; `resume` serves it again.
+`export` says how one is copied out, and writes the one part no copy carries, its secret, to a file its owner alone reads: a console of its own on the copy takes it as the secret before its own, and the rows, the files, whoever was signed in, the tokens and what was sealed go on there.
+`delete`, the short name said twice, serves a workspace to nobody, then removes its database, its roles, its files and its row, in that order: the registry names it for as long as anything of it is left.
+Each step goes on from what the server's catalogue and the bucket's listing show, never from a list kept beside them, so a run that stopped anywhere is finished by the same words, and what could not be removed is said.
+One line of the operator's record outlives it, its id and the moment, beside the lines of before.
+Why: people build on a deployment somebody else runs, and are owed that they can leave with everything and that what is deleted is gone, which is only true of what was looked for.
+Rejected: an archive the console writes, a second dump beside the database's own; a grace period the console keeps, which suspending is for; removing the row first, which forgets where the rest is.
+Spec: [deploy/README.md](../../deploy/README.md), "Several workspaces"; [deploy/moving.md](../../deploy/moving.md), "A workspace becomes a console of its own".

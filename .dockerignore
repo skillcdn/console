@@ -51,6 +51,7 @@ docs
 !apps/console/AGENTS.md
 !deploy/README.md
 !deploy/upgrading.md
+!deploy/moving.md
 !deploy/AGENTS.md
 !examples/agent-desk/AGENTS.md
 !examples/person-desk/AGENTS.md

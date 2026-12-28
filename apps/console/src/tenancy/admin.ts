@@ -11,6 +11,7 @@ import type { Clock } from "../ports/clock.js";
 import { ADMIN_USAGE, type AdminAnswer, adminStep, runAdmin } from "../roles/admin.js";
 import { APP_NAME } from "../version.js";
 import { checkWorkspaces } from "./check.js";
+import { exportWorkspace } from "./export.js";
 import { workspaceHostOf } from "./host.js";
 import type { Random } from "./keys.js";
 import { type NewWorkspace, provisionWorkspace } from "./provision.js";
@@ -25,7 +26,9 @@ import { workspaceNamed } from "./unit-config.js";
  * `migrate` is: `admin workspace new` makes one, or finishes one a run before left half made;
  * `admin workspace list` says which there are; `admin workspace check` reads back what keeps one
  * from another; `admin workspace suspend` keeps one unchanged and `resume` serves it again
- * (`standing.ts`); `admin workspace delete` takes one away with all it holds (`removal.ts`);
+ * (`standing.ts`); `admin workspace export` says how one is copied out, and writes what no
+ * copy carries (`export.ts`); `admin workspace delete` takes one away with all it holds
+ * (`removal.ts`);
  * `admin workspace rotate` turns one workspace's own secret, and with `--forget` ends that
  * rotation (`rotation.ts`). The words of a single console, `admin list`, `grant` and
  * `revoke`, keep who administers the workspace `--workspace` names, and are not read without
@@ -34,7 +37,7 @@ import { workspaceNamed } from "./unit-config.js";
  * `refused`.
  */
 export const WORKSPACE_ADMIN_USAGE =
-  "admin workspace new <slug> <login> [--name <name>] [--host <host>] | admin workspace list | admin workspace check | admin workspace suspend <slug> | admin workspace resume <slug> | admin workspace delete <slug> --confirm <slug> | admin workspace rotate <slug> [--forget] | admin list --workspace <slug> | admin grant <login> --workspace <slug> | admin revoke <login> --workspace <slug>";
+  "admin workspace new <slug> <login> [--name <name>] [--host <host>] | admin workspace list | admin workspace check | admin workspace suspend <slug> | admin workspace resume <slug> | admin workspace export <slug> --to <file> | admin workspace delete <slug> --confirm <slug> | admin workspace rotate <slug> [--forget] | admin list --workspace <slug> | admin grant <login> --workspace <slug> | admin revoke <login> --workspace <slug>";
 
 /** The most words the command reads, and the most characters of one: more is nobody's mistake. */
 const ARGS_AT_MOST = 12;
@@ -66,6 +69,7 @@ export type WorkspaceStep =
   | ({ readonly step: "new" } & NewWorkspace)
   | { readonly step: "suspend"; readonly slug: string }
   | { readonly step: "resume"; readonly slug: string }
+  | { readonly step: "export"; readonly slug: string; readonly to: string }
   | { readonly step: "delete"; readonly slug: string }
   | { readonly step: "rotate"; readonly slug: string; readonly forget: boolean }
   /** A single console's words, of the workspace named: `words` is what `adminStep` reads. */
@@ -141,6 +145,24 @@ export function workspaceStep(
     }
     const slug = slugSchema.safeParse(typed);
     return slug.success ? { step, slug: slug.data } : slugUsage(slug);
+  }
+  if (step === "export") {
+    const at = rest.indexOf("--to");
+    const to = at === -1 ? undefined : rest[at + 1];
+    const [typed, ...more] = rest.filter((_, index) => index !== at && index !== at + 1);
+    if (at === -1 || typed === undefined || more.length > 0 || typed.startsWith("--")) {
+      return { usage: WORKSPACE_ADMIN_USAGE };
+    }
+    const slug = slugSchema.safeParse(typed);
+    if (!slug.success) {
+      return slugUsage(slug);
+    }
+    return to === undefined || to === "" || to.startsWith("--") || hasForbiddenCodePoint(to)
+      ? {
+          usage:
+            "admin workspace export writes the workspace's secret to a file that is not there yet: say its path with --to",
+        }
+      : { step, slug: slug.data, to };
   }
   if (step === "delete") {
     // The short name twice: what is asked for is not undone.
@@ -329,6 +351,9 @@ export async function runWorkspaceAdmin(
     const logger = options.logger ?? createLogger({ level: config.logLevel, role: "admin" });
     if (asked.step === "suspend" || asked.step === "resume") {
       return await changeStanding({ control, now }, asked.step, asked.slug);
+    }
+    if (asked.step === "export") {
+      return await exportWorkspace({ config, control, now }, asked.slug, asked.to);
     }
     if (asked.step === "delete") {
       return await removeWorkspace({ config, control, logger, now }, asked.slug);

@@ -128,6 +128,38 @@ describe("the words after admin, where a deployment holds several workspaces", (
     }
   });
 
+  it("reads a workspace to export, with the file its secret is written to", () => {
+    for (const args of [
+      ["workspace", "export", "acme", "--to", "/out/acme.env"],
+      ["workspace", "export", "--to", "/out/acme.env", "acme"],
+    ]) {
+      expect(workspaceStep(args, undefined)).toEqual({
+        step: "export",
+        slug: "acme",
+        to: "/out/acme.env",
+      });
+    }
+    for (const args of [
+      ["workspace", "export"],
+      ["workspace", "export", "acme"],
+      ["workspace", "export", "--to", "/out/acme.env"],
+      ["workspace", "export", "acme", "globex", "--to", "/out/acme.env"],
+      ["workspace", "export", "acme", "--to", "/out/acme.env", "--to", "/out/again.env"],
+      ["workspace", "export", "acme", "/out/acme.env"],
+    ]) {
+      expect(workspaceStep(args, PATTERN), args.join(" ")).toEqual(usage);
+    }
+    for (const to of [[], [""], ["--name"], ["/out/\u0007.env"]]) {
+      expect(
+        workspaceStep(["workspace", "export", "acme", "--to", ...to], PATTERN),
+        to.join(" "),
+      ).toEqual({
+        usage:
+          "admin workspace export writes the workspace's secret to a file that is not there yet: say its path with --to",
+      });
+    }
+  });
+
   it("reads a workspace to delete only where its short name is said again, the same", () => {
     for (const args of [
       ["workspace", "delete", "acme", "--confirm", "acme"],

@@ -13,6 +13,7 @@ A deployment's own registry, pipeline, infrastructure definitions, DNS, TLS and 
 | [`install.sh`](install.sh) | Makes the smallest install on one host: the settings file with a database password of its own making, the image of the release, written there by its digest, `compose.yaml` brought up and waited for ([Installing with the script](#installing-with-the-script)). With `--offline`, from a bundle and nothing else; with `--verify`, only on an image the release workflow built ([Verifying a release](#verifying-a-release)); with `--update`, to a newer release. |
 | [`bundle.sh`](bundle.sh) | Makes the bundle an installation without internet is made from: the images, these files, the command for the agents' machines, and the digest of every file ([An installation without internet](#an-installation-without-internet)). With `--verify`, only of an image the release workflow built. |
 | [`upgrading.md`](upgrading.md) | For whoever keeps an installation: what it holds, the backup, the way to a newer release and the way back, restoring a backup, a new host. |
+| [`moving.md`](moving.md) | For whoever operates several workspaces, and whoever leaves one: a workspace copied out with everything in it, and a console of its own started on the copy. |
 | [`test-installation.mjs`](test-installation.mjs) | Moves an installation with work in it from the release before to an image, and back where that is promised, and holds it to what it kept ([Testing a move between releases](#testing-a-move-between-releases)). |
 | [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Lint, build, typecheck, tests (integration tests run against a PostgreSQL service container), a secret scan, and an image build that is then exercised, an installation of the release before moved up to it |
 | [`../.github/workflows/release.yml`](../.github/workflows/release.yml) | Versions and publishes `@skillcdn/console` from the pending changesets: a pull request that bumps the version and the changelog, and, once it is merged and the checks of that commit passed, a publish through the registry's trusted publishing, with provenance and no stored secret ([ADR-0007](../docs/adr/repository.md)); the version's major and minor are SkillCDN's ([ADR-0034](../docs/adr/repository.md)). |
@@ -324,7 +325,7 @@ deploy/bundle.sh                 # writes ./skillcdn-console-bundle
 deploy/bundle.sh --verify        # the same, only if the release workflow built the image
 ```
 
-The bundle holds the images, the console's of that release and the database's, saved together; `compose.yaml`, `install.sh`, this file, [`upgrading.md`](upgrading.md), `.env.example` and the license; the command for the agents' machines, `@skillcdn/console` of the same release with everything it depends on, as a cache npm installs from;
+The bundle holds the images, the console's of that release and the database's, saved together; `compose.yaml`, `install.sh`, this file, [`upgrading.md`](upgrading.md), [`moving.md`](moving.md), `.env.example` and the license; the command for the agents' machines, `@skillcdn/console` of the same release with everything it depends on, as a cache npm installs from;
 `VERSION`, which names what was taken along, the release, the console's image with the digest it was pulled under and what verified it, and the database's image; and `SHA256SUMS`, the digest of every file.
 `--platform linux/arm64` takes the images of another platform than the machine's, `--image` another console image with `--no-pull` for one this host built, `--no-command` leaves the command out, and `--verify` makes the bundle only of an image the release workflow built ([Verifying a release](#verifying-a-release)).
 Nothing of an installation's own is in a bundle: no settings, no secret, no pack.
@@ -734,6 +735,9 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
 - **`admin workspace suspend <slug>`** keeps a workspace as it is: whoever is in it reads it, nothing in it is changed, no agent is woken and no job runs, once every process has read the registry again, within a minute.
   **`admin workspace resume <slug>`** serves it again.
   Said of one that stands so already, either changes nothing and ends with `0`.
+- **`admin workspace export <slug> --to <file>`** says how a workspace is copied out, so that whoever leaves runs it as a console of their own with everything in it, and writes its secret, which no copy carries and nothing else says, to a file only its owner reads.
+  [moving.md](moving.md) has the steps in order, and what a copy does not hold.
+  It changes nothing, reads nothing the workspace holds, and works on a suspended one.
 - **`admin workspace delete <slug> --confirm <slug>`** takes a workspace away with all it holds, and is not undone; the short name is said twice, or nothing happens ([ADR-0370](../docs/adr/workspaces.md)).
   It is served to nobody from the first step on; then its sessions end, and its database, its roles, its files in the bucket and its row go, in that order.
   With a bucket it takes about two minutes: a file a request was still writing when the workspace was shut is looked for once the last such request must have ended.

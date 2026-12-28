@@ -238,8 +238,9 @@ src/
                  again when told and on a timer), keys.ts (what a workspace's row keeps sealed,
                  drawn and opened), provision.ts (the making of a workspace, every right read
                  back), removal.ts (the taking away of one, every step run again until nothing is
-                 found, ADR-0370) and standing.ts (one kept unchanged, and served again), check.ts
-                 and admin.ts (the operator's words after `admin workspace`),
+                 found, ADR-0370), standing.ts (one kept unchanged, and served again) and
+                 export.ts (what of one is copied where, and its secret written to a file),
+                 check.ts and admin.ts (the operator's words after `admin workspace`),
                  units.ts (the units a process keeps, one a workspace in use: built on the first
                  request, closed when unused), front.ts (what answers every request: the
                  probes, then the host's workspace, or nothing), serve.ts (the api role over
@@ -345,6 +346,7 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   `src/tenancy/removal.int.test.ts` takes workspaces away at a real server and a real bucket ([ADR-0370](../../docs/adr/workspaces.md)): what a deletion leaves is looked for over the whole server, the whole control database and the bucket;
   one killed between any two of its steps is finished by the same words, and says meanwhile what is left; what could not be taken away is said; and a file that arrives late is found; and one is suspended and served again.
   `src/tenancy/standing.int.test.ts` says those words over a workspace that a process serves, asked over a socket: read and not changed while it is suspended, whole again after, and nobody's name once it is deleted, with nothing kept of a file that was still coming in.
+  `src/tenancy/export.int.test.ts` copies a workspace out with a person's work, an agent account's and a file in it, and starts a console of its own on the copy by the steps of [deploy/moving.md](../../deploy/moving.md): the same rows and files, the session, the tokens and the sealed secret read there; and what an export refuses.
   `src/tenancy/words.int.test.ts` says the words of one workspace over two: its secret turned, its values sealed again and the one before forgotten while the other's values still open;
   one whose database is behind the build's schema refused before a value is read, and one half made or being taken away worked on by no word;
   `verify` and `admin list`, `grant` and `revoke` with the workspace named and refused without, and the operator's record without a login.

@@ -86,6 +86,8 @@ Of [the contract for its operator](../../deploy/README.md):
   An installation that moved up runs the release it ran before, 0.9.0 or later and of the same line or of the line before, on the database as it now is: a migration adds, and never takes away what such a release uses.
   What the later release wrote and the earlier one does not know is left as it is.
   Nothing is promised of going back to a release before 0.9.0.
+- **Leaving.**
+  Where an installation holds several workspaces, one is copied out and runs as a console of its own, on the release it ran on or a later one, with everything it held: [Moving a console](../../deploy/moving.md) is the procedure, and says what a copy does not hold.
 - What an installation holds stays, for as long as its settings keep it: its people with their tokens and sessions, the projects and what is on their boards, the documents and the files, the agent accounts with their secrets and their transcripts, and what its plugins keep.
 
 [Upgrading an installation](../../deploy/upgrading.md) is the procedure, with the backup that comes first.
