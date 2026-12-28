@@ -4,6 +4,7 @@ import type { Config, WorkspacesConfig } from "../config/config.js";
 import type { Database } from "../db/client.js";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
 import type { Logger } from "../logger.js";
+import type { SharedPlugins } from "../plugins/catalogue.js";
 import type { Clock } from "../ports/clock.js";
 import { type ApiUnit, type ApiUnitShared, buildApiUnit } from "../roles/api.js";
 import { APP_NAME } from "../version.js";
@@ -114,6 +115,12 @@ export interface UnitsOptions {
   /** What the process made once for every unit: the UI's build, the thread of previews, and when its grace is over. */
   readonly shared?: Pick<ApiUnitShared, "web" | "previewThread" | "over"> | undefined;
   /**
+   * What the unit of one workspace is handed for its plugins (ADR-0372): what the process read of
+   * them once, and what is that workspace's own. Asked each time a unit is built. Left out, no
+   * plugin runs in a unit.
+   */
+  readonly plugins?: ((row: WorkspaceRow) => SharedPlugins) | undefined;
+  /**
    * What the unit of one workspace, named by its id, signs people in with: the front door and
    * the reading of that workspace's own tickets (ADR-0362). Asked each time a unit is built.
    * Left out, nobody signs in to a unit through a browser, and it is reached with a token alone.
@@ -163,12 +170,14 @@ export interface Units {
  * The configuration of one workspace's unit as this process serves it (ADR-0360): what a role
  * reads of the workspace (`workspaceConfigOf`), its own database, name, origin, secret and place
  * among the files, with how many connections this process keeps for it. No provider is asked
- * who anyone is there, no worker's job runs in it, and no plugin. Nothing where what its row
- * keeps sealed does not open.
+ * who anyone is there and no worker's job runs in it, and a plugin only `withPlugins`: a unit
+ * that was handed none never reads the directory by itself. Nothing where what its row keeps
+ * sealed does not open.
  */
 export function unitConfigOf(
   config: WorkspacesConfig,
   row: Parameters<typeof workspaceConfigOf>[1],
+  withPlugins = false,
 ): Config | undefined {
   const own = workspaceConfigOf(config, row);
   if (own === undefined) {
@@ -180,7 +189,7 @@ export function unitConfigOf(
     auth:
       own.auth === undefined ? undefined : { ...own.auth, github: undefined, google: undefined },
     worker: { ...own.worker, inProcess: false },
-    plugins: { ...own.plugins, dir: undefined },
+    plugins: withPlugins ? own.plugins : { ...own.plugins, dir: undefined },
   };
 }
 
@@ -310,7 +319,7 @@ export function createUnits(options: UnitsOptions): Units {
     refuse(await unservedOver(config, row, database, neighbours), log);
 
   const configured = (row: WorkspaceRow, log: Logger): Config => {
-    const own = unitConfigOf(config, row);
+    const own = unitConfigOf(config, row, options.plugins !== undefined);
     if (own === undefined) {
       log.error(
         "a workspace is not served: what the control database keeps sealed of it does not open under the deployment's secret",
@@ -351,6 +360,7 @@ export function createUnits(options: UnitsOptions): Units {
         suspended: row.state === "suspended",
         pictureCacheBytes: UNIT_PICTURE_CACHE_BYTES,
         previewCacheBytes: UNIT_PICTURE_CACHE_BYTES,
+        plugins: options.plugins?.(row),
         before: admit(row, log),
       });
       log.info("a workspace's unit is built");

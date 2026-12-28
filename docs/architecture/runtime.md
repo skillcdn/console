@@ -74,6 +74,7 @@ A workspace is made only by the build a rollout last ran with (`src/tenancy/roll
 `verify`, `migrate reseal` and the `admin` words of one console work on the workspace `--workspace` names, by the code a single console runs, over the configuration made of its row (`src/tenancy/unit-config.ts`): its own database, secret, name, host and place among the files.
 The `worker` builds the worker's unit for each workspace in use and keeps it while it is ([ADR-0369](../adr/workspaces.md), `src/tenancy/worker.ts`): a workspace is awake for ten minutes after it was last used, which the row says and a channel of the control database tells at once,
 and a quiet one gets one pass of every job every five minutes, its pool closed after it, so that the idle workspaces of a deployment hold no connection.
+A quiet one's plugins have their hooks and jobs in a pass after that one and apart from it, so that a job of minutes keeps no workspace's board waiting.
 A process runs the jobs of `WORKSPACES_AWAKE_AT_MOST` workspaces at once and evicts none that is in use: one that wakes past that is passed over with the quiet ones until there is room.
 Before every start and every pass it reads over the workspace's own session what the `api` reads before it serves one (`src/tenancy/unserved.ts`), and runs no job where that does not hold.
 An `api` with `WORKER_IN_PROCESS` does the same work over the registry it routes by, with units of the worker's own beside those that serve.
@@ -85,6 +86,8 @@ Whoever has signed in to it before still signs in, a session being what ends, an
 Nobody signs in to it for the first time, listed or not: the page is told `sign_in=suspended`, and no person, listing or event is written.
 What was open in a workspace when it is suspended, such a stream among it, is let go: its state is part of what its unit was built for.
 A unit is built the first time its workspace is asked something (`src/tenancy/units.ts`, [ADR-0360](../adr/workspaces.md)), once however many ask, over that same configuration of its row, with `WORKSPACE_POOL_MAX` connections, no provider and no worker's job.
+Its plugins are its own ([ADR-0372](../adr/workspaces.md)): the packages of `PLUGINS_DIR` are read once for the process (`src/plugins/catalogue.ts`), a unit starts a host as a plugin of its is called, and the hosts of every unit share the places the process has for them (`src/plugins/host-room.ts`).
+A plugin's role is made by the control database's role, which a unit asks through a port that names its own workspace alone (`src/tenancy/plugin-roles.ts`).
 Before anything is wired on its pool the process reads, as the workspace's own role, what that session holds, whether it reaches the control database and who else is let in at its own ([ADR-0364](../adr/workspaces.md)), and whether its schema is the build's.
 Another workspace's database that lets it in stops that other one: the process names the open database in an error of its log, at once and then every ten minutes, lets go of its unit, and refuses the next for it.
 A workspace that fails either, or whose sealed values do not open, is answered `503 workspace.unavailable` with `retry-after` and nothing of why, that one alone, and is tried again after ten seconds; why is in the log, by the workspace's id.

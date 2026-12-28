@@ -41,12 +41,13 @@ import { RunCloser } from "../jobs/run-closer.js";
 import { RunnerWatch } from "../jobs/runner-watch.js";
 import { TranscriptArchivist } from "../jobs/transcript-archivist.js";
 import type { Logger } from "../logger.js";
+import { type PluginImage, readPluginImage, type SharedPlugins } from "../plugins/catalogue.js";
 import { contextCallsAtOnceFor } from "../plugins/context-gate.js";
-import { discoverPlugins } from "../plugins/discovery.js";
 import { PluginDispatcher } from "../plugins/dispatcher.js";
 import { PluginHost } from "../plugins/host.js";
 import { NOTICES_AFTER_START_MS, NOTICES_INTERVAL_MS, PluginNotices } from "../plugins/notices.js";
-import { allowedReadRoots, HOST_ENTRY } from "../plugins/paths.js";
+import { Outbound } from "../plugins/outbound.js";
+import { HOST_ENTRY } from "../plugins/paths.js";
 import { RecordStore } from "../plugins/records.js";
 import { Plugins } from "../plugins/registry.js";
 import { PluginRetention } from "../plugins/retention.js";
@@ -569,6 +570,13 @@ export interface ApiUnitShared {
   /** How many bytes of pictures from elsewhere the unit keeps in memory. Left out, a console's own share. */
   readonly pictureCacheBytes?: number | undefined;
   /**
+   * What the process read of the plugins once, with what is the workspace's own of them
+   * (ADR-0372): the unit's plugins then start a host as it is called, in a place every workspace's
+   * share. Left out, the unit reads the directory its configuration names and keeps a host up for
+   * each plugin.
+   */
+  readonly plugins?: SharedPlugins | undefined;
+  /**
    * What its maker reads over the unit's own pool before anything is wired on it. One that
    * throws leaves the unit unbuilt, with nothing open.
    */
@@ -672,7 +680,7 @@ async function wireApiUnit(
   const plugins =
     config.plugins.dir === undefined
       ? undefined
-      : await pluginsOf(config, database, blobs, logger, previews);
+      : await pluginsOf(config, database, blobs, logger, previews, shared.plugins);
   let shuttingDown = false;
   const { app, feed, readings } = createApi(config, {
     database,
@@ -927,6 +935,39 @@ export const PLUGIN_SCHEDULE_INTERVAL_MS = 60_000;
 /** How often the records past their collection's retention are removed. */
 export const PLUGIN_RETENTION_INTERVAL_MS = 60 * 60_000;
 
+/** What works for the plugins by the clock and from the feed, none of it started. */
+function pluginStreamsOf(plugins: Plugins, database: Database, config: Config, logger: Logger) {
+  const workspace = workspaceResolver(database, systemClock, config.workspace.name);
+  const clock = systemClock;
+  return {
+    dispatcher: new PluginDispatcher({ database, workspace, plugins, clock, logger }),
+    scheduler: new PluginScheduler({ database, workspace, plugins, clock, logger }),
+    retention: new PluginRetention({ plugins, clock, logger }),
+    notices: new PluginNotices({ plugins, clock, logger }),
+  };
+}
+
+/**
+ * One pass of the plugins' hooks, jobs and retention, and of their notices where `tellsNotices`:
+ * what a workspace that is quiet gets in place of the timers below (ADR-0372). One that fails is
+ * its own line in the log, and the next pass's work.
+ */
+export async function passPluginStreams(
+  plugins: Plugins,
+  database: Database,
+  config: Config,
+  logger: Logger,
+  tellsNotices: boolean,
+): Promise<void> {
+  const streams = pluginStreamsOf(plugins, database, config, logger);
+  await Promise.all([
+    streams.dispatcher.dispatch(),
+    streams.scheduler.tick(),
+    streams.retention.sweep(),
+    tellsNotices ? streams.notices.sweep() : undefined,
+  ]);
+}
+
 /**
  * The plugins' hooks and jobs (docs/specs/plugins/events-hooks-and-jobs.md, "Events, hooks and
  * jobs"): the dispatcher and the scheduler on their timers, in whichever role carries the worker's
@@ -938,23 +979,12 @@ export function startPluginStreams(
   config: Config,
   logger: Logger,
 ): { close(): Promise<void> } {
-  const workspace = workspaceResolver(database, systemClock, config.workspace.name);
-  const dispatcher = new PluginDispatcher({
-    database,
-    workspace,
+  const { dispatcher, scheduler, retention, notices } = pluginStreamsOf(
     plugins,
-    clock: systemClock,
-    logger,
-  });
-  const scheduler = new PluginScheduler({
     database,
-    workspace,
-    plugins,
-    clock: systemClock,
+    config,
     logger,
-  });
-  const retention = new PluginRetention({ plugins, clock: systemClock, logger });
-  const notices = new PluginNotices({ plugins, clock: systemClock, logger });
+  );
   dispatcher.start(PLUGIN_DISPATCH_INTERVAL_MS);
   scheduler.start(PLUGIN_SCHEDULE_INTERVAL_MS);
   retention.start(PLUGIN_RETENTION_INTERVAL_MS);
@@ -982,16 +1012,12 @@ export async function pluginsOf(
   blobs: BlobStore,
   logger: Logger,
   previews?: Previews,
+  shared?: SharedPlugins,
 ): Promise<Plugins> {
-  const { plugins, host, discovery, dir } = await buildPlugins(
-    config,
-    database,
-    blobs,
-    logger,
-    HOST_ENTRY,
-    true,
+  const { plugins, host, image } = await buildPlugins(config, database, blobs, logger, {
     previews,
-  );
+    shared,
+  });
   try {
     await host.start();
   } catch (error) {
@@ -1000,16 +1026,41 @@ export async function pluginsOf(
       "the plugin host could not be started; every plugin is unavailable",
     );
   }
-  await plugins.start();
-  logger.info(
-    {
-      plugins: discovery.plugins.map((plugin) => plugin.key),
-      failed: discovery.failed.map((plugin) => plugin.key),
-      directory: dir,
-    },
-    "plugins read",
-  );
+  try {
+    await plugins.start();
+  } catch (error) {
+    // Whoever builds this goes on without it, and maybe with another workspace's: no host stays.
+    await plugins.stop();
+    throw error;
+  }
+  if (shared === undefined) {
+    logger.info(
+      {
+        plugins: image.discovery.plugins.map((plugin) => plugin.key),
+        failed: image.discovery.failed.map((plugin) => plugin.key),
+        directory: image.dir,
+      },
+      "plugins read",
+    );
+  }
   return plugins;
+}
+
+export interface BuildPluginsOptions {
+  /** The compiled host; another where the console runs from its sources, as its tests do. */
+  readonly hostEntry?: string | undefined;
+  /**
+   * Whether the role calls the workspace by its configured name, as it does where left out. The
+   * `api` and the `worker` are given the name (deploy/README.md); `migrate` is not, and a board
+   * renamed to the image's default until the api has started is what it must not leave.
+   */
+  readonly renames?: boolean | undefined;
+  /** The previews of pictures, for a plugin that reads a file's; none is drawn where left out, as in `migrate`. */
+  readonly previews?: Previews | undefined;
+  /** How long the plugins' migrations wait for the migrations' lock, where the role has longer than one that serves. */
+  readonly lockWaitMs?: number | undefined;
+  /** What the process read once for every workspace it serves (ADR-0372), in place of the directory. */
+  readonly shared?: SharedPlugins | undefined;
 }
 
 /**
@@ -1022,51 +1073,32 @@ export async function buildPlugins(
   database: Database,
   blobs: BlobStore,
   logger: Logger,
-  /** The compiled host; another where the console runs from its sources, as its tests do. */
-  hostEntry: string = HOST_ENTRY,
-  /**
-   * Whether the role calls the workspace by its configured name. The `api` and the `worker` are
-   * given the name (deploy/README.md); `migrate` is not, and a board renamed to the image's
-   * default until the api has started is what it must not leave.
-   */
-  renames = true,
-  /** The previews of pictures, for a plugin that reads a file's; none is drawn where left out, as in `migrate`. */
-  previews?: Previews,
-  /** How long the plugins' migrations wait for the migrations' lock, where the role has longer than one that serves. */
-  lockWaitMs?: number,
-): Promise<{
-  plugins: Plugins;
-  host: PluginHost;
-  discovery: Awaited<ReturnType<typeof discoverPlugins>>;
-  dir: string;
-}> {
-  const dir = config.plugins.dir;
-  if (dir === undefined) {
-    throw new ConfigError(["PLUGINS_DIR: not set"]);
-  }
-  const info = await stat(dir).catch(() => undefined);
-  if (info === undefined || !info.isDirectory()) {
-    throw new ConfigError([`PLUGINS_DIR: not a directory that can be read: ${dir}`]);
-  }
-  let discovery: Awaited<ReturnType<typeof discoverPlugins>>;
-  try {
-    discovery = await discoverPlugins(dir);
-  } catch (error) {
-    throw new ConfigError([
-      `PLUGINS_DIR: ${error instanceof Error ? error.message : String(error)}`,
-    ]);
-  }
+  options: BuildPluginsOptions = {},
+): Promise<{ plugins: Plugins; host: PluginHost; image: PluginImage }> {
+  const { previews, shared } = options;
+  const image = shared?.catalogue.image ?? (await readPluginImage(config.plugins.dir));
+  const { discovery } = image;
   const holder: { current: Plugins | undefined } = { current: undefined };
   const host = new PluginHost({
-    entry: hostEntry,
-    allowRead: await allowedReadRoots(
-      dir,
-      discovery.plugins.map((plugin) => plugin.dir),
-    ),
+    entry: options.hostEntry ?? shared?.catalogue.entry ?? HOST_ENTRY,
+    allowRead: image.allowRead,
     env: config.plugins.hostEnv,
     logger,
-    // The plugins' calls on ctx hold half the role's pool at most (ADR-0239).
-    contextCallsAtOnce: contextCallsAtOnceFor(config.database.poolMax),
+    startMs: shared?.catalogue.startMs,
+    // The plugins' calls on ctx hold half the role's pool at most (ADR-0239): the pool as it is,
+    // where a process keeps a smaller one for each of several workspaces.
+    contextCallsAtOnce: contextCallsAtOnceFor(
+      shared === undefined ? config.database.poolMax : database.maxConnections,
+    ),
+    onDemand:
+      shared === undefined
+        ? undefined
+        : {
+            room: shared.catalogue.room,
+            holder: shared.holder,
+            described: shared.catalogue.described,
+            waitMs: shared.placeWaitMs,
+          },
     onContext: (call) =>
       holder.current === undefined
         ? Promise.reject(new Error("the plugins are not started"))
@@ -1074,8 +1106,14 @@ export async function buildPlugins(
   });
   const plugins = new Plugins({
     database,
-    workspace: workspaceResolver(database, systemClock, config.workspace.name, renames),
+    workspace: workspaceResolver(
+      database,
+      systemClock,
+      config.workspace.name,
+      (options.renames ?? true) && shared?.suspended !== true,
+    ),
     host,
+    suspended: shared?.suspended,
     discovery,
     memoryMb: config.plugins.memoryMb,
     secrets:
@@ -1092,19 +1130,32 @@ export async function buildPlugins(
     pluginsAtMost: () => quotasOf(config.quotas, config.limits.own, systemClock).plugins,
     blobs,
     previews,
-    sql: new PluginSqlService({
-      database,
-      connectionString: config.database.url,
-      ca: config.database.ca,
-      logger,
-      lockWaitMs,
-    }),
+    sql:
+      shared !== undefined && shared.roles === undefined
+        ? undefined
+        : new PluginSqlService({
+            database,
+            connectionString: config.database.url,
+            ca: config.database.ca,
+            logger,
+            lockWaitMs: options.lockWaitMs,
+            roles: shared?.roles,
+            keepsFit: shared?.keepsFit,
+          }),
     clock: systemClock,
     logger,
+    outbound:
+      shared?.outbound === undefined
+        ? undefined
+        : new Outbound({ clock: systemClock, logger, ...shared.outbound }),
     publicUrl: config.auth?.publicUrl,
+    firstTold:
+      shared === undefined
+        ? undefined
+        : (key, problem) => shared.catalogue.firstTold(shared.holder, key, problem),
   });
   holder.current = plugins;
-  return { plugins, host, discovery, dir };
+  return { plugins, host, image };
 }
 
 /** The organization at the git host, read through the app the configuration names, or none. */

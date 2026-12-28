@@ -60,7 +60,7 @@ const MIN_SECRET_LENGTH = 32;
 /**
  * What is not read where the deployment holds several workspaces (ADR-0363), each a mistake
  * there and not a setting: who is in a workspace is listed in it, so nothing of the deployment
- * lets anyone into all of them, and no plugin runs yet.
+ * lets anyone into all of them.
  */
 const NOT_WITH_WORKSPACES = [
   "ADMINS",
@@ -68,7 +68,6 @@ const NOT_WITH_WORKSPACES = [
   "GITHUB_APP_PRIVATE_KEY",
   "GITHUB_ORG",
   "GOOGLE_WORKSPACE_DOMAIN",
-  "PLUGINS_DIR",
 ] as const;
 /**
  * What says something of the one console there is, and is read by nothing where there are several,
@@ -89,6 +88,7 @@ const WORKSPACES_NAMES = [
   "WORKSPACES_AWAKE_AT_MOST",
   "ADOPT_DATABASE_URL",
   "ADOPT_AUTH_SECRET",
+  "WORKSPACES_PLUGIN_HOSTS_AT_MOST",
 ] as const;
 /** How many connections a workspace's role may hold at once, unless the deployment says. */
 const WORKSPACE_CONNECTION_LIMIT = 20;
@@ -100,6 +100,8 @@ export const WORKER_POOL_MAX = 4;
 const WORKSPACE_IDLE_SECONDS = 300;
 /** How many workspaces a process keeps built at once, unless it says. */
 const WORKSPACES_AWAKE_AT_MOST = 100;
+/** How many plugin hosts a process has up at once, every workspace's together, unless it says. */
+const WORKSPACES_PLUGIN_HOSTS_AT_MOST = 8;
 
 const integer = (fallback: number, min: number, max: number) =>
   z.coerce.number().int().min(min).max(max).default(fallback);
@@ -286,6 +288,8 @@ const environmentSchema = z.object({
     .string()
     .min(MIN_SECRET_LENGTH, `must be at least ${MIN_SECRET_LENGTH} characters`)
     .optional(),
+  // Two at least: a plugin that calls another has both up at once.
+  WORKSPACES_PLUGIN_HOSTS_AT_MOST: z.coerce.number().int().min(2).max(1_000).optional(),
   DATABASE_POOL_MAX: integer(10, 1, 200),
   DATABASE_CA: z
     .string()
@@ -633,6 +637,11 @@ export interface ControlConfig {
    * alone, and read by nothing else.
    */
   readonly adopt: { readonly databaseUrl: string | undefined; readonly secret: string | undefined };
+  /**
+   * How many plugin hosts a process has up at once, every workspace's together (ADR-0372): past
+   * it, the one nobody has called for longest is ended for the next.
+   */
+  readonly pluginHostsAtMost: number;
 }
 
 /**
@@ -1024,7 +1033,7 @@ function controlOf(
   const refused = given(NOT_WITH_WORKSPACES);
   if (refused.length > 0) {
     problems.push(
-      `${refused.join(", ")}: not read with CONTROL_DATABASE_URL, where who is in a workspace is listed in it and no plugin runs`,
+      `${refused.join(", ")}: not read with CONTROL_DATABASE_URL, where who is in a workspace is listed in it`,
     );
   }
   for (const [name, instead] of Object.entries(OF_ONE_CONSOLE)) {
@@ -1034,12 +1043,15 @@ function controlOf(
   }
   const connectionLimit = env.WORKSPACE_CONNECTION_LIMIT ?? WORKSPACE_CONNECTION_LIMIT;
   const poolMax = env.WORKSPACE_POOL_MAX ?? WORKSPACE_POOL_MAX;
-  const held = poolMax + 1 + (env.WORKER_IN_PROCESS ? WORKER_POOL_MAX : 0);
+  // The plugins of a quiet workspace have a pass of their own, beside the one of its other jobs
+  // and beside its jobs where it wakes meanwhile (ADR-0372).
+  const jobs = env.PLUGINS_DIR === undefined ? WORKER_POOL_MAX : 2 * WORKER_POOL_MAX;
+  const held = poolMax + 1 + (env.WORKER_IN_PROCESS ? jobs : 0);
   if (held > connectionLimit) {
     // A process alone would be refused its own connections by the workspace's role. What several
     // hold together is the operator's to add up: a process knows of no other.
     const parts = env.WORKER_IN_PROCESS
-      ? `${poolMax} of its pool, 1 that listens and ${WORKER_POOL_MAX} for the worker's work`
+      ? `${poolMax} of its pool, 1 that listens and ${jobs} for the worker's work`
       : `${poolMax} of its pool and 1 that listens`;
     problems.push(
       `WORKSPACE_POOL_MAX: one process would hold ${held} connections to a workspace's database (${parts}), and WORKSPACE_CONNECTION_LIMIT lets its user hold ${connectionLimit}`,
@@ -1056,6 +1068,7 @@ function controlOf(
     idleMs: (env.WORKSPACE_IDLE_SECONDS ?? WORKSPACE_IDLE_SECONDS) * 1000,
     awakeAtMost: env.WORKSPACES_AWAKE_AT_MOST ?? WORKSPACES_AWAKE_AT_MOST,
     adopt: { databaseUrl: env.ADOPT_DATABASE_URL, secret: env.ADOPT_AUTH_SECRET },
+    pluginHostsAtMost: env.WORKSPACES_PLUGIN_HOSTS_AT_MOST ?? WORKSPACES_PLUGIN_HOSTS_AT_MOST,
   };
 }
 

@@ -59,7 +59,12 @@ import { BoundError } from "../db/queries/usage.js";
 import type { Logger } from "../logger.js";
 import { UnreadablePictureError } from "../picture-bytes.js";
 import { frameFile } from "../plugins/frame-holds.js";
-import type { Caller, Invocation, Plugins } from "../plugins/registry.js";
+import {
+  type Caller,
+  type Invocation,
+  type Plugins,
+  PluginsSuspendedError,
+} from "../plugins/registry.js";
 import { createPluginSkills, pluginSkillsAddress } from "../plugins/skills.js";
 import type { Clock } from "../ports/clock.js";
 import { statusOf } from "../refusals.js";
@@ -371,6 +376,7 @@ export function registerPluginsRest(
     }
     if (
       error instanceof PluginStoreError ||
+      error instanceof PluginsSuspendedError ||
       error instanceof ProjectError ||
       error instanceof UnreadablePictureError ||
       // One plugin on more than the workspace may have (ADR-0365).

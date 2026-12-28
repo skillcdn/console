@@ -2,6 +2,8 @@ import type { Config } from "../config/config.js";
 import { createDatabase } from "../db/client.js";
 import { MIGRATE_ROLE_LOCK_WAIT_MS, migrateDatabase } from "../db/migrate.js";
 import type { Logger } from "../logger.js";
+import type { SharedPlugins } from "../plugins/catalogue.js";
+import type { UpgradeOutcome } from "../plugins/upgrades.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 import { blobStoreOf, buildPlugins } from "./api.js";
 
@@ -45,12 +47,14 @@ export async function runMigrate(
  * as the api role wires them, so that an upgrade reaches through `ctx` what a job reaches, its
  * records first; none of them is started, and nothing but the upgrades runs.
  */
-async function upgradePlugins(
+export async function upgradePlugins(
   config: Config,
   logger: Logger,
   hostEntry: string | undefined,
   lockWaitMs: number,
-): Promise<void> {
+  /** What a rollout over several workspaces read once for all of them (ADR-0372). */
+  shared?: SharedPlugins,
+): Promise<UpgradeOutcome> {
   const database = createDatabase({
     connectionString: config.database.url,
     ca: config.database.ca,
@@ -61,16 +65,12 @@ async function upgradePlugins(
     const blobs = await blobStoreOf(config, database, logger, `${APP_NAME}/${APP_VERSION}`);
     // The role is given no name for the board (deploy/README.md): it finds the workspace and
     // leaves its name alone.
-    const { plugins, host, discovery } = await buildPlugins(
-      config,
-      database,
-      blobs,
-      logger,
+    const { plugins, host, image } = await buildPlugins(config, database, blobs, logger, {
       hostEntry,
-      false,
-      undefined,
+      renames: false,
       lockWaitMs,
-    );
+      shared,
+    });
     await host.start();
     try {
       const { steps, failed } = await plugins.upgrade();
@@ -80,13 +80,14 @@ async function upgradePlugins(
       const said = {
         steps,
         failed: failed.length,
-        plugins: discovery.plugins.map((plugin) => plugin.key),
+        plugins: image.discovery.plugins.map((plugin) => plugin.key),
       };
       if (failed.length === 0) {
         logger.info(said, "plugin upgrades applied");
       } else {
         logger.error({ ...said, behind: failed }, "plugin upgrades applied");
       }
+      return { steps, failed };
     } finally {
       await plugins.stop();
     }

@@ -5,12 +5,14 @@ import { getControlSchemaStatus } from "../db/control/migrate.js";
 import { WORKSPACE_AWAKE_CHANNEL, type WorkspaceRow } from "../db/control/workspaces.js";
 import { startChannelListener } from "../db/listener.js";
 import type { Logger } from "../logger.js";
+import { NOTICES_AFTER_START_MS } from "../plugins/notices.js";
 import type { Clock } from "../ports/clock.js";
 import { PREVIEW_WORKER } from "../previews/previews.js";
 import { PreviewThread } from "../previews/thread.js";
-import { buildWorkerUnit, type WorkerUnit } from "../roles/worker.js";
+import { buildWorkerUnit, passPlugins, type WorkerUnit } from "../roles/worker.js";
 import { type Stop, shutdownSignal, untilStopped, withinGrace } from "../stop.js";
 import { APP_NAME } from "../version.js";
+import { openWorkspacesPlugins, type WorkspacesPlugins } from "./plugins.js";
 import { openRegistry, type WorkspaceRegistry } from "./registry.js";
 import { atMost, severalAtATime } from "./several.js";
 import { workspaceConfigOf } from "./unit-config.js";
@@ -27,6 +29,10 @@ import { neighboursOf, unservedAt } from "./unserved.js";
 // gets the quiet ones' pass until another falls quiet. A workspace that is suspended, half made
 // or being taken away gets no job. Each workspace is settled in a lane of its own: one whose
 // database is away or whose jobs fail keeps no other waiting.
+//
+// A plugin's hooks and jobs run with a workspace's own while it is awake. A quiet one's have a pass
+// apart from the pass of its other jobs (ADR-0372), a few workspaces at a time: a plugin's job may
+// take minutes, and neither the board of another workspace waits for it nor this one's.
 
 /** How long after it was last used a workspace keeps its jobs running. */
 export const AWAKE_FOR_MS = 10 * 60_000;
@@ -34,6 +40,13 @@ export const AWAKE_FOR_MS = 10 * 60_000;
 export const QUIET_PASS_EVERY_MS = 5 * 60_000;
 /** How many quiet workspaces are passed over at once, and how many sets of jobs are started at once. */
 export const WORKSPACES_AT_A_TIME = 4;
+/** How many quiet workspaces' plugins are passed over at once, beside the passes of their other jobs. */
+export const PLUGIN_PASSES_AT_A_TIME = 4;
+/**
+ * How long one workspace's plugins may take of a pass before it is cut off: longer than any one
+ * job may, so that each gets its turn, whole, in this pass or the next.
+ */
+const PLUGIN_PASS_WITHIN_MS = 10 * 60_000;
 /** How often it looks for a workspace that fell quiet, and for one whose jobs could not be started. */
 const LOOK_EVERY_MS = 30_000;
 /** How long a workspace whose jobs could not be started is left before they are tried again. */
@@ -66,6 +79,12 @@ export interface WorkspacesWorkerOptions {
   readonly registry?: WorkspaceRegistry | undefined;
   /** The thread of previews a process has already, its own to close as well; one is made here where left out. */
   readonly previewThread?: PreviewThread | undefined;
+  /**
+   * The plugins as a process has read them already, its own to close: an `api` that carries the
+   * worker's work. Left out where the registry is, they are read here; with a registry handed
+   * over and no plugins, none runs.
+   */
+  readonly plugins?: WorkspacesPlugins | undefined;
   /** Builds a workspace's jobs and runs the first pass of each: the worker's unit, unless a test says otherwise. */
   readonly build?: typeof buildWorkerUnit | undefined;
   readonly awakeForMs?: number | undefined;
@@ -128,6 +147,7 @@ export async function startWorkspacesWorker(
 
   let control: ControlDatabase | undefined;
   let registry: WorkspaceRegistry;
+  let { plugins } = options;
   if (options.registry === undefined) {
     control = createControlDatabase({
       connectionString: config.control.url,
@@ -143,6 +163,8 @@ export async function startWorkspacesWorker(
           `the control database is not reachable, or does not hold this build's schema yet (${schema.expected}): run migrate first`,
         );
       }
+      plugins ??= await openWorkspacesPlugins(config, { control, logger });
+      void plugins?.catalogue.warm();
       registry = await openRegistry({
         control,
         connectionString: config.control.url,
@@ -155,6 +177,9 @@ export async function startWorkspacesWorker(
         over,
       });
     } catch (error) {
+      if (options.plugins === undefined) {
+        await plugins?.close();
+      }
       await control.close();
       throw error;
     }
@@ -187,6 +212,13 @@ export async function startWorkspacesWorker(
    */
   const hurry = new Map<string, () => void>();
   const starting = atMost(WORKSPACES_AT_A_TIME);
+  /** The passes over quiet workspaces' plugins, under way or waiting for their turn, each with what cuts it off. */
+  const pluginPasses = new Map<
+    string,
+    { readonly cut: AbortController; readonly done: Promise<void> }
+  >();
+  const passingPlugins = atMost(PLUGIN_PASSES_AT_A_TIME);
+  const startedAt = clock.now().getTime();
   let closed = false;
   /** Tells the passes under way that this ends, between two sweeps. */
   const ending = new AbortController();
@@ -233,12 +265,15 @@ export async function startWorkspacesWorker(
   };
 
   /**
-   * A workspace's jobs, built and passed once; nothing, and why said, where it gets none; and
-   * `passed` where what they were to be built from changed while its database was asked, which
-   * may take many seconds: whatever changed it settles the workspace again. Rejects where they
-   * cannot be built.
+   * A workspace's jobs, built and passed once, its plugins' among them but for a quiet one's;
+   * nothing, and why said, where it gets none; and `passed` where what they were to be built from
+   * changed while its database was asked, which may take many seconds: whatever changed it
+   * settles the workspace again. Rejects where they cannot be built.
    */
-  const open = async (row: WorkspaceRow): Promise<WorkerUnit | "passed" | undefined> => {
+  const open = async (
+    row: WorkspaceRow,
+    quiet: boolean,
+  ): Promise<WorkerUnit | "passed" | undefined> => {
     const unit = workspaceConfigOf(config, row);
     if (unit === undefined) {
       sayOnce(row, "keys");
@@ -258,7 +293,54 @@ export async function startWorkspacesWorker(
       previewThread,
       asked: ending.signal,
       over,
+      plugins: quiet ? undefined : plugins?.of(row),
+      withoutPlugins: quiet || plugins === undefined,
     });
+  };
+
+  /**
+   * Has the plugins of a quiet workspace passed over in their turn, unless a pass of theirs is
+   * under way or waits for one already. Its database was found fit a moment ago, by the pass of
+   * its other jobs. Never rejects.
+   */
+  const passPluginsOf = (id: string): void => {
+    if (plugins === undefined || closed || pluginPasses.has(id)) {
+      return;
+    }
+    const cut = new AbortController();
+    const done = passingPlugins(async () => {
+      const row = registry.byId(id);
+      const unit = row === undefined ? undefined : workspaceConfigOf(config, row);
+      if (
+        plugins === undefined ||
+        row === undefined ||
+        unit === undefined ||
+        cut.signal.aborted ||
+        !passedOver(row)
+      ) {
+        return;
+      }
+      const timer = setTimeout(() => cut.abort(), PLUGIN_PASS_WITHIN_MS);
+      try {
+        await passPlugins(unit, logger.child({ slug: row.slug }), {
+          previewThread,
+          over,
+          plugins: plugins.of(row),
+          tellsNotices: clock.now().getTime() - startedAt >= NOTICES_AFTER_START_MS,
+          ending: cut.signal,
+        });
+      } catch (error) {
+        logger.error(
+          { err: error, slug: row.slug },
+          "a quiet workspace's plugins were not passed over",
+        );
+      } finally {
+        clearTimeout(timer);
+      }
+    }).finally(() => {
+      pluginPasses.delete(id);
+    });
+    pluginPasses.set(id, { cut, done });
   };
 
   /** Runs a step for a workspace after whatever is under way for it; never rejects. */
@@ -338,7 +420,7 @@ export async function startWorkspacesWorker(
             return "passed" as const;
           }
           beginning.add(id);
-          const unit = await open(current);
+          const unit = await open(current, false);
           return unit === undefined || unit === "passed" ? unit : { unit, row: current };
         });
         if (started === "passed") {
@@ -393,7 +475,7 @@ export async function startWorkspacesWorker(
           return;
         }
         try {
-          const unit = await open(row);
+          const unit = await open(row, true);
           if (unit !== undefined && unit !== "passed") {
             const hurried = new Promise<void>((resolve) => {
               hurry.set(id, resolve);
@@ -404,6 +486,7 @@ export async function startWorkspacesWorker(
             await Promise.race([unit.passed(), hurried]);
             hurry.delete(id);
             await unit.close();
+            passPluginsOf(id);
           }
         } catch (error) {
           logger.error({ err: error, slug: row.slug }, "a quiet workspace's pass failed");
@@ -437,6 +520,10 @@ export async function startWorkspacesWorker(
   const unsubscribe = registry.onChange((changes) => {
     for (const change of changes) {
       failed.delete(change.id);
+      if (change.after?.state !== "active") {
+        // Suspended, or on its way out: a plugin at work in it is not waited for.
+        pluginPasses.get(change.id)?.cut.abort();
+      }
       settle(change.id);
     }
   });
@@ -476,6 +563,9 @@ export async function startWorkspacesWorker(
       }
       closed = true;
       ending.abort();
+      for (const { cut } of pluginPasses.values()) {
+        cut.abort();
+      }
       for (const go of hurry.values()) {
         go();
       }
@@ -487,11 +577,17 @@ export async function startWorkspacesWorker(
       // and after them what they were handed: the thread they draw with, and what told of the
       // workspaces, which a step may still read while it ends.
       await Promise.all([...lanes.values()]);
-      await Promise.all([...units.keys()].map(shut));
+      await Promise.all([
+        ...[...units.keys()].map(shut),
+        ...[...pluginPasses.values()].map(({ done }) => done),
+      ]);
       if (options.previewThread === undefined) {
         await previewThread.close();
       }
       await listener.close();
+      if (options.plugins === undefined) {
+        await plugins?.close();
+      }
       if (control !== undefined) {
         await registry.close();
         await control.close();

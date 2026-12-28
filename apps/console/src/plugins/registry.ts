@@ -305,11 +305,26 @@ const problemsOf = (entry: Entry): string[] =>
     ? entry.problems
     : [...entry.problems, entry.schemaProblem.said];
 
+/** Refuses what would run a plugin's code in a workspace that is suspended (ADR-0361). */
+export class PluginsSuspendedError extends Error {
+  readonly code = "workspace.suspended";
+
+  constructor() {
+    super("This workspace is suspended: it can be read, and no plugin runs in it.");
+    this.name = "PluginsSuspendedError";
+  }
+}
+
 export interface PluginsOptions {
   readonly database: Database;
   readonly workspace: () => Promise<WorkspaceRecord>;
   /** The host plugin code runs in; none where the deployment has no plugins directory. */
   readonly host: PluginHost | undefined;
+  /**
+   * Whether the workspace is suspended (ADR-0361): the installs are read as they stand, with
+   * nothing written of them, and what would run a plugin's code is refused.
+   */
+  readonly suspended?: boolean | undefined;
   readonly discovery: Discovery;
   /** The memory a plugin's thread may hold, in megabytes. */
   readonly memoryMb: number;
@@ -772,6 +787,9 @@ export class Plugins {
           );
         }
       }
+    }
+    if (this.options.suspended === true) {
+      return;
     }
     // The installs: a new version that asks more than was consented to waits; a plugin that
     // failed while enabled is said so on the board.
@@ -1834,6 +1852,9 @@ export class Plugins {
   }
 
   private host(): PluginHost {
+    if (this.options.suspended === true) {
+      throw new PluginsSuspendedError();
+    }
     const host = this.options.host;
     if (host === undefined) {
       throw new PluginRefusal("plugin.unavailable", "the console has no plugin host");

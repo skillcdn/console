@@ -134,7 +134,11 @@ export const BY_QUERY: Readonly<Record<string, Kind | null>> = {
   wait: null,
 };
 
-/** What a plugin's routes are answered with: no plugin runs where a deployment holds several workspaces, so nobody has one. */
+/**
+ * What a plugin's routes are answered with: the deployment this list is asked of names no
+ * `PLUGINS_DIR`, so nobody has one. `src/tenancy/plugins.int.test.ts` asks one plugin in two
+ * workspaces what it keeps of each (ADR-0372).
+ */
 export const OF_A_PLUGIN = /^\/api\/v1\/plugins\/:key(?:\/|$)/;
 
 const png = () => ({ name: "a.png", type: "image/png", bytes: tinyPng() });
@@ -480,7 +484,7 @@ export const paramsOf = (path: string) =>
     before: path.slice(0, match.index),
   }));
 
-/** What a parameter stands for: what the route says, or its place; nothing of a plugin stands for anything while none runs. */
+/** What a parameter stands for: what the route says, or its place; nothing of a plugin stands for anything where none is installed. */
 export const standsFor = (route: Route, name: string, before: string) =>
   GIVEN[route.key]?.params?.[name] ??
   (OF_A_PLUGIN.test(route.path)

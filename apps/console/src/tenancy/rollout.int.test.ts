@@ -187,8 +187,9 @@ describe("migrate, over the workspaces of a deployment", () => {
       behind: ["globex", "wonka"],
       making: ["umbrella"],
       deleting: 1,
-      pluginUpgrades: "none: no plugin runs over several workspaces",
     });
+    // This image carries no plugin: the line says nothing of any.
+    expect(first.lines.at(-1)).not.toHaveProperty("pluginUpgrades");
     const acme = await rowOf("acme");
     expect(acme).toMatchObject({ schemaVersion: LATEST, state: "active" });
     expect(acme.migratedAt).not.toBeNull();

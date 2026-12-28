@@ -487,6 +487,16 @@ export async function upgradeInstall(
   });
 }
 
+/** Whether any plugin is enabled in the database's workspace. */
+export async function anyPluginEnabled(database: Database): Promise<boolean> {
+  const rows = await drizzleOf(database)
+    .select({ key: pluginInstalls.key })
+    .from(pluginInstalls)
+    .where(eq(pluginInstalls.state, "enabled"))
+    .limit(1);
+  return rows.length > 0;
+}
+
 /** How much of what went wrong with a plugin its event keeps. */
 const MAX_PLUGIN_PROBLEM_LENGTH = 500;
 

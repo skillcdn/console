@@ -28,7 +28,7 @@ Whoever writes a plugin reads the manifest and the server module first, and each
 | [The board](plugins/board.md) | Tasks, decisions, comments, documents and notifications a plugin leaves on the board, and in which project |
 | [Notices](plugins/notices.md) | What a plugin has to say to a member on the front page, an account to link or a connection that broke: `notices` in the manifest, `ctx.console.notices`, whom one is for, the notification told once |
 | [Events, hooks and jobs](plugins/events-hooks-and-jobs.md) | The events a plugin emits; hooks on the console's events and other plugins', their order and retries; jobs, their schedule and a failure |
-| [The host and a plugin's lifecycle](plugins/host-and-lifecycle.md) | Installed, enabled, needs consent, orphaned, purged, upgrades; the process its code runs in with its memory and time; the environment variables |
+| [The host and a plugin's lifecycle](plugins/host-and-lifecycle.md) | Installed, enabled, needs consent, orphaned, purged, upgrades; the process its code runs in with its memory and time; a deployment that holds several workspaces; the environment variables |
 | [Security and limits](plugins/security-and-limits.md) | What a plugin can never do and what the frame is held to; every limit with its number and every refusal's code |
 | [REST and the command](plugins/rest-and-command.md) | The routes under `/api/v1/plugins`, who asks each and what it refuses; what `console plugin <key>` prints |
 | [The frame](plugins/the-frame.md) | The document a page or a widget is shown in: its headers, `sandbox`, `script-src`, fonts, links and pop-ups, its height |

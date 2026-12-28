@@ -63,7 +63,7 @@ export async function filesKeptElsewhere(
   return rows.map((row) => ({ sha256: row.sha256, month: row.month ?? undefined }));
 }
 
-/** Whether a plugin is enabled on the board: none runs where a deployment holds several workspaces. */
+/** Whether a plugin is enabled on the board: it goes on where the deployment's image carries it (ADR-0372). */
 export async function pluginsEnabled(database: Database): Promise<boolean> {
   const [row] = await drizzleOf(database)
     .select({ key: pluginInstalls.key })

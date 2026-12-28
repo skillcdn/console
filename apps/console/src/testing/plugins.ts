@@ -112,3 +112,6 @@ export const CLUB_PLUGIN_DIR = fileURLToPath(new URL("./fixtures/plugin-club/", 
 export const LEDGER_PLUGIN_DIR = fileURLToPath(
   new URL("./fixtures/plugin-ledger/", import.meta.url),
 );
+
+/** The fixture that keeps something of its workspace in every place a plugin may, for the tests of several workspaces (ADR-0372). */
+export const KIOSK_PLUGIN_DIR = fileURLToPath(new URL("./fixtures/plugin-kiosk/", import.meta.url));

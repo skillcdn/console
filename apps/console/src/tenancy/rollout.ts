@@ -7,6 +7,7 @@ import {
   listWorkspaceRows,
   noteWorkspaceMigrated,
   noteWorkspaceSchema,
+  type WorkspaceRow,
 } from "../db/control/workspaces.js";
 import {
   MIGRATE_ROLE_LOCK_WAIT_MS,
@@ -16,16 +17,24 @@ import {
 } from "../db/migrate.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
+import { upgradePlugins } from "../roles/migrate.js";
 import { APP_NAME } from "../version.js";
 import { wordsToFinish } from "./half-made.js";
 import { openWorkspaceKeys } from "./keys.js";
+import {
+  openWorkspacesPlugins,
+  type WorkspacesPlugins,
+  type WorkspacesPluginsOptions,
+} from "./plugins.js";
 import { wordsOf } from "./provision.js";
 import { severalAtATime } from "./several.js";
+import { workspaceConfigOf } from "./unit-config.js";
 
 // A rollout over the workspaces of a deployment (ADR-0369): what `migrate` does after the control
 // database is at this build's schema. It writes the version it brings every workspace to, so that
 // no build but this one makes a workspace from then on, and then migrates each workspace's
-// database as `migrate` migrates a console's one, a few at a time. One that fails is left behind
+// database as `migrate` migrates a console's one, a few at a time, its plugins' migrations and the
+// upgrades of their records after its own (ADR-0372). One that fails is left behind
 // and said; the others are not kept waiting for it, and a run after this one goes on with it.
 // The version is only ever moved forward: a build older than the one that last rolled out
 // migrates nothing and writes nothing, as `migrate` over a console's database that is ahead. One
@@ -48,6 +57,8 @@ export interface RolloutOptions {
   readonly clock?: Clock | undefined;
   /** The migrations this build ships, oldest first: its journal's, or what a test has stand for another build's. */
   readonly ships?: readonly string[] | undefined;
+  /** The compiled plugin host, and how long one gets to start, for tests. */
+  readonly plugins?: Pick<WorkspacesPluginsOptions, "hostEntry" | "startMs"> | undefined;
 }
 
 /**
@@ -73,7 +84,15 @@ export async function rollOutWorkspaces(
     maxConnections: ROLLOUT_AT_A_TIME,
     applicationName: `${APP_NAME}-migrate`,
   });
+  let plugins: WorkspacesPlugins | undefined;
   try {
+    // A directory that is not there is a setting at fault, said before anything is written.
+    plugins = await openWorkspacesPlugins(config, {
+      control,
+      logger,
+      rollout: true,
+      ...options.plugins,
+    });
     // Before any workspace is read: one made from here on is made by this build, or not at all,
     // and one made until now is in the list below.
     const stands = await moveSchemaTarget(control, { ships, now: clock.now() });
@@ -94,6 +113,32 @@ export async function rollOutWorkspaces(
     }
     const behind: string[] = [];
     let migrated = 0;
+    let steps = 0;
+    const pluginsBehind: Record<string, readonly string[]> = {};
+    /**
+     * The upgrades of the plugins a workspace has on, a line of their own beside the workspace's.
+     * A plugin that fails is that workspace's, which is served without it, and leaves its other
+     * plugins and every other workspace's as they are: the rollout is not held for it, as
+     * `migrate` over one console is not. Rejects where they could not be run at all, another
+     * run holding the migrations' lock among it: the run is to be made again.
+     */
+    const upgradePluginsOf = async (row: WorkspaceRow): Promise<void> => {
+      const unit = workspaceConfigOf(config, row);
+      if (plugins === undefined || unit === undefined) {
+        return;
+      }
+      const upgraded = await upgradePlugins(
+        unit,
+        logger.child({ slug: row.slug }),
+        undefined,
+        lockWaitMs,
+        plugins.of(row),
+      );
+      steps += upgraded.steps;
+      if (upgraded.failed.length > 0) {
+        pluginsBehind[row.slug] = upgraded.failed;
+      }
+    };
     /**
      * Writes into the row of a workspace left behind the schema its database is found at, where
      * that can be read: `admin workspace list` then says of it what its database says, and not
@@ -174,6 +219,7 @@ export async function rollOutWorkspaces(
         } else {
           logger.error({ ...said, left: indexes.failed }, "workspace migrated");
         }
+        await upgradePluginsOf(row);
       } catch (error) {
         behind.push(row.slug);
         logger.error({ slug: row.slug, why: wordsOf(error) }, "workspace left behind");
@@ -182,8 +228,8 @@ export async function rollOutWorkspaces(
     });
     behind.sort();
     // The line whoever rolls a version out reads: how many workspaces this run brought to the
-    // target, and each one it could not, by name. No plugin runs over several workspaces in this
-    // build, so no upgrade of a plugin's records is run either, and the line says so.
+    // target, and each one it could not, by name; and how many steps of the plugins' upgrades
+    // ran, with the plugins left behind their code, by the workspace they are on in.
     const said = {
       target,
       workspaces: rows.length,
@@ -191,7 +237,7 @@ export async function rollOutWorkspaces(
       behind,
       making: making.map((row) => row.slug),
       deleting: rows.filter((row) => row.state === "deleting").length,
-      pluginUpgrades: "none: no plugin runs over several workspaces",
+      pluginUpgrades: plugins === undefined ? undefined : { steps, behind: pluginsBehind },
     };
     if (behind.length === 0) {
       logger.info(said, "workspaces migrated");
@@ -200,6 +246,7 @@ export async function rollOutWorkspaces(
     }
     return { left: behind.length };
   } finally {
+    await plugins?.close();
     await control.close();
   }
 }

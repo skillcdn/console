@@ -184,7 +184,11 @@ src/
                  records.ts (the record store: a collection's rules, the quotas, reads by role and
                  project, versions, links, files, export and purge), sql.ts (a plugin's schema and
                  login role: made, its password drawn at boot, its migrations applied as the role, its
-                 statements run on the role's pool within the bounds, dropped on purge), rate.ts (a bound
+                 statements run on the role's pool within the bounds, dropped on purge), sql-roles.ts
+                 (who makes that role: the console's own user, or a port where several workspaces are
+                 held), catalogue.ts (the packages read once for every workspace of a process, with
+                 what their modules declare) and host-room.ts (the places a process has for hosts,
+                 the idle one unused the longest ended for the next, ADR-0372), rate.ts (a bound
                  a minute by key: the webhooks a plugin takes, its outbound requests), skills.ts (a
                  plugin's skills as a pack of its own, located at its package and read as a local
                  pack), board.ts (the board as a plugin reaches it through ctx.console: by capability
@@ -253,7 +257,9 @@ src/
                  (`migrate` over every workspace, ADR-0369), unit-config.ts (one workspace as a
                  role reads a console), rotation.ts (the rotation of one workspace's own
                  secret), worker.ts (the jobs of the workspaces in use, and a pass over the
-                 quiet ones), front-door.ts (the origin of PUBLIC_URL: the provider's flow
+                 quiet ones), plugins.ts and plugin-roles.ts (the plugins of a deployment as
+                 one workspace is handed them, and the roles made for them, ADR-0372),
+                 front-door.ts (the origin of PUBLIC_URL: the provider's flow
                  run once for every workspace, ADR-0362) and tickets.ts (the ticket it hands
                  a workspace, sealed and opened)
   errors.ts      the base class of errors that cross a boundary, with their stable code
@@ -373,6 +379,10 @@ Whom a request is made as is part of what a test of a permission says, so it is 
 - `src/tenancy/serve.int.test.ts` runs the `api` role over a deployment of three workspaces and asks it over a socket, naming a host ([ADR-0361](../../docs/adr/workspaces.md)):
   each host answered from its own database as its own role, one build for many first requests, a unit closed when unused and when the process keeps as many as it may, a suspended workspace, one taken away under an open stream, one behind the schema and one whose role reaches what is not its own refused alone;
   the headers a stranger sends, a proxy's forwarded host, the control database away, a start before `migrate`, and no session left at any database after the shutdown.
+  `src/tenancy/plugins.int.test.ts` runs one plugin in several workspaces of one process ([ADR-0372](../../docs/adr/workspaces.md)), `src/testing/fixtures/plugin-kiosk`, which keeps, asks, is asked and may be told to fall:
+  its settings, records, tables, files, answers, webhooks, hooks, jobs and notices each its own workspace's, a flood or a crash in one with the other answering meanwhile, one that disables it, a rollout to its next version, and nothing left of a workspace taken away.
+  `src/tenancy/plugin-roles.int.test.ts` holds the roles such a plugin signs in as, refused at another workspace's database and at the control database;
+  `src/plugins/host-room.test.ts` and `src/plugins/host-on-demand.int.test.ts` the places a process has for hosts, without a workspace and with real ones.
   `src/tenancy/units.test.ts` and `src/tenancy/front.test.ts` hold the same rules without a database, over units a test makes.
 - `src/workspaces-isolation.int.test.ts` knocks at one workspace as everybody of another ([ADR-0371](../../docs/adr/workspaces.md)), two of them seeded alike over real databases and served by the `api` role:
   every route the process registers, asked with a session, a token and a runner's command of the other's, and for each thing of the other's it can name, answered as a made-up sign-in and a made-up id are, with the other's whole database the same after;

@@ -1,0 +1,8 @@
+{
+  "name": "console-plugin-kiosk",
+  "version": "0.0.1",
+  "private": true,
+  "description": "A fixture: a plugin that keeps something of its workspace in every place a plugin may.",
+  "license": "MIT",
+  "type": "module"
+}

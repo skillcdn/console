@@ -1,0 +1,55 @@
+{
+  "key": "kiosk",
+  "name": { "en": "Kiosk" },
+  "description": {
+    "en": "Keeps something of its workspace in every place a plugin may, for the tests of several workspaces."
+  },
+  "pluginApi": 1,
+  "server": "server/index.js",
+  "web": "server/web",
+  "migrations": "migrations",
+  "dataVersion": 2,
+  "capabilities": [
+    "board:read",
+    "endpoints",
+    "events:console",
+    "files",
+    "jobs",
+    "outbound:api.example.test",
+    "storage:sql"
+  ],
+  "roles": {
+    "visitor": {
+      "name": { "en": "Visitor" },
+      "description": { "en": "Comes to the kiosk." }
+    }
+  },
+  "defaultRole": "visitor",
+  "board": { "needs": "none" },
+  "settings": [
+    {
+      "key": "sign",
+      "type": "text",
+      "name": { "en": "Sign" },
+      "description": { "en": "What stands over the kiosk." },
+      "default": "Kiosk",
+      "max": 40
+    },
+    {
+      "key": "token",
+      "type": "secret",
+      "name": { "en": "Token" },
+      "description": { "en": "What the outbound requests carry, and the webhook is signed with." }
+    }
+  ],
+  "menu": { "group": "operations" },
+  "pages": [{ "key": "counter", "name": { "en": "Counter" }, "level": "workspace" }],
+  "notices": [
+    {
+      "key": "opening",
+      "name": { "en": "The kiosk opens" },
+      "description": { "en": "Come and see." },
+      "page": "counter"
+    }
+  ]
+}

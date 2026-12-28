@@ -75,9 +75,10 @@ describe("a deployment of one console", () => {
         WORKSPACE_POOL_MAX: "2",
         WORKSPACE_IDLE_SECONDS: "60",
         WORKSPACES_AWAKE_AT_MOST: "10",
+        WORKSPACES_PLUGIN_HOSTS_AT_MOST: "3",
       }),
     ).toEqual([
-      "WORKSPACE_POOL_MAX, WORKSPACE_IDLE_SECONDS, WORKSPACES_AWAKE_AT_MOST: read only with CONTROL_DATABASE_URL set",
+      "WORKSPACE_POOL_MAX, WORKSPACE_IDLE_SECONDS, WORKSPACES_AWAKE_AT_MOST, WORKSPACES_PLUGIN_HOSTS_AT_MOST: read only with CONTROL_DATABASE_URL set",
     ]);
   });
 });
@@ -95,6 +96,7 @@ describe("a deployment that holds several workspaces", () => {
         idleMs: 300_000,
         awakeAtMost: 100,
         adopt: { databaseUrl: undefined, secret: undefined },
+        pluginHostsAtMost: 8,
       },
       database: { poolMax: 10, ca: undefined },
       auth: { secret: signIn.AUTH_SECRET, previousSecret: undefined },
@@ -129,9 +131,9 @@ describe("a deployment that holds several workspaces", () => {
     ]);
   });
 
-  it("refuses what would let anyone into every workspace at once, and plugins", () => {
+  it("refuses what would let anyone into every workspace at once", () => {
     expect(problemsOf({ ...workspaces, ADMINS: "ada" })).toEqual([
-      "ADMINS: not read with CONTROL_DATABASE_URL, where who is in a workspace is listed in it and no plugin runs",
+      "ADMINS: not read with CONTROL_DATABASE_URL, where who is in a workspace is listed in it",
     ]);
     expect(
       problemsOf({
@@ -139,10 +141,9 @@ describe("a deployment that holds several workspaces", () => {
         GOOGLE_CLIENT_ID: "123-example.apps.googleusercontent.com",
         GOOGLE_CLIENT_SECRET: "client-secret-of-the-client",
         GOOGLE_WORKSPACE_DOMAIN: "example.com",
-        PLUGINS_DIR: "/plugins",
       }),
     ).toEqual([
-      "GOOGLE_WORKSPACE_DOMAIN, PLUGINS_DIR: not read with CONTROL_DATABASE_URL, where who is in a workspace is listed in it and no plugin runs",
+      "GOOGLE_WORKSPACE_DOMAIN: not read with CONTROL_DATABASE_URL, where who is in a workspace is listed in it",
     ]);
     // Built from parts, so that the secret scan does not take a fixture for a key.
     const armor = (what: string) => `-----${what} RSA PRIVATE KEY-----`;
@@ -154,7 +155,7 @@ describe("a deployment that holds several workspaces", () => {
         GITHUB_ORG: "acme",
       }),
     ).toEqual([
-      "GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY, GITHUB_ORG: not read with CONTROL_DATABASE_URL, where who is in a workspace is listed in it and no plugin runs",
+      "GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY, GITHUB_ORG: not read with CONTROL_DATABASE_URL, where who is in a workspace is listed in it",
     ]);
   });
 
@@ -175,6 +176,7 @@ describe("a deployment that holds several workspaces", () => {
       idleMs: 300_000,
       awakeAtMost: 100,
       adopt: { databaseUrl: undefined, secret: undefined },
+      pluginHostsAtMost: 8,
     });
     for (const pattern of [
       "console.example.com",
@@ -242,6 +244,11 @@ describe("a deployment that holds several workspaces", () => {
     ).toMatchObject({ database: { url: "postgresql:///console?host=/var/run/postgresql" } });
   });
 
+  it("reads the plugins the operator installed, which every workspace turns on for itself", () => {
+    const deployment = loadDeployment({ ...workspaces, PLUGINS_DIR: "/plugins" }, noFiles);
+    expect(holdsWorkspaces(deployment) && deployment.plugins.dir).toBe("/plugins");
+  });
+
   it("reads what a process keeps of a workspace: its connections, how long, and how many at once", () => {
     const deployment = loadDeployment(
       {
@@ -249,6 +256,7 @@ describe("a deployment that holds several workspaces", () => {
         WORKSPACE_POOL_MAX: "2",
         WORKSPACE_IDLE_SECONDS: "60",
         WORKSPACES_AWAKE_AT_MOST: "10",
+        WORKSPACES_PLUGIN_HOSTS_AT_MOST: "3",
       },
       noFiles,
     );
@@ -256,11 +264,13 @@ describe("a deployment that holds several workspaces", () => {
       poolMax: 2,
       idleMs: 60_000,
       awakeAtMost: 10,
+      pluginHostsAtMost: 3,
     });
     for (const [name, values] of [
       ["WORKSPACE_POOL_MAX", ["0", "-1", "201", "some", "1.5"]],
       ["WORKSPACE_IDLE_SECONDS", ["0", "-1", "86401", "soon"]],
       ["WORKSPACES_AWAKE_AT_MOST", ["0", "-1", "10001", "all"]],
+      ["WORKSPACES_PLUGIN_HOSTS_AT_MOST", ["0", "1", "1001", "all"]],
     ] as const) {
       for (const value of values) {
         const [problem, ...more] = problemsOf({ ...workspaces, [name]: value });
@@ -275,6 +285,8 @@ describe("a deployment that holds several workspaces", () => {
     const fitting: Record<string, string>[] = [
       { WORKSPACE_POOL_MAX: "19" },
       { WORKSPACE_POOL_MAX: "15", WORKER_IN_PROCESS: "true" },
+      { WORKSPACE_POOL_MAX: "11", WORKER_IN_PROCESS: "true", PLUGINS_DIR: "/plugins" },
+      { WORKSPACE_POOL_MAX: "19", PLUGINS_DIR: "/plugins" },
       { WORKSPACE_POOL_MAX: "3", WORKSPACE_CONNECTION_LIMIT: "4" },
     ];
     for (const fits of fitting) {
@@ -289,6 +301,14 @@ describe("a deployment that holds several workspaces", () => {
     ]);
     expect(problemsOf(holding({ WORKSPACE_POOL_MAX: "16", WORKER_IN_PROCESS: "true" }))).toEqual([
       "WORKSPACE_POOL_MAX: one process would hold 21 connections to a workspace's database (16 of its pool, 1 that listens and 4 for the worker's work), and WORKSPACE_CONNECTION_LIMIT lets its user hold 20",
+    ]);
+    // The plugins' pass is apart from the other jobs', over connections of its own.
+    expect(
+      problemsOf(
+        holding({ WORKSPACE_POOL_MAX: "12", WORKER_IN_PROCESS: "true", PLUGINS_DIR: "/plugins" }),
+      ),
+    ).toEqual([
+      "WORKSPACE_POOL_MAX: one process would hold 21 connections to a workspace's database (12 of its pool, 1 that listens and 8 for the worker's work), and WORKSPACE_CONNECTION_LIMIT lets its user hold 20",
     ]);
   });
 

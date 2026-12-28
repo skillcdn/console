@@ -735,7 +735,7 @@ async function takeOver(
       }
       if (await pluginsEnabled(database)) {
         notes.push(
-          "its plugins do not run where a deployment holds several workspaces: what they keep stays in its database",
+          "its plugins go on where the deployment's PLUGINS_DIR has them: what they keep stays in its database either way",
         );
       }
     } finally {

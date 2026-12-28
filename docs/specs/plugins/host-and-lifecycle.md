@@ -60,6 +60,29 @@ It is said, though: `problems` on `GET /api/v1/plugins` names the data version o
   `WORKER_IN_PROCESS` means one set of hosts.
   Each host is a Node process of about 49 MiB beside its plugin's thread (Node 24, under the permission model).
 
+## Several workspaces
+
+Where a deployment holds several workspaces ([ADR-0372](../../adr/workspaces.md)), everything on these pages is a workspace's own: its installs, consent, settings, secrets, grants, records, schema, events, cursors and jobs are in its database, and a plugin on in two workspaces knows nothing of the one in the other.
+What differs is how the hosts are kept:
+
+- `PLUGINS_DIR` is the deployment's, read once a process, with what each server module declares, in a host that is handed nothing of any workspace and is ended after.
+  A module that did not load is tried again after a minute.
+- A host is one plugin's in one workspace, started by the first call into it, a command, a query, an endpoint, a hook or a job, and ended with that workspace's connections, when nobody uses it.
+  Where the `api` does the worker's work, a plugin's hooks and jobs have a host beside the one its commands are answered from.
+- A process has at most `WORKSPACES_PLUGIN_HOSTS_AT_MOST` hosts up at once, every workspace's together, and one workspace at most half of them, two at least.
+  Past that the host that was called longest ago, of those in which nothing runs, is ended for the next; the plugin notices nothing but that its module is loaded again, as after any restart.
+  A call that finds every host at work waits ten seconds at most, beside its own time, and is refused `plugin.unavailable`.
+- A host that ended by itself is started again by the next call after its wait, which doubles to thirty seconds and begins anew once a host was up for as long.
+- A hook or a job that found no place, or was cut off as the process ended its work for the workspace, has failed at nothing: no try is counted, no event says so, and the next pass runs it.
+  Such an end waits ten seconds for what runs.
+- A workspace in use has its hooks and jobs by the same timers as one console's.
+  A quiet one has a pass every five minutes, apart from the pass of its other jobs, four workspaces at a time and ten minutes each at most; a plugin's job that is due more often runs once a pass there.
+- A suspended workspace lists its plugins as they stand and runs none of their code: a query and an endpoint are refused `workspace.suspended`, as a command is, and no hook or job runs until it is served again.
+- `migrate` runs each workspace's plugin migrations and `upgrades` after its own schema, with the line `plugin upgrades applied` for each, and its last line sums them up (`pluginUpgrades`, with the plugins left behind by workspace).
+  A plugin that fails is left behind in that workspace alone.
+  Where they could not be run at all, the migrations' lock held by another run among it, the workspace is one of those left behind and the role ends with `1`.
+- The failure of a plugin that is enabled is told on a workspace's board once a process, however often the workspace is opened.
+
 ## Environment
 
 | Variable | Default | Meaning |
@@ -67,6 +90,7 @@ It is said, though: `problems` on `GET /api/v1/plugins` names the data version o
 | `PLUGINS_DIR` | unset | the directory of the installed plugins; unset, the console has no plugins, spawns no host and answers `GET /api/v1/plugins` with none |
 | `PLUGIN_FILE_BYTES_AT_MOST` | unset | the bytes a plugin's files may hold together; unset, no bound |
 | `PLUGIN_MEMORY_MB_AT_MOST` | 256 | the memory a plugin's thread may hold |
+| `WORKSPACES_PLUGIN_HOSTS_AT_MOST` | 8 | where a deployment holds several workspaces, how many hosts a process has up at once, every workspace's together; two at least |
 
 Plugin pages need `PUBLIC_URL`, as signing in does; `ctx.console.workspace().url` and `ctx.endpoints.url` read it too.
 The preview console (`pnpm dev:plugins`) answers as the console's own version, so that the real `console` command signs in to it (`console login --url <its address>`) and runs a plugin's commands as an agent would, and serves the bundles uncached.

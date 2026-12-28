@@ -14,6 +14,11 @@ import { APP_NAME } from "../version.js";
 import { createFront } from "./front.js";
 import { createFrontDoor, type FrontDoorOptions } from "./front-door.js";
 import { frontDoorHostOf } from "./host.js";
+import {
+  openWorkspacesPlugins,
+  type WorkspacesPlugins,
+  type WorkspacesPluginsOptions,
+} from "./plugins.js";
 import { openRegistry, type RegistryOptions, type WorkspaceRegistry } from "./registry.js";
 import { createUnits, type UnitsOptions, WorkspaceUnserved } from "./units.js";
 import {
@@ -53,6 +58,10 @@ export interface WorkspacesApiOptions {
       >
     | undefined;
   readonly openAgainAfterMs?: number | undefined;
+  /** The compiled plugin host, how long one gets to start and the way out of the plugins' requests, for tests. */
+  readonly plugins?:
+    | Pick<WorkspacesPluginsOptions, "hostEntry" | "startMs" | "outbound">
+    | undefined;
 }
 
 /**
@@ -111,6 +120,17 @@ async function serveUntil(
     applicationName: `${APP_NAME}-api`,
     over: stop.over,
   });
+  // The plugins the image carries, read once for every unit and for the jobs (ADR-0372).
+  let plugins: WorkspacesPlugins | undefined;
+  try {
+    plugins = await openWorkspacesPlugins(config, { control, logger, ...options.plugins });
+  } catch (error) {
+    stop.failed(error);
+    await control.close();
+    throw error;
+  }
+  // Their modules are read while the registry is: a workspace asked for meanwhile waits for them.
+  void plugins?.catalogue.warm();
   // One thread of previews for every unit (ADR-0287), started by the first picture drawn, which
   // takes the workspaces in turn; the previews themselves are each unit's own.
   const previewThread = new PreviewThread({ worker: PREVIEW_WORKER, logger });
@@ -141,6 +161,7 @@ async function serveUntil(
     config,
     logger,
     shared: { web, previewThread, over: stop.over },
+    plugins: plugins?.of,
     signIn: (workspace) => door.signInFor(workspace),
     noteActive: (id, now) => noteWorkspaceActive(control, id, now),
     databases: () => registry?.all().map((one) => one.databaseName) ?? [],
@@ -210,6 +231,7 @@ async function serveUntil(
       logger,
       registry,
       previewThread,
+      plugins,
       over: stop.over,
       ...options.worker,
     });
@@ -248,6 +270,7 @@ async function serveUntil(
     await worker?.close();
     await registry?.close();
     await units.close();
+    await plugins?.close();
     await previewThread.close();
     await control.close();
     throw error;
@@ -278,6 +301,7 @@ async function serveUntil(
   await units.close();
   await jobsEnded;
   await registry?.close();
+  await plugins?.close();
   await previewThread.close();
   await control.close();
   logger.info("shutdown complete");

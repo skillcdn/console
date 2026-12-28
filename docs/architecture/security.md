@@ -38,6 +38,7 @@
   in a thread within bounds, its calls on `ctx` four at once and the plugins together half the database's pool ([ADR-0239](../adr/plugins.md)), and reaches the console only through capabilities an administrator consented to and roles they granted; its pages run sandboxed with no session;
   everything it does is attributed to it on the board, and held to its board project and the projects it is placed on, for a person to what the person may see, a requester's own decision apart ([ADR-0050](../adr/plugins.md),
   [ADR-0080](../adr/plugin-permissions.md), [specs/plugins/security-and-limits.md](../specs/plugins/security-and-limits.md)).
+  Where a deployment holds several workspaces, a host is one workspace's and never two's, and a plugin's database role is let in at that workspace's database alone ([ADR-0372](../adr/workspaces.md)).
   A plugin's jobs are seen: each with its last run, its outcome and its next time on `GET /api/v1/plugins/<key>`, and one that failed twice running is a problem of its plugin until it goes well again ([ADR-0128](../adr/plugins.md));
   `console serve` carries the files of a plugin's frame with no token, so that a plugin's pages are drawn on a console of one's own.
 - **Agent accounts:** an agent account is a member under the same rules as a person, with a manager it reports to, and an administrator only where an administrator or the operator's grant made it one ([ADR-0180](../adr/agent-accounts.md)):

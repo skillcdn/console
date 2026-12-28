@@ -59,6 +59,7 @@ On the smallest install ([README.md](README.md#the-smallest-install-and-a-closed
    ```
 
    The board that was live is kept, as after every restore ([upgrading.md](upgrading.md#restoring-a-backup)), and all of the copy belongs to this console, whichever role it was read as.
+   A plugin goes on with what it kept once your image carries it ([Plugins in the image](README.md#plugins-in-the-image)): one with a schema of its own is given what the copy holds of it as the console starts.
 
 3. **Give the console the workspace's secret** as the one before its own, and seal everything again under its own:
 
@@ -145,6 +146,6 @@ Then go on with that database: the console stays stopped from its backup on, or 
 - **Its secret.** What it keeps sealed is sealed again under a secret drawn for the workspace, and the one it came with is kept no more.
   Nobody is signed out by that, and nothing has to be entered again.
 - **Who is let in.** A workspace reads no `GITHUB_ORG`, no `GOOGLE_WORKSPACE_DOMAIN` and no `ADMINS`: everybody who is in stays in, listed as members are, and whoever the organization or the domain would have let in later is let in by an administrator, on the People page.
-- **Its plugins** do not run in a deployment of several workspaces.
-  What they keep stays in the workspace's database, and goes along where it leaves again.
+- **Its plugins** are those the deployment's image carries ([Plugins in the image](README.md#plugins-in-the-image)): one that was on goes on with what it kept where the image has it.
+  What the others keep stays in the workspace's database, and goes along where it leaves again.
 - **Its other settings** are the deployment's from then on: the provider's app, the bounds, the address of the skills.

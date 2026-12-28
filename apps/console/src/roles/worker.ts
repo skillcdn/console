@@ -2,6 +2,7 @@ import { systemClock } from "../adapters/system-clock.js";
 import { createSecrets } from "../auth/secrets.js";
 import { type Config, WORKER_POOL_MAX } from "../config/config.js";
 import { createDatabase, type Database } from "../db/client.js";
+import { anyPluginEnabled } from "../db/queries/plugins.js";
 import { Archivist } from "../jobs/archivist.js";
 import { BoardWakes } from "../jobs/board-wakes.js";
 import { BoundsWatch } from "../jobs/bounds-watch.js";
@@ -12,6 +13,8 @@ import { RunCloser } from "../jobs/run-closer.js";
 import { RunnerWatch } from "../jobs/runner-watch.js";
 import { TranscriptArchivist } from "../jobs/transcript-archivist.js";
 import type { Logger } from "../logger.js";
+import type { SharedPlugins } from "../plugins/catalogue.js";
+import type { Plugins } from "../plugins/registry.js";
 import type { BlobStore } from "../ports/blob-store.js";
 import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
 import type { PreviewThread } from "../previews/thread.js";
@@ -23,6 +26,7 @@ import {
   blobStoreOf,
   ORGANIZATION_SYNC_INTERVAL_MS,
   organizationOf,
+  passPluginStreams,
   pluginsOf,
   startPluginStreams,
   workspaceResolver,
@@ -33,6 +37,11 @@ import { memberReadingsOf, workspaceDirectoryOf } from "./member-readings.js";
 const JANITOR_INTERVAL_MS = 15 * 60_000;
 /** How often what was done or dropped long enough ago is put away (ADR-0029). */
 const ARCHIVE_INTERVAL_MS = 60 * 60_000;
+/**
+ * How long the plugins' hooks and jobs under way get to finish as a process that holds several
+ * workspaces ends its work for one, before their hosts are ended: what is cut off runs again.
+ */
+export const PLUGINS_FINISH_WITHIN_MS = 10_000;
 /** How often a run not heard from for long enough is ended (ADR-0041). */
 const RUN_CLOSE_INTERVAL_MS = 15 * 60_000;
 
@@ -88,21 +97,37 @@ export interface WorkerUnit {
   close(): Promise<void>;
 }
 
+/** What a process that works for several workspaces made once, and hands the jobs of each. */
+export interface WorkerUnitShared {
+  /** The thread previews are drawn in, its maker's to close. Left out, the unit has one of its own. */
+  readonly previewThread?: PreviewThread | undefined;
+  /** Aborted as the process is told to stop: a first pass begins no other sweep then (`stop.ts`). */
+  readonly asked?: Stop["asked"] | undefined;
+  /** When what still runs over the unit's pool is cut off, where its process is told to stop (`stop.ts`). */
+  readonly over?: Stop["over"] | undefined;
+  /**
+   * What the process read of the plugins once, with what is this workspace's of them (ADR-0372).
+   * Left out, the unit reads the directory its configuration names, as a console's one worker does.
+   */
+  readonly plugins?: SharedPlugins | undefined;
+  /**
+   * Whether the unit runs no plugin's hook or job, whatever its configuration names: a quiet
+   * workspace's are passed over apart from its other jobs (`passPlugins`).
+   */
+  readonly withoutPlugins?: boolean | undefined;
+}
+
 /**
  * Builds the jobs of one database and runs the first pass of each (ADR-0360). `shared` is what
  * the process made once: the thread previews are drawn in, where several units draw with one,
- * which is then its maker's to close; and, where the process is told to stop, when: a first pass
- * learns of it between two sweeps (`asked`), and what is under way when the grace is over is cut
- * off (`over`). One that cannot be built leaves nothing open.
+ * which is then its maker's to close, and what it read of the plugins; and, where the process is
+ * told to stop, when: a first pass learns of it between two sweeps (`asked`), and what is under
+ * way when the grace is over is cut off (`over`). One that cannot be built leaves nothing open.
  */
 export async function buildWorkerUnit(
   config: Config,
   logger: Logger,
-  shared: {
-    readonly previewThread?: PreviewThread | undefined;
-    readonly asked?: Stop["asked"] | undefined;
-    readonly over?: Stop["over"] | undefined;
-  } = {},
+  shared: WorkerUnitShared = {},
 ): Promise<WorkerUnit> {
   const database = createDatabase({
     connectionString: config.database.url,
@@ -119,7 +144,7 @@ export async function buildWorkerUnit(
     logger,
   });
   try {
-    return await startWorkerUnit(config, logger, database, previews, shared.asked);
+    return await startWorkerUnit(config, logger, shared, database, previews);
   } catch (error) {
     await previews.close();
     await database.close();
@@ -131,9 +156,9 @@ export async function buildWorkerUnit(
 async function startWorkerUnit(
   config: Config,
   logger: Logger,
+  shared: WorkerUnitShared,
   database: Database,
   previews: Previews,
-  asked: AbortSignal | undefined,
 ): Promise<WorkerUnit> {
   const workspace = workspaceResolver(database, systemClock, config.workspace.name);
   // Made when something first needs it, so that a store that is not there yet holds no start
@@ -201,8 +226,12 @@ async function startWorkerUnit(
   // The plugins' hooks and jobs run here, in a host of this process's own, unless the api role
   // carries the worker's work itself (WORKER_IN_PROCESS).
   const plugins =
-    config.plugins.dir !== undefined && !config.worker.inProcess
-      ? await pluginsOf(config, database, await blobs(), logger, previews)
+    config.plugins.dir !== undefined &&
+    // One handed what its process read runs them whoever carries the work: the api role's units
+    // over several workspaces run no job themselves.
+    (shared.plugins !== undefined || !config.worker.inProcess) &&
+    shared.withoutPlugins !== true
+      ? await pluginsOf(config, database, await blobs(), logger, previews, shared.plugins)
       : undefined;
   const streams =
     plugins === undefined ? undefined : startPluginStreams(plugins, database, config, logger);
@@ -219,7 +248,7 @@ async function startWorkerUnit(
   // The others one after another: a sweep, then the job's own timer. Told to stop between two,
   // the pass is over: what is left of it is the next one's.
   const begin = async (sweep: () => Promise<void>, start: () => void): Promise<void> => {
-    if (asked?.aborted !== true) {
+    if (shared.asked?.aborted !== true) {
       await sweep();
       start();
     }
@@ -306,10 +335,77 @@ async function startWorkerUnit(
         sync?.close(),
         directorySync?.close(),
       ]);
-      await streams?.close();
-      await plugins?.stop();
+      await endPlugins(plugins, streams?.close(), shared.plugins !== undefined);
       await previews.close();
       await database.close();
     },
   };
+}
+
+/**
+ * Ends the plugins once their pass under way is over. Where the process goes on for other
+ * workspaces the pass is not waited for past its time: a workspace that is suspended or taken
+ * away has a plugin at work in it for no longer, and what is cut off is no failure of the
+ * plugin's and runs again (`hadNoTurn`).
+ */
+async function endPlugins(
+  plugins: Plugins | undefined,
+  passed: Promise<void> | undefined,
+  bounded: boolean,
+): Promise<void> {
+  const timer = bounded
+    ? setTimeout(() => void plugins?.stop(), PLUGINS_FINISH_WITHIN_MS)
+    : undefined;
+  await passed;
+  clearTimeout(timer);
+  await plugins?.stop();
+}
+
+/**
+ * One pass of the plugins of a workspace that is quiet (ADR-0372): the hooks its feed holds for
+ * them, the jobs that are due, their records' retention and, where `tellsNotices`, their
+ * notices, over a pool that is closed after it. A workspace with no plugin enabled costs one
+ * question. `ending` cuts the pass off, as a unit's end does.
+ */
+export async function passPlugins(
+  config: Config,
+  logger: Logger,
+  shared: {
+    readonly previewThread: PreviewThread;
+    readonly over?: Stop["over"] | undefined;
+    readonly plugins: SharedPlugins;
+    readonly tellsNotices: boolean;
+    readonly ending: AbortSignal;
+  },
+): Promise<void> {
+  const database = createDatabase({
+    connectionString: config.database.url,
+    ca: config.database.ca,
+    maxConnections: WORKER_POOL_MAX,
+    applicationName: `${APP_NAME}-worker`,
+    over: shared.over,
+  });
+  const previews = new Previews({ thread: shared.previewThread, logger });
+  try {
+    if (!(await anyPluginEnabled(database)) || shared.ending.aborted) {
+      return;
+    }
+    const blobs = await blobStoreOf(config, database, logger, `${APP_NAME}/${APP_VERSION}`);
+    const plugins = await pluginsOf(config, database, blobs, logger, previews, shared.plugins);
+    const pass = passPluginStreams(plugins, database, config, logger, shared.tellsNotices);
+    const cut = (): void => void endPlugins(plugins, pass, true);
+    shared.ending.addEventListener("abort", cut, { once: true });
+    if (shared.ending.aborted) {
+      cut();
+    }
+    try {
+      await pass;
+    } finally {
+      shared.ending.removeEventListener("abort", cut);
+      await plugins.stop();
+    }
+  } finally {
+    await previews.close();
+    await database.close();
+  }
 }

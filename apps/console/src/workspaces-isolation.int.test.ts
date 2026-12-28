@@ -383,7 +383,7 @@ describe("code that leaves out whose a thing is", () => {
       }
     }
     // As many as the seed fills, or nothing would be shown by what they do not answer: the
-    // plugins' own are empty in this mode, and so are the locks of `feed_order`.
+    // plugins' own are empty with none installed, and so are the locks of `feed_order`.
     expect(tables.length - empty.length, `empty: ${empty.join(", ")}`).toBeGreaterThan(35);
     expect(rows).toBeGreaterThan(100);
   });

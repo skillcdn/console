@@ -32,6 +32,11 @@ export interface SharedPlugins {
   readonly roles?: PluginRoles | undefined;
   /** Whether a plugin whose role is fit already is let be, as a process that serves does; a rollout looks at every one. */
   readonly keepsFit?: boolean | undefined;
+  /**
+   * Whether the workspace is suspended (ADR-0361): its plugins are listed as they stand, nothing
+   * is written as they are read, and none of their code runs.
+   */
+  readonly suspended?: boolean | undefined;
   /** How long a call waits for a place; `HOST_PLACE_WAIT_MS` where left out. */
   readonly placeWaitMs?: number | undefined;
   /** What the plugins' outbound requests go by, in place of the system's resolver and https: a test's. */
