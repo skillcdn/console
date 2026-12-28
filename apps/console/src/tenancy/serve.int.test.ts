@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { createServer } from "node:net";
+import { connect, createServer } from "node:net";
 import process from "node:process";
 import { REST_ROUTES, restMeSchema } from "@skillcdn/console/api";
 import { Client } from "pg";
@@ -423,6 +423,9 @@ describe("the api of a deployment that holds several workspaces", () => {
   it("refuses a workspace whose role reaches what is not its own, and says why in its log alone", async () => {
     await asleep(initech);
     const name = (identifier: string): string => deployment.admin.escapeIdentifier(identifier);
+    const literal = (text: string): string => deployment.admin.escapeLiteral(text);
+    const between = `console_test_${deployment.run}_between`;
+    deployment.dropLater("role", between);
     const breaches: [string, string, string][] = [
       [
         `grant connect on database ${name(deployment.controlDatabase)} to ${name(initech.databaseName)}`,
@@ -453,6 +456,30 @@ describe("the api of a deployment that holds several workspaces", () => {
         `grant ${name(globex.databaseName)} to ${name(initech.databaseName)}`,
         `revoke ${name(globex.databaseName)} from ${name(initech.databaseName)}`,
         "its role is a member of 1 roles that hold more than it may",
+      ],
+      [
+        // By way of a role between them, which holds nothing else and is no workspace's.
+        `create role ${name(between)}; grant ${name(globex.databaseName)} to ${name(between)}; grant ${name(between)} to ${name(initech.databaseName)}`,
+        `drop role ${name(between)}`,
+        "its role is a member of 1 roles that hold more than it may",
+      ],
+      [
+        // What a role it is a member of may do, it may once it becomes that role.
+        `create role ${name(between)} createdb; grant ${name(between)} to ${name(initech.databaseName)}`,
+        `drop role ${name(between)}`,
+        "its role is a member of 1 roles that hold more than it may",
+      ],
+      [
+        // One of the server's own, which reads every table of every database it may enter.
+        `grant pg_read_all_data to ${name(initech.databaseName)}`,
+        `revoke pg_read_all_data from ${name(initech.databaseName)}`,
+        "its role is a member of 1 roles that hold more than it may",
+      ],
+      [
+        // As a restored database comes back: no right on it is written down, and the server's own apply.
+        `update pg_database set datacl = null where datname = ${literal(initech.databaseName)}`,
+        `revoke all on database ${name(initech.databaseName)} from public; grant connect, create, temporary on database ${name(initech.databaseName)} to ${name(initech.databaseName)}`,
+        "its database is open to every role of the server",
       ],
       [
         `alter role ${name(initech.databaseName)} createdb`,
@@ -681,8 +708,30 @@ describe("the api of a deployment that holds several workspaces", () => {
     const stream = await serving.open(hostOf("acme"), REST_ROUTES.changes, {
       headers: bearer(ada),
     });
-    await serving.stop();
+    // A probe whose asking is under way when the signal comes is told that the process ends.
+    const probe = connect({ host: "127.0.0.1", port: serving.port });
+    let told = "";
+    probe.on("data", (chunk: Buffer) => {
+      told += chunk.toString("utf8");
+    });
+    probe.on("error", () => undefined);
+    probe.write("GET /readyz HTTP/1.1\r\nHost: probe\r\n");
+    expect((await serving.ask("probe", "/readyz")).status).toBe(200);
+    const stopped = serving.stop();
+    await vi.waitFor(
+      () => expect(serving.lines.at(-1)).toMatchObject({ msg: "shutting down" }),
+      WAIT,
+    );
+    probe.write("Connection: close\r\n\r\n");
+    await vi.waitFor(() => expect(told).toContain("shutting_down"), WAIT);
+    expect(told).toMatch(/^HTTP\/1\.1 503 /);
+    probe.destroy();
+    await stopped;
     await stream.ended;
+    // The stream was let go as the end began, and not cut once the grace was over.
+    expect(serving.lines.map((line) => line.msg)).not.toContain(
+      "grace period over; closing open connections",
+    );
     // The process has closed them all; the server takes each off its list a moment later.
     await vi.waitFor(async () => {
       for (const row of [acme, globex, initech]) {
@@ -783,6 +832,39 @@ describe("a process started before the control database is ready", () => {
       expect((await early.ask(hostOf("acme"), REST_ROUTES.me)).status).toBe(404);
     } finally {
       await early.stop();
+    }
+  });
+});
+
+describe("a process that is told to end while it reads which workspaces there are", () => {
+  it("closes what it read, and leaves no session at the control database", async () => {
+    const holding = new Client({
+      connectionString: deployment.adminUrlOf(deployment.controlDatabase),
+      application_name: "console-test",
+    });
+    await holding.connect();
+    try {
+      await holding.query("begin");
+      await holding.query("lock table workspaces in access exclusive mode");
+      const early = await serveWorkspaces(deployment.configWith(here), { openAgainAfterMs: 50 });
+      await vi.waitFor(async () => {
+        const { rows } = await deployment.admin.query(
+          "select 1 from pg_stat_activity where datname = $1 and application_name = 'console-api' and wait_event_type = 'Lock'",
+          [deployment.controlDatabase],
+        );
+        expect(rows).toHaveLength(1);
+      }, WAIT);
+      const stopped = early.stop();
+      await vi.waitFor(
+        () => expect(early.lines.map((line) => line.msg)).toContain("shutting down"),
+        WAIT,
+      );
+      // The reading that waited ends now, and the registry it opens is nobody's.
+      await holding.query("rollback");
+      await stopped;
+      await vi.waitFor(async () => expect(await controlSessions()).toEqual([]), WAIT);
+    } finally {
+      await holding.end();
     }
   });
 });

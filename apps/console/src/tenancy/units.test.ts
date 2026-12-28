@@ -772,6 +772,8 @@ describe("a change of the registry", () => {
       { databasePasswordSealed: rotated.databasePasswordSealed },
       { host: "acme.example.org" },
       { name: "Acme, renamed" },
+      { blobPrefix: "w/elsewhere/" },
+      { databaseName: `cw_${randomBytes(8).toString("hex")}` },
     ] satisfies Partial<WorkspaceRow>[]) {
       const { units, builds } = unitsOf();
       const acme = rowOf("acme");
@@ -863,6 +865,20 @@ describe("a change of the registry", () => {
 });
 
 describe("the end of the process", () => {
+  it("lets the streams of a unit go that was still being built when it began", async () => {
+    const gate = gateOf();
+    const { units, builds } = unitsOf({ gate: gate.wait });
+    const entering = units.enter(rowOf("acme"));
+    units.drain();
+    gate.open();
+    const entered = await entering;
+    // A stream opened in it now would hold the process for its whole grace.
+    expect(builds[0]?.did).toEqual(["drain"]);
+    entered.leave();
+    await units.close();
+    expect(builds[0]?.did).toEqual(["drain", "close"]);
+  });
+
   it("lets no request in, lets every unit's streams go, and closes all of them", async () => {
     const gate = gateOf();
     let gated = false;

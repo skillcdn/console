@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { AUTH_ROUTES } from "@skillcdn/console/api";
 import { describe, expect, it } from "vitest";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
@@ -329,6 +330,24 @@ describe("routing by host", () => {
     expect([asked.streams, asked.left]).toEqual([[], [acme.id]]);
     await asked.ask("acme.console.example.com", "/api/v1/events/stream");
     expect([asked.streams, asked.left]).toEqual([[acme.id], [acme.id, acme.id]]);
+  });
+
+  it("has a request leave once its connection has closed, and at once where that is gone already", async () => {
+    const { front, left } = frontOf([acme]);
+    const ask = (outgoing: EventEmitter & { readonly closed: boolean }) =>
+      front.fetch(
+        new Request("https://sent.example.com/api/v1/me", { headers: { host: acme.host } }),
+        { outgoing },
+      );
+    const open = Object.assign(new EventEmitter(), { closed: false });
+    await ask(open);
+    expect(left).toEqual([]);
+    open.emit("close");
+    expect(left).toEqual([acme.id]);
+    // Whoever asked went away while the unit was built: nothing will say so any more, and a
+    // unit that waited for it would be held for as long as the process runs.
+    await ask(Object.assign(new EventEmitter(), { closed: true }));
+    expect(left).toEqual([acme.id, acme.id]);
   });
 
   it("lets what a unit throws through, having let the request go", async () => {
