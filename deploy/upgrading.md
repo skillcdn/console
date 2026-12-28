@@ -104,7 +104,8 @@ Every change to the console is tried this way before it is released: an installa
 
 ## Moving back
 
-From 0.9.0 on, an installation that moved up runs the release it ran before on the database as it now is: a migration adds, and takes away nothing such a release uses ([Rollout contract](README.md#rollout-contract)).
+From 0.9.0 on, an installation runs any release of the line it is on, and any release of the line before, on the database as it now is ([Rollout contract](README.md#rollout-contract)).
+Within a line a migration only adds, and the first release of a line takes away only what no release of the line before uses.
 What the later release wrote and the earlier one does not know is left as it is.
 
 ```sh
@@ -117,7 +118,7 @@ An installation with an image of its own names the image of before, `--image <th
 
 What moving back costs beside the console, the commands on the agents' machines and the plugins in the image, is in the [rollout contract](README.md#rollout-contract).
 
-To a release before 0.9.0 nothing is promised.
+To a release two lines back, or before 0.9.0, nothing is promised.
 The way back there is the backup taken before the move, [restored](#restoring-a-backup) under the files of that release.
 
 ## Restoring a backup

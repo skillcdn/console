@@ -35,7 +35,7 @@
     "check:licenses": "node scripts/check-licenses.mjs",
     "check:version": "node scripts/check-version-line.mjs",
     "check:migrations": "node --test scripts/check-migrations.test.mjs && node scripts/check-migrations.mjs",
-    "version-packages": "changeset version && node scripts/check-migrations.mjs --freeze",
+    "version-packages": "changeset version && node scripts/check-migrations.mjs --record",
     "check:skills": "skillcdn check && skillcdn catalog --check README.md && node scripts/check-skills.mjs",
     "check:styles": "node scripts/check-styles.mjs",
     "check:mocks": "node --test scripts/check-test-mocks.test.mjs && node scripts/check-test-mocks.mjs",
