@@ -11,7 +11,8 @@ import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
 import { checkSkillsDirectory, webRootOf } from "../roles/api.js";
 import { shutdownSignal, untilStopped } from "../stop.js";
 import { APP_NAME } from "../version.js";
-import { createFront, type FrontOptions } from "./front.js";
+import { createFront } from "./front.js";
+import { createFrontDoor, type FrontDoorOptions } from "./front-door.js";
 import { frontDoorHostOf } from "./host.js";
 import { openRegistry, type RegistryOptions, type WorkspaceRegistry } from "./registry.js";
 import { createUnits, type UnitsOptions, WorkspaceUnserved } from "./units.js";
@@ -26,11 +27,8 @@ const OPEN_AGAIN_AFTER_MS = 2_000;
 const OPEN_SAID_EVERY_MS = 30_000;
 
 export interface WorkspacesApiOptions {
-  /**
-   * What answers at the deployment's own origin: where people sign in and choose a workspace.
-   * Left out, nothing is there.
-   */
-  readonly frontDoor?: FrontOptions["frontDoor"];
+  /** The identity providers the front door asks, in place of the ones the configuration names. For tests. */
+  readonly providers?: FrontDoorOptions["providers"];
   /** Resolves with what ends the process: what the entry point heard of a stop signal, or a test's own word. Listened for here where left out. */
   readonly until?: Promise<string> | undefined;
   /** Told the port once the server listens. For tests. */
@@ -97,10 +95,20 @@ export async function runWorkspacesApi(
   // One thread of previews for every unit (ADR-0287), started by the first picture drawn.
   const previews = new Previews({ worker: PREVIEW_WORKER, logger });
   let registry: WorkspaceRegistry | undefined;
+  // Where people sign in (ADR-0362): the deployment's own origin runs the provider's flow for
+  // every workspace, and each unit is handed the reading of its own tickets and of no other's.
+  // It knows the workspaces the registry has in memory, so none until that is read.
+  const door = createFrontDoor({
+    config,
+    registry: { byId: (id) => registry?.byId(id) },
+    logger,
+    providers: options.providers,
+  });
   const units = createUnits({
     config,
     logger,
     shared: { web, previews },
+    signIn: (workspace) => door.signInFor(workspace),
     noteActive: (id, now) => noteWorkspaceActive(control, id, now),
     // What no workspace's session may reach but its own: asked of the registry in memory.
     databases: () => registry?.all().map((one) => one.databaseName) ?? [],
@@ -174,7 +182,8 @@ export async function runWorkspacesApi(
     }),
     ready: async () =>
       registry === undefined ? { ready: false, status: waitingFor } : { ready: true },
-    frontDoor: options.frontDoor,
+    // Handed the connection too: the front door's own log says where a request came from.
+    frontDoor: (request, env) => door.fetch(request, env as never),
   });
 
   let server: Awaited<ReturnType<typeof startServer>>;

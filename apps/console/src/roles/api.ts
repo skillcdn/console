@@ -140,7 +140,9 @@ export interface ApiPorts {
   /**
    * Whether people sign in somewhere else and arrive here signed in (ADR-0361): with `auth`
    * configured, sessions, tokens and sealed values are kept with no provider to ask, and nothing
-   * is said at the start of what an operator of one console does. Left out, they sign in here.
+   * is said at the start of what an operator of one console does. Left out, they sign in here,
+   * unless a `frontDoor` is given, which says the same and is the way in for a browser: this
+   * alone leaves a console that is reached with a token and by nothing else.
    */
   readonly signInElsewhere?: boolean | undefined;
   /** How many bytes of pictures from elsewhere are kept in memory. Left out, a console's own share. */
@@ -518,7 +520,8 @@ export interface ApiUnitShared {
   /**
    * Whether people sign in somewhere else and arrive at the unit signed in (ADR-0361), as in a
    * deployment that holds several workspaces: the unit keeps sessions and tokens and asks no
-   * provider, and says nothing at its start of what an operator of one console does.
+   * provider, and says nothing at its start of what an operator of one console does. A
+   * `frontDoor` says the same; this is what holds where none was handed over.
    */
   readonly signInElsewhere?: boolean | undefined;
   /** How many bytes of pictures from elsewhere the unit keeps in memory. Left out, a console's own share. */

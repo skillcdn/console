@@ -315,6 +315,37 @@ describe("a workspace's unit", () => {
     await units.close();
   });
 
+  it("is handed the reading of its own workspace's tickets, and asks no provider with a front door or without", async () => {
+    const asked: string[] = [];
+    const signInFor = (workspace: string): NonNullable<ApiUnitShared["frontDoor"]> => ({
+      origin: "https://console.example.com",
+      workspace,
+      providers: [],
+      openTicket: () => undefined,
+    });
+    const { units, builds } = unitsOf({
+      signIn: (workspace) => {
+        asked.push(workspace);
+        return signInFor(workspace);
+      },
+    });
+    const acme = rowOf("acme");
+    const globex = rowOf("globex");
+    await units.enter(acme);
+    await units.enter(globex);
+    expect(asked).toEqual([acme.id, globex.id]);
+    expect(builds.map((built) => built.shared.frontDoor?.workspace)).toEqual([acme.id, globex.id]);
+    expect(builds.map((built) => built.shared.signInElsewhere)).toEqual([true, true]);
+    await units.close();
+
+    // With none handed over, a unit still asks no provider: it is reached with a token alone.
+    const without = unitsOf();
+    await without.units.enter(acme);
+    expect(without.builds[0]?.shared).toMatchObject({ signInElsewhere: true });
+    expect(without.builds[0]?.shared.frontDoor).toBeUndefined();
+    await without.units.close();
+  });
+
   it("is each workspace's own", async () => {
     const { units, builds } = unitsOf();
     const acme = rowOf("acme");

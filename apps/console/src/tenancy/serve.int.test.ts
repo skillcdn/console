@@ -94,7 +94,8 @@ describe("the api of a deployment that holds several workspaces", () => {
     expect(meOf(atAcme)).toMatchObject({
       workspace: { name: "acme" },
       person: { login: "ada", role: "admin" },
-      signIn: [],
+      // The provider the deployment names, which the front door asks for every workspace.
+      signIn: [{ key: "gh" }],
     });
     // Globex is still asleep: nothing of this process is at its database.
     expect(await sessionsAt(globex.databaseName)).toEqual([]);

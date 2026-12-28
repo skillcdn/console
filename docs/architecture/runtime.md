@@ -52,7 +52,8 @@ A process holds the registry in memory (`src/tenancy/registry.ts`): it finds a w
 People sign in at the front door, the origin of `PUBLIC_URL`, which is the one address an identity provider sends anyone back to ([ADR-0362](../adr/workspaces.md)).
 A workspace sends a browser there with the hash of a value it keeps in that browser; the front door (`src/tenancy/front-door.ts`) runs the provider's flow, keeps nothing of the provider's and remembers nobody, and sends the browser back to that workspace's `/auth/ticket` with a ticket that says who signed in, sealed for that workspace alone under the deployment's secret and good for a minute.
 The workspace (`src/auth/ticket-login.ts`) spends the ticket at its first reading, in its table `sign_in_tickets`, and signs in only the browser whose cookie answers the challenge; who is in is its own listing, and its session is nothing at another workspace.
-A workspace's unit holds no provider's credential and never the deployment's secret: it is handed the reading of its own tickets.
+A workspace's unit holds no provider's credential and never the deployment's secret: it is handed the reading of its own tickets,
+by the `api` role, which builds the front door once for the process and answers with it at the deployment's own host (`src/tenancy/serve.ts`).
 Neither asks a database anything of a stranger: the front door holds none and reads the workspaces from the process's memory, once a request at most, and a workspace opens a ticket's seal before it looks for its row.
 The operator keeps the workspaces from the image: `migrate` brings the control database and then every workspace to the build's schema, one it cannot left behind and named while the others go on ([ADR-0369](../adr/workspaces.md)),
 and `admin workspace new`, `list` and `check` make one, list them and read back what keeps them apart ([deploy/README.md](../../deploy/README.md#several-workspaces)).

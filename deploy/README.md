@@ -726,7 +726,6 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
 - **`verify --workspace <slug> [<month>...]`** checks the transcript of the workspace named, as `verify` checks one console's; without the name it is a usage error (`64`).
 - **`admin list`, `admin grant <login>` and `admin revoke <login>`** keep who administers the workspace `--workspace <slug>` names ([The first administrator](#the-first-administrator)), and are a usage error without it.
   Each is written to the operator's record with the workspace, and without the login.
-- **In this build** nobody signs in to a workspace yet, which the front door at `PUBLIC_URL` is for: a workspace is reached with a token alone.
 
 Run each of these with the settings the `api` runs with: the secret that seals what the control database keeps is among them.
 

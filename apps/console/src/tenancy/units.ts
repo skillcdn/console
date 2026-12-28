@@ -1,4 +1,5 @@
 import { systemClock } from "../adapters/system-clock.js";
+import type { FrontDoorSignIn } from "../auth/ticket-login.js";
 import type { Config, WorkspacesConfig } from "../config/config.js";
 import type { Database } from "../db/client.js";
 import { WORKSPACE_DATABASE_NAME } from "../db/control/cluster.js";
@@ -76,6 +77,12 @@ export interface UnitsOptions {
   readonly clock?: Clock | undefined;
   /** What the process made once for every unit: the UI's build, the thread of previews. */
   readonly shared?: Pick<ApiUnitShared, "web" | "previews"> | undefined;
+  /**
+   * What the unit of one workspace, named by its id, signs people in with: the front door and
+   * the reading of that workspace's own tickets (ADR-0362). Asked each time a unit is built.
+   * Left out, nobody signs in to a unit through a browser, and it is reached with a token alone.
+   */
+  readonly signIn?: ((workspace: string) => FrontDoorSignIn) | undefined;
   /** Builds a unit; `buildApiUnit` where left out. */
   readonly build?: typeof buildApiUnit | undefined;
   /**
@@ -298,7 +305,10 @@ export function createUnits(options: UnitsOptions): Units {
     try {
       const unit = await build(own, log, {
         ...options.shared,
+        // No provider is asked in a unit, with a front door or without one: left to what the
+        // configuration names, a unit with none would be a board that is nobody's.
         signInElsewhere: true,
+        frontDoor: options.signIn?.(row.id),
         pictureCacheBytes: UNIT_PICTURE_CACHE_BYTES,
         before: admit(row, log),
       });
