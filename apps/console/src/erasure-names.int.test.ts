@@ -41,6 +41,7 @@ import { MemberOutError } from "./errors.js";
 import { RecordStore } from "./plugins/records.js";
 import { apiOf, bearer, boardOf, workIn } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
+import { heldRequest } from "./testing/held-request.js";
 import { tinyPng } from "./testing/picture-bytes.js";
 
 // Whose name it is that an erasure takes out (ADR-0352): a name another member carries too, the
@@ -347,35 +348,8 @@ describe("the agents of a run that somebody else ended or took over", () => {
 });
 
 describe("a request under way while its member is erased", () => {
-  /** A write whose body is sent when told, with its length as a client sends it: the caller is decided before it is read. */
-  const sending = (as: Record<string, string>, path: string, value: unknown) => {
-    let release: () => void = () => {};
-    const told = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const bytes = new TextEncoder().encode(JSON.stringify(value));
-    const body = new ReadableStream<Uint8Array>(
-      {
-        async pull(controller) {
-          await told;
-          controller.enqueue(bytes);
-          controller.close();
-        },
-      },
-      { highWaterMark: 0 },
-    );
-    const answered = h.request(path, {
-      method: "POST",
-      headers: {
-        ...as,
-        "content-type": "application/json",
-        "content-length": String(bytes.byteLength),
-      },
-      body,
-      duplex: "half",
-    } as RequestInit);
-    return { answered, release };
-  };
+  const sending = (as: Record<string, string>, path: string, value: unknown) =>
+    heldRequest((at, init) => h.request(at, init), "POST", path, as, value);
 
   it(
     "leaves no comment, task, token or offer of theirs, and no line",
@@ -395,6 +369,8 @@ describe("a request under way while its member is erased", () => {
           note: "too late",
         }),
       ];
+      // Each is let in before they are let go: the refusal is the writer's own.
+      await Promise.all(under.map((one) => one.letIn));
       await erase(bobId);
       const [line] = await db()
         .select({ id: events.id })

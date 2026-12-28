@@ -57,6 +57,7 @@ import { Eraser } from "./jobs/eraser.js";
 import type { BlobStore } from "./ports/blob-store.js";
 import { apiOf, bearer, boardOf, errorOf, wakesOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
+import { heldRequest } from "./testing/held-request.js";
 import { tinyPng } from "./testing/picture-bytes.js";
 
 // What an erasure meets at its edges (ADR-0352), each as it was found: two members under one
@@ -1066,43 +1067,11 @@ describe("a request under way while its member is erased", () => {
         .where(eq(people.handle, "otis"));
       const otisId = otis?.id ?? "";
       const command = await commandOf(await h.signIn("acme-otis"));
-      /** A body that is sent when told, and not before the console reads for it. */
-      const held = (value: unknown) => {
-        let release: () => void = () => {};
-        const told = new Promise<void>((resolve) => {
-          release = resolve;
-        });
-        const bytes = new TextEncoder().encode(JSON.stringify(value));
-        const body = new ReadableStream<Uint8Array>(
-          {
-            async pull(controller) {
-              await told;
-              controller.enqueue(bytes);
-              controller.close();
-            },
-          },
-          { highWaterMark: 0 },
-        );
-        return { body, release, length: bytes.byteLength };
-      };
-      const sending = (method: string, path: string, value: unknown) => {
-        const one = held(value);
-        // With its length, as a client sends it: a body with none is read whole for its bound
-        // before anyone is asked for, and then the caller would be decided after the erasure.
-        const answered = h.request(path, {
-          method,
-          headers: {
-            ...bearer(command),
-            "content-type": "application/json",
-            "content-length": String(one.length),
-          },
-          body: one.body,
-          duplex: "half",
-        } as RequestInit);
-        return { answered, release: one.release };
-      };
+      const sending = (method: string, path: string, value: unknown) =>
+        heldRequest((at, init) => h.request(at, init), method, path, bearer(command), value);
       const beat = sending("PUT", agentPath("me", "runner"), beatOf());
       const begun = sending("POST", OWN, SESSION);
+      await Promise.all([beat.letIn, begun.letIn]);
       await letGo(otisId);
       await erase(otisId);
       beat.release();
