@@ -40,6 +40,7 @@ import {
 } from "../agent-state.js";
 import {
   type AgentState,
+  ERASED_LOGIN,
   type FileUpload,
   isSecretName,
   MAX_AGENT_SECRET_BYTES,
@@ -1706,14 +1707,18 @@ const TalkLine: NamedExoticComponent<TalkLineProps> = memo(function Line(
   if (one.type === "told") {
     const number = typeof event.data.signal === "number" ? event.data.signal : undefined;
     const kind = word(event.data.kind);
-    const through = word(event.data.agent);
+    // A session writes who told it by the login it was handed, and through what: of a member who
+    // was erased meanwhile those are the console's own tokens (ADR-0352), said in the reader's words.
+    const agent = word(event.data.agent);
+    const through = agent === undefined ? undefined : shownAgentName(agent, all.people.anAgent);
     const unseen = word(event.data.unseen);
     const others = word(event.data.files);
     const listed =
       number === undefined
         ? undefined
         : props.files?.filter((file) => !isPicture(file.contentType));
-    const who = word(event.data.by) ?? words.kinds.person;
+    const by = word(event.data.by);
+    const who = by === ERASED_LOGIN ? all.people.removed : (by ?? words.kinds.person);
     // An interrupt with no words of its own stopped the turn so that what waited is read: a
     // note of who did, and no message.
     if (

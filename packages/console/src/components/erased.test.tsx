@@ -110,6 +110,32 @@ describe("an erased member where a page names them beside a control", () => {
     noToken(talk);
   });
 
+  it("is the reader's words for who told an account something, and for the agent they told it through", () => {
+    const talk = (data: Record<string, string | number>, text: string) =>
+      drawer(TranscriptView, { fileHref: (id: string) => id })(
+        {
+          agent: agentAccount(),
+          events: [aTranscriptEvent(1, { kind: "person", text, data })],
+        },
+        KOREAN,
+      );
+    const told = talk(
+      { signal: 4, kind: "tell", source: "person", by: ERASED_LOGIN, agent: ERASED_AGENT },
+      "Look at the build.",
+    );
+    expect(told).toContain('<span class="sc-name">삭제된 구성원</span>');
+    expect(textOf(told)).toContain("에이전트");
+    expect(textOf(told)).toContain("Look at the build.");
+    noToken(told);
+    const interrupted = talk({ signal: 5, kind: "interrupt", by: ERASED_LOGIN }, "");
+    expect(textOf(interrupted)).toContain("삭제된 구성원");
+    noToken(interrupted);
+    // Anyone else as their session wrote them down.
+    expect(talk({ signal: 6, kind: "tell", by: "bob", agent: "Codex" }, "Go.")).toContain(
+      '<span class="sc-name">bob</span>',
+    );
+  });
+
   it("is the reader's words on the button that takes them off a task or a decision", () => {
     const task = drawer(TaskForm, { people: [ALICE], onSubmit: nothing })(
       { task: aTask({ workers: [GONE] }) },
