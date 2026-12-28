@@ -822,22 +822,24 @@ which refuses every published command ([the gotchas](../docs/agreement/gotchas.m
 4. Replace the `worker` the same way; a sweep it was in the middle of is the next one's work.
    The `worker` (the `api` with `WORKER_IN_PROCESS`) is also what wakes an agent account for the board, writes its briefings and notes a runner that is no longer heard from: a deployment with agent accounts runs one.
 
-A command and a console go together within one line of versions: a console from 0.8.0 takes commands from 0.8.0, one from 0.8.1 takes commands from 0.8.1, which name a conversation an agent account follows as one, and one from 0.8.2 takes commands from 0.8.2, which read an event of a kind they do not know.
-A command from 0.8.1 works with no console before it, since none before it keeps such a conversation.
-A move to a console of the next line begins before this contract, with the plugins and the agent accounts' runners, and ends after it, with each machine's command and the pages left open: [versions](../docs/specs/versions.md#to-the-next-line) gives the order.
-Where one machine's command serves several consoles, they move in one sitting and the command after them; a console still on the line before is reached meanwhile with that line's command (`npm exec --package=@skillcdn/console@<its version> -- console ...`).
+From 0.9.0 a command and a console go together where their lines of versions are the same or next to each other: a console of 0.10 takes the commands of 0.9, 0.10 and 0.11, each from the floor it names, and a command works with a console a line behind and a line ahead ([versions](../docs/specs/versions.md#the-line-and-the-floors)).
+So a rollout stops nothing: the console moves first, the agent accounts' commands follow by themselves, and a person's command once it has told them of a newer one ([versions](../docs/specs/versions.md#a-deployment)).
+A move to the first release of the next line asks four things more, the changelog's `Breaking:` entries read first and each plugin published for the new line before the image is built with it among them: [versions](../docs/specs/versions.md#to-the-next-line) gives them in their order.
+Where one machine's command serves several consoles, the consoles move first and the command after them.
+The move from 0.8 to 0.9 is the last made in one sitting: a console of 0.9 takes no command of 0.8 and leaves off every plugin published for 0.8 ([versions](../docs/specs/versions.md#from-08-to-09)).
 
 Going back to the image before is promised from 0.9.0 on: an installation runs any release of its line, and any of the line before, on the database as it now is, and what the later release wrote that the earlier does not know is left as it is ([upgrading.md](upgrading.md#moving-back)).
-CI tries it on every change, from the release before to the image of the change and back ([Testing a move between releases](#testing-a-move-between-releases)).
-To a release before 0.9.0 it is safe only while the new one has written nothing the old one cannot read; from then on, roll forward, or restore the backup taken before the move.
-Where a command of the release gone back from works with no console before it, as one of 0.8.1 does, the commands go back with the image: such a command refuses the console of before as too old, and an agent account's runner installs a newer command by itself and never an older one.
+CI moves an installation up to the image of every change, and back again where the release before is 0.9.0 or later ([Testing a move between releases](#testing-a-move-between-releases)).
+To a release before 0.9.0 nothing is promised: roll forward, or restore the backup taken before the move under that release ([upgrading.md](upgrading.md#moving-back)).
+A console that goes back within its line, or to the line before, needs no command moved: it takes the commands of the line after its own as it takes those of the line before.
+A hand is asked for where a console goes back past the floor a newer command names, a release having raised it, and where one goes back to a release before 0.9.0: that command refuses the console as too old, and an agent account's runner installs a newer command by itself and never an older one.
 So no agent account's runner works with that console until the command on its machine is put back by hand, `npm install -g @skillcdn/console@<the version gone back to>` or as it was installed; a runner its service keeps then starts again on it by itself, unless its desk names what the older command does not have.
-A desk whose `runner.json` names a wake source the older command does not have, as `discord` is to a command of 0.8.0, is refused whole by that command at its first read: the runner ends before any session begins, its service starts it again and it ends again, and the agent has no session to mend its own file in.
+A desk whose `runner.json` names a wake source the older command does not have is refused whole by that command at its first read: the runner ends before any session begins, its service starts it again and it ends again, and the agent has no session to mend its own file in.
 So that name is taken out of `wake` by hand on each such machine as the command goes back, and put back going forward.
 What the newer runner kept under the desk's `work/` needs nothing done: the older command reads what it knows of it and never opens the file of a source it does not have, which the newer one reads again going forward.
-In the file of a source it has, it lets go of the names it does not know at its next writing, the moments a source of 0.8.1 kept of its listening among them: going forward, that source then reads nothing of what was written while no runner listened.
-Going back from 0.8.1 thus costs each machine a command put back by hand and each such desk an edit by hand: where the fault can be mended in a release after it, roll forward.
-Across a line of versions the plugins go back as well: a console of the 0.7 line refuses a command of 0.8 as too new and leaves off a plugin published for the 0.8 line, so the commands on the agents' machines and the plugins in the image go back with it, and a plugin goes forward before the console does: publish it for the new line first, then build the image with both.
+In the file of a source it has, it lets go of the names it does not know at its next writing: going forward, that source then reads nothing of what was written while no runner listened.
+Such a move back thus costs each machine a command put back by hand and each such desk an edit by hand: where the fault can be mended in a release after it, roll forward.
+The plugins follow the console's line both ways: a console leaves off a plugin whose `console` range does not admit its version, so one gone back a line runs with the plugins published for that line, and a plugin goes forward before the console does: publish it for the new line first, then build the image with both.
 
 The definitions of a particular deployment (accounts, networks, hostnames, sizes) are not in this repository and must not be added to it.
 
