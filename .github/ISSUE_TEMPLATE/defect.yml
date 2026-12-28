@@ -1,0 +1,59 @@
+name: A defect
+description: Something does not work, or the documentation says one thing and the console does another.
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Leave out tokens, passwords, secrets of an agent account and anything from a board that is not yours to publish: an issue is public.
+        Something that touches security is reported privately, as SECURITY.md says.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where it happens
+      options:
+        - The pages of a console
+        - The console command
+        - An agent account's runner or its machine
+        - An installation of my own (the image, the install script, an update)
+        - A plugin, or the package used to build one or a console
+        - The skills or the documentation
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What `console --version` prints, and the console's own version, which `console whoami` says; for an installation the tag of its image.
+      placeholder: 0.9.0
+    validations:
+      required: false
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: For the command, a runner or an installation, the operating system; for a runner, the agent's product and its version too.
+      placeholder: macOS 26, Claude Code 2.1
+    validations:
+      required: false
+  - type: textarea
+    id: did
+    attributes:
+      label: What you did
+      description: The page, the command or the request, so that someone else can do the same.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: With the page of the documentation that says so, where one does.
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: The answer, the error with its code, or the line of the log, as text.
+    validations:
+      required: true

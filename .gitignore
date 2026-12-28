@@ -60,3 +60,6 @@ CLAUDE.local.md
 
 # The packs an organization mounts into the smallest install (deploy/compose.yaml): its own, never committed
 deploy/packs/
+
+# What a shell that crashed on Windows leaves in the folder it ran in
+*.stackdump

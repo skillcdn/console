@@ -1,0 +1,16 @@
+# Where an issue is not the place: a question goes to the community's chat or to the mail
+# address, and anything that touches security is reported privately (SUPPORT.md, SECURITY.md).
+blank_issues_enabled: true
+contact_links:
+  - name: A question about running a console, an agent account, the command or a plugin
+    url: https://discord.gg/uJ5BQ89pqD
+    about: The help channels of the community's chat, in English or in Korean.
+  - name: Something about a console somebody else runs, or a question that is not for everyone to read
+    url: https://github.com/skillcdn/console/blob/main/SUPPORT.md
+    about: Which place is for what, and whom to write to.
+  - name: Something that touches security
+    url: https://github.com/skillcdn/console/security/advisories/new
+    about: Report it privately, never as an issue.
+  - name: SkillCDN itself, the packs and the server that serves them
+    url: https://github.com/skillcdn/skillcdn/issues/new/choose
+    about: The main repository's issues.
