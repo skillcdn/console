@@ -304,6 +304,10 @@ describe("the dispatcher", () => {
             async () => {
               inFlight += 1;
               most = Math.max(most, inFlight);
+              // Stays until as many as may are under way, however slowly the machine begins the
+              // next one, and a moment longer, in which one too many would show.
+              const deadline = Date.now() + 10_000;
+              while (most < lanes && Date.now() < deadline) await sleep(5);
               await sleep(50);
               inFlight -= 1;
               return delivered;
