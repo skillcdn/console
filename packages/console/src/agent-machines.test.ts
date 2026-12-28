@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { agentMachines, machinesWorthShowing } from "./agent-machines.js";
+import {
+  agentMachines,
+  machineInUse,
+  machineSystem,
+  machinesWorthShowing,
+  partOf,
+} from "./agent-machines.js";
 import type { RestAgent } from "./api.js";
 import { agentAccount, aRunner, aStanding } from "./testing/fixtures.js";
 
@@ -7,10 +13,15 @@ const GIB = 1024 ** 3;
 const AT = "2026-11-10T14:10:00.000Z";
 const LATER = "2026-11-10T14:12:00.000Z";
 
-/** What a runner measured: the memory its OS account holds, and what of the machine's is free. */
-const measured = (memory: number | null, free: number | null, at = AT) => ({
+/** What a runner measured: the memory its OS account holds, what of the machine's is free, and the account's work. */
+const measured = (
+  memory: number | null,
+  free: number | null,
+  at = AT,
+  cpu: number | null = 10,
+) => ({
   at,
-  account: { processes: 4, memory, cpu: 10, lasting: null },
+  account: { processes: 4, memory, cpu, lasting: null },
   machine: { cores: 8, cpu: 200, load: 1.2, memory: 16 * GIB, free, swap: 0 },
 });
 
@@ -84,6 +95,28 @@ describe("the machines the agent accounts run on (ADR-0293)", () => {
     ]);
   });
 
+  it("say each account's work by the look that says what it holds, and none where that look gave none", () => {
+    const [machine] = agentMachines([
+      on("mira", {}, measured(2 * GIB, 9 * GIB, AT, 340)),
+      // A first look, or a system that lists no account's processes: nothing, and never a nought.
+      on("nell", {}, measured(null, 9 * GIB, AT, null)),
+      on("ivo", {}, measured(GIB, 9 * GIB, AT, 0)),
+      // Two in one account of the system: what the newer look of the two said.
+      on("otis", { user: "agents" }, measured(3 * GIB, 9 * GIB, AT, 20)),
+      on("wren", { user: "agents" }, measured(3 * GIB, 9 * GIB, LATER, 80)),
+      on("pax", {}, measured(6 * GIB, 2 * GIB, AT, 500), {
+        state: aStanding("unheard", "no_heartbeat"),
+      }),
+    ]);
+    expect(machine?.users.map(({ user, cpu, memory }) => [user, cpu, memory])).toEqual([
+      ["agents", 80, 3 * GIB],
+      ["mira", 340, 2 * GIB],
+      ["ivo", 0, GIB],
+      ["nell", undefined, undefined],
+      ["pax", undefined, undefined],
+    ]);
+  });
+
   it("leave out an account that is out, and one no runner has spoken for", () => {
     const out = on("mira", {}, measured(GIB, GIB));
     expect(
@@ -92,6 +125,35 @@ describe("the machines the agent accounts run on (ADR-0293)", () => {
         on("nell", {}, undefined, { runner: null }),
       ]),
     ).toEqual([]);
+  });
+
+  it("are called by the word people call their system by (ADR-0350)", () => {
+    // A runner says the kernel's name and its release, as its runtime does.
+    expect(machineSystem("Darwin 24.1.0")).toBe("Mac");
+    expect(machineSystem("Linux 6.8.0-49-generic")).toBe("Linux");
+    expect(machineSystem("Windows_NT 10.0.26100")).toBe("Windows");
+    expect(machineSystem("macOS 15.1")).toBe("Mac");
+    expect(machineSystem("  linux  ")).toBe("Linux");
+    // What has no such word stands as its runner said it.
+    expect(machineSystem("FreeBSD 14.1")).toBe("FreeBSD 14.1");
+    expect(machineSystem("")).toBe("");
+  });
+
+  it("say what is in use of one as shares of what it has, and nothing of what was not measured", () => {
+    const whole = measured(GIB, 4 * GIB).machine;
+    expect(machineInUse(whole)).toEqual({ busy: 0.25, used: 12 * GIB, held: 0.75 });
+    expect(machineInUse({ ...whole, cpu: null, free: null })).toEqual({
+      busy: undefined,
+      used: undefined,
+      held: undefined,
+    });
+    expect(machineInUse({ ...whole, cores: null, memory: null }).busy).toBeUndefined();
+    // More free than there is, as two readings a moment apart may say, is none in use.
+    expect(machineInUse({ ...whole, free: 17 * GIB }).used).toBe(0);
+    expect(partOf(3, 4)).toBe(0.75);
+    expect(partOf(5, 4)).toBe(1);
+    expect(partOf(1, 0)).toBeUndefined();
+    expect(partOf(null, 4)).toBeUndefined();
   });
 
   it("are worth a place where several accounts or machines are, and the reader is answered what the machines have", () => {

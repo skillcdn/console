@@ -3378,8 +3378,8 @@ export const en = {
       machines: {
         title: "Machines",
         intro: "What is in use of the machines the agent accounts run on.",
-        /** Over the accounts on a machine, each with what it holds of its memory. */
-        byAccount: "Memory by account",
+        /** Names the accounts on a machine, each with what it uses of it, to a screen reader. */
+        byAccount: "What each account uses",
       },
       invited: "Invited",
       invitedHint: "Nobody has signed in with it yet. Work can be assigned to it already.",

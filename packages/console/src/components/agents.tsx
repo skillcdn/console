@@ -1,8 +1,11 @@
 import { type FormEvent, useContext, useEffect, useRef, useState } from "react";
-import type { AgentMachine } from "../agent-machines.js";
+import { type AgentMachine, machineInUse, machineSystem, partOf } from "../agent-machines.js";
 import {
   type AgentStanding,
+  accountUseTone,
+  coresWords,
   inOrder,
+  machineUseTone,
   reasonMoment,
   STANDINGS,
   shownState,
@@ -34,11 +37,10 @@ import { agentLoginOf } from "../services.js";
 import {
   AgentStateBadge,
   AgentUsageFact,
-  MachineMeters,
+  percentWords,
   stateReasonWords,
   workWords,
 } from "./agent-page.js";
-import { BarList } from "./charts.js";
 import { useClock } from "./clock.js";
 import { Field, wrongSoFar } from "./field.js";
 import { supervisedBy } from "./people.js";
@@ -53,6 +55,7 @@ import {
   Callout,
   cx,
   formatBytes,
+  Meter,
   PersonChip,
   PersonOption,
   personName,
@@ -362,10 +365,16 @@ export function AgentAccountList(props: AgentAccountListProps) {
 }
 
 /**
- * The machines the agent accounts run on, for whoever looks after them (ADR-0293): a panel a
- * machine, what of it is in use as its meters say it, and beside them how much of its memory
- * each account on it holds, the most first, as bars against the machine's memory too. An
- * account whose runner is not heard from says that in the place of a figure of before.
+ * The machines the agent accounts run on, for whoever looks after them (ADR-0293, ADR-0350): a
+ * pane a machine. Its head names it, with its system in a word and its cores, and says at its
+ * end when it was measured. Under it the machine as a whole in one row, its CPU beside its
+ * memory as meters, and its swap in a line under the memory only while any is in use. Then its
+ * accounts as cells, the one that holds the most memory first: the picture and the name, which
+ * lead to the account's page, and at the end what it uses of the machine's cores and holds of
+ * its memory, as figures. A figure takes the tone of the machine's meter only where its account
+ * uses more than half of what the machine has (`accountUseTone`), so that a colour among the
+ * cells is on the account to look at. An account whose runner is not heard from says that in
+ * the place of figures of before, and a figure nothing measured is left out: never a nought.
  */
 export function AgentMachineList(props: {
   readonly machines: readonly AgentMachine[];
@@ -374,59 +383,125 @@ export function AgentMachineList(props: {
 }) {
   const words = useWords().agents;
   const { machines } = words.accounts;
-  const { measured } = words.page.settings.runner.use;
+  const use = words.page.settings.runner.use;
   return (
     <ul className="sc-agent-machines">
-      {props.machines.map((machine) => (
-        <li key={`${machine.name} ${machine.os}`} className="sc-panel sc-agent-machine">
-          <div className="sc-agent-machine-head">
-            <h3 className="sc-subtitle">{machine.name}</h3>
-            <span className="sc-fine">
-              {machine.os}
+      {props.machines.map((machine) => {
+        const whole = machine.load;
+        const cores = whole?.cores ?? null;
+        const memory = whole?.memory ?? null;
+        const swap = whole?.swap ?? null;
+        const { busy, used, held } =
+          whole === undefined
+            ? { busy: undefined, used: undefined, held: undefined }
+            : machineInUse(whole);
+        return (
+          <li key={`${machine.name} ${machine.os}`} className="sc-panel sc-agent-machine">
+            <div className="sc-agent-machine-head">
+              <h3 className="sc-subtitle">{machine.name}</h3>
+              <span className="sc-fine">
+                {[machineSystem(machine.os), ...(cores === null ? [] : [use.cores(cores)])].join(
+                  " · ",
+                )}
+              </span>
               {machine.at !== undefined && (
-                <>
-                  {" · "}
-                  {measured.before}
+                <span className="sc-fine sc-agent-machine-at">
+                  {use.measured.before}
                   <Time iso={machine.at} precision="clock" />
-                  {measured.after}
-                </>
+                  {use.measured.after}
+                </span>
               )}
-            </span>
-          </div>
-          <div className="sc-agent-use-parts">
-            {machine.load !== undefined && (
-              <div className="sc-agent-use-part">
-                <MachineMeters machine={machine.load} />
+            </div>
+            {(busy !== undefined || memory !== null) && (
+              <div className="sc-agent-machine-meters">
+                {busy !== undefined && (
+                  <Meter
+                    label={use.cpu}
+                    share={busy}
+                    figure={percentWords(use, busy)}
+                    tone={machineUseTone(busy)}
+                  />
+                )}
+                {memory !== null && (
+                  <div className="sc-agent-machine-meter">
+                    <Meter
+                      label={use.memory}
+                      share={held}
+                      figure={
+                        used === undefined
+                          ? formatBytes(memory)
+                          : use.usedOf(formatBytes(used), formatBytes(memory))
+                      }
+                      tone={machineUseTone(held)}
+                    />
+                    {swap !== null && swap > 0 && (
+                      <p className="sc-fine">{use.swap(formatBytes(swap))}</p>
+                    )}
+                  </div>
+                )}
               </div>
             )}
-            <div className="sc-agent-use-part">
-              <span className="sc-fine">{machines.byAccount}</span>
-              <BarList
-                label={`${machine.name}: ${machines.byAccount}`}
-                whole={machine.load?.memory ?? undefined}
-                rows={machine.users.map(({ user, agents, memory }) => {
-                  const [first] = agents;
-                  const quiet = agents.every((agent) => agent.state?.state === "unheard");
-                  return {
-                    id: user,
-                    label: agents.map((agent) => personName(agent.person)).join(", "),
-                    // Accounts that share an OS account are measured as one, and lead to no one page.
-                    href:
-                      agents.length === 1 && first !== undefined ? props.href(first) : undefined,
-                    value: memory,
-                    words:
-                      memory !== undefined
-                        ? formatBytes(memory)
-                        : quiet
-                          ? words.page.state.unheard
-                          : undefined,
-                  };
-                })}
-              />
-            </div>
-          </div>
-        </li>
-      ))}
+            <ul
+              className="sc-task-rows sc-agent-machine-cells"
+              aria-label={`${machine.name}: ${machines.byAccount}`}
+            >
+              {machine.users.map(({ user, agents, memory: holds, cpu }) => {
+                const [first] = agents;
+                const quiet = agents.every((agent) => agent.state?.state === "unheard");
+                const own = partOf(cpu, cores === null ? null : cores * 100);
+                return (
+                  <li key={user} className="sc-task-row">
+                    {/* Accounts that share an account of the system are measured as one: one
+                        cell, and each name leads to its own page. */}
+                    <div className="sc-agent-machine-who">
+                      {agents.map((agent) => (
+                        <a
+                          key={agent.person.id}
+                          className="sc-task-row-title"
+                          href={props.href(agent)}
+                        >
+                          <span className="sc-person">
+                            <Avatar person={agent.person} size="md" />
+                            <span>{personName(agent.person)}</span>
+                          </span>
+                        </a>
+                      ))}
+                    </div>
+                    {(quiet || cpu !== undefined || holds !== undefined) && (
+                      <div className="sc-task-row-meta sc-agent-machine-figures">
+                        {quiet ? (
+                          <AgentStateBadge state={first?.state ?? null} />
+                        ) : (
+                          <>
+                            {cpu !== undefined && (
+                              <Meter
+                                label={use.cpu}
+                                figure={
+                                  own === undefined
+                                    ? use.coresUsed(coresWords(cpu))
+                                    : percentWords(use, own)
+                                }
+                                tone={accountUseTone(busy, own)}
+                              />
+                            )}
+                            {holds !== undefined && (
+                              <Meter
+                                label={use.memory}
+                                figure={formatBytes(holds)}
+                                tone={accountUseTone(held, partOf(holds, memory))}
+                              />
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </li>
+        );
+      })}
     </ul>
   );
 }

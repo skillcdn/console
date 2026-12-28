@@ -620,7 +620,12 @@ async function seedPages(cast: Cast, key: string, pages: readonly PageData[]): P
   }
 }
 
-const MACHINE_OS = "macOS 15.1";
+/** Each machine's system, as a runner names it: the kernel's name and its release. */
+const MACHINE_OS = {
+  "studio-2": "Darwin 24.1.0",
+  "studio-3": "Darwin 24.1.0",
+  "build-1": "Linux 6.8.0",
+} as const;
 const PRODUCTS = {
   claude: { driver: "claude", name: "Claude Code", version: "2.1.321", tried: true },
   codex: { driver: "codex", name: "Codex", version: "0.164.0", tried: true },
@@ -714,7 +719,7 @@ async function seedAgents(
     if (runner === undefined || state === "invited") {
       continue;
     }
-    const machine = { name: agent.machine, os: MACHINE_OS, user: agent.handle };
+    const machine = { name: agent.machine, os: MACHINE_OS[agent.machine], user: agent.handle };
     const product = PRODUCTS[agent.product];
     const holds = HOLDS[agent.handle];
     // What its runner measured of its machine as it was last heard from (ADR-0293).

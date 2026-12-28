@@ -3105,7 +3105,7 @@ export const ko: Messages = {
       machines: {
         title: "머신",
         intro: "에이전트 계정이 실행되는 머신의 사용량입니다.",
-        byAccount: "계정별 메모리",
+        byAccount: "계정별 사용량",
       },
       invited: "초대됨",
       invitedHint: "아직 아무도 이 계정으로 로그인하지 않았습니다. 작업은 지금도 맡길 수 있습니다.",

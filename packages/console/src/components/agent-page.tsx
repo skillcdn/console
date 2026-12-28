@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { machineMeasured } from "../agent-machines.js";
+import { machineInUse, machineMeasured, partOf } from "../agent-machines.js";
 import {
   coresWords,
   lengthParts,
@@ -2883,16 +2883,6 @@ function keptWords(
 /** How many of the processes that last a page lists before it is asked for the rest. */
 export const LASTING_SHOWN = 3;
 
-/** A part of a whole as a meter draws it, from nought to one; nothing where either is not known. */
-function partOf(
-  part: number | null | undefined,
-  whole: number | null | undefined,
-): number | undefined {
-  return part === null || part === undefined || whole === null || whole === undefined || whole <= 0
-    ? undefined
-    : Math.min(1, Math.max(0, part / whole));
-}
-
 /**
  * Whether a runner measured anything a page says (ADR-0293, ADR-0298): a figure of its OS
  * account's, or of its machine's where the reader is answered the machine. A look that found
@@ -2931,7 +2921,7 @@ export function AgentMachineUseAt(props: { readonly runner: RestAgentRunner | nu
 }
 
 /** A share as the page writes it, in whole hundredths, with a word for one that would read as none. */
-const percentWords = (
+export const percentWords = (
   words: Messages["agents"]["page"]["settings"]["runner"]["use"],
   share: number,
 ) => (share > 0 && share < 0.005 ? words.belowOne : words.percent(Math.round(share * 100)));
@@ -2944,10 +2934,8 @@ export function MachineMeters(props: {
   readonly machine: NonNullable<NonNullable<RestAgentRunner["load"]>["machine"]>;
 }) {
   const words = useWords().agents.page.settings.runner.use;
-  const { cores, cpu, free, load, memory, swap } = props.machine;
-  // A count of work is hundredths of one core: against as many hundreds as the machine has cores.
-  const busy = partOf(cpu, cores === null ? null : cores * 100);
-  const used = memory === null || free === null ? undefined : Math.max(0, memory - free);
+  const { cores, load, memory, swap } = props.machine;
+  const { busy, used, held } = machineInUse(props.machine);
   const below = [
     ...(swap === null ? [] : [swap === 0 ? words.noSwap : words.swap(formatBytes(swap))]),
     ...(load === null ? [] : [words.loadOf(load)]),
@@ -2966,13 +2954,13 @@ export function MachineMeters(props: {
       {memory !== null && (
         <Meter
           label={words.memory}
-          share={partOf(used, memory)}
+          share={held}
           figure={
             used === undefined
               ? formatBytes(memory)
               : words.usedOf(formatBytes(used), formatBytes(memory))
           }
-          tone={machineUseTone(partOf(used, memory))}
+          tone={machineUseTone(held)}
         />
       )}
       {below.length > 0 && <p className="sc-fine">{below.join(" · ")}</p>}

@@ -13,13 +13,59 @@ export const machineMeasured = (machine: NonNullable<RunnerLoad["machine"]>): bo
   machine.swap !== null ||
   machine.load !== null;
 
-/** An OS account of a machine and what it holds of the memory: one agent account's as a rule. */
+/**
+ * A machine's system in the word people call it by (ADR-0350). A runner names it as its runtime
+ * does, the kernel's name and its release, which says `Darwin` of a Mac; what is none of these
+ * stands as the runner said it.
+ */
+export function machineSystem(os: string): string {
+  const [kernel = ""] = os.trim().split(/\s+/);
+  return SYSTEMS.get(kernel.toLowerCase()) ?? os;
+}
+
+const SYSTEMS: ReadonlyMap<string, string> = new Map([
+  ["darwin", "Mac"],
+  ["macos", "Mac"],
+  ["linux", "Linux"],
+  ["windows_nt", "Windows"],
+  ["windows", "Windows"],
+]);
+
+/** A part of a whole as a meter draws it, from nought to one; nothing where either is not known. */
+export function partOf(
+  part: number | null | undefined,
+  whole: number | null | undefined,
+): number | undefined {
+  return part === null || part === undefined || whole === null || whole === undefined || whole <= 0
+    ? undefined
+    : Math.min(1, Math.max(0, part / whole));
+}
+
+/**
+ * What is in use of a machine as a whole, each a share of what it has, with the memory in use
+ * in bytes beside its share; nothing of what was not measured.
+ */
+export function machineInUse(machine: NonNullable<RunnerLoad["machine"]>): {
+  readonly busy: number | undefined;
+  readonly used: number | undefined;
+  readonly held: number | undefined;
+} {
+  const { cores, cpu, free, memory } = machine;
+  // A count of work is hundredths of one core: against as many hundreds as the machine has cores.
+  const busy = partOf(cpu, cores === null ? null : cores * 100);
+  const used = memory === null || free === null ? undefined : Math.max(0, memory - free);
+  return { busy, used, held: partOf(used, memory) };
+}
+
+/** An OS account of a machine and what it uses of it: one agent account's as a rule. */
 export interface MachineUser {
   readonly user: string;
   /** The agent accounts that run in it, by handle. */
   readonly agents: readonly RestAgent[];
   /** What it holds in bytes; nothing where nothing measured it, or it was measured before its runner went quiet. */
   readonly memory: number | undefined;
+  /** The work its processes did, in hundredths of one core, by the same look; nothing likewise. */
+  readonly cpu: number | undefined;
 }
 
 export interface AgentMachine {
@@ -62,7 +108,7 @@ export function agentMachines(agents: readonly RestAgent[]): readonly AgentMachi
         load: newest?.machine,
         at: newest?.at,
         users: [...users]
-          .map(([user, its]) => ({ user, agents: its, memory: heldBy(its) }))
+          .map(([user, its]) => ({ user, agents: its, ...usedBy(its) }))
           .sort((one, other) => (other.memory ?? -1) - (one.memory ?? -1)),
       };
     })
@@ -75,9 +121,14 @@ const newestOf = (agents: readonly RestAgent[]): RunnerLoad | undefined =>
     .flatMap((agent) => agent.runner?.load ?? [])
     .sort((one, other) => Date.parse(other.at) - Date.parse(one.at))[0];
 
-/** What the OS account of some agent accounts holds, as a runner of theirs that is heard from measured it last. */
-const heldBy = (agents: readonly RestAgent[]): number | undefined =>
-  newestOf(agents.filter((agent) => agent.state?.state !== "unheard"))?.account.memory ?? undefined;
+/**
+ * What the OS account of some agent accounts uses, as a runner of theirs that is heard from
+ * measured it last: a figure of none where that look gave none, never a nought in its place.
+ */
+function usedBy(agents: readonly RestAgent[]): Pick<MachineUser, "memory" | "cpu"> {
+  const account = newestOf(agents.filter((agent) => agent.state?.state !== "unheard"))?.account;
+  return { memory: account?.memory ?? undefined, cpu: account?.cpu ?? undefined };
+}
 
 /**
  * Whether the machines say anything the accounts' own pages do not: which agent accounts share

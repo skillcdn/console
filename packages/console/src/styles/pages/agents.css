@@ -1291,8 +1291,10 @@
   min-width: 0;
 }
 
-/* The machines under the accounts, a panel each: its name with what it runs, and under that what
-   is in use of it beside what each account holds. */
+/* The machines under the accounts, a pane each (ADR-0350): its name with what it is, and at the
+   end of that line when it was measured; the whole machine in one row, its CPU beside its
+   memory; then its accounts as cells, three in a row where the page is wide, two where it is
+   not, and one on a phone. */
 .sc-agent-machines {
   display: grid;
   gap: var(--sc-space-4);
@@ -1303,7 +1305,7 @@
 
 .sc-agent-machine {
   display: grid;
-  gap: var(--sc-space-3);
+  gap: var(--sc-space-4);
   margin: 0;
 }
 
@@ -1312,6 +1314,85 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--sc-space-1) var(--sc-space-3);
+}
+
+/* When it was measured stands at the end of the head's line, and of a line of its own where
+   the name leaves it no room. */
+.sc-agent-machine-at {
+  margin-inline-start: auto;
+}
+
+.sc-agent-machine-meters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  align-items: start;
+  gap: var(--sc-space-4) var(--sc-space-6);
+  min-width: 0;
+}
+
+/* The memory's meter with the line of its swap under it. */
+.sc-agent-machine-meter {
+  display: grid;
+  gap: var(--sc-space-1);
+  min-width: 0;
+}
+
+/* The memory's figure is an amount in words, what is in use of how much: where it does not fit
+   the line of its name, it goes under it. */
+.sc-agent-machine-meters .sc-progress-head {
+  flex-wrap: wrap;
+}
+
+.sc-agent-machine-cells {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* A cell keeps its figures beside its name at every width, a phone's too, where a row of a
+   list would put them under it: they are two short columns, and the name gives way. */
+.sc-agent-machine-cells .sc-task-row {
+  grid-template-columns: minmax(0, 1fr) max-content;
+  min-width: 0;
+}
+
+.sc-agent-machine-who {
+  display: grid;
+  grid-column: 1;
+  gap: var(--sc-space-2);
+  min-width: 0;
+}
+
+.sc-agent-machine-who .sc-person {
+  min-width: 0;
+}
+
+/* The figures of a cell, each under its name and at the end of its column, so that the cells
+   of a machine read down as a table does. */
+.sc-agent-machine-cells .sc-agent-machine-figures {
+  flex-wrap: nowrap;
+  grid-row: 1;
+  grid-column: 2;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: var(--sc-space-4);
+  margin-left: auto;
+}
+
+.sc-agent-machine-figures .sc-progress-head {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0;
+}
+
+@media (min-width: 40rem) {
+  .sc-agent-machine-cells {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 64rem) {
+  .sc-agent-machine-cells {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .sc-agent-use-part {

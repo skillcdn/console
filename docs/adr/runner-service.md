@@ -49,7 +49,7 @@ A runner looks at its machine at an interval, waited for by no turn: what its OS
 A process is said by its program's name alone, never its arguments.
 The console keeps the last look alone, and answers the account's share to whoever reads the runner's record and the machine's part to an administrator of the workspace alone.
 The account's page says the two apart, to whoever reads the machine's part in meters, which warn from `MACHINE_USE_NEAR` and say full from `MACHINE_USE_FULL`, else in words.
-Under the list of accounts an administrator reads each machine once, with what each account holds of its memory.
+Under the list of accounts an administrator reads each machine once, with what each account uses of it (ADR-0350).
 The runner tells its agent once of a process that runs long, and ends nothing.
 Why: agent accounts share machines, which fill with what an agent started and left running, and nothing else says whose share a machine's use is; a command line can carry secrets, and a machine holds others' work too.
 Rejected: the processor's work as a percent of one core, which passes a hundred and reads as a fault; the account's share read on Windows, where one account's processes are listed too slowly; a chart over time, since the console keeps the last look alone.
@@ -64,4 +64,15 @@ On a Mac nothing says what ended children used: what a process used after it was
 Why: the count was of the processes in both of two looks five minutes apart, and most of what an agent starts begins and ends between them, so an account that kept most of a machine's cores at work read as none.
 Rejected: the share of the processor a listing says of each process, an average over its whole life on Linux and over a minute on a Mac, and neither the stretch the machine's figure is of;
 the listing's own sum over ended children on a Mac, which adds nothing there; looks closer together, which read the machine's memory too; a guess at what ended processes used, from the cores' work nobody was seen doing.
+Spec: [runner/sign-in-machine-and-chat.md](../specs/runner/sign-in-machine-and-chat.md), "What the machine and its processes use".
+
+## ADR-0350: A machine is read in one row, and its accounts as figures
+
+On the Agents page a machine is a pane: its name with its system in the word people call it by and its cores, when it was measured, and its CPU beside its memory as meters, the swap under the memory only while any is in use.
+Its accounts are cells under them, the one that holds the most memory first: who it is, leading to its page, and its work and its memory as figures, the work as a share of the machine's cores.
+A figure takes the tone of the machine's meter only where its account uses more than half of what the machine has.
+An unknown figure is left out, never said as none.
+Why: an administrator asks of a machine whether it nears its end and then whose use that is; a bar an account, of memory alone, answered neither at a glance, and said nothing of the cores.
+A colour on every busy account would mark those that are not the cause.
+Rejected: the load of a minute here, which the cores' work says to more readers and an account's page keeps; each account's figure coloured by its own share, as its own page does; the system as its runner names it, a kernel's name and release.
 Spec: [runner/sign-in-machine-and-chat.md](../specs/runner/sign-in-machine-and-chat.md), "What the machine and its processes use".

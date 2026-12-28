@@ -234,6 +234,19 @@ export function standingCounts(
 }
 
 /**
+ * The tone of what one account uses of a machine, beside the machine's own meter (ADR-0350):
+ * the meter's tone where the account uses more than half of what the machine has, and none
+ * otherwise. So a colour in a list of a machine's accounts is on the one to look at, and on
+ * none while the machine has room or no one account is most of its use.
+ */
+export function accountUseTone(
+  machine: number | undefined,
+  account: number | undefined,
+): "warning" | "danger" | undefined {
+  return account !== undefined && account > 0.5 ? machineUseTone(machine) : undefined;
+}
+
+/**
  * Work as the pages and the command say it, in cores (ADR-0298): what a runner counts in
  * hundredths of one core, with two decimals below one core and one from there on (`0.07`,
  * `1.3`).

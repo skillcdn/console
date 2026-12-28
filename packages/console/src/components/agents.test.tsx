@@ -641,56 +641,207 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     });
   });
 
-  it("shows a machine once, what is in use of it and what each account on it holds (ADR-0293)", () => {
+  describe("the machines under them (ADR-0293, ADR-0350)", () => {
     const GIB = 1024 ** 3;
-    const on = (handle: string, user: string, memory: number, over: Partial<RestAgent> = {}) => ({
+    type Load = NonNullable<NonNullable<RestAgent["runner"]>["load"]>;
+    const whole = (over: Partial<NonNullable<Load["machine"]>> = {}) => ({
+      cores: 8,
+      cpu: 200,
+      load: 1.2,
+      memory: 16 * GIB,
+      free: 2 * GIB,
+      swap: 1.5 * GIB,
+      ...over,
+    });
+    /** An account on a machine, in an account of its system, with what its runner measured. */
+    const on = (
+      handle: string,
+      uses: { user?: string; memory?: number | null; cpu?: number | null; os?: string },
+      machine: ReturnType<typeof whole> | null = whole(),
+      over: Partial<RestAgent> = {},
+    ): RestAgent => ({
       person: { ...mira, id: handle, handle, name: handle },
       manager: ALICE,
       supervised: true,
       state: aStanding("running", "started"),
       runner: aRunner({
-        machine: { name: "studio-2", os: "macOS 15.1", user },
-        load: {
-          at: "2026-11-10T14:12:00.000Z",
-          account: { processes: 4, memory, cpu: 10, lasting: null },
-          machine: {
-            cores: 8,
-            cpu: 200,
-            load: 1.2,
-            memory: 16 * GIB,
-            free: 2 * GIB,
-            swap: 1.5 * GIB,
-          },
-        },
+        machine: { name: "studio-2", os: uses.os ?? "Darwin 24.1.0", user: uses.user ?? handle },
+        ...(machine === null
+          ? {}
+          : {
+              load: {
+                at: "2026-11-10T14:12:00.000Z",
+                account: {
+                  processes: 4,
+                  memory: uses.memory === undefined ? GIB : uses.memory,
+                  cpu: uses.cpu === undefined ? 10 : uses.cpu,
+                  lasting: null,
+                },
+                machine,
+              },
+            }),
       }),
       ...over,
     });
-    const machines = agentMachines([
-      on("ivo", "ivo", 8 * GIB),
-      on("nell", "shared", 2 * GIB),
-      on("otis", "shared", 2 * GIB),
-      on("pax", "pax", 3 * GIB, { state: aStanding("unheard", "no_heartbeat") }),
-    ]);
-    const list = (
-      <AgentMachineList machines={machines} href={(agent) => `/agents/${agent.person.handle}`} />
+    const listOf = (...agents: readonly RestAgent[]) => (
+      <AgentMachineList
+        machines={agentMachines(agents)}
+        href={(agent) => `/agents/${agent.person.handle}`}
+      />
     );
-    const seen = drawn(list);
-    expect(metersOf(seen)).toEqual([
-      "CPU · 8 cores · 25% [25%]",
-      "Memory · 14 GB of 16 GB [87.5%] near",
-    ]);
-    expect(textOf(seen)).toMatch(
-      /studio-2 +macOS 15\.1 · measured .+swap 1\.5 GB in use · load 1\.2 over a minute +Memory by account +ivo +8\.0 GB +nell, otis +2\.0 GB +pax +Not heard from/,
-    );
-    // An account leads to its page, and two that are measured as one to neither.
-    expect(seen).toContain('<a href="/agents/ivo">ivo</a>');
-    expect(seen).not.toContain('href="/agents/nell"');
-    // The bars are of the machine's memory: half of it, an eighth, and none of one that is quiet.
-    expect([...seen.matchAll(/<svg width="([^"]+)" height="100%"/g)].map(([, at]) => at)).toEqual([
-      "50%",
-      "12.5%",
-    ]);
-    expect(drawnIn(KOREAN, list)).toContain("계정별 메모리");
+    /** The bars drawn: a machine's two, and none of an account. */
+    const bars = (html: string) => count(html, '<svg class="sc-progress-track"');
+
+    it("say a machine in one row and its accounts as cells of figures, the one that holds the most first", () => {
+      const list = listOf(
+        on("nell", { user: "shared", memory: 2 * GIB, cpu: 10 }),
+        on("otis", { user: "shared", memory: 2 * GIB, cpu: 10 }),
+        on("ivo", { memory: 9 * GIB, cpu: 150 }),
+        on("pax", { memory: 3 * GIB }, whole(), { state: aStanding("unheard", "no_heartbeat") }),
+      );
+      const seen = drawn(list);
+      expect(metersOf(seen)).toEqual([
+        // The machine: its work against its eight cores, and its memory in use against all of it.
+        "CPU · 25% [25%]",
+        "Memory · 14 GB of 16 GB [87.5%] near",
+        // Its accounts, as figures: the work as a share of the machine's cores, the memory as held.
+        "CPU · 19%",
+        "Memory · 9.0 GB near",
+        "CPU · 1%",
+        "Memory · 2.0 GB",
+      ]);
+      expect(bars(seen)).toBe(2);
+      // The head: the name, the system in a word with the cores, and when it was measured; the
+      // swap under the memory while some is in use; and the load of a minute is the account page's.
+      expect(textOf(seen)).toMatch(
+        /studio-2 +Mac · 8 cores +measured .+CPU +25% +Memory +14 GB of 16 GB +swap 1\.5 GB in use +I ivo +CPU +19% +Memory +9\.0 GB +N nell +O otis +CPU +1% +Memory +2\.0 GB +P pax +Not heard from/,
+      );
+      expect(seen).not.toContain("Darwin");
+      expect(seen).not.toContain("load");
+      // A runner that is not heard from says so in the place of what it measured before.
+      expect(seen).not.toContain("3.0 GB");
+      // Every name leads to its account's page, those measured as one among them.
+      for (const handle of ["ivo", "nell", "otis", "pax"]) {
+        expect(seen).toContain(`<a class="sc-task-row-title" href="/agents/${handle}">`);
+      }
+      expect(count(seen, '<li class="sc-task-row">')).toBe(3);
+      expect(seen).toContain('aria-label="studio-2: What each account uses"');
+      const korean = drawnIn(KOREAN, list);
+      expect(textOf(korean)).toMatch(/studio-2 +Mac · 코어 8개 .+ 측정 +CPU/);
+      expect(korean).toContain("스왑 1.5 GB 사용 중");
+      expect(korean).toContain('aria-label="studio-2: 계정별 사용량"');
+      expect(korean).toContain(">응답 없음<");
+    });
+
+    it("colour an account's figure only where the machine nears its end and that account uses more than half of it", () => {
+      const cells = (
+        machine: ReturnType<typeof whole>,
+        ...uses: readonly (readonly [number, number])[]
+      ) =>
+        metersOf(
+          drawn(
+            listOf(
+              ...uses.map(([cpu, memory], at) =>
+                on(`agent-${at}`, { cpu, memory: memory * GIB }, machine),
+              ),
+            ),
+          ),
+        ).slice(2);
+      // 86% of the cores at work, 70% of them one account's: that one's figure, in the meter's tone.
+      expect(cells(whole({ cpu: 690, free: 8 * GIB }), [560, 3], [100, 2])).toEqual([
+        "CPU · 70% near",
+        "Memory · 3.0 GB",
+        "CPU · 13%",
+        "Memory · 2.0 GB",
+      ]);
+      // As good as full: the danger's tone, as the machine's meter has it.
+      expect(cells(whole({ cpu: 760, free: 8 * GIB }), [500, 3])[0]).toBe("CPU · 63% full");
+      // Near its end with nobody doing most of it: no cell is coloured.
+      expect(cells(whole({ cpu: 690, free: 8 * GIB }), [340, 4], [340, 3])).toEqual([
+        "CPU · 43%",
+        "Memory · 4.0 GB",
+        "CPU · 43%",
+        "Memory · 3.0 GB",
+      ]);
+      // One account holds most of the memory while the machine has room: no colour either,
+      // and exactly half is not more than half.
+      expect(cells(whole({ cpu: 100, free: 6 * GIB }), [90, 9])).toEqual([
+        "CPU · 11%",
+        "Memory · 9.0 GB",
+      ]);
+      expect(cells(whole({ cpu: 720, free: GIB }), [400, 8])).toEqual([
+        "CPU · 50%",
+        "Memory · 8.0 GB",
+      ]);
+      // The memory by the same rule: fifteen of sixteen in use, nine of them one account's.
+      expect(cells(whole({ cpu: 100, free: GIB }), [90, 9], [10, 5])).toEqual([
+        "CPU · 11%",
+        "Memory · 9.0 GB full",
+        "CPU · 1%",
+        "Memory · 5.0 GB",
+      ]);
+    });
+
+    it("say nothing of a figure nothing measured, and never a nought in its place", () => {
+      // A first look, or a Windows runner: nothing of the account's work, nor of what it holds.
+      const unknown = drawn(
+        listOf(
+          on("ivo", { cpu: null, memory: null }, whole({ swap: 0 })),
+          on("nell", { cpu: null, memory: 2 * GIB }, whole({ swap: 0 })),
+        ),
+      );
+      expect(metersOf(unknown)).toEqual([
+        "CPU · 25% [25%]",
+        "Memory · 14 GB of 16 GB [87.5%] near",
+        "Memory · 2.0 GB",
+      ]);
+      expect(textOf(unknown)).toMatch(/Memory +2\.0 GB +I ivo *$/);
+      expect(unknown).not.toContain(">0%<");
+      expect(count(unknown, "sc-task-row-meta")).toBe(1);
+      // No swap in use is no line, and none measured is none either.
+      expect(unknown).not.toContain("swap");
+      expect(drawn(listOf(on("ivo", {}, whole({ swap: null })), on("nell", {})))).not.toContain(
+        "swap",
+      );
+      // The cores' work not read yet: the memory's meter alone; a share under one in a hundred
+      // of work that was done says so.
+      const first = drawn(listOf(on("ivo", { cpu: 2 }, whole({ cpu: null })), on("nell", {})));
+      expect(metersOf(first).slice(0, 2)).toEqual([
+        "Memory · 14 GB of 16 GB [87.5%] near",
+        "CPU · under 1%",
+      ]);
+      // Cores nobody counted: the system alone in the head, and the account's work in cores.
+      const uncounted = drawn(
+        listOf(
+          on("ivo", { cpu: 150 }, whole({ cores: null })),
+          on("nell", {}, whole({ cores: null })),
+        ),
+      );
+      expect(textOf(uncounted)).toMatch(/studio-2 +Mac +measured /);
+      expect(metersOf(uncounted)).toEqual([
+        "Memory · 14 GB of 16 GB [87.5%] near",
+        "CPU · 1.5 cores",
+        "Memory · 1.0 GB",
+        "CPU · 0.10 cores",
+        "Memory · 1.0 GB",
+      ]);
+      // A machine no look was heard of: its name and its accounts, and nothing made up.
+      const bare = drawn(listOf(on("ivo", {}, null), on("nell", {}, null)));
+      expect(metersOf(bare)).toEqual([]);
+      expect(textOf(bare)).toMatch(/studio-2 +Mac +I ivo +N nell/);
+      expect(bare).not.toContain("measured");
+    });
+
+    it("name a system in a word people use, and one they have none for as its runner said it", () => {
+      const head = (os: string) =>
+        textOf(drawn(listOf(on("ivo", { os }), on("nell", { os })))).match(
+          /studio-2 +(.+?) +measured/,
+        )?.[1];
+      expect(head("Darwin 24.1.0")).toBe("Mac · 8 cores");
+      expect(head("Linux 6.8.0-49-generic")).toBe("Linux · 8 cores");
+      expect(head("Windows_NT 10.0.26100")).toBe("Windows · 8 cores");
+      expect(head("FreeBSD 14.1")).toBe("FreeBSD 14.1 · 8 cores");
+    });
   });
 
   it("leads from the list of accounts to an account's page, with how it stands beside its name", () => {

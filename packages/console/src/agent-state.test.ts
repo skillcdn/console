@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  accountUseTone,
   inOrder,
   lengthParts,
   MACHINE_USE_FULL,
@@ -293,5 +294,19 @@ describe("the tone of a meter of a machine's cores or memory (ADR-0301)", () => 
   it("takes none where the share is not known", () => {
     expect(machineUseTone(undefined)).toBeUndefined();
     expect(machineUseTone(Number.NaN)).toBeUndefined();
+  });
+
+  it("gives an account's figure the machine's tone only where it uses more than half of the machine (ADR-0350)", () => {
+    // The machine near its end, and most of it one account's: that account is the one to look at.
+    expect(accountUseTone(0.85, 0.75)).toBe("warning");
+    expect(accountUseTone(0.95, 0.51)).toBe("danger");
+    // Half is not more than half, and an account among several that fill a machine is not it.
+    expect(accountUseTone(0.95, 0.5)).toBeUndefined();
+    expect(accountUseTone(0.85, 0.3)).toBeUndefined();
+    // A machine with room colours nobody, whatever one account's part of it.
+    expect(accountUseTone(0.79, 0.78)).toBeUndefined();
+    // Nothing known of either is no colour.
+    expect(accountUseTone(undefined, 0.9)).toBeUndefined();
+    expect(accountUseTone(0.95, undefined)).toBeUndefined();
   });
 });
