@@ -113,16 +113,28 @@ class Stopped extends Error {
 /** A name of the catalogue as a statement an owner is handed writes it. */
 const quoted = (name: string): string => `"${name.replaceAll('"', '""')}"`;
 
+/** How many names of the server a line says before it says how many more there are. */
+const NAMES_SAID = 5;
+
 /**
- * What must hold of a workspace's role, or what does not. One just made is a member of nothing;
- * one that has served may have made roles of its own, and is a member of those, which reach no
- * further than it does: what is read of it then is that it reaches no role that holds more.
+ * Names of the catalogue as a line for an operator's terminal says them: a role's name is
+ * whatever whoever made it wrote, so each is quoted, with nothing in it that a terminal acts on.
  */
-function roleAmiss(
-  role: RoleRights | undefined,
-  connections: number,
-  fresh: boolean,
-): string | undefined {
+export function saidNames(names: readonly string[]): string {
+  const said = names
+    .slice(0, NAMES_SAID)
+    .map((name) => JSON.stringify(name.replace(/[^\x20-\x7e]/g, "?")));
+  return names.length > NAMES_SAID
+    ? `${said.join(", ")} and ${names.length - NAMES_SAID} more`
+    : said.join(", ");
+}
+
+/**
+ * What must hold of a workspace's role, or what does not. It makes no role and is a member of
+ * none: a role it is a member of is one it made itself while it could, or one somebody gave it,
+ * and either is named.
+ */
+function roleAmiss(role: RoleRights | undefined, connections: number): string | undefined {
   if (role === undefined) {
     return "its role is not there";
   }
@@ -130,17 +142,17 @@ function roleAmiss(
     role.canLogin ? undefined : "may not sign in",
     role.superuser ? "is a superuser" : undefined,
     role.createdb ? "may make databases" : undefined,
+    role.createrole ? "may make roles" : undefined,
     role.replication ? "may replicate" : undefined,
     role.bypassrls ? "passes row security" : undefined,
     role.connectionLimit === connections
       ? undefined
       : `is held to ${role.connectionLimit} connections, not ${connections}`,
-    fresh && role.memberOf.length > 0
-      ? `is a member of ${role.memberOf.length} other roles`
-      : undefined,
-    role.reaches.length === 0
-      ? undefined
-      : `is a member of ${role.reaches.length} roles that hold more than it may`,
+    role.reaches.length > 0
+      ? `is a member of ${role.reaches.length} roles that hold more than it may`
+      : role.memberOf.length > 0
+        ? `is a member of ${role.memberOf.length} other roles: ${saidNames(role.memberOf)}`
+        : undefined,
   ].filter((one) => one !== undefined);
   return amiss.length === 0 ? undefined : `its role ${amiss.join(", ")}`;
 }
@@ -167,13 +179,11 @@ export async function workspaceAmiss(
   control: ControlDatabase,
   name: string,
   connections: number,
-  /** Whether it is being made, and its role has made nothing yet. */
-  fresh = false,
 ): Promise<string[]> {
   const role = (await readRoles(control, [name])).get(name);
   const database = (await readDatabases(control)).get(name);
   return [
-    roleAmiss(role, connections, fresh),
+    roleAmiss(role, connections),
     // Whoever may become the role acts as the owner of its database.
     role !== undefined && role.setBy.length > 0
       ? `${role.setBy.length} other roles may act as its role`
@@ -275,7 +285,7 @@ export async function provisionWorkspace(
   if (server.version < MIN_SERVER_VERSION) {
     return refused(
       "server",
-      "the server is older than PostgreSQL 16, and the console's schema needs 18: before 16 a role that may make roles may change any other, and a workspace's role may make its own",
+      "the server is older than PostgreSQL 16, and the console's schema needs 18: before 16 a role that may make roles, as the control database's must, may give itself any role of the server",
     );
   }
   if (!server.superuser && !(server.createdb && server.createrole)) {
@@ -385,12 +395,12 @@ export async function provisionWorkspace(
       const role = (await readRoles(control, [name])).get(name);
       stop(
         "role",
-        [roleAmiss(role, config.control.connectionLimit, true)].filter((one) => one !== undefined),
+        [roleAmiss(role, config.control.connectionLimit)].filter((one) => one !== undefined),
       );
     });
     await at("database", async () => {
       await makeWorkspaceDatabase(control, name);
-      stop("database", await workspaceAmiss(control, name, config.control.connectionLimit, true));
+      stop("database", await workspaceAmiss(control, name, config.control.connectionLimit));
     });
     // As the workspace's own role, which is how every process will reach it: that it signs in
     // with what the registry keeps, and may make its own schema, is proved by doing it.
@@ -426,7 +436,7 @@ export async function provisionWorkspace(
     });
     await at("separation", async () => {
       // Read once more, at the end: what the steps between could have undone is seen here.
-      stop("separation", await workspaceAmiss(control, name, config.control.connectionLimit, true));
+      stop("separation", await workspaceAmiss(control, name, config.control.connectionLimit));
       const names = (await listWorkspaceRows(control)).map((one) => one.databaseName);
       const stray = (await strayConnects(control, server.database, names)).filter(
         (pair) => pair.role === name || pair.database === name,

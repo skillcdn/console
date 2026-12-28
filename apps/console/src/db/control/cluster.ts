@@ -18,7 +18,13 @@ export const WORKSPACE_DATABASE_NAME = /^cw_[0-9a-f]{16}$/;
 const VERIFIER =
   /^SCRAM-SHA-256\$\d{1,7}:[A-Za-z0-9+/=]{1,64}\$[A-Za-z0-9+/=]{1,64}:[A-Za-z0-9+/=]{1,64}$/;
 
-/** The oldest server a `createrole` role is held on to the roles it made itself: the separation rests on it. */
+/**
+ * The oldest server workspaces are made at. From 16 on, a role that may make roles administers
+ * those it made and no other, and acts as one only where that is granted apart (`SET`): the
+ * control database's role, which is no superuser, can so make a workspace's role and database
+ * and stand outside them, and the catalogue says each of those rights apart for the check to
+ * read. Before 16 such a role could give itself any role of the server.
+ */
 export const MIN_SERVER_VERSION = 160_000;
 
 function named(name: string): Name {
@@ -131,7 +137,11 @@ export interface RoleRights {
   readonly canLogin: boolean;
   /** `-1` for no limit. */
   readonly connectionLimit: number;
-  /** The roles it is a member of, whatever the membership lets it do: one it made itself is among them. */
+  /**
+   * The roles it is a member of, whatever the membership lets it do. A workspace's role is a
+   * member of none: one it made itself, while it could, is among them, since whoever makes a
+   * role administers it.
+   */
   readonly memberOf: readonly string[];
   /**
    * Those it is a member of, itself or through another, that hold what no workspace's role may:
@@ -251,11 +261,12 @@ export async function closeControlDatabase(control: ControlDatabase): Promise<vo
 }
 
 /**
- * Makes a workspace's role, or brings the one there to its password and its limit: one that
- * signs in, makes no database, is held to `connections` sessions at once, and may make roles,
- * which on a server of `MIN_SERVER_VERSION` or later lets it manage those it made and no other.
- * `verifier` is what the server keeps of the password, never the password: a server that logs
- * its statements writes this one down whole.
+ * Makes a workspace's role, or brings the one there to its password, its limit and what it may
+ * not: one that signs in, makes neither databases nor roles, and is held to `connections`
+ * sessions at once. A role it could make would sign in under no limit of its own, and be one
+ * grant away from another workspace's database (ADR-0364). `verifier` is what the server keeps
+ * of the password, never the password: a server that logs its statements writes this one down
+ * whole.
  */
 export async function makeWorkspaceRole(
   control: ControlDatabase,
@@ -272,14 +283,14 @@ export async function makeWorkspaceRole(
   const password = sql.raw(`'${role.verifier}'`);
   const there = (await readRoles(control, [role.name])).has(role.name);
   // A role that is no superuser may not name the powers it does not hold on a role that is
-  // there, even to take them away: what the role holds is read back instead.
+  // there, even to take them away: it names the two it holds, and the rest is read back.
   await made(
     there ? "the workspace's role could not be changed" : "the workspace's role could not be made",
     () =>
       db.execute(
         there
-          ? sql`alter role ${named(role.name)} with login connection limit ${limit} password ${password}`
-          : sql`create role ${named(role.name)} with login nosuperuser nocreatedb createrole noreplication nobypassrls connection limit ${limit} password ${password}`,
+          ? sql`alter role ${named(role.name)} with login nocreatedb nocreaterole connection limit ${limit} password ${password}`
+          : sql`create role ${named(role.name)} with login nosuperuser nocreatedb nocreaterole noreplication nobypassrls connection limit ${limit} password ${password}`,
       ),
     role.verifier,
   );

@@ -40,8 +40,10 @@ Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deplo
 ## ADR-0364: A workspace is a database and a role of its own, under a name drawn at random, with every right read back
 
 Each workspace has a database at the control database's server and a role that owns it, both under one name drawn at random: a name at the server says nothing of whose it is, and nothing a person typed is ever part of one.
-`PUBLIC` holds nothing on that database, nor `CONNECT` on the control database, so a workspace's role is refused at every database but its own, and so is a role it makes itself.
-The role may make roles, which PostgreSQL holds to those it made from 16 on: an older server is refused, and the schema needs 18.
+`PUBLIC` holds nothing on that database, nor `CONNECT` on the control database, so a workspace's role is refused at every other workspace's database and at the control database.
+The databases every role of a server may open, its maintenance database and `template1`, keep nothing of the console's, and a workspace's database is copied from `template0`, which takes no connection.
+The role makes neither databases nor roles: one it made would sign in under no limit of its own, one grant away from another workspace's database, so a plugin's roles in this mode are to be made for the workspace by the control database's role, each with a limit.
+A server older than 16 is refused, where a role that may make roles, as the control database's must, could give itself any role of the server; the schema needs 18.
 The control database's role is no superuser: it acts as the owner only to close the new database, and gives that up.
 No grant or revoke is taken for done, since PostgreSQL only warns of one it could not make: each is read back from the catalogue, and a workspace stays `making`, served to nobody, until all of it holds; the same words again finish it.
 An operator's check reads the same back of every workspace, and a process that serves them is to refuse one whose separation does not hold.

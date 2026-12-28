@@ -109,13 +109,14 @@ describe("a workspace made by a role that is no superuser", () => {
     );
     expect(databases).toEqual([{ owner: row.databaseName, open: true, public: false }]);
     const { rows: roles } = await admin.query(
-      "select rolsuper, rolcreatedb, rolreplication, rolbypassrls, rolcanlogin, rolconnlimit from pg_roles where rolname = $1",
+      "select rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolcanlogin, rolconnlimit from pg_roles where rolname = $1",
       [row.databaseName],
     );
     expect(roles).toEqual([
       {
         rolsuper: false,
         rolcreatedb: false,
+        rolcreaterole: false,
         rolreplication: false,
         rolbypassrls: false,
         rolcanlogin: true,
@@ -206,7 +207,7 @@ describe("a workspace made by a role that is no superuser", () => {
 });
 
 describe("the role of one workspace", () => {
-  it("is refused at another's database and at the control database, as is a role it makes itself", {
+  it("is refused at another's database and at the control database, and makes no role of its own", {
     timeout: MAKING_MS,
   }, async () => {
     const acme = await findWorkspaceRow(deployment.control, { slug: "acme" });
@@ -220,26 +221,20 @@ describe("the role of one workspace", () => {
     expect(await refusalAt(addressOf(own, globex.databaseName))).toBe("42501");
     expect(await refusalAt(addressOf(own, deployment.controlDatabase))).toBe("42501");
 
-    // A role may make roles of its own, and what it makes reaches no further than it does.
+    // It makes no role: one it made would sign in under no limit of its own, and be one grant
+    // away from another workspace's database. Nor may it give itself more than it has.
     const made = `console_test_${deployment.run}_made`;
     const password = randomBytes(18).toString("base64url");
     deployment.dropLater("role", made);
-    expect(
-      await refusalOf(own, `create role "${made}" with login password '${password}'`),
-    ).toBeUndefined();
-    const asMade = (database: string): string => deployment.urlOf(database, made, password);
-    expect(await refusalAt(asMade(globex.databaseName))).toBe("42501");
-    expect(await refusalAt(asMade(deployment.controlDatabase))).toBe("42501");
-    expect(await refusalAt(asMade(acme.databaseName))).toBe("42501");
-
-    // Nor may it give itself, or what it made, more than it has.
     for (const statement of [
+      `create role "${made}" with login password '${password}'`,
+      `create role "${made}"`,
       `set role "${globex.databaseName}"`,
       `grant "${globex.databaseName}" to "${acme.databaseName}"`,
-      `grant "${globex.databaseName}" to "${made}"`,
       `grant "${deployment.controlRole}" to "${acme.databaseName}"`,
       `alter role "${globex.databaseName}" with password '${password}'`,
       `alter role "${acme.databaseName}" with createdb`,
+      `alter role "${acme.databaseName}" with createrole`,
       `alter role "${acme.databaseName}" with connection limit 1000`,
       `create role "console_test_${deployment.run}_super" with superuser`,
       `create role "console_test_${deployment.run}_maker" with createdb`,
@@ -250,12 +245,14 @@ describe("the role of one workspace", () => {
       expect(await refusalOf(own, statement), statement).toBe("42501");
     }
     // A grant it may not make only warns: what it holds after it is what counts.
-    await refusalOf(own, `grant connect on database "${globex.databaseName}" to "${made}"`);
+    await refusalOf(
+      own,
+      `grant connect on database "${globex.databaseName}" to "${acme.databaseName}"`,
+    );
     await refusalOf(
       own,
       `grant connect on database "${deployment.controlDatabase}" to "${acme.databaseName}"`,
     );
-    expect(await refusalAt(asMade(globex.databaseName))).toBe("42501");
     expect(await refusalAt(addressOf(own, deployment.controlDatabase))).toBe("42501");
     expect(await refusalAt(addressOf(own, globex.databaseName))).toBe("42501");
   });
@@ -349,7 +346,10 @@ describe("a making that stops", () => {
     expect(said).toContain("  acme: its role may connect to the database of hooli");
 
     // Mended, and asked again at another host: what was drawn is kept, the rest is as asked now.
+    // A role that holds more than a workspace's may, as one made by a build before did, is
+    // brought to what it must be by the same words.
     await admin.query(`drop database "${name}"`);
+    await admin.query(`alter role "${name}" with createrole createdb`);
     const whole = await runWorkspaceAdmin(
       config,
       [...words, "--host", "hooli-labs.console.example.com"],
@@ -370,6 +370,13 @@ describe("a making that stops", () => {
     });
     const keys = row === undefined ? undefined : openWorkspaceKeys(config, row);
     expect(await refusalAt(keys?.databaseUrl ?? "")).toBeUndefined();
+    expect(
+      (
+        await admin.query("select rolcreaterole, rolcreatedb from pg_roles where rolname = $1", [
+          name,
+        ])
+      ).rows,
+    ).toEqual([{ rolcreaterole: false, rolcreatedb: false }]);
     // Once made, the same words are refused: nothing of a workspace that serves is made again.
     expect(
       await runWorkspaceAdmin(config, [...words, "--host", "hooli.console.example.com"], {
@@ -460,6 +467,17 @@ describe("the operator's words", () => {
         `alter role "${acme.databaseName}" with createdb`,
         `alter role "${acme.databaseName}" with nocreatedb`,
         "  acme: its role may make databases",
+      ],
+      [
+        `alter role "${acme.databaseName}" with createrole`,
+        `alter role "${acme.databaseName}" with nocreaterole`,
+        "  acme: its role may make roles",
+      ],
+      [
+        // What a role it made itself would leave: a role it administers, and is so a member of.
+        `create role "console_test_${deployment.run}_made" with login; grant "console_test_${deployment.run}_made" to "${acme.databaseName}" with admin true, inherit false, set false`,
+        `drop role "console_test_${deployment.run}_made"`,
+        `  acme: its role is a member of 1 other roles: "console_test_${deployment.run}_made"`,
       ],
       [
         `grant "${acme.databaseName}" to "${globex.databaseName}"`,
