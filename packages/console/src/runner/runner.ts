@@ -1521,6 +1521,11 @@ export function createRunner(options: RunnerOptions): Runner {
   ): void => {
     conversation = event.id;
     begunWith = event.model;
+    if (event.model !== undefined) {
+      // A product that keeps a conversation's model for its life runs that one (ADR-0382),
+      // `null` for none said, whatever was chosen since.
+      target.running = { ...target.running, model: event.model };
+    }
     fresh = false;
     if (event.anew === true) {
       began = beginsAt([...target.sent, ...target.handed.flatMap((message) => message.signals)]);
@@ -2612,6 +2617,9 @@ export function createRunner(options: RunnerOptions): Runner {
     // (ADR-0188): a read that failed says nothing, and the session begins without it.
     const own = options.own === undefined ? undefined : await options.own().catch(() => undefined);
     const resume = driver.can.resume ? conversation : undefined;
+    // The model the session runs: the one its conversation was begun with, where its product
+    // keeps that one for the conversation's life (ADR-0382), and else the one chosen.
+    const model = resume === undefined || begunWith === undefined ? settings.model : begunWith;
     let handed: { env: Record<string, string>; written: string[] };
     try {
       handed = await handOver();
@@ -2624,7 +2632,7 @@ export function createRunner(options: RunnerOptions): Runner {
     try {
       created = await client.beginAgentSession({
         product: productOf(),
-        model: settings.model,
+        model,
         effort: settings.effort,
         resumed: resume !== undefined,
         machine: options.machine,
@@ -2691,7 +2699,7 @@ export function createRunner(options: RunnerOptions): Runner {
       outbox: [],
       waiting: 0,
       refused: false,
-      running: { model: settings.model, effort: settings.effort },
+      running: { model, effort: settings.effort },
       unknown: new Map(),
       versionSaid: false,
       ran: false,
@@ -4609,6 +4617,9 @@ export function createRunner(options: RunnerOptions): Runner {
       case "conversation": {
         converses(target, event);
         await persist();
+        if (event.model !== undefined) {
+          push({ t: "heartbeat" });
+        }
         return;
       }
       case "taken": {

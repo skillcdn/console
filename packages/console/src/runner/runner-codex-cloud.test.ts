@@ -667,6 +667,68 @@ describe.concurrent("the model a thread was begun with, under the codex-cloud dr
 
 // A call that prints nothing and does not end holds nothing up for ever (ADR-0382): an
 // interrupt ends it, which the record says, and what it was handed is the runner's again.
+// A thread keeps the model it began with (ADR-0382): what the console is told the agent runs is
+// that model, whatever was chosen since, in the session as it begins and with every heartbeat.
+describe.concurrent("the model the console is told of, under the codex-cloud driver", () => {
+  it("is the one the thread was begun with, none said among it, where another was chosen before the session began", async ({
+    setup,
+  }) => {
+    const first = cloud();
+    const one = setup({ ships: first.driver, config: { driver: "codex-cloud" } });
+    one.console.signal({ text: "First." });
+    await turnsOver(one, 1);
+    one.runner.stop();
+    await one.done;
+    const kept = runnerStateOf(JSON.stringify(one.saved.at(-1)));
+    expect(kept?.begunWith).toBe(null);
+    const next = cloud({}, first.world);
+    const two = setup({
+      ships: next.driver,
+      config: { driver: "codex-cloud" },
+      state: kept,
+      before: (at: FakeConsole) => {
+        at.says.delivered = 1;
+        at.signal({ text: "First." });
+        at.says.settings = { model: "gpt-6-sol", effort: null };
+      },
+    });
+    two.console.signal({ text: "Second." });
+    await turnsOver(two, 1);
+    await two.console.quiet();
+    expect(two.console.lines("model_kept")).toHaveLength(1);
+    expect(two.console.begun.map((begun) => begun.model)).toEqual([null]);
+    expect(two.console.beats.some((beat) => beat.running?.model === "gpt-6-sol")).toBe(false);
+    expect(two.console.beats.at(-1)?.running?.model).toBe(null);
+  });
+
+  it("is the one chosen where the provider has the thread no more and one is begun with it", async ({
+    setup,
+  }) => {
+    const { driver, world } = cloud();
+    const made = setup({
+      ships: driver,
+      config: { driver: "codex-cloud" },
+      state: {
+        delivered: 0,
+        conversation: "0199c4d8-0000-7000-8000-00000000beef",
+        driver: "codex-cloud",
+        begunWith: "gpt-6-luna",
+      },
+      before: (at: FakeConsole) => {
+        at.says.settings = { model: "gpt-6-sol", effort: null };
+      },
+    });
+    made.console.signal({ text: "First." });
+    await turnsOver(made, 1);
+    await until(
+      "the console to be told",
+      () => made.console.beats.at(-1)?.running?.model === "gpt-6-sol",
+    );
+    expect([...world.threads.values()].map((thread) => thread.model)).toEqual(["gpt-6-sol"]);
+    expect(made.saved.at(-1)?.begunWith).toBe("gpt-6-sol");
+  });
+});
+
 describe.concurrent("a call that names no thread, under the codex-cloud driver", () => {
   /** A driver whose n-th call of a turn opens and says nothing, as the real one does for half a minute. */
   const slowAt = (nth: number, world = codexCloud({ environments: [ENVIRONMENT] })) => {
