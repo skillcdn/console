@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import { ApiError } from "./client.js";
+import { createFrontClient } from "./front-client.js";
+
+// What the front door's pages ask with (ADR-0367): the paths, what a refusal becomes, and who is
+// told that a session ended or that something was changed.
+
+const NOW = "2031-05-01T08:00:00.000Z";
+const workspace = {
+  slug: "acme",
+  name: "Acme",
+  host: "acme.console.example.com",
+  url: "https://acme.console.example.com",
+  state: "active",
+  making: null,
+  limits: { set: "default", known: true, held: {}, own: null },
+  schema: { version: null, current: false },
+  createdAt: NOW,
+  lastActiveAt: null,
+};
+
+function asking(answers: (path: string) => { status?: number; body?: unknown }) {
+  const asked: { method: string; path: string; body: unknown }[] = [];
+  const told: string[] = [];
+  const client = createFrontClient({
+    fetch: async (input, init) => {
+      const path = String(input);
+      asked.push({
+        method: init?.method ?? "GET",
+        path,
+        body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+      });
+      const { status = 200, body } = answers(path);
+      return new Response(body === undefined ? null : JSON.stringify(body), { status });
+    },
+    refused: () => void told.push("refused"),
+    wrote: (path) => void told.push(`wrote ${path}`),
+  });
+  return { client, asked, told };
+}
+
+describe("the front door's client", () => {
+  it("asks for a workspace by its short name, and sends a change whole", async () => {
+    const { client, asked, told } = asking(() => ({ body: { workspace, sets: [] } }));
+    await client.workspace("acme");
+    const limits = { set: "large", bounds: { people: 80 }, until: null };
+    await client.setLimits("acme", limits);
+    await client.setHost("acme", "team.example.org");
+    expect(asked).toEqual([
+      { method: "GET", path: "/operator/v1/workspaces/acme", body: undefined },
+      { method: "PUT", path: "/operator/v1/workspaces/acme/limits", body: limits },
+      {
+        method: "PUT",
+        path: "/operator/v1/workspaces/acme/host",
+        body: { host: "team.example.org" },
+      },
+    ]);
+    // A read changes nothing, so nothing is read again after it.
+    expect(told).toEqual([
+      "wrote /operator/v1/workspaces/acme/limits",
+      "wrote /operator/v1/workspaces/acme/host",
+    ]);
+  });
+
+  it("asks for no more of a list than was asked of it", async () => {
+    const { client, asked } = asking(() => ({
+      body: { items: [], total: 0, sets: [], hostPattern: null },
+    }));
+    await client.workspaces({ words: "", from: 0 });
+    await client.workspaces({ words: "a b&c", from: 50 });
+    expect(asked.map((one) => one.path)).toEqual([
+      "/operator/v1/workspaces",
+      "/operator/v1/workspaces?q=a+b%26c&offset=50",
+    ]);
+  });
+
+  it("says a refusal by its code, and tells the pages once nobody is signed in", async () => {
+    const { client, told } = asking((path) =>
+      path.endsWith("/figures")
+        ? { status: 401, body: { error: { code: "operator.required", message: "Sign in." } } }
+        : { status: 502 },
+    );
+    const refused = await client.figures("acme").catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(ApiError);
+    expect(refused).toMatchObject({ status: 401, code: "operator.required" });
+    expect(told).toEqual(["refused"]);
+    await expect(client.me()).rejects.toMatchObject({ status: 502, code: "invalid_response" });
+  });
+
+  it("takes no answer of another shape than the contract's", async () => {
+    const { client } = asking(() => ({ body: { workspace: { slug: "acme" }, sets: [] } }));
+    await expect(client.workspace("acme")).rejects.toMatchObject({ code: "invalid_response" });
+  });
+});

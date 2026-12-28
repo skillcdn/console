@@ -59,6 +59,17 @@ const PAGE_HEADERS: Readonly<Record<string, string>> = {
 /** Paths that belong to the API and never to the pages: they answer their own not-found. */
 const NOT_PAGES = ["/api/", "/auth/", "/healthz", "/readyz"];
 
+/**
+ * The pages a build may hold, each a document of its own that routes in the browser: a
+ * console's, and those of the front door of a deployment that holds several (ADR-0367), a path
+ * of which is its API's under a prefix of its own.
+ */
+const PAGES = {
+  "index.html": NOT_PAGES,
+  "front.html": [...NOT_PAGES, "/front/", "/operator/v1/"],
+} as const;
+export type WebPage = keyof typeof PAGES;
+
 export class WebRootError extends Error {
   constructor(message: string, options?: { readonly cause?: unknown }) {
     super(message, options);
@@ -101,20 +112,21 @@ async function listFiles(directory: string): Promise<string[]> {
 
 /**
  * Reads the build once: the files it has, and the page. Only what was listed is ever served,
- * so a path can name nothing outside the directory, whatever it spells.
+ * so a path can name nothing outside the directory, whatever it spells. `of` says which of the
+ * build's pages answers, a console's own where it is left out; the other is never served.
  */
-export async function loadWebRoot(directory: string): Promise<WebRoot> {
+export async function loadWebRoot(directory: string, of: WebPage = "index.html"): Promise<WebRoot> {
   let page: Buffer;
   try {
-    page = await readFile(join(directory, "index.html"));
+    page = await readFile(join(directory, of));
   } catch (error) {
-    throw new WebRootError(`${directory} holds no index.html`, { cause: error });
+    throw new WebRootError(`${directory} holds no ${of}`, { cause: error });
   }
   const pageEtag = `"${createHash("sha256").update(page).digest("base64url").slice(0, 27)}"`;
   const files = new Map<string, StaticFile>();
   for (const file of await listFiles(directory)) {
     const path = `/${relative(directory, file).split(sep).join("/")}`;
-    if (path === "/index.html") {
+    if (Object.keys(PAGES).includes(path.slice(1))) {
       continue;
     }
     const info = await stat(file);
@@ -134,7 +146,7 @@ export async function loadWebRoot(directory: string): Promise<WebRoot> {
       return undefined;
     }
     const { pathname } = new URL(request.url);
-    if (NOT_PAGES.some((prefix) => pathname === prefix || pathname.startsWith(prefix))) {
+    if (PAGES[of].some((prefix) => pathname === prefix || pathname.startsWith(prefix))) {
       return undefined;
     }
     const found = files.get(pathname);

@@ -1,4 +1,4 @@
-import { type MouseEvent, useEffect, useState } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
 import { loginPath, type ProviderKey, type RestProvider, type SignInFailure } from "../api.js";
 import { useWords } from "../i18n/index.js";
 import { outsideHref } from "../workspace-lines.js";
@@ -59,8 +59,44 @@ export interface SignInProps {
   readonly keptHref?: string | undefined;
 }
 
-export function SignIn(props: SignInProps) {
-  const words = useWords().signIn;
+/** The pane somebody signs in at: the marks, a title and a sentence, and what is under them. */
+export function SignInPane(props: {
+  readonly brand?: Brand | undefined;
+  readonly title: string;
+  readonly lead: string;
+  readonly children?: ReactNode;
+}) {
+  return (
+    <div className="sc-panel sc-sign-in">
+      {props.brand?.symbol !== undefined && (
+        <div className="sc-sign-in-stage" aria-hidden="true">
+          <span className="sc-sign-in-badge">
+            <img className="sc-sign-in-symbol" src={props.brand.symbol} alt="" />
+          </span>
+        </div>
+      )}
+      {props.brand?.wordmark !== undefined && (
+        <img className="sc-sign-in-wordmark" src={props.brand.wordmark} alt="" />
+      )}
+      <h1 className="sc-sign-in-title">{props.title}</h1>
+      <p className="sc-muted">{props.lead}</p>
+      {props.children}
+    </div>
+  );
+}
+
+/** One way to sign in: the provider, where its button leads, what it says, and who gets in by it. */
+export interface SignInWay {
+  readonly key: ProviderKey;
+  readonly href: string;
+  readonly label: string;
+  /** What the button says from the click until the page leaves. */
+  readonly going: string;
+  readonly note?: string | undefined;
+}
+
+/** The ways to sign in, a button each: a real navigation, taken once. */
+export function SignInWays(props: { readonly ways: readonly SignInWay[] }) {
   // The way being taken: its button says so from the click until the page leaves, and says so
   // no more when the browser brings this page back from its cache, as on the way back.
   const [taken, setTaken] = useState<ProviderKey | undefined>(undefined);
@@ -81,6 +117,41 @@ export function SignIn(props: SignInProps) {
     }
     setTaken(provider);
   };
+  return (
+    <div className="sc-sign-in-ways">
+      {props.ways.map((way) => {
+        const going = taken === way.key;
+        return (
+          <div key={way.key} className="sc-sign-in-way">
+            {/* A real navigation: signing in happens at the provider, not in this page. */}
+            <a
+              className={cx(
+                "sc-button sc-button-primary sc-sign-in-button",
+                going && "sc-sign-in-button-going",
+              )}
+              href={way.href}
+              aria-busy={going ? true : undefined}
+              aria-disabled={taken !== undefined && !going ? true : undefined}
+              onClick={take(way.key)}
+            >
+              <ProviderMark provider={way.key} />
+              <span>{going ? way.going : way.label}</span>
+              {going && (
+                <span className="sc-spinner sc-sign-in-spinner" aria-hidden="true">
+                  <span className="sc-spinner-ring" />
+                </span>
+              )}
+            </a>
+            {way.note !== undefined && <p className="sc-sign-in-admits sc-fine">{way.note}</p>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function SignIn(props: SignInProps) {
+  const words = useWords().signIn;
   const admitsOf = (admits: RestProvider["admits"]): string => {
     if (admits.organization !== null) {
       return words.admits.organization(admits.organization);
@@ -91,19 +162,7 @@ export function SignIn(props: SignInProps) {
     return words.admits.listed;
   };
   return (
-    <div className="sc-panel sc-sign-in">
-      {props.brand?.symbol !== undefined && (
-        <div className="sc-sign-in-stage" aria-hidden="true">
-          <span className="sc-sign-in-badge">
-            <img className="sc-sign-in-symbol" src={props.brand.symbol} alt="" />
-          </span>
-        </div>
-      )}
-      {props.brand?.wordmark !== undefined && (
-        <img className="sc-sign-in-wordmark" src={props.brand.wordmark} alt="" />
-      )}
-      <h1 className="sc-sign-in-title">{props.title}</h1>
-      <p className="sc-muted">{words.lead}</p>
+    <SignInPane brand={props.brand} title={props.title} lead={words.lead}>
       {props.failure !== undefined && (
         <Callout
           tone={props.failure === "refused" || props.failure === "suspended" ? "warning" : "info"}
@@ -126,37 +185,15 @@ export function SignIn(props: SignInProps) {
           {words.nobody.body}
         </Callout>
       ) : (
-        <div className="sc-sign-in-ways">
-          {props.providers.map((provider) => {
-            const going = taken === provider.key;
-            return (
-              <div key={provider.key} className="sc-sign-in-way">
-                {/* A real navigation: signing in happens at the provider, not in this page. */}
-                <a
-                  className={cx(
-                    "sc-button sc-button-primary sc-sign-in-button",
-                    going && "sc-sign-in-button-going",
-                  )}
-                  href={loginPath(provider.key, props.returnTo)}
-                  aria-busy={going ? true : undefined}
-                  aria-disabled={taken !== undefined && !going ? true : undefined}
-                  onClick={take(provider.key)}
-                >
-                  <ProviderMark provider={provider.key} />
-                  <span>
-                    {going ? words.going(provider.label) : words.signInWith(provider.label)}
-                  </span>
-                  {going && (
-                    <span className="sc-spinner sc-sign-in-spinner" aria-hidden="true">
-                      <span className="sc-spinner-ring" />
-                    </span>
-                  )}
-                </a>
-                <p className="sc-sign-in-admits sc-fine">{admitsOf(provider.admits)}</p>
-              </div>
-            );
-          })}
-        </div>
+        <SignInWays
+          ways={props.providers.map((provider) => ({
+            key: provider.key,
+            href: loginPath(provider.key, props.returnTo),
+            label: words.signInWith(provider.label),
+            going: words.going(provider.label),
+            note: admitsOf(provider.admits),
+          }))}
+        />
       )}
       {/* Said once: an account that was refused has read it above, where it was told so. */}
       {helps(props.help) && props.failure !== "refused" && (
@@ -169,7 +206,7 @@ export function SignIn(props: SignInProps) {
           <a href={props.keptHref}>{words.kept}</a>
         </p>
       )}
-    </div>
+    </SignInPane>
   );
 }
 

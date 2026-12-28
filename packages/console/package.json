@@ -35,6 +35,14 @@
       "types": "./dist/api.d.ts",
       "default": "./dist/api.js"
     },
+    "./front-door": {
+      "types": "./dist/front-pages.d.ts",
+      "default": "./dist/front-pages.js"
+    },
+    "./front-door/api": {
+      "types": "./dist/front-door.d.ts",
+      "default": "./dist/front-door.js"
+    },
     "./charts": {
       "types": "./dist/charts.d.ts",
       "default": "./dist/charts.js"

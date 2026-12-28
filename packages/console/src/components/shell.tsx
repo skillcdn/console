@@ -344,6 +344,15 @@ export function HeadNotice(props: HeadNoticeProps) {
   );
 }
 
+/** The field the pages lie on, for a page without the shell: signing in, and the wait before it. */
+export function Ground(props: { readonly children: ReactNode }) {
+  return (
+    <div className="sc-shell">
+      <main className="sc-main">{props.children}</main>
+    </div>
+  );
+}
+
 export function Shell(props: ShellProps) {
   const words = useWords();
   // Where the tabs scroll sideways, the current one is brought into the bar's view.

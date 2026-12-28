@@ -339,14 +339,33 @@ export const ko: Messages = {
     "token.expiry_at_most": "이 콘솔에서는 토큰을 그렇게 오래 쓰도록 만들 수 없습니다.",
     "token.not_found": "토큰을 찾을 수 없습니다.",
     "session.not_found": "세션을 찾을 수 없습니다.",
+    "operator.required": "계속하려면 운영자로 로그인하세요.",
     "sign_in.expired": "끝난 로그인입니다. 워크스페이스로 돌아가 다시 로그인하세요.",
     "token.too_many": "만들 수 있는 토큰 수를 다 채웠습니다. 먼저 하나를 삭제하세요.",
+    "workspace.administrator_refused":
+      "여기서는 지정하지 못했습니다. 그 워크스페이스의 관리자가 사람 페이지에서 지정할 수 있습니다.",
+    "workspace.bound_invalid": "한도는 0 이상의 정수여야 합니다.",
+    "workspace.changed_meanwhile": "그사이 바뀌었습니다. 다시 확인한 뒤 하세요.",
+    "workspace.end_of_nothing": "끝나는 날을 정하려면 따로 준 한도가 있어야 합니다.",
+    "workspace.end_past": "이미 지난 날입니다. 이후의 날을 고르세요.",
+    "workspace.host_front": "이 배포가 쓰는 주소입니다. 다른 주소를 적으세요.",
+    "workspace.host_invalid": "주소는 team.example.com처럼 이름 하나이고, 포트는 적지 않습니다.",
+    "workspace.host_needed": "워크스페이스의 주소를 적으세요.",
+    "workspace.host_taken": "다른 워크스페이스가 쓰는 주소입니다.",
     "workspace.keeper_not_found":
       "그 id의 구성원이 없습니다. 스킬 담당자는 구성원 가운데 한 명입니다.",
+    "workspace.login_invalid": "깃 호스트의 로그인이나 Google의 이메일 주소 전체를 적으세요.",
+    "workspace.not_made":
+      "워크스페이스를 만들기 시작하지 못했습니다. 이유는 배포의 로그에 있습니다.",
+    "workspace.not_served": "열리지 않는 워크스페이스는 바꿀 수 없습니다.",
     "workspace.pack_connect_refused": "SkillCDN이 연결을 거부했습니다.",
     "workspace.identity_unavailable":
       "이 콘솔에서는 그 서비스로 로그인할 수 없습니다. 로그인 서비스는 이 콘솔의 로그인 수단 중 하나여야 합니다.",
     "workspace.pack_token_refused": "SkillCDN이 이 토큰으로는 팩을 제공하지 않습니다.",
+    "workspace.set_unknown": "배포 설정에 그런 한도 묶음이 없습니다.",
+    "workspace.slug_invalid":
+      "짧은 이름은 영문 소문자, 숫자, 하이픈으로 40자까지이고, 글자나 숫자로 시작하고 끝나야 합니다.",
+    "workspace.slug_taken": "다른 워크스페이스가 쓰는 짧은 이름입니다.",
     "workspace.suspended":
       "이 워크스페이스는 정지되어 있습니다. 읽을 수는 있지만 아무것도 바꿀 수 없습니다.",
     "workspace.too_many_agents": "워크스페이스에 둘 수 있는 에이전트 계정 수를 다 채웠습니다.",

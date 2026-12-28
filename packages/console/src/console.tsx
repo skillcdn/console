@@ -127,8 +127,8 @@ import { RulesForm, RulesView } from "./components/rules.js";
 import { SessionList, type SessionListProps } from "./components/sessions.js";
 import {
   type Brand,
+  Ground,
   HeadNotice,
-  isPlainClick,
   type NavItem,
   Shell,
   type ShellProps,
@@ -244,6 +244,7 @@ import {
   VisitContext,
 } from "./use-action.js";
 import { useGlances } from "./use-glances.js";
+import { useFollowLinks, useNavigation } from "./use-navigation.js";
 import { goneFor, useRead } from "./use-read.js";
 
 // The composition of the default console: the pages assembled from the components, with the
@@ -386,116 +387,6 @@ export interface ConsoleApp {
   mount(container: Element): () => void;
 }
 
-/** How many steps back from a history entry stay within the app: kept on the entry itself. */
-function depthOf(state: unknown): number {
-  return typeof state === "object" &&
-    state !== null &&
-    "scDepth" in state &&
-    typeof state.scDepth === "number"
-    ? state.scDepth
-    : 0;
-}
-
-/**
- * The browser's location as the app reads it, and the ways to move: one history entry per step
- * the person takes, none for the same address again, a replacement for a redirect or for what a
- * form made, and back to where a form was opened from when that is within the app. `visit`
- * counts the addresses gone to, one come back to among them.
- */
-function useNavigation(initialPath: string | undefined) {
-  const read = useCallback(
-    () =>
-      typeof window === "undefined"
-        ? { pathname: initialPath ?? "/", search: "" }
-        : { pathname: window.location.pathname, search: window.location.search },
-    [initialPath],
-  );
-  const [{ location, visit }, setPlace] = useState(() => ({ location: read(), visit: 0 }));
-  const moved = useCallback(() => {
-    const now = read();
-    setPlace((last) => {
-      // A step along one page, to a part of it, is no other visit of it.
-      const same = now.pathname === last.location.pathname && now.search === last.location.search;
-      return { location: now, visit: same ? last.visit : last.visit + 1 };
-    });
-  }, [read]);
-  useEffect(() => {
-    window.addEventListener("popstate", moved);
-    return () => window.removeEventListener("popstate", moved);
-  }, [moved]);
-  const navigation = useMemo<Navigation>(() => {
-    const show = (href: string, replace: boolean) => {
-      if (typeof window === "undefined") {
-        return;
-      }
-      const { pathname, search, hash } = window.location;
-      if (href === `${pathname}${search}${hash}`) {
-        return;
-      }
-      const depth = depthOf(window.history.state);
-      if (replace) {
-        window.history.replaceState({ scDepth: depth }, "", href);
-      } else {
-        window.history.pushState({ scDepth: depth + 1 }, "", href);
-        window.scrollTo({ top: 0, left: 0, behavior: "instant" });
-      }
-      moved();
-    };
-    return {
-      go: (href) => show(href, false),
-      replace: (href) => show(href, true),
-      back: (fallback) => {
-        if (typeof window !== "undefined" && depthOf(window.history.state) > 0) {
-          window.history.back();
-        } else {
-          show(fallback, true);
-        }
-      },
-    };
-  }, [moved]);
-  return { location, visit, navigation };
-}
-
-/**
- * Every plain click on a link to one of the console's own addresses is followed in place, from
- * here, wherever the link is: in a document, in a feed line, in a task. A modified click, a link
- * elsewhere, a file of the API, a sign-in, and a jump within the page stay the browser's.
- */
-function useFollowLinks(navigation: Navigation): void {
-  useEffect(() => {
-    if (typeof document === "undefined") {
-      return;
-    }
-    const onClick = (event: MouseEvent) => {
-      if (event.defaultPrevented || !isPlainClick(event)) {
-        return;
-      }
-      const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
-      if (!(anchor instanceof HTMLAnchorElement)) {
-        return;
-      }
-      if ((anchor.target !== "" && anchor.target !== "_self") || anchor.hasAttribute("download")) {
-        return;
-      }
-      const url = new URL(anchor.href, window.location.href);
-      if (url.origin !== window.location.origin) {
-        return;
-      }
-      const { pathname, search } = window.location;
-      if (url.pathname === pathname && url.search === search && url.hash !== "") {
-        return;
-      }
-      if (matchRoute(url.pathname, url.search).name === "not-found") {
-        return;
-      }
-      event.preventDefault();
-      navigation.go(`${url.pathname}${url.search}${url.hash}`);
-    };
-    document.addEventListener("click", onClick);
-    return () => document.removeEventListener("click", onClick);
-  }, [navigation]);
-}
-
 /** The key of the project a route is on, or nothing. */
 /** The files chosen or pasted on a page, as the client sends them: each by its name, its bytes and its type where the browser knows one. */
 const uploadsOf = (files: readonly File[]): FileUpload[] =>
@@ -505,17 +396,12 @@ const uploadsOf = (files: readonly File[]): FileUpload[] =>
     ...(file.type === "" ? {} : { contentType: file.type }),
   }));
 
+/** Whether an address is one of these pages, which a link to it then opens in place. */
+const isPage = (pathname: string, search: string): boolean =>
+  matchRoute(pathname, search).name !== "not-found";
+
 const projectOf = (route: Route): string | undefined =>
   "project" in route ? route.project : undefined;
-
-/** The field the pages lie on, for a page without the shell: signing in, and the wait before it. */
-function Ground(props: { readonly children: React.ReactNode }) {
-  return (
-    <div className="sc-shell">
-      <main className="sc-main">{props.children}</main>
-    </div>
-  );
-}
 
 /**
  * Whether the console holds a token rather than a browser's session: a person's own console,
@@ -5399,7 +5285,7 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
   // biome-ignore lint/correctness/noComponentHookFactories: createConsole runs once, when a console is built, never during a render; App is that console's one root component, closing over its config.
   function App(props: { readonly initialPath?: string | undefined }) {
     const { location, visit, navigation } = useNavigation(props.initialPath);
-    useFollowLinks(navigation);
+    useFollowLinks(navigation, isPage);
     const route = useMemo(
       () => matchRoute(location.pathname, location.search),
       [location.pathname, location.search],

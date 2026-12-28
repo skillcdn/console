@@ -90,6 +90,26 @@ Why: a database of its own keeps a workspace out of another's rows, not out of i
 Rejected: a counter the processes share, a service more to run; a bound on requests alone, by which an upload is a read; counting strangers against the workspace.
 Spec: [deploy/README.md](../../deploy/README.md), "How much of a process a workspace may take"; [rest.md](../specs/rest.md), "Conventions".
 
+## ADR-0367: An operator signs in at the front door, is a member of no workspace, and is shown numbers
+
+Whoever operates a deployment of several workspaces does so at `/operator` of its own origin, by a grant the image's word `admin operator grant` gives a login and no page gives.
+Their session is the control database's: twelve hours, ended at once with the grant, in a cookie no workspace's host is sent; no token opens the operator's routes, and a write asks for the front door's own origin.
+A grant is bound to the account that first signs in with its login, so that a login given up and taken by another operates nothing.
+A workspace is made, moved to another host, held to other limits and given an administrator there; each is a line of the record with who, what it was before and after.
+What a page shows of a workspace has its limit in the code, which is handed `WorkspaceFigures` and imports no query of a board: the registry's row, counts against bounds, the runners' versions, and kinds of trouble with how many.
+Looking wakes nothing: one short connection of the workspace's own role reads the numbers, and is not a use of it.
+Why: an operator can read a database with their own hands, and that is theirs to answer for; a page that could show a title would be a door into every workspace behind one browser.
+Rejected: an operator as an administrator of every workspace, a member nobody in it invited; entering a workspace in somebody's place; granting operators from a page, where one stolen session makes another.
+Spec: [deploy/README.md](../../deploy/README.md), "The operator's pages"; [security.md](../architecture/security.md).
+
+## ADR-0368: The front door has pages of its own, and every sign-in a cookie of its own
+
+A sign-in that ends at the front door ends on one of its pages, with what to do next: one that is over, a workspace nobody serves, a provider the deployment has not, a failure on the way.
+A browser holds a cookie for each sign-in it is in, named after its state and five at most, the oldest let go: two tabs that sign in to two workspaces each arrive at their own.
+Why: the front door's one cookie was the last tab's, so that the first was sent to the wrong workspace and the second was left on an answer for programs.
+Rejected: one cookie that holds every attempt, which two answers at once write over each other.
+Spec: [runtime.md](../architecture/runtime.md); [deploy/README.md](../../deploy/README.md), "Several workspaces".
+
 ## ADR-0369: The image's roles work over every workspace of a deployment: one rollout, and jobs for the workspaces in use
 
 `migrate` brings the control database to its build's schema, writes its newest migration as the deployment's target, never over a later build's, and migrates every made workspace, a few at a time, each under its own lock.
