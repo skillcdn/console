@@ -8,7 +8,7 @@ import { migrateControlDatabase } from "../db/control/migrate.js";
 import { listWorkspaceRows, type WorkspaceRow } from "../db/control/workspaces.js";
 import { latestMigration } from "../db/migrate.js";
 import { DEV_DATABASE_URL } from "../db/testing.js";
-import { type NewWorkspace, provisionWorkspace } from "../tenancy/provision.js";
+import { type NewWorkspace, provisionWorkspace, wordsOf } from "../tenancy/provision.js";
 import { lazily } from "./api.js";
 
 // Test support: a deployment that holds several workspaces (ADR-0363), on a control database of
@@ -71,6 +71,24 @@ export function deploymentOf(url: string | undefined, options: DeploymentOptions
   return workspacesOf(url, [], options);
 }
 
+/**
+ * Runs a step again where the server took longer to answer than a connection waits, which one
+ * that has other work does now and then. Each step given here may be run twice: a migration, a
+ * value written over itself, and a making, which the same words finish as an operator's do.
+ */
+async function answered<T>(step: () => Promise<T>): Promise<T> {
+  for (let tries = 1; ; tries += 1) {
+    try {
+      return await step();
+    } catch (error) {
+      if (tries === 4 || !LATE.test(wordsOf(error))) {
+        throw error;
+      }
+    }
+  }
+}
+const LATE = /connection timeout|timeout exceeded when trying to connect/;
+
 /** A deployment with workspaces made before the first test, one for each short name. */
 export function workspacesOf(
   url: string | undefined,
@@ -127,7 +145,7 @@ export function workspacesOf(
     if (options.migrated !== false) {
       if (options.owner === false) {
         // Another role's database: its owner makes the schema, and hands the role what it works with.
-        await migrateControlDatabase(adminUrlOf(controlDatabase));
+        await answered(() => migrateControlDatabase(adminUrlOf(controlDatabase)));
         const owner = new Client({ connectionString: adminUrlOf(controlDatabase) });
         await owner.connect();
         try {
@@ -140,7 +158,7 @@ export function workspacesOf(
           await owner.end();
         }
       } else {
-        await migrateControlDatabase(controlUrl);
+        await answered(() => migrateControlDatabase(controlUrl));
       }
     }
     const environment = {
@@ -164,27 +182,28 @@ export function workspacesOf(
     if (options.migrated !== false) {
       // As `migrate` leaves it: the version this build brings every workspace to, without which
       // none is made (ADR-0369).
-      await writeSchemaTarget(pool, latestMigration()?.tag ?? "none", new Date());
+      await answered(() => writeSchemaTarget(pool, latestMigration()?.tag ?? "none", new Date()));
     }
     const made: WorkspaceRow[] = [];
-    const make = async (slug: string, over: Partial<NewWorkspace> = {}): Promise<WorkspaceRow> => {
-      const provisioned = await provisionWorkspace(
-        { config, control: pool, now: new Date() },
-        {
-          slug,
-          name: slug,
-          host: `${slug}.console.example.com`,
-          administrator: "ada",
-          ...over,
-        },
-      );
-      if (provisioned.outcome !== "made") {
-        throw new Error(
-          `the workspace ${slug} was not made: ${provisioned.step}: ${provisioned.said}`,
+    const make = (slug: string, over: Partial<NewWorkspace> = {}): Promise<WorkspaceRow> =>
+      answered(async () => {
+        const provisioned = await provisionWorkspace(
+          { config, control: pool, now: new Date() },
+          {
+            slug,
+            name: slug,
+            host: `${slug}.console.example.com`,
+            administrator: "ada",
+            ...over,
+          },
         );
-      }
-      return provisioned.workspace;
-    };
+        if (provisioned.outcome !== "made") {
+          throw new Error(
+            `the workspace ${slug} was not made: ${provisioned.step}: ${provisioned.said}`,
+          );
+        }
+        return provisioned.workspace;
+      });
     deployment = {
       run,
       admin: session,
@@ -221,7 +240,8 @@ export function workspacesOf(
         [controlDatabase],
       );
       if (rows.length > 0 && control !== undefined && options.migrated !== false) {
-        names = (await listWorkspaceRows(control)).map((row) => row.databaseName);
+        const registry = control;
+        names = (await answered(() => listWorkspaceRows(registry))).map((row) => row.databaseName);
       }
     } catch {
       // A control database a test took away or closed: its workspaces are named by the test.

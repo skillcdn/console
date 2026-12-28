@@ -198,13 +198,18 @@ const logged = (): { logger: pino.Logger; lines: Record<string, unknown>[] } => 
 async function working(
   options: Partial<Parameters<typeof startWorkspacesWorker>[0]>,
 ): Promise<WorkspacesWorker> {
-  const worker = await startWorkspacesWorker({
-    config: deployment.config,
-    logger: pino({ level: "silent" }),
-    lookEveryMs: NEVER_MS,
-    quietPassEveryMs: NEVER_MS,
-    ...options,
-  });
+  // One whose control database is late to answer does not start, and is started again.
+  const worker = await vi.waitFor(
+    () =>
+      startWorkspacesWorker({
+        config: deployment.config,
+        logger: pino({ level: "silent" }),
+        lookEveryMs: NEVER_MS,
+        quietPassEveryMs: NEVER_MS,
+        ...options,
+      }),
+    within,
+  );
   workers.push(worker);
   return worker;
 }

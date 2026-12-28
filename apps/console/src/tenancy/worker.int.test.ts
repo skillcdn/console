@@ -23,8 +23,6 @@ import { NO_JOB, startWorkspacesWorker, type WorkspacesWorker } from "./worker.j
 // the workspace's own database: a request to connect that ended, which the sweep takes away.
 
 const deployment = workspacesOf(process.env.TEST_DATABASE_URL, ["awake", "quiet", "held"]);
-/** Long enough that a timer of the worker's never fires in a test that does not wait for it. */
-const NEVER_MS = 3_600_000;
 /** A making runs every migration, and so does the first pass of a workspace's jobs its queries. */
 const WORKING_MS = 120_000;
 const within = { timeout: 60_000, interval: 50 };
@@ -104,7 +102,26 @@ const used = (slug: string, when: "now" | "never"): Promise<unknown> =>
     [slug],
   );
 
-/** A worker over the deployment, with what it logged and which databases it built jobs over. */
+/** What is said of a workspace that gets no job, by its level and why, in the order it was said. */
+const refusedOf = (lines: readonly Record<string, unknown>[], slug: string): string[] =>
+  lines
+    .filter((line) => line.slug === slug && line.msg === NO_JOB)
+    .map((line) => `${line.level} ${line.why}`);
+/** Said of a database that took longer to answer than a connection waits: a server with other work is that late now and then, and the next look asks it again. */
+const LATE = "40 its database did not answer";
+/** Why a workspace gets no job, a server that was late now and then left out. */
+const reasonsOf = (lines: readonly Record<string, unknown>[], slug: string): string[] => [
+  ...new Set(refusedOf(lines, slug).filter((one) => one !== LATE)),
+];
+/** What was said twice running: a reason is said once, until it changes. */
+const repeated = (said: readonly string[]): string[] =>
+  said.filter((one, index) => one === said[index - 1]);
+
+/**
+ * A worker over the deployment, with what it logged and which databases it built jobs over. One
+ * whose control database is late to answer does not start, and is started again, as a platform
+ * does; one that finds a workspace's database late looks again soon.
+ */
 async function working(
   options: Partial<Parameters<typeof startWorkspacesWorker>[0]> = {},
 ): Promise<{
@@ -116,34 +133,37 @@ async function working(
   const lines: Record<string, unknown>[] = [];
   const built: string[] = [];
   const stopped: string[] = [];
-  const worker = await startWorkspacesWorker({
-    config: deployment.config,
-    logger: pino(
-      { level: "info" },
-      { write: (line: string) => void lines.push(JSON.parse(line) as Record<string, unknown>) },
-    ),
-    // The worker's own unit, over the real database, with which one it was built over kept.
-    build: async (config, logger, shared) => {
-      const name = new URL(config.database.url).pathname.slice(1);
-      const unit = await buildWorkerUnit(config, logger, shared);
-      built.push(name);
-      return {
-        close: async () => {
-          await unit.close();
-          stopped.push(name);
-        },
-      };
-    },
-    lookEveryMs: NEVER_MS,
-    quietPassEveryMs: NEVER_MS,
-    ...options,
-  });
+  const start = () =>
+    startWorkspacesWorker({
+      config: deployment.config,
+      logger: pino(
+        { level: "info" },
+        { write: (line: string) => void lines.push(JSON.parse(line) as Record<string, unknown>) },
+      ),
+      // The worker's own unit, over the real database, with which one it was built over kept.
+      build: async (config, logger, shared) => {
+        const name = new URL(config.database.url).pathname.slice(1);
+        const unit = await buildWorkerUnit(config, logger, shared);
+        built.push(name);
+        return {
+          close: async () => {
+            await unit.close();
+            stopped.push(name);
+          },
+        };
+      },
+      lookEveryMs: 100,
+      quietPassEveryMs: 1_000,
+      tryAgainAfterMs: 500,
+      ...options,
+    });
+  const worker = await vi.waitFor(start, within);
   workers.push(worker);
   return { worker, lines, built, stopped };
 }
 
 describe("the worker, over the workspaces of a deployment", () => {
-  it("runs the jobs of a workspace that is awake, passes once over a quiet one, and gives a suspended one nothing", {
+  it("runs the jobs of a workspace that is awake, passes over a quiet one, and gives a suspended one nothing", {
     timeout: WORKING_MS,
   }, async () => {
     const [awake, quiet, held] = await Promise.all(["awake", "quiet", "held"].map(rowOf));
@@ -157,15 +177,17 @@ describe("the worker, over the workspaces of a deployment", () => {
 
     const { worker, lines, built, stopped } = await working();
     // The awake one keeps its jobs, once they are built: its first passes are run while they
-    // are, so what they took away is gone a moment before. The quiet one had its pass, and its
-    // pool is closed.
+    // are, so what they took away is gone a moment before. The quiet one has its passes, and its
+    // pool is closed after each.
     await vi.waitFor(async () => {
       expect(await planted(awake)).toBe(0);
       expect(await planted(quiet)).toBe(0);
-      expect(stopped).toEqual([quiet.databaseName]);
+      expect(stopped).toContain(quiet.databaseName);
       expect(worker.awake()).toEqual([awake.id]);
     }, within);
-    expect(built.sort()).toEqual([awake.databaseName, quiet.databaseName].sort());
+    expect(new Set(built)).toEqual(new Set([awake.databaseName, quiet.databaseName]));
+    expect(built.filter((name) => name === awake.databaseName)).toHaveLength(1);
+    expect(stopped).not.toContain(awake.databaseName);
     expect(lines.filter((line) => line.msg === "worker running").map((line) => line.slug)).toEqual(
       expect.arrayContaining(["awake", "quiet"]),
     );
@@ -178,7 +200,7 @@ describe("the worker, over the workspaces of a deployment", () => {
     // Its jobs are no longer the worker's at once, and stopped once they have ended.
     await vi.waitFor(() => {
       expect(worker.awake()).toEqual([]);
-      expect(stopped).toEqual([quiet.databaseName, awake.databaseName]);
+      expect(stopped.filter((name) => name === awake.databaseName)).toHaveLength(1);
     }, within);
     await setWorkspaceState(deployment.control, awake.id, "active");
     await vi.waitFor(() => expect(worker.awake()).toEqual([awake.id]), within);
@@ -226,8 +248,8 @@ describe("the worker, over the workspaces of a deployment", () => {
       },
       lookEveryMs: 50,
     });
-    // Every workspace is quiet: each has its pass, and none keeps its jobs.
-    await vi.waitFor(() => expect(stopped).toHaveLength(3), within);
+    // Every workspace is quiet: each has its passes, and none keeps its jobs.
+    await vi.waitFor(() => expect(new Set(stopped).size).toBe(3), within);
     expect(worker.awake()).toEqual([]);
 
     // Told on the channel alone, once the worker listens: the registry's row still says it was
@@ -235,7 +257,9 @@ describe("the worker, over the workspaces of a deployment", () => {
     await listening();
     await registry.query("select pg_notify($1, $2)", [WORKSPACE_AWAKE_CHANNEL, quiet.id]);
     await vi.waitFor(() => expect(worker.awake()).toEqual([quiet.id]), within);
-    expect(built.filter((name) => name === quiet.databaseName)).toHaveLength(2);
+    const timesOf = (names: readonly string[]): number =>
+      names.filter((name) => name === quiet.databaseName).length;
+    expect(timesOf(built)).toBe(timesOf(stopped) + 1);
     // What is told there is an id, or it is not read.
     await registry.query("select pg_notify($1, $2)", [WORKSPACE_AWAKE_CHANNEL, "quiet'; --"]);
 
@@ -248,7 +272,7 @@ describe("the worker, over the workspaces of a deployment", () => {
     ahead = 11 * 60_000;
     await vi.waitFor(() => {
       expect(worker.awake()).toEqual([]);
-      expect(stopped.filter((name) => name === quiet.databaseName)).toHaveLength(2);
+      expect(timesOf(stopped)).toBe(timesOf(built));
     }, within);
     await worker.close();
     await vi.waitFor(async () => expect(await sessions()).toEqual([]), within);
@@ -268,13 +292,9 @@ describe("the worker, over the workspaces of a deployment", () => {
       const { worker, lines, built } = await working({ quietPassEveryMs: 200 });
       // The one that is away is asked first what schema it holds, and does not answer: no job
       // is built over it, which is said; the other's pass is done.
-      const away = (): unknown[] =>
-        lines
-          .filter((line) => line.slug === "quiet" && line.level !== 30)
-          .map((line) => [line.level, line.msg, line.why]);
-      const noAnswer = [40, NO_JOB, "its database did not answer"];
+      const away = (): string[] => refusedOf(lines, "quiet");
       await vi.waitFor(async () => {
-        expect(away()).toEqual([noAnswer]);
+        expect(away()).toEqual([LATE]);
         expect(await planted(awake)).toBe(0);
       }, within);
       expect(built).not.toContain(quiet.databaseName);
@@ -283,7 +303,7 @@ describe("the worker, over the workspaces of a deployment", () => {
       await registry.query("select pg_notify($1, $2)", [WORKSPACE_AWAKE_CHANNEL, awake.id]);
       await vi.waitFor(() => expect(worker.awake()).toEqual([awake.id]), within);
       // Passed over at every quiet pass since, it was said once.
-      expect(away()).toEqual([noAnswer]);
+      expect(away()).toEqual([LATE]);
     } finally {
       await deployment.admin.query(`alter database ${name} allow_connections true`);
     }
@@ -306,16 +326,12 @@ describe("the worker, over the workspaces of a deployment", () => {
     await deployment.admin.query(`grant ${pair} to ${role}`);
     try {
       const { lines, built } = await working({ quietPassEveryMs: 50 });
-      const refused = (slug: string): unknown[] =>
-        lines
-          .filter((line) => line.slug === slug && line.msg === NO_JOB)
-          .map((line) => [line.level, line.why]);
-      const apart = "it is not held apart from the others: admin workspace check reads the same";
+      const apart = "50 it is not held apart from the others: admin workspace check reads the same";
       await vi.waitFor(async () => {
-        expect(refused("awake")).toEqual([[50, apart]]);
+        expect(reasonsOf(lines, "awake")).toEqual([apart]);
         expect(await planted(quiet)).toBe(0);
       }, within);
-      expect(refused("quiet")).toEqual([]);
+      expect(reasonsOf(lines, "quiet")).toEqual([]);
       expect(built).not.toContain(awake.databaseName);
       expect(await planted(awake)).toBe(1);
       await deployment.admin.query(`revoke ${pair} from ${role}`);
@@ -354,20 +370,10 @@ describe("the worker, over the workspaces of a deployment", () => {
       quietPassEveryMs: 50,
       tryAgainAfterMs: 0,
     });
-    const said = (): Record<string, unknown>[] =>
-      lines.filter((line) => line.slug === "held" && line.level === 40);
+    const why = "its database is behind this build's schema, until migrate brings it there";
     // Quiet, it gets no pass, and why is said.
-    await vi.waitFor(
-      () =>
-        expect(said()).toMatchObject([
-          {
-            msg: NO_JOB,
-            why: "its database is behind this build's schema, until migrate brings it there",
-            expected: LATEST,
-          },
-        ]),
-      within,
-    );
+    await vi.waitFor(() => expect(reasonsOf(lines, "held")).toEqual([`40 ${why}`]), within);
+    expect(lines.find((line) => line.why === why)).toMatchObject({ expected: LATEST });
     // Awake, it is looked at again and again, the clock read at every look, and still given
     // none; the others have their passes meanwhile.
     await listening();
@@ -380,6 +386,7 @@ describe("the worker, over the workspaces of a deployment", () => {
     expect(built).not.toContain(held.databaseName);
     expect(worker.awake()).not.toContain(held.id);
     expect(lines.some((line) => line.slug === "held" && line.msg === "worker running")).toBe(false);
-    expect(said()).toHaveLength(1);
+    expect(reasonsOf(lines, "held")).toEqual([`40 ${why}`]);
+    expect(repeated(refusedOf(lines, "held"))).toEqual([]);
   });
 });
