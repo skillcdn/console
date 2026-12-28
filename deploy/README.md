@@ -943,7 +943,7 @@ They are served from the image's own build (`front.html` in `WEB_ROOT`); an imag
 - **Making** a workspace asks for a name, a short name, an address where `WORKSPACE_HOST_PATTERN` makes none, and the login of its first administrator; it goes on in the `api` process whether or not the page stays open.
   One that stopped says at which step and why, and is gone on with from the same page, or with `admin workspace new`.
   A stop of the process waits for a making under way within `SHUTDOWN_GRACE_MS`, and one cut off is half made, as an interrupted word leaves it.
-- **Changing** a workspace: its set of limits and its own, until a day or without end; its address, which its people then sign in at again; and an administrator named by login, where nobody who administers it can get in.
+- **Changing** a workspace: what it is called; its set of limits and its own, until a day or without end; its address, which its people then sign in at again; and an administrator named by login, where nobody who administers it can get in.
 - **Inviting** somebody to make a workspace of their own, under Invitations ([ADR-0368](../docs/adr/workspaces.md)): name the set of limits it is made in, the days the link is open, and the one login it is for where it is for one.
   The link is shown once and kept as its hash; one that was lost is taken back, and another made.
   Whoever opens it signs in, gives a name and a label, and is the first administrator of the workspace made while they watch, at the host `WORKSPACE_HOST_PATTERN` makes of the label: without that setting nobody is invited.

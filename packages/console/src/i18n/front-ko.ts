@@ -222,6 +222,14 @@ export const frontKo: FrontWords = {
       done: (login) => `이제 ${asSubject(login)} 이 워크스페이스의 관리자입니다.`,
     },
 
+    name: {
+      title: "이름 바꾸기",
+      body: "이 워크스페이스의 모든 페이지에 보이는 이름입니다.",
+      name: "새 이름",
+      submit: "이름 바꾸기",
+      done: "이름을 바꿨습니다.",
+    },
+
     host: {
       title: "주소 바꾸기",
       body: "새 이름이 이 배포를 가리키도록 먼저 설정하세요. 이전 주소는 더 이상 열리지 않고, 모두 새 주소에서 다시 로그인합니다. 에이전트 계정도 새 주소로 다시 설정합니다.",
@@ -317,6 +325,7 @@ export const frontKo: FrontWords = {
       "workspace list": "워크스페이스 목록 확인",
       "workspace check": "워크스페이스 점검",
       "workspace limits": "한도 변경",
+      "workspace name": "이름 변경",
       "workspace host": "주소 변경",
       "workspace suspend": "중지",
       "workspace resume": "다시 열기",

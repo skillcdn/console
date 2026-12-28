@@ -227,6 +227,14 @@ export const frontEn = {
       done: (login: string) => `${login} is an administrator of it now.`,
     },
 
+    name: {
+      title: "Change its name",
+      body: "What its people see, on every page.",
+      name: "New name",
+      submit: "Change the name",
+      done: "The name is changed.",
+    },
+
     host: {
       title: "Change its address",
       body: "Point the new name at this deployment first. The old address stops answering, and everybody signs in again at the new one. Agent accounts are set up again at the new one too.",
@@ -325,6 +333,7 @@ export const frontEn = {
       "workspace list": "Listed the workspaces",
       "workspace check": "Checked a workspace",
       "workspace limits": "Changed the limits",
+      "workspace name": "Changed the name",
       "workspace host": "Changed the address",
       "workspace suspend": "Suspended it",
       "workspace resume": "Opened it again",

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
-import { AUTH_ROUTES, REST_ROUTES } from "@skillcdn/console/api";
+import { AUTH_ROUTES, REST_ROUTES, restMeSchema } from "@skillcdn/console/api";
 import {
   FRONT_PAGES,
   FRONT_ROUTES,
@@ -497,6 +497,20 @@ describe("what an operator changes", () => {
     expect(host).toMatchObject({
       act: "workspace host",
       detail: { before: "globex.console.example.com", after: "team.example.org" },
+    });
+    // And is called what its operator says, on its own pages too.
+    const called = operatorWorkspacePath("globex", "name");
+    expect(codeOf(await alice.put(called, { name: " " }))).toBe("request.invalid");
+    const renamed = await alice.put(called, { name: " Globex Works " });
+    expect(operatorOneWorkspaceSchema.parse(renamed.json()).workspace.name).toBe("Globex Works");
+    await vi.waitFor(async () => {
+      const there = await serving.ask("team.example.org", REST_ROUTES.me);
+      expect(restMeSchema.parse(there.json()).workspace.name).toBe("Globex Works");
+    }, WAIT);
+    const [name] = await readOperatorActs(deployment.control, { limit: 1 });
+    expect(name).toMatchObject({
+      act: "workspace name",
+      detail: { slug: "globex", after: "Globex Works" },
     });
   }, 180_000);
 });

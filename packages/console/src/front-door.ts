@@ -31,7 +31,7 @@ export const OPERATOR_ROUTES = {
 } as const;
 
 /** The parts of one workspace an operator reads or changes, under its path. */
-export type OperatorPart = "figures" | "limits" | "standing" | "host" | "administrators";
+export type OperatorPart = "figures" | "limits" | "name" | "standing" | "host" | "administrators";
 
 /** The path of one workspace for its operator, and of a part of it. */
 export function operatorWorkspacePath(slug: string, part?: OperatorPart): string {
@@ -305,4 +305,5 @@ export type OperatorLimits = z.infer<typeof operatorLimitsSchema>;
 
 export const operatorStandingSchema = z.object({ state: z.enum(["active", "suspended"]) });
 export const operatorHostSchema = z.object({ host: typed });
+export const operatorNameSchema = z.object({ name: typed });
 export const operatorAdministratorSchema = z.object({ administrator: login });

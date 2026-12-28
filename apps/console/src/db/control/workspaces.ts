@@ -273,6 +273,37 @@ export async function noteMaking(
 }
 
 /**
+ * Changes what a workspace is called on its pages (ADR-0367), where it is still called what the
+ * caller read; answers whether it did. Written with what the record says of it.
+ */
+export async function changeWorkspaceName(
+  control: ControlDatabase,
+  id: string,
+  name: { readonly from: string; readonly to: string },
+  act: OperatorAct,
+): Promise<boolean> {
+  return controlDrizzleOf(control).transaction(async (tx) => {
+    const changed = await tx
+      .update(controlWorkspaces)
+      .set({ name: name.to })
+      .where(
+        and(
+          eq(controlWorkspaces.id, id),
+          eq(controlWorkspaces.name, name.from),
+          inArray(controlWorkspaces.state, ["active", "suspended"]),
+        ),
+      )
+      .returning({ id: controlWorkspaces.id });
+    if (changed.length === 0) {
+      return false;
+    }
+    await writeOperatorAct(control, tx, act);
+    await told(tx, id);
+    return true;
+  });
+}
+
+/**
  * Has a workspace answer at another host (ADR-0367), where it still answers at the one the
  * caller read: `moved` where it does not any more, or is being made or taken away, and
  * `host_taken` where the host is another's. Written with what the record says of it.

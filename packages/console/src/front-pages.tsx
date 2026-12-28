@@ -362,6 +362,7 @@ function WorkspacePage(props: OperatorPageProps & { readonly slug: string }) {
   );
   const record = useRead(keeper, readActs);
   const limits = useAction();
+  const name = useAction();
   const host = useAction();
   const administrator = useAction();
   const [done, setDone] = useState<{ readonly of: string; readonly said: string }>();
@@ -444,6 +445,25 @@ function WorkspacePage(props: OperatorPageProps & { readonly slug: string }) {
                     void administrator.act(
                       () => client.nameAdministrator(slug, login),
                       () => setDone({ of: "administrator", said: words.administrator.done(login) }),
+                    )
+                  }
+                />
+              )}
+              {served && (
+                <OneWordForm
+                  title={words.name.title}
+                  body={words.name.body}
+                  label={words.name.name}
+                  submit={words.name.submit}
+                  placeholder={workspace.name}
+                  atMost={100}
+                  busy={name.busy}
+                  error={name.error}
+                  done={done?.of === "name" ? done.said : undefined}
+                  onSubmit={(typed) =>
+                    void name.act(
+                      () => client.setName(slug, typed),
+                      () => setDone({ of: "name", said: words.name.done }),
                     )
                   }
                 />

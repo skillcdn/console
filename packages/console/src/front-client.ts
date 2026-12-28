@@ -70,6 +70,7 @@ export interface FrontClient {
   make(input: OperatorNewWorkspace): Promise<OperatorOneWorkspace>;
   setLimits(slug: string, input: OperatorLimits): Promise<OperatorOneWorkspace>;
   setHost(slug: string, host: string): Promise<OperatorOneWorkspace>;
+  setName(slug: string, name: string): Promise<OperatorOneWorkspace>;
   nameAdministrator(slug: string, login: string): Promise<void>;
   record(
     asked: { readonly workspace?: string | undefined; readonly before?: string | undefined },
@@ -193,6 +194,7 @@ export function createFrontClient(options: FrontClientOptions = {}): FrontClient
     make: (input) => request("POST", OPERATOR_ROUTES.workspaces, operatorOneWorkspaceSchema, input),
     setLimits: (slug, input) => change("PUT", slug, "limits", input),
     setHost: (slug, host) => change("PUT", slug, "host", { host }),
+    setName: (slug, name) => change("PUT", slug, "name", { name }),
     nameAdministrator: (slug, login) =>
       request("POST", operatorWorkspacePath(slug, "administrators"), undefined, {
         administrator: login,

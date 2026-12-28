@@ -62,6 +62,18 @@ describe("the front door's client", () => {
     ]);
   });
 
+  it("names a workspace by a request of its own", async () => {
+    const { client, asked } = asking(() => ({ body: { workspace, sets: [] } }));
+    await client.setName("acme", "Acme Orchards");
+    expect(asked).toEqual([
+      {
+        method: "PUT",
+        path: "/operator/v1/workspaces/acme/name",
+        body: { name: "Acme Orchards" },
+      },
+    ]);
+  });
+
   it("asks for no more of a list than was asked of it", async () => {
     const { client, asked } = asking(() => ({
       body: { items: [], total: 0, sets: [], hostPattern: null },

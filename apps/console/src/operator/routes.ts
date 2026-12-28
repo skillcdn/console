@@ -13,6 +13,7 @@ import {
   operatorAdministratorSchema,
   operatorHostSchema,
   operatorLimitsSchema,
+  operatorNameSchema,
   operatorNewInvitationSchema,
   operatorNewWorkspaceSchema,
 } from "@skillcdn/console/front-door/api";
@@ -33,6 +34,7 @@ import {
 import { isMakingUnderWay } from "../db/control/making.js";
 import {
   changeWorkspaceHost,
+  changeWorkspaceName,
   findWorkspaceRow,
   listWorkspaceRows,
   type WorkspaceRow,
@@ -213,6 +215,8 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
   const nothing = (c: Asked): Response => refuse(c, "not_found", "There is nothing at this path.");
   const invalid = (c: Asked, said: string | Problem): Response =>
     refuse(c, "request.invalid", said);
+  const changedMeanwhile = (c: Asked): Response =>
+    refuse(c, "workspace.changed_meanwhile", "The workspace was changed meanwhile: read it again.");
   /** The control database in the hands of whoever asks: what is written in the record is theirs. */
   const theirs = (c: Asked): ControlDatabase => controlAs(control, c.get("operator").operator.id);
   const named = async (c: Asked): Promise<WorkspaceRow | undefined> => {
@@ -430,6 +434,36 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
     return answerOne(c, row.slug);
   });
 
+  app.put("/workspaces/:slug/name", async (c) => {
+    const row = await named(c);
+    if (row === undefined) {
+      return nothing(c);
+    }
+    const body = operatorNameSchema.safeParse(await bodyOf(c));
+    const name = nameSchema.safeParse(body.success ? body.data.name : "");
+    if (!name.success) {
+      return invalid(c, nameProblem(name.error));
+    }
+    if (
+      name.data !== row.name &&
+      !(await changeWorkspaceName(
+        theirs(c),
+        row.id,
+        { from: row.name, to: name.data },
+        {
+          act: "workspace name",
+          workspaceId: row.id,
+          outcome: "done",
+          detail: { slug: row.slug, before: row.name, after: name.data },
+          now: clock.now(),
+        },
+      ))
+    ) {
+      return changedMeanwhile(c);
+    }
+    return answerOne(c, row.slug);
+  });
+
   app.put("/workspaces/:slug/host", async (c) => {
     const row = await named(c);
     if (row === undefined) {
@@ -460,11 +494,7 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
         return refuse(c, "workspace.host_taken", "Another workspace answers at that host.");
       }
       if (outcome === "moved") {
-        return refuse(
-          c,
-          "workspace.changed_meanwhile",
-          "The workspace was changed meanwhile: read it again.",
-        );
+        return changedMeanwhile(c);
       }
     }
     return answerOne(c, row.slug);

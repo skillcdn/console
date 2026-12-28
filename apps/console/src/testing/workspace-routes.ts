@@ -195,6 +195,7 @@ export const GIVEN: Readonly<Record<string, Given>> = {
   "PUT /operator/v1/workspaces/:slug/limits": {
     body: () => ({ set: "default", bounds: { projects: 1 }, until: null }),
   },
+  "PUT /operator/v1/workspaces/:slug/name": { body: () => ({ name: "Later" }) },
   "PUT /operator/v1/workspaces/:slug/host": {
     body: () => ({ host: "later.console.example.com" }),
   },
