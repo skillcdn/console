@@ -2,13 +2,31 @@
 // major and minor are those of the one version of the main repository's packages, as the
 // manifests declare it and the lockfile resolves it, and the lines are adopted in order, one
 // `minor` changeset each, so a package one line behind is allowed while that changeset is
-// pending. With it, what a release keeps (docs/specs/stability.md, ADR-0339): the floors of the
-// compat module stay within what the rule of two lines takes, and a changeset that says
-// `Breaking:` waits for a line's first release. Part of `pnpm check`. Reads the manifests, the
-// lockfile and the pending changesets; no network. The rules are exported for their test,
+// pending. With it, what a release keeps (docs/specs/stability.md, ADR-0339, ADR-0341):
+//
+// - a changeset that says `Breaking:` waits for a line's first release, names the release that
+//   announced it, and that release's changelog holds a `Deprecated:` entry;
+// - a `minor` changeset stands only where the next line of SkillCDN is adopted, and no line is
+//   skipped: the package's version, the first version of the line before and both floors are
+//   releases the changelog names;
+// - the floors of the compat module stay within what the rule of two lines takes, and where the
+//   last release had them, unless a pending changeset says why one is raised;
+// - a line that the surface records held at the last release (scripts/surface-baseline.json)
+//   is still in them, unless a pending changeset says why it is gone.
+//
+// Part of `pnpm check`. Reads the manifests, the lockfile, the pending changesets, the changelog,
+// the records and their baseline; no network, no history. With --record, which the step that
+// versions a release runs (`pnpm version-packages`) and nobody by hand, it writes the records
+// and the floors as they stand into the baseline, once a version. Before 0.9.0 is versioned there is no release to compare
+// with, and nothing of the records is refused. The rules are exported for their test,
 // scripts/check-version-line.test.mjs.
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import process from "node:process";
+// The runner's own reader of a changelog's form, as it is written: where a block of code ends,
+// and what a release writes ahead of an entry. One rule for the marks an account is handed and
+// for the marks this check reads.
+// biome-ignore lint/correctness/useImportExtensions: the module is read as it is written, before any build
+import { fenceEnd, firstLineOf } from "../packages/console/src/runner/changelog-form.ts";
 
 const PACKAGE = "packages/console/package.json";
 /** Every manifest that may declare a package of the main repository. */
@@ -16,6 +34,7 @@ const MANIFESTS = ["package.json", "apps/console/package.json", "packages/consol
 const FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
 const LOCKFILE = "pnpm-lock.yaml";
 const CHANGESETS = ".changeset";
+const CHANGELOG = "packages/console/CHANGELOG.md";
 const SCOPE = "@skillcdn/";
 /** The package itself, which the app takes from the workspace; it is not one of them. */
 const SELF = "@skillcdn/console";
@@ -25,6 +44,12 @@ const UNRELEASED = "0.0.0";
 const MOVE = 'pnpm -r update "@skillcdn/*"';
 const COMPAT = "packages/console/src/compat.ts";
 const PROMISE = "docs/specs/stability.md";
+const GUIDE = ".changeset/README.md";
+/** Where the records of the names a release keeps are, a workspace each (ADR-0340). */
+const SURFACES = ["packages/console/surface", "apps/console/surface"];
+/** The records as the last release left them, written by the step that versions a release. */
+const BASELINE = "scripts/surface-baseline.json";
+const RECORD = "node scripts/check-version-line.mjs --record";
 /** The first version of the rule of two lines, as the compat module has it (`LINES_TOGETHER_FROM`). */
 export const TOGETHER_FROM = "0.9.0";
 
@@ -36,8 +61,11 @@ export const TOGETHER_FROM = "0.9.0";
 export const MARKS = ["Breaking:", "Deprecated:", "Security:", "Forced:"];
 /** The marks a floor raised to the version being made is said with: what could not wait. */
 const URGENT = ["Security:", "Forced:"];
+/** The marks under which something a release keeps may go. */
+const TAKES_AWAY = ["Breaking:", ...URGENT];
 
 const read = (path) => JSON.parse(readFileSync(path, "utf8"));
+const linesOf = (text) => text.replaceAll("\r\n", "\n").split("\n");
 
 /** `major.minor` of a version, or of the lowest version a range admits (`^0.3.0`, `~0.3.0`, `>=0.3.0 <0.5`). */
 function lineOf(spec) {
@@ -64,39 +92,111 @@ export function nextVersion(current, bump) {
   return current;
 }
 
+/** Whether a version is the first of a major: the one release that takes nothing of the major before. */
+const beginsMajor = (version) => /^[1-9]\d*\.0\.0$/.test(version);
+
+const ITEM = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+/;
 const AHEAD = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\*\*)?([A-Z][a-z]+:)/;
-const FENCE = /^[ \t]*(?:`{3,}|~{3,})/;
+const HEADING = /^[ \t]{0,3}#{1,6}(?:[ \t]|$)/;
+/**
+ * A line that begins, past its Markdown, with the word in any casing: a quotation, a heading,
+ * a list item, a box to tick, emphasis. Where such a line is not the mark itself it was meant
+ * as one, or reads as one, and is refused instead of being passed over.
+ */
+const LOOKS_BREAKING =
+  /^(?:[ \t]|>|#{1,6}[ \t]|(?:[-*+]|\d{1,9}[.)])[ \t]|\[[ xX]\][ \t]|[*_~`])*breaking(?![a-z])/i;
+const ANNOUNCED = /\bAnnounced in (\d+\.\d+\.\d+)(?!\d)/;
 
 /**
- * A changeset as its file says it: the bump it asks of the package, and the marks its words
- * begin a paragraph or a list item with. What stands in a block of code is an example, and
- * marks nothing.
+ * A changeset as its file says it: the bump it asks of the package, the marks its words begin
+ * a paragraph or a list item with, for each `Breaking:` the release its paragraph names as the
+ * one that announced it (`Announced in 0.9.4.`), and every line that begins with the word and
+ * is not the mark. A paragraph begins the words, or follows an empty line, a heading or a block
+ * of code; what stands in a block of code is an example, and marks nothing.
  */
 export function changesetOf(name, text) {
-  const lines = text.replaceAll("\r\n", "\n").split("\n");
+  const lines = linesOf(text);
   const end = lines[0] === "---" ? lines.indexOf("---", 1) : -1;
   const front = end < 0 ? [] : lines.slice(1, end);
   const bump = front
-    .map((line) => /^"@skillcdn\/console":\s*(major|minor|patch)\s*$/.exec(line)?.[1])
+    .map((line) => /^(["'])@skillcdn\/console\1:\s*(major|minor|patch)\s*$/.exec(line)?.[2])
     .find((found) => found !== undefined);
+  const body = lines.slice(end + 1);
   const marks = new Set();
-  let fenced = false;
+  const announced = [];
+  const miswritten = [];
   let begins = true;
-  for (const line of lines.slice(end + 1)) {
-    if (FENCE.test(line)) {
-      fenced = !fenced;
-      begins = false;
+  for (let at = 0; at < body.length; ) {
+    const closed = fenceEnd(body, at);
+    if (closed !== undefined) {
+      at = closed;
+      begins = true;
       continue;
     }
-    if (fenced) continue;
+    const line = body[at];
     const mark = AHEAD.exec(line)?.[1];
-    const item = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+/.test(line);
-    if ((begins || item) && mark !== undefined && MARKS.includes(mark)) {
+    if ((begins || ITEM.test(line)) && mark !== undefined && MARKS.includes(mark)) {
       marks.add(mark);
+      if (mark === "Breaking:") {
+        announced.push(ANNOUNCED.exec(paragraphAt(body, at))?.[1] ?? null);
+      }
+    } else if (LOOKS_BREAKING.test(line)) {
+      miswritten.push(line.trim());
     }
-    begins = line.trim() === "";
+    begins = line.trim() === "" || HEADING.test(line);
+    at += 1;
   }
-  return { name, bump, marks: [...marks] };
+  return { name, bump, marks: [...marks], announced, miswritten };
+}
+
+/** The words of the paragraph or the list item that begins at a line: to the next empty line, heading, block of code or item. */
+function paragraphAt(lines, at) {
+  let end = at + 1;
+  while (
+    end < lines.length &&
+    lines[end].trim() !== "" &&
+    !HEADING.test(lines[end]) &&
+    !ITEM.test(lines[end]) &&
+    fenceEnd(lines, end) === undefined
+  ) {
+    end += 1;
+  }
+  return lines.slice(at, end).join(" ");
+}
+
+/**
+ * The releases a changelog names, newest first as it is written, and of each whether an entry
+ * of it begins a paragraph or a list item with `Deprecated:`: the announcement a `Breaking:`
+ * entry of the next line names.
+ */
+export function changelogOf(text) {
+  const lines = linesOf(text);
+  const releases = new Map();
+  let release;
+  let begins = true;
+  for (let at = 0; at < lines.length; ) {
+    const closed = fenceEnd(lines, at);
+    if (closed !== undefined) {
+      at = closed;
+      begins = true;
+      continue;
+    }
+    const line = lines[at];
+    const version = /^## (\d+\.\d+\.\d+)[ \t]*$/.exec(line)?.[1];
+    if (version !== undefined) {
+      release = { deprecated: false };
+      releases.set(version, release);
+    } else if (release !== undefined) {
+      const entry = line.startsWith("- ");
+      const mark = AHEAD.exec(entry ? firstLineOf(line) : line)?.[1];
+      if ((entry || begins || ITEM.test(line)) && mark === "Deprecated:") {
+        release.deprecated = true;
+      }
+    }
+    begins = line.trim() === "" || HEADING.test(line);
+    at += 1;
+  }
+  return releases;
 }
 
 /** The highest bump the changesets ask of the package, or nothing. */
@@ -114,20 +214,83 @@ export function highestBump(changesets) {
 /**
  * What the pending changesets say that a release may not do (docs/specs/stability.md,
  * "Changing something covered"): something covered is taken away at a line's first release,
- * the one a `minor` changeset makes, and a patch takes nothing away. A change that could not
- * wait is no `Breaking:` entry: it says why, with `Security:` or `Forced:`.
+ * and a patch takes nothing away. A change that could not wait is no `Breaking:` entry: it says
+ * why, with `Security:` or `Forced:`. A line that begins with the word and is not the mark is
+ * refused in any release, since it is read as none.
  */
 export function markProblems(changesets) {
+  const problems = changesets.flatMap(({ name, miswritten }) =>
+    miswritten.map(
+      (line) =>
+        `${CHANGESETS}/${name} has a line that begins with "breaking" and is not the mark: \`${line.slice(0, 80)}\`. The mark is written \`Breaking:\`, plain or in bold (\`**Breaking:**\`), as the first word of a paragraph or of a list item (${GUIDE}); written another way it is read as no mark. Write it so, or begin the line with another word where it marks nothing`,
+    ),
+  );
   const bump = highestBump(changesets);
   if (bump === "minor" || bump === "major") {
+    return problems;
+  }
+  return [
+    ...problems,
+    ...changesets
+      .filter(({ marks }) => marks.includes("Breaking:"))
+      .map(
+        ({ name }) =>
+          `${CHANGESETS}/${name} says \`Breaking:\`, and the release being made is a patch, which takes away nothing a release keeps (${PROMISE}). A \`Breaking:\` entry stands in a line's first release alone, the one that adopts the next line of SkillCDN, and adding a \`minor\` changeset does not begin one. Announce it with \`Deprecated:\` and keep both ways until the next line; or, where it cannot wait, begin the entry with \`Security:\` for the mend of a fault or \`Forced:\` for what something outside ended; or leave the mark out where what changes is not covered`,
+      ),
+  ];
+}
+
+/**
+ * A `minor` or `major` changeset where no line begins: the manifests still name the package's
+ * own line. A line of versions is SkillCDN's (ADR-0034), so it begins in the change that moves
+ * the `@skillcdn/*` packages to the next one and nowhere else; a `minor` beside anything else
+ * would make a version the check then refuses on the release's own pull request.
+ */
+export function beginProblems({ changesets, own, line }) {
+  if (own === undefined || line === undefined || own !== line) {
     return [];
   }
   return changesets
-    .filter(({ marks }) => marks.includes("Breaking:"))
+    .filter(({ bump }) => bump === "minor" || bump === "major")
     .map(
-      ({ name }) =>
-        `${CHANGESETS}/${name} says \`Breaking:\`, and no pending changeset is a \`minor\`: a patch takes away nothing a release keeps (${PROMISE}). Announce it with \`Deprecated:\` and keep both ways until the next line; or, where it cannot wait, begin the entry with \`Security:\` for the mend of a fault or \`Forced:\` for what something outside ended; or leave the mark out where what changes is not covered`,
+      ({ name, bump }) =>
+        `${CHANGESETS}/${name} asks a \`${bump}\` of the package, and the manifests name the line ${line}, which is the package's own. A \`${bump}\` begins a line of versions, and a line begins only in the change that adopts SkillCDN's next one, by moving the \`@skillcdn/*\` packages to it (ADR-0034). Within a line every changeset is a \`patch\`; what takes something away is announced with \`Deprecated:\` and waits for the next line's first release (${PROMISE})`,
     );
+}
+
+/**
+ * Whether each `Breaking:` entry of a line's first release was announced (docs/specs/stability.md,
+ * "Changing something covered"): its paragraph names a release, `Announced in 0.9.4.`, which is
+ * one of the line before, and the changelog holds an entry under that release that begins with
+ * `Deprecated:`. The first version of the rule takes away what no release promised, and names
+ * none. That the two entries speak of the same thing is not read here: a person reads that.
+ */
+export function announcementProblems({ changesets, version, next, releases }) {
+  const bump = highestBump(changesets);
+  if ((bump !== "minor" && bump !== "major") || compareVersions(next, TOGETHER_FROM) <= 0) {
+    return [];
+  }
+  const before = lineOf(version);
+  const problems = [];
+  for (const { name, announced } of changesets) {
+    for (const named of announced) {
+      const file = `${CHANGESETS}/${name}`;
+      if (named === null) {
+        problems.push(
+          `${file} says \`Breaking:\` and names no release that announced it. The entry's own paragraph says \`Announced in <version>.\`, a release of the line before (${before}) whose changelog holds the \`Deprecated:\` entry of it (${PROMISE}); what could not be announced a line ahead begins with \`Security:\` or \`Forced:\` instead and says why`,
+        );
+      } else if (lineOf(named) !== before || !releases.has(named)) {
+        problems.push(
+          `${file} says \`Breaking:\`, announced in ${named}, and ${named} is no release of the line before (${before}) that ${CHANGELOG} names: what a line's first release takes away was announced in the line before it (${PROMISE})`,
+        );
+      } else if (!releases.get(named).deprecated) {
+        problems.push(
+          `${file} says \`Breaking:\`, announced in ${named}, and ${CHANGELOG} holds no entry under ${named} that begins with \`Deprecated:\`: name the release that announced it, or announce it now and take it away a line later (${PROMISE})`,
+        );
+      }
+    }
+  }
+  return problems;
 }
 
 /**
@@ -144,21 +307,38 @@ export function lowestFloor(next) {
   return compareVersions(before, TOGETHER_FROM) < 0 ? TOGETHER_FROM : before;
 }
 
+/** The two floors as the compat module names them, each with its version or with none where it names none. */
+export function floorsOf(compat) {
+  return [
+    ["CLIENT_POLICY.atLeast", /CLIENT_POLICY: ClientPolicy = \{\s*atLeast: "(\d+\.\d+\.\d+)"/],
+    ["CONSOLE_AT_LEAST", /CONSOLE_AT_LEAST = "(\d+\.\d+\.\d+)"/],
+  ].map(([name, pattern]) => ({ name, value: pattern.exec(compat)?.[1] }));
+}
+
 /**
  * What is wrong with the floors of the compat module (ADR-0038): the oldest command the console
  * answers and the oldest console the command works with. Each is a version the rule of two
  * lines takes, no later than the version the pending changesets make. One raised to that very
  * version answers no command, or works with no console, of a release before it: that is said
- * as what could not wait, with `Security:` or `Forced:`. `Breaking:` says it of one version
- * only, the first of the rule, which took nothing older. A floor raised to an earlier version is
- * not seen here, having nothing to compare with: it shows in review, as the change to the compat
- * module and to the REST snapshot that it is.
+ * as what could not wait, with `Security:` or `Forced:`. `Breaking:` says it of two kinds of
+ * version only, which take nothing older by the rule itself: the first of the rule, and the
+ * first of a major. One raised since the last release to a version between, as `was` has the
+ * floors of that release, leaves commands or consoles in use refused: a patch raises none but
+ * for what could not wait, and a line's first release raises one no further than the newest
+ * release that announced something the line takes away.
  */
-export function floorProblems({ floors, version, next, changesets }) {
+export function floorProblems({ floors, version, next, changesets, was = {} }) {
   const problems = [];
   const lowest = lowestFloor(next);
-  const says = next === TOGETHER_FROM ? ["Breaking:", ...URGENT] : URGENT;
-  const said = changesets.some(({ marks }) => marks.some((mark) => says.includes(mark)));
+  const marked = (marks) =>
+    changesets.some((set) => set.marks.some((mark) => marks.includes(mark)));
+  const says = next === TOGETHER_FROM || beginsMajor(next) ? ["Breaking:", ...URGENT] : URGENT;
+  const said = marked(says);
+  const announced = changesets
+    .flatMap((set) => set.announced)
+    .filter((named) => named !== null)
+    .sort(compareVersions)
+    .at(-1);
   const quoted = says.map((mark) => `\`${mark}\``);
   const asked = `${quoted.slice(0, -1).join(", ")} or ${quoted.at(-1)}`;
   for (const floor of floors) {
@@ -180,17 +360,153 @@ export function floorProblems({ floors, version, next, changesets }) {
       problems.push(
         `${COMPAT}: ${floor.name} is raised to ${next}, the version being made, which leaves nothing of a release before it going with it, and no pending changeset says ${asked} (${PROMISE}). A line's first release raises a floor to a release of the line before, the one that announced what the line takes away`,
       );
+      continue;
+    }
+    const before = was[floor.name];
+    const raised = before !== undefined && compareVersions(floor.value, before) > 0;
+    if (!raised || floor.value === next || marked(URGENT)) {
+      continue;
+    }
+    if (!marked(["Breaking:"])) {
+      problems.push(
+        `${COMPAT}: ${floor.name} is raised to ${floor.value}, and ${version} was released with ${before}: what went with that release is refused by the next (${PROMISE}). A floor stays through the patches of a line and moves at a line's first release, under \`Breaking:\`; or, where it cannot wait, under \`Security:\` or \`Forced:\``,
+      );
+    } else if (announced !== undefined && compareVersions(floor.value, announced) > 0) {
+      problems.push(
+        `${COMPAT}: ${floor.name} is raised to ${floor.value}, and the newest release a pending \`Breaking:\` entry names as its announcement is ${announced}: a line's first release asks for nothing newer than that (${PROMISE})`,
+      );
+    }
+  }
+  return problems;
+}
+
+/**
+ * Whether a line was skipped (docs/agreement/sharing-main.md): from the first version of the
+ * rule of two lines, the package's version is a release the changelog names, and so are the
+ * first version of the line before the one being made and both floors, unless one is the
+ * version being made. A console takes the commands of the line before, so a line nobody
+ * released, reached by a version set by hand, would leave every command in use refused.
+ */
+export function skippedProblems({ version, next, floors, releases }) {
+  if (compareVersions(next, TOGETHER_FROM) < 0) {
+    return [];
+  }
+  const rule = `From ${TOGETHER_FROM} a line is never skipped: a console takes the commands of the line before, and a line nobody released leaves it none, so a release of the line between is published first, however short its life (docs/agreement/sharing-main.md)`;
+  if (!releases.has(version)) {
+    return [
+      `${PACKAGE} is ${version}, which ${CHANGELOG} does not name as a release: the version is written by the step that versions a release, never by hand. ${rule}`,
+    ];
+  }
+  const problems = [];
+  const lowest = lowestFloor(next);
+  if (lowest !== next && !releases.has(lowest)) {
+    problems.push(
+      `the line before ${next} begins with ${lowest}, which ${CHANGELOG} does not name as a release. ${rule}`,
+    );
+  }
+  for (const floor of floors) {
+    if (floor.value !== undefined && floor.value !== next && !releases.has(floor.value)) {
+      problems.push(
+        `${COMPAT}: ${floor.name} is ${floor.value}, which ${CHANGELOG} does not name as a release: a floor stands at a version that was published, or at the one being made`,
+      );
+    }
+  }
+  return problems;
+}
+
+/** What a record names: its lines but the empty ones and those of its heading, which begin with `#`. */
+export const namesOf = (text) =>
+  linesOf(text).filter((line) => line.trim() !== "" && !line.startsWith("#"));
+
+/**
+ * What the records lost since the last release (ADR-0341): the baseline holds every record as
+ * that release left it, and a line of it that a record no longer holds is something a release
+ * keeps taken away, or named anew. It passes where a pending changeset says so, with
+ * `Breaking:`, `Security:` or `Forced:`; which of the lines the changeset speaks of is not read
+ * here, and a person reads that. `records` holds the names of each record as it stands, by its
+ * path. Before the first version of the promise there is no release to hold anything to.
+ */
+export function surfaceProblems({ baseline, records, version, changesets }) {
+  const from = baseline?.from ?? TOGETHER_FROM;
+  if (compareVersions(version, from) < 0) {
+    return baseline?.version === undefined
+      ? []
+      : [
+          `${BASELINE} holds the records of ${baseline.version}, and ${PACKAGE} is ${version}, before ${from}: the step that versions a release writes them, and nothing before`,
+        ];
+  }
+  if (baseline?.version !== version) {
+    return [
+      `${BASELINE} holds the records of ${baseline?.version ?? "no release"}, and ${PACKAGE} is ${version}: the step that versions a release writes them (${RECORD}), and nobody by hand`,
+    ];
+  }
+  const said = changesets.some(({ marks }) => marks.some((mark) => TAKES_AWAY.includes(mark)));
+  if (said) {
+    return [];
+  }
+  const problems = [];
+  for (const [path, kept] of Object.entries(baseline.records ?? {})) {
+    const now = new Set(records.get(path) ?? []);
+    const gone = kept.filter((line) => !now.has(line));
+    if (gone.length > 0) {
+      const shown = gone.slice(0, 5).map((line) => `\`${line}\``);
+      const more = gone.length > shown.length ? `, and ${gone.length - shown.length} more` : "";
+      problems.push(
+        `${path} no longer holds ${gone.length === 1 ? "a line" : `${gone.length} lines`} that ${version} was released with (${shown.join(", ")}${more}). What a release keeps is taken away, or named anew, at a line's first release under \`Breaking:\`, announced a line ahead with \`Deprecated:\`, or at once under \`Security:\` or \`Forced:\` where it could not wait (${PROMISE}); no pending changeset says any of the three. \`pnpm surface:write\` writes a record again and does not make this pass: put the line back, keeping the name of before beside the new one`,
+      );
     }
   }
   return problems;
 }
 
 /** The pending changesets, each as `changesetOf` reads it. */
-function pendingChangesets() {
+export function pendingChangesets() {
   return readdirSync(CHANGESETS)
     .filter((name) => name.endsWith(".md") && name !== "README.md")
     .sort()
     .map((name) => changesetOf(name, readFileSync(`${CHANGESETS}/${name}`, "utf8")));
+}
+
+/** Every record as it stands, by its path: the names it holds. */
+function recordsNow() {
+  const records = new Map();
+  for (const folder of SURFACES) {
+    const names = existsSync(folder) ? readdirSync(folder) : [];
+    for (const name of names.filter((found) => found.endsWith(".txt")).sort()) {
+      records.set(`${folder}/${name}`, namesOf(readFileSync(`${folder}/${name}`, "utf8")));
+    }
+  }
+  return records;
+}
+
+/** Writes the records as they stand into the baseline, as those of the version the package now has. */
+function record() {
+  const { version } = read(PACKAGE);
+  const last = existsSync(BASELINE) ? read(BASELINE) : {};
+  const from = last.from ?? TOGETHER_FROM;
+  if (compareVersions(version, from) < 0) {
+    process.stdout.write(
+      `version line: ${PACKAGE} is ${version}, before ${from}: no records to hold a release to yet\n`,
+    );
+    return;
+  }
+  const floors = Object.fromEntries(
+    floorsOf(readFileSync(COMPAT, "utf8")).map(({ name, value }) => [name, value]),
+  );
+  const records = Object.fromEntries(recordsNow());
+  const text = `${JSON.stringify({ from, version, floors, records }, null, 2)}\n`;
+  // Written once a version: a second writing would take what changed since for what was released.
+  if (last.version === version && readFileSync(BASELINE, "utf8") !== text) {
+    process.stderr.write(
+      `version line: ${BASELINE} holds what ${version} was released with, and the records or the floors changed since: it is written once a version, by the step that makes it\n`,
+    );
+    process.exitCode = 1;
+    return;
+  }
+  writeFileSync(BASELINE, text);
+  process.stdout.write(
+    `version line: ${BASELINE} holds the ${Object.keys(records).length} records and the floors of ${version}\n`,
+  );
 }
 
 function main() {
@@ -264,23 +580,26 @@ function main() {
       );
     }
   }
+  problems.push(...beginProblems({ changesets, own, line }));
 
-  // What a release keeps: the marks of the pending changesets, and the floors of the compat module.
+  // What a release keeps: the marks of the pending changesets, the floors of the compat module,
+  // the lines in order, and the names the last release was made with.
   const compat = readFileSync(COMPAT, "utf8");
-  const floors = [
-    ["CLIENT_POLICY.atLeast", /CLIENT_POLICY: ClientPolicy = \{ atLeast: "(\d+\.\d+\.\d+)" \}/],
-    ["CONSOLE_AT_LEAST", /CONSOLE_AT_LEAST = "(\d+\.\d+\.\d+)"/],
-  ].map(([name, pattern]) => ({ name, value: pattern.exec(compat)?.[1] }));
+  const floors = floorsOf(compat);
   const together = /LINES_TOGETHER_FROM = "(\d+\.\d+\.\d+)"/.exec(compat)?.[1];
   if (together !== TOGETHER_FROM) {
     problems.push(
       `${COMPAT}: LINES_TOGETHER_FROM is ${together ?? "not named"}, and this check goes by ${TOGETHER_FROM}; the two are one version`,
     );
   }
+  const next = nextVersion(version, bump);
+  const releases = changelogOf(readFileSync(CHANGELOG, "utf8"));
+  const baseline = existsSync(BASELINE) ? read(BASELINE) : undefined;
   problems.push(...markProblems(changesets));
-  problems.push(
-    ...floorProblems({ floors, version, next: nextVersion(version, bump), changesets }),
-  );
+  problems.push(...announcementProblems({ changesets, version, next, releases }));
+  problems.push(...floorProblems({ floors, version, next, changesets, was: baseline?.floors }));
+  problems.push(...skippedProblems({ version, next, floors, releases }));
+  problems.push(...surfaceProblems({ baseline, records: recordsNow(), version, changesets }));
 
   if (problems.length > 0) {
     process.stderr.write(
@@ -290,14 +609,21 @@ function main() {
     process.exitCode = 1;
     return;
   }
+  const held =
+    baseline?.version === undefined
+      ? `no release since ${baseline?.from ?? TOGETHER_FROM} to hold the records to yet`
+      : `the records hold what ${baseline.version} was released with`;
   process.stdout.write(
     `version line: ${PACKAGE} ${version} on SkillCDN ${line}${adopting === undefined ? "" : ` (adopting it: a ${adopting} changeset is pending)`}, as ${declared
       .map((found) => `${found.name} ${found.spec}`)
       .join(
         ", ",
-      )} declare it, resolved to ${versions.join(", ") || "nothing yet"}; the console answers the command from ${floors[0]?.value}, the command works with the console from ${floors[1]?.value} (ADR-0038); ${changesets.length} pending changeset(s) within what a release keeps\n`,
+      )} declare it, resolved to ${versions.join(", ") || "nothing yet"}; the console answers the command from ${floors[0]?.value}, the command works with the console from ${floors[1]?.value} (ADR-0038); ${changesets.length} pending changeset(s) within what a release keeps; ${held}\n`,
   );
 }
 
-// Run as the check; imported, by its test, it only lends the rules.
-if (import.meta.main) main();
+// Run as the check, or as the step that records a release; imported, by its test, it only lends the rules.
+if (import.meta.main) {
+  if (process.argv.includes("--record")) record();
+  else main();
+}

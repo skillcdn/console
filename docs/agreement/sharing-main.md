@@ -6,7 +6,7 @@ Read this page before you write a changeset, work beside another agent, land a p
 ## Changesets
 
 A changeset is `patch` within a line of SkillCDN; `minor` only to adopt the next line of SkillCDN; never `major` while the major is 0 ([ADR-0034](../adr/repository.md)).
-A patch takes away nothing a release keeps ([stability.md](../specs/stability.md)): what goes is announced with an entry that begins `Deprecated:` and taken away in a line's first release with one that begins `Breaking:`, which `pnpm check` refuses while no `minor` is pending;
+A patch takes away nothing a release keeps ([stability.md](../specs/stability.md)): what goes is announced with an entry that begins `Deprecated:` and taken away in a line's first release with one that begins `Breaking:` and names the release that announced it, which `pnpm check` refuses in a patch;
 `Security:` and `Forced:` begin what could not wait.
 What an agent account set up before must do itself for the version is a paragraph or a list item there that begins `Agent accounts:`, written to the account, what is to be done first and whole and what explains it after,
 in a paragraph that begins `Why:` ([ADR-0205](../adr/runner.md)),
@@ -20,6 +20,7 @@ which its runner hands it after the update ([ADR-0187](../adr/runner.md)).
   Keep what is not ready in a commit on the worktree's branch or in a patch file ([gotchas](gotchas.md)).
 - Hot files (`pnpm-lock.yaml`, the catalog, `docs/roadmap.md`, the root `AGENTS.md`) conflict easily: keep edits minimal and rebase before pushing.
 - When two people both add migrations, whoever pushes second rebases and regenerates their migration.
+- A change split into several commits is checked commit by commit, each as it was committed and not as the working tree stood beside it: a file staged in parts can leave a commit that does not install.
 - Do not "fix" another task's work in passing.
   Open an issue or leave a `TODO(#issue)`.
 
@@ -35,7 +36,10 @@ A proposal is a change like any other: `pnpm check` runs on it, and it is merged
 The version's major and minor are SkillCDN's, the one version of the main repository's packages the console is built on, declared in every manifest and resolved by the lockfile, and its patch the console's own;
 the lines are adopted in order, one `minor` each, and `pnpm check` holds the rule ([ADR-0034](../adr/repository.md)).
 A line is adopted in one change: every `@skillcdn` package moves to it together, beside a `minor` changeset, and the version pull request lands on the line's `.0`.
-A line the console skipped is reached in the same release: in that change the package's version is set by hand to the `.0` of the line before, which is never published, beside the `minor` changeset.
+From 0.9.0 a line is never skipped: where SkillCDN made two meanwhile, a release of the console on the line between is published first, however short its life.
+A console takes the commands of the line before, so a line nobody released would leave every command in use refused; `pnpm check` refuses a version, a line before and a floor that the changelog does not name ([ADR-0341](../adr/repository.md)).
+The version is written by `pnpm version-packages` alone, never by hand.
+The same step writes what the release holds, its migrations, its names and its floors, into the baselines under `scripts/`, and nobody else writes those ([ADR-0344](../adr/deploy.md), [ADR-0342](../adr/repository.md)).
 The first version is published by a maintainer by hand ([deploy/README.md](../../deploy/README.md#repository-settings-checklist)).
 The image of a release follows its package: the same workflow builds it from the same commit and pushes it to the repository's own container registry, at the package's version, with the token of its job ([ADR-0092](../adr/deploy.md)).
 A deployment's own images are built and pushed outside this repository.

@@ -139,12 +139,17 @@ Three things come sooner than that.
 - **The names** a program, an agent account, a plugin and an operator go by are written down, one a line, in `surface/` of the workspace that declares them.
   `packages/console/surface/` holds the commands with their forms, options and exit codes, the variables the command and the runner read, the keys of `runner.json` with the modules and the skills, and the manifest, the capabilities, the bridge and the refusals of a plugin;
   `apps/console/surface/` holds the routes of the API, and the roles, the exit codes and the variables of the image.
-  A test prints each from what the code declares and fails where the two differ, so a change of a record is seen in review; `pnpm surface:write` writes the records again.
-  A line gone from a record takes something covered away, and its change carries the changelog entry the steps above ask for.
+  A test prints each from what the code declares and fails where the two differ; `pnpm surface:write` writes the records again.
+- **What was released is held to.**
+  The step that versions a release writes the records and the two floors as they stand into `scripts/surface-baseline.json`, once a version, and from then on `pnpm check` refuses a line that release was made with and a record no longer holds,
+  whoever wrote the record again, unless a pending changeset begins `Breaking:`, `Security:` or `Forced:` ([ADR-0342](../adr/repository.md)).
+  0.9.0 is the first release so written down: before it there is none to hold anything to, and nothing is refused.
 - **What passes over the REST API** is every schema of the package, held to a snapshot both ways: what a side of an earlier release could no longer read or send fails `pnpm check` ([versions](versions.md#the-contract-held-to-a-snapshot)).
   It is taken again where a floor moves, and until 0.9.0 is published another change of that release may take it again, under a changeset that begins `Breaking:`.
-- **The changelog's marks and the floors** are held by `pnpm check` ([ADR-0341](../adr/repository.md)): a changeset that begins `Breaking:` is refused unless a `minor` one, which begins a line, is pending beside it;
-  and a floor of the two sides is held to a version the rule of the lines takes, and refused where it is raised to the very version being made with no changeset that says it could not wait.
+- **The steps above** are held by `pnpm check` ([ADR-0341](../adr/repository.md)): a changeset that begins `Breaking:` is refused in a patch, and a line begins only in the change that adopts SkillCDN's next one, none skipped.
+  From the release after 0.9.0 on such an entry names the release that announced it (`Announced in 0.9.4.`), one of the line before under which the changelog holds an entry that begins `Deprecated:`.
+- **The floors** of the command and the console stand where the last release had them, unless a pending changeset says why one is raised;
+  a line's first release raises one no further than the newest release that announced something it takes away.
 - **A migration only adds.**
   `pnpm check` passes the statements it knows to only add and refuses every other one, unless a comment above the statement answers for it; what takes something away comes only with the first release of a line ([ADR-0344](../adr/deploy.md)).
 - **A move between releases is tried on every change.**
@@ -154,7 +159,9 @@ Three things come sooner than that.
   `pnpm check` runs `install.sh` between invented releases: `--update` takes the newest release of the line the installation is on, and neither a newer line nor a release before the one that runs is taken unless it is named ([ADR-0345](../adr/deploy.md)).
 - **A release is published** only from a commit whose checks passed: the release workflow waits for them before it packs ([ADR-0343](../adr/deploy.md)).
 
+What no check reads, a person does.
 A record holds a name, not what the name means: that an option still does what it did is held by the tests of the thing and by whoever reviews the change.
+A mark is found, not what it speaks of: that a `Breaking:` entry is about the line that went, and that its announcement was about the same thing, is read by whoever reviews the release.
 
 ## Where it is said, and where to ask
 

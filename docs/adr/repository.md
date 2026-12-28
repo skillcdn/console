@@ -91,13 +91,23 @@ Spec: [stability.md](../specs/stability.md), "What is covered", "Changing someth
 
 ## ADR-0341: `pnpm check` holds the changelog's marks and the floors to what a release keeps
 
-A pending changeset that begins a paragraph or a list item with `Breaking:` fails `pnpm check` unless a `minor` changeset, which begins a line, is pending beside it.
-Each floor of the compat module (ADR-0038) is held to a version the rule of the lines takes, no later than the version being made; raised to that very version it fails unless a changeset says `Security:` or `Forced:`, or, at 0.9.0 where the rule begins, `Breaking:`.
-The marks are four, `Breaking:`, `Deprecated:`, `Security:` and `Forced:`, read as a runner reads `Agent accounts:`; a change to what no release keeps carries none.
+A `Breaking:` entry fails `pnpm check` in a patch, and where it names no release of the line before under which the changelog holds a `Deprecated:` entry; 0.9.0, before which nothing was promised, names none.
+A `minor` changeset fails where the `@skillcdn/*` packages do not move to the next line, and a version, a line before or a floor the changelog does not name fails: from 0.9.0 no line is skipped, since a console takes the commands of the line before.
+A floor (ADR-0038) raised to the version being made needs `Security:` or `Forced:`, or, at 0.9.0 and at a major's first version, `Breaking:`.
+The marks are four, read by the runner's own reader of a changelog's form; a line that begins with "breaking" and is not the mark fails, and a change to what no release keeps carries none.
 Why: the promise (ADR-0339) is kept by whoever writes a change, an agent as often as a person, at the moment the changeset is written; a rule that stands in a document alone is the one a session did not read, and a break that ships as a patch reaches every installation that trusted the number.
-Rejected: comparing the floors with the last release, which needs the registry or the history, and the check reads neither, so a floor moved to an earlier version is left to review;
-reading a diff for what it removed, which cannot tell a name from a word; a mark for a change to what is not covered, which every entry about a page would carry; refusing every break in a patch, where the mend of a fault must go.
+Rejected: a version set by hand over a line never published; reading whether an announcement speaks of what went, which a person does;
+a mark for a change to what is not covered, which every entry about a page would carry; refusing every break in a patch, where the mend of a fault must go.
 Spec: [versions.md](../specs/versions.md), "The changelog's marks" and "The line and the floors"; [stability.md](../specs/stability.md), "How it is held".
+
+## ADR-0342: What was released is the baseline, and a name gone from it needs a mark
+
+The step that versions a release writes the surface records (ADR-0340) and the two floors as they stand into `scripts/surface-baseline.json`, once a version.
+From 0.9.0 on `pnpm check` refuses a line of the baseline that a record no longer holds, and a floor above the baseline's, unless a pending changeset begins `Breaking:`, `Security:` or `Forced:`; a baseline that is not of the package's version is refused too.
+What is added is written down at the next release, and kept from then on.
+Why: a record is written again by one command, so a name dropped in a patch passed every check with the record beside it, and people and agents push to `main` with nobody reading the diff first; what was released is the one thing a change cannot write anew.
+Rejected: the package of the last release from the registry, or a tag of it, which a check without a network or a history cannot read; asking which of the lines a changeset speaks of, which no form of an entry says for sure; a list of names that may go, which would be the mark a second time.
+Spec: [stability.md](../specs/stability.md), "How it is held".
 
 ## ADR-0294: The package leads to the documentation of its own version, in its own files first
 

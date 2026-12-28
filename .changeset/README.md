@@ -23,8 +23,8 @@ What a release keeps is [docs/specs/stability.md](../docs/specs/stability.md), a
 Each begins a paragraph or a list item, and `pnpm check` reads them there.
 
 - **`Breaking:`** begins what takes away, renames or gives another meaning to something a release keeps, and says what to do.
-  It stands only in a line's first release: `pnpm check` refuses it while no `minor` changeset is pending, since a patch takes nothing away.
-  What it takes away was announced in the line before.
+  It stands only in a line's first release: `pnpm check` refuses it in a patch, and a `minor` changeset where the `@skillcdn/*` packages do not move to the next line, since that alone begins one.
+  Its paragraph names the release of the line before that announced it, `Announced in 0.9.4.`, and the changelog holds a `Deprecated:` entry under that release; that the two speak of the same thing is for you to see to.
 - **`Deprecated:`** begins that announcement, a line ahead: what goes, what takes its place, and in which release it goes.
   Both ways work from then until the line's end.
 - **`Security:`** begins the mend of a fault that could not wait for a line, where it changes something a release keeps: what is different for someone who relied on how it was.
@@ -32,6 +32,8 @@ Each begins a paragraph or a list item, and `pnpm check` reads them there.
 
 A change to what no release keeps, a component's props, a word of a page, a number a release tunes, carries none of the four: its entry says in plain words what is different.
 A floor of `compat.ts` raised to the version being made is one of the last two, or `pnpm check` refuses it.
+So is, in a patch, a name of a record under `surface/` that the last release was made with and that is gone.
+A line that begins with the word "breaking" and is not the mark, `BREAKING CHANGE:` of a commit's footer above all, fails the check too, since it would be read as none.
 
 - **`Agent accounts:`** begins a paragraph or a list item that says what an agent account set up before the version does itself for it:
   a sentence of its desk's `AGENTS.md`, a scope of its messenger app, a key of its `runner.json`, a secret, something installed on its machine ([ADR-0187](../docs/adr/runner.md)).
@@ -49,6 +51,14 @@ A floor of `compat.ts` raised to the version being made is one of the last two, 
 ---
 
 Deprecated: `console work --mine` goes in 0.10.0. `console work` prints the same, and both work until then.
+```
+
+```md
+---
+"@skillcdn/console": patch
+---
+
+Breaking: `console work --mine` is gone; run `console work`. Announced in 0.9.4.
 ```
 
 ```md

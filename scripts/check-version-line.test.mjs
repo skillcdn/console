@@ -1,13 +1,29 @@
 // The rules of scripts/check-version-line.mjs that hold what a release keeps
 // (docs/specs/stability.md, ADR-0339): which marks a changeset carries, that `Breaking:` waits
-// for a line's first release, and where the floors of the compat module may stand. Run with
-// Node's own runner, as part of `pnpm check`; reads no file.
+// for a line's first release and names the release that announced it, where a line begins and
+// that none is skipped, where the floors of the compat module may stand, and that a name the
+// last release was made with is still in its record. Run with Node's own runner, as part of
+// `pnpm check`; reads no file but the module of the runner's that the check itself reads.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 // biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
 import * as check from "./check-version-line.mjs";
 
-const { changesetOf, floorProblems, highestBump, lowestFloor, markProblems, nextVersion } = check;
+const {
+  announcementProblems,
+  beginProblems,
+  changelogOf,
+  changesetOf,
+  floorProblems,
+  floorsOf,
+  highestBump,
+  lowestFloor,
+  markProblems,
+  namesOf,
+  nextVersion,
+  skippedProblems,
+  surfaceProblems,
+} = check;
 
 /** A changeset as its file is written: the bump, then its words. */
 const changeset = (name, bump, words) =>
@@ -19,6 +35,8 @@ describe("the marks of a changeset", () => {
       name: "a.md",
       bump: "patch",
       marks: ["Breaking:"],
+      announced: [null],
+      miswritten: [],
     });
     assert.deepEqual(
       changeset("b.md", "minor", "The console is built on the next line.").marks,
@@ -48,11 +66,11 @@ describe("the marks of a changeset", () => {
     ]);
   });
 
-  it("reads none in the middle of a paragraph, in a block of code, or of another word", () => {
+  it("reads none in the middle of a line, in a block of code, or of another word", () => {
     const fence = "`".repeat(3);
     const words = [
-      "An entry that takes something away begins with the mark, as",
-      "Breaking: does here in the middle of a paragraph.",
+      "An entry that takes something away begins with the mark, and a line that says",
+      "the word Breaking: in its middle marks nothing.",
       "",
       `${fence}md`,
       "",
@@ -73,6 +91,8 @@ describe("the marks of a changeset", () => {
       name: "e.md",
       bump: undefined,
       marks: ["Breaking:"],
+      announced: [null],
+      miswritten: [],
     });
   });
 });
@@ -252,5 +272,482 @@ describe("where a floor may stand", () => {
     assert.deepEqual(problems, [
       "packages/console/src/compat.ts does not name CLIENT_POLICY.atLeast as a version",
     ]);
+  });
+});
+
+describe("a mark written another way", () => {
+  const fence = "`".repeat(3);
+
+  it("is read as no mark and refused, each form with how the mark is written", () => {
+    const forms = [
+      "*Breaking:* `console foo` is gone.",
+      "__Breaking:__ `console foo` is gone.",
+      "### Breaking: `console foo` is gone.",
+      "> Breaking: `console foo` is gone.",
+      "- [ ] Breaking: `console foo` is gone.",
+      "BREAKING: `console foo` is gone.",
+      "BREAKING CHANGE: `console foo` is gone.",
+      "breaking: `console foo` is gone.",
+    ];
+    for (const form of forms) {
+      const read = changeset("m.md", "patch", `Words first.\n\n${form}`);
+      assert.deepEqual(read.marks, [], form);
+      assert.deepEqual(read.miswritten, [form], form);
+      for (const beside of [[], [changeset("line.md", "minor", "The next line.")]]) {
+        const problems = markProblems([read, ...beside]);
+        assert.equal(problems.length, 1, form);
+        assert.match(problems[0], /\.changeset\/m\.md has a line that begins with "breaking"/);
+        assert.match(problems[0], /is written `Breaking:`, plain or in bold/);
+      }
+    }
+  });
+
+  it("refuses the mark's own words where they do not begin a paragraph", () => {
+    const read = changeset("p.md", "patch", "Words that go on,\nBreaking: on a line of their own.");
+    assert.deepEqual(read.marks, []);
+    assert.equal(markProblems([read]).length, 1);
+  });
+
+  it("passes the word further into a line, and another word that begins like it", () => {
+    const words = [
+      "This is not breaking anything a release keeps.",
+      "",
+      "Nonbreaking: no mark at all.",
+      "",
+      "Breakingly new words.",
+    ].join("\n");
+    assert.deepEqual(changeset("w.md", "patch", words).miswritten, []);
+  });
+
+  it("reads the mark after a heading or a block of code with no empty line between", () => {
+    assert.deepEqual(changeset("h.md", "patch", "## What goes\nBreaking: gone.").marks, [
+      "Breaking:",
+    ]);
+    const after = [`${fence}sh`, "console foo", fence, "Breaking: gone."].join("\n");
+    assert.deepEqual(changeset("f.md", "patch", after).marks, ["Breaking:"]);
+  });
+
+  it("ends a block of code where the runner ends it", () => {
+    const four = "`".repeat(4);
+    const nested = [
+      `${four}md`,
+      fence,
+      "Breaking: an example.",
+      fence,
+      four,
+      "",
+      "Breaking: gone.",
+    ];
+    const read = changeset("n.md", "patch", nested.join("\n"));
+    assert.deepEqual(read.marks, ["Breaking:"]);
+    assert.equal(read.announced.length, 1);
+    assert.deepEqual(read.miswritten, []);
+
+    const tildes = [fence, "~~~", "Breaking: an example.", fence, "", "Breaking: gone."];
+    assert.equal(changeset("t.md", "patch", tildes.join("\n")).announced.length, 1);
+
+    const span = [`${fence}console foo${fence} is how it was run.`, "", "Breaking: gone."];
+    assert.deepEqual(changeset("s.md", "patch", span.join("\n")).marks, ["Breaking:"]);
+  });
+
+  it("reads a bump whose package is in single quotes", () => {
+    const read = changesetOf("q.md", "---\n'@skillcdn/console': minor\n---\n\nThe next line.\n");
+    assert.equal(read.bump, "minor");
+    assert.equal(
+      changesetOf("r.md", "---\n\"@skillcdn/console': minor\n---\n\nWords.\n").bump,
+      undefined,
+    );
+  });
+});
+
+describe("where a line begins", () => {
+  const taken = changeset("gone.md", "minor", "Breaking: `console work --mine` is gone.");
+
+  it("refuses a minor or a major while the manifests name the package's own line", () => {
+    const problems = beginProblems({ changesets: [taken], own: "0.9", line: "0.9" });
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /\.changeset\/gone\.md asks a `minor`/);
+    assert.match(problems[0], /begins only in the change that adopts SkillCDN's next one/);
+    const major = changeset("one.md", "major", "The first major.");
+    assert.equal(beginProblems({ changesets: [major], own: "0.9", line: "0.9" }).length, 1);
+  });
+
+  it("passes it where the manifests name the next line, and a patch anywhere", () => {
+    assert.deepEqual(beginProblems({ changesets: [taken], own: "0.9", line: "0.10" }), []);
+    const patch = changeset("p.md", "patch", "A page shows more.");
+    assert.deepEqual(beginProblems({ changesets: [patch], own: "0.9", line: "0.9" }), []);
+  });
+});
+
+describe("the announcement of what a line takes away", () => {
+  const fence = "`".repeat(3);
+  const releases = changelogOf(
+    [
+      "# @skillcdn/console",
+      "",
+      "## 0.9.4",
+      "",
+      "### Patch Changes",
+      "",
+      "- [`abc1234`](https://example.test/commit/abc1234) Thanks [@someone](https://example.test/someone)! - Deprecated: `console work --mine` goes in 0.10.0.",
+      "",
+      "- abcdef1: A page shows more.",
+      "",
+      "## 0.9.3",
+      "",
+      "### Patch Changes",
+      "",
+      "- abcdef2: A page shows more.",
+      "",
+      "  Deprecated: `--old` goes in 0.10.0.",
+      "",
+      "## 0.9.2",
+      "",
+      "- abcdef3: How an announcement is written:",
+      "",
+      `  ${fence}md`,
+      "  Deprecated: an example.",
+      `  ${fence}`,
+      "",
+      "  It says no more than that, and Deprecated: further in a line marks nothing.",
+      "",
+      "## 0.8.3",
+      "",
+      "- abcdef4: Deprecated: something of the line before the line before.",
+    ].join("\n"),
+  );
+  const line = changeset("line.md", "minor", "The next line.");
+  const at = (changesets, next = "0.10.0") =>
+    announcementProblems({ changesets: [line, ...changesets], version: "0.9.4", next, releases });
+
+  it("reads the releases a changelog names, and which of them announced something", () => {
+    assert.deepEqual([...releases.keys()], ["0.9.4", "0.9.3", "0.9.2", "0.8.3"]);
+    assert.deepEqual(
+      [...releases.values()].map((release) => release.deprecated),
+      [true, true, false, true],
+    );
+  });
+
+  it("passes a Breaking: entry that names a release of the line before which announced something", () => {
+    const words =
+      "Breaking: `console work --mine` is gone; run `console work`. Announced in 0.9.4.";
+    assert.deepEqual(at([changeset("a.md", "patch", words)]), []);
+    const item = "- **Breaking:** `--old` is gone.\n  Announced in 0.9.3.";
+    assert.deepEqual(at([changeset("b.md", "patch", item)]), []);
+  });
+
+  it("refuses one that names no release, in its own paragraph", () => {
+    const none = at([changeset("a.md", "patch", "Breaking: `--old` is gone.")]);
+    assert.equal(none.length, 1);
+    assert.match(none[0], /\.changeset\/a\.md says `Breaking:` and names no release/);
+    const elsewhere = "Breaking: `--old` is gone.\n\nAnnounced in 0.9.4.";
+    assert.equal(at([changeset("b.md", "patch", elsewhere)]).length, 1);
+    const two = "- Breaking: `--old` is gone. Announced in 0.9.4.\n- Breaking: `--older` is gone.";
+    assert.equal(at([changeset("c.md", "patch", two)]).length, 1);
+  });
+
+  it("refuses a release of another line, one the changelog does not name, and one that announced nothing", () => {
+    const named = (version) =>
+      at([changeset("a.md", "patch", `Breaking: gone. Announced in ${version}.`)]);
+    assert.match(named("0.8.3")[0], /0\.8\.3 is no release of the line before \(0\.9\)/);
+    assert.match(named("0.9.7")[0], /0\.9\.7 is no release of the line before/);
+    assert.match(named("0.9.2")[0], /holds no entry under 0\.9\.2 that begins with `Deprecated:`/);
+  });
+
+  it("asks none of the first version of the rule, of what could not wait, or of a patch", () => {
+    const plain = changeset("a.md", "patch", "Breaking: gone.");
+    assert.deepEqual(
+      announcementProblems({
+        changesets: [line, plain],
+        version: "0.8.3",
+        next: "0.9.0",
+        releases,
+      }),
+      [],
+    );
+    assert.deepEqual(at([changeset("s.md", "patch", "Security: a token is no longer read.")]), []);
+    assert.deepEqual(at([changeset("f.md", "patch", "Forced: the host ended the route.")]), []);
+    assert.deepEqual(
+      announcementProblems({ changesets: [plain], version: "0.9.4", next: "0.9.5", releases }),
+      [],
+    );
+  });
+});
+
+describe("a line is never skipped", () => {
+  const releases = changelogOf("## 0.9.6\n\n## 0.9.0\n\n## 0.8.3\n");
+  const floors = (client, server) => [
+    { name: "CLIENT_POLICY.atLeast", value: client },
+    { name: "CONSOLE_AT_LEAST", value: server },
+  ];
+
+  it("passes the next patch, the next line, and a floor at the version being made", () => {
+    for (const next of ["0.9.6", "0.9.7", "0.10.0"]) {
+      const problems = skippedProblems({
+        version: "0.9.6",
+        next,
+        floors: floors("0.9.0", "0.9.6"),
+        releases,
+      });
+      assert.deepEqual(problems, [], next);
+    }
+    assert.deepEqual(
+      skippedProblems({
+        version: "0.8.3",
+        next: "0.9.0",
+        floors: floors("0.9.0", "0.9.0"),
+        releases,
+      }),
+      [],
+    );
+  });
+
+  it("refuses a version set by hand to a line nobody released, whose commands would all be refused", () => {
+    const problems = skippedProblems({
+      version: "0.10.0",
+      next: "0.11.0",
+      floors: floors("0.10.0", "0.10.0"),
+      releases,
+    });
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /is 0\.10\.0, which packages\/console\/CHANGELOG\.md does not name/);
+    assert.match(problems[0], /a line is never skipped/);
+  });
+
+  it("refuses a line whose first version was never released, and a floor at a version never published", () => {
+    const gap = changelogOf("## 0.10.3\n\n## 0.9.6\n\n## 0.9.0\n");
+    const line = skippedProblems({
+      version: "0.10.3",
+      next: "0.11.0",
+      floors: floors("0.10.3", "0.10.3"),
+      releases: gap,
+    });
+    assert.equal(line.length, 1);
+    assert.match(line[0], /the line before 0\.11\.0 begins with 0\.10\.0/);
+    const floor = skippedProblems({
+      version: "0.9.6",
+      next: "0.10.0",
+      floors: floors("0.9.7", "0.9.0"),
+      releases,
+    });
+    assert.equal(floor.length, 1);
+    assert.match(
+      floor[0],
+      /CLIENT_POLICY\.atLeast is 0\.9\.7, which .* does not name as a release/,
+    );
+  });
+
+  it("asks nothing before the rule of two lines", () => {
+    assert.deepEqual(
+      skippedProblems({
+        version: "0.8.0",
+        next: "0.8.4",
+        floors: floors("0.8.1", "0.8.1"),
+        releases: changelogOf("## 0.7.9\n"),
+      }),
+      [],
+    );
+  });
+});
+
+describe("the first version of a major", () => {
+  const floors = [
+    { name: "CLIENT_POLICY.atLeast", value: "1.0.0" },
+    { name: "CONSOLE_AT_LEAST", value: "1.0.0" },
+  ];
+  const releases = changelogOf("## 0.12.3\n\n- abcdef1: Deprecated: the commands of 0.x.\n");
+  const major = changeset(
+    "one.md",
+    "major",
+    "Breaking: a console of 1.0 takes no command of 0.x. Announced in 0.12.3.",
+  );
+
+  it("takes nothing of the major before, so its floors are its own", () => {
+    assert.equal(lowestFloor("1.0.0"), "1.0.0");
+    assert.equal(lowestFloor("1.1.0"), "1.0.0");
+    assert.equal(lowestFloor("1.2.4"), "1.1.0");
+  });
+
+  it("passes floors raised to it under Breaking: beside the major, announced in the last line of 0.x", () => {
+    const state = { version: "0.12.3", next: "1.0.0", changesets: [major] };
+    assert.deepEqual(markProblems([major]), []);
+    assert.deepEqual(floorProblems({ ...state, floors }), []);
+    assert.deepEqual(skippedProblems({ ...state, floors, releases }), []);
+    assert.deepEqual(announcementProblems({ ...state, releases }), []);
+  });
+
+  it("refuses them where no changeset says so, and floors left in 0.x", () => {
+    const silent = [changeset("one.md", "major", "The first major.")];
+    const state = { version: "0.12.3", next: "1.0.0", changesets: silent };
+    assert.equal(floorProblems({ ...state, floors }).length, 2);
+    const left = floors.map((floor) => ({ ...floor, value: "0.12.0" }));
+    assert.match(floorProblems({ ...state, floors: left })[0], /below 1\.0\.0/);
+  });
+
+  it("does not take Breaking: for a floor raised to the first version of a later line", () => {
+    const line = changeset("line.md", "minor", "Breaking: gone. Announced in 1.0.4.");
+    const raised = floors.map((floor) => ({ ...floor, value: "1.1.0" }));
+    const problems = floorProblems({
+      floors: raised,
+      version: "1.0.4",
+      next: "1.1.0",
+      changesets: [line],
+    });
+    assert.equal(problems.length, 2);
+  });
+});
+
+describe("a floor raised since the last release", () => {
+  const was = { "CLIENT_POLICY.atLeast": "0.9.0", CONSOLE_AT_LEAST: "0.9.0" };
+  const floors = (client) => [
+    { name: "CLIENT_POLICY.atLeast", value: client },
+    { name: "CONSOLE_AT_LEAST", value: "0.9.0" },
+  ];
+  const patch = changeset("p.md", "patch", "A page shows more.");
+  const line = changeset("line.md", "minor", "The next line.");
+  const at = (client, next, changesets) =>
+    floorProblems({ floors: floors(client), version: "0.9.6", next, changesets, was });
+
+  it("is refused in a patch, to a version already released too, unless it could not wait", () => {
+    const problems = at("0.9.3", "0.9.7", [patch]);
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /raised to 0\.9\.3, and 0\.9\.6 was released with 0\.9\.0/);
+    assert.deepEqual(at("0.9.0", "0.9.7", [patch]), []);
+    const urgent = changeset("s.md", "patch", "Security: a command before 0.9.3 sends its token.");
+    assert.deepEqual(at("0.9.3", "0.9.7", [patch, urgent]), []);
+  });
+
+  it("goes, at a line's first release, no further than the newest release that announced something", () => {
+    const breaking = changeset("b.md", "patch", "Breaking: gone. Announced in 0.9.4.");
+    assert.deepEqual(at("0.9.4", "0.10.0", [line, breaking]), []);
+    assert.deepEqual(at("0.9.2", "0.10.0", [line, breaking]), []);
+    const past = at("0.9.6", "0.10.0", [line, breaking]);
+    assert.equal(past.length, 1);
+    assert.match(past[0], /names as its announcement is 0\.9\.4/);
+    assert.equal(at("0.9.4", "0.10.0", [line]).length, 1);
+  });
+});
+
+describe("the floors as the compat module names them", () => {
+  it("reads the floor of the command beside the versions it refuses, on one line or on several", () => {
+    const one =
+      'export const CLIENT_POLICY: ClientPolicy = { atLeast: "0.9.0", refused: ["0.9.3"] };\nexport const CONSOLE_AT_LEAST = "0.9.1";\n';
+    assert.deepEqual(floorsOf(one), [
+      { name: "CLIENT_POLICY.atLeast", value: "0.9.0" },
+      { name: "CONSOLE_AT_LEAST", value: "0.9.1" },
+    ]);
+    const several =
+      'export const CLIENT_POLICY: ClientPolicy = {\n  atLeast: "0.9.2",\n  refused: ["0.9.3"],\n};\n';
+    assert.equal(floorsOf(several)[0].value, "0.9.2");
+    assert.equal(floorsOf(several)[1].value, undefined);
+    assert.equal(
+      floorsOf('export const CLIENT_POLICY: ClientPolicy = { atLeast: "0.9.0" };')[0].value,
+      "0.9.0",
+    );
+  });
+});
+
+describe("what was released is the baseline", () => {
+  const image = "apps/console/surface/image.txt";
+  const command = "packages/console/surface/command.txt";
+  const plugin = "packages/console/surface/plugin.txt";
+  const baseline = {
+    from: "0.9.0",
+    version: "0.9.0",
+    records: {
+      [image]: ["role api", "exits 70 (failure)", "RUN_ENDED_AFTER_HOURS"],
+      [command]: ["console work", "console exits 3 (waiting)"],
+      [plugin]: ["capability outbound:fetch", "capability outbound:webrtc"],
+    },
+  };
+  /** The records after four changes, each written again with `pnpm surface:write`. */
+  const changed = new Map([
+    [image, ["role api", "exits 75 (failure)", "RUNS_END_AFTER_HOURS"]],
+    [command, ["console work", "console exits 5 (waiting)"]],
+    [plugin, ["capability outbound:fetch"]],
+  ]);
+  const kept = new Map(Object.entries(baseline.records));
+  const patch = changeset("more.md", "patch", "A page shows more.");
+  const at = (records, changesets, version = "0.9.0") =>
+    surfaceProblems({ baseline, records, version, changesets });
+
+  it("reads of a record the lines that name something", () => {
+    assert.deepEqual(
+      namesOf("# What this record holds,\n# in two lines.\n\nrole api\r\n\nrole worker\n"),
+      ["role api", "role worker"],
+    );
+  });
+
+  it("refuses, in a patch, a variable named anew, two exit codes changed and a capability gone, though each record was written again", () => {
+    const problems = at(changed, [patch]);
+    assert.equal(problems.length, 3);
+    assert.match(problems[0], /image\.txt no longer holds 2 lines that 0\.9\.0 was released with/);
+    assert.match(problems[0], /`exits 70 \(failure\)`, `RUN_ENDED_AFTER_HOURS`/);
+    assert.match(problems[1], /`console exits 3 \(waiting\)`/);
+    assert.match(problems[2], /plugin\.txt no longer holds a line .*`capability outbound:webrtc`/);
+    assert.match(
+      problems[0],
+      /`pnpm surface:write` writes a record again and does not make this pass/,
+    );
+    assert.equal(at(changed, []).length, 3);
+  });
+
+  it("refuses each of the four by itself", () => {
+    for (const [path, lines] of changed) {
+      assert.equal(at(new Map([...kept, [path, lines]]), [patch]).length, 1, path);
+    }
+  });
+
+  it("passes them where a pending changeset says why they are gone", () => {
+    for (const words of [
+      "Breaking: the image exits 75 where it exited 70. Announced in 0.9.0.",
+      "Security: the capability let a frame read what was not its own.",
+      "Forced: the product ended what the variable set.",
+    ]) {
+      assert.deepEqual(at(changed, [patch, changeset("why.md", "patch", words)]), [], words);
+    }
+  });
+
+  it("passes what was added: a line, and a record that is new", () => {
+    const more = new Map([
+      ...kept,
+      [command, [...baseline.records[command], "console work --all"]],
+    ]);
+    more.set("packages/console/surface/exports.txt", ["./api restTaskSchema"]);
+    assert.deepEqual(at(more, [patch]), []);
+    assert.deepEqual(at(kept, []), []);
+  });
+
+  it("refuses a record that is gone whole", () => {
+    const without = new Map([...kept].filter(([path]) => path !== plugin));
+    const problems = at(without, [patch]);
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /plugin\.txt no longer holds 2 lines/);
+  });
+
+  it("holds nothing before 0.9.0 is versioned, and refuses a baseline written before it", () => {
+    const none = { from: "0.9.0" };
+    assert.deepEqual(
+      surfaceProblems({ baseline: none, records: changed, version: "0.8.3", changesets: [patch] }),
+      [],
+    );
+    assert.deepEqual(
+      surfaceProblems({ baseline: undefined, records: changed, version: "0.8.3", changesets: [] }),
+      [],
+    );
+    assert.equal(at(kept, [patch], "0.8.3").length, 1);
+  });
+
+  it("refuses a baseline that is not of the package's version", () => {
+    const later = at(kept, [patch], "0.9.1");
+    assert.equal(later.length, 1);
+    assert.match(later[0], /holds the records of 0\.9\.0, and .* is 0\.9\.1/);
+    const none = surfaceProblems({
+      baseline: { from: "0.9.0" },
+      records: kept,
+      version: "0.9.0",
+      changesets: [],
+    });
+    assert.match(none[0], /holds the records of no release/);
   });
 });

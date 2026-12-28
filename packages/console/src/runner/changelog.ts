@@ -1,6 +1,7 @@
 import { compareVersions, parseVersion, type Version } from "../compat.js";
 import { MAX_SIGNAL_LENGTH } from "../limits.js";
 import { quotedLines } from "../wake-text.js";
+import { FENCE, fenceEnd, firstLineOf } from "./changelog-form.js";
 
 // What an update of the command asks of an agent account that was set up before it (ADR-0187),
 // read from the changelog the package carries: a paragraph or a list item of a changeset that
@@ -67,57 +68,12 @@ export interface AccountNotes {
 }
 
 /**
- * The line an entry begins with, without what the release writes ahead of a changeset's own
- * words: the pull request, the commit and whom it thanks, or the commit alone. No part of it
- * can be read two ways, so that a line made to look like one costs no more than its length.
- */
-const WRITTEN_AHEAD =
-  /^- ((?:\[#\d{1,12}\]\([^)\s]*\) )?(?:\[`[0-9a-f]{4,64}`\]\([^)\s]*\) )?(?:Thanks (?:\[@[^\]\s]*\]\([^)\s]*\)(?:, )?)+! )?)- /;
-const COMMIT_AHEAD = /^- [0-9a-f]{7,64}: /;
-
-function firstLineOf(line: string): string {
-  const ahead = WRITTEN_AHEAD.exec(line);
-  if (ahead !== null && ahead[1] !== "") {
-    return line.slice(ahead[0].length);
-  }
-  const commit = COMMIT_AHEAD.exec(line);
-  return line.slice(commit === null ? 2 : commit[0].length);
-}
-
-/**
  * A line's indentation, what begins a list item on it, and the rest, whatever the rest holds:
  * a carriage return within a line is part of its words, and loses the line nothing.
  */
 const SHAPE = /^([ \t]*)((?:[-*+]|\d{1,9}[.)])[ \t]+)?([\s\S]*)$/;
 
 const blank = (line: string): boolean => line.trim() === "";
-
-/**
- * What opens a fenced block of code: three backticks or three tildes, or more, and after
- * backticks no backtick, which makes the line a span of code instead.
- */
-const FENCE = /^[ \t]*(`{3,}(?=[^`]*$)|~{3,})/;
-
-/**
- * Where a fenced block of code that opens at a line ends: the line after the fence that closes
- * it, or the end of the lines where none does; nothing where no block opens there. What it holds
- * is code, whatever it looks like: a blank line, a list, a mark.
- */
-function fenceEnd(lines: readonly string[], at: number): number | undefined {
-  const mark = FENCE.exec(lines[at] ?? "")?.[1];
-  if (mark === undefined) {
-    return undefined;
-  }
-  const closes = new RegExp(
-    `^[ \\t]*${mark.charAt(0) === "`" ? "`" : "~"}{${mark.length},}[ \\t]*$`,
-  );
-  for (let next = at + 1; next < lines.length; next += 1) {
-    if (closes.test(lines[next] ?? "")) {
-      return next + 1;
-    }
-  }
-  return lines.length;
-}
 
 /** What begins a paragraph that explains, plain or in bold, with the spaces after it. */
 const WHY_AHEAD = /^(?:\*\*Why:\*\*|Why:)[ \t]*/;

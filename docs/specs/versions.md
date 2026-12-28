@@ -4,7 +4,7 @@
   [ADR-0220](../adr/runner.md) and the decisions they name).
   What a release keeps from one version to the next is [stability.md](stability.md); this page is how the versions go together and what moves each of them.
 - Where things live: the rule, the floors, the headers and the judgement of a version in `packages/console/src/compat.ts`; the snapshot of the REST contract in `scripts/check-rest-compat.mjs` and `scripts/rest-schemas.snapshot.json`;
-  how a changelog entry is marked in `.changeset/README.md`, and what `pnpm check` holds of the marks and the floors in `scripts/check-version-line.mjs`; what a runner does for a newer command in `packages/console/src/runner/runner.ts`, and how it installs one in `packages/console/src/cli/install.ts`.
+  how a changelog entry is marked in `.changeset/README.md`, and what `pnpm check` holds of the marks, the lines, the floors and the names of the last release in `scripts/check-version-line.mjs`, with `scripts/surface-baseline.json`; what a runner does for a newer command in `packages/console/src/runner/runner.ts`, and how it installs one in `packages/console/src/cli/install.ts`.
 
 How the console and the commands that speak to it, a person's and the one each agent account's runner runs from, go together by version, and what moves each of them when a version comes out.
 
@@ -19,7 +19,9 @@ A version before 0.9.0 went by its line alone, and is judged so.
 Each side also names the oldest version of the other it works with, the console's floor on the command (`CLIENT_POLICY.atLeast`) and the command's on the console (`CONSOLE_AT_LEAST`); both are `0.9.0`.
 A floor stays where it is through the patches of a line, since a command that was answered is answered by the next release ([stability.md](stability.md#the-command-and-the-console-together)).
 It moves at a line's first release, to a release of the line before and no later than the one that announced what the line takes away, under a changeset that begins `Breaking:`; or with a mend that cannot wait, under one that begins `Security:` or `Forced:`.
-`pnpm check` holds a floor to a version the rule takes, the package's line or the line before and never before 0.9.0, and refuses one raised to the very version being made unless a pending changeset says that it could not wait ([ADR-0341](../adr/repository.md)).
+`pnpm check` holds a floor to a version the rule takes and the changelog names, the package's line or the line before and never before 0.9.0 ([ADR-0341](../adr/repository.md)).
+It refuses one raised above where the last release had it with no pending changeset that says why, one raised past the newest release a `Breaking:` entry names as its announcement,
+and one raised to the very version being made unless a changeset says that it could not wait; the first release of a major, which takes nothing of the major before, raises both under `Breaking:`.
 
 The console's policy may also refuse single versions of the command outright, for a release whose command is wrong (`CLIENT_POLICY.refused`), and a floor outside the range the console takes without one is ignored: a policy narrows that range and never widens it ([ADR-0025](../adr/cli.md)).
 `console whoami` says both versions and the floor.
@@ -38,7 +40,6 @@ and on a field an answer must carry now that a console at the floor leaves out (
 The change that moves a floor takes the snapshot again, with `pnpm snapshot:rest`: floors in `compat.ts` that differ from those the snapshot was taken at fail the check until it is.
 The snapshot does not catch a route or a field of a request that the command relies on the console having, an answer of an older console that the command's schema refuses for another reason than a field it requires, or a change of meaning behind an unchanged shape: for those `CONSOLE_AT_LEAST` stays the author's care.
 A snapshot taken again with no floor moved hides a break, and shows in review as a change to the generated file beside none to `compat.ts`.
-A floor moved to a version already released shows there too, as a change to both: nothing else holds it to a line's first release.
 
 Until 0.9.0 is published the snapshot is of no release yet, and a change of that release that must may take it again, under a changeset that begins `Breaking:`.
 
@@ -48,7 +49,7 @@ The changelog is the changesets of each release, and these marks are read in it,
 
 | Mark | What it begins |
 |---|---|
-| `Breaking:` | What takes away or changes something a release keeps. Only in a line's first release: `pnpm check` refuses it while no `minor` changeset is pending ([ADR-0034](../adr/repository.md), [ADR-0341](../adr/repository.md)). |
+| `Breaking:` | What takes away or changes something a release keeps. Only in a line's first release, and it names the release that announced it, `Announced in 0.9.4.`: `pnpm check` refuses it in a patch, and where the changelog holds no `Deprecated:` entry under that release ([ADR-0341](../adr/repository.md)). |
 | `Deprecated:` | The announcement of that, a line ahead: what goes, what takes its place, and in which release it goes. |
 | `Security:` | The mend of a fault that could not wait for a line, with what is different for someone who relied on how it was. |
 | `Forced:` | What something outside the console ended: a git host, a messenger, an agent's product. |
@@ -100,7 +101,8 @@ From 0.9 a console moves to the next line as it moves to a patch, in the order a
 4. **Every page left open in a browser is loaded again.**
    It says in its head that there is a new version, and loads it at a press.
 
-A line is not passed over lightly: a console two lines on takes no command of the line it left, so every command moves in the same sitting, and what the line between announced is gone ([stability.md](stability.md#an-installation)).
+The console itself skips no line: from 0.9.0 each has a release of its own, so there is always a command that goes with the console of before and the one after ([sharing-main.md](../agreement/sharing-main.md#releases)).
+An installation does not pass over one lightly either: a console two lines on takes no command of the line it left, so every command moves in the same sitting, and what the line between announced is gone ([stability.md](stability.md#an-installation)).
 Where one machine's command serves several consoles, the consoles move first and the command after them: it works with a console a line behind and a line ahead.
 
 ### From 0.8 to 0.9

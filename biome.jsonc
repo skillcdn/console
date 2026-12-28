@@ -8,13 +8,15 @@
   },
   "files": {
     "ignoreUnknown": true,
-    // What the code writes and a test holds to it is left as written: the REST contract's
-    // snapshot, and the runner.json of each example desk of an agent account, which is what the
-    // desk's template writes. The glyphs of the icon pack are drawings, left as the designer
+    // What the code writes and a test or a check holds to it is left as written: the REST
+    // contract's snapshot, the surface records as the last release left them, and the runner.json
+    // of each example desk of an agent account, which is what the desk's template writes. The
+    // glyphs of the icon pack are drawings, left as the designer
     // exported them: `pnpm check:icons` holds them to the pack's own rules.
     "includes": [
       "**",
       "!scripts/rest-schemas.snapshot.json",
+      "!scripts/surface-baseline.json",
       "!examples/agent-desk/runner.json",
       "!examples/agent-desk-away/runner.json",
       "!packages/console/icons/*.svg"
