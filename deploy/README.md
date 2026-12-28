@@ -506,7 +506,8 @@ Locally, `deploy/compose.dev.yaml` runs a store with the S3 API on `127.0.0.1:70
 
 ## The transcript of a month that is past
 
-An agent account's sessions leave a transcript that the console keeps for good and never deletes ([ADR-0086](../docs/adr/transcript-and-usage.md)).
+An agent account's sessions leave a transcript that the console keeps for good, and deletes only with an account an administrator erased ([ADR-0086](../docs/adr/transcript-and-usage.md), [ADR-0352](../docs/adr/workspace.md)).
+Of a month put away whose tables are no longer in the database the erasure removes the session's row alone and names the month in its answer (`monthsAway`), and whoever keeps the month removes the rest.
 It grows with the work, and what becomes of the old part is yours: the console lays it out so that a month is moved alone, with the database's and the bucket's own tools, and keeps working while a month is away.
 
 Through the console an event is read for thirty days after it arrived, and no longer ([ADR-0230](../docs/adr/transcript-and-usage.md)):
