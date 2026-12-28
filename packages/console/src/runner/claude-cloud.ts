@@ -360,7 +360,8 @@ function sessionOf(
       ends = resolve;
     });
     // The words on its standard input, and nothing after them: it sends them once that closes.
-    await mine.write(messages.map((message) => message.text).join("\n\n")).catch(() => undefined);
+    // Not waited for: a program that reads none of them would hold the call past its time.
+    void mine.write(messages.map((message) => message.text).join("\n\n")).catch(() => undefined);
     mine.end();
     const heardOf: { answer?: { ok: boolean; error: string } } = {};
     const reading = answerOf(mine, heardOf);

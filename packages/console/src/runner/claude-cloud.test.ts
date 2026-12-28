@@ -8,6 +8,7 @@ import {
   claudeCloudSession,
   createClaudeCloudDriver,
 } from "./claude-cloud.js";
+import { createSpawn } from "./process.js";
 import type { DriverHost, Scratch } from "./registry.js";
 import { fakeChild } from "./testing/child.js";
 import { CLAUDE_CLOUD_REFUSALS, type CloudAnswer, claudeCloud } from "./testing/claude-cloud.js";
@@ -703,6 +704,25 @@ describe("the claude-cloud driver", () => {
       expect(second.sent).toEqual(["More."]);
     });
 
+    it("is ended in its time where the process reads nothing of a message larger than its pipe", async () => {
+      // A real process, since it is the pipe of one that fills: the write is never done.
+      const made = started({
+        host: {
+          spawn: (_command, _args, options) =>
+            createSpawn({})(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], {
+              ...options,
+              cwd: process.cwd(),
+            }),
+          timing: { callMs: 500, reportMs: [600_000, 600_000] },
+        },
+      });
+      const from = Date.now();
+      await made.session.send(message("x".repeat(8 * 1024 * 1024)));
+      await until("the call's end", () => made.count("outcome_unknown") === 1);
+      expect(Date.now() - from).toBeLessThan(30_000);
+      await made.session.stop();
+    });
+
     it("takes the product's own word that it took the message, of a call it then had to end", async () => {
       const product = fakeChild();
       const made = shipped(() => product.child, UNKNOWN);
@@ -714,6 +734,37 @@ describe("the claude-cloud driver", () => {
       expect(product.killed).toEqual(["SIGTERM", "SIGKILL"]);
       expect(made.events.filter((event) => event.type === "taken")).toHaveLength(1);
       expect(made.events.filter((event) => event.type === "outcome_unknown")).toEqual([]);
+    });
+
+    it("is not begun where the session is stopped while its folder is made", async () => {
+      let folder: (made: Scratch) => void = () => undefined;
+      const made = started({
+        host: {
+          scratch: () =>
+            new Promise<Scratch>((resolve) => {
+              folder = resolve;
+            }),
+        },
+      });
+      await made.session.send(message("Go."));
+      await tick();
+      const stopped = made.session.stop();
+      let removed = 0;
+      folder({
+        path: FOLDER,
+        write: async (name) => `${FOLDER}/${name}`,
+        remove: async () => {
+          removed += 1;
+        },
+      });
+      await stopped;
+      await made.read;
+      expect(made.calls()).toEqual([]);
+      expect(made.there.messages).toEqual([]);
+      // Nothing was sent and nothing is in doubt: the message is the runner's still.
+      expect(made.count("outcome_unknown")).toBe(0);
+      expect(made.count("taken")).toBe(0);
+      expect(removed).toBe(1);
     });
 
     it("is ended by an interrupt and by a message to be read now, on the record with why, and what waited is the next call", async () => {
