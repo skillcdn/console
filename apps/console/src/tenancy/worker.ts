@@ -64,9 +64,9 @@ export interface WorkspacesWorker {
   /** The workspaces whose jobs run by their timers now, by id. */
   awake(): readonly string[];
   /**
-   * Stops everything: a pass and a start under way are finished first, then every workspace's
-   * jobs and pool, the listening connection, and the registry and the control database where
-   * they were opened here.
+   * Stops everything, and builds nothing more: a start and a quiet one's pass under way are
+   * finished first, then every workspace's jobs and pool, the thread they draw with, the
+   * listening connection, and the registry and the control database where they were opened here.
    */
   close(): Promise<void>;
 }
@@ -260,15 +260,27 @@ export async function startWorkspacesWorker(
         return;
       }
       try {
-        const unit = await starting(() => open(row));
-        if (unit === undefined) {
+        const started = await starting(async () => {
+          // Read again as its turn comes: it may have waited behind others' starts, and what
+          // was true of it when it was queued, awake and of this row, may not be any more.
+          const current = registry.byId(id);
+          if (closed || current === undefined || !isAwake(current, clock.now().getTime())) {
+            return "passed" as const;
+          }
+          const unit = await open(current);
+          return unit === undefined ? undefined : { unit, row: current };
+        });
+        if (started === "passed") {
+          return;
+        }
+        if (started === undefined) {
           failed.set(id, clock.now().getTime());
         } else if (closed) {
-          await unit.close();
+          await started.unit.close();
         } else {
-          units.set(id, { unit, row });
+          units.set(id, started);
           failed.delete(id);
-          logger.info({ slug: row.slug }, "workspace awake: its jobs run");
+          logger.info({ slug: started.row.slug }, "workspace awake: its jobs run");
         }
       } catch (error) {
         failed.set(id, clock.now().getTime());
@@ -375,11 +387,14 @@ export async function startWorkspacesWorker(
       clearInterval(lookTimer);
       clearInterval(passTimer);
       unsubscribe();
-      await listener.close();
-      await passing;
+      // What is under way for a workspace first, a start or a quiet one's pass: each is a step
+      // of its lane, and a step that begins from here on does nothing. Then the jobs that run,
+      // and after them what they were handed: the thread they draw with, and what told of the
+      // workspaces, which a step may still read while it ends.
       await Promise.all([...lanes.values()]);
       await Promise.all([...units.keys()].map(shut));
       await previews.close();
+      await listener.close();
       if (control !== undefined) {
         await registry.close();
         await control.close();
