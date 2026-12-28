@@ -638,6 +638,8 @@ export async function addressDecision(
         data: {
           question: current.question,
           deciders: deciderIds.flatMap((id) => loginOf.get(id) ?? []),
+          // Each login's member, in the same order: what an erasure finds the name by (ADR-0352).
+          deciderIds,
           ...(added.length === 0 ? {} : { decidersAdded: added }),
         },
         now,

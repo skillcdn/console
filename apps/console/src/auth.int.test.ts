@@ -625,6 +625,7 @@ describe("a session", () => {
       clock,
       logger: pino({ level: "silent" }),
       sessionHistoryDays: 2,
+      blobs: () => Promise.reject(new Error("nobody was erased here")),
     });
     await janitor.sweep();
     expect((await sessionsOf(again)).past).toEqual(later.past);
@@ -1245,8 +1246,8 @@ describe("a Workspace as a second provider", () => {
     expect(people.items.find((person) => person.id === bob?.id)?.email).toBeNull();
     // The feed says both, as the console's doing, and never the address but in Dave's login.
     expect(await workspaceEventsAfter(latest)).toEqual([
-      ["person.email_changed", null, { login: "bob", set: false }],
-      ["person.email_changed", null, { login: "dave@acme.test", set: true }],
+      ["person.email_changed", null, { login: "bob", personId: bob?.id, set: false }],
+      ["person.email_changed", null, { login: "dave@acme.test", personId: dave?.id, set: true }],
     ]);
     // Nothing failed on the way, and nothing logged the address.
     expect(JSON.stringify(h.logs)).not.toContain("dave@acme.test");
@@ -1309,8 +1310,16 @@ describe("a Workspace as a second provider", () => {
     // Signed in again with it, nothing changed, and nothing is said.
     await renamed.signIn("dave");
     expect(await workspaceEventsAfter(latest)).toEqual([
-      ["person.updated", null, { login: "dave.example@acme.test", fields: ["login"] }],
-      ["person.email_changed", null, { login: "dave.example@acme.test", set: true }],
+      [
+        "person.updated",
+        null,
+        { login: "dave.example@acme.test", personId: before?.id, fields: ["login"] },
+      ],
+      [
+        "person.email_changed",
+        null,
+        { login: "dave.example@acme.test", personId: before?.id, set: true },
+      ],
     ]);
   });
 
@@ -1331,7 +1340,7 @@ describe("a Workspace as a second provider", () => {
     expect(remade?.id).not.toBe(old?.id);
     // The old account's person gives the address up, and the new one joins with it.
     expect(await workspaceEventsAfter(latest)).toEqual([
-      ["person.email_changed", null, { login: "dave@acme.test", set: false }],
+      ["person.email_changed", null, { login: "dave@acme.test", personId: old?.id, set: false }],
       ["person.joined", "dave@acme.test", {}],
     ]);
   });

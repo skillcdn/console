@@ -967,7 +967,7 @@ export async function updateMember(
         projectId,
         kind: "project.member_changed",
         actor,
-        data: { key: project.key, name: project.name, login, role },
+        data: { key: project.key, name: project.name, login, role, memberId: personId },
         now,
       });
     if (current === undefined) {
@@ -1038,7 +1038,12 @@ export async function removeMember(
       projectId,
       kind: "project.member_removed",
       actor,
-      data: { key: project.key, name: project.name, login: current.person.login },
+      data: {
+        key: project.key,
+        name: project.name,
+        login: current.person.login,
+        memberId: personId,
+      },
       now,
     });
   });

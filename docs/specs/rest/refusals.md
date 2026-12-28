@@ -71,7 +71,7 @@ A page of [the REST API's specification](../rest.md), whose conventions hold for
 | 429 | `connect.too_many` | As many agents ask to connect as the console holds at once; try again in a few minutes. |
 | 503 | `skills.unavailable` | The SkillCDN deployment could not be reached to try a pack token against; try again later. |
 | 409 | `person.last_admin` | The change would leave the board without an administrator in who is a person ([ADR-0180](../../adr/agent-accounts.md)). |
-| 409 | `person.of_organization` | The organization let the person in, and says whether they are in; an administrator lists their login to keep one who left ([ADR-0022](../../adr/workspace.md)). |
+| 409 | `person.of_organization` | The organization the deployment names let the person in, and says whether they are in; an administrator lists their login to keep one who left ([ADR-0022](../../adr/workspace.md)). |
 | 409 | `listing.exists` | The login is let in already, or is one an active person signs in as. |
 | 409 | `run.over`, `run.task_closed` | The run has ended already; the task is done or dropped. A run open on a task is no refusal: a new run takes it over ([ADR-0020](../../adr/runs-and-reviews.md)). |
 | 413 | `request.too_large` | The body is over the limit; for a file handed in or attached, the file is over `MAX_FILE_BYTES`. |

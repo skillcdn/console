@@ -4,13 +4,29 @@ A page of [the REST API's specification](../rest.md), whose conventions hold for
 
 ## `POST /api/v1/people/<id>/erase`
 
-Erases a member who was taken out, for good ([ADR-0352](../../adr/workspace.md)), and answers `{ "person", "erasedAt", "monthsAway" }`: the member as they are read from now on, when they were erased, and the months of an agent account's records that were not reached.
+Erases a member who was taken out, for good ([ADR-0352](../../adr/workspace.md)), and answers `{ "person", "erasedAt", "records", "monthsAway", "feedLeft" }`: the member as they are read from now on, when they were erased, and how what the erasure does not finish at once stands.
 It reads no body.
 For an administrator, signed in or through their agent's token, a person or an agent account alike ([ADR-0180](../../adr/agent-accounts.md)).
 Nobody erases themselves, and an agent account erases neither whoever is above it in the reporting line nor an administrator, who supervise it (`auth.forbidden`); a member who is no administrator is answered `auth.forbidden` too.
-A member who is in is refused (`person.still_in`, 409): they are taken out first, `PATCH /api/v1/people/<id>` with `status: "deactivated"`, which is where the workspace keeps a person who administers (`person.last_admin`), and one the organization let in once the organization took them out.
-An id nobody has is `person.not_found`.
-Asked again of a member erased already, it writes nothing, answers the same, and finishes the records an earlier call left: nothing else brings the call back, since nobody finds an erased member by a name.
+A member who is in is refused (`person.still_in`, 409): they are taken out first, `PATCH /api/v1/people/<id>` with `status: "deactivated"`, which is where the workspace keeps a person who administers (`person.last_admin`).
+One an organization let in is taken out by the organization while the deployment names it, and by an administrator as anyone else once it names none.
+An id nobody has is `person.not_found`, which every other change of an erased member answers too.
+
+The member's row, what is kept for them, the feed and what the console told other accounts are done in one transaction, before the answer.
+An agent account's sessions are removed after it, a session at a time: by the request for at most 20 of them, and from then on by the worker at each of its passes until none is left, so that nobody has to ask again.
+A store or a database that fails there is no failure of the request: the member is erased, and the answer is `200`.
+
+- `records` is `gone` where no session of the account is left, and `going` while some are still being removed.
+- `monthsAway` names the months of the account's records whose tables are no longer in the database: of those the session's row alone is removed, and whoever keeps the months removes the rest.
+  A month detached and still in the database is reached.
+  The months are kept on the anchor's row, written with the removal of the session's row, so that every later asking names them.
+- `feedLeft` is `true` where lines of the feed that say the login they carried were left as written, since another member carries it (below).
+
+Asked again of a member erased already, it writes no event, removes at most 20 sessions more, and answers how the erasure stands then: the same `person` and `erasedAt`, `records` as they are now, and the `monthsAway` and `feedLeft` the anchor keeps.
+Nobody finds an erased member by a name, so the `id` is what a later asking names them by.
+
+A request of the member that was under way when they were erased is refused by what would have written it, as their next request is: `auth.required` (401) once they are erased, `auth.deactivated` (403) once they are taken out.
+Nothing is written for an erased member after `person.erased`: no row kept for them, and no event of theirs.
 
 ## What goes and what stays
 
@@ -18,30 +34,50 @@ What goes is everything that says who the member was.
 
 - Of the row: `name`, `avatar`, `email`, `title`, `handle`, the provider's id of the account, the language, the manager, the settings of their notifications and their home, and when they last signed in.
   `login` becomes `removed member`, `role` becomes `member`, and the row says `erased: true`.
-- What was theirs alone: sessions, tokens, requests to connect, notifications to them and about them, what they followed, their places in projects and teams, the accounts at a messenger said to be theirs, what they began connecting, their grants and notices of plugins, and the listing they came in on.
+- What was theirs alone: sessions, tokens, requests to connect, notifications to them and about them, what they followed, their places in projects and teams, the accounts at a messenger said to be theirs, what they began connecting, their grants and notices of plugins, and the listings bound to them.
+- A listing of the login they carried that nobody signed in with, where it was made before they were taken out.
+  One an administrator made after that is that administrator's word: it stays, and so does the `person.listed` line that says it.
+- An agent account's word of how it takes a writer ([ADR-0355](../../adr/messenger.md)), where the writer is an account at a messenger said to be theirs: the word goes with the id, who they are decides again, and that account's runner reads its words anew.
 - Of an agent account besides: its secrets with their offers and the record of who read them, its signals and wakes, what it listens to, its machines, its invitation, and its sessions with their transcript, turns and files.
+- The name of the agent they acted through, kept beside what they did: `agent` of a task, a comment, a run, a goal, a page, its versions and its files, a note on skills, a signal, a decision's answer and its outcome, a record of a plugin, what they set up or offered an agent account and an event of the feed becomes `an agent`.
 - Where they connected the Workspace's directory, the grant is dropped and the board told `workspace.directory_changed`; the grant is not revoked at Google.
 - Where they kept the organization's skills, nobody does.
 
 What stays is what they wrote and did: tasks, comments, reports, runs, decisions and answers, pages and their versions, files, goals and notes on skills, each under the same `id`, which is the anchor.
 A member who reported to them still names the anchor as their manager, as with a manager who is out.
 
-- A text that names them stays as written: a comment's words, a task's, a page's.
+- A text that names them stays as written: a comment's words, a task's, a page's, a message a member sent to an agent account, and what another agent account's transcript holds of a message from them.
   The console removes no comment and searches no text for a name; the mention kept beside a comment, by id, is taken away, so that the name in the text is a word and no link.
-- The feed is rewritten where an event named them by the login they had at the erasure, as `login`, `manager` or one of `deciders`: it says `removed member` there, and a `handle` or a messenger's `account` beside it is taken out.
-  An event written under a login they had before the provider renamed them is not found.
 - Pictures they sent with a message to an agent account stay in the store, named by no row.
-- `monthsAway` names the months of the account's records whose tables are no longer in the database: of those the session's row alone is removed, and whoever keeps the months removes the rest.
-  A month detached and still in the database is reached.
+- What they wrote to an agent account at a messenger stays in that account's record as its wake carried it, under the id the messenger gives them.
+  Once they are erased that id is nobody's here, so what names it is removed as an outsider's is, by `POST /api/v1/outsiders/erase` (below), which refuses the account of a member.
+- What a plugin keeps of them is the plugin's to remove (below), and nothing in the console's log is rewritten, which names a member by id alone.
 - An erased agent account's handle stays taken ([ADR-0353](../../adr/workspace.md)): `POST /api/v1/agents` with it answers `agent.handle_taken`.
   A person's login is free: the same account signing in again is a new member with a new `id`, let in by whatever lets anyone in, a domain, an organization or a new listing, and nothing says they were taken out before.
 
+### What the console itself wrote of them
+
+The feed's lines and what the console told other accounts are the console's words, and name nobody afterwards.
+
+- An event says whom it is about by id, beside the login it shows: `personId` with `login` (`memberId` for a member of a project), `managerId` with `manager`, and `deciderIds` in the order of `deciders`.
+  A line that says the erased member's id is rewritten: `login`, `manager` or their place in `deciders` says `removed member`, and a `handle` or a messenger's `account` beside it is taken out.
+- A line with no id, one written before the console kept them or one about a login nobody had signed in with, is read by the login, whatever its case, and rewritten the same way where no other member of the workspace carries that login.
+  Where another member does, nothing says whose the line is: it is left as written, and the answer says `feedLeft: true`.
+  A line with no id written under a login they had before the provider renamed them is not found.
+- An argument of a `plugin.command` event that is their login or handle, with or without `@` and whatever its case, alone or in a list, becomes `removed member`.
+- `agent` of an event they did, and of what a run's line says, becomes `an agent`.
+- A signal the console wrote to another account (`source` `board` or `console`) no longer says `@<login>` or `@<handle>`, as whole words: a longer login that begins the same is left.
+  A signal about the account itself, under the key `agent:<handle>` or `sign-in:<handle>`, says `removed member` in its key and wherever its text says the handle.
+  A signal a member wrote, their own words or a messenger's, stays as written.
+
+The feed's numbers, kinds and times stay as they were.
 The erasure writes `person.erased` with `personId`, the anchor's id, and nothing else of the member; the actor is who erased.
 
 ## What the reads answer afterwards
 
 An erased member is in no list of `GET /api/v1/people` and found by no `?login=`, no handle and no search.
 Wherever something they wrote names its author, owner, worker, reviewer or decider, the person is answered with `erased: true`, `login: "removed member"` and no name: a page shows its reader's words for a removed member there, and the command the login as it is.
+Where what they did names the agent it came through, `agent` is `an agent`: a page shows its reader's words for that too, and the command the token as it is.
 Their work (`GET /api/v1/people/<id>/work`) and an agent account's page and routes answer as for an id or a handle nobody has.
 A plugin that holds `events:console` is told `console:person.erased` ([Events, hooks and jobs](../plugins/events-hooks-and-jobs.md)).
 

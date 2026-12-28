@@ -247,7 +247,7 @@ export async function createAgentAccount(
         workspaceId,
         kind: "person.updated",
         actor,
-        data: { login: member.login, handle, fields: ["kind"] },
+        data: { login: member.login, personId: member.id, handle, fields: ["kind"] },
         now,
       });
     } else {
@@ -315,7 +315,7 @@ export async function createAgentAccount(
         workspaceId,
         kind: "person.listed",
         actor,
-        data: { login, handle },
+        data: { login, ...(row === undefined ? {} : { personId: row.id }), handle },
         now,
       });
     }
@@ -478,7 +478,12 @@ export async function recordAgentAccounts(
         workspaceId,
         kind: "person.updated",
         actor,
-        data: { login: account.login, handle: account.handle, fields: ["accounts"] },
+        data: {
+          login: account.login,
+          personId: account.id,
+          handle: account.handle,
+          fields: ["accounts"],
+        },
         now,
       });
     }
@@ -575,7 +580,7 @@ export async function updateAgentPersona(
       workspaceId,
       kind: "person.updated",
       actor,
-      data: { login: current.login, handle, fields },
+      data: { login: current.login, personId: current.id, handle, fields },
       now,
     });
     // The event tells the lists; the account's own page hears of the account alone.

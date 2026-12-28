@@ -533,6 +533,14 @@ export type PersonStatus = (typeof PERSON_STATUSES)[number];
 export const ERASED_LOGIN = "removed member";
 
 /**
+ * What stands where the name of an agent stood that a member acted through, once that member
+ * was erased (ADR-0352): the name of a token or of a run is words the member typed, often their
+ * own name or their machine's. That the act came through an agent stays said; which one does
+ * not. The pages say it in the reader's language.
+ */
+export const ERASED_AGENT = "an agent";
+
+/**
  * What let a person in (ADR-0022): the organization at the git host the deployment names,
  * whose members come and go with it; the Workspace domain the deployment names; or an
  * administrator, who listed their login on the People page.

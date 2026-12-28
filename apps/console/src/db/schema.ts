@@ -266,6 +266,19 @@ export const people = pgTable(
      * taken and words written to it never read as written to a later account (ADR-0353).
      */
     erasedHandle: text(),
+    /**
+     * For an erased agent account: the months of its transcript, as `2026-11`, whose tables were
+     * not in the database when its sessions were removed (ADR-0352). Kept here because the
+     * session's row, the only other record of the month, goes in the same transaction: whoever
+     * asks again is answered them, however the first asking ended. Null where there was none.
+     */
+    erasedMonthsAway: text().array(),
+    /**
+     * For an erased member: `true` where lines of the feed that say the login they carried were
+     * left as written, because they say no id and another member carries that login (ADR-0352).
+     * Null where none was left.
+     */
+    erasedFeedLeft: boolean(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -306,6 +319,10 @@ export const people = pgTable(
     check(
       "people_erased_handle_check",
       sql`${table.erasedHandle} is null or ${table.erasedAt} is not null`,
+    ),
+    check(
+      "people_erased_left_check",
+      sql`(${table.erasedMonthsAway} is null and ${table.erasedFeedLeft} is null) or ${table.erasedAt} is not null`,
     ),
     uniqueIndex("people_email_key")
       .on(table.workspaceId, table.email)

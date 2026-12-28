@@ -618,6 +618,7 @@ async function wireApiUnit(
         clock: systemClock,
         logger,
         sessionHistoryDays: config.worker.sessionHistoryDays,
+        blobs: () => Promise.resolve(blobs),
       })
     : undefined;
   janitor?.start(JANITOR_INTERVAL_MS);

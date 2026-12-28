@@ -25,7 +25,7 @@ import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { people, transcriptEvents, transcriptFiles, transcriptSessions } from "../schema.js";
 import { AGENTS_CHANNEL, signalsRecorded } from "./agent-runners.js";
 import { tellAgent } from "./changes.js";
-import { type PersonRecord, personColumns, toPerson } from "./people.js";
+import { type PersonRecord, personColumns, refuseOut, stillIn, toPerson } from "./people.js";
 
 // The transcript of an agent account's sessions (ADR-0086): the sessions, a row each, which
 // stay; their events, whole blocks numbered per session by the runner, appended and never
@@ -398,6 +398,9 @@ export async function beginSession(
   const month = monthOf(now);
   await ensureMonths(database, [month]);
   return drizzleOf(database).transaction(async (tx) => {
+    // The runner was decided before its body was read: asked again here, so that no session
+    // begins for an account that was let go or erased since (ADR-0352).
+    await stillIn(tx, account.id);
     // Two beginnings at once are one after the other: each sees the other's session.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`transcript:${account.id}`}))`);
     if (input.perHour !== undefined) {
@@ -482,6 +485,7 @@ export async function endSession(
 ): Promise<SessionRecord | undefined> {
   const { account, sessionId, how, now } = input;
   return drizzleOf(database).transaction(async (tx) => {
+    await stillIn(tx, account.id);
     const [row] = await tx
       .update(transcriptSessions)
       .set({ endedAt: now, ended: how })
@@ -640,6 +644,8 @@ export async function addTranscriptFile(
   },
 ): Promise<TranscriptFileRecord> {
   const { account, sessionId, now } = input;
+  // Before any bytes are stored, which no transaction takes back (ADR-0352).
+  await refuseOut(database, account.id);
   const session = await findSession(database, account.id, sessionId);
   if (session === undefined) {
     throw new TranscriptError("transcript.session_not_found");
@@ -664,20 +670,33 @@ export async function addTranscriptFile(
   const picture = input.picture();
   try {
     const stored = await blobs.put(picture, now, { transcript: session.month });
-    const [row] = await handle
-      .insert(transcriptFiles)
-      .values({
-        month: session.month,
-        id: sql`uuidv7()`,
-        sessionId,
-        personId: account.id,
-        name: input.name,
-        size: stored.size,
-        contentType: input.contentType,
-        sha256: stored.sha256,
-        createdAt: now,
-      })
-      .returning();
+    const [row] = await handle.transaction(async (tx) => {
+      // Asked again where the record is written, and the session with it: an erasure that came
+      // meanwhile has the account's row, and takes the session's records a session at a time.
+      await stillIn(tx, account.id);
+      const [open] = await tx
+        .select({ id: transcriptSessions.id })
+        .from(transcriptSessions)
+        .where(eq(transcriptSessions.id, sessionId))
+        .for("key share");
+      if (open === undefined) {
+        throw new TranscriptError("transcript.session_not_found");
+      }
+      return tx
+        .insert(transcriptFiles)
+        .values({
+          month: session.month,
+          id: sql`uuidv7()`,
+          sessionId,
+          personId: account.id,
+          name: input.name,
+          size: stored.size,
+          contentType: input.contentType,
+          sha256: stored.sha256,
+          createdAt: now,
+        })
+        .returning();
+    });
     if (row === undefined) {
       throw new Error("transcript file insert returned no row");
     }
@@ -765,6 +784,8 @@ export async function appendEvents(
   },
 ): Promise<{ readonly last: number }> {
   const { account, sessionId, events, now } = input;
+  // Before any bytes are stored, which no transaction takes back (ADR-0352).
+  await refuseOut(database, account.id);
   const session = await findSession(database, account.id, sessionId);
   if (session === undefined) {
     throw new TranscriptError("transcript.session_not_found");
@@ -850,6 +871,7 @@ export async function appendEvents(
       });
     }
     return await drizzleOf(database).transaction(async (tx) => {
+      await stillIn(tx, account.id);
       const [locked] = await tx
         .select({
           events: transcriptSessions.events,

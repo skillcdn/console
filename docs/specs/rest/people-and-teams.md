@@ -77,7 +77,8 @@ A sign-in at which the provider calls the person something else than before writ
 `status: "active"` takes them back in, and lists them again where a listing let them in.
 Each writes `person.deactivated` or `person.reactivated` with `login`; what is already so writes nothing.
 A member who is out is erased with `POST /api/v1/people/<id>/erase` ([Erasing a member](erasing-a-member.md)).
-A person the organization let in is neither (`person.of_organization`): the organization says, on the schedule the worker reads it on.
+A person the organization let in is neither while the deployment names that organization (`person.of_organization`): the organization says, on the schedule the worker reads it on.
+Once the deployment names it no longer, an administrator takes them out as anyone else.
 
 ## `POST /api/v1/listings` and `DELETE /api/v1/listings/<id>`
 

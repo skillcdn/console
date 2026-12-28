@@ -10,6 +10,7 @@ import { RunCloser } from "../jobs/run-closer.js";
 import { RunnerWatch } from "../jobs/runner-watch.js";
 import { TranscriptArchivist } from "../jobs/transcript-archivist.js";
 import type { Logger } from "../logger.js";
+import type { BlobStore } from "../ports/blob-store.js";
 import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
 import { organizationPackOf } from "../skills.js";
 import { shutdownSignal, untilStopped } from "../stop.js";
@@ -112,11 +113,24 @@ async function startWorkerUnit(
   closePreviews: () => Promise<void>,
 ): Promise<WorkerUnit> {
   const workspace = workspaceResolver(database, systemClock, config.workspace.name);
+  // Made when something first needs it, so that a store that is not there yet holds no start
+  // back, and asked for again where it could not be made.
+  let store: Promise<BlobStore> | undefined;
+  const blobs = (): Promise<BlobStore> => {
+    store ??= blobStoreOf(config, database, logger, `${APP_NAME}/${APP_VERSION}`).catch(
+      (error: unknown) => {
+        store = undefined;
+        throw error;
+      },
+    );
+    return store;
+  };
   const janitor = new Janitor({
     database,
     clock: systemClock,
     logger,
     sessionHistoryDays: config.worker.sessionHistoryDays,
+    blobs,
   });
   const archivist =
     config.worker.archiveAfterDays > 0
@@ -165,13 +179,7 @@ async function startWorkerUnit(
   // carries the worker's work itself (WORKER_IN_PROCESS).
   const plugins =
     config.plugins.dir !== undefined && !config.worker.inProcess
-      ? await pluginsOf(
-          config,
-          database,
-          await blobStoreOf(config, database, logger, `${APP_NAME}/${APP_VERSION}`),
-          logger,
-          previews,
-        )
+      ? await pluginsOf(config, database, await blobs(), logger, previews)
       : undefined;
   const streams =
     plugins === undefined ? undefined : startPluginStreams(plugins, database, config, logger);

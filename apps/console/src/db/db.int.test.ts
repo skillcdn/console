@@ -1537,9 +1537,13 @@ describe("projects", () => {
       [
         "project.member_changed",
         undefined,
-        { key: "ops", name: "Ops", login: "Alice", role: "owner" },
+        { key: "ops", name: "Ops", login: "Alice", role: "owner", memberId: alice.id },
       ],
-      ["project.member_removed", undefined, { key: "ops", name: "Ops", login: "Alice" }],
+      [
+        "project.member_removed",
+        undefined,
+        { key: "ops", name: "Ops", login: "Alice", memberId: alice.id },
+      ],
       [
         "project.updated",
         "a script",

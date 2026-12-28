@@ -1095,16 +1095,26 @@ export const restPersonPatchSchema = z
 export type RestPersonPatch = z.infer<typeof restPersonPatchSchema>;
 
 /**
- * What `POST /api/v1/people/<id>/erase` answers (ADR-0352): the member as they stand now,
- * erased, and the months of an agent account's transcript that were not with the database, so
- * that whoever keeps them elsewhere removes the account's sessions there.
+ * What `POST /api/v1/people/<id>/erase` answers (ADR-0352), the same however often it is asked:
+ * the member as they stand now, erased; how the records of an agent account's conversations
+ * stand; the months of its transcript that were not with the database, so that whoever keeps
+ * them elsewhere removes the account's sessions there; and whether lines of the feed that say
+ * their login were left as written.
  */
 export const restErasedSchema = z.object({
   person: restPersonSchema,
   /** When they were erased. */
   erasedAt: instant,
+  /** `going` while sessions of the account are still in the database: the console removes them by itself, and asking again says how it stands. `gone` for a person. */
+  records: z.enum(["gone", "going"]),
   /** The months, as `2026-11`, whose events were moved out of the database: what they hold of the account is not the console's to reach. Empty for a person. */
   monthsAway: z.array(z.string()),
+  /**
+   * Whether lines of the feed that say the login they carried were left as written: lines from
+   * before the console said whom a line is about, where another member carries the same login
+   * now, so that nothing says whose they are.
+   */
+  feedLeft: z.boolean(),
 });
 export type RestErased = z.infer<typeof restErasedSchema>;
 
@@ -3547,8 +3557,13 @@ export const restEventDataSchema = z.object({
    * whom the words name (ADR-0338), where they name anyone.
    */
   mentioned: z.optional(z.array(uuid)),
-  /** For `decision.addressed` (ADR-0096): the logins of everyone the decision is for now, and the ids of those named anew. */
+  /**
+   * For `decision.addressed` (ADR-0096): the logins of everyone the decision is for now, the id
+   * of each in the same order (ADR-0352; a line of before has none), and the ids of those named
+   * anew.
+   */
   deciders: z.optional(z.array(z.string())),
+  deciderIds: z.optional(z.array(uuid)),
   decidersAdded: z.optional(z.array(uuid)),
   /** For the events about a document: its path, and the version written. */
   path: z.optional(z.string()),
@@ -3568,13 +3583,19 @@ export const restEventDataSchema = z.object({
   /** For `person.role_changed` and the events about a project's members: whose role, and what it became. */
   login: z.optional(z.string()),
   role: z.optional(z.string()),
-  /** For `project.member_added`: the id of whoever was put in the project, whom the board tells of it (ADR-0348). */
+  /** For `project.member_added` and `project.member_removed`: the id of whoever was put in the project, whom the board tells of it (ADR-0348), or taken out of it. */
   memberId: z.optional(uuid),
-  /** For `person.manager_changed`: the login of whom the person reports to now, or `null` for nobody. */
+  /** For `person.manager_changed`: the login of whom the person reports to now, or `null` for nobody; and their id, where there is one (ADR-0352). */
   manager: z.optional(z.nullable(z.string())),
+  managerId: z.optional(uuid),
   /** For the events about a team (ADR-0073), and for a role granted to one: its name; `team.renamed` holds the name before in `name`, and each event of a team its `key` (ADR-0074). */
   team: z.optional(z.string()),
-  /** For `person.erased` (ADR-0352): the id of the member who was erased, which is all the console still says of them. */
+  /**
+   * The id of the member a line is about, beside the `login` it calls them by (ADR-0352): what
+   * tells two members apart who carried one login, and what an erasure finds their lines by. A
+   * line written before the console said it has none, and neither has one about a login nobody
+   * has signed in with. For `person.erased` it is all the console still says of the member.
+   */
   personId: z.optional(uuid),
   /** For `person.email_changed`: whether the person has an address now; never the address itself. */
   set: z.optional(z.boolean()),

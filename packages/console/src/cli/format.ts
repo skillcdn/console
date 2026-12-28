@@ -210,13 +210,24 @@ export function formatOutsiderErased(erased: RestOutsiderErased): string {
   return `Removed for good: what ${of(erased.signals, "wake")} carried, ${of(erased.events, "event")} of a transcript sealed, a word of the writer in ${of(erased.words, "account")}, their id in the day's counts of ${of(erased.counts, "account")}. What members wrote stays. An agent's machine and the messenger keep their own: the console reaches neither.`;
 }
 
-/** A member erased (ADR-0352): the id what they wrote stays under and when, never who they were; and the months of records the erasure did not reach. */
+/**
+ * A member erased (ADR-0352): the id what they wrote stays under and when, never who they were;
+ * then how what is left stands, the same at every asking: records the console is still
+ * removing, the months of records the erasure did not reach, and lines of the feed it left.
+ */
 export function formatErased(erased: RestErased): string {
+  const going =
+    erased.records === "going"
+      ? "\nIts conversation records are still being removed, and the console goes on by itself until none is left. Ask again with that id to see how it stands."
+      : "";
   const away =
     erased.monthsAway.length === 0
       ? ""
-      : `\nThe records of ${erased.monthsAway.join(", ")} are put away and were not reached: the deployment's operator removes them.`;
-  return `Erased for good: member ${erased.person.id}, ${erased.erasedAt}. What they wrote stays under that id.${away}`;
+      : `\nThe records of ${erased.monthsAway.join(", ")} are no longer in the console's database and were not reached: whoever keeps those months removes them there.`;
+  const feed = erased.feedLeft
+    ? "\nAnother member carries the same login: the feed's lines that say that login without saying whose it is were left as written."
+    : "";
+  return `Erased for good: member ${erased.person.id}, ${erased.erasedAt}. What they wrote stays under that id.${going}${away}${feed}`;
 }
 
 /** One person: their login, their name where the host gives one, what they are in the workspace, that they are out when they are, and whom they report to where known. */

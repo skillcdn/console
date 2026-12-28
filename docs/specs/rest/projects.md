@@ -87,6 +87,7 @@ A person listed already is `member.exists`; in a project open to the workspace e
 
 For an owner, signed in or with a token.
 The patch takes `role` and writes `project.member_changed`; in a private project the person must be listed (`member.not_found`).
+Both lines say `memberId` beside `login`, as the line of an addition does: a login is the provider's to give to another account, and the id says whose line it is.
 In a project open to the workspace anyone active of it may be made an `owner`, which lists them, and an owner made a `member` again loses the listing and stays the member everyone is, answered with `listed: false`; an administrator owns every project whatever is asked, and nothing is written for them.
 The removal takes a listing away, answers `204` and writes `project.member_removed`; a person not listed is `member.not_found`, and in a project open to the workspace the person stays a member.
 A project may be left without an owner listed; the administrators own it then.

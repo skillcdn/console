@@ -162,7 +162,14 @@ export async function putMessengerAccount(
         kind: "person.updated",
         actor,
         plugin,
-        data: { ...gone, login: row.login, messenger, workspace: team, account: row.account },
+        data: {
+          ...gone,
+          login: row.login,
+          personId: row.personId,
+          messenger,
+          workspace: team,
+          account: row.account,
+        },
         now,
       });
     }
@@ -178,7 +185,7 @@ export async function putMessengerAccount(
       kind: "person.updated",
       actor,
       plugin,
-      data: { ...said, login: person.login, messenger, workspace: team, account },
+      data: { ...said, login: person.login, personId, messenger, workspace: team, account },
       now,
     });
     return row;
@@ -226,7 +233,14 @@ export async function removeMessengerAccount(
       kind: "person.updated",
       actor,
       plugin,
-      data: { ...gone, login: person?.login, messenger, workspace: team, account: row.account },
+      data: {
+        ...gone,
+        login: person?.login,
+        personId,
+        messenger,
+        workspace: team,
+        account: row.account,
+      },
       now,
     });
     return true;

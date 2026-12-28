@@ -20,12 +20,14 @@ Spec: [rest/people-and-teams.md](../specs/rest/people-and-teams.md), "`GET /api/
 
 A member taken out is erased by an administrator, for good.
 Their row stays as an anchor, marked erased and holding nothing that says who they were, and everything they wrote stays under it, called a removed member in each reader's words.
-Their sessions, tokens, connections, notifications, settings and listing go, and an agent account's secrets, signals, machines and transcript with them, which amends ADR-0086: a session at a time, so that every other session's chain still verifies.
-The feed is rewritten this once, where an event named them by login, and keeps of the erasure who did it and the anchor's id.
+What was kept for them goes, and an agent account's secrets, signals, machines and transcript with it, which amends ADR-0086: a session at a time, so that every other session's chain still verifies, by the request and then by the worker until none is left.
+What the console itself wrote of them names nobody afterwards: the feed's lines, rewritten this once, what it told other accounts, and the name of the agent they acted through.
+An event says whom it is about by id, in its data beside the login, and is rewritten by that; a line with no id is rewritten by the login only while no other member carries it.
+What writes for a member asks again whether they are in, under a lock on their row, so that nothing is written for them once they are erased.
 A member who is in is refused, since taking out is where the last person who administers is kept; nobody erases themselves or whoever supervises them.
 The same account signing in again is a stranger, let in by whatever lets anyone in.
-Why: people from outside the organization come in and ask to be forgotten, and what they wrote is the team's work, which would lose its thread with its author's row.
-Rejected: deleting the row, which every task and comment refers to; erasing a member who is in, in one act, an easier mistake than two; searching texts for their name, which finds some and promises all.
+Why: people from outside the organization come in and ask to be forgotten, and what they wrote is the team's work, which would lose its thread with its author's row; a login is the provider's to give again, so only an id says whose a line is.
+Rejected: deleting the row, which every task and comment refers to; erasing a member who is in, in one act, an easier mistake than two; searching texts for their name, which finds some and promises all; a column for whom an event is about, since one line names several members; an advisory lock against the writers, which any role of the database may take.
 Spec: [rest/erasing-a-member.md](../specs/rest/erasing-a-member.md), "`POST /api/v1/people/<id>/erase`".
 
 ## ADR-0353: An erased account's handle stays taken by its digest, and a plugin that hears the console is told of every erasure

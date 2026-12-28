@@ -730,7 +730,9 @@ export async function addGrant(database: Database, input: GrantInput): Promise<P
       plugin: input.key,
       data: {
         role: grant.role,
-        ...(grant.person === undefined ? {} : { login: grant.person.login }),
+        ...(grant.person === undefined
+          ? {}
+          : { login: grant.person.login, personId: grant.person.id }),
         ...(grant.project === undefined
           ? {}
           : { key: grant.project.key, name: grant.project.name }),
@@ -789,7 +791,7 @@ export async function removeGrant(
 function revokedData(grant: PluginGrantRecord) {
   return {
     role: grant.role,
-    ...(grant.person === undefined ? {} : { login: grant.person.login }),
+    ...(grant.person === undefined ? {} : { login: grant.person.login, personId: grant.person.id }),
     ...(grant.project === undefined ? {} : { key: grant.project.key, name: grant.project.name }),
     ...(grant.plugin === undefined ? {} : { grantee: grant.plugin }),
     ...(grant.team === undefined ? {} : { team: grant.team.name }),

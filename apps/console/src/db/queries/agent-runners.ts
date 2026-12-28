@@ -32,7 +32,7 @@ import { agentRunners, agentSignalFiles, agentSignals, events, people } from "..
 import { tellAgent } from "./changes.js";
 import { type Actor, recordEvent } from "./events.js";
 import { withoutRemoved } from "./outsiders-removed.js";
-import { type PersonRecord, personColumns, toPerson } from "./people.js";
+import { notErased, type PersonRecord, personColumns, stillIn, toPerson } from "./people.js";
 
 // What the console knows of an agent account's runner, and what it sends it (ADR-0085): the
 // heartbeat, which says how the agent stands; the signals, a record numbered per account; and
@@ -294,12 +294,17 @@ const toSignal = (row: SignalRow, attachments: readonly SignalFileRecord[] = [])
   at: row.createdAt,
 });
 
-/** The account's row, made when there was none, and held for the change that follows. */
+/**
+ * The account's row, made when there was none, and held for the change that follows. None is
+ * made for an account that was erased (ADR-0352): asked first, before the row is held, so that
+ * an erasure and a write to its account never wait for each other.
+ */
 export async function lockedRunner(
   tx: Transaction,
   personId: string,
   now: Date,
 ): Promise<RunnerRow> {
+  await notErased(tx, personId);
   await tx.insert(agentRunners).values({ personId, updatedAt: now }).onConflictDoNothing();
   const [row] = await tx
     .select()
@@ -334,6 +339,7 @@ async function tellState(
     actor: change.actor,
     data: {
       login: change.account.login,
+      personId: change.account.id,
       ...(change.account.handle === undefined ? {} : { handle: change.account.handle }),
       state: change.state,
       was: change.was,
@@ -394,7 +400,11 @@ async function toldOf(
     .select({ state: sql<string | null>`${recent.data}->>'state'`, createdAt: recent.createdAt })
     .from(recent)
     .where(
-      and(eq(recent.kind, "agent.state_changed"), sql`${recent.data}->>'login' = ${account.login}`),
+      and(
+        eq(recent.kind, "agent.state_changed"),
+        // By the account's id, which a line says since ADR-0352; one of before says its login.
+        sql`(${recent.data}->>'personId' = ${account.id} or (not ${recent.data} ? 'personId' and ${recent.data}->>'login' = ${account.login}))`,
+      ),
     )
     .orderBy(desc(recent.id));
   const since = now.getTime() - HOUR_MS;
@@ -456,6 +466,8 @@ export async function recordHeartbeat(
 ): Promise<RunnerRecord> {
   const { account, heartbeat, now } = input;
   return drizzleOf(database).transaction(async (tx) => {
+    // The runner was decided before its body was read: asked again here (ADR-0352).
+    await stillIn(tx, account.id);
     const before = await lockedRunner(tx, account.id, now);
     const stopped = before.stopSignal !== null;
     const state: AgentState = stopped ? "stopped" : heartbeat.state;
@@ -590,6 +602,7 @@ export async function recordHeartbeat(
         actor: { id: account.id },
         data: {
           login: account.login,
+          personId: account.id,
           ...(account.handle === undefined ? {} : { handle: account.handle }),
           until: signIn.endsAt,
           detail: signIn.by,
@@ -680,7 +693,7 @@ export async function setAgentHours(
       workspaceId: account.workspaceId,
       kind: "person.updated",
       actor,
-      data: { login: account.login, handle: account.handle, fields },
+      data: { login: account.login, personId: account.id, handle: account.handle, fields },
       now,
     });
     // The event tells the lists; the account's own page hears of the account alone.

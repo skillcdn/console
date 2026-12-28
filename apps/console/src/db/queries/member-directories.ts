@@ -387,7 +387,7 @@ export async function syncWorkspaceDirectory(
           notInArray(people.hostAccountId, [...activeIds]),
         ),
       )
-      .returning({ login: people.login });
+      .returning({ id: people.id, login: people.login });
     const back = await tx
       .update(people)
       .set({ status: "active", deactivatedAt: null, outOfDirectoryAt: null, updatedAt: now })
@@ -399,13 +399,13 @@ export async function syncWorkspaceDirectory(
           inArray(people.hostAccountId, [...activeIds]),
         ),
       )
-      .returning({ login: people.login });
+      .returning({ id: people.id, login: people.login });
     for (const row of gone) {
       await recordEvent(tx, {
         workspaceId,
         kind: "person.deactivated",
         actor: undefined,
-        data: { login: row.login },
+        data: { login: row.login, personId: row.id },
         now,
       });
     }
@@ -414,7 +414,7 @@ export async function syncWorkspaceDirectory(
         workspaceId,
         kind: "person.reactivated",
         actor: undefined,
-        data: { login: row.login },
+        data: { login: row.login, personId: row.id },
         now,
       });
     }

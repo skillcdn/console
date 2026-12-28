@@ -161,7 +161,7 @@ export async function grantAdministrator(
         workspaceId,
         kind: "person.role_changed",
         actor: undefined,
-        data: { login: person.login, role: "admin" },
+        data: { login: person.login, personId: person.id, role: "admin" },
         now,
       });
       return "granted";
@@ -190,9 +190,15 @@ export async function grantAdministrator(
       }
       return "listed";
     }
-    await tx
-      .insert(listings)
-      .values({ workspaceId, host, login, personId: null, listedById: null, role: "admin" });
+    await tx.insert(listings).values({
+      workspaceId,
+      host,
+      login,
+      personId: null,
+      listedById: null,
+      role: "admin",
+      createdAt: now,
+    });
     await recordEvent(tx, {
       workspaceId,
       kind: "person.listed",
@@ -246,7 +252,7 @@ export async function revokeAdministrator(
         workspaceId,
         kind: "person.role_changed",
         actor: undefined,
-        data: { login: person.login, role: "member" },
+        data: { login: person.login, personId: person.id, role: "member" },
         now,
       });
       return "revoked";
@@ -333,7 +339,15 @@ export async function listFormerAdmins(
       }
       const [inserted] = await tx
         .insert(listings)
-        .values({ workspaceId, host, login, personId: null, listedById: null, role: "admin" })
+        .values({
+          workspaceId,
+          host,
+          login,
+          personId: null,
+          listedById: null,
+          role: "admin",
+          createdAt: now,
+        })
         .onConflictDoNothing()
         .returning({ id: listings.id });
       if (inserted !== undefined) {

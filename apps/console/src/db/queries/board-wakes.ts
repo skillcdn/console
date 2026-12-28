@@ -908,7 +908,10 @@ async function agentTellings(database: Database, event: EventRecord): Promise<Bo
     .where(
       and(
         eq(people.workspaceId, event.workspaceId),
-        eq(people.login, login),
+        // By the account's id, which a line says since ADR-0352; one of before says its login.
+        event.data.personId === undefined
+          ? eq(people.login, login)
+          : eq(people.id, event.data.personId),
         eq(people.kind, "agent"),
         isNull(people.erasedAt),
       ),
@@ -996,7 +999,10 @@ async function signInTellings(database: Database, event: EventRecord): Promise<B
     .where(
       and(
         eq(people.workspaceId, event.workspaceId),
-        eq(people.login, login),
+        // By the account's id, which a line says since ADR-0352; one of before says its login.
+        event.data.personId === undefined
+          ? eq(people.login, login)
+          : eq(people.id, event.data.personId),
         eq(people.kind, "agent"),
         isNull(people.erasedAt),
       ),

@@ -385,9 +385,13 @@ describe("projects", () => {
       [
         "project.member_changed",
         "Alice",
-        { key: "docs", name: "Documentation", login: "bob", role: "owner" },
+        { key: "docs", name: "Documentation", login: "bob", role: "owner", memberId: bobId },
       ],
-      ["project.member_removed", "bob", { key: "docs", name: "Documentation", login: "bob" }],
+      [
+        "project.member_removed",
+        "bob",
+        { key: "docs", name: "Documentation", login: "bob", memberId: bobId },
+      ],
     ]);
   });
 

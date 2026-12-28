@@ -1,7 +1,7 @@
 import type { SecretAccess } from "@skillcdn/console/api";
 import { and, asc, count, desc, eq, isNull, lt } from "drizzle-orm";
 import type { Secrets } from "../../auth/secrets.js";
-import { DomainError } from "../../errors.js";
+import { DomainError, MemberOutError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { agentSecretAccesses, agentSecrets, people } from "../schema.js";
 import type { Actor } from "./events.js";
@@ -216,9 +216,20 @@ export async function seedSecret(
   });
 }
 
-/** The account's row, so that two secrets set at once cannot both be the last one allowed. */
+/**
+ * The account's row, so that two secrets set at once cannot both be the last one allowed. An
+ * account that was erased keeps no store (ADR-0352): a write that was under way while it was
+ * erased is refused here, under the lock the erasure held.
+ */
 export async function lockStore(tx: Transaction, accountId: string): Promise<void> {
-  await tx.select({ id: people.id }).from(people).where(eq(people.id, accountId)).for("update");
+  const [row] = await tx
+    .select({ erasedAt: people.erasedAt })
+    .from(people)
+    .where(eq(people.id, accountId))
+    .for("update");
+  if (row === undefined || row.erasedAt !== null) {
+    throw new MemberOutError("erased");
+  }
 }
 
 /**

@@ -3,7 +3,7 @@ import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf } from "../client.js";
 import { agentListens, agentRunners, agentWriters } from "../schema.js";
 import { lockedRunner } from "./agent-runners.js";
-import type { PersonRecord } from "./people.js";
+import { type PersonRecord, stillIn } from "./people.js";
 
 // Where an agent account listens at a messenger by its own word (ADR-0190, ADR-0216, ADR-0323):
 // a thread it follows or let go, and a conversation it follows or left out of what its runner
@@ -129,6 +129,8 @@ export async function sayListens(
 ): Promise<ListensRecord> {
   const { account, now } = input;
   await drizzleOf(database).transaction(async (tx) => {
+    // Said by the account itself, which was decided before its body was read (ADR-0352).
+    await stillIn(tx, account.id);
     // The account's row first: two sayings at once are taken one after the other, and counted.
     await lockedRunner(tx, account.id, now);
     const nameOf = (source: string, place: string): string => `${source} ${place}`;

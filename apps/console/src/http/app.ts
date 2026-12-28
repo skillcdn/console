@@ -4,7 +4,7 @@ import { Hono } from "hono";
 import type { Database } from "../db/client.js";
 import { getSchemaStatus } from "../db/migrate.js";
 import type { WorkspaceRecord } from "../db/queries/workspaces.js";
-import { ProjectArchivedError } from "../errors.js";
+import { MemberOutError, ProjectArchivedError } from "../errors.js";
 import type { Logger } from "../logger.js";
 import type { Plugins } from "../plugins/registry.js";
 import type { BlobStore } from "../ports/blob-store.js";
@@ -269,6 +269,19 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
         ),
         409,
       );
+    }
+    // A writer that asked again in its own transaction and found its member out (ADR-0352): the
+    // caller was let go, or erased, after they were decided. Answered as their next request is.
+    if (error instanceof MemberOutError) {
+      return error.erased
+        ? c.json(errorBody("auth.required", "Sign in to continue."), 401)
+        : c.json(
+            errorBody(
+              "auth.deactivated",
+              "The person this token acts as is deactivated. The token is kept, and works again when they are taken back in.",
+            ),
+            403,
+          );
     }
     logger.error({ err: error, requestId: c.get("requestId") }, "unhandled request error");
     return c.json(errorBody("internal", "The request could not be served."), 500);

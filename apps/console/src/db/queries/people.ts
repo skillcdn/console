@@ -23,7 +23,7 @@ import {
 } from "drizzle-orm";
 import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import * as z from "zod";
-import { DomainError } from "../../errors.js";
+import { DomainError, MemberOutError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { listings, people, workspaces } from "../schema.js";
 import { tellPeople } from "./changes.js";
@@ -611,7 +611,7 @@ export async function savePerson(
                 ),
               ),
             )
-            .returning({ login: people.login });
+            .returning({ id: people.id, login: people.login });
     const [row] = await tx
       .insert(people)
       .values({
@@ -670,7 +670,7 @@ export async function savePerson(
         workspaceId,
         kind: "person.email_changed",
         actor: undefined,
-        data: { login: other.login, set: false },
+        data: { login: other.login, personId: other.id, set: false },
         now,
       });
     }
@@ -680,7 +680,7 @@ export async function savePerson(
         workspaceId,
         kind: "person.reactivated",
         actor: undefined,
-        data: { login: person.login },
+        data: { login: person.login, personId: person.id },
         now,
       });
     }
@@ -709,6 +709,7 @@ export async function savePerson(
           actor: undefined,
           data: {
             login: person.login,
+            personId: person.id,
             fields,
             ...(person.handle === undefined ? {} : { handle: person.handle }),
           },
@@ -720,7 +721,7 @@ export async function savePerson(
           workspaceId,
           kind: "person.email_changed",
           actor: undefined,
-          data: { login: person.login, set: true },
+          data: { login: person.login, personId: person.id, set: true },
           now,
         });
       }
@@ -742,26 +743,86 @@ export async function findPerson(
   return row === undefined ? undefined : toPerson(row);
 }
 
-/** The person as the transaction sees them, under the lock on the workspace row. */
+/**
+ * The person as the transaction sees them, under the lock on the workspace row: `for no key
+ * update`, as a sign-in takes it, which holds every other change of the people and no insert
+ * that refers to the workspace. A member who was erased (ADR-0352) is not found, since nothing
+ * of them is changed any more; the erasure itself asks for them with `erased`.
+ */
 export async function lockedPerson(
   tx: Transaction,
   workspaceId: string,
   personId: string,
+  erased?: "erased",
 ): Promise<PersonRecord> {
   await tx
     .select({ id: workspaces.id })
     .from(workspaces)
     .where(eq(workspaces.id, workspaceId))
-    .for("update");
+    .for("no key update");
   const [current] = await tx
     .select(personColumns(people))
     .from(people)
     .where(and(eq(people.workspaceId, workspaceId), eq(people.id, personId)))
     .limit(1);
-  if (current === undefined) {
+  if (current === undefined || (current.erasedAt !== null && erased === undefined)) {
     throw new PersonError("person.not_found");
   }
   return toPerson(current);
+}
+
+/**
+ * Asks again, in the transaction that writes, whether the member is in (ADR-0352). Whoever
+ * sends a request was decided before its body was read, and may have been let go and erased
+ * since: what a runner or a session writes for its account asks here first, before any other
+ * row is held, and is refused for a member who is deactivated or erased. The member's row is
+ * held `for key share`, the lock every row that refers to it takes anyway, which an erasure
+ * waits for and holds off: a write under way is in before the erasure removes, and one that
+ * comes after finds the member erased.
+ */
+export async function stillIn(tx: Transaction, personId: string): Promise<void> {
+  const [row] = await tx
+    .select({ status: people.status, erasedAt: people.erasedAt })
+    .from(people)
+    .where(eq(people.id, personId))
+    .for("key share");
+  if (row === undefined || row.erasedAt !== null) {
+    throw new MemberOutError("erased");
+  }
+  if (row.status !== "active") {
+    throw new MemberOutError("deactivated");
+  }
+}
+
+/**
+ * Refuses a write of a row kept for a member who was erased (ADR-0352), as `stillIn` does and
+ * under the same lock, and lets one for a member who is let go through: what others write to
+ * an account that is out is theirs to write, and nothing is kept for one that is erased.
+ */
+export async function notErased(tx: Transaction, personId: string): Promise<void> {
+  const [row] = await tx
+    .select({ erasedAt: people.erasedAt })
+    .from(people)
+    .where(eq(people.id, personId))
+    .for("key share");
+  if (row === undefined || row.erasedAt !== null) {
+    throw new MemberOutError("erased");
+  }
+}
+
+/** Whether the member is in, read once and with no lock: what a writer asks before it stores bytes, which no transaction takes back. */
+export async function refuseOut(database: Database, personId: string): Promise<void> {
+  const [row] = await drizzleOf(database)
+    .select({ status: people.status, erasedAt: people.erasedAt })
+    .from(people)
+    .where(eq(people.id, personId))
+    .limit(1);
+  if (row === undefined || row.erasedAt !== null) {
+    throw new MemberOutError("erased");
+  }
+  if (row.status !== "active") {
+    throw new MemberOutError("deactivated");
+  }
 }
 
 /**
@@ -835,7 +896,7 @@ export async function updatePersonRole(
       workspaceId,
       kind: "person.role_changed",
       actor,
-      data: { login: person.login, role },
+      data: { login: person.login, personId, role },
       now,
     });
     return toPerson(row);
@@ -917,7 +978,12 @@ export async function updatePersonManager(
       workspaceId,
       kind: "person.manager_changed",
       actor,
-      data: { login: person.login, manager: managerLogin },
+      data: {
+        login: person.login,
+        personId,
+        manager: managerLogin,
+        ...(managerId === null ? {} : { managerId }),
+      },
       now,
     });
     return toPerson(row);
@@ -976,7 +1042,7 @@ export async function updatePersonEmail(
       workspaceId,
       kind: "person.email_changed",
       actor,
-      data: { login: person.login, set: email !== null },
+      data: { login: person.login, personId, set: email !== null },
       now,
     });
     return toPerson(row);
@@ -1018,6 +1084,7 @@ export async function updatePersonTitle(
       actor,
       data: {
         login: person.login,
+        personId,
         fields: ["title"],
         ...(person.handle === undefined ? {} : { handle: person.handle }),
       },
@@ -1082,9 +1149,12 @@ export async function peopleWithReports(
 
 /**
  * Takes a person out, or back in, and tells the board (ADR-0022). Only a person the domain or
- * a listing let in: one the organization let in comes and goes with it. Deactivating takes the
- * listing they came in on away, so that signing in again admits nobody; reactivating lists them
- * again. The board keeps at least one administrator in. What is already so writes nothing.
+ * a listing let in: one the organization let in comes and goes with it, while the deployment
+ * reads an organization at their provider (`organization`). Where it reads none any more,
+ * nothing says who of them is in, every request of theirs is refused, and an administrator
+ * lets them go here as anyone else, which is what erasing them asks first. Deactivating takes
+ * the listing they came in on away, so that signing in again admits nobody; reactivating lists
+ * them again. The board keeps at least one administrator in. What is already so writes nothing.
  */
 export async function updatePersonStatus(
   database: Database,
@@ -1093,13 +1163,15 @@ export async function updatePersonStatus(
     readonly actor: Actor;
     readonly personId: string;
     readonly status: PersonStatus;
+    /** The organization the deployment reads who is in from, where it names one. */
+    readonly organization?: { readonly host: ProviderKey } | undefined;
     readonly now: Date;
   },
 ): Promise<PersonRecord> {
   const { workspaceId, actor, personId, status, now } = input;
   return drizzleOf(database).transaction(async (tx) => {
     const person = await lockedPerson(tx, workspaceId, personId);
-    if (person.source === "organization") {
+    if (person.source === "organization" && input.organization?.host === person.host) {
       throw new PersonError("person.of_organization");
     }
     if (person.status === status) {
@@ -1155,7 +1227,7 @@ export async function updatePersonStatus(
       workspaceId,
       kind: status === "deactivated" ? "person.deactivated" : "person.reactivated",
       actor,
-      data: { login: person.login },
+      data: { login: person.login, personId },
       now,
     });
     return changed;
@@ -1203,7 +1275,7 @@ export async function syncOrganization(
                 notInArray(people.hostAccountId, ids),
               ),
             )
-            .returning({ login: people.login });
+            .returning({ id: people.id, login: people.login });
     const back =
       ids.length === 0
         ? []
@@ -1217,13 +1289,13 @@ export async function syncOrganization(
                 inArray(people.hostAccountId, ids),
               ),
             )
-            .returning({ login: people.login });
+            .returning({ id: people.id, login: people.login });
     for (const row of gone) {
       await recordEvent(tx, {
         workspaceId,
         kind: "person.deactivated",
         actor: undefined,
-        data: { login: row.login },
+        data: { login: row.login, personId: row.id },
         now,
       });
     }
@@ -1232,7 +1304,7 @@ export async function syncOrganization(
         workspaceId,
         kind: "person.reactivated",
         actor: undefined,
-        data: { login: row.login },
+        data: { login: row.login, personId: row.id },
         now,
       });
     }
@@ -1417,7 +1489,9 @@ export async function createListing(
     }
     const [row] = await tx
       .insert(listings)
-      .values({ workspaceId, host, login, personId: null, listedById: actor.id })
+      // Dated by the console's clock, as the day a member was let go is: an erasure reads the
+      // one against the other (ADR-0352).
+      .values({ workspaceId, host, login, personId: null, listedById: actor.id, createdAt: now })
       .returning(listingColumns);
     if (row === undefined) {
       throw new Error("listing insert returned no row");

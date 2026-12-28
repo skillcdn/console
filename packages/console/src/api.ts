@@ -916,6 +916,7 @@ export {
   DIRECTORY_STATES,
   type DirectoryFailure,
   type DirectoryState,
+  ERASED_AGENT,
   ERASED_LOGIN,
   EVENT_KINDS,
   type EventKind,

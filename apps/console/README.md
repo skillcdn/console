@@ -138,7 +138,8 @@ src/
                  workspaces.ts the registry's rows, audit.ts the operator's record, meta.ts,
                  reseal.ts the rotation's step over it, and cluster.ts, what its role reads and
                  makes of the server, each name it writes into a statement drawn and never typed)
-  jobs/          janitor.ts: the sweep of what time has ended, on a timer; archivist.ts: a task done
+  jobs/          janitor.ts: the sweep of what time has ended, and of what an erasure left to
+                 remove (ADR-0352), on a timer; archivist.ts: a task done
                  or dropped and not touched for TASK_ARCHIVE_AFTER_DAYS put away, on a timer
                  (ADR-0029); organization-sync.ts:
                  the organization at the git host read whole on a timer, those who left
@@ -271,6 +272,7 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   A new route is held to all three without a line there, or is named there with why it is not.
 - `src/kept.int.test.ts` holds the page of what the console keeps to the database ([ADR-0347](../../docs/adr/pages.md)): every table of the console's schemas, read from the catalog, stands under the rows of `/kept` that say what it holds of a member, or under why it holds nothing of one, so that a new table fails until it is placed.
 - `src/erasure.int.test.ts` covers erasing a member ([ADR-0352](../../docs/adr/workspace.md)): it fills every table for a person and an agent account, erases, and searches every column of the database for what named them, so that a column that refers to a member is said to go or to stay before the test passes.
+  `src/erasure-edges.int.test.ts` covers what that search cannot: two members under one login, lines of before the feed said ids, a store that refuses, the worker finishing, a request held back across the erasure, and how many statements a session's removal takes.
 - `src/bounds.int.test.ts` covers how many of each thing there may be at a time, and `src/guards.int.test.ts` who may not where a thing is shown to more people than may change it.
 - `src/auth.int.test.ts` covers signing in through fixture providers, a git host and a Workspace:
   the round trip, the sealed cookie, where a browser may be sent back, what did not complete and why, a login nobody let in, an administrator the operator granted, sessions and their end (sign-out from the console's own pages only, time, deactivation, and the way back in by a listing), the past sign-ins a session leaves by how it ended (ADR-0256), and a deployment where nobody signs in.
@@ -507,7 +509,8 @@ Some tables need more than their row:
   An agent account has a handle and parts and a `manager_id`, in either `role` ([ADR-0180](../../docs/adr/agent-accounts.md); the check `people_agent_standing_check` held it to `member` before), and a person has an account and a sign-in (all checked).
   Never deleted: what they did names them.
   `erased_at`, when an administrator erased them ([ADR-0352](../../docs/adr/workspace.md)): the row is then an anchor for what they wrote, its `login` the console's token `removed member`, out and a `member`, with no account, name, picture, email, title, handle, manager, language or settings (checked, `people_erased_check`), and it is outside the unique logins;
-  `erased_handle`, the SHA-256 of an erased agent account's handle, by which the handle stays taken ([ADR-0353](../../docs/adr/workspace.md)), set on an erased row alone (checked).
+  `erased_handle`, the SHA-256 of an erased agent account's handle, by which the handle stays taken ([ADR-0353](../../docs/adr/workspace.md)), set on an erased row alone (checked);
+  `erased_months_away`, the months of an erased account's transcript whose tables were not in the database when its sessions were removed, and `erased_feed_left`, whether lines of the feed that say the login they carried were left as written, both what the erasure answers at every asking and set on an erased row alone (checked, `people_erased_left_check`).
 - `member_directories`: `token`, the refresh token of the grant an administrator connected, sealed (`directory-grant`) and resealed by `migrate reseal`, or null; `account`, the Google account that granted it; `domain`; `connected_by_id` and `connected_at`;
   `read_at` and `members`, the last reading that went through; `failing_since` and `failure`, the streak of failed readings and why; `told_at`, when the administrators were last told, so that a streak, or a directory not connected, is told once.
 - `listings`: the `host` (checked) and the `login` as spelled, compared without regard to case; `person_id`, the person who signed in with it, once someone has, from when on the row is theirs under whatever login they carry, or the agent account it was made with, whose row is written before anyone signs in;
@@ -543,6 +546,7 @@ Some tables need more than their row:
   without it a thread or a conversation is one followed ([ADR-0323](../../docs/adr/messenger.md)), which is what a conversation put back is kept as, and the rows of before 0.6.6 of a conversation then heard whole were taken away by the migration `0078_agent_listens_heard_whole`), through which `agent` it was said, and when (`set_at`).
   Said by the account alone; read by it, by its runner and by its supervisors.
 - `agent_writers`: the account (`person_id`; rows go with it), the wake `source` by its name, the `writer` by the account the messenger gives them, which the console keeps as a name, `how` the account takes what they say to it (checked: `now`, `gathered`, `off`; a word taken back is no row), through which `agent` it was said, and when (`set_at`).
+  A word of a writer whose account at the messenger was a member's goes when that member is erased (ADR-0352).
   Said by the account alone, with where it listens and counted with it (`agent_runners.listens`); read by it, by its runner and by its supervisors.
   An administrator removes what is kept of a writer outside the workspace (`POST /api/v1/outsiders/erase`); `agent_runners.outside_removed` then keeps, for two days, a digest that stands for them and until when, so that the day's counts a runner says are kept without their id.
   Fifty conversations left out, a hundred threads and a hundred conversations followed an account, the oldest thread or conversation followed let go of for one more.

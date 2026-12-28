@@ -376,7 +376,7 @@ export async function addTeamMember(
         workspaceId,
         kind: "team.member_added",
         actor,
-        data: { team: current.name, key, login: person.login },
+        data: { team: current.name, key, login: person.login, personId },
         now,
       });
     }
@@ -419,7 +419,7 @@ export async function removeTeamMember(
       workspaceId,
       kind: "team.member_removed",
       actor,
-      data: { team: current.name, key, login: person?.login ?? personId },
+      data: { team: current.name, key, login: person?.login ?? personId, personId },
       now,
     });
     const [team] = await toTeams(tx, [current]);

@@ -14,7 +14,7 @@ import {
   restTeamSchema,
   restTranscriptFileSchema,
 } from "@skillcdn/console/api";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { handleDigest } from "./db/queries/erasure.js";
@@ -29,6 +29,7 @@ import {
   agentSecretOffers,
   agentSecrets,
   agentSignalFiles,
+  agentSignals,
   agentWakes,
   agentWriters,
   events,
@@ -45,7 +46,7 @@ import {
   workspacePackConnects,
   workspaces,
 } from "./db/schema.js";
-import { apiOf, bearer, boardOf, errorOf } from "./testing/api.js";
+import { apiOf, bearer, boardOf, errorOf, wakesOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { tinyPng } from "./testing/picture-bytes.js";
 
@@ -121,6 +122,7 @@ const h = boardOf(process.env.TEST_DATABASE_URL, () => ({
     "acme-otis",
     "acme-wren",
     "acme-pax",
+    "acme-nell",
   ],
   // The clock moves by months: nobody is signed out by it.
   sessionTtlMs: 400 * DAY,
@@ -388,12 +390,25 @@ describe("a person erased", () => {
       zephId = await idOf(zeph);
       // A second sign-in, so that one session is another's past.
       await h.signIn("carol");
-      await tokenOf(zeph, ZEPH.token);
+      const laptop = await tokenOf(zeph, ZEPH.token);
       // What an administrator says of them, each an event of the feed that names them.
       const patch = (body: unknown) =>
         send(alice, "PATCH", `${REST_ROUTES.people}/${zephId}`, body);
       expect((await patch({ email: ZEPH.email, title: ZEPH.title })).status).toBe(200);
+      // An agent account they offer a secret and, while they administer and so supervise it,
+      // put one in the store of: the console tells the account of both, by their login.
+      await makeAgent(alice, { login: "acme-nell", handle: "nell", name: "Nell" });
+      const offered = await send(zeph, "POST", agentPath("nell", "secret-offers"), {
+        name: "mail.password",
+        value: "a value nobody reads",
+        note: "for the mail",
+      });
+      expect(offered.status).toBe(201);
       expect((await patch({ role: "admin" })).status).toBe(200);
+      const seeded = await send(zeph, "PUT", agentPath("nell", "secrets", "api.key"), {
+        value: "another value",
+      });
+      expect(seeded.status).toBe(200);
       expect((await patch({ role: "member" })).status).toBe(200);
       expect((await patch({ managerId: aliceId })).status).toBe(200);
       // Bob reports to them, which the feed says by their login.
@@ -417,6 +432,23 @@ describe("a person erased", () => {
         "POST",
         `${IN}/tasks/${task.number}/comments`,
         { body: "I will have a draft by Friday." },
+        201,
+      );
+      // What they did through an agent of theirs, whose name the board keeps beside the act.
+      const through = await sendAs(
+        restTaskSchema,
+        bearer(laptop),
+        "POST",
+        `${IN}/tasks`,
+        { title: "Check the links" },
+        201,
+      );
+      await sendAs(
+        restCommentSchema,
+        bearer(laptop),
+        "POST",
+        `${IN}/tasks/${through.number}/comments`,
+        { body: "Two of them are broken." },
         201,
       );
       const named = await sendAs(
@@ -570,6 +602,16 @@ describe("a person erased", () => {
           said.some((one) => one.endsWith(`: ${word}`)),
           word,
         ).toBe(true);
+      }
+      // Among it what the console wrote of them to another account, and the name of the agent
+      // they acted through beside each act.
+      for (const cell of [
+        `public.agent_signals.text: ${ZEPH.login}`,
+        `public.events.agent: ${ZEPH.token}`,
+        `public.tasks.agent: ${ZEPH.token}`,
+        `public.comments.agent: ${ZEPH.token}`,
+      ]) {
+        expect(said, cell).toContain(cell);
       }
     },
     LONG,
@@ -783,24 +825,39 @@ describe("an agent account erased", () => {
   it(
     "is first given something everywhere an agent account is kept, over three months",
     async () => {
+      // It reports to another account, and an account reports to it.
+      noorId = await makeAgent(alice, { login: "acme-juno", handle: "noor", name: "Noor" });
       quillId = await makeAgent(alice, {
         login: QUILL.login,
         handle: QUILL.handle,
         name: QUILL.name,
         title: QUILL.title,
+        managerId: noorId,
       });
-      noorId = await makeAgent(alice, { login: "acme-juno", handle: "noor", name: "Noor" });
+      const [nell] = await db()
+        .select({ id: people.id })
+        .from(people)
+        .where(eq(people.handle, "nell"));
+      expect(
+        (
+          await send(alice, "PATCH", `${REST_ROUTES.people}/${nell?.id}`, {
+            managerId: quillId,
+          })
+        ).status,
+      ).toBe(200);
       quill = await h.signIn("acme-mira");
       command = await commandOf(quill);
       noorCommand = await commandOf(await h.signIn("acme-juno"));
+      const nellCommand = await commandOf(await h.signIn("acme-nell"));
       expect(await idOf(quill)).toBe(quillId);
-      // Its runner says how it stands, and where it runs.
-      const beat = await send(bearer(command), "PUT", agentPath("me", "runner"), {
-        state: "running",
-        reason: "started",
+      // Its runner says how it stands, and where it runs; when it fails, the console tells the
+      // account it reports to, by its handle, as it tells it when the account under it fails.
+      const beatOf = (state: string, reason: string, machine: object) => ({
+        state,
+        reason,
         delivered: 0,
         session: null,
-        machine: { name: QUILL.machine, os: "macOS 15.1", user: QUILL.user },
+        machine,
         runner: "0.9.0",
         product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
         offers: { models: ["opus"], efforts: ["low"], steer: true, images: true, resume: true },
@@ -810,7 +867,26 @@ describe("an agent account erased", () => {
         reasonAt: clock.now().toISOString(),
         signIn: null,
       });
-      expect(beat.status).toBe(200);
+      const mac = { name: QUILL.machine, os: "macOS 15.1", user: QUILL.user };
+      const box = { name: "nell-box", os: "Ubuntu 24.04", user: "nell" };
+      const wakes = wakesOf(h, clock);
+      await wakes.sweep();
+      for (const [secret, state, reason, machine] of [
+        [command, "running", "started", mac],
+        [command, "failed", "crashed", mac],
+        [nellCommand, "running", "started", box],
+        [nellCommand, "failed", "crashed", box],
+        [command, "running", "started", mac],
+      ] as const) {
+        const beat = await send(
+          bearer(secret),
+          "PUT",
+          agentPath("me", "runner"),
+          beatOf(state, reason, machine),
+        );
+        expect(beat.status, `${state} ${reason}`).toBe(200);
+      }
+      await wakes.sweep();
       // A supervisor tells it, and a comment names it.
       const told = await send(alice, "POST", agentPath(QUILL.handle, "signals"), {
         kind: "tell",
@@ -933,6 +1009,16 @@ describe("an agent account erased", () => {
           word,
         ).toBe(true);
       }
+      // Among it what the console wrote of it to the account it reports to, in the words and
+      // under the key.
+      const toNoor = await db()
+        .select({ key: agentSignals.key, text: agentSignals.text })
+        .from(agentSignals)
+        .where(
+          and(eq(agentSignals.personId, noorId), eq(agentSignals.key, `agent:${QUILL.handle}`)),
+        );
+      expect(toNoor.length).toBeGreaterThan(0);
+      expect(toNoor[0]?.text).toContain(`@${QUILL.handle}`);
     },
     LONG,
   );

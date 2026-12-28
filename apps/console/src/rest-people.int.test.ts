@@ -125,8 +125,9 @@ describe("roles", () => {
     expect((await change(admin, aliceId, { role: "member" })).status).toBe(200);
     const since = await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=${latest}`);
     expect(since.items.map((event) => [event.kind, event.actor?.login, event.data])).toEqual([
-      ["person.role_changed", "Alice", { login: "bob", role: "admin" }],
-      ["person.role_changed", "Alice", { login: "Alice", role: "member" }],
+      // Each says whose line it is by id beside the login, which is the provider's to give again.
+      ["person.role_changed", "Alice", { login: "bob", personId: bobId, role: "admin" }],
+      ["person.role_changed", "Alice", { login: "Alice", personId: aliceId, role: "member" }],
     ]);
     // Said again, nothing is written; and what is not a person is not found.
     expect((await change(bob, aliceId, { role: "member" })).status).toBe(200);
@@ -187,9 +188,17 @@ describe("roles", () => {
     expect((await change(admin, bobId, {})).status).toBe(400);
     const since = await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=${latest}`);
     expect(since.items.map((event) => [event.kind, event.actor?.login, event.data])).toEqual([
-      ["person.manager_changed", "Alice", { login: "bob", manager: "carol" }],
-      ["person.manager_changed", "Alice", { login: "carol", manager: "Alice" }],
-      ["person.manager_changed", "Alice", { login: "bob", manager: null }],
+      [
+        "person.manager_changed",
+        "Alice",
+        { login: "bob", personId: bobId, manager: "carol", managerId: carolId },
+      ],
+      [
+        "person.manager_changed",
+        "Alice",
+        { login: "carol", personId: carolId, manager: "Alice", managerId: aliceId },
+      ],
+      ["person.manager_changed", "Alice", { login: "bob", personId: bobId, manager: null }],
     ]);
     expect((await change(admin, carolId, { managerId: null })).status).toBe(200);
   });
@@ -233,8 +242,8 @@ describe("roles", () => {
     expect((await change(admin, bobId, { email: null })).status).toBe(200);
     const since = await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=${latest}`);
     expect(since.items.map((event) => [event.kind, event.data])).toEqual([
-      ["person.email_changed", { login: "bob", set: true }],
-      ["person.email_changed", { login: "bob", set: false }],
+      ["person.email_changed", { login: "bob", personId: bobId, set: true }],
+      ["person.email_changed", { login: "bob", personId: bobId, set: false }],
     ]);
     expect(JSON.stringify(since.items)).not.toContain("example.test");
   });
