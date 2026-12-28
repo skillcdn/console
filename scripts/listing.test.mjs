@@ -2,12 +2,14 @@
 // what those directories take: each folder holds the files of its directory and no other, what is
 // one fact is the same in both manifests, each directory's words say what that listing does
 // (ADR-0351) within the directory's limits, name no price and hold no address but the listing's
-// own, one directory's words say no step as the listing's work and the other's say each thing it
-// offers as what a guide explains, the review cases are as many as a review asks for and
-// name tools the pack's address has, every file a manifest names is there, and the ZIP one
-// directory is given holds what its manifest names and git tracks, as an archive every reader
-// takes. A directory's own validation, at its portal, is the last word; this keeps an edit from
-// breaking what is known of it.
+// own, one directory's words say no step as the listing's work and each of the other's
+// `capabilities` begins with what a guide does, the review cases are as many as a review asks
+// for and name tools the pack's address has, every file a manifest names is there, and the ZIP
+// one directory is given holds what its manifest names and git tracks, as an archive every
+// reader takes. What is asked of words is asked of their forms: a net of the forms known, and no
+// proof, so a person reads a listing's words before they are submitted. A directory's own
+// validation, at its portal, is the last word; this keeps an edit from breaking what is known
+// of it.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -219,21 +221,34 @@ const portableSaid = [
 const SAYS = {
   // What the listing is, is said by a sentence of its own: a guide to something, that it is a
   // guide, that it reads the public guides. The word alone says nothing of it ("answers from the
-  // console's guides", "the guide gives you the one line"), and neither does the Korean verb
-  // ("안내합니다"): a description may hold those and say that the app is the console itself.
+  // console's guides", "reads the guide for its role"), and neither does the Korean verb
+  // ("안내합니다"): a description may hold those and say that the app is the console itself. In
+  // Korean the noun closes a sentence ("안내서입니다"), a line ("... 안내") or a clause that says
+  // what the app is ("안내서로, ...").
   "that it is a guide":
-    /\bguide (?:to|that|for)\b|\b(?:is|are) (?:a|the) (?:[\w-]+ )?guide\b|\breads? (?:the )?public [\w ]{0,30}guides\b|(?:안내서?|가이드)(?:입니다|예요|이에요|(?=\s*(?:[.!,]|$)))/i,
+    /\bguide (?:to|that)\b|\b(?:is|are) (?:a|the|your) (?:[\w-]+ )?guide\b|\breads? (?:the )?public [\w ]{0,30}guides\b|(?:안내서|가이드)(?:입니다|예요|이에요|로(?=[,\s]))|안내(?:입니다|예요|이에요)|(?:안내서?|가이드)(?=\s*(?:[.!,]|$))/i,
   "that it only reads":
     /\bread-only\b|\bonly reads?\b|\breads?,? and (?:writes|changes) nothing\b|읽기 전용|읽기만/i,
   "that it asks for no sign-in":
     /\bno (?:\w+ )?(?:sign-in|login|account)\b|\bwithout (?:a |any )?sign-in\b|로그인(?:이|도)? ?필요 ?없|로그인 없이/i,
-  // What it does not do to a board is said with the verb: a "not" that stands before "board" in
-  // a sentence about something else ("work is not lost: ... one board") says nothing of it.
+  // What it does not do to a board is said with the verb, to reach, see, change or work on one,
+  // or with the noun, no access or connection to one: a "not" that stands before "board" in a
+  // sentence about something else ("work is not lost: ... one board") says nothing of it.
   "that it reaches no live board":
-    /\b(?:cannot|can't|can not|does not|doesn't|is not|isn't|never|will not|won't) (?:be )?(?:access(?:es)?|reach(?:es)?|connect(?:s|ed)? to|open(?:s)?|touch(?:es)?|change(?:s)?|read(?:s)?)\b[^.!?\n]{0,40}\bboard\b|\bhas no access to\b[^.!?\n]{0,30}\bboard\b|\b(?:reaches|opens|touches|changes|accesses|reads) no (?:\w+ )?board\b|보드에는? (?:연결|접속)하(?:지 않|거나[^.\n]{0,40}않)|보드(?:를|는|도)? (?:열|읽|바꾸|건드리)지 않/i,
+    /\b(?:cannot|can't|can not|does not|doesn't|is not|isn't|never|will not|won't) (?:be )?(?:access(?:es)?|reach(?:es)?|connect(?:s|ed)? to|open(?:s)?|touch(?:es)?|change(?:s)?|read(?:s)?|sees?|(?:act|work)s? on|have access to)\b[^.!?\n]{0,40}\bboards?\b|\bhas no (?:access|connection) to\b[^.!?\n]{0,30}\bboards?\b|\b(?:reaches|opens|touches|changes|accesses|reads|sees|connects to) no (?:\w+ )?boards?\b|보드(?:에는?|와는?) (?:연결|접속|접근)(?:하(?:지 않|거나[^.\n]{0,40}않)|되지 않|할 수 없)|보드(?:를|는|도)? (?:열|읽|바꾸|건드리)지 않/i,
 };
+/**
+ * Asks each of a text. The test finds forms of words and not what they mean: a true sentence it
+ * refuses is added to `SAYS` and to the table of forms below, and a person reads the words too.
+ */
 const says = (words, what, where) => {
-  for (const one of what) assert.match(words, SAYS[one], `${where} says ${one}`);
+  for (const one of what) {
+    assert.match(
+      words,
+      SAYS[one],
+      `${where} says ${one} in no form the test knows: a true sentence it refuses is added to SAYS and its table`,
+    );
+  }
 };
 const ALL = Object.keys(SAYS);
 
@@ -245,27 +260,39 @@ const ALL = Object.keys(SAYS);
 const PRICES = [
   // A sign of money or its code, before the figure or behind it.
   /[$€£¥₩]\s?\d|\d\s?[$€£¥₩]/,
-  /\d[\d,.]*\s?(?:USD|KRW|EUR|JPY|dollars?|euros?|won|bucks?)\b|\b(?:USD|KRW|EUR|JPY)\s?\d/i,
+  /\d[\d,.]*\s?(?:USD|KRW|EUR|JPY|won)\b|\b(?:USD|KRW|EUR|JPY)\s?\d/i,
+  // A unit of money in words is a price whatever stands before it: "eight dollars a month".
+  /\b(?:dollars?|euros?|bucks?)\b/i,
   // Korean writes a figure with its unit of a thousand or ten thousand, a space or none
   // ("3만 원", "1만5천원"), or wholly in words ("삼만 원", "수만 원"). The unit is the word "원"
-  // and not the head of another ("원하는", "원격", "원본", "원칙"), and a figure in words begins a
-  // word, behind a space, a bracket or a mark of emphasis: neither the end of "하지만" nor the
-  // "만" of "AI만" is one.
-  /\d\s?[십백천만억]*\s?(?:원(?![하격본칙])|달러)/,
-  /(?<![가-힣A-Za-z0-9])[수몇]?(?:[일이삼사오육칠팔구]?[십백천만억]\s?)+원(?![하격본칙])/,
-  /\d\s?% off\b/i,
-  /\bfree\b|\bdiscount(?:s|ed)?\b|\bpricing\b|\bprice[ds]?\b|\bcheap(?:er|est)?\b|\baffordable\b/i,
-  // A trial that is an offer: "your trial", "a 14-day trial", "a trial period". A trial of the
-  // console on one's own computer is the guide's own word for a first try, and no price.
-  /\b(?:your|free|\d+[- ]day) trials?\b|\btrial (?:period|offer)s?\b/i,
-  /\bbill(?:ed|ing)\b|\bfees?\b|\bcoupons?\b/i,
+  // and not the head of another ("원격", "원본", "원칙", "원문": "버전 2 원본", "제1원칙").
+  // Written onto its figure it is money whatever verb follows ("3만원하는 이용권" is one that
+  // costs it); behind a space, "원하는" is to want. "불" is a unit only onto its figure ("10불",
+  // where "2 불러오기" is none). A figure in words begins a word, behind a space, a bracket or
+  // a mark of emphasis: neither the end of "하지만" nor the "만" of "AI만" is one.
+  /\d\s?[십백천만억]*\s?(?:(?:(?<=\S)원|원(?!하))(?![격본칙문])|달러|유로|(?<=\S)불(?![러가필]))/,
+  /(?<![가-힣A-Za-z0-9])[수몇]?(?:[일이삼사오육칠팔구]?[십백천만억]\s?)+(?:(?<=\S)원|원(?!하))(?![격본칙문])/,
+  // A share taken off, said either way.
+  /\d\s?% off\b|\bsave \d+\s?%/i,
+  // "free" said of a person, who feels free or is free to do a thing, is no price.
+  /(?<!\bfeel |\byou are )\bfree\b|\bdiscount(?:s|ed)?\b|\bpricing\b|\bprice[ds]?\b|\bcheap(?:er|est)?\b|\baffordable\b/i,
+  // A trial that is an offer: "your trial", "a 14-day trial", "a two-week trial", "a trial
+  // period", "the trial ends". A trial of the console on one's own computer is the guide's own
+  // word for a first try, and no price, and neither is the console of such a trial.
+  /\b(?:your|free|(?:\d+|one|two|three)[- ](?:day|week|month)) trials?\b(?! console)|\btrial (?:period|offer)s?\b|\btrial (?:ends|expires)\b/i,
+  // The words of a payment.
+  /\bbill(?:ed|ing)\b|\bfees?\b|\bcoupons?\b|\bcredit cards?\b/i,
   /\bper (?:month|year|seat|user)\b/i,
   // What is given away is priced too, and so is what a plan holds.
   /\b(?:no|zero|without) (?:extra |added |additional )?(?:cost|charge|fee)s?\b|\bcosts? (?:you )?nothing\b/i,
   /\b(?:paid|premium|pro) (?:plan|tier|version|account)s?\b|\bplans? (?:start|begin)s? (?:at|from)\b/i,
-  // A plan by its name, which is written as one: "the Team plan", where "your team plans" is none.
+  // A plan by its name, which is written as one: "the Team plan", where "your team plans" is
+  // none, and "Upgrade to Pro", where "upgrade to a newer version" is none.
   /\b(?:Pro|Plus|Premium|Team|Business|Enterprise|Starter|Basic|Free) (?:plan|tier)\b/,
-  /무료|할인|특가|가격|요금|유료|구독료|이용료|월정액|공짜/,
+  /\b[Uu]pgrade to (?:Pro|Plus|Premium|Team|Business|Enterprise)\b/,
+  // "요금" alone is what a cloud charges, which the guide says before anything is made, as
+  // "비용" is; "요금제" is a plan. A trial of so many days is the offer it is in English.
+  /무료|할인|특가|가격|요금제|유료|구독료|이용료|월정액|공짜|반값|세일|쿠폰|\d+\s?(?:일|주|개월)\s?체험/,
 ];
 const namesAPrice = (words) => PRICES.some((price) => price.test(words));
 
@@ -276,11 +303,12 @@ const namesAPrice = (words) => PRICES.some((price) => price.test(words));
 const PROMISES = [
   /\bwhat you get\b/i,
   /\b(?:does|do|done) (?:it|this|that|them) for you\b/i,
-  // The listing, or the AI a person asks through it, as who carries a step out.
-  /\b(?:it|your (?:own )?AI|this (?:plugin|connector|guide|app)|the (?:plugin|connector|guide|app)) (?:will )?(?:installs?|installing|hires?|hiring|deploys?|deploying|sets? (?:\w+ ){0,4}up|setting (?:\w+ ){0,4}up|creates?|creating|builds?|building|runs?|running|makes?|making|finish(?:es|ing))\b(?! (?:no|nothing)\b)/i,
-  // What a person would have of it: a board that runs where they sit. A coding agent that
-  // runs there is who carries a step out, and no promise.
-  /\b(?:board|console) running on your (?:own )?computer\b/i,
+  // The listing, or the AI a person asks through it, by its name too, as who carries a step
+  // out, or can. What makes sense makes nothing, and neither does what makes a thing plain.
+  /\b(?:it|Claude|your (?:own )?AI|this (?:plugin|connector|guide|app)|the (?:plugin|connector|guide|app)) (?:will |can )?(?:installs?|installing|hires?|hiring|deploys?|deploying|sets? (?:\w+ ){0,4}up|setting (?:\w+ ){0,4}up|creates?|creating|builds?|building|runs?|running|makes?|making|finish(?:es|ing))\b(?! (?:no|nothing|sense)\b| (?:\w+ ){1,2}(?:plain|clear)\b)/i,
+  // What a person would have of it: a thing that runs where they sit, a board, a console or a
+  // team. A coding agent that runs there is who carries a step out, and no promise.
+  /(?<!\bagents? )\brunning on your (?:own )?computer\b/i,
   // A step said as an order, at the head of a line, a sentence or a heading in bold.
   /(?:^|^[-*] |[.!?]\s+|\*\*)(?:Hire|Deploy|Launch)\b/m,
 ];
@@ -493,7 +521,9 @@ test("a sentence that says it otherwise is taken, and one that does not say it i
       "This connector reads public SkillCDN Console guides.",
       "It reads the public guides, with no sign-in.",
       "이 앱은 SkillCDN Console의 안내서입니다.",
+      "This app is your guide.",
       "이 앱은 안내서입니다.",
+      "이 앱은 콘솔 사용을 돕는 안내서로, 읽기만 합니다.",
       "에이전트 직원 채용부터 운영까지 안내",
       "처음 시작하는 분을 위한 가이드입니다.",
     ],
@@ -514,9 +544,20 @@ test("a sentence that says it otherwise is taken, and one that does not say it i
       "It reaches no live board.",
       "It never opens or changes your board.",
       "It has no access to your team's board.",
+      "It cannot see or change your live board.",
+      "It does not have access to your live board.",
+      "It does not work on your live board.",
+      "It cannot act on your board.",
+      "It never sees your board.",
+      "It has no connection to your live board.",
+      "It connects to no board.",
+      "It is not connected to your boards.",
       "내 보드에 접속하거나 내 컴퓨터에서 명령을 실행하지 않습니다.",
       "보드에는 연결하지 않습니다.",
       "보드를 열지 않습니다.",
+      "내 보드에 접속할 수 없고",
+      "보드에는 연결되지 않고",
+      "내 보드에 접근하지 않고",
     ],
   };
   for (const [what, sentences] of Object.entries(forms)) {
@@ -547,9 +588,19 @@ test("a sentence that says it otherwise is taken, and one that does not say it i
     ["that it is a guide", "It answers from the console's own guides and documents."],
     ["that it is a guide", "The guide gives you the one line that connects it."],
     ["that it is a guide", "Each of these is a step the guide explains."],
+    ["that it is a guide", "Each AI employee reads the guide for its role."],
   ]) {
     assert.doesNotMatch(sentence, SAYS[what], sentence);
   }
+  // The test is a net of forms and no reader. These sentences say none of the four of the
+  // listing, each in words near a form: three are let through, and the one that is held refuses
+  // the whole. What a net lets through, a person who reads the words does not.
+  const none =
+    "Your AI team with SkillCDN Console. Each AI employee reads the guide for its role and never changes your board without asking. Guests have read-only access, with no account of their own.";
+  assert.deepEqual(
+    ALL.filter((one) => !SAYS[one].test(none)),
+    ["that it is a guide"],
+  );
 });
 
 test("no word of a listing names a price, and a word on what a step costs is told from one", () => {
@@ -580,6 +631,15 @@ test("no word of a listing names a price, and a word on what a step costs is tol
     "버전 2 원본을 읽습니다.",
     "수백만 원격 근무자가 씁니다.",
     "단계 2 불러오기",
+    "단계 2 불완전한 설정 고치기",
+    "보드 1 원문 보기",
+    "제1원칙은 사람이 결정한다는 것입니다.",
+    // The console of a trial is the guide's own word too.
+    "Stop your trial console when you are done.",
+    // "free" said of a person, and what a cloud charges, which the guide says first.
+    "Feel free to ask in your own words.",
+    "You are free to stop at any step.",
+    "AWS 요금은 만들기 전에 말해 드립니다.",
     "에이전트 직원은 팀의 일원으로 일합니다.",
     "사람 3명과 에이전트 직원 2명이 한 보드에서 일합니다.",
   ]) {
@@ -606,6 +666,13 @@ test("no word of a listing names a price, and a word on what a step costs is tol
     "Start your trial today.",
     "A 30-day trial for every team.",
     "The trial period ends in a week.",
+    "Start a two-week trial today.",
+    "Trial ends in 14 days.",
+    "Upgrade to Pro.",
+    "Upgrade to Business for more seats.",
+    "Eight dollars a month.",
+    "No credit card required.",
+    "Save 30% this week.",
     "Try it at no cost.",
     "It costs nothing.",
     "Billed monthly.",
@@ -620,7 +687,17 @@ test("no word of a listing names a price, and a word on what a step costs is tol
     "수만 원이 듭니다.",
     "**만 원**이면 됩니다.",
     "(월 삼만 원)",
+    // A unit written onto its figure is money whatever follows: "하는" behind it says "costing".
+    "3만원하는 이용권",
+    "만원하는 커피 한 잔 값.",
+    "월 10불",
+    "10불이면 됩니다.",
+    "10유로입니다.",
     "5달러부터.",
+    "반값에 드립니다.",
+    "50% 세일",
+    "14일 체험해 보세요.",
+    "쿠폰을 드립니다.",
     "유료 요금제가 있습니다.",
     "구독료는 따로 없습니다.",
     "공짜로 써 보세요.",
@@ -646,6 +723,8 @@ test("one directory's words say no step as work the listing does, and copy nothi
     "What it takes to try one on your own computer, and to open one for your whole team.",
     "It reaches no live board, changes no task, and runs nothing on your computer.",
     "A step that installs something is carried out by a coding agent running on your computer.",
+    "It makes sense to begin with one task.",
+    "The guide makes each step plain.",
   ]) {
     assert.ok(!promises(kept), kept);
   }
@@ -662,6 +741,13 @@ test("one directory's words say no step as work the listing does, and copy nothi
     "Your AI sets the console up for you.",
     "It sets the whole console up while you wait.",
     "Ask once, and your AI hires the team.",
+    // A thing that runs where a person sits, whatever the thing and whatever stands before it.
+    "Your console, running on your own computer in an hour.",
+    "Have a board up and running on your computer.",
+    "An AI team running on your own computer.",
+    // What it can do, and the AI by its name.
+    "It can set up your console.",
+    "Claude installs the console.",
   ]) {
     assert.ok(promises(promise), promise);
   }
@@ -683,8 +769,10 @@ test("one directory's words say no step as work the listing does, and copy nothi
   assert.deepEqual(asked.slice(0, connection.cases.length), connection.cases);
 });
 
-test("the other directory's words say each thing as what the guide explains, and start where a review does", () => {
-  // Each thing it offers is said as what it explains, never as work it does (ADR-0297).
+test("each of the other directory's capabilities begins with what a guide does, and its starter prompts are a review's", () => {
+  // Each capability begins with what a guide does, to explain, say, tell or show, never with
+  // work it would do (ADR-0297). Only that list is read so: what the long description offers
+  // is in sentences of its own, which a person reads.
   for (const capability of face.capabilities) {
     assert.match(capability, /^(?:Explain|Say|Tell|Show|Walk|Guide|Answer)\b/, capability);
   }

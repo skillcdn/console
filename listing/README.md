@@ -134,13 +134,17 @@ The form lists the address's tools and its one prompt as they are synced from th
 
 - `node --test scripts/listing.test.mjs`, part of `pnpm check`: each folder holds the files of its directory and no other;
   what is one fact is the same in both manifests and the marketplace;
-  every full description says that the listing is a guide that only reads, asks for no sign-in and reaches no live board, each in a sentence that says it, whatever the sentence, and not by a word in a sentence about something else;
+  every full description says that the listing is a guide that only reads, asks for no sign-in and reaches no live board, each in a form of words the test knows, and not by a word in a sentence about something else;
   every short one says that it is a guide, and so does the first paragraph of a connection's description, of ChatGPT's long description and of each translation of it;
   the words are within the limits above, name no price and hold no address but the listing's own;
-  Claude's words say no step as the listing's work and name no other app, and each thing ChatGPT's words offer begins with what a guide does;
+  Claude's words say no step as the listing's work and name no other app, and each of ChatGPT's `capabilities` begins with what a guide does;
   a review has its five cases and its three, each naming tools the address has;
   every picture named is there;
   and the ZIP holds what the portable manifest names and nothing git does not track, the same bytes each time, each member's own header saying what the ZIP's directory says of it.
+- The checks of words in that test, of what a description says, of a price and of a promise of work, are a net of known forms and not a proof.
+  An offer in a form it has not met passes, and so does a sentence that says a thing of something else in words near a form.
+  A true sentence it refuses is added to the test, with the form that takes it: to `SAYS` and its table for a description, to the list of what names no price or says no step as work for the others.
+  So a person reads a listing's words before they are submitted.
 - `claude plugin validate listing/plugin --profile directory`, where Claude Code is installed: its own reading of the manifest and the files, and a part of what its directory checks; `claude plugin validate .` reads the marketplace.
   It passes a folder the portal refuses, the other format's connection in it, and measures no picture: after a change of files the portal is asked again.
 - A directory's portal validates what it is given, and has the last word.
@@ -153,6 +157,7 @@ The form lists the address's tools and its one prompt as they are synced from th
 - **ChatGPT's words:** in `chatgpt/plugin.json`, with its version raised, and a new ZIP uploaded, which is reviewed.
   A version under review is not changed in its words: the next words are the next version.
   At version 1.0.0 its `description` does not say that the listing reaches no live board. From the next version on it says so as well, and the test asks it.
+  Each of the four statements is said in a form the test knows; a true sentence it refuses is added to `SAYS` in the test and to its table. The test finds forms of words, so a person reads the words too.
 - **What both say,** the name, the publisher, the links, the license, the keywords: in both manifests, which the test holds equal.
 - **The skill:** once, in `plugin/skills/`, with both versions raised, since both carry it.
 - **The pack's address, a tool's name, the first page's path:** both connections, the skill and the review's cases name them.
