@@ -40,7 +40,7 @@ A field of an answer that takes one of a few words keeps to those words, and a f
 
 ### The `console` command
 
-Of [the command](cli.md): its commands and their forms, the options and what they mean, the exit codes, the variables it reads (`CONSOLE_URL`, `CONSOLE_TOKEN`, `CONSOLE_PROJECT`), and what `--json` prints, which is the console's answer and is kept as the REST answer is.
+Of [the command](cli.md): its commands and their forms, the options and what they mean, the exit codes, the variables it reads (`CONSOLE_URL`, `CONSOLE_TOKEN`, `CONSOLE_PROJECT`), and what `--json` prints: the console's answer, or an answer the command puts together of several, kept alike.
 The files it keeps are read by every later release as an earlier one wrote them: the logins in `skillcdn-console/credentials.json` under the configuration directory, and a directory's `.skillcdn-console.json` ([signing in](cli/signing-in.md)).
 A new command, a new form and a new option are additions.
 
@@ -137,7 +137,7 @@ Three things come sooner than that.
 ## How it is held
 
 - **The names** a program, an agent account, a plugin and an operator go by are written down, one a line, in `surface/` of the workspace that declares them.
-  `packages/console/surface/` holds the commands with their forms, options and exit codes, the variables the command and the runner read, the keys of `runner.json` with the modules and the skills;
+  `packages/console/surface/` holds the commands with their forms, options and exit codes, the keys of each answer of `--json` the command puts together, the variables the command and the runner read, the keys of `runner.json` with the modules and the skills;
   and of a plugin the manifest, the capabilities, the members of `ctx`, the bridge and the refusals, with every name the entry points for `/api` and `/plugin` export.
   `apps/console/surface/` holds the routes of the API, and the roles, the exit codes and the variables of the image.
   Beside a key stand the words it takes and its bounds, where a schema says them.

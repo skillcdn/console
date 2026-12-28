@@ -1,0 +1,121 @@
+# What --json prints where the command puts the answer together itself, as its table
+# declares it (src/cli/answers.ts): the keys of each, by the form that prints it. A line
+# with ... is the console's own answer, held as the REST answer it is, with the keys
+# beside it. What a key holds is an answer of the console's, or is held by the tests of
+# the form.
+
+console logins --json: default
+console logins --json: logins
+console logins --json: waiting (may be left out)
+console whoami --json: ...
+console whoami --json: project
+console whoami --json: projectName
+console whoami --json: projectArchived
+console whoami --json: projectSource
+console whoami --json: command
+console rules --json: ...
+console rules --json: mark
+console take --json: run
+console take --json: task
+console take --json: comments
+console take --json: rules
+console task --json: task
+console task --json: decisions
+console task --json: runs
+console task --json: comments
+console task --json: follow
+console task new --take --json: written
+console task new --take --json: run
+console task new --take --json: task
+console task new --take --json: comments
+console task new --take --json: rules
+console task new --take, written and not taken --json: written
+console task new --take, written and not taken --json: run (may be left out)
+console task archive --goal --json: archived
+console goal --json: goal
+console goal --json: tasks
+console file --json: id
+console file --json: name
+console file --json: contentType
+console file --json: size
+console file --json: path
+console file --json: preview (may be left out)
+console file --json: reason (may be left out)
+console skills and console skill, a read of the pack --json: ...
+console skills and console skill, a read of the pack --json: read
+console plugin <key> close-notice --json: closed
+console plugin <key> close-notice --json: items
+console plugin <key> secret --json: name
+console plugin <key> secret --json: key (may be left out)
+console plugin <key> secret --json: set
+console secret --copy --json: copied
+console secret --copy --json: code (may be left out)
+console secret --copy --json: seconds
+console secret --copy --json: host (may be left out)
+console secret --decline --json: left
+console secret --remove --json: removed
+console agent <handle> --json: ...
+console agent <handle> --json: listens (may be left out)
+console agent <handle> --json: writers (may be left out)
+console agent <handle> --json: conversation (may be left out)
+console agent <handle> --avatar --json: handle
+console agent <handle> --avatar --json: file
+console agent <handle> --avatar --json: pixels
+console agent <handle> --avatar --json: bytes
+console agent hear --json: writers
+console agent hear --json: revision
+console agent invite --json: handle
+console agent invite --json: invitation
+console agent invite --json: file
+console agent invite --revoke --json: handle
+console agent invite --revoke --json: revoked
+console agent messages --json: key
+console agent messages --json: parts
+console agent say, sent --json: key
+console agent say, sent --json: sent
+console agent say, sent --json: message
+console agent say, sent --json: parts (may be left out)
+console agent say, sent --json: place (may be left out)
+console agent say, sent --json: to (may be left out)
+console agent say, sent --json: notes (may be left out)
+console agent say, sent --json: crossed (may be left out)
+console agent say, sent --json: taken (may be left out)
+console agent say, sent --json: stale (may be left out)
+console agent say, not sent for what was written since --json: key
+console agent say, not sent for what was written since --json: sent
+console agent say, not sent for what was written since --json: since
+console agent say, not sent for what was written since --json: seen
+console agent say, sent in part --json: key
+console agent say, sent in part --json: sent
+console agent say, sent in part --json: why
+console agent say, sent in part --json: unknown (may be left out)
+console agent say, sent in part --json: stands
+console agent say, sent in part --json: notes (may be left out)
+console agent say, sent in part --json: crossed (may be left out)
+console agent say, sent in part --json: taken (may be left out)
+console agent say, sent in part --json: stale (may be left out)
+console agent secret --remove --json: handle
+console agent secret --remove --json: removed
+console agent secret --revoke --json: handle
+console agent secret --revoke --json: revoked
+console agent setup --json: setup
+console agent setup --json: guide
+console agent signals --json: ...
+console agent signals --json: kept (may be left out)
+console agent signals me --files --json: signal
+console agent signals me --files --json: files
+console agent wake me --cancel --json: cancelled
+console desk --json: directory
+console desk --json: written
+console desk --json: kept
+console desk --json: web
+console desk --json: next
+console desk check --json: directory
+console desk check --json: found
+console desk check --json: collections
+console desk check --json: problems
+console desk check --json: notes
+console category remove --json: removed
+console member remove --json: removed
+console person remove --json: removed
+console team remove --json: removed

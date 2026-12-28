@@ -3,14 +3,17 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { KEEPER_VARIABLE } from "../runner/types.js";
 import { expectRecorded } from "../testing/surface.js";
-import { COMMAND_WORDS, EXIT, GLOBAL_OPTIONS } from "./cli.js";
+import { COMPOSED_ANSWERS } from "./answers.js";
+import { COMMAND_WORDS, EXIT, GLOBAL_OPTIONS, runCli } from "./cli.js";
 import { COMMAND_HELP } from "./help.js";
 import { PLUGIN_EXIT, PLUGIN_USAGE } from "./plugin-cli.js";
+import { harness } from "./testing/cli.js";
 
 // The command as it declares itself, compared with its records in `surface/`: part of what a
 // release keeps (docs/specs/stability.md, ADR-0340). The commands are the words of the dispatch;
 // the forms and the options are those of the usage lines, the ones a misuse is answered with,
-// and the first test holds those lines to the options the sources hand the parser.
+// and the first two tests hold those lines to the options the sources hand the parser, each
+// form's to what that form takes.
 
 /** Every source of a folder of the package that is no test, by its name. */
 async function sourcesOf(folder: string): Promise<[string, string][]> {
@@ -55,7 +58,108 @@ const pluginForms = PLUGIN_USAGE.split("\n\n")
   .filter(([first = ""]) => /^ {2}console-plugin [a-z]/.test(first) && !first.includes(" | "))
   .map((lines) => ({ name: nameOf((lines[0] ?? "").trim()), flags: flagsIn(lines.join(" ")) }));
 
+const forms = [...new Set(pages.flatMap((page) => formsOf(page.usage)))];
+/**
+ * The words a form is typed with, up to its first option and its first word that may be left
+ * out, a word of the caller's own standing for each it asks.
+ */
+const typedOf = (form: string): string[] => {
+  const words = form.split(" ");
+  const end = words.findIndex((word) => word.includes("--") || word.startsWith("["));
+  return (end < 0 ? words : words.slice(0, end))
+    .join(" ")
+    .replace(/"[^"]*"/g, "word")
+    .replace(/<[^>]*>/g, "x")
+    .split(" ")
+    .map((word) => word.split("|")[0] ?? "")
+    .filter((word) => word !== "");
+};
+/** The words of a form that are the command's own: what the forms of one command share. */
+const commandOf = (form: string): string => {
+  const words = form.replace(/^plugin <key> /, "plugin ").split(" ");
+  const end = words.findIndex((word) => !/^[a-z][a-z-]*$/.test(word));
+  return (end < 0 ? words : words.slice(0, end)).join(" ");
+};
+/**
+ * The forms that ask the console for the plugin before they read what follows its key: the
+ * options are those the plugin's own manifest declares, and the plugin tests hold them.
+ */
+const OF_THE_PLUGIN = [
+  "plugin <key>",
+  "plugin <key> help [<command>]",
+  "plugin <key> <command> [<args>] [--<name> <value>]... [--file <path> | -] [--run <id>]",
+];
+/** What a form takes beside the options of every command, as it says when it is given one it has not. */
+async function takenBy(form: string): Promise<string[] | undefined> {
+  const at = harness({
+    env: { CONSOLE_URL: "https://console.example.com", CONSOLE_TOKEN: "cst_invented" },
+    fetch: async () => {
+      throw new Error("no form asks the console before it reads its options");
+    },
+  });
+  await runCli([...typedOf(form), "--no-such-option"], at.io);
+  const own = /Its own are ([^;]*);/.exec(at.err())?.[1];
+  if (own === undefined) {
+    return at.err().includes("It takes none of its own") ? [] : undefined;
+  }
+  return flagsIn(own);
+}
+/** What each form takes, once for the tests that read it. */
+let asked: Promise<Map<string, readonly string[] | undefined>> | undefined;
+const takenByForm = () => {
+  asked ??= (async () => {
+    const taken = new Map<string, readonly string[] | undefined>();
+    for (const form of forms) {
+      taken.set(form, await takenBy(form));
+    }
+    return taken;
+  })();
+  return asked;
+};
+/** The options a command takes that no usage line of its own names, by the command. */
+async function saidElsewhere(): Promise<Map<string, string[]>> {
+  const listed = new Map<string, Set<string>>();
+  for (const form of forms) {
+    const command = commandOf(form);
+    listed.set(command, new Set([...(listed.get(command) ?? []), ...flagsIn(form)]));
+  }
+  const elsewhere = new Map<string, string[]>();
+  for (const [form, taken] of await takenByForm()) {
+    const command = commandOf(form);
+    const rest = (taken ?? []).filter((option) => !listed.get(command)?.has(option));
+    if (rest.length > 0) {
+      elsewhere.set(command, [...new Set([...(elsewhere.get(command) ?? []), ...rest])].sort());
+    }
+  }
+  return elsewhere;
+}
+
 describe("the surface of the command", () => {
+  it("takes in each form the options its own usage line names", async () => {
+    const taken = await takenByForm();
+    expect([...taken].filter(([, own]) => own === undefined).map(([form]) => form)).toEqual(
+      OF_THE_PLUGIN,
+    );
+    const refused = [...taken].flatMap(([form, own]) =>
+      own === undefined
+        ? []
+        : flagsIn(form)
+            .filter((flag) => !own.includes(flag) && !Object.hasOwn(GLOBAL_OPTIONS, flag))
+            .map((flag) => `${form}: --${flag}`),
+    );
+    expect(refused).toEqual([]);
+    // What a form takes stands in a usage line of its command. A plugin's skills are read by
+    // the options of the project's, which the pages of those two name.
+    const elsewhere = await saidElsewhere();
+    expect([...elsewhere.keys()].sort()).toEqual(["plugin skill", "plugin skills"]);
+    for (const [command, options] of elsewhere) {
+      const named = flagsIn(COMMAND_HELP[command.replace("plugin ", "")]?.usage ?? "");
+      const formed = Object.values(COMMAND_HELP[command.replace("plugin ", "")]?.forms ?? {});
+      const all = [...named, ...formed.flatMap((page) => flagsIn(page.usage))];
+      expect(options.filter((option) => !all.includes(option))).toEqual([]);
+    }
+  });
+
   it("names in a usage line every option its sources hand the parser, and no other", async () => {
     const declared = new Set<string>();
     for (const [, text] of await sourcesOf("cli")) {
@@ -87,6 +191,11 @@ describe("the surface of the command", () => {
         for (const flag of flagsIn(form)) {
           lines.add(`console ${name} --${flag}`);
         }
+      }
+    }
+    for (const [command, options] of await saidElsewhere()) {
+      for (const option of options) {
+        lines.add(`console ${command.replace("plugin ", "plugin <key> ")} --${option}`);
       }
     }
     const pluginLines = pluginForms.flatMap((form) => [
@@ -122,6 +231,54 @@ describe("the surface of the command", () => {
           ([name, code]) => `console-plugin exits ${code} (${name})`,
         ),
       ],
+    );
+  });
+
+  it("composes the answers of --json that are recorded, and none beside them", async () => {
+    // What is printed is a name, for what the console answered, or goes through the table of
+    // `answers.ts`, whose keys the compiler holds each answer to.
+    const loose: string[] = [];
+    let read = 0;
+    // The sources that print an answer; what the others write of JSON is a file or a request.
+    const printing = (await sourcesOf("cli")).filter(([, text]) => text.includes("answer(io"));
+    for (const [name, text] of printing) {
+      for (const match of text.matchAll(
+        /(?:\banswer\(\s*io,\s*session,|\banswerPack\(\s*reads,\s*io,\s*session,\s*\w+,|\bJSON\.stringify\(|(?<!function )\bsay\()\s*/g,
+      )) {
+        read += 1;
+        const rest = text.slice(match.index + match[0].length);
+        const spread = /^[\w.?]+(?: [=!]== \w+)? \? (?:[\w.]+|\{\}) : \{/.test(rest);
+        if (rest.startsWith("{") || spread) {
+          loose.push(`${name}: ${rest.slice(0, 60).replace(/\s+/g, " ")}`);
+        }
+      }
+      // A name whose value was put together a line before says no more than the value would.
+      for (const match of text.matchAll(/\banswer\(\s*io,\s*session,\s*(\w+),/g)) {
+        const declared = text.lastIndexOf(`const ${match[1]} = `, match.index);
+        if (declared >= 0 && text.startsWith("{", declared + `const ${match[1]} = `.length)) {
+          loose.push(`${name}: ${match[1]}`);
+        }
+      }
+    }
+    // Fewer, and the sources are not read as they are written.
+    expect(read).toBeGreaterThan(120);
+    expect(loose).toEqual([]);
+    await expectRecorded(
+      "answers",
+      [
+        "What --json prints where the command puts the answer together itself, as its table",
+        "declares it (src/cli/answers.ts): the keys of each, by the form that prints it. A line",
+        "with ... is the console's own answer, held as the REST answer it is, with the keys",
+        "beside it. What a key holds is an answer of the console's, or is held by the tests of",
+        "the form.",
+      ],
+      Object.entries(COMPOSED_ANSWERS).flatMap(([form, keys]) =>
+        keys.map((key) =>
+          key.endsWith("?")
+            ? `${form} --json: ${key.slice(0, -1)} (may be left out)`
+            : `${form} --json: ${key}`,
+        ),
+      ),
     );
   });
 

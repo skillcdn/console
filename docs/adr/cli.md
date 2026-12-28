@@ -53,10 +53,10 @@ Spec: [versions.md](../specs/versions.md), "The contract, held to a snapshot".
 
 ## ADR-0340: The names a release keeps are recorded a line each, and a test holds each record to the code
 
-What a program, an agent account, a plugin and an operator go by is written down in `surface/` of the workspace that declares it, one name a line: the command's words, forms, options and exit codes, the variables it reads, the keys of `runner.json` with the modules and the skills,
+What a program, an agent account, a plugin and an operator go by is written down in `surface/` of the workspace that declares it, one name a line: the command's words, forms, options and exit codes, the keys of what `--json` prints where the command composes it, the variables it reads, the keys of `runner.json` with the modules and the skills,
 the manifest, the capabilities, `ctx`, the bridge and the refusals of a plugin, the names `/api` and `/plugin` export, the routes, and the roles, exit codes and variables of the image; beside a key, the words it takes and its bounds.
 A test prints each record from what the code declares, a schema, the dispatch, the usage lines of the help, a registry, the router, and fails on a difference; a plain run writes nothing, and `pnpm surface:write` writes the records again.
-A test holds the options the usage lines name to those the sources hand the parser.
+A test holds each form's options to its own usage line, and the compiler each composed answer to one table of keys.
 Why: the REST snapshot (ADR-0043) holds what passes over the API and nothing else, so a command renamed, an option dropped or a variable no longer read failed no test; a record makes it a line of a diff, beside the changelog entry it asks for.
 Rejected: one table of options the parser reads, since each command parsing its own is what refuses another's option (ADR-0167); records under `docs/`, which a pack serves as pages; failing on every line gone, since a line's first release takes some away: what was released is the baseline, and a line gone from it needs a mark (ADR-0342); recording what a name means, which its tests say.
 Spec: [stability.md](../specs/stability.md), "How it is held".

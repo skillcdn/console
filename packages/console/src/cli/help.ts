@@ -255,7 +255,7 @@ const AGENT_SIGNALS: PageHelp = {
 
 const AGENT_SECRET: PageHelp = {
   usage:
-    'agent secret <handle> <name> [--file <path>] [--expires <day|none>]  |  agent secret <handle> <name> --offer [--note "<what it is for>"] [--file <path>] [--expires <day|none>]  |  agent secret <handle> <name> --remove',
+    'agent secret <handle> <name> [--set] [--file <path>] [--expires <day|none>]  |  agent secret <handle> <name> --offer [--note "<what it is for>"] [--file <path>] [--expires <day|none>]  |  agent secret <handle> <name> --remove',
   synopsis: "Seeds, removes or offers an account's secret.",
   about: [
     "A person puts a secret in on the account's page, <console>/agents/<handle>/settings: hand them that address, never this command (ADR-0184).",
@@ -390,10 +390,10 @@ const PERSON_ERASED: PageHelp = {
 
 const PROJECT_WRITTEN: PageHelp = {
   usage:
-    'project new <key> "<name>" [--description <markdown>|--file <path>] [--visibility workspace|private] [--skills <address>|none] [--color <name>] [--symbol <text>] [--glyph <name>]  |  project edit <key> [--name "<name>"] [the same flags; none clears]',
+    'project new <key> "<name>" [--description <markdown>|--file <path>] [--visibility workspace|private] [--skills <address>|none] [--color <name>] [--symbol <text>] [--glyph <name>]  |  project edit <key> [--name "<name>"] [--description <markdown>|none|--file <path>] [--visibility workspace|private] [--skills <address>|none] [--color <name>|none] [--symbol <text>|none] [--glyph <name>|none]',
   synopsis: "Makes a project, for an administrator, or changes one, for an owner.",
   about:
-    "new makes a project, with you as its owner, private unless --visibility workspace says everyone of the workspace works in it. edit changes one, only in what the flags say, for an owner. The organization's skills are the project's unless --skills names an address of its own.",
+    "new makes a project, with you as its owner, private unless --visibility workspace says everyone of the workspace works in it. edit changes one, only in what the flags say, for an owner; none clears what a flag set. The organization's skills are the project's unless --skills names an address of its own.",
   limits: [
     `key: ${KEY}, up to ${MAX_PROJECT_KEY_LENGTH} characters; it does not change once made`,
     `name: one line, up to ${MAX_PROJECT_NAME_LENGTH} characters; description: up to ${MAX_PROJECT_DESCRIPTION_LENGTH}`,

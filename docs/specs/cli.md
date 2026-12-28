@@ -37,7 +37,8 @@ a command of several forms says the first on its page and names the others, each
 
 A table a group, each row a command: what it asks the console, and what it says.
 `...` is `/api/v1/projects/<key>`, the project the command works in.
-Everywhere: `--json` prints the console's own answer as JSON, in the shapes of `@skillcdn/console/api`; `--url <origin>` names the console this one command talks to, which must be one signed in to here; `--account <login>` the account there, where several are; `--project <key>` the project.
+Everywhere: `--json` prints the console's own answer as JSON, in the shapes of `@skillcdn/console/api`, or an answer the command puts together of several, kept alike ([what a release keeps](stability.md)).
+`--url <origin>` names the console this one command talks to, which must be one signed in to here; `--account <login>` the account there, where several are; `--project <key>` the project.
 A Markdown body given as `-` is read from standard input.
 A day is given as `2026-10-24`, `today`, `tomorrow` or `+7` (days from today by this machine's clock);
 `--due overdue` keeps the open tasks past their day, `--due week` those due by the last day of this week, the week beginning as the workspace says (`console workspace`) or, left to the device, as this machine's language and region have it ([ADR-0039](../adr/board.md)).

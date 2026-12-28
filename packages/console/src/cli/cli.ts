@@ -183,6 +183,7 @@ import {
 import type { WakePart } from "../wake-text.js";
 import { loadWebRoot, type WebRoot, WebRootError } from "../web.js";
 import { workspaceLineProblem } from "../workspace-lines.js";
+import { joined, own } from "./answers.js";
 import { allKept, callsCameTo } from "./calls.js";
 import { type Clipboard, ClipboardError } from "./clipboard.js";
 import {
@@ -1774,11 +1775,11 @@ const logins: Command = async (args, io) => {
   if (on(values, "json")) {
     io.stdout(
       `${JSON.stringify(
-        {
+        own("console logins", {
           default: credentials?.default ?? null,
           logins: kept,
           ...(waiting.length === 0 ? {} : { waiting }),
-        },
+        }),
         null,
         2,
       )}\n`,
@@ -1900,14 +1901,13 @@ const whoami: Command = async (args, io) => {
   answer(
     io,
     session,
-    {
-      ...me,
+    joined("console whoami", me, {
       project: key ?? null,
       projectName: projectName ?? null,
       projectArchived,
       projectSource: named?.source ?? null,
       command: { version: io.version ?? null, install: io.install ?? null },
-    },
+    }),
     () =>
       [
         `${whoOf(person)} at ${me.workspace.name}, ${session.url}${projectWords}${me.session?.kind === "command" ? "; signed in as the account itself" : ""}`,
@@ -2346,7 +2346,11 @@ function roomFor(
  * skillcdn command's `--json` prints it, the pages of a skill or of a read of data joined.
  */
 function jsonOfRead(session: Session, pack: ConsolePack, output: ReadOutput): unknown {
-  return session.json ? { ...pack.answered(), read: JSON.parse(output.text) } : undefined;
+  return session.json
+    ? joined("console skills and console skill, a read of the pack", pack.answered() ?? {}, {
+        read: JSON.parse(output.text),
+      })
+    : undefined;
 }
 
 /**
@@ -3346,7 +3350,10 @@ async function pluginCloseNotice(
   answer(
     io,
     session,
-    { closed: key, items: notices.map((notice) => notice.item).filter((item) => item !== "") },
+    own("console plugin <key> close-notice", {
+      closed: key,
+      items: notices.map((notice) => notice.item).filter((item) => item !== ""),
+    }),
     () => [`Closed: ${key}`, ...noticeItemLines(notices, readingLanguage(me))].join("\n"),
   );
   return EXIT.ok;
@@ -3843,7 +3850,12 @@ async function pluginSecret(
   const data = key === undefined ? { name } : { name, key };
   if (on(values, "remove")) {
     await client.removeSecret(name, key);
-    answer(io, session, { ...data, set: false }, () => `Removed ${which} of ${client.key}.`);
+    answer(
+      io,
+      session,
+      own("console plugin <key> secret", { ...data, set: false }),
+      () => `Removed ${which} of ${client.key}.`,
+    );
     return EXIT.ok;
   }
   const value = await secretGiven(
@@ -3859,7 +3871,7 @@ async function pluginSecret(
   answer(
     io,
     session,
-    { ...data, set: true },
+    own("console plugin <key> secret", { ...data, set: true }),
     () => `Set ${which} of ${client.key}: sealed, and shown by nothing from now on.`,
   );
   return EXIT.ok;
@@ -4027,7 +4039,8 @@ const rules: Command = async (args, io) => {
         }
       : forPerson(found, readingLanguage(me));
   // The mark of what is printed goes with --json too, for a program that takes a task next.
-  answer(io, session, { ...read, mark: rulesMark(read, readingLanguage(me)) }, () =>
+  const mark = rulesMark(read, readingLanguage(me));
+  answer(io, session, joined("console rules", read, { mark }), () =>
     formatRules(read, readingLanguage(me)),
   );
   return EXIT.ok;
@@ -4194,7 +4207,7 @@ const newTask: Command = async (args, io) => {
     // which half stands, by the task's number, so that nothing is written or taken twice.
     if (session.json) {
       io.stdout(
-        `${JSON.stringify({ written: made, ...(run === undefined ? {} : { run }) }, null, 2)}\n`,
+        `${JSON.stringify(own("console task new --take, written and not taken", { written: made, ...(run === undefined ? {} : { run }) }), null, 2)}\n`,
       );
     }
     io.stderr(
@@ -4204,7 +4217,7 @@ const newTask: Command = async (args, io) => {
     );
     throw error;
   }
-  answer(io, session, { written: made, ...took.value }, took.words);
+  answer(io, session, own("console task new --take", { written: made, ...took.value }), took.words);
   return EXIT.ok;
 };
 
@@ -4259,7 +4272,7 @@ const taskArchive: Command = async (args, io) => {
     answer(
       io,
       session,
-      { archived },
+      own("console task archive --goal", { archived }),
       () => `${archived} ${archived === 1 ? "task" : "tasks"} of the goal put away.`,
     );
     return EXIT.ok;
@@ -4422,7 +4435,13 @@ const task: Command = async (args, io) => {
   answer(
     io,
     session,
-    { task: found, decisions: decisions.items, runs: runs.items, comments: comments.items, follow },
+    own("console task", {
+      task: found,
+      decisions: decisions.items,
+      runs: runs.items,
+      comments: comments.items,
+      follow,
+    }),
     () => formatTask(found, decisions.items, runs.items, comments.items, page, follow),
   );
   return EXIT.ok;
@@ -4767,7 +4786,7 @@ const file: Command = async (args, io) => {
   answer(
     io,
     session,
-    {
+    own("console file", {
       id,
       name,
       contentType: read.contentType,
@@ -4779,7 +4798,7 @@ const file: Command = async (args, io) => {
             preview: preview.preview,
             ...(preview.reason === undefined ? {} : { reason: preview.reason }),
           }),
-    },
+    }),
     () =>
       `Saved ${name} (${read.bytes.byteLength} bytes, ${read.contentType}) at ${saved}${
         preview === undefined
@@ -4992,7 +5011,7 @@ const take: Command = async (args, io) => {
     "whole",
     going === undefined ? "began" : "goes on",
   );
-  answer(io, session, took.value, took.words);
+  answer(io, session, own("console take", took.value), took.words);
   return EXIT.ok;
 };
 
@@ -5726,7 +5745,7 @@ const goal: Command = async (args, io) => {
   const towards = session.json
     ? await project.tasks({ goal: found.id })
     : await project.taskBriefs({ goal: found.id });
-  answer(io, session, { goal: found, tasks: towards.items }, () =>
+  answer(io, session, own("console goal", { goal: found, tasks: towards.items }), () =>
     formatGoal(found, towards.items),
   );
   return EXIT.ok;
@@ -6858,7 +6877,12 @@ async function offeredSecret(io: CliIo, values: Values, positionals: readonly st
   const session = await open(io, values);
   if (!taking) {
     await session.client.leaveSecretOffer(id);
-    answer(io, session, { left: id }, () => `The offer ${id} is left, and its value is gone.`);
+    answer(
+      io,
+      session,
+      own("console secret --decline", { left: id }),
+      () => `The offer ${id} is left, and its value is gone.`,
+    );
     return EXIT.ok;
   }
   let kept: Awaited<ReturnType<ConsoleClient["takeSecretOffer"]>>;
@@ -6983,12 +7007,12 @@ const secret: Command = async (args, io) => {
     answer(
       io,
       session,
-      {
+      own("console secret --copy", {
         copied: name,
         ...(coded ? { code: true } : {}),
         seconds: CLIPBOARD_SECONDS,
         ...(host === undefined ? {} : { host }),
-      },
+      }),
       () =>
         `${coded ? `The one-time code of ${name}` : `The secret ${name}`} is on the clipboard, and is taken off in ${CLIPBOARD_SECONDS} seconds: paste it into its field now${host === undefined ? "" : `, in a page of ${host}, where it belongs, and in no other`}.`,
     );
@@ -6996,7 +7020,12 @@ const secret: Command = async (args, io) => {
   }
   if (on(values, "remove")) {
     await session.client.removeSecret(name);
-    answer(io, session, { removed: name }, () => `The secret ${name} is removed.`);
+    answer(
+      io,
+      session,
+      own("console secret --remove", { removed: name }),
+      () => `The secret ${name} is removed.`,
+    );
     return EXIT.ok;
   }
   if (on(values, "set")) {
@@ -7176,7 +7205,7 @@ async function approvedSecret(
   answer(
     io,
     session,
-    { handle, revoked: one.id },
+    own("console agent secret --revoke", { handle, revoked: one.id }),
     () => `Revoked: @${handle}'s browser types ${pair} no more, and @${handle} is told.`,
   );
   return EXIT.ok;
@@ -7194,7 +7223,7 @@ const agentSecret = async (args: readonly string[], io: CliIo): Promise<number> 
   });
   const [given, name] = theTwo(
     positionals,
-    'Say whose and which: console agent secret <handle> <name> [--file <path>] [--expires <day|none>]  |  agent secret <handle> <name> --offer [--note "<what it is for>"] [--file <path>] [--expires <day|none>]  |  agent secret <handle> <name> --remove',
+    'Say whose and which: console agent secret <handle> <name> [--set] [--file <path>] [--expires <day|none>]  |  agent secret <handle> <name> --offer [--note "<what it is for>"] [--file <path>] [--expires <day|none>]  |  agent secret <handle> <name> --remove',
   );
   if (
     ["approve", "revoke"].some((flag) => on(values, flag)) ||
@@ -7240,7 +7269,7 @@ const agentSecret = async (args: readonly string[], io: CliIo): Promise<number> 
     answer(
       io,
       session,
-      { handle, removed: name },
+      own("console agent secret --remove", { handle, removed: name }),
       () => `The secret ${name} of @${handle} is removed.`,
     );
     return EXIT.ok;
@@ -7462,7 +7491,12 @@ const ownWake = async (args: readonly string[], io: CliIo): Promise<number> => {
   if (on(values, "cancel")) {
     const named = key ?? OWN_WAKE_KEY;
     await session.client.cancelOwnWake(named);
-    answer(io, session, { cancelled: named }, () => `The wake ${named} is taken away.`);
+    answer(
+      io,
+      session,
+      own("console agent wake me --cancel", { cancelled: named }),
+      () => `The wake ${named} is taken away.`,
+    );
     return EXIT.ok;
   }
   const said = ((await bodyOf(io, values, words)) ?? "").trim();
@@ -7710,7 +7744,8 @@ const agentSignals = async (args: readonly string[], io: CliIo): Promise<number>
           .then((wakes) => wakes.items)
           .catch(() => [])
       : [];
-  answer(io, session, kept.length === 0 ? found : { ...found, kept }, () =>
+  const recorded = joined("console agent signals", found, kept.length === 0 ? {} : { kept });
+  answer(io, session, recorded, () =>
     found.items.length === 0 && kept.length === 0
       ? "No signal yet."
       : [
@@ -7769,10 +7804,16 @@ async function signalFiles(io: CliIo, session: Session, number: number): Promise
       path,
     });
   }
-  answer(io, session, { signal: number, files: written }, () =>
-    written.length === 0
-      ? `Signal #${number} has no file.`
-      : written.map((file) => `${file.path}  ${file.contentType}  ${sizeOf(file.size)}`).join("\n"),
+  answer(
+    io,
+    session,
+    own("console agent signals me --files", { signal: number, files: written }),
+    () =>
+      written.length === 0
+        ? `Signal #${number} has no file.`
+        : written
+            .map((file) => `${file.path}  ${file.contentType}  ${sizeOf(file.size)}`)
+            .join("\n"),
   );
   return EXIT.ok;
 }
@@ -7902,7 +7943,9 @@ const agentMessages = async (args: readonly string[], io: CliIo): Promise<number
               : `Nothing was read: the messenger did not answer the ${named[1]} wake source with the conversation (${read.why}).`,
     );
   }
-  answer(io, session, { key, parts: read.parts }, () => partLines(read.parts));
+  answer(io, session, own("console agent messages", { key, parts: read.parts }), () =>
+    partLines(read.parts),
+  );
   return EXIT.ok;
 };
 
@@ -8203,7 +8246,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     answer(
       io,
       session,
-      {
+      own("console agent say, sent", {
         key,
         sent: true,
         message: said.message,
@@ -8214,7 +8257,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
         ...(said.notes === undefined ? {} : { notes: said.notes }),
         ...(said.crossed === undefined ? {} : { crossed: said.crossed }),
         ...goneOf(taken, gone.kept),
-      },
+      }),
       () =>
         `${opened === undefined ? `Sent to ${sentTo}${from}` : `Opened the thread ${opened} and sent there${from}`}, ${as}.${noted(said.notes)}${said.crossed === undefined ? "" : `\n${partLines(said.crossed)}`}${beside}`,
     );
@@ -8229,7 +8272,8 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
         place !== undefined &&
         (await store.save(place, { words, keptAt: new Date(io.now()).toISOString() })));
     const next = `console agent say ${key} --seen ${said.seen}`;
-    answer(io, session, { key, sent: false, since: said.since, seen: said.seen }, () =>
+    const held = { key, sent: false, since: said.since, seen: said.seen };
+    answer(io, session, own("console agent say, not sent for what was written since", held), () =>
       keeps
         ? `${partLines(said.since)}\nJudge again whether your answer is still needed. Your words are kept on this machine until words of yours are sent there${kept?.to === undefined ? "" : ` or to ${sentTo} itself`}, or another sending there is refused. To send them after these, as they are:\n${sayLine(`${next} --again`, values)}`
         : `${partLines(said.since)}\nJudge again whether your answer is still needed. To send it after these, with your words on standard input again:\n${sayLine(next, values)}`,
@@ -8338,7 +8382,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     answer(
       io,
       session,
-      {
+      own("console agent say, sent in part", {
         key,
         sent: false,
         why: said.why,
@@ -8360,7 +8404,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
         ...(said.notes === undefined ? {} : { notes: said.notes }),
         ...(said.crossed === undefined ? {} : { crossed: said.crossed }),
         ...goneOf(taken, stale),
-      },
+      }),
       () =>
         `${stood}. ${why}${noted(said.notes)}${said.crossed === undefined ? "" : `\n${partLines(said.crossed)}`}\n${beside}${then}`,
     );
@@ -8569,13 +8613,17 @@ const agentHear = async (args: readonly string[], io: CliIo): Promise<number> =>
       source.outside === undefined ? [] : [`${source.name}: ${formatOutside(source.outside)}`],
     );
     const words = found.writers ?? [];
-    answer(io, session, { writers: words, revision: found.revision }, () =>
-      [
-        words.length === 0
-          ? "You said nothing of any writer: who wrote decides. A member of the console wakes you at once, and so does a full member of your Slack workspace; what people outside the console say to you is handed to you gathered, every thirty minutes unless your settings say otherwise (gather.outsiders), and wakes you at once for an hour where you answered.\nTake a writer otherwise: console agent hear <source>:<account> --now | --gathered | --off"
-          : words.map(formatWriterLine).join("\n"),
-        ...counted,
-      ].join("\n"),
+    answer(
+      io,
+      session,
+      own("console agent hear", { writers: words, revision: found.revision }),
+      () =>
+        [
+          words.length === 0
+            ? "You said nothing of any writer: who wrote decides. A member of the console wakes you at once, and so does a full member of your Slack workspace; what people outside the console say to you is handed to you gathered, every thirty minutes unless your settings say otherwise (gather.outsiders), and wakes you at once for an hour where you answered.\nTake a writer otherwise: console agent hear <source>:<account> --now | --gathered | --off"
+            : words.map(formatWriterLine).join("\n"),
+          ...counted,
+        ].join("\n"),
     );
     return EXIT.ok;
   }
@@ -8597,7 +8645,11 @@ const agentHear = async (args: readonly string[], io: CliIo): Promise<number> =>
   const found = await session.client.listen({ writers: [{ source: source.name, writer, how }] });
   const taken = "Your runner takes it with its next heartbeat, within half a minute.";
   const whom = `${source.name}:${writer}`;
-  answer(io, session, { writers: found.writers ?? [], revision: found.revision }, () =>
+  const heard = own("console agent hear", {
+    writers: found.writers ?? [],
+    revision: found.revision,
+  });
+  answer(io, session, heard, () =>
     how === "now"
       ? `What ${whom} says to you wakes you at once, within what your settings let an outsider cause (gather.outsiders). ${taken}\nBy who they are again: console agent hear ${whom} --default`
       : how === "gathered"
@@ -8734,7 +8786,7 @@ const agentInvite = async (args: readonly string[], io: CliIo): Promise<number> 
     answer(
       io,
       session,
-      { handle, revoked: true },
+      own("console agent invite --revoke", { handle, revoked: true }),
       () => `The invitation of @${handle} is taken away: its code opens nothing now.`,
     );
     return EXIT.ok;
@@ -8795,7 +8847,8 @@ const agentInvite = async (args: readonly string[], io: CliIo): Promise<number> 
   // The path as every shell takes it whole, by the skillcdn command's own rule; where it has
   // no such spelling, it is named in words.
   const path = commandLine("", [written])?.trim() ?? "<the file's path, quoted for your shell>";
-  answer(io, session, { handle, invitation: made.invitation, file: written }, () =>
+  const invited = { handle, invitation: made.invitation, file: written };
+  answer(io, session, own("console agent invite", invited), () =>
     [
       `An invitation for @${handle}, ${until}. Its line is written to ${written} and is not shown here: it carries the code, which is shown nowhere else.`,
       `Hand the file on unread to whoever prepares the machine: as the body of a decision for them (console ask "<question>" --option "<one>" --option "<another>" --file ${path} --to <member>), attached to a comment on a task (console comment <number> "<a line for them>" --attach ${path}), or as a file at the messenger. Never as a comment's own words (--file there): the command prints them back. A decision read with the command afterwards shows the line. Remove the file once it is handed on: one left in a desk outside work/ is committed and pushed with it.`,
@@ -9806,7 +9859,7 @@ const agentSetup = async (args: readonly string[], io: CliIo): Promise<number> =
   }
   const guide = setupGuideOf(setup, code);
   if (on(values, "json")) {
-    io.stdout(`${JSON.stringify({ setup, guide }, null, 2)}\n`);
+    io.stdout(`${JSON.stringify(own("console agent setup", { setup, guide }), null, 2)}\n`);
     return EXIT.ok;
   }
   io.stdout(`${setupGuideText(guide, moment)}\n`);
@@ -9943,7 +9996,8 @@ const deskCheck = async (args: readonly string[], io: CliIo): Promise<number> =>
   }
   const found = await checkRecords(at.files);
   if (on(values, "json")) {
-    io.stdout(`${JSON.stringify({ directory: at.directory, ...found }, null, 2)}\n`);
+    const read = own("console desk check", { directory: at.directory, ...found });
+    io.stdout(`${JSON.stringify(read, null, 2)}\n`);
   } else if (!found.found) {
     io.stdout(
       `No collection is kept in ${at.directory}: ${RECORDS_DIR}/${RECORDS_INDEX_FILE} is not there. What else is under ${RECORDS_DIR}/ is the desk's own shape, and not this check's to read. Where a collection is wanted, the skill keeping-a-desk says how one is kept (collections.md).\n`,
@@ -10091,7 +10145,7 @@ const desk: Command = async (args, io) => {
   // again sent a fresh agent back to the repository's setup in the middle of building a page.
   const shaping = ofAgent || (web !== null && written.length === 0);
   const next: string[] = shaping ? [] : deskNext(web !== null, io.skillsDir);
-  answer(io, session, { directory: dir, written, kept, web, next }, () =>
+  answer(io, session, own("console desk", { directory: dir, written, kept, web, next }), () =>
     (next.length === 0
       ? lines
       : [
@@ -10285,12 +10339,11 @@ const agent: Command = async (args, io) => {
     answer(
       io,
       session,
-      {
-        ...found,
+      joined("console agent <handle>", found, {
         ...(said.listens.length === 0 ? {} : { listens: said.listens }),
         ...(said.writers.length === 0 ? {} : { writers: said.writers }),
         ...(conversation === undefined ? {} : { conversation }),
-      },
+      }),
       () => formatAgent(found, io.now(), said.listens, conversation, said.writers),
     );
     return EXIT.ok;
@@ -10304,7 +10357,12 @@ const agent: Command = async (args, io) => {
   answer(
     io,
     session,
-    { handle, file: written, pixels: MAX_AVATAR_PIXELS, bytes: png.length },
+    own("console agent <handle> --avatar", {
+      handle,
+      file: written,
+      pixels: MAX_AVATAR_PIXELS,
+      bytes: png.length,
+    }),
     () =>
       `The avatar of @${handle} is written to ${written}: a PNG of ${MAX_AVATAR_PIXELS} pixels a side, for its profile elsewhere.`,
   );
@@ -10358,7 +10416,12 @@ const team: Command = async (args, io) => {
     const key = theOne(positionals, "Say which team: console team remove <key>");
     const session = await open(io, values);
     await session.client.removeTeam(key);
-    answer(io, session, { removed: key }, () => `The team ${key} is no more.`);
+    answer(
+      io,
+      session,
+      own("console team remove", { removed: key }),
+      () => `The team ${key} is no more.`,
+    );
     return EXIT.ok;
   }
   if (what === "add" || what === "drop") {
@@ -10810,7 +10873,12 @@ const person: Command = async (args, io) => {
       );
     }
     await session.client.removeListing(found.id);
-    answer(io, session, { removed: found }, () => `${found.login} is no longer let in.`);
+    answer(
+      io,
+      session,
+      own("console person remove", { removed: found }),
+      () => `${found.login} is no longer let in.`,
+    );
     return EXIT.ok;
   }
   if (what === "deactivate" || what === "reactivate") {
@@ -11245,7 +11313,7 @@ const member: Command = async (args, io) => {
     answer(
       io,
       session,
-      { removed: found.login },
+      own("console member remove", { removed: found.login }),
       () => `${found.login} is no longer listed in the project.`,
     );
     return EXIT.ok;
@@ -11301,7 +11369,12 @@ const category: Command = async (args, io) => {
     const key = theOne(positionals, "Say which category: console category remove <key>");
     const session = await open(io, values);
     await session.client.removeCategory(key);
-    answer(io, session, { removed: key }, () => `Category ${key} removed.`);
+    answer(
+      io,
+      session,
+      own("console category remove", { removed: key }),
+      () => `Category ${key} removed.`,
+    );
     return EXIT.ok;
   }
   throw misuse(

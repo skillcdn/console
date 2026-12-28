@@ -107,6 +107,7 @@ console agent secret <handle> <name> --note
 console agent secret <handle> <name> --offer
 console agent secret <handle> <name> --remove
 console agent secret <handle> <name> --revoke
+console agent secret <handle> <name> --set
 console agent secret <handle> <name> --within
 console agent secrets <handle>
 console agent secrets <handle> --approved
@@ -328,20 +329,36 @@ console plugin <key> secret <name> --remove
 console plugin <key> settings
 console plugin <key> settings --set
 console plugin <key> skill
+console plugin <key> skill --cursor
 console plugin <key> skill --file
 console plugin <key> skill --limit
 console plugin <key> skill --offset
 console plugin <key> skill <path>
 console plugin <key> skills
+console plugin <key> skills --code
 console plugin <key> skills --cursor
+console plugin <key> skills --format
+console plugin <key> skills --full
+console plugin <key> skills --grep
+console plugin <key> skills --heading
+console plugin <key> skills --kinds
 console plugin <key> skills --limit
+console plugin <key> skills --out
 console plugin <key> skills --path
+console plugin <key> skills --rows
 console plugin <key> skills --search
 console plugins
 console project <key>
 console project archive <key>
 console project edit <key>
+console project edit <key> --color
+console project edit <key> --description
+console project edit <key> --file
+console project edit <key> --glyph
 console project edit <key> --name
+console project edit <key> --skills
+console project edit <key> --symbol
+console project edit <key> --visibility
 console project icon <key>
 console project icon <key> --remove
 console project icon <key> <file>
