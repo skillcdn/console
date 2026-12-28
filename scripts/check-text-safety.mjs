@@ -8,11 +8,15 @@
 // it tracked. A name is read as a text is, of every file, one whose bytes are no text among
 // them: the pack lists names.
 //
+// What a listed name is in the working tree is asked before it is read. Gone, it is passed
+// over. A link is read as its own text, which is where it points. A folder is named, and holds
+// no text of its own. A file that is there and cannot be read fails the check, by its name.
+//
 // Where such a character is data, an emoji the product sends with its selector, a test of one,
 // the source writes it as an escape ("\ufe0f"), which a reader sees. A document names it by its
 // number (U+FE0F) or leaves it out.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync, readlinkSync } from "node:fs";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 // biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
@@ -167,7 +171,8 @@ export function shownName(file) {
 /**
  * What git lists of the checkout this is run in, by its folder: a hook that runs the check was
  * told of a repository by git, and that one is read only where it is this folder's. Each name
- * comes as its bytes, a character a byte, so that two names are one only where their bytes are.
+ * comes as its bytes, a character a byte: a name that is no UTF-8 is found in the working tree
+ * by its bytes, and never by what it is read as.
  */
 const listed = (...argv) =>
   execFileSync("git", ["ls-files", "-z", ...argv], {
@@ -179,48 +184,71 @@ const listed = (...argv) =>
     .filter((name) => name.length > 0);
 
 function main() {
-  // Tracked and gone from the working tree, deleted or renamed and not committed yet, or in a
-  // folder that became a file: it holds nothing, and its name is a name no longer, so that a
-  // name mended by renaming passes. git says which, since it knows a name by its bytes: a name
-  // that is no UTF-8 is not found by what it is read as, and is not gone for that.
-  const gone = new Set(listed("--deleted"));
-  const files = listed("--cached", "--others", "--exclude-standard")
-    .filter((bytes) => !gone.has(bytes))
-    .map((bytes) => Buffer.from(bytes, "latin1").toString("utf8"));
-
   const said = [];
+  const unread = [];
+  const folders = [];
   let read = 0;
-  for (const file of files) {
+  for (const bytes of listed("--cached", "--others", "--exclude-standard")) {
+    // The file system is asked by the bytes of the name, as git gave them.
+    const path = Buffer.from(bytes, "latin1");
+    const file = path.toString("utf8");
     const shown = shownName(file);
-    for (const finding of nameFindingsOf(file)) {
-      said.push(`${shown}: its name holds ${nameOf(finding.codePoint)}, ${finding.kind}`);
-    }
-    if (BINARY.test(file)) {
+    let text;
+    try {
+      const state = lstatSync(path);
+      for (const finding of nameFindingsOf(file)) {
+        said.push(`${shown}: its name holds ${nameOf(finding.codePoint)}, ${finding.kind}`);
+      }
+      if (state.isDirectory()) {
+        // A tracked file that became a folder, a repository inside this one, a submodule: a
+        // name with no text of its own. What git lists in a folder is read by itself.
+        folders.push(shown);
+        continue;
+      }
+      if (state.isSymbolicLink()) {
+        // A link's own text is where it points, which is what git keeps of it, broken or not.
+        text = readlinkSync(path, "utf8");
+      } else if (BINARY.test(file)) {
+        continue;
+      } else {
+        text = readFileSync(path, "utf8");
+      }
+    } catch (error) {
+      // Listed and gone from the working tree, deleted or renamed and not committed yet, or in
+      // a folder that became a file: it holds nothing, and its name is a name no longer, so
+      // that a name mended by renaming passes.
+      if (error?.code === "ENOENT" || error?.code === "ENOTDIR") {
+        continue;
+      }
+      // Anything else is a file that is there and was not read, which is never a pass.
+      unread.push(`${shown}: ${error?.code ?? error}`);
       continue;
     }
     read += 1;
-    let text;
-    try {
-      text = readFileSync(file, "utf8");
-    } catch (error) {
-      // Gone since it was listed, or a name that is no UTF-8, refused above and not found by
-      // what it is read as.
-      if (error?.code === "ENOENT") {
-        continue;
-      }
-      throw error;
-    }
     for (const finding of findingsOf(text, allowedIn(file))) {
       said.push(`${shown}:${finding.line}: ${nameOf(finding.codePoint)}, ${finding.kind}`);
     }
   }
 
+  for (const folder of folders) {
+    process.stdout.write(
+      `text safety: a folder under a name git lists, with no text of its own: ${folder}\n`,
+    );
+  }
   if (said.length > 0) {
     process.stderr.write(
       `control or invisible characters found:\n  ${said.join("\n  ")}\n` +
         "Take each out, of a text or of a name. Where one is data, write it in the source as an escape, which a reader sees; " +
         "a file whose bytes are no text is a type for the list at the head of scripts/check-text-safety.mjs.\n",
     );
+  }
+  if (unread.length > 0) {
+    process.stderr.write(
+      `listed by git and not read:\n  ${unread.join("\n  ")}\n` +
+        "A file that is there and cannot be read is not passed: let the check read it, or take it out of what git lists.\n",
+    );
+  }
+  if (said.length > 0 || unread.length > 0) {
     return 1;
   }
   process.stdout.write(`text safety: ${read} files clean\n`);

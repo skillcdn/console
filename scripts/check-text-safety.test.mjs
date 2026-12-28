@@ -2,7 +2,16 @@
 // test is made from its number, so that this file holds none of them itself.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
@@ -33,9 +42,10 @@ const git = (root, ...argv) =>
 /**
  * The check itself, run as `pnpm check` runs it, in a folder of git's with these files in it,
  * none of them tracked until `before` adds them: its exit code and what it wrote. The folder is
- * removed whatever became of the run, a git that failed in the making among it.
+ * removed whatever became of the run, a git that failed in the making among it; `undo` first
+ * puts back what would keep it from being removed.
  */
-function checkOf(files, before = () => {}, environment = SCRATCH) {
+function checkOf(files, before = () => {}, environment = SCRATCH, undo = () => {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "text-safety-")));
   try {
     git(root, "init", "--quiet");
@@ -46,9 +56,30 @@ function checkOf(files, before = () => {}, environment = SCRATCH) {
     before(root);
     return spawnSync(process.execPath, [SCRIPT], { cwd: root, env: environment, encoding: "utf8" });
   } finally {
+    undo(root);
     rmSync(root, { recursive: true, force: true });
   }
 }
+
+/** Why this system cannot shut a folder to its own account, where it cannot. */
+const cannotShut =
+  process.platform === "win32"
+    ? "a mode shuts no folder on Windows"
+    : process.getuid?.() === 0
+      ? "the superuser enters a folder whatever its mode"
+      : false;
+/** Why this system does not let a test make a link, where it does not. */
+const cannotLink = (() => {
+  const folder = mkdtempSync(join(tmpdir(), "text-safety-link-"));
+  try {
+    symlinkSync("nowhere", join(folder, "link"));
+    return false;
+  } catch {
+    return "this system does not let the test make a link";
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+})();
 
 test("lets stand what a reader sees", () => {
   const seen = [
@@ -361,6 +392,8 @@ test("the check itself refuses a name that is no UTF-8, and takes one for gone b
     });
     assert.equal(kept.status, 1, kept.stdout);
     assert.match(kept.stderr, /^ {2}docs\/caf.+\.md: its name holds U\+FFFD, /m);
+    // And its text is read, by the same bytes.
+    assert.match(kept.stderr, /^ {2}docs\/caf.+\.md:1: U\+200B, /m);
   }
   // Mended by renaming: the name git still lists is gone, as git says by its bytes.
   const mended = checkOf({ "docs/page.md": "a clean page\n" }, (root) => {
@@ -379,6 +412,106 @@ test("the check itself refuses a name that is no UTF-8, and takes one for gone b
   });
   assert.equal(twin.status, 1, twin.stdout);
   assert.match(twin.stderr, /its name holds U\+FFFD, /);
+});
+
+test("the check itself fails for a listed file it cannot look at or read, and names it", {
+  skip: cannotShut,
+}, () => {
+  // A folder that may not be entered: git cannot look at what it tracks there, and neither can
+  // the check. That is no file gone, and no pass.
+  const shut = checkOf(
+    { "shut/s.md": `hidden ${of(0x200b)}\n`, "README.md": "# A page\n" },
+    (root) => {
+      git(root, "add", "--all");
+      chmodSync(join(root, "shut"), 0o000);
+    },
+    SCRATCH,
+    (root) => chmodSync(join(root, "shut"), 0o755),
+  );
+  assert.equal(shut.status, 1, shut.stdout);
+  // git says first, in a line of its own, that it could not open the folder to list what is new.
+  assert.match(shut.stderr, /(?:^|\n)listed by git and not read:\n {2}shut\/s\.md: EACCES\n/);
+  assert.doesNotMatch(shut.stderr, /^\s+at /m);
+  // A file that may not be read.
+  const closed = checkOf({ "closed.md": "a page\n", "README.md": "# A page\n" }, (root) =>
+    chmodSync(join(root, "closed.md"), 0o000),
+  );
+  assert.equal(closed.status, 1, closed.stdout);
+  assert.match(closed.stderr, /^listed by git and not read:\n {2}closed\.md: EACCES\n/);
+});
+
+test("the check itself names a folder under a listed name, reads its name and no text of it", () => {
+  const FOLDER = /^text safety: a folder under a name git lists, with no text of its own: (.+)$/gm;
+  const foldersOf = (run) => [...run.stdout.matchAll(FOLDER)].map((found) => found[1]);
+  // A tracked file that became a folder: what is in it now is listed, and read, by itself.
+  const became = (inner) =>
+    checkOf({ "a.md": "a page\n", "README.md": "# A page\n" }, (root) => {
+      git(root, "add", "--all");
+      rmSync(join(root, "a.md"));
+      mkdirSync(join(root, "a.md"));
+      writeFileSync(join(root, "a.md/inner.md"), inner);
+    });
+  const clean = became("a clean page\n");
+  assert.equal(clean.status, 0, clean.stderr);
+  assert.equal(clean.stderr, "");
+  assert.deepEqual(foldersOf(clean), ["a.md"]);
+  assert.match(clean.stdout, /^text safety: 2 files clean$/m);
+  const hidden = became(`hidden ${of(0x200b)}\n`);
+  assert.equal(hidden.status, 1, hidden.stdout);
+  assert.match(hidden.stderr, /^ {2}a\.md\/inner\.md:1: U\+200B, /m);
+  // A repository inside this one, a clone or a worktree: git lists its folder and none of its
+  // files, which are that repository's own.
+  const nested = checkOf({ "README.md": "# A page\n" }, (root) => {
+    mkdirSync(join(root, "clone"));
+    git(join(root, "clone"), "init", "--quiet");
+    writeFileSync(join(root, "clone/page.md"), "another repository's page\n");
+  });
+  assert.equal(nested.status, 0, nested.stderr);
+  assert.equal(nested.stderr, "");
+  assert.deepEqual(foldersOf(nested), ["clone/"]);
+  // A submodule's entry, its folder there and nothing fetched into it.
+  const submodule = checkOf({ "README.md": "# A page\n" }, (root) => {
+    git(root, "update-index", "--add", "--cacheinfo", `160000,${"1".repeat(40)},sub`);
+    mkdirSync(join(root, "sub"));
+  });
+  assert.equal(submodule.status, 0, submodule.stderr);
+  assert.equal(submodule.stderr, "");
+  assert.deepEqual(foldersOf(submodule), ["sub"]);
+  // The name of a folder is read as every name is.
+  const named = checkOf({ "README.md": "# A page\n" }, (root) => {
+    mkdirSync(join(root, `clo${of(0x200b)}ne`));
+    git(join(root, `clo${of(0x200b)}ne`), "init", "--quiet");
+  });
+  assert.equal(named.status, 1, named.stdout);
+  assert.match(named.stderr, /^ {2}clo<U\+200B>ne\/: its name holds U\+200B, /m);
+});
+
+test("the check itself reads a link as its own text, which is where it points, a broken one too", {
+  skip: cannotLink,
+}, () => {
+  // git keeps of a link the place it points at, and that is its text: hidden in a link that
+  // points nowhere, it is in the repository all the same.
+  const broken = checkOf({ "README.md": "# A page\n" }, (root) =>
+    symlinkSync(`nowhere${of(0x200b)}.md`, join(root, "link.md")),
+  );
+  assert.equal(broken.status, 1, broken.stdout);
+  assert.match(broken.stderr, /^ {2}link\.md:1: U\+200B, /m);
+  // A link to a folder, to itself and to a file outside: each is read, and none is followed,
+  // so that what a file outside holds is no text of this repository.
+  const outside = realpathSync(mkdtempSync(join(tmpdir(), "text-safety-outside-")));
+  try {
+    writeFileSync(join(outside, "page.md"), `hidden ${of(0x200b)}\n`);
+    const links = checkOf({ "docs/page.md": "a clean page\n" }, (root) => {
+      symlinkSync("docs", join(root, "to-a-folder"));
+      symlinkSync("to-itself", join(root, "to-itself"));
+      symlinkSync(join(outside, "page.md"), join(root, "to-outside.md"));
+    });
+    assert.equal(links.status, 0, links.stderr);
+    assert.equal(links.stderr, "");
+    assert.match(links.stdout, /^text safety: 4 files clean\n$/);
+  } finally {
+    rmSync(outside, { recursive: true, force: true });
+  }
 });
 
 /** Marks the run of this file that the test below starts, which starts none itself. */
