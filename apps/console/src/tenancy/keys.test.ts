@@ -46,8 +46,11 @@ describe("the address of a workspace's database", () => {
       // A host among the parameters: the driver reads it, a URL has nobody to sign in as.
       "postgresql:///control?host=db.internal&user=control&password=not-a-real-password",
       "postgres://control:not-a-real-password@/control?host=/var/run/postgresql",
-      // Several hosts.
+      // A host among the parameters beside the one before them: the driver goes to that one.
+      "postgres://control:not-a-real-password@db.internal/control?host=db2.internal",
+      // Several hosts, with their ports and without.
       "postgres://control:not-a-real-password@db1.internal:5432,db2.internal:5432/control",
+      "postgres://control:not-a-real-password@db1.internal,db2.internal/control",
       "not an address",
     ]) {
       let thrown: unknown;
@@ -59,7 +62,7 @@ describe("the address of a workspace's database", () => {
       expect(thrown, control).toBeInstanceOf(TypeError);
       // Node's own error for an address it does not read carries the address, password and all.
       expect(JSON.stringify(thrown, Object.getOwnPropertyNames(thrown ?? {})), control).not.toMatch(
-        /not-a-real-password|db\.internal|db1/,
+        /not-a-real-password|db\.internal|db[12]/,
       );
     }
   });
