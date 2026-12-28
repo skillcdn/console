@@ -1,6 +1,6 @@
 import { REST_ROUTES, restMeSchema } from "@skillcdn/console/api";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import {
   grantAdministrator,
@@ -339,6 +339,13 @@ describe("the administrator of a workspace still being made (ADR-0364)", () => {
         { login: "alice", role: "admin" },
         { login: "carol", role: null },
       ]);
+      // One let in already without the role is given it, and nothing else of it changes.
+      expect(await alone("Carol")).toEqual({ outcome: "listed", unlisted: ["alice"] });
+      expect(await listAdministrators(database, id)).toEqual({
+        people: [],
+        waiting: [{ host: "gh", login: "carol" }],
+      });
+      expect(await alone("alice")).toEqual({ outcome: "listed", unlisted: ["carol"] });
       // Dated by the console's clock, which an erasure compares it with, and not by the server's.
       const [dated] = await drizzleOf(database)
         .select({ createdAt: listings.createdAt })
@@ -355,6 +362,10 @@ describe("the administrator of a workspace still being made (ADR-0364)", () => {
         { kind: "person.listed", data: { login: "alcie" } },
         { kind: "person.unlisted", data: { login: "alcie" } },
         { kind: "person.listed", data: { login: "alice" } },
+        { kind: "person.unlisted", data: { login: "alice" } },
+        { kind: "person.role_changed", data: { login: "carol", role: "admin" } },
+        { kind: "person.unlisted", data: { login: "carol" } },
+        { kind: "person.listed", data: { login: "alice" } },
       ]);
 
       // Once somebody is in it, who administers it is theirs: nothing is listed or taken away.
@@ -364,6 +375,51 @@ describe("the administrator of a workspace still being made (ADR-0364)", () => {
         people: [{ host: "gh", login: "Alice" }],
         waiting: [],
       });
+    } finally {
+      await fresh.drop();
+    }
+  });
+
+  it("waits for whoever is changing the directory, and finds somebody who came in meanwhile", async () => {
+    const fresh = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
+    try {
+      const { database } = fresh;
+      const db = drizzleOf(database);
+      const id = (await ensureWorkspace(database, { name: "Acme", now: now() })).id;
+      // A sign-in halfway, under the lock every change to the directory takes.
+      const asked = await db.transaction(async (tx) => {
+        await tx
+          .select({ id: workspaces.id })
+          .from(workspaces)
+          .where(eq(workspaces.id, id))
+          .for("no key update");
+        await tx.insert(people).values({
+          workspaceId: id,
+          host: "gh",
+          hostAccountId: "77",
+          login: "grace",
+          lastLoginAt: now(),
+        });
+        const answer = listAdministratorAlone(database, {
+          workspaceId: id,
+          host: "gh",
+          login: "mallory",
+          now: now(),
+        });
+        await vi.waitFor(
+          async () => {
+            const { rows } = await db.execute<{ waiting: number }>(
+              sql`select count(*)::int as waiting from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+            );
+            expect(rows).toEqual([{ waiting: 1 }]);
+          },
+          { timeout: 4000, interval: 25 },
+        );
+        // In an object: a promise answered from here would be waited for before the commit.
+        return { answer };
+      });
+      expect(await asked.answer).toEqual({ outcome: "peopled" });
+      expect(await listAdministrators(database, id)).toMatchObject({ waiting: [] });
     } finally {
       await fresh.drop();
     }

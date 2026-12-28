@@ -17,6 +17,7 @@ import { holdMakingLock } from "../db/control/making.js";
 import { findWorkspaceRow, listWorkspaceRows } from "../db/control/workspaces.js";
 import { getSchemaStatus, latestMigration } from "../db/migrate.js";
 import { listAdministrators } from "../db/queries/admins.js";
+import { savePerson } from "../db/queries/people.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { scramVerifier } from "../plugins/sql.js";
 import { deploymentOf } from "../testing/workspaces.js";
@@ -110,6 +111,20 @@ describe("a workspace made by a role that is no superuser", () => {
       blobPrefix: `w/${row.id}/`,
       databaseUrlSealed: null,
     });
+    // Said made on its row and in the record by one transaction: neither is without the other.
+    const registry = new Client({
+      connectionString: deployment.adminUrlOf(deployment.controlDatabase),
+    });
+    await registry.connect();
+    try {
+      const { rows } = await registry.query(
+        "select a.outcome, a.xmin = w.xmin as together from operator_audit a join workspaces w on w.id = a.workspace_id where w.id = $1",
+        [row.id],
+      );
+      expect(rows).toEqual([{ outcome: "done", together: true }]);
+    } finally {
+      await registry.end();
+    }
     // Nothing that was asked is in a name at the server.
     expect(row.databaseName).toMatch(WORKSPACE_DATABASE_NAME);
     expect(row.databaseName).not.toContain("acme");
@@ -1128,6 +1143,103 @@ describe("a making that goes on", () => {
       refused: false,
       said: expect.stringContaining("soylent is made whole"),
     });
+  });
+});
+
+describe("a making whose end is not what it looks like", () => {
+  it("is said made where the answer to its last statement was lost, and once in the record", {
+    timeout: MAKING_MS,
+  }, async () => {
+    const { config, control } = deployment;
+    // Everything reaches the database, and is done there: the one answer lost on the way back is
+    // the commit's of the transaction that says the workspace made.
+    const query = Client.prototype.query;
+    const marking = new WeakSet<Client>();
+    let lost = 0;
+    const spy = vi.spyOn(Client.prototype, "query").mockImplementation(function (
+      this: Client,
+      ...asked: unknown[]
+    ) {
+      const [first] = asked;
+      const text = String(
+        typeof first === "object" && first !== null && "text" in first ? first.text : first,
+      );
+      const answer: unknown = Reflect.apply(query, this, asked);
+      if (text.startsWith('update "workspaces" set "state"')) {
+        marking.add(this);
+      }
+      if (text !== "commit" || !marking.has(this)) {
+        return answer;
+      }
+      lost += 1;
+      return Promise.resolve(answer).then(() => {
+        throw new Error("Query read timeout");
+      });
+    } as typeof query);
+    try {
+      expect(
+        await runWorkspaceAdmin(
+          config,
+          ["workspace", "new", "stark", "ada", "--host", "stark.console.example.com"],
+          { control },
+        ),
+      ).toEqual({
+        refused: false,
+        said: "stark is made, and answers at stark.console.example.com: ada is let in, and made its administrator at the first sign-in",
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(lost).toBe(1);
+    const row = await findWorkspaceRow(control, { slug: "stark" });
+    expect(row).toMatchObject({ state: "active" });
+    const acts = (await listOperatorActs(control)).filter((act) => act.workspaceId === row?.id);
+    expect(acts.map((act) => act.outcome)).toEqual(["done"]);
+  });
+
+  it("stops at a workspace somebody is in, and leaves who administers it to them", {
+    timeout: MAKING_MS,
+  }, async () => {
+    const { config, control } = deployment;
+    const row = await findWorkspaceRow(control, { slug: "globex" });
+    const keys = row === undefined ? undefined : openWorkspaceKeys(config, row);
+    if (row === undefined || keys === undefined) {
+      throw new Error("the workspace is not there");
+    }
+    const board = createDatabase({ connectionString: keys.databaseUrl, maxConnections: 1 });
+    const registry = new Client({
+      connectionString: deployment.adminUrlOf(deployment.controlDatabase),
+    });
+    await registry.connect();
+    try {
+      const { id } = await ensureWorkspace(board, { name: "unused", now, rename: false });
+      const waiting = (await listAdministrators(board, id)).waiting;
+      expect(waiting).toHaveLength(1);
+      await savePerson(board, {
+        workspaceId: id,
+        host: "gh",
+        account: { hostAccountId: "77", login: "grace", name: undefined, avatarUrl: undefined },
+        source: "listed",
+        now,
+      });
+      // A row said half made by hand, over a workspace that people are in.
+      await registry.query("update workspaces set state = 'making' where id = $1", [row.id]);
+      expect(
+        await runWorkspaceAdmin(
+          config,
+          ["workspace", "new", "globex", "mallory", "--host", row.host, "--name", row.name],
+          { control },
+        ),
+      ).toEqual({
+        refused: true,
+        said: "globex is half made, and served to nobody: it stopped at its administrator: somebody is in it already, though it was never served: who administers it is not changed by a making. Run the same words again once that is mended",
+      });
+      expect((await listAdministrators(board, id)).waiting).toEqual(waiting);
+    } finally {
+      await registry.query("update workspaces set state = 'active' where id = $1", [row.id]);
+      await registry.end();
+      await board.close();
+    }
   });
 });
 

@@ -220,6 +220,8 @@ describe("a deployment that holds several workspaces", () => {
       "postgres://user@db.internal:5432/control",
       "postgres://user:not-a-real-password@db.internal:5432",
       "postgres://user:not-a-real-password@db.internal:5432/",
+      // More than a database after the host.
+      "postgres://user:not-a-real-password@db.internal:5432/control/other",
       // Who signs in, or to what, said a second time among the parameters.
       "postgres://user:not-a-real-password@db.internal/control?user=other",
       "postgres://user:not-a-real-password@db.internal/control?password=not-a-real-password",

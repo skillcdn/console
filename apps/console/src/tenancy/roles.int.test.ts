@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import process from "node:process";
+import { Client } from "pg";
 import { pino } from "pino";
 import { describe, expect, it } from "vitest";
 import { ConfigError } from "../config/config.js";
@@ -14,6 +15,8 @@ import { MIGRATE_USAGE, runWorkspacesRole, VERIFY_USAGE } from "./roles.js";
 // does over it, and that none treats it as a board's.
 
 const deployment = deploymentOf(process.env.TEST_DATABASE_URL, { migrated: false });
+/** One whose address signs in as a superuser of the server, before anything ran over it. */
+const almighty = deploymentOf(process.env.TEST_DATABASE_URL, { migrated: false, superuser: true });
 const LATEST = latestMigration()?.tag ?? "none";
 
 /** A logger that keeps what it was told, a line an entry. */
@@ -81,6 +84,24 @@ describe("the roles of a deployment that holds several workspaces", () => {
         said: "the control database is not reachable, or does not hold this build's schema yet (0000_control): run migrate first",
       },
     );
+  });
+
+  it("migrate writes nothing where the control database's role is a superuser", async () => {
+    const { logger, lines } = logged();
+    const refused = runWorkspacesRole(almighty.config, logger, "migrate", []);
+    await expect(refused).rejects.toBeInstanceOf(ConfigError);
+    await expect(refused).rejects.toThrow("the control database's role is a superuser");
+    expect(lines).toEqual([]);
+    const session = new Client({ connectionString: almighty.adminUrlOf(almighty.controlDatabase) });
+    await session.connect();
+    try {
+      const { rows } = await session.query(
+        "select (select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname !~ '^pg_' and n.nspname <> 'information_schema') as relations, (select array_agg(nspname::text order by 1) from pg_namespace where nspname !~ '^pg_' and nspname <> 'information_schema') as schemas",
+      );
+      expect(rows).toEqual([{ relations: 0, schemas: ["public"] }]);
+    } finally {
+      await session.end();
+    }
   });
 
   it("migrate brings the control database to this build's schema and closes it to every other role", async () => {
