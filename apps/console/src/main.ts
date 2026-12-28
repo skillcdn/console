@@ -1,7 +1,7 @@
 import process from "node:process";
 import { ConfigError, holdsWorkspaces, loadDeployment } from "./config/config.js";
 import { createLogger } from "./logger.js";
-import { migrateStep, ROLES, type Role, selectRole } from "./roles.js";
+import { IMAGE_EXIT, migrateStep, ROLES, type Role, selectRole } from "./roles.js";
 import { shutdownSignal } from "./stop.js";
 
 // The one entry point of the image: the first argument selects the role (ADR-0002). Exit
@@ -9,10 +9,10 @@ import { shutdownSignal } from "./stop.js";
 // internal failure, and 1 where `verify` found a transcript that does not hold, `migrate
 // reseal` left a value under the secret before, `migrate` left a workspace of a deployment that
 // holds several behind (ADR-0369), or `admin` refused what it was asked.
-const EXIT_BROKEN = 1;
-const EXIT_USAGE = 64;
-const EXIT_CONFIG = 78;
-const EXIT_FAILURE = 70;
+const EXIT_BROKEN = IMAGE_EXIT.refused;
+const EXIT_USAGE = IMAGE_EXIT.usage;
+const EXIT_CONFIG = IMAGE_EXIT.configuration;
+const EXIT_FAILURE = IMAGE_EXIT.failure;
 
 async function run(role: Role, args: readonly string[]): Promise<void> {
   // The roles that run until they are stopped are listened for here, before anything of theirs

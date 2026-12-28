@@ -11,6 +11,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { apiOf, errorOf, fromPages } from "./testing/api.js";
 import { pluginsOn } from "./testing/plugin-console.js";
 import { VAULT_PLUGIN_DIR } from "./testing/plugins.js";
+import { expectRecorded } from "./testing/surface.js";
 
 // What holds on every route of the API that changes something, asked of the routes as they are
 // registered: a body larger than the route can hold is refused before it is read, and a request
@@ -79,6 +80,9 @@ const OF_NOBODY = [
   "GET /api/v1/plugin-runtime/assets/:file",
 ];
 
+/** What a platform asks to know whether the image runs and whether it is ready. */
+const PROBES = ["/healthz", "/readyz"];
+
 /** The routes that change something, by method and path, each once. */
 const writes = (): readonly { readonly method: string; readonly path: string }[] => {
   const found = new Map(
@@ -96,6 +100,31 @@ const pathOf = (path: string) =>
     .replace(`${REST_ROUTES.projects}/:key`, IN)
     .replace(`${REST_ROUTES.plugins}/:key`, pluginPath("vault"))
     .replace(/:\w+(?:\{[^}]*\})?/g, "none");
+
+describe("the surface of the API", () => {
+  it("answers at the routes that are recorded, by method and path", async () => {
+    // What a program and the image's keeper go by: the API, and the two probes. What stands
+    // before the routes (`*`, `/api/*`) is none of them; a route for every method is a
+    // plugin's endpoint, said as ANY.
+    const routes = new Set(
+      h.app.routes
+        .filter(({ path }) => path.startsWith("/api/v1/") || PROBES.includes(path))
+        .map(({ method, path }) => `${method === "ALL" ? "ANY" : method} ${path}`),
+    );
+    // Fewer, and the routes are not read as they are registered.
+    expect(routes.size).toBeGreaterThan(200);
+    await expectRecorded(
+      "routes",
+      [
+        "The routes of the REST API and the image's two probes as the app registers them",
+        "(src/http): each by its method and its path, a segment that stands for a name behind a",
+        "colon. What a route takes and answers is held by the snapshot of the schemas",
+        "(scripts/rest-schemas.snapshot.json), and is not written here a second time.",
+      ],
+      [...routes].sort(),
+    );
+  });
+});
 
 describe("a request that carries a session", () => {
   it("changes nothing unless it comes from the console's own pages, on any route", async () => {

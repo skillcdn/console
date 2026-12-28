@@ -550,6 +550,23 @@ export class ConfigError extends Error {
 
 export type Environment = Readonly<Record<string, string | undefined>>;
 
+/**
+ * The variables the image reads, as the schema above names them: each with whether the image
+ * starts without it, and whether it may arrive as `NAME_FILE`. For the record of what a release
+ * keeps (`surface/image.txt`, docs/specs/stability.md), and for nothing that runs.
+ */
+export function environmentNames(): readonly {
+  readonly name: string;
+  readonly required: boolean;
+  readonly file: boolean;
+}[] {
+  return Object.entries(environmentSchema.shape).map(([name, schema]) => ({
+    name,
+    required: !schema.safeParse(undefined).success,
+    file: (SECRET_NAMES as readonly string[]).includes(name),
+  }));
+}
+
 /** Resolves `NAME_FILE` into `NAME` so that container secret mounts work. */
 function withSecretFiles(
   environment: Environment,

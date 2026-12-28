@@ -1,0 +1,553 @@
+# The console command as it declares itself (src/cli/cli.ts, src/cli/help.ts): every
+# command of the dispatch, every form of a command by its words up to the first option,
+# and each option under the form that takes it; the options every command takes; what a
+# run exits with; and the same of console-plugin. An option not listed is refused.
+
+command abandon
+command agent
+command agents
+command answer
+command ask
+command categories
+command category
+command comment
+command decision
+command decisions
+command desk
+command doc
+command docs
+command fail
+command file
+command finish
+command goal
+command goals
+command hand-in
+command login
+command logins
+command logout
+command manager
+command member
+command members
+command notifications
+command notify
+command people
+command person
+command plugin
+command plugins
+command project
+command projects
+command report
+command rules
+command run
+command runner
+command runs
+command secret
+command secrets
+command serve
+command skill
+command skills
+command take
+command task
+command tasks
+command team
+command teams
+command use
+command whoami
+command work
+command workspace
+
+console abandon
+console abandon --file
+console abandon --run
+console abandon --summary
+console agent <handle|me>
+console agent <handle|me> --account
+console agent <handle|me> --avatar
+console agent <handle|me> --day-end
+console agent <handle|me> --day-start
+console agent hear
+console agent hear --default
+console agent hear --gathered
+console agent hear --now
+console agent hear --off
+console agent interrupt|stop|restart <handle>
+console agent interrupt|stop|restart <handle> --file
+console agent invite <handle>
+console agent invite <handle> --out
+console agent invite <handle> --revoke
+console agent listen
+console agent listen --off
+console agent messages <source>:<conversation>[:<thread>]
+console agent messages <source>:<conversation>[:<thread>] --after
+console agent messages <source>:<conversation>[:<thread>] --limit
+console agent new <handle>
+console agent new <handle> --convert
+console agent new <handle> --host
+console agent new <handle> --login
+console agent new <handle> --manager
+console agent new <handle> --name
+console agent new <handle> --seed
+console agent new <handle> --title
+console agent reset <handle>
+console agent reset <handle> --file
+console agent reset me "<why>"
+console agent reset me "<why>" --file
+console agent say <source>:<conversation>[:<thread>]
+console agent say <source>:<conversation>[:<thread>] --again
+console agent say <source>:<conversation>[:<thread>] --private
+console agent say <source>:<conversation>[:<thread>] --seen
+console agent say <source>:<conversation>[:<thread>] --thread
+console agent secret <handle> <name>
+console agent secret <handle> <name> --approve
+console agent secret <handle> <name> --expires
+console agent secret <handle> <name> --file
+console agent secret <handle> <name> --host
+console agent secret <handle> <name> --note
+console agent secret <handle> <name> --offer
+console agent secret <handle> <name> --remove
+console agent secret <handle> <name> --revoke
+console agent secret <handle> <name> --within
+console agent secrets <handle>
+console agent secrets <handle> --approved
+console agent secrets <handle> --offered
+console agent set <handle>
+console agent set <handle> --effort
+console agent set <handle> --model
+console agent setup
+console agent setup --browser
+console agent setup --code
+console agent setup --console
+console agent setup --desk
+console agent setup --driver
+console agent setup --guide
+console agent setup --new-desk
+console agent setup --no-browser
+console agent setup --no-service
+console agent setup --refresh
+console agent setup --service
+console agent signals <handle|me>
+console agent signals <handle|me> --before
+console agent signals <handle|me> --files
+console agent signals <handle|me> --limit
+console agent tell <handle> "<words>"
+console agent tell <handle> "<words>" --file
+console agent tell <handle> "<words>" --waits
+console agent turns <handle|me>
+console agent turns <handle|me> --before
+console agent turns <handle|me> --limit
+console agent turns <handle|me> --since
+console agent wake <handle>
+console agent wake <handle> --file
+console agent wake me
+console agent wake me --at
+console agent wake me --cancel
+console agent wake me --file
+console agent wake me --in
+console agent wake me --key
+console agent wake me --on
+console agents
+console answer <id>
+console answer <id> --file
+console answer <id> --note
+console answer <id> --option
+console answer <id> --own
+console ask "<question>"
+console ask "<question>" --attach
+console ask "<question>" --body
+console ask "<question>" --file
+console ask "<question>" --option
+console ask "<question>" --run
+console ask "<question>" --task
+console ask "<question>" --to
+console ask "<question>" --wait
+console categories
+console category edit <key>
+console category edit <key> --color
+console category edit <key> --name
+console category new <key> "<name>"
+console category new <key> "<name>" --color
+console category remove <key>
+console comment <number|id>
+console comment <number|id> "<markdown>"
+console comment <number|id> "<markdown>" --attach
+console comment <number|id> -
+console comment <number|id> --file
+console decision <id>
+console decision <id> --file
+console decision <id> --outcome
+console decision <id> --to
+console decision <id> --wait
+console decisions
+console decisions --limit
+console decisions --mine
+console decisions --offset
+console decisions --open
+console decisions --raised
+console desk
+console desk --web
+console desk check
+console doc <path>
+console doc <path> --version
+console doc <path> --versions
+console doc archive <path>
+console doc attach <path> <file>
+console doc attach <path> <file> --label
+console doc restore <path>
+console doc write <path>
+console doc write <path> --base
+console doc write <path> --body
+console doc write <path> --file
+console doc write <path> --title
+console docs
+console docs --archived
+console docs --search
+console fail
+console fail --file
+console fail --run
+console fail --summary
+console file <id>
+console file <id> --decision
+console file <id> --out
+console file <id> --preview
+console finish
+console finish --file
+console finish --run
+console finish --summary
+console goal <id>
+console goal edit <id>
+console goal edit <id> --body
+console goal edit <id> --category
+console goal edit <id> --due
+console goal edit <id> --file
+console goal edit <id> --starts
+console goal edit <id> --state
+console goal edit <id> --title
+console goal new "<title>"
+console goal new "<title>" --body
+console goal new "<title>" --category
+console goal new "<title>" --due
+console goal new "<title>" --file
+console goal new "<title>" --starts
+console goal new "<title>" --state
+console goals
+console goals --category
+console goals --limit
+console goals --offset
+console goals --search
+console goals --state
+console hand-in <https url | file path>
+console hand-in <https url | file path> --label
+console hand-in <https url | file path> --run
+console login
+console login --agent
+console login --default
+console login --self
+console login --token-stdin
+console login --url
+console login --wait
+console logins
+console logout
+console logout --account
+console logout --url
+console manager
+console member add <member>
+console member add <member> --project
+console member add <member> --role
+console member remove <member>
+console member role <member> <owner|member>
+console members
+console notifications
+console notifications --limit
+console notifications --offset
+console notifications --read
+console notifications --read-all
+console notifications --unread
+console notify
+console notify --off
+console notify --on
+console notify --own-agents
+console notify --project-off
+console notify --project-on
+console notify --reset
+console people
+console person add <login>
+console person add <login> --host
+console person deactivate <member>
+console person email <member> <address|none>
+console person erase
+console person erase --for-good
+console person erase --writer
+console person erase <member>
+console person erase <member> --for-good
+console person manager <member> <manager|none>
+console person reactivate <member>
+console person remove <login>
+console person role <member> <admin|member>
+console person title <member> "<title>"|none
+console plugin <key>
+console plugin <key> <command>
+console plugin <key> <command> --file
+console plugin <key> <command> --run
+console plugin <key> capabilities
+console plugin <key> capabilities --consent
+console plugin <key> close-notice <notice>
+console plugin <key> disable
+console plugin <key> enable
+console plugin <key> enable --board
+console plugin <key> enable --consent
+console plugin <key> enable --projects
+console plugin <key> enable --set
+console plugin <key> events
+console plugin <key> events --kind
+console plugin <key> events --limit
+console plugin <key> events --offset
+console plugin <key> grant <role>
+console plugin <key> grant <role> --everyone
+console plugin <key> grant <role> --person
+console plugin <key> grant <role> --plugin
+console plugin <key> grant <role> --project
+console plugin <key> grant <role> --team
+console plugin <key> help
+console plugin <key> records <collection>
+console plugin <key> records <collection> --after
+console plugin <key> records <collection> --archived
+console plugin <key> records <collection> --limit
+console plugin <key> records <collection> --order
+console plugin <key> records <collection> --project
+console plugin <key> records <collection> --search
+console plugin <key> records <collection> --versions
+console plugin <key> records <collection> --where
+console plugin <key> revoke <grant id>
+console plugin <key> secret <name>
+console plugin <key> secret <name> --key
+console plugin <key> secret <name> --remove
+console plugin <key> settings
+console plugin <key> settings --set
+console plugin <key> skill
+console plugin <key> skill --file
+console plugin <key> skill --limit
+console plugin <key> skill --offset
+console plugin <key> skill <path>
+console plugin <key> skills
+console plugin <key> skills --cursor
+console plugin <key> skills --limit
+console plugin <key> skills --path
+console plugin <key> skills --search
+console plugins
+console project <key>
+console project archive <key>
+console project edit <key>
+console project edit <key> --name
+console project icon <key>
+console project icon <key> --remove
+console project icon <key> <file>
+console project new <key> "<name>"
+console project new <key> "<name>" --color
+console project new <key> "<name>" --description
+console project new <key> "<name>" --file
+console project new <key> "<name>" --glyph
+console project new <key> "<name>" --skills
+console project new <key> "<name>" --symbol
+console project new <key> "<name>" --visibility
+console project pack-token <key>
+console project pack-token <key> --connect
+console project pack-token <key> --remove
+console project pack-token <key> --stdin
+console project restore <key>
+console projects
+console projects --archived
+console report
+console report -
+console report - --run
+console report --file
+console report --run
+console report <markdown>
+console report <markdown> --run
+console rules
+console rules write
+console rules write --base
+console rules write --body
+console rules write --file
+console rules write --workspace
+console run
+console run --task
+console run <id>
+console runner
+console runner browser
+console runner browser --window
+console runs
+console runs --limit
+console runs --mine
+console runs --offset
+console runs --open
+console runs --task
+console secret
+console secret --accept
+console secret --as
+console secret --decline
+console secret --replace
+console secret <name>
+console secret <name> --code
+console secret <name> --copy
+console secret <name> --expires
+console secret <name> --file
+console secret <name> --from-clipboard
+console secret <name> --host
+console secret <name> --remove
+console secret <name> --set
+console secrets
+console secrets --offered
+console serve
+console serve --port
+console serve --records
+console skill
+console skill --file
+console skill --limit
+console skill --offset
+console skill <path>
+console skill <path> --cursor
+console skill note
+console skill note --none
+console skill note <id>
+console skill note <id> --done
+console skill note <id> --drop
+console skill note <path> "<what a run showed>"|-
+console skills
+console skills --all
+console skills --code
+console skills --cursor
+console skills --format
+console skills --full
+console skills --grep
+console skills --heading
+console skills --kinds
+console skills --limit
+console skills --mine
+console skills --notes
+console skills --offset
+console skills --out
+console skills --path
+console skills --rows
+console skills --search
+console skills <folder|file>
+console skills <folder|file> --cursor
+console skills <folder|file> --limit
+console take <number|id>
+console take <number|id> --agent
+console take <number|id> --over
+console take <number|id> --rules
+console task <number|id>
+console task <number|id> --brief
+console task archive
+console task archive --goal
+console task archive <number|id>
+console task back <number|id> "<markdown>"
+console task back <number|id> "<markdown>" --file
+console task edit <number|id>
+console task edit <number|id> --body
+console task edit <number|id> --category
+console task edit <number|id> --due
+console task edit <number|id> --file
+console task edit <number|id> --goal
+console task edit <number|id> --parent
+console task edit <number|id> --priority
+console task edit <number|id> --reviewer
+console task edit <number|id> --starts
+console task edit <number|id> --state
+console task edit <number|id> --title
+console task edit <number|id> --worker
+console task follow <number|id>
+console task mute <number|id>
+console task new <title>
+console task new <title> --agent
+console task new <title> --body
+console task new <title> --category
+console task new <title> --due
+console task new <title> --file
+console task new <title> --goal
+console task new <title> --parent
+console task new <title> --priority
+console task new <title> --reviewer
+console task new <title> --rules
+console task new <title> --starts
+console task new <title> --state
+console task new <title> --take
+console task new <title> --worker
+console task pass <number|id>
+console task pass <number|id> --file
+console task restore <number|id>
+console tasks
+console tasks --archived
+console tasks --category
+console tasks --due
+console tasks --goal
+console tasks --limit
+console tasks --mine
+console tasks --offset
+console tasks --open
+console tasks --search
+console tasks --state
+console tasks --unassigned
+console team add <key> <member>
+console team drop <key> <member>
+console team new <key> "<name>"
+console team remove <key>
+console team rename <key> "<new name>"
+console teams
+console use <key>
+console use <key> --account
+console use <key> --url
+console whoami
+console work
+console work --person
+console workspace
+console workspace edit
+console workspace edit --domain
+console workspace edit --handle
+console workspace edit --language
+console workspace edit --people-visibility
+console workspace edit --service
+console workspace edit --time-zone
+console workspace edit --week-start
+console workspace pack-keeper
+console workspace pack-keeper --round
+console workspace pack-keeper <member|none>
+console workspace pack-keeper <member|none> --round
+console workspace pack-token
+console workspace pack-token --connect
+console workspace pack-token --remove
+console workspace pack-token --stdin
+console workspace public
+console workspace public --contact
+console workspace public --policy-link
+console workspace public --sign-in-link
+console workspace public --sign-in-note
+
+console <command> --account
+console <command> --json
+console <command> --project
+console <command> --url
+console <command> --help
+console --version
+console help
+
+console exits 0 (ok)
+console exits 1 (failed)
+console exits 2 (usage)
+console exits 3 (waiting)
+console exits 4 (incompatible)
+
+console-plugin check
+console-plugin init <dir>
+console-plugin init <dir> --console
+console-plugin init <dir> --directory
+console-plugin init <dir> --key
+console-plugin init <dir> --languages
+console-plugin init <dir> --name
+console-plugin init <dir> --package
+console-plugin init <dir> --repository
+console-plugin --version
+console-plugin help
+console-plugin exits 0 (ok)
+console-plugin exits 1 (failed)
+console-plugin exits 2 (usage)

@@ -8,6 +8,15 @@ export const ROLES = ["api", "worker", "migrate", "verify", "admin"] as const;
 
 export type Role = (typeof ROLES)[number];
 
+/**
+ * What a role exits with beside 0, which the image keeps (docs/specs/stability.md): 1 where
+ * `verify` found a transcript that does not hold, `migrate reseal` left a value under the
+ * secret before, `migrate` left a workspace behind, or `admin` refused what it was asked; 64
+ * for words it does not read; 70 for a failure of its own; 78 for a configuration it cannot
+ * run with.
+ */
+export const IMAGE_EXIT = { refused: 1, usage: 64, failure: 70, configuration: 78 } as const;
+
 export type RoleSelection =
   | { readonly ok: true; readonly role: Role; readonly args: readonly string[] }
   | { readonly ok: false; readonly reason: "missing" | "unknown" };

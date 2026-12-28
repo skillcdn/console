@@ -1,0 +1,17 @@
+# The variables the command and the runner read of the environment by name, as their
+# sources read them (src/cli, src/runner). The console's own begin CONSOLE_ and are kept
+# by name and meaning; the others are the system's, read to find a place or a program.
+
+CONSOLE_PROJECT
+CONSOLE_RUNNER_KEEPER
+CONSOLE_TOKEN
+CONSOLE_URL
+
+CLAUDECODE
+MANAGERPID
+PATH
+SystemRoot
+WAYLAND_DISPLAY
+XDG_CONFIG_HOME
+XDG_RUNTIME_DIR
+XPC_SERVICE_NAME

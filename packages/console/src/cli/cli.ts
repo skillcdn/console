@@ -507,7 +507,7 @@ type OptionSpec = Readonly<
   Record<string, { readonly type: "string" | "boolean"; readonly multiple?: boolean }>
 >;
 
-const GLOBAL_OPTIONS: OptionSpec = {
+export const GLOBAL_OPTIONS: OptionSpec = {
   json: { type: "boolean" },
   url: { type: "string" },
   account: { type: "string" },

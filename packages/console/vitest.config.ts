@@ -11,6 +11,10 @@ const RUNNER = ["src/runner/**/*.test.ts"];
 export default defineConfig({
   test: {
     exclude: ["**/node_modules/**", "**/dist/**", "template/**"],
+    // The records of what a release keeps (`surface/`, docs/specs/stability.md) are written by
+    // `pnpm surface:write` and by nothing else: a plain run compares, and fails where a record
+    // is not there.
+    update: "none",
     // Some tests here start a process, write a tree of files or draw a picture pixel by pixel.
     // `pnpm check` runs every workspace's tests at once, and on a machine busy with that each
     // has taken longer than the five seconds a test gets by default, a different one each run.

@@ -20,6 +20,11 @@
       "outputs": [],
       "passThroughEnv": ["TEST_DATABASE_URL", "TEST_S3_URL"]
     },
+    "surface:write": {
+      "dependsOn": ["^build", "build"],
+      "cache": false,
+      "passThroughEnv": ["TEST_DATABASE_URL", "TEST_S3_URL"]
+    },
     "dev": {
       "dependsOn": ["build"],
       "cache": false,

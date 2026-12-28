@@ -43,6 +43,9 @@
     "check:icons": "node --test scripts/icons.test.mjs && node scripts/icons.mjs --check",
     "check:rest": "turbo run build --filter=@skillcdn/console && node --test scripts/check-rest-compat.test.mjs && node scripts/check-rest-compat.mjs",
     "snapshot:rest": "turbo run build --filter=@skillcdn/console && node scripts/check-rest-compat.mjs --write",
+    "surface:write": "turbo run surface:write"
+  },
+  "devDependencies": {
     "@biomejs/biome": "^2.6.11",
     "@changesets/changelog-github": "^2.0.0",
     "@changesets/cli": "^3.2.0",

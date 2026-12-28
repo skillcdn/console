@@ -51,6 +51,16 @@ Why: nothing else holds the contract to the floors, so a floor forgotten ships a
 Rejected: comparing TypeScript types, since what passes is JSON and the schemas are what both sides parse; a snapshot of example answers, one shape where a schema shows every one; failing on every change, additions included, which would be noise; a mark of the version each field came with, since the floors say the versions.
 Spec: [versions.md](../specs/versions.md), "The contract, held to a snapshot".
 
+## ADR-0340: The names a release keeps are recorded a line each, and a test holds each record to the code
+
+What a program, an agent account, a plugin and an operator go by is written down in `surface/` of the workspace that declares it, one name a line: the command's words, forms, options and exit codes, the variables it reads, the keys of `runner.json` with the modules and the skills,
+the manifest, the capabilities, the bridge and the refusals of a plugin, the routes, and the roles, exit codes and variables of the image.
+A test prints each record from what the code declares, a schema, the dispatch, the usage lines of the help, a registry, the router, and fails on a difference; a plain run writes nothing, and `pnpm surface:write` writes the records again.
+A test holds the options the usage lines name to those the sources hand the parser.
+Why: the REST snapshot (ADR-0043) holds what passes over the API and nothing else, so a command renamed, an option dropped or a variable no longer read failed no test; a record makes it a line of a diff, seen in review beside the changelog entry it asks for.
+Rejected: one table of options the parser reads, since each command parsing its own is what refuses another's option (ADR-0167); records under `docs/`, which a pack serves as pages; failing on every line gone, since the check cannot know what the line before announced, so review decides, with the marks (ADR-0341); recording what a name means, which its tests say.
+Spec: [stability.md](../specs/stability.md), "How it is held".
+
 ## ADR-0167: The commands are one table, their help is in layers within bounds, and a mistake gets a sentence
 
 The commands are one table, grouped by who runs them, which is the list `console help` prints; a test holds every command to one row of it and to a page.

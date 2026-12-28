@@ -12,6 +12,7 @@
     "build": "tsc -b tsconfig.build.json && vite build --config web/vite.config.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",
+    "surface:write": "vitest run src/surface.test.ts src/every-route.int.test.ts -t surface -u",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "dev:plugins": "tsx src/testing/preview-console.ts",
     "dev:live": "tsx src/testing/preview-console.ts --live",

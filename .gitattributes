@@ -2,3 +2,6 @@
 # turns line ends into CRLF, the default of Git for Windows, would hand bash a script that it
 # cannot run (deploy/install.sh, which the skill trying-a-console runs on such a machine).
 *.sh text eol=lf
+# A record of what a release keeps (docs/specs/stability.md) is compared with what a test prints,
+# line feeds and all: checked out with line feeds on every system, as the test writes it.
+**/surface/*.txt text eol=lf

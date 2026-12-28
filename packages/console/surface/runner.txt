@@ -1,0 +1,81 @@
+# An agent account's machine as the runner declares it (src/runner): the keys of a
+# desk's runner.json as its schema takes them, a key of a list's items under [] and of a
+# map under *; the modules the package ships, which those keys and a setup name; the
+# files a desk is written with; and the skills the package ships, by their names.
+
+runner.json autosave
+runner.json browser
+runner.json browser = "headless" | "window" | "chrome" | "none"
+runner.json channels
+runner.json cloud
+runner.json cloud.environment
+runner.json cloud.repository
+runner.json cloud.session
+runner.json conversation
+runner.json conversation = "continuous" | "daily" | "weekly"
+runner.json driver
+runner.json gather
+runner.json gather.every
+runner.json gather.outsiders
+runner.json gather.outsiders.day
+runner.json gather.outsiders.every
+runner.json gather.outsiders.hour
+runner.json jobs
+runner.json jobs[].again
+runner.json jobs[].every (required)
+runner.json jobs[].name (required)
+runner.json jobs[].run (required)
+runner.json jobs[].timeout
+runner.json jobs[].wake
+runner.json jobs[].wake = "failure" | "output" | "either"
+runner.json permissions
+runner.json product
+runner.json product.args
+runner.json product.command (required)
+runner.json secrets
+runner.json secrets.env
+runner.json secrets.files
+runner.json status
+runner.json status = false
+runner.json status.after
+runner.json status.limited
+runner.json status.limited.back
+runner.json status.limited.emoji
+runner.json status.limited.text
+runner.json status.thinking
+runner.json status.thinking.emoji
+runner.json status.thinking.text
+runner.json status.working
+runner.json status.working.emoji
+runner.json status.working.text
+runner.json wake
+
+driver acp
+driver claude
+driver claude-cloud
+driver codex
+driver codex-cloud
+wake source console
+wake source discord
+wake source slack
+service launchd
+service launchd-daemon
+service systemd-user
+service task-scheduler
+boundary os-user
+
+desk .gitignore
+desk AGENTS.md
+desk CLAUDE.md
+desk README.md
+desk runner.json
+
+skill building-a-console
+skill building-a-plugin
+skill deploying-a-console
+skill keeping-a-desk
+skill keeping-the-pack
+skill planning-the-board
+skill running-an-agent
+skill trying-a-console
+skill working-the-board

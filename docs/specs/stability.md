@@ -134,6 +134,11 @@ Three things come sooner than that.
 
 ## How it is held
 
+- **The names** a program, an agent account, a plugin and an operator go by are written down, one a line, in `surface/` of the workspace that declares them.
+  `packages/console/surface/` holds the commands with their forms, options and exit codes, the variables the command and the runner read, the keys of `runner.json` with the modules and the skills, and the manifest, the capabilities, the bridge and the refusals of a plugin;
+  `apps/console/surface/` holds the routes of the API, and the roles, the exit codes and the variables of the image.
+  A test prints each from what the code declares and fails where the two differ, so a change of a record is seen in review; `pnpm surface:write` writes the records again.
+  A line gone from a record takes something covered away, and its change carries the changelog entry the steps above ask for.
 - **What passes over the REST API** is every schema of the package, held to a snapshot both ways: what a side of an earlier release could no longer read or send fails `pnpm check` ([versions](versions.md#the-contract-held-to-a-snapshot)).
   It is taken again where a floor moves, and until 0.9.0 is published another change of that release may take it again, under a changeset that begins `Breaking:`.
 - **The changelog's marks and the floors** are held by `pnpm check` ([ADR-0341](../adr/repository.md)): a changeset that begins `Breaking:` is refused unless a `minor` one, which begins a line, is pending beside it;
@@ -143,6 +148,8 @@ Three things come sooner than that.
 - **A move between releases is tried on every change.**
   CI moves an installation of the release before, with work in it, up to the image of the change, and where that release is 0.9.0 or later runs it again on the migrated database, which is the way back.
 - **A release is published** only from a commit whose checks passed: the release workflow waits for them before it packs ([ADR-0343](../adr/deploy.md)).
+
+A record holds a name, not what the name means: that an option still does what it did is held by the tests of the thing and by whoever reviews the change.
 
 ## Where it is said, and where to ask
 

@@ -1,0 +1,174 @@
+# The contract of a plugin as the package declares it (src/plugin): the keys of
+# console-plugin.json as its schema takes them, a key of a list's items under [] and of a
+# map under *; the capabilities a manifest may ask for, those with a parameter by their
+# prefix; the majors of pluginApi this console serves; the parts definePlugin takes; what
+# a frame may ask of the page over the bridge; and what a call on a plugin is refused
+# with, by code and status.
+
+console-plugin.json agentNote
+console-plugin.json board
+console-plugin.json board.defaults
+console-plugin.json board.defaults.color
+console-plugin.json board.defaults.description (required)
+console-plugin.json board.defaults.glyph
+console-plugin.json board.defaults.key (required)
+console-plugin.json board.defaults.name (required)
+console-plugin.json board.needs (required)
+console-plugin.json board.needs = "required" | "optional" | "none"
+console-plugin.json capabilities
+console-plugin.json console
+console-plugin.json dataVersion
+console-plugin.json defaultRole
+console-plugin.json description (required)
+console-plugin.json grants
+console-plugin.json grants.*.roles (required)
+console-plugin.json grants.*.why (required)
+console-plugin.json key (required)
+console-plugin.json menu
+console-plugin.json menu.group (required)
+console-plugin.json menu.name
+console-plugin.json menu.order
+console-plugin.json migrations
+console-plugin.json name (required)
+console-plugin.json notices
+console-plugin.json notices[].action
+console-plugin.json notices[].capability
+console-plugin.json notices[].command
+console-plugin.json notices[].description (required)
+console-plugin.json notices[].glyph
+console-plugin.json notices[].image
+console-plugin.json notices[].key (required)
+console-plugin.json notices[].name (required)
+console-plugin.json notices[].page
+console-plugin.json notices[].roles
+console-plugin.json notices[].tell
+console-plugin.json notices[].to
+console-plugin.json notices[].to = "everyone" | "administrators" | "named"
+console-plugin.json notices[].tone
+console-plugin.json notices[].tone = "todo" | "info" | "warning"
+console-plugin.json optionalCapabilities
+console-plugin.json pages
+console-plugin.json pages[].capability
+console-plugin.json pages[].key (required)
+console-plugin.json pages[].level (required)
+console-plugin.json pages[].level = "workspace" | "project"
+console-plugin.json pages[].name (required)
+console-plugin.json pages[].roles
+console-plugin.json pages[].wide
+console-plugin.json pluginApi (required)
+console-plugin.json requires
+console-plugin.json roles
+console-plugin.json roles.*.description (required)
+console-plugin.json roles.*.follows
+console-plugin.json roles.*.follows = "reports"
+console-plugin.json roles.*.name (required)
+console-plugin.json server (required)
+console-plugin.json settingGroups
+console-plugin.json settingGroups[].description
+console-plugin.json settingGroups[].key (required)
+console-plugin.json settingGroups[].name (required)
+console-plugin.json settings
+console-plugin.json settings[].default
+console-plugin.json settings[].description
+console-plugin.json settings[].group
+console-plugin.json settings[].hosts
+console-plugin.json settings[].key (required)
+console-plugin.json settings[].keyed
+console-plugin.json settings[].keyed.max (required)
+console-plugin.json settings[].max
+console-plugin.json settings[].min
+console-plugin.json settings[].name (required)
+console-plugin.json settings[].of
+console-plugin.json settings[].of = "text" | "markdown" | "number" | "boolean" | "enum" | "day" | "time" | "person" | "project"
+console-plugin.json settings[].options
+console-plugin.json settings[].options[].name (required)
+console-plugin.json settings[].options[].value (required)
+console-plugin.json settings[].required
+console-plugin.json settings[].type (required)
+console-plugin.json settings[].type = "text" | "markdown" | "number" | "boolean" | "enum" | "day" | "time" | "person" | "project" | "secret" | "list"
+console-plugin.json settings[].use
+console-plugin.json settings[].use = "verify"
+console-plugin.json skills
+console-plugin.json store
+console-plugin.json store.homepage
+console-plugin.json store.icon
+console-plugin.json store.keywords
+console-plugin.json store.repository
+console-plugin.json web
+console-plugin.json widgets
+console-plugin.json widgets[].capability
+console-plugin.json widgets[].defaultSize
+console-plugin.json widgets[].defaultSize = "small" | "medium" | "large" | "wide" | "full"
+console-plugin.json widgets[].key (required)
+console-plugin.json widgets[].name (required)
+console-plugin.json widgets[].place (required)
+console-plugin.json widgets[].place = "home:top" | "home:bottom"
+console-plugin.json widgets[].roles
+console-plugin.json widgets[].size
+console-plugin.json widgets[].size = "third" | "half" | "full"
+console-plugin.json widgets[].sizes
+console-plugin.json widgets[].sizes[] = "small" | "medium" | "large" | "wide" | "full"
+
+capability board:decisions
+capability board:documents
+capability board:read
+capability board:tasks
+capability endpoints
+capability events:console
+capability events:plugins
+capability files
+capability jobs
+capability notifications:read
+capability outbound:webrtc
+capability people:accounts
+capability people:act
+capability people:read
+capability people:read:all
+capability people:read:email
+capability projects:read
+capability projects:read:all
+capability storage:sql
+capability outbound:<name>
+capability plugins:<name>
+
+pluginApi 1
+definePlugin api
+definePlugin collections
+definePlugin commands
+definePlugin endpoints
+definePlugin jobs
+definePlugin on
+definePlugin onDisable
+definePlugin onEnable
+definePlugin queries
+definePlugin upgrades
+
+bridge version 1
+bridge method command
+bridge method files.get
+bridge method files.put
+bridge method people.picture
+bridge method query
+bridge method records.get
+bridge method records.list
+bridge method records.versions
+bridge event command
+bridge event plugin
+bridge event records
+
+refusal plugin.conflict 409
+refusal plugin.disabled 409
+refusal plugin.failed 500
+refusal plugin.forbidden 403
+refusal plugin.invalid_args 400
+refusal plugin.needs_consent 409
+refusal plugin.not_found 404
+refusal plugin.rate_limited 429
+refusal plugin.required_by 409
+refusal plugin.requires 409
+refusal plugin.secret_unset 409
+refusal plugin.timeout 504
+refusal plugin.too_many 409
+refusal plugin.unavailable 503
+refusal project.archived 409
+refusal plugin.<key>.<code> 400
