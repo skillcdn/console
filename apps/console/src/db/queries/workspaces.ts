@@ -243,7 +243,8 @@ export async function setWorkspacePackToken(
  * configuration since. Several replicas starting together all upsert the same row. A workspace
  * made here starts with its categories (ADR-0019); the ones the migration found were seeded then.
  * A role that is configured with no name, as `migrate` is, says `rename: false`: the workspace
- * that is there keeps the name it has, and only one made here takes the name given.
+ * that is there keeps the name it has, and only one made here takes the name given. One that is
+ * there and called so already is read and not written.
  */
 export async function ensureWorkspace(
   database: Database,
@@ -254,6 +255,14 @@ export async function ensureWorkspace(
   },
 ): Promise<WorkspaceRecord> {
   const handle = drizzleOf(database);
+  const [there] = await handle
+    .select({ id: workspaces.id, name: workspaces.name })
+    .from(workspaces)
+    .where(eq(workspaces.key, DEFAULT_WORKSPACE_KEY))
+    .limit(1);
+  if (there !== undefined && (workspace.rename === false || there.name === workspace.name)) {
+    return there;
+  }
   const [row] = await handle
     .insert(workspaces)
     .values({ key: DEFAULT_WORKSPACE_KEY, name: workspace.name, updatedAt: workspace.now })

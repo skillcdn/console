@@ -782,6 +782,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   The provider's app lets any account of the provider authorize, not those of the operator's organization alone: who is in a workspace is listed in it.
   The command signs in at a workspace's own origin, as at one console.
   A suspended workspace still lets in whoever has signed in to it before: they read it, and nothing in it is changed, what it says of them included.
+  No agent is woken there, and none is handed a secret it keeps there: what an agent may still do elsewhere is ended where its credentials were made.
   Nobody signs in to it for the first time while it is suspended, listed or not, and the page says so.
 - **Not with it:** `ADMINS`, the organization's app at the git host (`GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_ORG`), `GOOGLE_WORKSPACE_DOMAIN` and `PLUGINS_DIR` stop the process at boot.
   Who is in a workspace is listed in it, so that no setting of the deployment lets anyone into all of them, and no plugin runs there yet.

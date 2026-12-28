@@ -69,6 +69,8 @@ describe("a suspended workspace", () => {
       ["OPTIONS", "/api/v1/tasks"],
       ["GET", "/api/v1/agents/me/signals"],
       ["GET", "/api/v1/agents/flora/signals"],
+      ["GET", "/api/v1/agents/me/secrets"],
+      ["GET", "/api/v1/agents/flora/secrets"],
       ["GET", "/api/v1/events/stream"],
       ["POST", "/auth/logout"],
       ["get", "/api/v1/tasks"],
@@ -97,6 +99,18 @@ describe("a suspended workspace", () => {
       ["PROPFIND", "/"],
     ] as const) {
       expect(refusedWhileSuspended(method, path), `${method} ${path}`).toBe(true);
+    }
+  });
+
+  it("hands no agent a secret of its own, however the path is written", () => {
+    for (const path of [
+      "/api/v1/agents/me/secrets/registry",
+      "/api/v1/agents/me/secrets/regi%73try",
+      "/api/v1/agents/me/secret%73/registry",
+      "/api/v1/agents/m%65/secrets/a.b_c-d",
+    ]) {
+      expect(refusedWhileSuspended("GET", path), path).toBe(true);
+      expect(refusedWhileSuspended("HEAD", path), path).toBe(true);
     }
   });
 

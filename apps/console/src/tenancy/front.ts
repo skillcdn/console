@@ -13,8 +13,16 @@ import { type Units, WorkspaceUnserved } from "./units.js";
 /** A request that asks for nothing to change. */
 const READS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);
 
-/** The read that hands an agent's runner what wakes it: refused in a workspace that is suspended, where no agent is woken. */
-const WAKING_READS: ReadonlySet<string> = new Set([`${REST_ROUTES.agents}/me/signals/stream`]);
+/** The read that hands an agent's runner what wakes it. */
+const OWN_SIGNALS = `${REST_ROUTES.agents}/me/signals/stream`;
+/** Before the name of a secret an agent account keeps, whose reading hands it out and is written down. */
+const OWN_SECRETS = `${REST_ROUTES.agents}/me/secrets/`;
+
+/**
+ * Whether a read sets an agent to work, which none does in a workspace that is suspended: what
+ * wakes it, and the secrets it works with elsewhere.
+ */
+const setsToWork = (path: string): boolean => path === OWN_SIGNALS || path.startsWith(OWN_SECRETS);
 
 /**
  * The host a request is for, as the registry keeps one, or nothing where it names none. `Host`
@@ -40,7 +48,7 @@ export function hostOfRequest(request: {
 
 /**
  * Whether a workspace that is suspended refuses the request: every one that asks for a change,
- * but signing out, and the read that would wake an agent. What is left reads the board and
+ * but signing out, and the reads that set an agent to work. What is left reads the board and
  * takes it away, which a suspended workspace still gives, and lets its people in to do so: the
  * steps of a sign-in in the workspace are reads by their method, its `login` and the reading of
  * the ticket the front door hands back (ADR-0362). What they write there is the workspace's to
@@ -54,10 +62,10 @@ export function refusedWhileSuspended(method: string, path: string): boolean {
     return !(verb === "POST" && path === AUTH_ROUTES.logout);
   }
   if (!path.includes("%")) {
-    return WAKING_READS.has(path);
+    return setsToWork(path);
   }
   try {
-    return WAKING_READS.has(decodeURIComponent(path));
+    return setsToWork(decodeURIComponent(path));
   } catch {
     return true;
   }

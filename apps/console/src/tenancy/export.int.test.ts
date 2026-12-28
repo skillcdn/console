@@ -208,8 +208,12 @@ describe("a workspace that leaves with everything", () => {
     expect(await runReseal(between, logger)).toMatchObject({ left: 0 });
     const after = await onTheCopy(row, databaseUrl, settings, undefined);
     expect(await readOn(after, row, of)).toEqual(allOf(of));
-    // The workspace it was copied from is read as before, suspended as it is.
-    expect(await readAtHost(inBucket.config, row.host, of)).toEqual(allOf(of));
+    // The workspace it was copied from is read as before, suspended as it is, and hands out no
+    // secret: the agent works with it on the copy now.
+    expect(await readAtHost(inBucket.config, row.host, of)).toEqual({
+      ...allOf(of),
+      secret: expect.stringContaining("workspace.suspended"),
+    });
   }, 180_000);
 
   it("takes its files along as rows where the deployment keeps no bucket, and what a console without the secret loses is what was sealed", async () => {

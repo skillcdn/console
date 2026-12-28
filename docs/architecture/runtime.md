@@ -77,7 +77,8 @@ Before every start and every pass it reads over the workspace's own session what
 An `api` with `WORKER_IN_PROCESS` does the same work over the registry it routes by, with units of the worker's own beside those that serve.
 The `api` role serves them from one HTTP server, routed by host (`src/tenancy/front.ts`, [ADR-0361](../adr/workspaces.md)): the host is read from `Host` and from nothing else of the request, whoever sends it, and every address the process writes, a link, a cookie or the way back from the front door, is made of the workspace's row and of no header.
 The origin of `PUBLIC_URL` is the front door, where people sign in; a workspace's host is answered by its unit; any other name, and a workspace being made or taken away, is answered `404` with nothing of a workspace in it.
-A suspended workspace is read: a request that asks for a change, other than signing out, is answered `403 workspace.suspended`, and so is the stream a runner reads its signals from.
+A suspended workspace is read: a request that asks for a change, other than signing out, is answered `403 workspace.suspended`, and so are the stream a runner reads its signals from and an agent account's reading of a secret of its own.
+No read writes there either: a session or a token is not noted as used, so a session ends when it would have and is begun again by signing in.
 Whoever has signed in to it before still signs in, a session being what ends, and the session is all that sign-in writes: what the workspace says of them stays as it stood, and the board is told nothing.
 Nobody signs in to it for the first time, listed or not: the page is told `sign_in=suspended`, and no person, listing or event is written.
 What was open in a workspace when it is suspended, such a stream among it, is let go: its state is part of what its unit was built for.

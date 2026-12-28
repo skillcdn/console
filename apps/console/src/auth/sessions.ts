@@ -199,6 +199,11 @@ export interface SessionsOptions {
   readonly historyMs: number;
   /** Whether the deployment is served over TLS, which is what the cookie is then bound to. */
   readonly secure: boolean;
+  /**
+   * Whether the workspace is suspended (ADR-0361): a request reads it, and its session is not
+   * noted as used, so that it ends when it would have ended and is begun again by signing in.
+   */
+  readonly suspended?: boolean | undefined;
 }
 
 export class Sessions {
@@ -342,7 +347,10 @@ export class Sessions {
     if (stillIn !== undefined && !stillIn(session.person)) {
       return session;
     }
-    if (now.getTime() - session.lastSeenAt.getTime() >= TOUCH_INTERVAL_MS) {
+    if (
+      this.#options.suspended !== true &&
+      now.getTime() - session.lastSeenAt.getTime() >= TOUCH_INTERVAL_MS
+    ) {
       // A session lives as long as it is used, and is noted as used from where. The answer
       // does not wait for the note.
       touchSession(database, session.id, {

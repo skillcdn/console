@@ -43,6 +43,8 @@ export interface TokensOptions {
   readonly limit: number;
   /** The most days a token may be good for, when the organization requires an expiry; else nothing. */
   readonly daysAtMost?: number | undefined;
+  /** Whether the workspace is suspended (ADR-0361): a request reads it, and its token is not noted as used. */
+  readonly suspended?: boolean | undefined;
 }
 
 export class Tokens {
@@ -119,9 +121,10 @@ export class Tokens {
     }
     const lastUsed = found.token.lastUsedAt;
     if (
-      lastUsed === undefined ||
-      now.getTime() - lastUsed.getTime() >= TOUCH_INTERVAL_MS ||
-      found.token.client !== client
+      this.#options.suspended !== true &&
+      (lastUsed === undefined ||
+        now.getTime() - lastUsed.getTime() >= TOUCH_INTERVAL_MS ||
+        found.token.client !== client)
     ) {
       // The answer does not wait for the note.
       touchToken(database, found.token.id, now, client).catch((error: unknown) => {

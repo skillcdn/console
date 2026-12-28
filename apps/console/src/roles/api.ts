@@ -222,7 +222,9 @@ export function createApi(
   readonly readings: MemberReadingJobs;
 } {
   const { database, clock, logger } = ports;
-  const workspace = workspaceResolver(database, clock, config.workspace.name);
+  // One that is suspended is read as it stands, and is not called by another name meanwhile.
+  const suspended = ports.suspended === true;
+  const workspace = workspaceResolver(database, clock, config.workspace.name, !suspended);
 
   // People sign in only where the deployment is configured for it and a provider can be asked
   // who they are. Everything that follows from it hangs off this one value: without it there
@@ -256,6 +258,7 @@ export function createApi(
       ttlMs: config.auth.sessionTtlMs,
       historyMs: config.auth.sessionHistoryMs,
       secure,
+      suspended,
     });
     const secrets = createSecrets(config.auth.secret, config.auth.previousSecret);
     if (config.auth.previousSecret !== undefined && !signInElsewhere) {
@@ -271,6 +274,7 @@ export function createApi(
       logger,
       limit: MAX_TOKENS_PER_PERSON,
       daysAtMost: config.auth.tokenDaysAtMost,
+      suspended,
     });
     // Read here: the narrowing of `config.auth` above does not reach into a callback.
     const domains = [...config.auth.domains];
@@ -322,7 +326,7 @@ export function createApi(
               logger,
               origin,
               secure,
-              suspended: ports.suspended === true,
+              suspended,
             }),
       // The sign-in page says under each button who gets in through it: the organization at the
       // git host, the Workspace domains, or only the logins an administrator listed.
