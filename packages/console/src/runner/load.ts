@@ -209,8 +209,8 @@ export function listedProcesses(out: string): ListedProcess[] {
  *
  * The system's own account, root, follows nothing: the first process of a machine is root's
  * and every account's processes hang under it, so all of them would read as root's doing.
- * What root runs under another account is counted when it ends, as on a machine that shows
- * an account its own processes alone.
+ * Another account's work is counted at its end where a process of root's waited for it, as
+ * for a login, a scheduled job or a service: whole, up to what the machine's cores did then.
  *
  * Nothing where the listing is longer than is read: cut, it would say of processes that are
  * there that they ended. `all` is how many processes the machine had.
@@ -395,7 +395,10 @@ function stayed(earlier: ListedProcess, later: ListedProcess, between: number): 
  * after it was last listed. That last part is what the processes that stayed were handed by
  * children they waited for, less what those children had used at the listing before; one that
  * nothing listed waited for, as one the system's first process took over, hands its time to
- * nobody here, and is left out of both. Where the system says nothing of ended children, a
+ * nobody here, and is left out of both. Where such a one ended in the same stretch as its
+ * parent, nothing says that the parent did not wait for it: what it had used before is taken
+ * off what the others were handed, and the stretch says less than was done, never more. Where
+ * the system says nothing of ended children, a
  * Mac, the time a process used after it was last listed is not counted: that of its last two
  * seconds as a rule, on every core it worked on, and of more where the listing before was
  * longer ago.
