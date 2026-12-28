@@ -202,8 +202,10 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
           handed.push(pid);
         }
       }
-      // All that is under one of those, the nearest first: looked for, and left as it was
-      // read. What was just read again was read after whatever is above it.
+      // All that is under one of those, the nearest first: looked for, and its times left as
+      // they were read, before those of the one above that was handed something. Who it is
+      // under is taken as its file says it now, which the next count goes by: its parent may
+      // be what ended. What was just read again was read after whatever is above it.
       const under = handed.flatMap((pid) => started.get(pid) ?? []);
       const seen = new Set<number>();
       for (let at = 0; at < under.length; at += 1) {
@@ -216,7 +218,11 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
         const was = there.get(one.pid);
         if (was !== undefined && !again.has(one.pid) && spare > 0) {
           spare -= 1;
-          await fileOf(was);
+          const said = await fileOf(was);
+          const parent = said === undefined ? undefined : linuxTimes(said)?.parent;
+          if (parent !== undefined) {
+            there.set(one.pid, { ...was, parent });
+          }
         }
       }
     }

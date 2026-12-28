@@ -1283,6 +1283,47 @@ describe("a look at the machine, by its system", () => {
       ]);
     });
 
+    it("goes by the parent a second look at a process's file says", async () => {
+      const OTHER = "502 730 710 4096 00:20:00 00:00:01 git\n";
+      const said: Record<string, string> = { ps: FIRST + COMMAND + OTHER };
+      const files: Record<string, string> = {
+        ...begun(),
+        "/proc/730/stat": stat(730, 710, 100, 0, 7002),
+      };
+      const linux = machineOf("linux", said, files);
+      let second = false;
+      const look = createLoadLook({
+        ...linux.machine,
+        read: async (path) => {
+          const read = await linux.machine.read(path);
+          if (second && linux.reads.length === 4) {
+            // The command is stopped once the build's file was read under its shell: the shell
+            // and the other child end at once, and the build is the first process's by then.
+            delete files["/proc/710/stat"];
+            delete files["/proc/730/stat"];
+            files["/proc/700/stat"] = SHELL_WAITED;
+            files["/proc/600/stat"] = stat(600, 1, 3000, 100, 100);
+            files["/proc/720/stat"] = stat(720, 600, 100_200, 0, 7001);
+          }
+          return read;
+        },
+      });
+      await look();
+      linux.tick(300_000, 20);
+      second = true;
+      linux.reads.length = 0;
+      expect((await look()).load.account.cpu).toBe(0);
+      expect(linux.reads.filter((path) => path === "/proc/720/stat")).toHaveLength(2);
+      // The build ends, three seconds of work after it was first read: the first process is
+      // handed all of it, and the thousand seconds counted of it before are taken off there.
+      second = false;
+      linux.tick(300_000, 20);
+      said.ps = FIRST;
+      delete files["/proc/720/stat"];
+      files["/proc/600/stat"] = stat(600, 1, 3000, 100 + 100_300, 100);
+      expect((await look()).load.account.cpu).toBe(1);
+    });
+
     it("looks for nothing again under a process that was handed nothing since it was read", async () => {
       // The runner's own listing program is always gone when the files are read, and was
       // waited for before the first of them: the runner's file says what it said.
