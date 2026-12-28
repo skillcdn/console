@@ -374,14 +374,18 @@ describe("signing in through the front door", () => {
   });
 
   it("begins nothing for a browser its own pages did not send", async () => {
-    const browser = new Browser();
-    const response = await browser.get(
-      `${one.origin}${AUTH_ROUTES.login("gh")}?return_to=${encodeURIComponent("/p/web")}`,
-      { "sec-fetch-site": "cross-site" },
-    );
-    expect(response.status).toBe(302);
-    expect(sentTo(response)).toBe("/p/web");
-    expect(response.headers.getSetCookie()).toEqual([]);
+    // Another site's page; a sibling's, which a browser calls the same site, every workspace
+    // being a name under the deployment's; and an address typed, or followed from a message.
+    for (const from of ["cross-site", "same-site", "none"]) {
+      const browser = new Browser();
+      const response = await browser.get(
+        `${one.origin}${AUTH_ROUTES.login("gh")}?return_to=${encodeURIComponent("/p/web")}`,
+        { "sec-fetch-site": from },
+      );
+      expect(response.status, from).toBe(302);
+      expect(sentTo(response), from).toBe("/p/web");
+      expect(response.headers.getSetCookie(), from).toEqual([]);
+    }
   });
 
   it("refuses at one workspace a ticket sealed for another", async () => {
@@ -670,6 +674,45 @@ describe("signing in through the front door", () => {
     expect(browser.cookies(one.origin)).toMatch(/^__Host-console_session=/);
     expect(await held(real)).toBe(0);
     expect(await held(forged)).toBe(1);
+  });
+
+  it("refuses a ticket of another provider than the one its browser asked for", async () => {
+    // The front door of another deployment's shape could offer two providers; a ticket says which
+    // one answered, and the workspace's cookie which one this browser went to. Here the ticket is
+    // made by hand, issued and all, for the very question the browser asked.
+    const dave = createFixtureProvider("google").people.dave;
+    if (dave === undefined) {
+      throw new Error("the provider knows no dave");
+    }
+    const browser = new Browser();
+    const begun = await begin(browser, one, "/p/web");
+    const ticket = sealSignInTicket(
+      createSecrets(deployment.config.auth.secret),
+      {
+        workspace: one.row.id,
+        provider: "google",
+        account: dave,
+        challenge: locationOf(begun, one.origin)?.searchParams.get("challenge") ?? "",
+      },
+      clock.now(),
+    );
+    await issueSignInTicket(one.database, {
+      id: ticket.id,
+      expiresAt: ticket.expiresAt,
+      now: clock.now(),
+    });
+    const sessions = await sessionsOf(one);
+    const people = await count(one, "select count(*) as n from people");
+    const refused = await browser.get(
+      `${one.origin}${AUTH_ROUTES.ticket}?ticket=${encodeURIComponent(ticket.sealed)}`,
+    );
+    // As any ticket that signs nobody in: not as a person the workspace does not list.
+    expect(sentTo(refused)).toBe("/p/web?sign_in=failed");
+    expect(browser.cookies(one.origin)).toBe("");
+    expect(await sessionsOf(one)).toBe(sessions);
+    expect(await count(one, "select count(*) as n from people")).toBe(people);
+    // Read once, it is spent, whatever came of it.
+    expect(await waiting(one, ticket.sealed)).toBe(0);
   });
 
   it("refuses what is no ticket at all, whatever it is", async () => {

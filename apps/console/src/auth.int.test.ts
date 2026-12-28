@@ -390,12 +390,15 @@ describe("signing in", () => {
 
   it("is begun on the deployment's own pages, not followed from elsewhere", async () => {
     const { request } = harness();
-    const fromElsewhere = await request(`${AUTH_ROUTES.login("gh")}?return_to=/tasks`, {
-      headers: { "sec-fetch-site": "cross-site" },
-    });
-    expect(fromElsewhere.status).toBe(302);
-    expect(fromElsewhere.headers.get("location")).toBe("/tasks");
-    expect(fromElsewhere.headers.getSetCookie()).toEqual([]);
+    // Another site's page, a page of the same site at another origin, and an address typed.
+    for (const from of ["cross-site", "same-site", "none"]) {
+      const fromElsewhere = await request(`${AUTH_ROUTES.login("gh")}?return_to=/tasks`, {
+        headers: { "sec-fetch-site": from },
+      });
+      expect(fromElsewhere.status, from).toBe(302);
+      expect(fromElsewhere.headers.get("location"), from).toBe("/tasks");
+      expect(fromElsewhere.headers.getSetCookie(), from).toEqual([]);
+    }
     const own = await request(`${AUTH_ROUTES.login("gh")}`, {
       headers: { "sec-fetch-site": "same-origin" },
     });

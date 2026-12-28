@@ -11,7 +11,8 @@ import { openSignInTicket } from "./tickets.js";
 import { workspaceConfigOf } from "./unit-config.js";
 
 // The front door by itself, with no database anywhere (ADR-0362): what a stranger's request
-// costs it, whom it sends nowhere, and when it has a ticket's row written.
+// costs it, whom it sends nowhere, when it has a ticket's row written, and whose answer and
+// whose seal it takes.
 
 const FRONT_DOOR = "https://console.example.com";
 const drawn = (): string => randomBytes(36).toString("base64url");
@@ -295,5 +296,90 @@ describe("the front door, of the tickets it issues", () => {
     expect(lines.map((line) => line.msg)).toContain(
       "a sign-in did not complete: its workspace could not be handed the ticket",
     );
+  });
+});
+
+describe("the front door, of whose answer it takes", () => {
+  it("takes one provider's answer at no other's address, and asks neither", async () => {
+    const one = rowOf({});
+    const gh = createFixtureProvider("gh");
+    const google = createFixtureProvider("google");
+    const { issued, get } = door([one], { providers: [gh, google] });
+    // Begun at the git host; the answer arrives where Google's would.
+    const { state, cookie } = await begun(get, one.id);
+    const crossed = await get(`/auth/google/callback?code=made-up&state=${state}`, cookie);
+    expect(crossed.headers.get("location")).toBe(`https://${one.host}/auth/ticket?error=failed`);
+    expect(gh.calls).toEqual({ exchangeCode: 0, getAccount: 0 });
+    expect(google.calls).toEqual({ exchangeCode: 0, getAccount: 0 });
+    expect(issued).toEqual([]);
+    // Each at its own address is taken: Google's sign-in, begun and answered there.
+    const other = await begun(get, one.id, "google");
+    const handed = await get(
+      `/auth/google/callback?code=${google.codeFor("dave", other.state)}&state=${other.state}`,
+      other.cookie,
+    );
+    expect(ticketOf(handed)).toMatch(/^v1\./);
+    expect(google.calls).toEqual({ exchangeCode: 1, getAccount: 1 });
+    expect(gh.calls).toEqual({ exchangeCode: 0, getAccount: 0 });
+  });
+
+  it("takes no answer once the ten minutes it sealed are over, whatever a browser kept of its cookie", async () => {
+    const one = rowOf({});
+    let at = Date.now();
+    const { issued, provider, get } = door([one], { now: () => new Date(at) });
+    const first = await begun(get, one.id);
+    const answer = (sign: { state: string; cookie: string }) =>
+      get(
+        `/auth/gh/callback?code=${provider.codeFor("alice", sign.state)}&state=${sign.state}`,
+        sign.cookie,
+      );
+    // A browser that ignored the cookie's own age and sends it back at the very end.
+    at += 10 * 60_000;
+    const late = await answer(first);
+    expect(late.status).toBe(400);
+    expect(await late.json()).toMatchObject({ error: { code: "sign_in.expired" } });
+    expect(provider.calls).toEqual({ exchangeCode: 0, getAccount: 0 });
+    expect(issued).toEqual([]);
+    // A moment before its end, it is taken.
+    const second = await begun(get, one.id);
+    at += 10 * 60_000 - 1;
+    expect(ticketOf(await answer(second))).toMatch(/^v1\./);
+  });
+});
+
+describe("the front door, over a secret that was replaced", () => {
+  it("finishes a sign-in begun under the secret before, and opens no ticket that secret sealed", async () => {
+    const one = rowOf({});
+    const provider = createFixtureProvider("gh");
+    const before = door([one], { providers: [provider] });
+    // The rotation's first step (ADR-0127): a new secret, the one before read beside it.
+    const after = door([one], {
+      providers: [provider],
+      environment: {
+        AUTH_SECRET: drawn(),
+        AUTH_SECRET_PREVIOUS: before.config.auth.secret,
+      },
+    });
+    const answer = (get: typeof after.get, sign: { state: string; cookie: string }) =>
+      get(
+        `/auth/gh/callback?code=${provider.codeFor("alice", sign.state)}&state=${sign.state}`,
+        sign.cookie,
+      );
+
+    // Someone was at the provider while the secret changed: their sign-in is finished.
+    const crossing = await begun(before.get, one.id);
+    const fresh = ticketOf(await answer(after.get, crossing));
+    expect(fresh).toMatch(/^v1\./);
+    expect(after.issued).toHaveLength(1);
+    // Under the new secret alone: the deployment that still runs on the old one opens no such ticket.
+    const reading = after.front.signInFor(one.id);
+    expect(reading.openTicket(fresh ?? "", new Date())).toBeDefined();
+    expect(before.front.signInFor(one.id).openTicket(fresh ?? "", new Date())).toBeUndefined();
+
+    // And what the secret before seals is no ticket here, though everything else it sealed is
+    // still read: whoever learned it signs in as nobody.
+    const old = ticketOf(await answer(before.get, await begun(before.get, one.id)));
+    expect(before.front.signInFor(one.id).openTicket(old ?? "", new Date())).toBeDefined();
+    expect(reading.openTicket(old ?? "", new Date())).toBeUndefined();
   });
 });
