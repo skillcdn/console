@@ -1,0 +1,5 @@
+---
+"@skillcdn/console": patch
+---
+
+A desk for an agent whose product works on its provider's machines: `awayDeskFiles` in `@skillcdn/console/runner` is the template of a desk away, and `console agent setup --driver claude-cloud` (or `codex-cloud`) writes it where no desk is there. It is the desk's five files in the words that hold on a machine that may be a new one at any turn (commit and push before every turn ends, memory in the desk, a secret read each time it is needed and kept nowhere), with a sixth file, `.claude/settings.json`, whose `Stop` hook runs `console agent record` for Claude Code, and in its `README.md` the block a person pastes at the product's page: a setup script that installs the command, and `CONSOLE_URL` and `CONSOLE_TOKEN`, which the command reads at every call. `CONSOLE_TOKEN` there is a sign-in of the account itself, and no page or command gives one for an environment yet. A desk that is there is left as it is. Like the drivers it is for, this ships outside what a version of 0.9 promises to keep.

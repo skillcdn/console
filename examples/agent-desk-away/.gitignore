@@ -1,0 +1,26 @@
+# The projects I work on are checked out here, each a repository of its own.
+work/
+
+# What the agent products keep for themselves on a machine, but for the hooks one reads from this desk.
+.claude/*
+!.claude/settings.json
+.codex/
+.cache/
+
+# Never a secret in the desk: the console's secret store is where one is kept.
+.env
+.env.*
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+
+# Dependencies, what the desk's pages build, logs, and what an operating system or an editor leaves behind.
+node_modules/
+web/dist/
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

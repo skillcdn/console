@@ -94,6 +94,22 @@ With no report the model, the effort, the turns' ends and their counts are not k
 The binary signs itself in on the runner's machine by a person's `claude auth login`, and the runner holds no credential of the provider's.
 The driver asks the command when that sign-in ends (`claude auth status --json`), as the `claude` driver does, with no variable.
 `console agent setup --driver claude-cloud` looks for the `claude` command, and for no browser; a setup that is told no driver never chooses this one.
+It says once, as a note, what it cannot see from the runner's machine and stops for none of it: that `runner.json` is to name the session, and that the `console` command is needed where the agent works, with the account's own sign-in in the two variables below.
+Where no desk is there it writes the desk away ([the-desk.md](the-desk.md)), and says in a line what a person does next: push the desk to its git host, make the place below, and name the session in `runner.json`.
+
+## The place a person makes
+
+A person makes the session at the product's page, in an environment that checks out the desk's repository, and the desk's `README.md` says what that environment is made with.
+
+- **A setup script** that installs the console's command, `npm install -g @skillcdn/console`, and no more.
+- **Two variables**, `CONSOLE_URL` and `CONSOLE_TOKEN`, which the command reads as a pair at every call ([cli/signing-in.md](../cli/signing-in.md)): nothing signs in there, and no sign-in is written on a machine.
+  `CONSOLE_TOKEN` is a sign-in of the account itself, a secret, kept with the environment and never in the desk, whose `README.md` holds a place for it.
+  A token the account made is not one: the console refuses it where a secret is read and where a turn is reported (`agent.own_command`, [REST](../rest/agent-runner.md)).
+- **Network access** that reaches the console's address and the package registry.
+- **The hook** is the desk's own file, `.claude/settings.json`, read from the repository the session works in.
+
+Read in the product's documentation on 2026-12-28 and not run: that a setup script runs as a machine is made, before the environment's variables are set, so that it can install and cannot sign in; and that a session there runs the hooks of the repository's `.claude/settings.json`.
+Open: no page and no command gives a sign-in of the account for an environment; the one a setup keeps on a machine is shown nowhere.
 
 ## What the command refuses
 
@@ -119,7 +135,7 @@ Where the answer is JSON, the same words follow `Error: failed to send message t
   The report's whole way is held against the console itself (`apps/console/src/agent-reports.int.test.ts`): lines shaped as the product writes them, the report `console agent record` makes of them, the route, the stream, the runner over this driver, and the lines on the session's record.
 - **Run by hand** for the report: one headless turn of the real product in a scratch folder with a `Stop` hook (2.1.358, Windows, 2026-12-28), from which the shape of what a hook is handed and of the record's lines was read.
   `console agent record` itself was not run by a real hook.
-- **Not seen**: a message taken by a session, whose answer the tests invent; a message sent while a turn runs there, and whether the session puts it into that turn; a report of a real session there, and its hooks running there at all;
+- **Not seen**: a message taken by a session, whose answer the tests invent; a message sent while a turn runs there, and whether the session puts it into that turn; a report of a real session there, and its hooks running there at all; the environment the desk's `README.md` describes, of which nothing was run;
   a call that hangs, and one ended by an interrupt; a reset under a real session; a usage limit, whose words there are not known; a sign-in that ran out; a call lost to the network;
   the driver through the runner with a console; the driver on a Mac or on Linux; an agent account at work on a task under it.
   To see the first: make one session at the product's page, in an environment with the desk's repository, put its address in `runner.json` as `cloud.session`, start the runner there, and send the account a word from its page.

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ownRunnerModules } from "../runner/modules.js";
 import {
   AS_ROOT,
   awakeWords,
@@ -7,6 +8,7 @@ import {
   lookAtMachine,
   standsInTheWay,
   systemPageWords,
+  worksAway,
 } from "./machine-check.js";
 import type { Ran, SetupMachine } from "./setup-machine.js";
 
@@ -107,6 +109,25 @@ describe("the look at a machine before a setup", () => {
     expect(own.asked).not.toContain("chrome-devtools-mcp --version");
   });
 
+  it("knows a product that works away from the machine by what its driver says of the desk", () => {
+    // A setup makes no driver, so the list says it, by the note of what the place needs; this
+    // holds the list to every driver the package ships, and a driver added that works away
+    // changes the list with it.
+    const modules = ownRunnerModules({ user: "mira" });
+    for (const name of modules.drivers.names()) {
+      const driver = modules.drivers.get(name)?.({
+        spawn: () => {
+          throw new Error("nothing is started to ask a driver what it declares");
+        },
+        cwd: ".",
+      });
+      expect(worksAway(name), name).toBe(driver?.desk === "away");
+    }
+    expect(["claude-cloud", "codex-cloud"].map(worksAway)).toEqual([true, true]);
+    expect(worksAway(undefined)).toBe(false);
+    expect(worksAway("lathe")).toBe(false);
+  });
+
   it("looks for the binary of a driver whose product works elsewhere only where that driver is named", async () => {
     const linux = machineOf("linux", {
       ran: (command) => (command === "claude" ? NOT_THERE : undefined),
@@ -151,6 +172,10 @@ describe("the look at a machine before a setup", () => {
     expect(claude.asked).toEqual(["git --version", "claude --version"]);
     expect(session.notes[0]).toBe(
       "No browser for Claude Code: its driver starts it with none, whatever the desk's runner.json names.",
+    );
+    // The place its agent works in is not seen from here either: what it needs is said once.
+    expect(session.notes).toContain(
+      "Claude Code works on its provider's machines under this driver, in a session a person makes at the product's page: name it as cloud.session in the desk's runner.json. The console command is needed there too, with the agent account's own sign-in in CONSOLE_URL and CONSOLE_TOKEN: the README.md of a desk this setup writes says how the environment is made.",
     );
     const gone = await lookAtMachine(absent.machine, { driver: "claude-cloud", browser: "none" });
     expect(gone.missing.join(" ")).toContain("Claude Code: its command claude does not answer");

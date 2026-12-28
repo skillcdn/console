@@ -33,6 +33,8 @@ After the guide:
    Otherwise the template is written ([runner.md](../runner/the-desk.md)), over no file that is there, its `runner.json` naming the driver of the product found and the browser looked for and found, `"browser": "headless"` or, where `--browser chrome` said so, `"browser": "chrome"`, and `"browser": "none"` where `--no-browser` said that;
    `"browser": "none"` too where the product is started with no browser of the kind asked for, since a desk that said nothing would mean the one with no window;
    and for a product the setup looks for no browser of, behind `acp`, no `browser` at all.
+   Under a driver whose product works on its provider's machines, `claude-cloud` and `codex-cloud`, the template is that of a desk away, a file more ([runner/the-desk.md](../runner/the-desk.md)), and the setup says in a line what a person does next:
+   push the desk to its git host, make the environment at the product's page as the desk's `README.md` says, and name the session in `runner.json`.
    A desk it wrote or cloned is then made a repository where it is none (`git init`) and given, in its own configuration and for the origin of the workspace's git host alone, an empty credential helper followed by one that asks this command for the secret `git.token` (`<runtime> <command> secret git.token --url <origin> --account <login>`):
    the agent's own pushes are handed the token from its store, and the machine's helpers, a keychain among them, are left out.
    A desk that was there is given none, and is made no repository.

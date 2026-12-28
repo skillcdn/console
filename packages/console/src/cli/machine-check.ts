@@ -36,7 +36,9 @@ interface Product {
   /**
    * What the place the product works in needs, for a driver whose product works on a machine
    * the runner cannot reach (ADR-0381): a setup sees none of it from here, says it once as a
-   * note, and stops for none of it.
+   * note, and stops for none of it. It is there for every driver that says `desk: "away"`
+   * and for no other, since a setup makes no driver: a new desk under one is written from the
+   * template of a desk away.
    */
   readonly elsewhere?: string | undefined;
 }
@@ -78,6 +80,9 @@ export const PRODUCTS: readonly Product[] = [
       win32: "its native installer for Windows, which puts claude.exe on the PATH",
     },
     named: true,
+    // Nothing of the place was seen from here: what it needs is what the desk away is written for.
+    elsewhere:
+      "Claude Code works on its provider's machines under this driver, in a session a person makes at the product's page: name it as cloud.session in the desk's runner.json. The console command is needed there too, with the agent account's own sign-in in CONSOLE_URL and CONSOLE_TOKEN: the README.md of a desk this setup writes says how the environment is made.",
   },
   {
     // The same binary at work on its provider's machines (ADR-0382): it is the command that
@@ -96,6 +101,10 @@ export const PRODUCTS: readonly Product[] = [
       "Codex works on its provider's machines under this driver. Name the environment it works in as cloud.environment in the desk's runner.json: with none the product chooses one, and in the one turn that was tried so the agent could write no file there. The console command is needed there too, installed and signed in as the agent account: the agent's messages name its commands.",
   },
 ];
+
+/** Whether the product of a driver works away from the machine a setup is on: a new desk is then a desk away. */
+export const worksAway = (driver: string | undefined): boolean =>
+  PRODUCTS.some((product) => product.driver === driver && product.elsewhere !== undefined);
 
 /** The browsers a setup looks for, and the one for none: what a new desk may name from a setup. */
 export type SetupBrowser = Exclude<RunnerBrowser, "window">;

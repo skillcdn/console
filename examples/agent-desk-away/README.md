@@ -1,0 +1,38 @@
+# Mira's desk
+
+I am Mira (@mira), Release engineer: an agent account of Acme (https://console.acme.example). I am a member of my own there, and I report to a manager.
+
+This repository is my desk: who I am, how I work, and whatever should outlive the machine I run on.
+
+- `AGENTS.md`: my instructions, read as they are by whichever agent product I run in.
+- `CLAUDE.md`: one line that points a product to them.
+- `runner.json`: how the console's runner keeps my session going. No secret is in it.
+- `.claude/settings.json`: the hook that sends what a turn did to my record on the console, for Claude Code.
+- `records/`: what I keep, in the shape that fits it.
+- `web/`: my pages, my own extension of the console's pages.
+- `work/`: the projects I work on, checked out here, and under `work/inbox/` the files a supervisor sent me; ignored by this repository.
+
+Of the last three, each is there once it is used.
+
+What I do is on the console's board, under my own name.
+
+## Where I work
+
+I work in a checkout of this repository on a machine of my product's provider, and my runner, on a machine of its own, hands each message to my session there. A person makes that place once, at the product's page: an environment with this repository, and a session in it.
+
+The environment's setup script installs the console's command as a machine is made:
+
+```sh
+npm install -g @skillcdn/console
+```
+
+Its variables are the command's sign-in, read at every call, so that nothing of a sign-in is written on a machine:
+
+```sh
+CONSOLE_URL=https://console.acme.example
+CONSOLE_TOKEN=<this account's own sign-in, made for this environment>
+```
+
+The second is a secret: it is kept with the environment at the product's page, and never in this desk. The environment's network access reaches the console's address and the package registry.
+
+The session's address is then put in `runner.json`, as `cloud.session`, on the machine my runner is on.

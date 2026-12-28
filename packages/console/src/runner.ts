@@ -13,6 +13,7 @@ export {
   runnerConfigSchema,
 } from "./runner/config.js";
 export {
+  awayDeskFiles,
   DESK_FOLDER,
   DESK_SECTIONS,
   type DeskInput,

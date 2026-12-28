@@ -4,6 +4,7 @@ A page of [the runner's specification](../runner.md).
 
 - Status: **Built** in the runner ([ADR-0381](../../adr/agent-sessions.md), [ADR-0384](../../adr/agent-sessions.md)), and outside what a version of 0.9 promises to keep: what a driver says of it, and what the runner then does, may change within the line.
   What the product's own session reports through the console reaches its driver (`told`, [ADR-0383](../../adr/agent-sessions.md)).
+  The desk such a product works in is a template of the package's (`awayDeskFiles`, [the-desk.md](the-desk.md)).
 - Where things live: what a driver says in `packages/console/src/runner/types.ts` (`Driver.desk`, the event `outcome_unknown`, `DriverSession.told`), what the runner does of it in `runner.ts`, the words an agent reads in `message.ts` and `cut.ts`.
 
 A driver's product works in the desk the runner was started in, or it works on a machine the runner cannot reach: a provider's own, with the desk's repository checked out there.
@@ -75,6 +76,21 @@ No process of the runner's reads a product that works away: what it did in a tur
 - A report that comes while no session is open on the runner's side, or under a driver that reads none, is left, and the runner's log says so once: there is no record to write it on.
 - A driver says a turn's end only while no message it was handed waits for its answer: the runner counts everything it handed over as taken where a turn ends, and a message whose call is under way may yet be refused.
 
+## What the desk carries
+
+What a runner leaves undone is done where the agent works, and the desk says how: the package's template of a desk away (`awayDeskFiles`, [the-desk.md](the-desk.md)) is the desk's files in the words that hold there, and what `console agent setup` writes under a driver that says `desk: "away"`.
+
+- **Pushed as every turn ends.**
+  The machine may be a new one at any turn, with nothing kept but what was pushed: the instructions say to commit and push before every turn ends, the desk and what is under `work/`.
+- **Memory in the desk.**
+  What should last is a file of the desk, the agent's memory too: a product's own memory is on the machine, and gone with it.
+- **Secrets read, never kept.**
+  The agent reads a secret with `console secret` each time it needs one, and keeps none on the machine; a tool's own sign-in is gone with a machine too.
+- **The command signed in by the environment.**
+  The command reads `CONSOLE_URL` and `CONSOLE_TOKEN` as a pair at every call ([cli/signing-in.md](../cli/signing-in.md)): the environment holds them, its setup script installs the command and signs nothing in, and no sign-in is written on a machine.
+- **The report's hook**, for a product that reads one from the repository it works in: `.claude/settings.json` for Claude Code ([the `claude-cloud` driver](the-claude-cloud-driver.md#a-turns-end)).
+- **The block a person pastes** at the product's page is in the desk's `README.md`: the setup script, the two variables with a place for the sign-in, and the network access the command needs ([the driver's page](the-claude-cloud-driver.md#the-place-a-person-makes)).
+
 ## What was seen run, and what was not
 
 - The first driver that says it is [`codex-cloud`](the-codex-cloud-driver.md), whose page says what was seen with the real product: a turn that went on after the call that began it was ended, a message held until that turn was over, and the three ways a call's end tells whether its message was sent.
@@ -88,3 +104,4 @@ No process of the runner's reads a product that works away: what it did in a tur
   taken out of what was sent and of what the agent is at work with; the cool-down, which a supervisor's word does not wait for; the runner's own word owed again.
   Under the `codex-cloud` stand-in, in `runner-codex-cloud.test.ts`: taken out of what a cut had been handed, and said by a session that was ended between the thread and the turn.
 - Not seen: a turn that ran on while its runner was away for longer than a provider keeps a machine; two messages in doubt at once from a product that takes several in one call.
+- Not seen either: the template of a desk away at work in a real environment, its hook and the block its `README.md` gives a person, which tests hold as text alone.

@@ -93,6 +93,7 @@ import {
   type RunnerConfig,
 } from "../runner/config.js";
 import {
+  awayDeskFiles,
   DESK_FOLDER,
   deskFiles,
   deskServicesOf,
@@ -301,6 +302,7 @@ import {
   type SetupBrowser,
   standsInTheWay,
   systemPageWords,
+  worksAway,
 } from "./machine-check.js";
 import { nameGiven, nearLine, nearNames } from "./named.js";
 import type { NoticeStore } from "./notices.js";
@@ -8919,8 +8921,11 @@ async function settleDesk(
     await settleDeskGit(io, machine, desk, url, person.login, deskRemoteOf(workspace, handle));
     return desk;
   }
+  // A driver whose product works on its provider's machines is written the desk away: what
+  // holds on a machine that may be a new one, and the hook a session there reports its turns by.
+  const away = worksAway(look?.driver);
   const written: string[] = [];
-  for (const [path, body] of deskFiles({
+  for (const [path, body] of (away ? awayDeskFiles : deskFiles)({
     agent: { name: person.name ?? handle, handle, title: person.title ?? null },
     console: { url, workspace: workspace.name },
     services: deskServicesOf(workspace, handle),
@@ -8946,6 +8951,11 @@ async function settleDesk(
   io.stdout(
     `A new desk is written at ${desk} (${written.join(", ")}). It is the agent's from now on: to edit and to push to its git host.\n`,
   );
+  if (away) {
+    io.stdout(
+      "Its product works on its provider's machines: push this desk to its git host, make the environment there as the desk's README.md says, and name the session in runner.json (cloud.session).\n",
+    );
+  }
   await settleDeskGit(io, machine, desk, url, person.login, deskRemoteOf(workspace, handle));
   return desk;
 }

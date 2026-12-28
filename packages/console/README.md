@@ -170,7 +170,7 @@ console serve dist                                # a console of your own, built
   `ownReader`, which reads what is the account's own, its console and the accounts its record names elsewhere, as `RunnerOptions.own` hands it to a driver's `start` (`Own`), for a product whose own check of an action is told so ([ADR-0188](https://github.com/skillcdn/console/blob/main/docs/adr/agent-sessions.md));
   `parseRunnerConfig`; `launchd`, `systemdUser` and `taskScheduler`, the services that keep a runner running on macOS, on Linux and on Windows, each as a plan of what to write and to run, and `launchdDaemon`, the one for a Mac nobody is logged in at,
   whose plan says apart the line it leaves to an administrator ([ADR-0189](https://github.com/skillcdn/console/blob/main/docs/adr/runner-service.md));
-  and `deskFiles`, the template of an agent account's desk, with `deskServicesOf` for what it says of the workspace's services, `personDeskFiles`, the template of a person's, and `DESK_FOLDER`, what a desk's folder is called.
+  and `deskFiles`, the template of an agent account's desk, with `deskServicesOf` for what it says of the workspace's services, `awayDeskFiles`, the same for an agent whose product works on its provider's machines, `personDeskFiles`, the template of a person's, and `DESK_FOLDER`, what a desk's folder is called.
   Both templates are the least: the instructions and a structure, and no form of a thing to keep.
 - **`@skillcdn/console/cli`** exports `runCli(argv, io)`, the command as a function that takes its environment, its streams, its `fetch` and its credential store: what the integration tests run against the app with no socket, and what a console of a person's own could embed.
 

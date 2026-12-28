@@ -714,6 +714,46 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       );
     });
 
+    it("writes the desk away where the driver named is one whose product works on its provider's machines", async () => {
+      const cloud = fakeMachine({
+        ran: (command) =>
+          command === "claude" ? { code: 0, out: "2.1.358 (Claude Code)\n", err: "" } : undefined,
+      });
+      const set = await consoleOf().cli([...LINE, "--driver", "claude-cloud"], {
+        machine: cloud.machine,
+        store: memoryStore().store,
+      });
+      // The desk's five files and the hook's, and what a person does next.
+      expect(set.out()).toContain(
+        "A new desk is written at /Users/mira/desk (README.md, AGENTS.md, CLAUDE.md, runner.json, .gitignore, .claude/settings.json).",
+      );
+      expect(set.out()).toContain(
+        "Its product works on its provider's machines: push this desk to its git host, make the environment there as the desk's README.md says, and name the session in runner.json (cloud.session).\n",
+      );
+      const at = (name: string): string => cloud.files.get(`/Users/mira/desk/${name}`) ?? "";
+      expect(JSON.parse(at("runner.json"))).toMatchObject({ driver: "claude-cloud" });
+      expect(JSON.parse(at(".claude/settings.json")).hooks.Stop[0].hooks[0].command).toBe(
+        "console agent record",
+      );
+      expect(at(".gitignore")).toContain(".claude/*\n!.claude/settings.json\n");
+      expect(at("AGENTS.md")).toContain("@mira");
+      expect(at("AGENTS.md")).toContain("I commit and push before every turn ends");
+      expect(at("README.md")).toContain(`CONSOLE_URL=${ORIGIN}\n`);
+      expect(at("README.md")).not.toMatch(/cns_[a-z]_/);
+      // A driver whose product works in the desk is written the desk as it was: no hook, and
+      // no word of another machine.
+      const here = fakeMachine();
+      const plain = await consoleOf().cli(LINE, {
+        machine: here.machine,
+        store: memoryStore().store,
+      });
+      expect(plain.out()).not.toContain("on its provider's machines");
+      expect(here.files.has("/Users/mira/desk/.claude/settings.json")).toBe(false);
+      expect(here.files.get("/Users/mira/desk/AGENTS.md")).toContain(
+        "I commit and push when I finish something",
+      );
+    });
+
     it("is the product that is named, which the new desk names with the browser its driver takes (ADR-0307)", async () => {
       // The product named is the one looked for, and the one a new desk names.
       const other = fakeMachine({

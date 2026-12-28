@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_RUNNER_CONFIG, parseRunnerConfig } from "./config.js";
 import {
+  awayDeskFiles,
   DESK_FOLDER,
   DESK_INSTRUCTIONS_AT_MOST,
   DESK_SECTIONS,
@@ -35,6 +36,9 @@ const RUNNING_AN_AGENT = fileURLToPath(
 );
 
 const EXAMPLE = fileURLToPath(new URL("../../../../examples/agent-desk/", import.meta.url));
+const AWAY_EXAMPLE = fileURLToPath(
+  new URL("../../../../examples/agent-desk-away/", import.meta.url),
+);
 const PERSON_EXAMPLE = fileURLToPath(new URL("../../../../examples/person-desk/", import.meta.url));
 
 /** The person the example is written for. Invented, as every fixture is. */
@@ -546,6 +550,121 @@ describe("the desk's template", () => {
     }
     // Nothing of a product's own memory or settings is prescribed as kept.
     expect(ignored).toContain(".claude/");
+  });
+});
+
+describe("the template of a desk away", () => {
+  it("writes examples/agent-desk-away, which is kept equal to what it writes for the account mira", async () => {
+    const written = awayDeskFiles(MIRA);
+    expect(await filesUnder(AWAY_EXAMPLE)).toEqual([...written.keys()].sort());
+    for (const [path, text] of written) {
+      const kept = (await readFile(join(AWAY_EXAMPLE, path), "utf8")).replaceAll("\r\n", "\n");
+      expect(text, path).toBe(kept);
+    }
+  });
+
+  it("is the desk's five files and the one a product reads its hooks from", () => {
+    const written = awayDeskFiles(MIRA);
+    const own = deskFiles(MIRA);
+    expect([...written.keys()]).toEqual([...own.keys(), ".claude/settings.json"]);
+    expect(written.get("CLAUDE.md")).toBe("@AGENTS.md\n");
+    for (const text of written.values()) {
+      expect(text.endsWith("\n")).toBe(true);
+    }
+    // One hook, as a turn ends: the command that sends the turn to the account's record
+    // (ADR-0391), bounded, and nothing else that runs unasked.
+    expect(JSON.parse(written.get(".claude/settings.json") ?? "")).toEqual({
+      hooks: {
+        Stop: [{ hooks: [{ type: "command", command: "console agent record", timeout: 30 }] }],
+      },
+    });
+    // The desk keeps that one file of the folder and ignores the rest of it; every other line
+    // of what it ignores is the desk's own.
+    const ignored = (written.get(".gitignore") ?? "").split("\n");
+    expect(ignored).toContain(".claude/*");
+    expect(ignored).not.toContain(".claude/");
+    expect(ignored.filter((line) => line.startsWith("!"))).toEqual(["!.claude/settings.json"]);
+    const beside = (lines: readonly string[]): string[] =>
+      lines.filter((line) => !line.includes(".claude") && !line.includes("agent products"));
+    expect(beside(ignored)).toEqual(beside((own.get(".gitignore") ?? "").split("\n")));
+    expect((own.get(".gitignore") ?? "").split("\n")).toContain(".claude/");
+    // The runner's configuration names the driver of Claude Code at work on its provider's
+    // machines where setup names no other, and the one setup names where it does.
+    expect(parseRunnerConfig(written.get("runner.json") ?? "")).toMatchObject({
+      ok: true,
+      config: { driver: "claude-cloud", conversation: "continuous", wake: ["console"] },
+    });
+    const named = awayDeskFiles({
+      ...MIRA,
+      runner: { ...DEFAULT_RUNNER_CONFIG, driver: "codex-cloud" },
+    });
+    expect(parseRunnerConfig(named.get("runner.json") ?? "")).toMatchObject({
+      ok: true,
+      config: { driver: "codex-cloud" },
+    });
+  });
+
+  it("says in the same eight sections, within the same bound, what a machine that may be a new one asks", () => {
+    const here = deskFiles(MIRA).get("AGENTS.md") ?? "";
+    const away = awayDeskFiles(MIRA).get("AGENTS.md") ?? "";
+    expect(away.match(/^## .*$/gm)).toEqual(DESK_SECTIONS.map((title) => `## ${title}`));
+    expect(away.length).toBeLessThanOrEqual(DESK_INSTRUCTIONS_AT_MOST);
+    expect(away).toContain(STRUCTURE);
+    expect(away).toContain(SHAPED_BY);
+    // Pushed as every turn ends, since nothing else is kept; memory in the desk.
+    expect(away).toContain(
+      "This repository is mine, checked out where I work: my product's own machine, which may be a new one at any turn. Nothing is kept there but what I pushed, here and under `work/`, not my product's memory and not a tool's sign-in. So what should last lives here, my memory too, and I commit and push before every turn ends. What I keep lives under",
+    );
+    expect(away).toContain(
+      "I put what must go on where the next one finds it, on the board or in this desk, and begin a new conversation",
+    );
+    // A secret is read with the command when it is needed, and kept nowhere.
+    expect(away).toContain(
+      "`console secret <name>` reads one, each time I need it, `--set` keeps one. Never in a file, a message, a task or this desk, which others read.",
+    );
+    // Nothing of what holds only where the product works in the desk, on its runner's machine.
+    for (const gone of [
+      "in my product's memory,",
+      "when I finish something",
+      "its sign-in stays where the tool keeps it",
+      "I keep my products",
+      "`browser` for a sign-in",
+    ]) {
+      expect(here, gone).toContain(gone);
+      expect(away, gone).not.toContain(gone);
+    }
+    // Every other line is the desk's own: the two differ in the lines of those sentences alone,
+    // one of where the agent works, of the desk, of care and of safety, and two of secrets.
+    const hereLines = here.split("\n");
+    const awayLines = away.split("\n");
+    expect(awayLines).toHaveLength(hereLines.length);
+    const differ = awayLines.flatMap((line, at) => (line === hereLines[at] ? [] : [at]));
+    expect(differ).toHaveLength(6);
+  });
+
+  it("gives in its README the block a person pastes at the product's page, with a place for the sign-in and no sign-in", () => {
+    const own = deskFiles(MIRA).get("README.md") ?? "";
+    const readme = awayDeskFiles(MIRA).get("README.md") ?? "";
+    // The desk's own README, with a line for the sixth file and what follows it.
+    const hook =
+      "- `.claude/settings.json`: the hook that sends what a turn did to my record on the console, for Claude Code.\n";
+    expect(readme.startsWith(own.replace("- `records/`", `${hook}- \`records/\``))).toBe(true);
+    expect(readme).toContain("\n## Where I work\n");
+    // The setup script installs the command and signs nothing in.
+    expect(readme).toContain("```sh\nnpm install -g @skillcdn/console\n```");
+    // The two variables the command reads at every call: the console's address, and a place
+    // for the account's own sign-in, never a sign-in.
+    expect(readme).toContain(
+      "```sh\nCONSOLE_URL=https://console.acme.example\nCONSOLE_TOKEN=<this account's own sign-in, made for this environment>\n```",
+    );
+    expect(readme).not.toMatch(/cns_[a-z]_/);
+    expect(readme).toContain(
+      "it is kept with the environment at the product's page, and never in this desk",
+    );
+    expect(readme).toContain("as `cloud.session`");
+    // A name is written as text there too, and the desk's own README says none of it.
+    expect(own).not.toContain("CONSOLE_TOKEN");
+    expect(own).not.toContain(".claude/settings.json");
   });
 });
 
