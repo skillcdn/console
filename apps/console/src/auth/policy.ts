@@ -1,4 +1,9 @@
-import type { EventKind, PeopleVisibility } from "@skillcdn/console/api";
+import {
+  type EventKind,
+  type PeopleVisibility,
+  TRANSCRIPT_CONSOLE_DAYS,
+  TRANSCRIPT_READ_DAYS,
+} from "@skillcdn/console/api";
 import { type SQL, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { PersonRecord } from "../db/queries/people.js";
@@ -206,10 +211,11 @@ export function sealsTranscriptOf(asker: PersonRecord, agentId: string): boolean
   return administers(asker) && asker.id !== agentId;
 }
 
-/** How many days back an event of an agent account's transcript is read by whoever reads it and administers nothing (ADR-0230). */
-export const TRANSCRIPT_READ_DAYS = 7;
-/** How many days back an event of a transcript is read through the console at all, by an administrator; what is older is the database's alone (ADR-0230). */
-export const TRANSCRIPT_CONSOLE_DAYS = 30;
+// How many days back an event of an agent account's transcript is read by whoever reads it and
+// administers nothing, and through the console at all, by an administrator (ADR-0230): declared
+// in the package, whose page of what the console keeps says them to whoever is read.
+export { TRANSCRIPT_CONSOLE_DAYS, TRANSCRIPT_READ_DAYS };
+
 const DAY_MS = 86_400_000;
 
 /**

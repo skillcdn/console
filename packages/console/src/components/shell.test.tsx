@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { drawn, nothing } from "../testing/drawing.js";
 import { ALICE } from "../testing/fixtures.js";
 import { HeadNotice, Shell } from "./shell.js";
-import { SignIn } from "./sign-in.js";
+import { outsideHref, SignIn } from "./sign-in.js";
 
 describe("the shell and signing in", () => {
   it("opens a group of plugins from a tab over the page, and lists them one by one in the menu", () => {
@@ -180,10 +180,33 @@ describe("the shell and signing in", () => {
     expect(html).toContain("Sign in with Google");
     // Each button carries the provider's mark, and says under it who gets in through it.
     expect(html.match(/class="sc-sign-in-mark/g)).toHaveLength(2);
-    expect(html).toContain("For the members of acme, the organization at GitHub.");
-    expect(html).toContain("For accounts at example.com.");
+    // Whom an administrator added gets in whatever the organization or the domain (ADR-0346).
+    expect(html).toContain(
+      "For the members of acme, the organization at GitHub, and the people an administrator added.",
+    );
+    expect(html).toContain("For accounts at example.com, and the people an administrator added.");
     expect(html).not.toContain("aria-busy");
     expect(html).toContain("not a member");
+    // A workspace that says nothing to whoever cannot sign in shows the page as it was: the
+    // refusal's words alone, no line under the ways, and no way to a page nobody named.
+    expect(html).toContain(
+      '<div class="sc-callout-body">This account is not a member of the board. Ask whoever runs it to add you.</div>',
+    );
+    expect(html).not.toContain("sc-note");
+    expect(html).not.toContain('target="_blank"');
+    expect(
+      drawn(
+        <SignIn
+          title="Acme"
+          providers={[
+            { key: "gh", label: "GitHub", admits: { organization: "acme", domains: [] } },
+          ]}
+          returnTo="/decisions"
+          failure="refused"
+          help={{ note: null, link: null }}
+        />,
+      ),
+    ).not.toContain("sc-note");
     // A way with neither names the listings.
     const plain = drawn(
       <SignIn
@@ -207,5 +230,58 @@ describe("the shell and signing in", () => {
     const nobody = drawn(<SignIn title="Acme" providers={[]} returnTo="/" />);
     expect(nobody).not.toContain("/auth/gh/login");
     expect(nobody).toContain("Nobody can sign in here yet");
+  });
+
+  it("shows whoever cannot sign in the workspace's line and its link, as text and an address over https (ADR-0346)", () => {
+    const page = (help: { note?: string | null; link?: string | null }, refused = false) =>
+      drawn(
+        <SignIn
+          title="Acme"
+          providers={[
+            { key: "gh", label: "GitHub", admits: { organization: "acme", domains: [] } },
+          ]}
+          returnTo="/"
+          help={help}
+          keptHref="/kept"
+          {...(refused ? { failure: "refused" as const } : {})}
+        />,
+      );
+    const link =
+      '<a href="https://chat.example/join" target="_blank" rel="noopener noreferrer">Not a member yet? Ask to join.</a>';
+    const both = page({
+      note: "Not a member yet? Ask to join.",
+      link: "https://chat.example/join",
+    });
+    // Under the ways, once, where nothing was refused.
+    expect(both).toContain(`<p class="sc-note">${link}</p>`);
+    expect(both.split(link)).toHaveLength(2);
+    // On a refusal it is said where the account is told so, which is who it is for, and once.
+    const refused = page(
+      { note: "Not a member yet? Ask to join.", link: "https://chat.example/join" },
+      true,
+    );
+    expect(refused).toContain(
+      `<div class="sc-callout-body"><p>This account is not a member of the board. Ask whoever runs it to add you.</p><p>${link}</p></div>`,
+    );
+    expect(refused.split(link)).toHaveLength(2);
+    expect(refused).not.toContain("sc-note");
+    // A line alone is text, and an address alone is its own words.
+    expect(page({ note: "Ask Dana at the front desk." })).toContain(
+      '<p class="sc-note">Ask Dana at the front desk.</p>',
+    );
+    expect(page({ link: "https://chat.example/join" })).toContain(
+      '<a href="https://chat.example/join" target="_blank" rel="noopener noreferrer">https://chat.example/join</a>',
+    );
+    // Whatever was written is text: no markup of it is drawn, and nothing but https is a link.
+    const marked = page({ note: "<b>join</b>", link: "javascript:alert(1)" });
+    expect(marked).toContain('<p class="sc-note">&lt;b&gt;join&lt;/b&gt;</p>');
+    expect(marked).not.toContain("javascript:");
+    expect(page({ note: "Join", link: "http://chat.example/join" })).not.toContain("http://");
+    expect(outsideHref("https://chat.example/join")).toBe("https://chat.example/join");
+    for (const address of ["http://chat.example", "//chat.example", "https://a b", "", null]) {
+      expect(outsideHref(address)).toBeUndefined();
+    }
+    // The way to what the console keeps (ADR-0347), a page of the console's own.
+    expect(both).toContain('<p class="sc-fine"><a href="/kept">What this console keeps</a></p>');
   });
 });

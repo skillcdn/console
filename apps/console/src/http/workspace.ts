@@ -29,6 +29,10 @@ export function restWorkspace(
     weekStart: settings.weekStart,
     timeZone: settings.timeZone,
     language: settings.language,
+    signInNote: settings.signInNote,
+    signInLink: settings.signInLink,
+    contact: settings.contact,
+    policyLink: settings.policyLink,
   };
 }
 
@@ -43,8 +47,10 @@ export function restWorkspaceWithoutKeeper(workspace: RestWorkspace): RestWorksp
 }
 
 /**
- * The workspace as nobody signed in is told of it: its name, and the language it speaks to
- * whoever has none, which are what the sign-in page shows beside the ways in. Nothing else of
+ * The workspace as nobody signed in is told of it: its name, the language it speaks to
+ * whoever has none, and what an administrator wrote for whoever is not in, a line and an
+ * address for whoever cannot sign in (ADR-0346) and whom to ask about what the console keeps
+ * (ADR-0347), which are what the sign-in page and the page of what is kept show. Nothing else of
  * it: not its short name, its domain and the services its agents work with (ADR-0089), which
  * say what its accounts are named and where they are kept; not how long a token may last, where
  * its skills are read, with what or who keeps them, who sees whom, the day its weeks begin or its time zone,
@@ -57,5 +63,9 @@ export function restWorkspaceForNobody(workspace: RestWorkspace): RestWorkspace 
     tokenDaysAtMost: null,
     skills: { source: "", address: null },
     language: workspace.language,
+    signInNote: workspace.signInNote ?? null,
+    signInLink: workspace.signInLink ?? null,
+    contact: workspace.contact ?? null,
+    policyLink: workspace.policyLink ?? null,
   };
 }

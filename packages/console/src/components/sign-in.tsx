@@ -5,7 +5,48 @@ import type { Brand } from "./shell.js";
 import { Callout, cx } from "./ui.js";
 
 // The page a person sees before they are anyone: the way to each provider the deployment has,
-// who gets in through it, and what went wrong the last time, when something did.
+// who gets in through it, what went wrong the last time, when something did, and what the
+// workspace says to whoever cannot get in (ADR-0346).
+
+/**
+ * What an administrator wrote for whoever cannot sign in (ADR-0346): a line, and the address it
+ * leads to; `null` each for none. Anyone reads it, so it is shown as text, and as a link only
+ * where the address is one over `https`.
+ */
+export interface SignInHelp {
+  readonly note?: string | null | undefined;
+  readonly link?: string | null | undefined;
+}
+
+/** The address as a link's, where it is one over `https`; nothing for anything else. */
+export function outsideHref(address: string | null | undefined): string | undefined {
+  return typeof address === "string" && /^https:\/\/[^\s]+$/i.test(address) ? address : undefined;
+}
+
+/**
+ * The workspace's line for whoever cannot sign in, as the sign-in page and the refusal show it:
+ * the line as the link's words where there are both, the line alone, or the address by itself.
+ * Nothing where the workspace says nothing.
+ */
+export function SignInHelpLine(props: { readonly help: SignInHelp | undefined }) {
+  const note = props.help?.note ?? null;
+  const href = outsideHref(props.help?.link);
+  if (note === null && href === undefined) {
+    return null;
+  }
+  if (href === undefined) {
+    return note;
+  }
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer">
+      {note ?? href}
+    </a>
+  );
+}
+
+/** Whether the workspace says anything to whoever cannot sign in. */
+const helps = (help: SignInHelp | undefined): boolean =>
+  (help?.note ?? null) !== null || outsideHref(help?.link) !== undefined;
 
 export interface SignInProps {
   readonly title: string;
@@ -16,6 +57,10 @@ export interface SignInProps {
   /** The page to come back to, signed in: a path of this origin. */
   readonly returnTo: string;
   readonly failure?: SignInFailure | undefined;
+  /** What the workspace says to whoever cannot sign in (ADR-0346); nothing where left out. */
+  readonly help?: SignInHelp | undefined;
+  /** Where what the console keeps is read (ADR-0347); no way to it where left out. */
+  readonly keptHref?: string | undefined;
 }
 
 export function SignIn(props: SignInProps) {
@@ -65,7 +110,17 @@ export function SignIn(props: SignInProps) {
       <p className="sc-muted">{words.lead}</p>
       {props.failure !== undefined && (
         <Callout tone={props.failure === "refused" ? "warning" : "info"}>
-          {words.failure[props.failure]}
+          {/* Whoever was refused is who the workspace's line is for. */}
+          {props.failure === "refused" && helps(props.help) ? (
+            <>
+              <p>{words.failure[props.failure]}</p>
+              <p>
+                <SignInHelpLine help={props.help} />
+              </p>
+            </>
+          ) : (
+            words.failure[props.failure]
+          )}
         </Callout>
       )}
       {props.providers.length === 0 ? (
@@ -104,6 +159,17 @@ export function SignIn(props: SignInProps) {
             );
           })}
         </div>
+      )}
+      {/* Said once: an account that was refused has read it above, where it was told so. */}
+      {helps(props.help) && props.failure !== "refused" && (
+        <p className="sc-note">
+          <SignInHelpLine help={props.help} />
+        </p>
+      )}
+      {props.keptHref !== undefined && (
+        <p className="sc-fine">
+          <a href={props.keptHref}>{words.kept}</a>
+        </p>
       )}
     </div>
   );

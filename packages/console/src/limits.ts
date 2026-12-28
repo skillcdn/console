@@ -25,6 +25,18 @@ export const MAX_HOME_TILES = 200;
 export const MAX_HOME_ROW = 1000;
 export const MAX_LINK_LABEL_LENGTH = 120;
 export const MAX_URL_LENGTH = 2048;
+/**
+ * A line the workspace says to whoever is not in (ADR-0346): what the sign-in page tells someone
+ * who cannot sign in, and whom to ask about what the console keeps. Read by anyone, so short.
+ */
+export const MAX_WORKSPACE_LINE_LENGTH = 200;
+/**
+ * How far back an agent account's transcript is read through the console (ADR-0230), in days:
+ * by whoever supervises the account and administers nothing, the account itself among them,
+ * and by an administrator. The policy's windows, which the page of what the console keeps says.
+ */
+export const TRANSCRIPT_READ_DAYS = 7;
+export const TRANSCRIPT_CONSOLE_DAYS = 30;
 /** The options of a decision, and how a person words each. */
 export const MIN_OPTIONS = 2;
 export const MAX_OPTIONS = 10;

@@ -57,6 +57,15 @@ export interface WorkspaceSettings {
    */
   readonly packKeeperId: string | null;
   readonly packRoundAt: string | null;
+  /**
+   * What the workspace says to whoever is not in, null each for none: a line for whoever cannot
+   * sign in and the address it leads to (ADR-0346), and whom to ask about what the console
+   * keeps with the address of the installation's own policy (ADR-0347).
+   */
+  readonly signInNote: string | null;
+  readonly signInLink: string | null;
+  readonly contact: string | null;
+  readonly policyLink: string | null;
 }
 
 /** What a workspace is set to until an administrator says otherwise. */
@@ -71,6 +80,10 @@ export const DEFAULT_WORKSPACE_SETTINGS: WorkspaceSettings = {
   services: { messengers: [] },
   packKeeperId: null,
   packRoundAt: DEFAULT_PACK_ROUND,
+  signInNote: null,
+  signInLink: null,
+  contact: null,
+  policyLink: null,
 };
 
 /** The settings an administrator changes on the form; the token has routes of its own. */
@@ -83,6 +96,10 @@ const PATCHABLE = [
   "domain",
   "packKeeperId",
   "packRoundAt",
+  "signInNote",
+  "signInLink",
+  "contact",
+  "policyLink",
 ] as const;
 export type WorkspaceSettingsPatch = Partial<
   Pick<WorkspaceSettings, (typeof PATCHABLE)[number]>
@@ -114,6 +131,10 @@ const settingsColumns = {
   services: workspaces.services,
   packKeeperId: workspaces.packKeeperId,
   packRoundAt: workspaces.packRoundAt,
+  signInNote: workspaces.signInNote,
+  signInLink: workspaces.signInLink,
+  contact: workspaces.contact,
+  policyLink: workspaces.policyLink,
 };
 
 /** The same parameters under the same names, whatever order they were written in. */
@@ -322,6 +343,10 @@ export async function updateWorkspaceSettings(
       domain: patch.domain === undefined ? current.domain : patch.domain,
       packKeeperId: patch.packKeeperId === undefined ? current.packKeeperId : patch.packKeeperId,
       packRoundAt: patch.packRoundAt === undefined ? current.packRoundAt : patch.packRoundAt,
+      signInNote: patch.signInNote === undefined ? current.signInNote : patch.signInNote,
+      signInLink: patch.signInLink === undefined ? current.signInLink : patch.signInLink,
+      contact: patch.contact === undefined ? current.contact : patch.contact,
+      policyLink: patch.policyLink === undefined ? current.policyLink : patch.policyLink,
       services: servicesAnswerOf({
         identity: identity ?? undefined,
         git: git ?? undefined,
@@ -367,6 +392,10 @@ export async function updateWorkspaceSettings(
           : {}),
         packKeeperId: next.packKeeperId,
         packRoundAt: next.packRoundAt,
+        signInNote: next.signInNote,
+        signInLink: next.signInLink,
+        contact: next.contact,
+        policyLink: next.policyLink,
         updatedAt: now,
       })
       .where(eq(workspaces.id, workspaceId));

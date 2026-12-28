@@ -1,17 +1,22 @@
 import { describe, expect, it } from "vitest";
 import {
   ApiError,
+  type RestHome,
   type RestMe,
   type RestMyDecisions,
   type RestPackNotes,
   type RestPerson,
+  type RestPlugin,
   type RestProject,
   type RestTask,
+  type RestToken,
 } from "./api.js";
 import {
   ArchivedProjects,
   ArchivedTaskRows,
+  agentsViewOpened,
   type CustomPage,
+  connectsNoAgent,
   createConsole,
   customPageLabel,
   DECISION_PART_PACE,
@@ -22,6 +27,7 @@ import {
   onlyOnOwnPages,
   ProjectMissing,
   ProjectPages,
+  ProjectsPage,
   ReadPart,
   reviewersOf,
   TaskMissing,
@@ -44,7 +50,7 @@ import {
   taskHref,
 } from "./router.js";
 import { drawer, drawn, drawnIn, nothing } from "./testing/drawing.js";
-import { neverClient } from "./testing/fakes.js";
+import { neverClient, neverPlugin } from "./testing/fakes.js";
 import { ALICE, aGoal, aProject, aTask, BOB, CAROL, idOf, person } from "./testing/fixtures.js";
 import { saysGone } from "./use-action.js";
 
@@ -188,6 +194,162 @@ describe("createConsole", () => {
     ]) {
       expect(onlyOnOwnPages(matchRoute(path)), path).toBe(false);
     }
+  });
+});
+
+describe("what someone new meets on the front page and a board (ADR-0348)", () => {
+  const words = ENGLISH.messages;
+  /** Whoever is signed in on the pages themselves, with the front page as they arranged it. */
+  const meOf = (who: RestPerson, home: RestHome | null = null): RestMe =>
+    ({
+      workspace: {
+        name: "Acme",
+        tokenDaysAtMost: null,
+        skills: { source: "", address: null },
+        language: null,
+      },
+      person: who,
+      agent: null,
+      session: null,
+      language: null,
+      home,
+    }) as unknown as RestMe;
+  /** A plugin that is on, with one widget for the front page. */
+  const hello = {
+    key: "hello",
+    name: { en: "Hello" },
+    state: "enabled",
+    console: null,
+    pages: [],
+    notices: [],
+    widgets: [
+      {
+        key: "latest",
+        name: { en: "Latest" },
+        place: "home:top",
+        sizes: ["small", "medium"],
+        defaultSize: "small",
+      },
+    ],
+  } as unknown as RestPlugin;
+  const WIDGET = "widget:hello:latest";
+  const web = aProject();
+  const drawHome = drawer(ProjectsPage, {
+    components: DEFAULT_COMPONENTS,
+    navigation,
+    // A widget's frame takes its plugin's client as it is drawn, and asks it nothing here.
+    client: neverClient({ plugin: () => neverPlugin({ frameUrl: () => "/plugins/hello/frame" }) }),
+    language: "en",
+    making: false,
+  });
+  const homeOf = (over: Partial<ConsoleData>): string => drawHome({ data: { ...data, ...over } });
+  /** Where each tile stands, by its id. */
+  const cells = (html: string): Record<string, string> =>
+    Object.fromEntries(
+      [...html.matchAll(/data-tile="([^"]+)" style="([^"]*)"/g)].map(([, tile, style]) => [
+        tile,
+        style,
+      ]),
+    );
+  const newProject = 'href="/projects/new"';
+
+  it("tells a member who is in no project so, over the plugins' tiles, and how one comes to stand there", () => {
+    const html = homeOf({ me: meOf(CAROL), plugins: [hello] });
+    expect(html).toContain(
+      `<p class="sc-callout-title">${words.projects.empty.titleMember}</p><div class="sc-callout-body">${words.projects.empty.bodyMember}</div>`,
+    );
+    // Above the tiles, which are a plugin's alone; and no way to make a project, which is not theirs.
+    expect(html.indexOf(words.projects.empty.titleMember)).toBeLessThan(html.indexOf("data-tile="));
+    expect(Object.keys(cells(html))).toEqual([WIDGET]);
+    expect(html).not.toContain(newProject);
+    // In Korean as well.
+    expect(drawHome({ data: { ...data, me: meOf(CAROL), plugins: [hello] } }, KOREAN)).toContain(
+      KOREAN.messages.projects.empty.titleMember,
+    );
+  });
+
+  it("tells an administrator that there is no project yet, with the way to make the first", () => {
+    const html = homeOf({ me: meOf(ALICE), plugins: [hello] });
+    expect(html).toContain(
+      `<p class="sc-callout-title">${words.projects.empty.title}</p><div class="sc-callout-body">${words.projects.empty.body}</div>`,
+    );
+    expect(html).not.toContain(words.projects.empty.titleMember);
+    // In the page's head and on the notice.
+    expect(html.split(newProject)).toHaveLength(3);
+  });
+
+  it("says the same in the tiles' place where the page has no tile at all, once", () => {
+    const html = homeOf({ me: meOf(CAROL), plugins: [] });
+    expect(html.split(words.projects.empty.titleMember)).toHaveLength(2);
+    expect(html).not.toContain("sc-callout");
+    expect(html).toContain(words.projects.empty.bodyMember);
+    // A widget the person took off the page is no tile either.
+    const hidden = homeOf({
+      me: meOf(CAROL, { hidden: [WIDGET], layouts: {} }),
+      plugins: [hello],
+    });
+    expect(hidden).not.toContain("sc-callout");
+    expect(hidden.split(words.projects.empty.titleMember)).toHaveLength(2);
+  });
+
+  it("says nothing of it to a member with a project, which stands before the plugins' tiles", () => {
+    const html = homeOf({ me: meOf(CAROL), projects: [web], plugins: [hello] });
+    expect(html).not.toContain(words.projects.empty.titleMember);
+    expect(html).not.toContain("sc-callout");
+    expect(cells(html)).toEqual({
+      [`project:${web.id}`]: "--sc-tile-x:0;--sc-tile-y:0;--sc-tile-w:1;--sc-tile-h:1",
+      [WIDGET]: "--sc-tile-x:0;--sc-tile-y:1;--sc-tile-w:2;--sc-tile-h:2",
+    });
+  });
+
+  it("leaves the front page of someone who arranged it as they left it", () => {
+    const kept = [
+      { tile: WIDGET, x: 0, y: 0, size: "small" as const },
+      { tile: `project:${web.id}`, x: 2, y: 1, size: "icon" as const },
+    ];
+    const html = homeOf({
+      me: meOf(CAROL, { hidden: [], layouts: { 12: kept, 8: kept, 6: kept, 4: kept } }),
+      projects: [web],
+      plugins: [hello],
+    });
+    expect(cells(html)).toEqual({
+      [WIDGET]: "--sc-tile-x:0;--sc-tile-y:0;--sc-tile-w:2;--sc-tile-h:2",
+      [`project:${web.id}`]: "--sc-tile-x:2;--sc-tile-y:1;--sc-tile-w:1;--sc-tile-h:1",
+    });
+    expect(html).not.toContain("sc-callout");
+  });
+
+  it("shows a person with no agent the way to connect one over a board, and nobody who has one", () => {
+    const line = `<p class="sc-lead">${words.board.connect.body} <a href="/agents?view=connected">${words.board.connect.link}</a></p>`;
+    const board = (over: Partial<ConsoleData>, of: RestProject = inUse): string =>
+      drawPages({ route: routeAt(projectHref("web")), project: of, data: { ...data, ...over } });
+    // The first board of someone new, empty or not.
+    expect(board({ me: meOf(CAROL) })).toContain(line);
+    expect(board({ me: meOf(CAROL), tasks: [] })).toContain(line);
+    // Whoever connected an agent knows the way; nobody is told where nothing is worked on.
+    expect(board({ me: meOf(CAROL), tokens: [{ id: ID } as RestToken] })).not.toContain(
+      words.board.connect.body,
+    );
+    expect(board({ me: meOf(CAROL) }, archived)).not.toContain(words.board.connect.body);
+    expect(board({ me: undefined })).not.toContain(words.board.connect.body);
+    // Nor an agent account, a console held through a token, or whoever looks after an account.
+    const asked = { me: CAROL, viaToken: false, tokens: 0, managed: 0 };
+    expect(connectsNoAgent(asked)).toBe(true);
+    expect(connectsNoAgent({ ...asked, me: { ...CAROL, kind: "agent" } })).toBe(false);
+    expect(connectsNoAgent({ ...asked, viaToken: true })).toBe(false);
+    expect(connectsNoAgent({ ...asked, tokens: 1 })).toBe(false);
+    expect(connectsNoAgent({ ...asked, managed: 1 })).toBe(false);
+    expect(connectsNoAgent({ ...asked, me: undefined })).toBe(false);
+  });
+
+  it("opens the agents' page on the connected agents for whoever has no account to look at", () => {
+    expect(agentsViewOpened({ accounts: 0, viaToken: false })).toBe("connected");
+    expect(agentsViewOpened({ accounts: 2, viaToken: false })).toBe("mine");
+    // A console held through a token lists no tokens.
+    expect(agentsViewOpened({ accounts: 0, viaToken: true })).toBe("mine");
+    // The address that names a view is the view (ADR-0348): the page asks only where it names none.
+    expect(routeAt("/agents")).toEqual({ name: "agents", view: undefined });
+    expect(routeAt("/agents?view=mine")).toEqual({ name: "agents", view: "mine" });
   });
 });
 

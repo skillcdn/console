@@ -138,8 +138,10 @@ export type Route =
   /**
    * The agents' page, in one of its views: the agent accounts that report to whoever is signed
    * in, every agent account for an administrator, or the agents that act as them with a token.
+   * No view where the address names none: the page then opens on the one that has something
+   * for whoever looks (ADR-0348).
    */
-  | { readonly name: "agents"; readonly view: AgentsView }
+  | { readonly name: "agents"; readonly view: AgentsView | undefined }
   | { readonly name: "new-token" }
   /** The form where an administrator adds an agent account (ADR-0084). */
   | { readonly name: "new-agent" }
@@ -175,6 +177,8 @@ export type Route =
   | { readonly name: "connect"; readonly code: string | undefined }
   /** What an invitation's code opens (ADR-0088): the guide of an agent account's setup, read without a sign-in. */
   | { readonly name: "setup"; readonly code: string }
+  /** What the console keeps of whoever works here, and who reads it (ADR-0347): read without a sign-in. */
+  | { readonly name: "kept" }
   /** A page a console adds of its own (`createConsole({ pages })`): on the workspace, or on a project. */
   | { readonly name: "custom"; readonly level: "workspace"; readonly page: string }
   | {
@@ -261,6 +265,8 @@ export const PATHS = {
   connect: "/connect",
   /** Where the guide of an agent account's setup is read, by the code of its invitation (ADR-0088): `/setup/<code>`. */
   setup: "/setup",
+  /** What the console keeps, of whom, for whom and for how long (ADR-0347): read by anyone, signed in or not. */
+  kept: "/kept",
 } as const;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -388,7 +394,10 @@ export function matchRoute(pathname: string, search = ""): Route {
     return { name: "new-team" };
   }
   if (path === PATHS.agents) {
-    const view = params.get("view") ?? "mine";
+    const view = params.get("view");
+    if (view === null) {
+      return { name: "agents", view: undefined };
+    }
     return isAgentsView(view) ? { name: "agents", view } : NOT_FOUND;
   }
   if (path === PATHS.newToken) {
@@ -483,6 +492,9 @@ export function matchRoute(pathname: string, search = ""): Route {
   if (path.startsWith(`${PATHS.setup}/`)) {
     const code = path.slice(PATHS.setup.length + 1);
     return CODE_TEXT.test(code) ? { name: "setup", code } : NOT_FOUND;
+  }
+  if (path === PATHS.kept) {
+    return { name: "kept" };
   }
   if (path.startsWith(`${PATHS.people}/`)) {
     const [id, page, ...more] = path.slice(PATHS.people.length + 1).split("/");
@@ -649,9 +661,13 @@ export type AgentsView = (typeof AGENTS_VIEWS)[number];
 const isAgentsView = (value: string): value is AgentsView =>
   (AGENTS_VIEWS as readonly string[]).includes(value);
 
-/** Where a view of the agents' page is: the page itself for the first, named in the query for the others. */
-export function agentsHref(view: AgentsView = "mine"): string {
-  return view === "mine" ? PATHS.agents : `${PATHS.agents}?view=${view}`;
+/**
+ * Where a view of the agents' page is, named in the query; and the page itself where none is
+ * named, which opens on the accounts for whoever has any to look after and on the connected
+ * agents for whoever has none (ADR-0348).
+ */
+export function agentsHref(view?: AgentsView): string {
+  return view === undefined ? PATHS.agents : `${PATHS.agents}?view=${view}`;
 }
 
 /** The views of an agent account's page. */

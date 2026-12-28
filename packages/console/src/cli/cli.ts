@@ -265,6 +265,7 @@ import {
   formatVersionLine,
   formatWork,
   formatWorkspace,
+  formatWorkspacePublic,
   gathersWhere,
   type KeeperCalled,
   localized,
@@ -10040,7 +10041,16 @@ function servicesPatchOf(
 }
 const PACK_KEEPER_USAGE =
   "console workspace pack-keeper <member|none> [--round <HH:MM|none>]  |  console workspace pack-keeper --round <HH:MM|none>";
-const WORKSPACE_USAGE = `Say what to do: console workspace  |  console workspace edit [${WORKSPACE_FLAGS.replaceAll(", ", "] [")}]  |  console workspace pack-token --connect|--stdin|--remove  |  ${PACK_KEEPER_USAGE}`;
+/** What the workspace says to whoever is not in (ADR-0346, ADR-0347), each by its flag and the field it sets. */
+const WORKSPACE_PUBLIC = {
+  "sign-in-note": "signInNote",
+  "sign-in-link": "signInLink",
+  contact: "contact",
+  "policy-link": "policyLink",
+} as const;
+const WORKSPACE_PUBLIC_FLAGS =
+  "--sign-in-note <line|none>, --sign-in-link <https address|none>, --contact <line|none>, --policy-link <https address|none>";
+const WORKSPACE_USAGE = `Say what to do: console workspace  |  console workspace edit [${WORKSPACE_FLAGS.replaceAll(", ", "] [")}]  |  console workspace public [${WORKSPACE_PUBLIC_FLAGS.replaceAll(", ", "] [")}]  |  console workspace pack-token --connect|--stdin|--remove  |  ${PACK_KEEPER_USAGE}`;
 
 /**
  * What the member who keeps the organization's skills is called (ADR-0178), and whether they
@@ -10170,6 +10180,31 @@ const workspace: Command = async (args, io) => {
     }
     await rememberZone(io, session, changed.timeZone ?? undefined);
     answer(io, session, changed, () => formatWorkspace(changed));
+    return EXIT.ok;
+  }
+  if (verb === "public") {
+    // What the workspace says to whoever is not in (ADR-0346, ADR-0347): an administrator's to
+    // write, as its other settings are, and read by anyone.
+    const { values } = parse(
+      rest,
+      {
+        "sign-in-note": { type: "string" },
+        "sign-in-link": { type: "string" },
+        contact: { type: "string" },
+        "policy-link": { type: "string" },
+      },
+      false,
+    );
+    const said = Object.entries(WORKSPACE_PUBLIC).flatMap(([flag, field]) => {
+      const value = text(values, flag);
+      return value === undefined ? [] : [[field, value === "none" ? null : value] as const];
+    });
+    if (said.length === 0) {
+      throw misuse(`Say what to change: ${WORKSPACE_PUBLIC_FLAGS}`);
+    }
+    const session = await open(io, values);
+    const changed = await session.client.updateWorkspace(Object.fromEntries(said));
+    answer(io, session, changed, () => formatWorkspacePublic(changed).join("\n"));
     return EXIT.ok;
   }
   if (verb === "pack-token") {

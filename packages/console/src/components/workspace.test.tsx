@@ -19,6 +19,7 @@ import {
   WorkspaceServicesView,
   WorkspaceSettingsForm,
   WorkspaceSettingsView,
+  workspaceLinesPatch,
   workspaceServicesHeld,
   workspaceServicesPatch,
   workspaceServicesProblems,
@@ -930,6 +931,55 @@ describe("the workspace's settings", () => {
     if (device !== undefined && device !== "Asia/Seoul") {
       expect(seoul).toContain(`This device: ${device}`);
     }
+  });
+
+  it("shows and takes what the workspace says to whoever is not in (ADR-0346, ADR-0347)", () => {
+    // Nothing said: each row says none, and the form's fields are empty.
+    const none = drawn(<WorkspaceSettingsView workspace={workspace} />);
+    expect(none).toContain("<dt>Sign-in page note</dt><dd>None</dd>");
+    expect(none).toContain("<dt>Contact</dt><dd>None</dd>");
+    const said = {
+      ...workspace,
+      signInNote: "Not a member yet? Ask to join.",
+      signInLink: "https://chat.example/join",
+      contact: "privacy@acme.example",
+      policyLink: "https://acme.example/privacy",
+    };
+    const shown = drawn(<WorkspaceSettingsView workspace={said} />);
+    expect(shown).toContain(
+      '<dt>Sign-in page note</dt><dd>Not a member yet? Ask to join.<span class="sc-settings-note">https://chat.example/join</span></dd>',
+    );
+    expect(shown).toContain(
+      '<dt>Contact</dt><dd>privacy@acme.example<span class="sc-settings-note">https://acme.example/privacy</span></dd>',
+    );
+    // An address alone stands as the row's own words, and is no link here: the row shows a setting.
+    expect(
+      drawn(<WorkspaceSettingsView workspace={{ ...workspace, policyLink: said.policyLink }} />),
+    ).toContain("<dt>Contact</dt><dd><span>https://acme.example/privacy</span></dd>");
+    expect(shown).not.toContain("<a href");
+    const form = drawn(<WorkspaceSettingsForm workspace={said} onSubmit={nothing} />);
+    expect(form).toMatch(
+      /<input[^>]*type="text"[^>]*maxLength="200"[^>]*value="Not a member yet\? Ask to join\."/,
+    );
+    expect(form).toMatch(
+      /<input[^>]*type="url"[^>]*maxLength="2048"[^>]*value="https:\/\/chat\.example\/join"/,
+    );
+    expect(form.match(/placeholder="https:\/\/"/g)).toHaveLength(2);
+    // What the form sends: what changed alone, trimmed, and null for a line that was emptied.
+    const held = {
+      signInNote: said.signInNote,
+      signInLink: said.signInLink,
+      contact: said.contact,
+      policyLink: said.policyLink,
+    };
+    expect(workspaceLinesPatch(held, held)).toEqual({});
+    expect(
+      workspaceLinesPatch(held, { ...held, signInNote: "  Ask Dana.  ", policyLink: "   " }),
+    ).toEqual({ signInNote: "Ask Dana.", policyLink: null });
+    // In Korean too, each row and field by its name.
+    const korean = drawnIn(KOREAN, <WorkspaceSettingsView workspace={said} />);
+    expect(korean).toContain("<dt>로그인 화면 안내</dt>");
+    expect(korean).toContain("<dt>문의처</dt>");
   });
 
   it("names the console's version first, with the commands it takes, where the page knows it", () => {

@@ -1111,6 +1111,32 @@ async function noticeTellings(database: Database, event: EventRecord): Promise<B
   );
 }
 
+/**
+ * What being put in a project tells (ADR-0348): the one member who was, while they may work in
+ * it still, that there is a project of theirs to look at; whoever put themselves in is told
+ * nothing. It asks nothing of them, so it waits for an agent account's next turn (ADR-0214).
+ */
+async function memberTellings(database: Database, event: EventRecord): Promise<BoardTelling[]> {
+  const { memberId, key, role } = event.data;
+  if (memberId === undefined || key === undefined || event.projectId === undefined) {
+    return [];
+  }
+  const concerned = new Concerned();
+  concerned.add([memberId], "added");
+  return tellingsOf(
+    event,
+    await membersToTell(database, event.workspaceId, concerned.ids(), event.projectId),
+    concerned,
+    new Map(),
+    {
+      key: `project:${key}`,
+      words: () =>
+        `You were put in the project ${key}, as ${role === "owner" ? "an owner" : "a member"} of it. Read what it is for: console project ${key}`,
+      projectId: event.projectId,
+    },
+  );
+}
+
 /** Whether the project an event happened in is in use still (ADR-0193); an event of no project is of none archived. */
 async function inProjectInUse(database: Database, event: EventRecord): Promise<boolean> {
   if (event.projectId === undefined) {
@@ -1162,6 +1188,8 @@ export async function boardTellingsOf(
       return directoryTellings(database, event);
     case "plugin.notified":
       return noticeTellings(database, event);
+    case "project.member_added":
+      return memberTellings(database, event);
     default:
       return [];
   }

@@ -150,6 +150,11 @@ describe("signing in", () => {
         weekStart: "auto",
         timeZone: null,
         language: null,
+        // What it says to whoever is not in (ADR-0346, ADR-0347): nothing until an administrator writes it.
+        signInNote: null,
+        signInLink: null,
+        contact: null,
+        policyLink: null,
       },
       language: null,
       home: null,
@@ -189,6 +194,10 @@ describe("signing in", () => {
         tokenDaysAtMost: null,
         skills: { source: "", address: null },
         language: null,
+        signInNote: null,
+        signInLink: null,
+        contact: null,
+        policyLink: null,
       },
       language: null,
       home: null,
@@ -227,9 +236,9 @@ describe("signing in", () => {
         timeZone: "Asia/Seoul",
         language: "ko",
       });
-      // Nobody reads the name and the language the sign-in page is spoken in, and nothing else:
-      // not how long a token may last, where the skills are read, who sees whom, the week or
-      // the time zone.
+      // Nobody reads the name, the language the sign-in page is spoken in and what the workspace
+      // says to whoever is not in (ADR-0346), nothing here, and nothing else: not how long a
+      // token may last, where the skills are read, who sees whom, the week or the time zone.
       const answer = await h.request(REST_ROUTES.me);
       const raw = (await answer.json()) as { workspace: Record<string, unknown> };
       expect(raw.workspace).toEqual({
@@ -237,6 +246,10 @@ describe("signing in", () => {
         tokenDaysAtMost: null,
         skills: { source: "", address: null },
         language: "ko",
+        signInNote: null,
+        signInLink: null,
+        contact: null,
+        policyLink: null,
       });
       expect(JSON.stringify(raw)).not.toMatch(/skillcdn\.ai|Asia\/Seoul|monday|shared_projects/);
       // What the pages read before a sign-in is all there, in the shape every answer has.
@@ -1119,6 +1132,10 @@ describe("a deployment where nobody signs in", () => {
         tokenDaysAtMost: null,
         skills: { source: "", address: null },
         language: null,
+        signInNote: null,
+        signInLink: null,
+        contact: null,
+        policyLink: null,
       },
       language: null,
       home: null,

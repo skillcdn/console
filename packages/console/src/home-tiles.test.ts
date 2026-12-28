@@ -192,30 +192,44 @@ describe("the front page's grid (ADR-0061)", () => {
     expect(footprintOf("wide", 6)).toEqual({ w: 6, h: 2 });
   });
 
-  it("holds what the person may see: the widgets of the plugins that are on, and the projects", () => {
+  it("holds what the person may see: the projects, and the widgets of the plugins that are on", () => {
     const tiles = homeTiles([hr, hello], [project(1)]);
-    expect(tiles.map((tile) => tile.id)).toEqual([BALANCE, TODAY, P1, "widget:hello:latest"]);
+    // The projects first (ADR-0348), then the widgets a manifest places at the top, then the rest.
+    expect(tiles.map((tile) => tile.id)).toEqual([P1, BALANCE, TODAY, "widget:hello:latest"]);
     // A project at a glance as well, never at the size a glance has more room than words for (ADR-0105).
-    expect(tiles[2]?.sizes).toEqual(["icon", "small", "medium", "large", "wide"]);
-    expect(tiles[2]?.defaultSize).toBe("icon");
+    expect(tiles[0]?.sizes).toEqual(["icon", "small", "medium", "large", "wide"]);
+    expect(tiles[0]?.defaultSize).toBe("icon");
     expect(tiles[3]?.sizes).toEqual(["medium", "wide"]);
     for (const state of ["installed", "disabled", "needs_consent", "failed"]) {
       expect(homeTiles([{ ...hr, state } as RestPlugin], [])).toEqual([]);
     }
   });
 
-  it("stands the page of someone who has arranged nothing in its order, each tile at the size it starts at, at the first room from the top (ADR-0147)", () => {
+  it("stands the page of someone who has arranged nothing with the projects first, in rows of their own, and the widgets under them at the first room, each tile at the size it starts at (ADR-0147, ADR-0348)", () => {
     const tiles = homeTiles([hr, hello], [project(1), project(2), project(3)]);
-    // The widgets placed at the top, the projects, the widget placed at the bottom; the third
-    // project takes the room the first two leave under them, beside the widget.
+    // The projects in a row no widget reaches into, where someone new looks for them; under
+    // them the widgets placed at the top, then the one placed at the bottom.
     expect(places(arranged(tiles, null, 8))).toEqual({
-      [BALANCE]: [0, 0, "small"],
-      [TODAY]: [2, 0, "medium"],
-      [P1]: [6, 0, "icon"],
-      [P2]: [7, 0, "icon"],
-      [P3]: [6, 1, "icon"],
-      "widget:hello:latest": [0, 2, "wide"],
+      [P1]: [0, 0, "icon"],
+      [P2]: [1, 0, "icon"],
+      [P3]: [2, 0, "icon"],
+      [BALANCE]: [0, 1, "small"],
+      [TODAY]: [2, 1, "medium"],
+      "widget:hello:latest": [0, 3, "wide"],
     });
+    // More projects than a row holds take the next, and the widgets stand under the last.
+    const many = arranged(homeTiles([hr], [1, 2, 3, 4, 5, 6].map(project)), null, 4);
+    expect(many.filter(({ tile }) => tile.kind === "project").map(({ x, y }) => [x, y])).toEqual([
+      [0, 0],
+      [1, 0],
+      [2, 0],
+      [3, 0],
+      [0, 1],
+      [1, 1],
+    ]);
+    expect(places(many)[BALANCE]).toEqual([0, 2, "small"]);
+    // With no project there is no row to keep: the widgets begin the page.
+    expect(places(arranged(homeTiles([hr], []), null, 8))[BALANCE]).toEqual([0, 0, "small"]);
     for (const columns of [12, 8, 6, 4] as const) {
       const at = arranged(tiles, null, columns);
       expect(holdsTogether(at, columns)).toBe(true);
@@ -239,28 +253,20 @@ describe("the front page's grid (ADR-0061)", () => {
     // starts large, three widgets that start medium, and seven projects.
     const seven = [1, 2, 3, 4, 5, 6, 7].map(project);
     const tiles = homeTiles([people], seven);
-    // Twelve columns: the notice four cells by four, not half the page; the next two beside it at
-    // their own size, none grown to fill the column; the fourth under the second, and the
-    // projects in the room left beside it.
+    // Twelve columns: the projects in the first row; under it the notice four cells by four, not
+    // half the page; the next two beside it at their own size, none grown to fill the column;
+    // the fourth under the second.
     const wide = arranged(tiles, null, 12);
     expect(places(wide)).toMatchObject({
-      [NOTICES]: [0, 0, "large"],
-      [LEAVE]: [4, 0, "medium"],
-      [AWAY]: [8, 0, "medium"],
-      [APPROVALS]: [4, 2, "medium"],
+      [NOTICES]: [0, 1, "large"],
+      [LEAVE]: [4, 1, "medium"],
+      [AWAY]: [8, 1, "medium"],
+      [APPROVALS]: [4, 3, "medium"],
     });
     expect(
       wide.filter(({ tile }) => tile.kind === "project").map(({ x, y, size }) => [x, y, size]),
-    ).toEqual([
-      [8, 2, "icon"],
-      [9, 2, "icon"],
-      [10, 2, "icon"],
-      [11, 2, "icon"],
-      [8, 3, "icon"],
-      [9, 3, "icon"],
-      [10, 3, "icon"],
-    ]);
-    // A widget alone at the top stays at its own small size, beside the projects.
+    ).toEqual(seven.map((_, at) => [at, 0, "icon"]));
+    // A widget alone at the top stays at its own small size, under the projects.
     const solo = plugin("solo", [
       {
         key: "latest",
@@ -271,8 +277,8 @@ describe("the front page's grid (ADR-0061)", () => {
       },
     ]);
     expect(places(arranged(homeTiles([solo], [project(1)]), null, 12))).toEqual({
-      "widget:solo:latest": [0, 0, "small"],
-      [P1]: [2, 0, "icon"],
+      [P1]: [0, 0, "icon"],
+      "widget:solo:latest": [0, 1, "small"],
     });
     // At every width, a widget is at the size it starts at: its own where it fits, else the
     // largest of its sizes that does.
@@ -357,14 +363,21 @@ describe("the front page's grid (ADR-0061)", () => {
     expect(sameArrangement(tidied(closed, 12), closed)).toBe(true);
     expect(sameArrangement(closed, closed.slice(1))).toBe(false);
     expect(tidied([], 12)).toEqual([]);
-    // Nor is it on a page nobody arranged, which already stands so.
+    // On the page nobody arranged the projects keep rows to themselves (ADR-0348): closed up,
+    // when its person asks, a widget may come in beside them, no project moves, and the page
+    // grows no longer.
     for (const columns of [12, 8, 6, 4] as const) {
       const fresh = arranged(
         homeTiles([people, hr, hello], [1, 2, 3, 4, 5].map(project)),
         null,
         columns,
       );
-      expect(sameArrangement(tidied(fresh, columns), fresh)).toBe(true);
+      const shut = tidied(fresh, columns);
+      expect(holdsTogether(shut, columns)).toBe(true);
+      expect(rowsOf(shut, columns)).toBeLessThanOrEqual(rowsOf(fresh, columns));
+      expect(places(shut)).toMatchObject(
+        places(fresh.filter(({ tile }) => tile.kind === "project")),
+      );
     }
   });
 
@@ -395,7 +408,23 @@ describe("the front page's grid (ADR-0061)", () => {
         defaultSize: "small",
       },
     ]);
-    const fresh = arranged(homeTiles([calendar], [1, 2, 3, 4, 5].map(project)), null, 6);
+    // The page as it stood then, kept: the widget at the top, the projects beside and under it,
+    // the large widget under those and the small one in the room beside the projects.
+    const tiles = homeTiles([calendar], [1, 2, 3, 4, 5].map(project));
+    const fresh = arranged(
+      tiles,
+      layout(6, [
+        { tile: "widget:calendar:mine", x: 0, y: 0, size: "small" },
+        { tile: P1, x: 2, y: 0, size: "icon" },
+        { tile: P2, x: 3, y: 0, size: "icon" },
+        { tile: P3, x: 4, y: 0, size: "icon" },
+        { tile: "project:0199c4d8-0000-7000-8000-000000000004", x: 5, y: 0, size: "icon" },
+        { tile: "project:0199c4d8-0000-7000-8000-000000000005", x: 2, y: 1, size: "icon" },
+        { tile: "widget:calendar:month", x: 0, y: 2, size: "large" },
+        { tile: "widget:calendar:next", x: 4, y: 1, size: "small" },
+      ]),
+      6,
+    );
     expect(places(fresh)).toMatchObject({
       "widget:calendar:month": [0, 2, "large"],
       "widget:calendar:next": [4, 1, "small"],
@@ -429,7 +458,21 @@ describe("the front page's grid (ADR-0061)", () => {
       );
       for (const columns of [12, 8, 6, 4] as const) {
         const fresh = arranged(tiles, null, columns);
-        expect(sameArrangement(tidied(fresh, columns), fresh)).toBe(true);
+        // The widgets, packed from the top, have nothing to move among themselves; with the
+        // projects' rows above them (ADR-0348), closing up moves no project and no tile down.
+        const widgets = arranged(
+          tiles.filter((tile) => tile.kind === "widget"),
+          null,
+          columns,
+        );
+        expect(sameArrangement(tidied(widgets, columns), widgets)).toBe(true);
+        for (const tile of tidied(fresh, columns)) {
+          const before = fresh.find((other) => other.tile.id === tile.tile.id);
+          expect(before !== undefined && below(tile, before)).toBe(false);
+          if (tile.tile.kind === "project") {
+            expect([tile.x, tile.y]).toEqual([before?.x, before?.y]);
+          }
+        }
         // A page kept with every tile somewhere, the overlaps settled as the page settles them.
         const kept = arranged(
           tiles,
@@ -578,7 +621,7 @@ describe("the front page's grid (ADR-0061)", () => {
   });
 
   it("gives a tile only the sizes that fit the grid, and the largest of them where its own does not", () => {
-    const [balance, today, , latest] = homeTiles([hr, hello], [project(1)]);
+    const [, balance, today, latest] = homeTiles([hr, hello], [project(1)]);
     expect(balance && sizesAt(balance, 4)).toEqual(["small", "medium"]);
     expect(today && sizesAt(today, 8)).toEqual(["medium", "large", "wide"]);
     expect(today && sizesAt(today, 6)).toEqual(["medium", "large"]);

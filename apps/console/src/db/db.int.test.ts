@@ -1532,7 +1532,7 @@ describe("projects", () => {
       [
         "project.member_added",
         undefined,
-        { key: "ops", name: "Ops", login: "Alice", role: "member" },
+        { key: "ops", name: "Ops", login: "Alice", role: "member", memberId: alice.id },
       ],
       [
         "project.member_changed",

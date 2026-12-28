@@ -88,6 +88,7 @@ import {
   MAX_URL_LENGTH,
   MAX_USAGE_WINDOW_NAME_LENGTH,
   MAX_WORKERS,
+  MAX_WORKSPACE_LINE_LENGTH,
   MIN_HANDLE_LENGTH,
   MIN_OPTIONS,
   MIN_RUNNER_JOB_EVERY,
@@ -810,11 +811,26 @@ const ORDINALS = ["first", "second", "third", "fourth", "fifth"] as const;
 const serviceInput = z.record(z.string(), line(MAX_SERVICE_VALUE_LENGTH));
 
 /**
- * The workspace: its name and its language to anyone, and the rest to who is signed in. What is
- * optional here is what nobody signed in is not told (`restMeSchema`).
+ * The workspace: its name, its language and what it says to whoever is not in to anyone, and
+ * the rest to who is signed in. What is optional here is what nobody signed in is not told
+ * (`restMeSchema`), but for the four lines below, which a console of before them does not say.
  */
 export const restWorkspaceSchema = z.object({
   name: z.string(),
+  /**
+   * What an administrator tells whoever cannot sign in (ADR-0346), under the sign-in page's
+   * words of who may and on the refusal of an account that is not in: one line, and an `https`
+   * address it leads to; `null` each for none. Told to anyone, as text and a link alone.
+   */
+  signInNote: z.optional(z.nullable(z.string())),
+  signInLink: z.optional(z.nullable(z.string())),
+  /**
+   * What the installation adds to the page of what the console keeps (ADR-0347): whom to ask
+   * about it, in a line, and the `https` address of a policy of its own; `null` each for none.
+   * Told to anyone.
+   */
+  contact: z.optional(z.nullable(z.string())),
+  policyLink: z.optional(z.nullable(z.string())),
   /**
    * The organization's short name (`acme`) and its mail and web domain (ADR-0089), from which
    * with an agent account's handle a name at a service is put together; `null` each for none.
@@ -883,6 +899,15 @@ export const restWorkspacePatchSchema = z
     packKeeperId: z.optional(z.nullable(uuid)),
     /** The hour of the keeper's round, `HH:MM` in the workspace's time zone; `null` for no round. */
     packRoundAt: z.optional(z.nullable(clockTime)),
+    /**
+     * What whoever cannot sign in is told (ADR-0346): a line, and the `https` address it leads
+     * to; `null` for none. Read by anyone, so text and an address over `https` alone.
+     */
+    signInNote: z.optional(z.nullable(line(MAX_WORKSPACE_LINE_LENGTH))),
+    signInLink: z.optional(z.nullable(url)),
+    /** Whom to ask about what the console keeps (ADR-0347), in a line, and the `https` address of the installation's own policy; `null` for none. */
+    contact: z.optional(z.nullable(line(MAX_WORKSPACE_LINE_LENGTH))),
+    policyLink: z.optional(z.nullable(url)),
     /**
      * The services named anew, by role: one left out stays as it is, `null` takes one away.
      * `messengers` is the list of them named anew (ADR-0324), an empty one for none.
@@ -3374,6 +3399,8 @@ export const restEventDataSchema = z.object({
   /** For `person.role_changed` and the events about a project's members: whose role, and what it became. */
   login: z.optional(z.string()),
   role: z.optional(z.string()),
+  /** For `project.member_added`: the id of whoever was put in the project, whom the board tells of it (ADR-0348). */
+  memberId: z.optional(uuid),
   /** For `person.manager_changed`: the login of whom the person reports to now, or `null` for nobody. */
   manager: z.optional(z.nullable(z.string())),
   /** For the events about a team (ADR-0073), and for a role granted to one: its name; `team.renamed` holds the name before in `name`, and each event of a team its `key` (ADR-0074). */

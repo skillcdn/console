@@ -9,6 +9,7 @@ A page of [the command line's specification](../cli.md), which says what holds f
 | `categories` | `GET /api/v1/categories` | one line per category: key, name, colour |
 | `workspace` | `GET /api/v1/me` | the workspace's settings ([ADR-0035](../../adr/workspace.md)) |
 | `workspace edit [--people-visibility <everyone\|shared-projects>] [--week-start <auto\|monday\|sunday>] [--time-zone <zone\|none>] [--language <en\|ko\|none>] [--handle <name\|none>] [--domain <domain\|none>] [--service <role>=<kind\|none>[,<parameter>=<value>]...]...` | `PATCH /api/v1/workspace` | the settings as they are now; for an administrator |
+| `workspace public [--sign-in-note <line\|none>] [--sign-in-link <https address\|none>] [--contact <line\|none>] [--policy-link <https address\|none>]` | `PATCH /api/v1/workspace` | what the workspace says to whoever is not in, as it is now ([ADR-0346, ADR-0347](../../adr/pages.md)); for an administrator |
 | `workspace pack-token --connect` | `POST /api/v1/workspace/pack-token/connect`, then `POST .../pack-token/connect/claim` at the interval the deployment named, until the token is kept or the request ended | the page at SkillCDN and the code for a person who may open the repository, then that the pack is connected and the workspace's settings as they are now, never the token |
 | `workspace pack-token --stdin`, `workspace pack-token --remove` | `PUT /api/v1/workspace/pack-token` with the token read from standard input, or `DELETE /api/v1/workspace/pack-token` | the workspace's settings as they are now, saying when its SkillCDN token was set and never the token: what every project with no address and no token of its own reads the organization's pack with; for an administrator |
 | `workspace pack-keeper <member\|none> [--round <HH:MM\|none>]`, `workspace pack-keeper --round <HH:MM\|none>` | `GET /api/v1/people?login=` for the member, then `PATCH /api/v1/workspace` with `packKeeperId`, `packRoundAt` or both | the workspace's settings as they are now, with who keeps the organization's skills and the hour of their round ([ADR-0178](../../adr/skills.md)): a member by login or handle, a person or an agent account, `none` for nobody |
@@ -25,8 +26,11 @@ Some commands need more than their row:
 
 - `workspace`: its name, who sees whom on the People page (`everyone`, or `shared_projects`), the day the calendars begin a week on, its time zone, its language for whoever has none of their own ([ADR-0081](../../adr/pages.md)), where the organization's skills come from and,
   where the console says it, who keeps them ([ADR-0178](../../adr/skills.md)), the keeper called as the people's list calls them (`GET /api/v1/people`, asked only where a keeper is named), and the most days a token may last.
+  Where the workspace says anything to whoever is not in, two lines more: the sign-in page's note and its link, and the contact and the policy of the page of what the console keeps.
   Keeps the time zone on the login, as `whoami` does.
   Needs no project.
+- `workspace public [--sign-in-note <line|none>] [--sign-in-link <https address|none>] [--contact <line|none>] [--policy-link <https address|none>]`:
+  what the workspace says to whoever is not in ([The workspace](../rest/workspace.md#patch-apiv1workspace)), changed only in what the flags say, `none` taking one away, and printed as its two lines, `none` for what is not said; a form of its own, since anyone reads what it sets.
 - `workspace edit [--people-visibility <everyone|shared-projects>] [--week-start <auto|monday|sunday>] [--time-zone <zone|none>] [--language <en|ko|none>] [--handle <name|none>] [--domain <domain|none>] [--service <role>=<kind|none>[,<parameter>=<value>]...]...`:
   The time zone is an IANA name the console knows (`request.invalid` otherwise), and `none` takes it away; the command keeps the zone on its login and prints moments in it from then on.
   The language is one the console speaks, and `none` takes it away, English then.

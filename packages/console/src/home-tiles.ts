@@ -160,8 +160,9 @@ export function glanceFit(
 }
 
 /**
- * Every tile the person may see: the widgets of the plugins that are on, which they hold a role
- * for, and the projects, those a manifest places at the top first and those at the bottom last.
+ * Every tile the person may see, in the page's order (ADR-0348): the projects first, which the
+ * page is called after and which someone new looks for, then the widgets of the plugins that are
+ * on, which they hold a role for, those a manifest places at the top before those at the bottom.
  * An administrator reads every plugin installed, and one that is off has no frame to show.
  */
 export function homeTiles(
@@ -183,7 +184,6 @@ export function homeTiles(
       ),
     );
   return [
-    ...widgets.filter((tile) => tile.widget.place === "home:top"),
     ...projects.map(
       (project): HomeProjectTile => ({
         kind: "project",
@@ -193,6 +193,7 @@ export function homeTiles(
         defaultSize: "icon",
       }),
     ),
+    ...widgets.filter((tile) => tile.widget.place === "home:top"),
     ...widgets.filter((tile) => tile.widget.place !== "home:top"),
   ];
 }
@@ -327,13 +328,13 @@ interface Wanted {
 }
 
 /**
- * The tiles in order, each at its size, at the first room reading from the top (ADR-0147): how a
- * page nobody arranged stands, a width nobody arranged, and a page closed up when its person asks.
+ * The tiles in order, each at its size, at the first room reading from the top (ADR-0147), under
+ * the rows given as taken already: how a page nobody arranged stands, and a width nobody arranged.
  * No tile is given another size to close a row: a small one after a large one takes the room left
  * beside it.
  */
-function packed(wanted: readonly Wanted[], columns: number): PlacedTile[] {
-  const taken = new Set<number>();
+function packed(wanted: readonly Wanted[], columns: number, under = 0): PlacedTile[] {
+  const taken = new Set<number>(Array.from({ length: under * columns }, (_, cell) => cell));
   return wanted.map(({ tile, size }) => {
     const shape = footprintOf(size, columns);
     const place = firstRoom(taken, shape, columns);
@@ -346,7 +347,9 @@ function packed(wanted: readonly Wanted[], columns: number): PlacedTile[] {
  * The page as it stands on the grid, looked at and being arranged alike (ADR-0147): what the
  * person kept for this width where they stand. Where they kept nothing for it, the tiles stand
  * packed from the top: in the order and at the sizes kept at another width, where they arranged
- * one; in the page's own order at the sizes the tiles start at, where they arranged none. A tile
+ * one; in the page's own order at the sizes the tiles start at, where they arranged none, the
+ * projects in rows of their own and the widgets under them (ADR-0348), so that a widget of any
+ * size leaves the projects where someone new looks for them. A tile
  * they may no longer see stays out, a size it no longer comes in, or that is too wide for this
  * grid, becomes the one it starts at here, and a tile on another's cells moves to the nearest
  * room. What they have not seen yet takes the first room of a width they arranged, a plugin's
@@ -378,7 +381,22 @@ export function arranged(
         wanted.push({ tile, size: startingSizeAt(tile, columns) });
       }
     }
-    return packed(wanted, columns);
+    if (entries.length > 0) {
+      return packed(wanted, columns);
+    }
+    // No width arranged: the projects first, in rows the widgets do not reach into (ADR-0348).
+    const projects = packed(
+      wanted.filter(({ tile }) => tile.kind === "project"),
+      columns,
+    );
+    return [
+      ...projects,
+      ...packed(
+        wanted.filter(({ tile }) => tile.kind !== "project"),
+        columns,
+        rowsOf(projects, columns),
+      ),
+    ];
   }
   const taken = new Set<number>();
   const placed: PlacedTile[] = [];
@@ -414,7 +432,8 @@ export function arranged(
  * to the first room from the top that the others leave it, at the size it has, and again until
  * none moves. What a person asks for when a page they kept has gaps they did not mean, from a
  * tile that left or one they moved. No tile changes its size or goes further down, so the page
- * grows no longer, and a page packed from the top, as nobody arranged it, has nothing to move.
+ * grows no longer, and a page packed from the top has nothing to move; on the page nobody
+ * arranged, whose projects keep rows to themselves (ADR-0348), it lets a widget in beside them.
  * Packed again in the order read instead, a small tile could take the cell a large one below it
  * stood on, and the large one went a row down.
  */

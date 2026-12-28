@@ -28,6 +28,8 @@
  *   is how an account tells its manager of what it will not do by itself (ADR-0158);
  * - `plugin`: a plugin has something to say to them (ADR-0337), an account to link before it is
  *   of use to them, a connection that broke, told once for each occasion of it;
+ * - `added`: they were put in a project (ADR-0348), listed as its member or its owner, which
+ *   is how someone new learns that there is somewhere to work;
  * - `workspace`: who is in can not be checked as the deployment says (ADR-0243), told to the
  *   administrators: the organization at the git host or the Workspace's directory at Google
  *   has not been read for hours, or its grant was taken back, and is read again after; or the
@@ -47,6 +49,7 @@ export const NOTIFICATION_KINDS = [
   "answered",
   "agent",
   "plugin",
+  "added",
   "workspace",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
@@ -76,18 +79,19 @@ const kinds = (on: readonly NotificationKind[]): NotificationKinds =>
  * a task up for their verdict (ADR-0215), and a comment that names them (ADR-0338), since work
  * stands still until they answer; the kind of a review tells them of the verdict on a task of
  * theirs too, a pass or a drop among it; what a plugin has to say to them (ADR-0337), told once;
+ * that they were put in a project (ADR-0348), which nothing on a page they look at says;
  * and, to an administrator, who is in that can no longer be checked (ADR-0243), which waits for
  * one of them to act. Of nothing else until they turn it on: what else happens to their own work
  * is on the board when they look, and a notification they did not ask for is noise. An agent
  * account is told of what asks something of it, a task to begin, a task up for its verdict or
  * back from one, a comment, one that names it on whatever task (ADR-0338), a decision that waits
- * for it, an answer to one it raised, what a plugin has to say to it: nobody attends an agent
- * account, so that what it is not told of it does not learn of. An account that administers is
+ * for it, an answer to one it raised, what a plugin has to say to it, a project it was put in:
+ * nobody attends an agent account, so that what it is not told of it does not learn of. An account that administers is
  * not told of who is in by default: what that asks, a grant given at Google's own page, is a
  * person's to give, and an account turns it on where it is to watch it.
  */
 export const NOTIFICATION_DEFAULTS: Readonly<Record<"person" | "agent", NotificationKinds>> = {
-  person: kinds(["review", "mentioned", "decision", "agent", "plugin", "workspace"]),
+  person: kinds(["review", "mentioned", "decision", "agent", "plugin", "added", "workspace"]),
   agent: kinds([
     "ready",
     "review",
@@ -97,6 +101,7 @@ export const NOTIFICATION_DEFAULTS: Readonly<Record<"person" | "agent", Notifica
     "answered",
     "agent",
     "plugin",
+    "added",
   ]),
 };
 
@@ -253,6 +258,8 @@ export function notificationKindFor(input: {
  * - `plugin` asks where the notice names a command to see to it with, and is news where it is
  *   only read (`asksNothing`).
  * - `workspace` asks, but where it says that a directory is read again (`asksNothing`).
+ * - `added` is news (ADR-0348): the project is there to work in when the account next looks,
+ *   and whatever is given to it there is told by itself.
  *
  * A person's notification is the same whichever: nothing wakes a person.
  */
@@ -273,6 +280,7 @@ export function notificationWaits(
       return of.ends !== true;
     case "changed":
     case "archived":
+    case "added":
       return true;
     case "assigned":
       return of.toBegin !== true;

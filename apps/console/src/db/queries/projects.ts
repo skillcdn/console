@@ -920,7 +920,8 @@ export async function addMember(
       projectId,
       kind: "project.member_added",
       actor,
-      data: { key: project.key, name: project.name, login: person.login, role },
+      // Who was put in, by their id too: the member the board tells of it (ADR-0348).
+      data: { key: project.key, name: project.name, login: person.login, role, memberId: personId },
       now,
     });
     const written = await readMember(tx, projectId, personId);

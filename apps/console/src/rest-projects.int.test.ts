@@ -380,7 +380,7 @@ describe("projects", () => {
       [
         "project.member_added",
         "Alice",
-        { key: "docs", name: "Documentation", login: "bob", role: "member" },
+        { key: "docs", name: "Documentation", login: "bob", role: "member", memberId: bobId },
       ],
       [
         "project.member_changed",

@@ -407,6 +407,53 @@ describe("configuring, as the person", () => {
     await refuses("workspace edit --language fr", "a language the console speaks, or none");
   });
 
+  it("changes what the workspace says to whoever is not in, and prints it where it says any (ADR-0346, ADR-0347)", async () => {
+    const said = {
+      signInNote: "Not a member yet? Ask to join.",
+      signInLink: "https://chat.example/join",
+      contact: null,
+      policyLink: null,
+    };
+    const { calls, cli, refuses } = fakeConsole({
+      "GET /api/v1/me": { body: ME },
+      "PATCH /api/v1/workspace": { body: { ...ME.workspace, ...said } },
+    });
+    // A workspace that says nothing prints its settings as before.
+    expect((await cli("workspace")).out()).not.toContain("sign-in note");
+    const changed = await cli([
+      "workspace",
+      "public",
+      "--sign-in-note",
+      "Not a member yet? Ask to join.",
+      "--sign-in-link",
+      "https://chat.example/join",
+      "--contact",
+      "none",
+    ]);
+    // What the flags say and nothing else; none takes one away.
+    expect(calls.find((call) => call.key === "PATCH /api/v1/workspace")?.body).toEqual({
+      signInNote: "Not a member yet? Ask to join.",
+      signInLink: "https://chat.example/join",
+      contact: null,
+    });
+    expect(changed.out()).toBe(
+      [
+        "sign-in note: Not a member yet? Ask to join.  link: https://chat.example/join  (shown on the sign-in page, and to an account that was refused)",
+        "contact: none  policy: none  (shown on the page of what the console keeps, /kept, which anyone reads)",
+        "",
+      ].join("\n"),
+    );
+    await refuses("workspace public", "Say what to change: --sign-in-note");
+    // The settings print the lines where the workspace says any.
+    const shown = await fakeConsole({
+      "GET /api/v1/me": { body: { ...ME, workspace: { ...ME.workspace, ...said } } },
+    }).cli("workspace");
+    expect(shown.out()).toContain(
+      "sign-in note: Not a member yet? Ask to join.  link: https://chat.example/join",
+    );
+    expect(shown.out()).toContain("contact: none  policy: none");
+  });
+
   it("names the organization's short name, its domain and the services its agents work with (ADR-0089)", async () => {
     const named = {
       ...ME.workspace,

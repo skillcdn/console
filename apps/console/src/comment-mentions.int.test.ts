@@ -257,13 +257,14 @@ describe("whom a comment names (ADR-0338)", () => {
     expect(await lastSignal()).toContain("> @mira, the empty case, please.");
   });
 
-  it("is a member of the project as it stands when it is written: one added after is told nothing", async () => {
+  it("is a member of the project as it stands when it is written: one added after is told nothing of it", async () => {
     const dana = await h.signIn("dana");
     const danaId = await idOf(dana);
     const { id } = await task(alice);
     expect((await comment(alice, id, "@dana?")).mentions).toEqual([]);
     await send(alice, "POST", projectPath("ops", "members"), { personId: danaId });
-    expect(await told(dana)).toEqual([]);
+    // That they were put in the project (ADR-0348), and nothing of the comment written before.
+    expect(await told(dana)).toEqual(["added of project.member_added"]);
     expect((await comment(alice, id, "@dana?")).mentions?.map((one) => one.login)).toEqual([
       "dana",
     ]);

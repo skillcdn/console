@@ -616,10 +616,15 @@ export const en = {
     going: (provider: string) => `Going to ${provider}…`,
     /** The line under a button: who gets in through that way. */
     admits: {
-      organization: (name: string) => `For the members of ${name}, the organization at GitHub.`,
-      domains: (domains: string) => `For accounts at ${domains}.`,
+      // An administrator's listing lets an account in whatever the deployment names (ADR-0022).
+      organization: (name: string) =>
+        `For the members of ${name}, the organization at GitHub, and the people an administrator added.`,
+      domains: (domains: string) =>
+        `For accounts at ${domains}, and the people an administrator added.`,
       listed: "For the people an administrator added.",
     },
+    /** The way to the page of what the console keeps (ADR-0347). */
+    kept: "What this console keeps",
     nobody: {
       title: "Nobody can sign in here yet",
       body: "Signing in is not configured on this console. Whoever runs it sets it up as deploy/README.md describes.",
@@ -635,11 +640,12 @@ export const en = {
   projects: {
     title: "Projects",
     newProject: "New project",
+    /** A workspace with no project, to an administrator; and to a member, that they are in none (ADR-0348). */
     empty: {
       title: "No projects yet",
-      body: "Make the first one: what it is for, and who is in it. Or ask an owner to add you to theirs.",
-      bodyMember:
-        "An administrator makes the projects. Ask one for the first, or an owner to add you to theirs.",
+      body: "Make the first one: what it is for, and who is in it.",
+      titleMember: "You are in no project yet",
+      bodyMember: "One appears here when an owner of a project or an administrator adds you to it.",
     },
     list: "Projects",
     private: "Private",
@@ -754,6 +760,11 @@ export const en = {
     empty: {
       title: "Nothing on the board yet",
       body: "Write the first task: what is to be done, and for whom.",
+    },
+    /** For whoever has no agent connected and looks after no agent account (ADR-0348): the way to connect one. */
+    connect: {
+      body: "No agent of yours is connected yet.",
+      link: "Connect an agent",
     },
     archive: "Archived tasks",
     menu: "Task menu",
@@ -985,6 +996,7 @@ export const en = {
       answered: "Your question was answered",
       agent: "Your agent account",
       plugin: "From a plugin",
+      added: "Added to a project",
       workspace: "Who is in",
     },
     settings: {
@@ -998,6 +1010,7 @@ export const en = {
         decisions: "Decisions",
         agents: "Agent accounts",
         plugins: "Plugins",
+        membership: "Membership",
         workspace: "The workspace",
       },
       hints: {
@@ -1008,6 +1021,7 @@ export const en = {
           "An agent account that reports to you stopped, failed or is not heard from, or runs again; or it raised a decision for you.",
         plugins:
           "What a plugin has to say to you: an account to link before you use it, or something of it that needs you. You are told once of each.",
+        membership: "You were put in a project, as its member or its owner.",
         workspace:
           "For administrators: who is in can no longer be checked. The organization at GitHub or the Google Workspace directory has not been read for hours, or is not connected.",
       },
@@ -1027,6 +1041,119 @@ export const en = {
       turnOff: "Turn this task's notifications off",
     },
   },
+  /**
+   * The page of what the console keeps (ADR-0347): of whom, read by whom, for how long, and how
+   * it is removed. Every sentence says what the code does: change one with the other.
+   */
+  kept: {
+    title: "What this console keeps",
+    lead: "What is stored of whoever works here, who reads it, for how long, and how it is removed.",
+    person: {
+      title: "Of a person",
+      rows: [
+        {
+          name: "Who you are",
+          says: "Your name, your login, the address of your picture and the id of your account, as the provider you sign in with says them at each sign-in. Your e-mail address, where you sign in with Google or an administrator wrote one. Never your password.",
+        },
+        {
+          name: "What you are here",
+          says: "Your role, your title, whom you report to and your teams, as an administrator sets them.",
+        },
+        {
+          name: "What you write",
+          says: "The tasks, comments, decisions, answers and documents you write and the files you attach, under your name. What an agent does with a token of yours is kept as yours, with the agent's name.",
+        },
+        {
+          name: "Your settings",
+          says: "The language you read in, how you arranged your front page, and what you chose to be told of.",
+        },
+        {
+          name: "Your sign-ins",
+          says: "For each browser you sign in with: what the browser calls itself, the network address it came from with the place of that address, and when it was last used. A sign-in and every token you make are kept as hashes, which nobody can read back.",
+        },
+      ],
+    },
+    agent: {
+      title: "Of an agent account",
+      account: {
+        name: "The account",
+        says: "What it is called, its picture, what it does and whom it reports to. What it writes on the board is kept as a person's is.",
+      },
+      transcript: {
+        name: "Its transcript",
+        says: (supervisor: number, administrator: number) =>
+          `What its sessions were told, said and did. Whoever supervises the account reads the last ${supervisor} days of it, and an administrator the last ${administrator}. What is older is read through the console by nobody.`,
+      },
+      secrets: {
+        name: "Its secrets",
+        says: "The passwords and keys it holds for the services it works with are kept encrypted, and their values are given to the account alone.",
+      },
+    },
+    readers: {
+      title: "Who reads what",
+      rows: [
+        {
+          name: "A project",
+          says: "Its tasks, decisions, documents and files are read by its members, and those of a project open to the workspace by every member.",
+        },
+        {
+          name: "Administrators",
+          says: "An administrator reads every project, every member's e-mail address and every agent account's transcript.",
+        },
+        {
+          name: "Other members",
+          says: "Members see each other's name, login, picture, role and title. Where the workspace narrows it, only of those they share a project with.",
+        },
+        {
+          name: "Plugins",
+          says: "A plugin an administrator turned on reads what its permissions name, which the administrator was shown when turning it on.",
+        },
+        {
+          name: "Whoever runs this console",
+          says: "Has its database and its stored files, and with them everything above.",
+        },
+      ],
+    },
+    time: {
+      title: "For how long",
+      board: {
+        name: "The board",
+        says: "Tasks, comments, decisions, documents and files stay as the record. A task done or dropped is put away in the archive, not deleted, and time removes none of it.",
+      },
+      notifications: {
+        name: "Notifications",
+        says: (days: number) => `Your notifications are removed after ${days} days.`,
+      },
+      signIns: {
+        name: "Sign-ins and tokens",
+        says: "A sign-in ends when it is left unused for a time, or when you end it, and the record of a past one is removed after a time: both are set by whoever runs this console. A token stops working when it expires, or when you revoke it.",
+      },
+      transcripts: {
+        name: "Transcripts",
+        says: "A transcript too old to be read through the console stays in the console's database until whoever runs it removes it, or the account is erased.",
+      },
+    },
+    removal: {
+      title: "Having it removed",
+      rows: [
+        {
+          name: "Leaving",
+          says: "An administrator takes a member out: they are refused from then on, and what they did stays on the record under their name.",
+        },
+        {
+          name: "Being erased",
+          says: "Ask an administrator of this console, who erases a member that was taken out. Their name, login, e-mail address, picture, sign-ins, tokens and settings go, and of an agent account its secrets and transcript. What they wrote stays, shown under “Removed member”.",
+        },
+      ],
+    },
+    /** What the installation adds of its own, where it says any. */
+    own: {
+      title: "From whoever runs this console",
+      contact: "Contact",
+      policy: "Policy",
+    },
+  },
+
   myDecisions: {
     title: "My decisions",
     loading: "Loading your decisions",
@@ -1563,6 +1690,19 @@ export const en = {
       timeZoneNone: "None",
       timeZoneDevice: (zone: string) => `This device: ${zone}`,
       timeZoneUseDevice: (zone: string) => `Use this device's: ${zone}`,
+      /** What the workspace says to whoever is not in (ADR-0346, ADR-0347): anyone reads these. */
+      signInNote: "Sign-in page note",
+      signInNoteHint:
+        "One line for whoever cannot sign in: how to ask to be let in. Shown under the sign-in buttons, and to an account that was refused.",
+      signInLink: "Sign-in page link",
+      signInLinkHint: "An https address the note leads to.",
+      contact: "Contact",
+      contactHint:
+        "Whom to ask about what this console keeps. Shown on the page of that name, which anyone can read.",
+      policyLink: "Policy",
+      policyLinkHint: "The https address of your own policy, shown on the same page.",
+      lineNone: "None",
+      addressProblem: "An address that begins with https://",
       save: "Save the settings",
     },
   },

@@ -20,8 +20,9 @@ the organization at the git host whose members are in, or `null`, and the Worksp
 and the console's own version with the range of command versions it takes (`console`, [ADR-0025](../../adr/cli.md)), for a console built on the package to compare itself with;
 and how many decisions wait for the person's answer across the projects they may see (`decisions.waiting`, [ADR-0042](../../adr/decisions-and-notifications.md); `null` for nobody), which the pages say beside My decisions and keep current with the list on that page, as they keep everything they show ([architecture/package.md](../../architecture/package.md), [ADR-0304](../../adr/live-pages.md)).
 Nobody is an answer, not an error; the pages ask this once to decide what to show, and the command once, at `login`, to see that the console knows the token.
-Nobody is told what the sign-in page shows and no more: of the workspace its `name` and its `language`, with `tokenDaysAtMost` as `null` and `skills` as `{ "source": "", "address": null }`, the two keys every answer has, saying nothing;
+Nobody is told what the pages show to nobody and no more: of the workspace its `name`, its `language` and what it says to whoever is not in, with `tokenDaysAtMost` as `null` and `skills` as `{ "source": "", "address": null }`, the two keys every answer has, saying nothing;
 its short name, its domain, its services, who sees whom, the week's first day, the time zone and where the skills are read are its members' to read, and are left out; then the ways in and the console's version.
+What the workspace says to whoever is not in is `signInNote`, `signInLink`, `contact` and `policyLink`, each `null` for none, answered to every member too ([The workspace](workspace.md#patch-apiv1workspace), [ADR-0346](../../adr/pages.md)).
 A token the console knows whose person is out is refused here as on every route, `auth.deactivated` or `auth.not_admitted`, so that the agent learns why ([ADR-0044](../../adr/sign-in.md)).
 
 ## `PATCH /api/v1/me`

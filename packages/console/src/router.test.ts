@@ -91,10 +91,13 @@ describe("matchRoute", () => {
     // What an invitation's code opens (ADR-0088).
     ["/setup/abcd-efgh", { name: "setup", code: "abcd-efgh" }],
 
-    // The agents' page opens on the accounts that report to whoever looks; its other views are
-    // named in the query, where no account's handle is taken for one.
-    ["/agents", { name: "agents", view: "mine" }],
+    // The agents' page names its view in the query, where no account's handle is taken for
+    // one; an address that names none leaves the page to open on what its reader has (ADR-0348).
+    ["/agents", { name: "agents", view: undefined }],
+    ["/agents?view=mine", { name: "agents", view: "mine" }],
     ["/agents?view=connected", { name: "agents", view: "connected" }],
+    // What the console keeps (ADR-0347), read signed in or not.
+    ["/kept", { name: "kept" }],
     ["/agents/new", { name: "new-token" }],
     // The form for an agent account (ADR-0084), under `new`, which no account's handle may be.
     ["/agents/new/account", { name: "new-agent" }],
@@ -318,6 +321,7 @@ describe("an address of the console", () => {
     [connectHref("ABCD-EFGH"), "/connect/ABCD-EFGH"],
     [setupHref("ABCD-EFGH"), "/setup/ABCD-EFGH"],
     [agentsHref(), "/agents"],
+    [agentsHref("mine"), "/agents?view=mine"],
     [agentsHref("connected"), "/agents?view=connected"],
     [agentHref("mira"), "/agents/mira"],
     [agentHref("mira", "settings"), "/agents/mira/settings"],

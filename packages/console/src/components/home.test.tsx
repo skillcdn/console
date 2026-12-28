@@ -170,11 +170,15 @@ describe("projects", () => {
     expect(cells(page(true))).toEqual(shown);
     // Each widget on the cells of the size its plugin starts it at, and told that size: no lead
     // drawn half the page, no widget grown to close a row.
+    // The projects first, in a row of their own, and the widgets under it (ADR-0348).
+    expect(shown["project:0199c4d8-0000-7000-8000-000000000061"]).toBe(
+      "--sc-tile-x:0;--sc-tile-y:0;--sc-tile-w:1;--sc-tile-h:1",
+    );
     expect(shown["widget:people:notices"]).toBe(
-      "--sc-tile-x:0;--sc-tile-y:0;--sc-tile-w:4;--sc-tile-h:4",
+      "--sc-tile-x:0;--sc-tile-y:1;--sc-tile-w:4;--sc-tile-h:4",
     );
     expect(shown["widget:people:away"]).toBe(
-      "--sc-tile-x:4;--sc-tile-y:2;--sc-tile-w:4;--sc-tile-h:2",
+      "--sc-tile-x:4;--sc-tile-y:3;--sc-tile-w:4;--sc-tile-h:2",
     );
     expect(page(false)).toContain("notices at large");
     expect(page(false)).toContain("away at medium");

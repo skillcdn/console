@@ -976,6 +976,23 @@ function keeperLine(workspace: RestWorkspace, keeper: KeeperCalled | undefined):
  * time zone, where the skills come from and who keeps them, and what tokens may last. `keeper`
  * is the member who keeps the skills, where the command looked them up.
  */
+/**
+ * What the workspace says to whoever is not in (ADR-0346, ADR-0347), a line each: under the
+ * sign-in page's words and on its refusal, and on the page of what the console keeps.
+ */
+export function formatWorkspacePublic(workspace: RestWorkspace): string[] {
+  return [
+    `sign-in note: ${workspace.signInNote ?? "none"}  link: ${workspace.signInLink ?? "none"}  (shown on the sign-in page, and to an account that was refused)`,
+    `contact: ${workspace.contact ?? "none"}  policy: ${workspace.policyLink ?? "none"}  (shown on the page of what the console keeps, /kept, which anyone reads)`,
+  ];
+}
+
+/** Whether the workspace says anything to whoever is not in. */
+const saysInPublic = (workspace: RestWorkspace): boolean =>
+  [workspace.signInNote, workspace.signInLink, workspace.contact, workspace.policyLink].some(
+    (one) => typeof one === "string",
+  );
+
 export function formatWorkspace(
   workspace: RestWorkspace,
   keeper?: KeeperCalled | undefined,
@@ -1011,6 +1028,8 @@ export function formatWorkspace(
     ...keeperLine(workspace, keeper),
     `SkillCDN token: ${token === null ? "none" : `set ${moment(token.setAt)}`}  (${token === null ? "the organization's pack is read with none" : "the organization's pack is read with it by a project with no address and no token of its own"})`,
     `token days at most: ${workspace.tokenDaysAtMost ?? "a person chooses"}`,
+    // Said where the workspace says any: the lines are whoever is not in's to read, on the pages.
+    ...(saysInPublic(workspace) ? formatWorkspacePublic(workspace) : []),
   ].join("\n");
 }
 
@@ -2426,6 +2445,7 @@ const NOTIFICATION_KIND_WORDS: Readonly<Record<NotificationKind, string>> = {
     "an agent account that reports to you stopped, was refused, failed or is not heard from, or runs again, or raised a decision for you",
   plugin:
     "a plugin has something to say to you, an account to link before you use it say, told once",
+  added: "you were put in a project, as its member or its owner",
   workspace:
     "for an administrator: the organization at GitHub or the Google Workspace directory was not read for hours, or is not connected, so who is in is not checked",
 };

@@ -80,7 +80,7 @@ The pages read it at `projectIconPath(key, icon)`, which carries the hash as a v
 In a private project, those listed.
 In a project open to the workspace everyone active of it is a member, so the list is everyone: an owner where a listing says so or the person is an administrator, a member otherwise; `listed` says whether a listing holds them, and `addedAt` is the listing's day or, for a member without one, the later of the project's making and their joining.
 An administrator is an owner of every project, listed or not.
-`POST`, for an owner, takes `personId` (a person of the workspace; `member.invalid_person`) and optionally `role` (default `member`), answers `201` with the member and writes `project.member_added` with `login` and `role`.
+`POST`, for an owner, takes `personId` (a person of the workspace; `member.invalid_person`) and optionally `role` (default `member`), answers `201` with the member and writes `project.member_added` with `login`, `role` and `memberId`, the member's id, whom the board then tells of it ([Events and notifications](events-and-notifications.md), `added`).
 A person listed already is `member.exists`; in a project open to the workspace everyone is a member already, so a `role` of `member` is `member.open_project` and only an owner is listed.
 
 ## `PATCH /api/v1/projects/<key>/members/<person id>` and `DELETE .../members/<person id>`

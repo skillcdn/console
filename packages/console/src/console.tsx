@@ -27,6 +27,7 @@ import {
   type RestDecisionPatch,
   type RestEvent,
   type RestGoalInput,
+  type RestHome,
   type RestMe,
   type RestMember,
   type RestMemberDirectories,
@@ -37,6 +38,7 @@ import {
   type RestPackNote,
   type RestPackNotes,
   type RestPerson,
+  type RestPlugin,
   type RestProject,
   type RestProjectInput,
   type RestProjectPatch,
@@ -153,6 +155,7 @@ import {
   StateBadge,
   Time,
 } from "./components/ui.js";
+import { WhatIsKept } from "./components/what-is-kept.js";
 import { WorkList, type WorkListProps } from "./components/work.js";
 import {
   peopleVisibilityOf,
@@ -173,6 +176,7 @@ import {
 } from "./data.js";
 import { monthOf, today } from "./dates.js";
 import { DocsPage, WriteRefused } from "./docs-page.js";
+import { homeTiles } from "./home-tiles.js";
 import {
   browserPack,
   chooseLanguage,
@@ -552,7 +556,7 @@ function NotWithToken() {
   return <EmptyState title={words.title} body={words.body} />;
 }
 
-function ProjectsPage(props: {
+export function ProjectsPage(props: {
   readonly data: ConsoleData;
   readonly components: ConsoleComponents;
   readonly navigation: Navigation;
@@ -577,6 +581,12 @@ function ProjectsPage(props: {
   // address included.
   const administrator = data.me?.person?.role === "admin";
   const making = props.making && administrator;
+  // Whoever is in no project is told so (ADR-0348): over the tiles where the page has some, a
+  // plugin's widgets, and in their place where it has none. An administrator sees every
+  // project, so that none for one is none at all, and the way to make the first.
+  const none = noProjectWords(words.empty, administrator);
+  const noProject = data.projects.length === 0;
+  const tiles = homeShows(data.plugins, me?.home);
   return (
     <>
       <div className="sc-page-head">
@@ -616,6 +626,18 @@ function ProjectsPage(props: {
             onCancel={() => navigation.back(PATHS.projects)}
           />
         </section>
+      )}
+      {noProject && tiles && !arranging && !making && (
+        <Callout
+          title={none.title}
+          action={
+            administrator ? (
+              <LinkButton href={PATHS.newProject}>{words.newProject}</LinkButton>
+            ) : undefined
+          }
+        >
+          {none.body}
+        </Callout>
       )}
       {!arranging && (
         <components.PluginNotices
@@ -668,19 +690,78 @@ function ProjectsPage(props: {
           )
         }
         empty={
-          <EmptyState
-            title={words.empty.title}
-            body={administrator ? words.empty.body : words.empty.bodyMember}
-            action={
-              administrator ? (
-                <LinkButton href={PATHS.newProject}>{words.newProject}</LinkButton>
-              ) : undefined
-            }
-          />
+          // The form for the first project says it already.
+          making ? undefined : (
+            <EmptyState
+              title={none.title}
+              body={none.body}
+              action={
+                administrator ? (
+                  <LinkButton href={PATHS.newProject}>{words.newProject}</LinkButton>
+                ) : undefined
+              }
+            />
+          )
         }
       />
     </>
   );
+}
+
+/**
+ * What the front page says where it shows no project (ADR-0348): to an administrator, who sees
+ * every project, that there is none yet; to anyone else that they are in none, and how one
+ * comes to stand there.
+ */
+export function noProjectWords(
+  words: Messages["projects"]["empty"],
+  administrator: boolean,
+): { readonly title: string; readonly body: string } {
+  return administrator
+    ? { title: words.title, body: words.body }
+    : { title: words.titleMember, body: words.bodyMember };
+}
+
+/** Whether the front page shows a tile that is no project: a widget of a plugin that is on, which the person did not take off. */
+export function homeShows(
+  plugins: readonly RestPlugin[],
+  home: RestHome | null | undefined,
+): boolean {
+  const hidden = home?.hidden ?? [];
+  return homeTiles(plugins, []).some((tile) => !hidden.includes(tile.id));
+}
+
+/**
+ * Whether a person is shown the way to connect an agent where they look at a board (ADR-0348):
+ * someone signed in on the pages themselves, a person, with no agent connected, which holds a
+ * token of theirs, and no agent account to look after. Whoever has either knows the way.
+ */
+export function connectsNoAgent(input: {
+  readonly me: RestPerson | undefined;
+  readonly viaToken: boolean;
+  readonly tokens: number;
+  readonly managed: number;
+}): boolean {
+  return (
+    input.me !== undefined &&
+    input.me.kind !== "agent" &&
+    !input.viaToken &&
+    input.tokens === 0 &&
+    input.managed === 0
+  );
+}
+
+/**
+ * The view the agents' page opens on where its address names none (ADR-0348): the accounts for
+ * whoever has any to look at, their own or, an administrator, anyone's, and the connected agents
+ * for whoever has none, which is where the way to connect one is said. A console held through
+ * a token lists no tokens, and opens on the accounts.
+ */
+export function agentsViewOpened(input: {
+  readonly accounts: number;
+  readonly viaToken: boolean;
+}): AgentsView {
+  return input.accounts === 0 && !input.viaToken ? "connected" : "mine";
 }
 
 /**
@@ -1723,6 +1804,14 @@ function ProjectPage(props: {
   if (route.name === "board") {
     const me = data.me?.person ?? undefined;
     const shown = filterTasks(data.tasks, route.filter, me);
+    const toConnect =
+      !archived &&
+      connectsNoAgent({
+        me,
+        viaToken: holdsToken(data),
+        tokens: data.tokens.length,
+        managed: agentAccountGroups(data.agents, me, data.people).managed.length,
+      });
     return (
       <>
         <div className="sc-page-head">
@@ -1744,6 +1833,12 @@ function ProjectPage(props: {
           </div>
         </div>
         {error !== undefined && <Callout tone="danger">{error}</Callout>}
+        {toConnect && (
+          <p className="sc-lead">
+            {words.board.connect.body}{" "}
+            <a href={agentsHref("connected")}>{words.board.connect.link}</a>
+          </p>
+        )}
         {data.tasks.length > 0 && (
           <BoardFilters
             filter={route.filter}
@@ -4265,6 +4360,10 @@ function NotificationsBell(props: {
     if (project !== null && event.data.number !== undefined) {
       return visible(project.key) ? taskHref(project.key, event.data.number) : undefined;
     }
+    if (project !== null && event.kind === "project.member_added") {
+      // Put in a project (ADR-0348): the way to it, while it is theirs to see.
+      return visible(project.key) ? projectHref(project.key) : undefined;
+    }
     return event.data.handle === undefined ? undefined : agentHref(event.data.handle);
   };
   return (
@@ -5042,10 +5141,12 @@ function WorkspacePage(props: {
     // A console held through a token shows no tokens: the agents that act as a person are
     // listed where that person is signed in.
     const viaToken = holdsToken(data);
-    const view: AgentsView = making ? "connected" : route.view;
     // The agent accounts (ADR-0084) whoever is looking manages, theirs to look after, and
     // under them, for an administrator, the ones someone else manages.
     const { managed: mine, others } = agentAccountGroups(data.agents, me, data.people);
+    const view: AgentsView = making
+      ? "connected"
+      : (route.view ?? agentsViewOpened({ accounts: mine.length + others.length, viaToken }));
     // The machines under them are an administrator's, whom alone the console answers what a
     // machine has (ADR-0293).
     const machines = administrator ? agentMachines(data.agents) : [];
@@ -5324,6 +5425,17 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
           <SetupPage client={client} code={route.code} />
         </Ground>
       );
+    } else if (data.me.person === null && route.name === "kept") {
+      // What the console keeps is read before signing in (ADR-0347), by whoever is asked to.
+      here = words.kept.title;
+      content = (
+        <Ground>
+          <WhatIsKept
+            contact={data.me.workspace.contact}
+            policyLink={data.me.workspace.policyLink}
+          />
+        </Ground>
+      );
     } else if (data.me.person === null) {
       content = (
         <Ground>
@@ -5333,6 +5445,8 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
             providers={data.me.signIn}
             returnTo={withoutSignInParam(location.pathname, location.search)}
             failure={failure}
+            help={{ note: data.me.workspace.signInNote, link: data.me.workspace.signInLink }}
+            keptHref={PATHS.kept}
           />
         </Ground>
       );
@@ -5489,7 +5603,7 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
                 current: route.name === "settings",
               },
             ];
-      here = currentTab(nav);
+      here = route.name === "kept" ? words.kept.title : currentTab(nav);
       /** A page of the console's own at the address, or nothing there. */
       const customPageOf = (key: string, level: CustomPage["level"]): ReactNode => {
         const found = pages.find((candidate) => candidate.key === key && candidate.level === level);
@@ -5516,6 +5630,13 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
         );
       } else if (viaToken && onlyOnOwnPages(route)) {
         page = <NotWithToken />;
+      } else if (route.name === "kept") {
+        page = (
+          <WhatIsKept
+            contact={data.me.workspace.contact}
+            policyLink={data.me.workspace.policyLink}
+          />
+        );
       } else if (route.name === "projects" || route.name === "new-project") {
         page = (
           <ProjectsPage
@@ -5588,7 +5709,11 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
                 }
           }
           nav={nav}
-          menu={workspaceNav}
+          menu={[
+            ...workspaceNav,
+            // What the console keeps (ADR-0347), reached from every page: after the workspace's own.
+            { href: PATHS.kept, label: words.kept.title, current: route.name === "kept" },
+          ]}
           languages={languages.map((candidate) => ({
             tag: candidate.tag,
             label: candidate.label,

@@ -305,7 +305,7 @@ export {
   Shell,
   type ShellProps,
 } from "./components/shell.js";
-export { SignIn, type SignInProps } from "./components/sign-in.js";
+export { SignIn, type SignInHelp, type SignInProps } from "./components/sign-in.js";
 export {
   SkillKeeperLine,
   type SkillKeeperLineProps,
@@ -369,6 +369,7 @@ export {
   Workers,
 } from "./components/ui.js";
 export { VerdictForm, type VerdictFormProps } from "./components/verdict.js";
+export { WhatIsKept, type WhatIsKeptProps } from "./components/what-is-kept.js";
 export { WorkList, type WorkListProps } from "./components/work.js";
 export {
   DEFAULT_PEOPLE_VISIBILITY,

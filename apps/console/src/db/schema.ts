@@ -149,6 +149,16 @@ export const workspaces = pgTable(
      * once, as the setting was given up (ADR-0244); null until they were.
      */
     adminsListedAt: instant(),
+    /**
+     * What the workspace says to whoever is not in, written by an administrator and read by
+     * anyone, null each for none: a line for whoever cannot sign in and the `https` address it
+     * leads to (ADR-0346), and whom to ask about what the console keeps with the `https`
+     * address of the installation's own policy (ADR-0347). Text and addresses, never markup.
+     */
+    signInNote: text(),
+    signInLink: text(),
+    contact: text(),
+    policyLink: text(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

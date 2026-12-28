@@ -3,6 +3,7 @@ import {
   clientVersionOf,
   formatVersion,
   isProviderKey,
+  MAX_WORKSPACE_LINE_LENGTH,
   messengersProblem,
   PERSON_HEADER,
   type ProviderKey,
@@ -465,6 +466,18 @@ export function registerAuth(app: Hono<AppEnv>, dependencies: AuthDependencies):
         if (problem !== undefined) {
           return `services.messengers: ${problem}.`;
         }
+      }
+    }
+    // What the workspace says to whoever is not in (ADR-0346, ADR-0347): which of them does not read.
+    const sent = typeof json === "object" && json !== null ? (json as Record<string, unknown>) : {};
+    for (const field of ["signInNote", "contact"] as const) {
+      if (!restWorkspacePatchSchema.shape[field].safeParse(sent[field]).success) {
+        return `${field}: one line of at most ${MAX_WORKSPACE_LINE_LENGTH} characters, or null for none.`;
+      }
+    }
+    for (const field of ["signInLink", "policyLink"] as const) {
+      if (!restWorkspacePatchSchema.shape[field].safeParse(sent[field]).success) {
+        return `${field}: an address over https, or null for none.`;
       }
     }
     return "The patch names nothing to change, or no setting.";

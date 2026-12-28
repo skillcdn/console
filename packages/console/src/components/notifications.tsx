@@ -38,6 +38,7 @@ const KIND_GROUPS = [
   { group: "decisions", kinds: ["decision", "answered"] },
   { group: "agents", kinds: ["agent"] },
   { group: "plugins", kinds: ["plugin"] },
+  { group: "membership", kinds: ["added"] },
   { group: "workspace", kinds: ["workspace"] },
 ] as const;
 

@@ -65,6 +65,7 @@ import {
   MAX_TURNS_PAGE_LIMIT,
   MAX_VERSIONS_PER_DOCUMENT,
   MAX_WORKERS,
+  MAX_WORKSPACE_LINE_LENGTH,
   MIN_HANDLE_LENGTH,
   MIN_OPTIONS,
   PACK_NOTES_PAGE_LIMIT,
@@ -905,7 +906,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
     synopsis:
       "The workspace's settings; or some changed, or its SkillCDN token set, for an administrator.",
     about:
-      "The workspace's settings: what it is called, who sees whom, the day a week begins on, its time zone and language, where the organization's skills come from and who keeps them, and the most days a token may last.",
+      "The workspace's settings: what it is called, who sees whom, the day a week begins on, its time zone and language, where the organization's skills come from and who keeps them, the most days a token may last, and what it says to whoever is not in, where it says any.",
     forms: {
       edit: {
         usage:
@@ -919,6 +920,23 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           "auth.forbidden: only an administrator changes the workspace's settings",
           "request.invalid: the time zone is not a name the console knows; or a service does not read: a kind the console knows takes its own parameters, for a role it may have, and a messenger is named once",
           "workspace.identity_unavailable: nobody signs in to this console through the service named for identity",
+        ],
+      },
+      public: {
+        usage:
+          "workspace public [--sign-in-note <line|none>] [--sign-in-link <https address|none>] [--contact <line|none>] [--policy-link <https address|none>]",
+        synopsis: "What the workspace says to whoever is not in, for an administrator.",
+        about: [
+          "Changes what the workspace says to whoever is not in, only in what the flags say, for an administrator. Anyone reads these, signed in or not: they are shown as text and as a link, never as markup.",
+          "--sign-in-note: one line for whoever cannot sign in, how to ask to be let in say, shown under the sign-in page's words of who may sign in and to an account that was refused; --sign-in-link the address it leads to.\n--contact: whom to ask about what the console keeps, in a line; --policy-link the address of a policy of your own. Both are shown on the page of what the console keeps, /kept.\nnone takes one away. Nothing set shows nothing: the pages are as they were.",
+        ].join("\n\n"),
+        limits: [
+          `a line: at most ${MAX_WORKSPACE_LINE_LENGTH} characters`,
+          "an address: over https",
+        ],
+        refusals: [
+          "auth.forbidden: only an administrator changes the workspace's settings",
+          "request.invalid: a line is empty or too long, or an address is not one over https",
         ],
       },
       "pack-keeper": {

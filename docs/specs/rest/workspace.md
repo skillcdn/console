@@ -39,6 +39,14 @@ The keeper reads and closes every note on the pack ([The pack of skills](pack.md
 The workspace answers them as `skills.keeperId` and `skills.roundAt`, and `workspace.updated` names the field that changed.
 The hour means something only for a keeper that is an agent account, which the worker wakes for a round ([runner.md](../runner/the-boards-wakes.md)).
 
+And what the workspace says to whoever is not in ([ADR-0346, ADR-0347](../../adr/pages.md)):
+`signInNote`, a line for whoever cannot sign in, and `signInLink`, the address it leads to, which the sign-in page shows under its ways in, or inside the refusal of an account that is in no listing;
+`contact`, whom to ask about what the console keeps, in a line, and `policyLink`, the address of a policy of the installation's own, which the page of what the console keeps, `/kept`, shows under the console's own sentences.
+A line is one line of up to `MAX_WORKSPACE_LINE_LENGTH` characters with nothing in it that hides, kept trimmed, and an address is one over `https` of up to `MAX_URL_LENGTH`; `null` takes one away.
+One that does not read is `request.invalid`, with a message that names the field, and nothing of the patch is kept.
+The workspace answers the four, `null` for none, on `GET /api/v1/me` to anyone, nobody signed in among them, since they are written for whoever is not in.
+They are data: the pages draw a line as text and an address as a link that opens apart, never as markup, and `workspace.updated` names the fields that changed and none of their words.
+
 ## `GET /api/v1/workspace/directory`, `POST .../directory/read` and `DELETE .../directory`
 
 How who is in is read ([ADR-0242](../../adr/workspace.md), [ADR-0243](../../adr/workspace.md)), for an administrator, signed in or through their agent's token:

@@ -123,6 +123,8 @@ describe("what a member is told of (ADR-0157)", () => {
       answered: false,
       agent: true,
       plugin: true,
+      // That they were put in a project (ADR-0348).
+      added: true,
       workspace: true,
     });
     expect(person.defaults).toEqual(person.kinds);
@@ -139,6 +141,7 @@ describe("what a member is told of (ADR-0157)", () => {
       "answered",
       "agent",
       "plugin",
+      "added",
     ]);
   });
 
@@ -489,7 +492,8 @@ describe("what a member is told of (ADR-0157)", () => {
     expect((await inVault(eli, "PUT", `/${kept.id}/follow`, { on: true })).status).toBe(404);
     expect((await inVault(eli, "GET", `/${kept.id}/follow`)).status).toBe(404);
     // Taken off the project, Bob reads nothing of what happened in it, and counts none of it,
-    // told of it before or not; and what happens there next is told to him no more.
+    // told of it before or not: the comment, and that he was put in it (ADR-0348); and what
+    // happens there next is told to him no more.
     expect((await send(alice, "DELETE", `${members}/${bobId}`)).status).toBe(204);
     const after = await told(bob);
     expect(
@@ -498,11 +502,11 @@ describe("what a member is told of (ADR-0157)", () => {
       ),
     ).toBe(false);
     expect(after.items.some((one) => one.project?.key === "vault")).toBe(false);
-    expect(after.unread).toBe(unread - 1);
-    expect(after.total).toBe((before.total ?? 0) - 1);
-    expect(await unreadOf(bob)).toBe(unread - 1);
+    expect(after.unread).toBe(unread - 2);
+    expect(after.total).toBe((before.total ?? 0) - 2);
+    expect(await unreadOf(bob)).toBe(unread - 2);
     await inVault(alice, "POST", `/${kept.id}/comments`, { body: "And it is in the safe." });
-    expect((await told(bob)).unread).toBe(unread - 1);
+    expect((await told(bob)).unread).toBe(unread - 2);
     // Listed again, he reads what he was told of there.
     expect((await send(alice, "POST", members, { personId: bobId })).status).toBe(201);
     expect((await told(bob)).items.some((one) => one.project?.key === "vault")).toBe(true);

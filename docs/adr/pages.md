@@ -1,6 +1,6 @@
 # Decisions: pages
 
-The pages of the default UI: their addresses and navigation, the languages the pages speak, how a moment is written, and the front page with its tiles.
+The pages of the default UI: their addresses and navigation, the languages the pages speak, how a moment is written, the front page with its tiles, and what someone new meets on the first pages.
 What the pages read and how it stays current is in [live-pages.md](live-pages.md).
 The sizes a widget comes in and the frame a plugin's page runs in are in [plugin-frames.md](plugin-frames.md), and the look of the pages in [look.md](look.md).
 A member's own decisions and what they are told of are in [decisions-and-notifications.md](decisions-and-notifications.md), and a console of one's own in [cli.md](cli.md).
@@ -52,7 +52,7 @@ Spec: [plugins/tabs-widgets-and-look.md](../specs/plugins/tabs-widgets-and-look.
 The front page is one grid of square cells on which the projects and the plugins' widgets stand as tiles alike, each at a place of its own, and cells may stay empty.
 A person arranges it by hand: a tile is taken up and put down on any cell, and each tile carries the way off the page and the few sizes it comes in (ADR-0059 for a widget's, ADR-0105 for a project's), and Done keeps what Cancel lets go.
 What they arranged is kept on the person, each width of the grid for itself, with the tiles they took off, which stay off at every width; a tile they may not see for now keeps its place.
-Nothing is kept for someone who has arranged nothing, and no layout comes from the manifests, which say of a widget only whether it comes before or after the projects and the size it starts at (ADR-0147).
+Nothing is kept for someone who has arranged nothing, and no layout comes from the manifests, which say of a widget only whether it comes early or late among the widgets and the size it starts at (ADR-0147, ADR-0348).
 Why: a person already knows how to arrange a screen of tiles, and a default layout beside theirs is a second arrangement to keep in mind.
 Rejected: an order alone, packed by the browser, where a widget cannot stand at the right of an empty row; one layout for every width, where arranging on a phone undoes the desk; a corner to drag for the size, which would snap between the few sizes a tile has; an arrangement an administrator sets for a role, where the person at the page knows better;
 a layout for the projects outside the grid, where they would stop being tiles a person moves.
@@ -60,7 +60,7 @@ Spec: [plugins/tabs-widgets-and-look.md](../specs/plugins/tabs-widgets-and-look.
 
 ## ADR-0109, ADR-0147: The page nobody arranged stands as arranging shows it, and no size is chosen for a person
 
-The front page is one page, looked at or arranged: where a person has arranged nothing, every tile they may see stands in the page's order, each at the size it starts at, at the first room from the top, so that beginning to arrange moves nothing and what is kept is what was shown.
+The front page is one page, looked at or arranged: where a person has arranged nothing, every tile they may see stands in ADR-0348's order, each at the size it starts at, at the first room from the top, so that beginning to arrange moves nothing and what is kept is what was shown.
 No size is chosen for a person: no widget is drawn larger or smaller than the size it starts at, to lead the page or to close a row, and closing the gaps of a page moves tiles and changes no size.
 A width nobody arranged, where another was, reads the same order at the sizes kept there, and a width a person arranged stands as they left it, what is new taking the first room.
 While arranging, one press puts the page back as nobody arranged it, at every width and with every tile on it, a change like any other, which Done keeps.
@@ -76,3 +76,33 @@ A project itself carries nothing of its board's states, and the front page reads
 Why: a person who opens the console to see how a project stands otherwise goes into its board, project after project.
 Rejected: a project at every size a widget has, where the largest has more room than a project has things to say; the counts on the project and the rows through the board's own listings, which tell of different moments, are paid for on every read of a project, reach a plugin that reads the projects, and are cut before they are ordered.
 Spec: [rest/projects.md](../specs/rest/projects.md), "`GET /api/v1/projects/<key>/glance`"; [plugins/tabs-widgets-and-look.md](../specs/plugins/tabs-widgets-and-look.md), "Widgets"; [packages/console/README.md](../../packages/console/README.md), "The components and the composition".
+
+## ADR-0346: A workspace says one line and one link to whoever cannot sign in, read by anyone as text
+
+An administrator writes a line and an address on the workspace's settings, and the sign-in page shows them under its ways in, or inside the refusal of an account that is in no listing: where someone asks to be let in.
+Nothing written shows nothing, and the page is as it was.
+They are answered to anyone with the workspace's name, so they are text and an address over `https` and nothing else: parsed and bounded at the edge, drawn as text, the link opened apart with `noopener noreferrer`.
+The sentence under a way in names the listing too: the organization's members or a domain's accounts, and the people an administrator added.
+Why: someone who came by a public invitation and is no member yet met a page that said who may sign in and ended there, and a refusal that named nobody to ask.
+Rejected: a paragraph in Markdown, which is markup read without a session; a setting of the deployment's environment, which an administrator cannot change; an address of any scheme, where the page vouches for what it cannot see; a form to ask from on the sign-in page, which nobody is signed in to answer.
+Spec: [rest/workspace.md](../specs/rest/workspace.md), "`PATCH /api/v1/workspace`"; [rest/people-and-teams.md](../specs/rest/people-and-teams.md), "`GET /api/v1/me`".
+
+## ADR-0347: What the console keeps is said on a page anyone reads, in the console's own sentences
+
+`/kept` says what is stored of a person and of an agent account, who reads it, for how long and how it is removed: to whoever is asked to sign in, from the sign-in page before they do, and to every member, from their menu.
+The sentences are the console's own, each of what the code does, in every language the pages speak, with the figures read from the constants the code keeps; what a deployment sets, how long a sign-in lasts, is said as set by whoever runs it.
+An installation adds two things of its own on the workspace's settings, shown under them: whom to ask, in a line, and the `https` address of a policy of its own.
+Removal names what an administrator does, taking a member out and erasing one who is out (ADR-0352), and no command.
+Why: people recruited in public are asked for an account at their identity provider before anyone told them what is kept of it, and whoever runs an installation otherwise has nowhere to say whom to ask.
+Rejected: a policy the installation writes alone, which says nothing where nobody wrote one and is held to no code; a document in the repository, which whoever signs in never opens; a page of Markdown an administrator edits, markup read without a session.
+Spec: [architecture/package.md](../architecture/package.md), "The package and custom consoles"; [rest/workspace.md](../specs/rest/workspace.md), "`PATCH /api/v1/workspace`".
+
+## ADR-0348: The first pages say the next step: no project, a project one was put in, no agent
+
+A member in no project is told so at the top of the front page, and how one comes to stand there; an administrator, who sees every project, is told there is none yet, with the way to make the first.
+On the page nobody arranged the projects come first, in rows of their own, and the widgets stand under them: a manifest's `home:top` and `home:bottom` order the widgets among themselves.
+Whoever is put in a project is told, under a notification kind of its own, `added`, on for a person and for an agent account, for which it waits (ADR-0214).
+Over a board, a person with no agent connected and no agent account to look after reads one line with the way to connect one, and the agents' page opens on the connected agents for whoever has no account to look at, unless its address names a view.
+Why: someone new met a page called Projects that showed a plugin's tiles, was told nothing when a project became theirs, and found the way to connect an agent behind the tab that opens second.
+Rejected: a guided tour, a second set of pages to keep true; the projects first by order alone, where a large widget beside a row of icons leaves a hole; telling of a project by mail alone, which an agent account does not read.
+Spec: [plugins/tabs-widgets-and-look.md](../specs/plugins/tabs-widgets-and-look.md), "Widgets"; [rest/events-and-notifications.md](../specs/rest/events-and-notifications.md), "`GET` and `PUT /api/v1/notifications/settings`".

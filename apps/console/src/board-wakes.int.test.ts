@@ -541,10 +541,13 @@ describe("the board's wakes (ADR-0085)", () => {
     await send(bob, "POST", `${DECISIONS}/${raised.id}/answer`, { option: raised.options[0]?.id });
     expect(await sent("mira")).toEqual([]);
 
-    // Listed again, it is woken again.
+    // Listed again, it is told that it is in the project (ADR-0348), and woken again.
     expect((await send(alice, "POST", MEMBERS, { personId: miraId })).status).toBe(201);
     await send(alice, "POST", comments, { body: "Count once more." });
-    expect((await sent("mira")).map((signal) => signal.key)).toEqual([`vault#${kept.number}`]);
+    expect((await sent("mira")).map((signal) => signal.key)).toEqual([
+      "project:vault",
+      `vault#${kept.number}`,
+    ]);
   });
 
   it("sends nothing again of what a pass had sent before it failed", async () => {

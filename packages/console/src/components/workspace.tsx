@@ -3,6 +3,8 @@ import {
   isDomain,
   isHandle,
   MAX_MESSENGERS,
+  MAX_URL_LENGTH,
+  MAX_WORKSPACE_LINE_LENGTH,
   PEOPLE_VISIBILITIES,
   type PeopleVisibility,
   type RestMe,
@@ -33,11 +35,12 @@ import {
 import { NotSent } from "../use-action.js";
 import { CONSOLE_LANGUAGES } from "../vocabulary.js";
 import { changedOf } from "./changed.js";
-import { Field } from "./field.js";
+import { Field, unlessTold } from "./field.js";
 import { Icon } from "./icon.js";
 import { Picker } from "./picker.js";
 import { POPOVERS, useListPopover } from "./popover.js";
 import { peopleSearch } from "./searches.js";
+import { outsideHref } from "./sign-in.js";
 import { Button, PersonChip, PersonOption, personName } from "./ui.js";
 
 // The workspace's own settings (ADR-0035), as an administrator keeps them on the Settings page:
@@ -67,6 +70,35 @@ export function timeZoneOf(workspace: RestWorkspace | undefined): string | undef
 export function workspaceLanguageOf(workspace: RestWorkspace | undefined): string | undefined {
   return workspace?.language ?? undefined;
 }
+
+/**
+ * What the workspace says to whoever is not in (ADR-0346, ADR-0347), as the form holds it: the
+ * line of the sign-in page and the address it leads to, whom to ask about what the console
+ * keeps, and the address of a policy of its own; empty each for none.
+ */
+const LINES = ["signInNote", "signInLink", "contact", "policyLink"] as const;
+type WorkspaceLine = (typeof LINES)[number];
+const ADDRESSES: readonly WorkspaceLine[] = ["signInLink", "policyLink"];
+
+/**
+ * What changed of the workspace's lines, as the patch says it: each trimmed, and `null` where
+ * one was emptied. `before` is what the workspace says, `now` what the form holds.
+ */
+export function workspaceLinesPatch(
+  before: Readonly<Record<WorkspaceLine, string>>,
+  now: Readonly<Record<WorkspaceLine, string>>,
+): Partial<Record<WorkspaceLine, string | null>> {
+  return Object.fromEntries(
+    LINES.filter((line) => now[line].trim() !== before[line]).map((line) => [
+      line,
+      now[line].trim() === "" ? null : now[line].trim(),
+    ]),
+  );
+}
+
+/** A line of the workspace as it stands; empty where there is none, or where nobody says. */
+const lineOf = (workspace: RestWorkspace | undefined, line: WorkspaceLine): string =>
+  workspace?.[line] ?? "";
 
 /** A language as it calls itself, `한국어`, from the packs the package ships; the tag where none speaks it. */
 const languageLabel = (tag: string): string => packFor(tag, DEFAULT_LANGUAGES)?.label ?? tag;
@@ -171,6 +203,18 @@ export function WorkspaceSettingsView(props: WorkspaceSettingsViewProps) {
   const device = deviceTimeZone();
   const offset = zone === undefined ? undefined : offsetOf(zone, new Date());
   const language = workspaceLanguageOf(props.workspace);
+  const said = (line: WorkspaceLine, address: WorkspaceLine) => {
+    const words = lineOf(props.workspace, line);
+    const leads = outsideHref(lineOf(props.workspace, address));
+    return (
+      <>
+        {words === "" && leads === undefined ? settings.lineNone : words}
+        {leads !== undefined && (
+          <span className={words === "" ? undefined : "sc-settings-note"}>{leads}</span>
+        )}
+      </>
+    );
+  };
   return (
     <dl className="sc-settings-list">
       {props.console !== undefined && (
@@ -212,6 +256,14 @@ export function WorkspaceSettingsView(props: WorkspaceSettingsViewProps) {
         <dt>{settings.language}</dt>
         <dd>{language === undefined ? settings.languageNone : languageLabel(language)}</dd>
       </div>
+      <div className="sc-settings-item">
+        <dt>{settings.signInNote}</dt>
+        <dd>{said("signInNote", "signInLink")}</dd>
+      </div>
+      <div className="sc-settings-item">
+        <dt>{settings.contact}</dt>
+        <dd>{said("contact", "policyLink")}</dd>
+      </div>
     </dl>
   );
 }
@@ -229,6 +281,7 @@ export function WorkspaceSettingsForm(props: WorkspaceSettingsFormProps) {
   const words = useWords();
   const settings = words.settings.workspace;
   const ids = { people: useId(), week: useId(), zone: useId(), language: useId() };
+  const lineId = useId();
   // What the person changed is what differs from the workspace the form opened on: the page
   // reads the workspace again while the form is open, and what somebody else changed meanwhile
   // is no change of this form's to undo.
@@ -237,7 +290,17 @@ export function WorkspaceSettingsForm(props: WorkspaceSettingsFormProps) {
     weekStart: weekStartOf(props.workspace),
     timeZone: timeZoneOf(props.workspace) ?? "",
     language: workspaceLanguageOf(props.workspace) ?? "",
+    lines: Object.fromEntries(LINES.map((line) => [line, lineOf(props.workspace, line)])) as Record<
+      WorkspaceLine,
+      string
+    >,
   }));
+  const [lines, setLines] = useState(current.lines);
+  // An address the console will not take is said at its field, and the form is not sent.
+  const notAnAddress = (line: WorkspaceLine): boolean =>
+    ADDRESSES.includes(line) &&
+    lines[line].trim() !== "" &&
+    outsideHref(lines[line].trim()) === undefined;
   const [peopleVisibility, setPeopleVisibility] = useState<PeopleVisibility>(
     current.peopleVisibility,
   );
@@ -259,6 +322,7 @@ export function WorkspaceSettingsForm(props: WorkspaceSettingsFormProps) {
       : {
           language: CONSOLE_LANGUAGES.find((candidate) => candidate === language) ?? null,
         }),
+    ...workspaceLinesPatch(current.lines, lines),
   };
   const changed = Object.keys(patch).length > 0;
   const submit = (event: FormEvent) => {
@@ -376,6 +440,38 @@ export function WorkspaceSettingsForm(props: WorkspaceSettingsFormProps) {
           </select>
         </div>
       </div>
+      {LINES.map((line) => {
+        const address = ADDRESSES.includes(line);
+        const wrong = notAnAddress(line);
+        return (
+          <div key={line} className="sc-settings-row">
+            <div>
+              <label className="sc-settings-label" htmlFor={`${lineId}-${line}`}>
+                {settings[line]}
+              </label>
+              <p className="sc-settings-hint" id={`${lineId}-${line}-hint`}>
+                {settings[`${line}Hint`]}
+              </p>
+            </div>
+            <div className="sc-settings-control">
+              <input
+                id={`${lineId}-${line}`}
+                ref={unlessTold(wrong ? settings.addressProblem : undefined)}
+                className="sc-input"
+                type={address ? "url" : "text"}
+                inputMode={address ? "url" : undefined}
+                value={lines[line]}
+                maxLength={address ? MAX_URL_LENGTH : MAX_WORKSPACE_LINE_LENGTH}
+                placeholder={address ? "https://" : undefined}
+                autoComplete="off"
+                aria-invalid={wrong}
+                aria-describedby={`${lineId}-${line}-hint`}
+                onChange={(event) => setLines({ ...lines, [line]: event.target.value })}
+              />
+            </div>
+          </div>
+        );
+      })}
       <div className="sc-form-actions">
         <Button type="submit" variant="primary" disabled={props.busy === true || !changed}>
           {settings.save}

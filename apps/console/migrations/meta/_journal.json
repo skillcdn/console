@@ -659,6 +659,13 @@
       "when": 1798453683863,
       "tag": "0093_erased_members",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1798457716199,
+      "tag": "0094_workspace_public_lines",
+      "breakpoints": true
     }
   ]
 }
