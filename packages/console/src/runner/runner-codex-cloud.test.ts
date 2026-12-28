@@ -550,6 +550,67 @@ describe.concurrent("a conversation that runner.json names, under the codex-clou
     await made.console.turnOver();
     expect(calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "resume", named.id]);
   });
+
+  for (const [when, conversation, key] of [
+    ["day", "daily", "day"],
+    ["week", "weekly", "week"],
+  ] as const) {
+    it(`is gone on with where the first signal ever is the ${when}'s, and left for a new thread at the next`, async ({
+      setup,
+    }) => {
+      const world = codexCloud({ environments: [ENVIRONMENT] });
+      const named = world.thread({ environment: ENVIRONMENT });
+      const { driver, calls } = cloud(
+        { cloud: { environment: ENVIRONMENT, session: named.id } },
+        world,
+      );
+      const made = setup({ ships: driver, config: { driver: "codex-cloud", conversation } });
+      made.console.signal({
+        kind: "wake",
+        by: null,
+        source: "schedule",
+        key,
+        text: `A new ${when}.`,
+      });
+      await made.console.turnOver();
+      expect(calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "resume", named.id]);
+      made.console.signal({
+        kind: "wake",
+        by: null,
+        source: "schedule",
+        key,
+        text: `Another new ${when}.`,
+      });
+      await until("a second call", () => calls().length === 2);
+      expect(calls()[1]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "--env", ENVIRONMENT]);
+    });
+  }
+
+  it("is not gone on with at a new day where a reset let the conversation go and no thread was named since", async ({
+    setup,
+  }) => {
+    const world = codexCloud({ environments: [ENVIRONMENT] });
+    const named = world.thread({ environment: ENVIRONMENT });
+    const { driver, calls } = cloud(
+      { cloud: { environment: ENVIRONMENT, session: named.id } },
+      world,
+    );
+    const made = setup({
+      ships: driver,
+      config: { driver: "codex-cloud", conversation: "daily" },
+      state: { delivered: 0, conversation: undefined, driver: "codex-cloud", fresh: true },
+    });
+    made.console.signal({
+      kind: "wake",
+      by: null,
+      source: "schedule",
+      key: "day",
+      text: "A new day.",
+    });
+    await made.console.turnOver();
+    expect(calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "--env", ENVIRONMENT]);
+    expect(named.turns).toEqual([]);
+  });
 });
 
 // The signals in doubt are kept and named as ranges (ADR-0384): those that waited together are

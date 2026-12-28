@@ -3145,7 +3145,11 @@ export function createRunner(options: RunnerOptions): Runner {
       !owesCut()
     ) {
       await end("restarted");
+      // By nobody's word: where no conversation was kept and none let go before, there is none
+      // to leave, and one the settings name is where the first begins (ADR-0382).
+      const left = conversation !== undefined || fresh;
       letGo();
+      fresh = left;
     }
     // Whether the message goes into a conversation that holds what the agent was at.
     const resumed = session !== undefined || (driver.can.resume && conversation !== undefined);
