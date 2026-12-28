@@ -48,6 +48,8 @@ export interface AppDependencies {
   readonly feed: LiveFeed;
   /** How much of the board a workspace, a project, a task or a person holds at once. */
   readonly quotas: Quotas;
+  /** How long the request that erases a member goes on with it before the worker does (ADR-0352). */
+  readonly erasingMs: () => number;
   /** The pictures from elsewhere the pages show, fetched by the console and kept a while (ADR-0048). */
   readonly pictures: PictureCache;
   /** Where the bytes of files handed in are kept. */
@@ -169,6 +171,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
     connections: auth?.connections,
     feed,
     quotas: dependencies.quotas,
+    erasingMs: dependencies.erasingMs,
     pictures: dependencies.pictures,
     blobs,
     previews: dependencies.previews,

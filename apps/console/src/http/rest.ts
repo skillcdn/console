@@ -425,6 +425,8 @@ export interface RestDependencies {
   readonly version: string;
   /** How much of the board a workspace, a project, a task or a person holds at once. */
   readonly quotas: Quotas;
+  /** How long the request that erases a member goes on with the steps after the member's row (ADR-0352), asked at each. */
+  readonly erasingMs: () => number;
   /** The pictures from elsewhere the pages show, fetched by the console and kept a while (ADR-0048). */
   readonly pictures: PictureCache;
   /** Where the bytes of files handed in are kept. */
@@ -670,6 +672,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     feed,
     version,
     quotas,
+    erasingMs,
     pictures,
     blobs,
     previews,
@@ -1466,9 +1469,6 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     }
   });
 
-  /** How long the request that erases a member goes on with the steps after the member's row; the worker takes the rest (ADR-0352). */
-  const ERASING_A_REQUEST_MS = 3000;
-
   // Erases a member who is out already (ADR-0352): an administrator's, never of themselves and
   // never of whoever supervises them, which an agent account that administers has (ADR-0180).
   // The member's row and what is theirs alone first, in one transaction with its event; then
@@ -1515,7 +1515,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         personId: id,
         now: clock.now(),
         blobs: () => Promise.resolve(blobs),
-        signal: AbortSignal.timeout(ERASING_A_REQUEST_MS),
+        signal: AbortSignal.timeout(erasingMs()),
       });
       if (refusal !== undefined) {
         logger.warn(

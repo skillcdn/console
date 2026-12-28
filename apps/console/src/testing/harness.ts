@@ -133,6 +133,8 @@ export interface HarnessOptions {
   readonly agents?: { readonly waitMs?: number };
   /** How much of the board a workspace, a project, a task or a person holds at once; the package's bounds where left out. */
   readonly quotas?: Partial<Quotas> | undefined;
+  /** How long the request that erases a member goes on with it, asked at each; a minute when left out. */
+  readonly erasingMs?: (() => number) | undefined;
   /** The organization's skills: their address, and the deployment's side of reading them. None when left out. */
   readonly skills?:
     | {
@@ -215,6 +217,9 @@ export function createHarness(testDatabase: TestDatabase, options: HarnessOption
       feed: options.feed,
       agents: options.agents,
       quotas: options.quotas,
+      // Long enough that an erasure is through at once however busy the machine is: a case about
+      // one that is not says its own.
+      erasingMs: options.erasingMs ?? (() => 60_000),
       skills: skillsOf(options.skills),
       ...(providers.length === 0
         ? {}

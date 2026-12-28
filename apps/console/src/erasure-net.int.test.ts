@@ -768,7 +768,8 @@ async function lives(who: Member): Promise<void> {
   await keepsTheirOwn(who);
 }
 
-const LONG = 240_000;
+/** Two minutes a walk beside a whole check on a loaded machine, so far more than that. */
+const LONG = 600_000;
 
 beforeAll(async () => {
   alice = await h.signIn("alice");

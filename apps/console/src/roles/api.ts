@@ -90,6 +90,8 @@ const FEED_GATHER_MS = 200;
 const FEED_REST_MS = 1_000;
 /** How long a read of a decision may hold its request for the answer: under what proxies allow. */
 const DECISION_WAIT_MS = 50_000;
+/** How long the request that erases a member goes on with it; the worker takes the rest (ADR-0352). */
+const ERASING_MS = 3_000;
 /**
  * The pictures from elsewhere kept in memory (ADR-0048): how much room they have, how long one
  * is served before the origin is asked again, how long it is still served when the origin is
@@ -178,6 +180,8 @@ export type ApiConfig = Pick<Config, "workspace"> & {
   readonly agents?: { readonly waitMs?: number } | undefined;
   /** How much of the board a workspace, a project, a task or a person holds at once; the package's bounds where left out. For tests. */
   readonly quotas?: Partial<Quotas> | undefined;
+  /** How long the request that erases a member goes on with it, asked at each; the built-in value when left out. For tests. */
+  readonly erasingMs?: (() => number) | undefined;
   /** The organization's skills, and the directory packs served from this machine are read from. Left out: no address, the public deployment, no directory. */
   readonly skills?: (SkillsConfig & { readonly directory?: string | undefined }) | undefined;
 };
@@ -398,6 +402,7 @@ export function createApi(
     feed,
     plugins,
     quotas: quotasOf(config.quotas),
+    erasingMs: config.erasingMs ?? (() => ERASING_MS),
     pictures: new PictureCache({
       source:
         ports.pictures ??

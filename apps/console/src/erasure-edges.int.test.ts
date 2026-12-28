@@ -99,6 +99,8 @@ const h = boardOf(process.env.TEST_DATABASE_URL, (testDatabase) => {
   };
   return {
     clock,
+    // As a deployment has it for the case that waits for a store in vain, and past every other's.
+    erasingMs: () => (refusing === "in silence" ? 3_000 : 60_000),
     providers: [
       createFixtureProvider("gh", {
         changed: {

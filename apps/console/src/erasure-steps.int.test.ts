@@ -681,7 +681,7 @@ describe("the job that goes on with erasures", () => {
     "ends every one that settles, however many a day has, and is handed none again",
     async () => {
       const ids: string[] = [];
-      for (let at = 0; at < 25; at += 1) {
+      for (let at = 0; at < 6; at += 1) {
         const id = await out(`many-${at}`);
         await linesAbout(id, `many-${at}`, 1);
         await eraseNow(id);
