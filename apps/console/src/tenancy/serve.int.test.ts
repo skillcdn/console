@@ -76,6 +76,17 @@ const meOf = (answered: Answered) => {
 const said = (lines: readonly Record<string, unknown>[], workspace: string, msg: string): number =>
   lines.filter((line) => line.workspace === workspace && line.msg === msg).length;
 
+/**
+ * Moves the units' time past what a workspace is kept unused, until it sleeps. At every look and
+ * not once: a workspace was last used when the server saw a request's connection close, which may
+ * be after its client did, and a time moved before that is the time it was used at.
+ */
+const asleep = (row: WorkspaceRow): Promise<void> =>
+  vi.waitFor(async () => {
+    at += deployment.config.control.idleMs + 1;
+    expect(await sessionsAt(row.databaseName)).toEqual([]);
+  }, WAIT);
+
 beforeAll(async () => {
   [acme, globex, initech] = deployment.workspaces as [WorkspaceRow, WorkspaceRow, WorkspaceRow];
   ada = await tokenIn(deployment, acme);
@@ -338,8 +349,7 @@ describe("the api of a deployment that holds several workspaces", () => {
     const stream = await serving.open(hostOf("acme"), REST_ROUTES.changes, {
       headers: bearer(ada),
     });
-    at += deployment.config.control.idleMs + 1;
-    await vi.waitFor(async () => expect(await sessionsAt(globex.databaseName)).toEqual([]), WAIT);
+    await asleep(globex);
     expect((await sessionsAt(acme.databaseName)).length).toBeGreaterThan(0);
     expect(said(serving.lines, acme.id, "a workspace's unit is closed")).toBe(3);
     // Asked again, Globex is built again.
@@ -347,8 +357,7 @@ describe("the api of a deployment that holds several workspaces", () => {
     // Once the stream is let go, Acme sleeps too.
     stream.close();
     await stream.ended;
-    at += deployment.config.control.idleMs + 1;
-    await vi.waitFor(async () => expect(await sessionsAt(acme.databaseName)).toEqual([]), WAIT);
+    await asleep(acme);
   });
 
   it("refuses a workspace whose database is behind this build's schema, and that one alone", async () => {
@@ -410,8 +419,7 @@ describe("the api of a deployment that holds several workspaces", () => {
   });
 
   it("refuses a workspace whose role reaches what is not its own, and says why in its log alone", async () => {
-    at += deployment.config.control.idleMs + 1;
-    await vi.waitFor(async () => expect(await sessionsAt(initech.databaseName)).toEqual([]), WAIT);
+    await asleep(initech);
     const name = (identifier: string): string => deployment.admin.escapeIdentifier(identifier);
     const breaches: [string, string, string][] = [
       [
@@ -504,11 +512,8 @@ describe("the api of a deployment that holds several workspaces", () => {
     // Its role let in at another workspace's database is a breach of that one, which is refused
     // for it: one bad grant stops one workspace, never every other. And a database of another
     // deployment's at the same server, or one somebody left there, is nothing to either.
-    at += deployment.config.control.idleMs + 1;
-    await vi.waitFor(async () => {
-      expect(await sessionsAt(initech.databaseName)).toEqual([]);
-      expect(await sessionsAt(globex.databaseName)).toEqual([]);
-    }, WAIT);
+    await asleep(initech);
+    await asleep(globex);
     const name = (identifier: string): string => deployment.admin.escapeIdentifier(identifier);
     const stranger = name(`cw_${randomBytes(8).toString("hex")}`);
     await deployment.admin.query(`create database ${stranger} template template0`);
@@ -559,8 +564,7 @@ describe("the api of a deployment that holds several workspaces", () => {
         WAIT,
       );
       // A workspace that is awake, and one that was asleep, are served from what is in memory.
-      at += deployment.config.control.idleMs + 1;
-      await vi.waitFor(async () => expect(await sessionsAt(globex.databaseName)).toEqual([]), WAIT);
+      await asleep(globex);
       const signedIn = await serving.ask(hostOf("acme"), REST_ROUTES.me, { headers: bearer(ada) });
       expect(meOf(signedIn)).toMatchObject({
         workspace: { name: "acme" },
