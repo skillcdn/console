@@ -121,7 +121,8 @@ The form lists the address's tools and its one prompt as they are synced from th
   node scripts/pack-listing.mjs
   ```
 
-  It writes `skillcdn-console-plugin.zip`, which git ignores: the files of `chatgpt/` at its root and the skill under `skills/`, in the order of their names, stored as they are under one fixed date.
+  It writes `skillcdn-console-plugin.zip` at the repository's root, wherever it is run from, which git ignores: the tracked files of `chatgpt/` at the ZIP's root and the skill under `skills/`, in the order of their names, stored as they are under one fixed date.
+  A file git does not track is not packed, and a tracked one that is missing stops the packing with nothing written.
   One commit gives the same bytes wherever it is packed, and `--list` says what the ZIP holds.
 
   The recording a review asks for is named at the portal alone: its address is never written in this repository.
@@ -134,7 +135,7 @@ The form lists the address's tools and its one prompt as they are synced from th
   the words are within the limits above and name no price;
   a review has its five cases and its three, each naming tools the address has;
   every picture named is there;
-  and the ZIP holds what the portable manifest names, the same bytes each time.
+  and the ZIP holds what the portable manifest names and nothing git does not track, the same bytes each time, each member's own header saying what the ZIP's directory says of it.
 - `claude plugin validate listing/plugin --profile directory`, where Claude Code is installed: its own reading of the manifest and the files, and a part of what its directory checks; `claude plugin validate .` reads the marketplace.
   It passes a folder the portal refuses, the other format's connection in it, and measures no picture: after a change of files the portal is asked again.
 - A directory's portal validates what it is given, and has the last word.

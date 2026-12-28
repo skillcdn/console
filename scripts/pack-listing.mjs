@@ -3,9 +3,11 @@
 // that reads this repository finds it. One commit gives one archive, byte for byte, whoever packs
 // it and where: the entries stand in the order of their names, each stored as it is under one
 // fixed date, and a text file is packed with the line ends git holds, whatever a checkout made of
-// them.
+// them. What is packed is what git tracks: a file left beside the sources is not, and a tracked
+// one that is gone, or a source with no file, stops the packing with nothing written.
 //
-//   node scripts/pack-listing.mjs [<output>]   writes skillcdn-console-plugin.zip, or <output>
+//   node scripts/pack-listing.mjs [<output>]   writes skillcdn-console-plugin.zip at the
+//                                              repository's root, or <output>
 //   node scripts/pack-listing.mjs --list       what the ZIP holds, and the file each entry is
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -16,7 +18,7 @@ import { crc32 } from "node:zlib";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** The file a run writes where it is given no other. */
+/** The file a run writes where it is given no other, at the repository's root. */
 export const OUTPUT = "skillcdn-console-plugin.zip";
 /**
  * What is packed, and where in the ZIP it lands: the portable files at the ZIP's root, and the
@@ -34,20 +36,25 @@ const DATE = (1 << 5) | 1;
 
 /**
  * The entries of the ZIP in their order, each with its name there and the file it is in the
- * repository: every file of the sources that git tracks or would track, so that a file an editor
- * or a system left beside them is never uploaded.
+ * repository: every file of the sources that git tracks, and no other, so that a copy an editor
+ * left, a file not added yet or an archive packed before is never uploaded. A tracked file that
+ * is not in the working tree and a source that holds no file are refused: the manifest names
+ * what they held, and an archive short of it is taken by no directory.
  */
 export function entriesOf(root = ROOT) {
   const entries = [];
   for (const [folder, under] of SOURCES) {
-    const files = execFileSync(
-      "git",
-      ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", folder],
-      { cwd: root, encoding: "utf8" },
-    )
+    const files = execFileSync("git", ["ls-files", "-z", "--cached", "--", folder], {
+      cwd: root,
+      encoding: "utf8",
+    })
       .split("\0")
-      .filter((file) => file.length > 0 && existsSync(join(root, file)));
+      .filter((file) => file.length > 0);
+    if (files.length === 0) throw new Error(`${folder}: git tracks no file there to pack`);
     for (const from of files) {
+      if (!existsSync(join(root, from))) {
+        throw new Error(`${from}: tracked, and not in the working tree`);
+      }
       entries.push({ name: `${under}${from.slice(folder.length + 1)}`, from });
     }
   }
@@ -139,19 +146,29 @@ export function zipOf(entries, root = ROOT) {
 }
 
 function main(argv) {
-  const entries = entriesOf();
+  if (argv.length > 1 || (argv[0]?.startsWith("-") && argv[0] !== "--list")) {
+    process.stderr.write("usage: node scripts/pack-listing.mjs [<output> | --list]\n");
+    return 64;
+  }
+  let entries;
+  try {
+    entries = entriesOf();
+  } catch (error) {
+    process.stderr.write(`pack-listing: ${error.message}\n`);
+    return 1;
+  }
   if (argv[0] === "--list") {
     for (const { name, from } of entries) process.stdout.write(`${name}\t${from}\n`);
-    return;
+    return 0;
   }
-  if (argv.length > 1 || argv[0]?.startsWith("-")) {
-    process.stderr.write("usage: node scripts/pack-listing.mjs [<output> | --list]\n");
-    process.exit(64);
-  }
-  const output = resolve(argv[0] ?? OUTPUT);
+  // A path given is one from where this is run; with none, the root, wherever that is.
+  const output = argv[0] === undefined ? join(ROOT, OUTPUT) : resolve(argv[0]);
   const archive = zipOf(entries);
   writeFileSync(output, archive);
   process.stdout.write(`${output}: ${entries.length} files, ${archive.length} bytes\n`);
+  return 0;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main(process.argv.slice(2));
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  process.exitCode = main(process.argv.slice(2));
+}

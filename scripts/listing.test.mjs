@@ -6,13 +6,24 @@
 // directory is given holds what its manifest names. A directory's own validation, at its portal,
 // is the last word; this keeps an edit from breaking what is known of it.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import process from "node:process";
 import { test } from "node:test";
 import { crc32 } from "node:zlib";
 // biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
-import { entriesOf, zipOf } from "./pack-listing.mjs";
+import { entriesOf, OUTPUT, zipOf } from "./pack-listing.mjs";
 
 /** What the directory that reads this repository is given, by this path, which never changes. */
 const CLAUDE = "listing/plugin";
@@ -35,30 +46,93 @@ const filesOf = (folder) =>
     .map((file) => file.slice(folder.length + 1))
     .sort();
 
-/** The members of a ZIP as its central directory lists them, each with the bytes stored for it. */
+/**
+ * The members of a ZIP as its central directory lists them, each with the bytes stored for it.
+ * A reader goes by the directory or by the header that stands before each member's bytes, and one
+ * that finds the two apart refuses the archive: every number of the one is held to the other, and
+ * the end to what stands before it.
+ */
 function membersOf(archive) {
   const end = archive.length - 22;
   assert.equal(archive.readUInt32LE(end), 0x06054b50, "the archive ends with its directory's end");
+  const count = archive.readUInt16LE(end + 10);
+  assert.equal(archive.readUInt16LE(end + 8), count, "every member is on the one disk");
+  assert.equal(archive.readUInt16LE(end + 20), 0, "nothing stands after the end");
+  const directory = archive.readUInt32LE(end + 16);
+  assert.equal(archive.readUInt32LE(end + 12), end - directory, "the directory's size, as it is");
   const members = [];
-  let at = archive.readUInt32LE(end + 16);
-  for (let index = 0; index < archive.readUInt16LE(end + 10); index += 1) {
+  let at = directory;
+  let next = 0;
+  for (let index = 0; index < count; index += 1) {
     assert.equal(archive.readUInt32LE(at), 0x02014b50);
     const named = archive.readUInt16LE(at + 28);
     const name = archive.toString("latin1", at + 46, at + 46 + named);
     const local = archive.readUInt32LE(at + 42);
+    assert.equal(local, next, `${name} begins where the member before it ends`);
     assert.equal(archive.readUInt32LE(local), 0x04034b50, name);
-    const from = local + 30 + archive.readUInt16LE(local + 26) + archive.readUInt16LE(local + 28);
-    members.push({
-      name,
+    const listed = {
+      flags: archive.readUInt16LE(at + 8),
       method: archive.readUInt16LE(at + 10),
       stamp: [archive.readUInt16LE(at + 12), archive.readUInt16LE(at + 14)],
       sum: archive.readUInt32LE(at + 16),
-      bytes: archive.subarray(from, from + archive.readUInt32LE(at + 24)),
-    });
+      packed: archive.readUInt32LE(at + 20),
+      size: archive.readUInt32LE(at + 24),
+    };
+    const written = {
+      flags: archive.readUInt16LE(local + 6),
+      method: archive.readUInt16LE(local + 8),
+      stamp: [archive.readUInt16LE(local + 10), archive.readUInt16LE(local + 12)],
+      sum: archive.readUInt32LE(local + 14),
+      packed: archive.readUInt32LE(local + 18),
+      size: archive.readUInt32LE(local + 22),
+    };
+    assert.deepEqual(written, listed, `${name}: its own header says what the directory says`);
+    const from = local + 30 + archive.readUInt16LE(local + 26) + archive.readUInt16LE(local + 28);
+    assert.equal(archive.toString("latin1", local + 30, local + 30 + named), name, "its own name");
+    assert.equal(from, local + 30 + named, `${name}: nothing between its name and its bytes`);
+    members.push({ name, ...listed, bytes: archive.subarray(from, from + listed.packed) });
+    next = from + listed.packed;
     at += 46 + named + archive.readUInt16LE(at + 30) + archive.readUInt16LE(at + 32);
   }
+  assert.equal(next, directory, "the directory begins where the last member ends");
+  assert.equal(at, end, "the end begins where the directory ends");
   return members;
 }
+
+/**
+ * A repository of its own, with the packer in it and these files, all tracked: the packer goes
+ * by the folder its own file is in, so a copy of it packs the copy's repository.
+ */
+function repositoryOf(files) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "pack-listing-")));
+  const git = (...argv) => execFileSync("git", argv, { cwd: root, stdio: "ignore" });
+  git("init", "--quiet");
+  const all = { ...files, "scripts/pack-listing.mjs": readFileSync("scripts/pack-listing.mjs") };
+  for (const [name, content] of Object.entries(all)) {
+    mkdirSync(dirname(join(root, name)), { recursive: true });
+    writeFileSync(join(root, name), content);
+  }
+  git("add", "--all");
+  return root;
+}
+/** The least a packing needs: a manifest, a picture whose bytes hold a line end, and the skill. */
+const SMALL = {
+  "listing/chatgpt/plugin.json": '{\n  "name": "a-plugin"\n}\n',
+  "listing/chatgpt/assets/logo.png": Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  "listing/plugin/skills/get-started/SKILL.md":
+    "---\nname: get-started\n---\n\nRead the first page.\n",
+};
+const SMALL_NAMES = ["assets/logo.png", "plugin.json", "skills/get-started/SKILL.md"];
+/** The packer of a repository, run as a person runs it, from a folder of that repository. */
+const pack = (root, from, ...argv) =>
+  spawnSync(process.execPath, [join(root, "scripts/pack-listing.mjs"), ...argv], {
+    cwd: join(root, from),
+    encoding: "utf8",
+  });
+const filesIn = (archive) =>
+  membersOf(archive)
+    .map((member) => member.name)
+    .filter((name) => !name.endsWith("/"));
 
 const portable = json(PORTABLE, "plugin.json");
 const claude = json(CLAUDE, ".claude-plugin/plugin.json");
@@ -471,6 +545,9 @@ test("the ZIP is the same bytes each time, and reads back as the files it was ma
   );
   for (const member of members) {
     assert.equal(member.method, 0, `${member.name} is stored as it is`);
+    assert.equal(member.flags, 0, `${member.name}: its sizes stand before its bytes`);
+    assert.equal(member.packed, member.size, `${member.name} takes the room of its bytes`);
+    assert.equal(member.bytes.length, member.size, member.name);
     assert.deepEqual(member.stamp, [0, 33], `${member.name} carries the one fixed date`);
     assert.equal(member.sum, crc32(member.bytes), member.name);
   }
@@ -480,6 +557,102 @@ test("the ZIP is the same bytes each time, and reads back as the files it was ma
       ? Buffer.from(source.toString("utf8").replaceAll("\r\n", "\n"), "utf8")
       : source;
     assert.ok(files[index].bytes.equals(held), `${entry.name} is the file of the repository`);
+  }
+});
+
+test("a text is packed with the line ends git holds, whatever a checkout made of them", () => {
+  const turned = (text) => text.replaceAll("\n", "\r\n");
+  const held = repositoryOf(SMALL);
+  const checkedOut = repositoryOf({
+    ...SMALL,
+    "listing/chatgpt/plugin.json": turned(SMALL["listing/chatgpt/plugin.json"]),
+    "listing/plugin/skills/get-started/SKILL.md": turned(
+      SMALL["listing/plugin/skills/get-started/SKILL.md"],
+    ),
+  });
+  try {
+    const archive = zipOf(entriesOf(checkedOut), checkedOut);
+    assert.ok(archive.equals(zipOf(entriesOf(held), held)), "the same bytes from both");
+    const members = membersOf(archive);
+    const bytesOf = (name) => members.find((member) => member.name === name).bytes;
+    assert.equal(bytesOf("plugin.json").toString("utf8"), SMALL["listing/chatgpt/plugin.json"]);
+    // A picture is no text: a line end among its bytes is a part of it.
+    assert.ok(bytesOf("assets/logo.png").equals(SMALL["listing/chatgpt/assets/logo.png"]));
+  } finally {
+    rmSync(held, { recursive: true, force: true });
+    rmSync(checkedOut, { recursive: true, force: true });
+  }
+});
+
+test("the packer writes at the repository's root wherever it is run from, the same bytes each time", () => {
+  const root = repositoryOf(SMALL);
+  try {
+    const first = pack(root, "listing/chatgpt");
+    assert.equal(first.status, 0, first.stderr);
+    const written = join(root, OUTPUT);
+    assert.ok(existsSync(written), "written at the root");
+    assert.ok(!existsSync(join(root, "listing/chatgpt", OUTPUT)), "and not where it was run");
+    assert.match(first.stdout, /: 3 files, \d+ bytes\n$/);
+    const archive = readFileSync(written);
+    assert.deepEqual(filesIn(archive), SMALL_NAMES);
+    // A second run finds the first one's archive lying there, and packs none of it.
+    assert.equal(pack(root, "listing/chatgpt").status, 0);
+    assert.ok(readFileSync(written).equals(archive), "packed twice, the same bytes");
+    assert.equal(pack(root, ".").status, 0);
+    assert.ok(readFileSync(written).equals(archive), "from the root, the same bytes");
+    // A path given is one from where the packer is run, as every command takes a path.
+    assert.equal(pack(root, "listing/chatgpt", "mine.zip").status, 0);
+    assert.ok(readFileSync(join(root, "listing/chatgpt/mine.zip")).equals(archive));
+    assert.equal(pack(root, "listing/chatgpt").status, 0);
+    assert.ok(
+      readFileSync(written).equals(archive),
+      "an archive left among the sources is not packed",
+    );
+    assert.equal(pack(root, ".", "--list").stdout.split("\n").filter(Boolean).length, 3);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the packer packs what git tracks and no file left beside it", () => {
+  const root = repositoryOf(SMALL);
+  try {
+    writeFileSync(join(root, "listing/chatgpt/plugin.json.bak"), "an editor's copy\n");
+    writeFileSync(join(root, "listing/plugin/skills/get-started/notes.md"), "not added yet\n");
+    assert.deepEqual(
+      entriesOf(root).map((entry) => entry.name),
+      SMALL_NAMES,
+    );
+    assert.equal(pack(root, ".").status, 0);
+    assert.deepEqual(filesIn(readFileSync(join(root, OUTPUT))), SMALL_NAMES);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the packer writes nothing where a tracked file is gone or a source holds none, and names it", () => {
+  const gone = repositoryOf(SMALL);
+  const empty = repositoryOf({ "listing/chatgpt/plugin.json": "{}\n" });
+  try {
+    rmSync(join(gone, "listing/chatgpt/assets/logo.png"));
+    assert.throws(() => entriesOf(gone), /listing\/chatgpt\/assets\/logo\.png/);
+    const missing = pack(gone, ".");
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /^pack-listing: listing\/chatgpt\/assets\/logo\.png: /);
+    assert.ok(!existsSync(join(gone, OUTPUT)), "no archive with a file short");
+    assert.equal(pack(gone, ".", "--list").status, 1);
+    // A whole source moved away is no smaller archive: the manifest names what was in it.
+    assert.throws(() => entriesOf(empty), /listing\/plugin\/skills/);
+    const none = pack(empty, ".");
+    assert.equal(none.status, 1);
+    assert.match(none.stderr, /^pack-listing: listing\/plugin\/skills: /);
+    assert.ok(!existsSync(join(empty, OUTPUT)));
+    // What is asked wrongly is said as a misuse, and nothing is written.
+    assert.equal(pack(gone, ".", "--nothing").status, 64);
+    assert.equal(pack(gone, ".", "one.zip", "two.zip").status, 64);
+  } finally {
+    rmSync(gone, { recursive: true, force: true });
+    rmSync(empty, { recursive: true, force: true });
   }
 });
 
