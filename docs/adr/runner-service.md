@@ -55,3 +55,13 @@ Why: agent accounts share machines, which fill with what an agent started and le
 Rejected: the processor's work as a percent of one core, which passes a hundred and reads as a fault; the account's share read on Windows, where one account's processes are listed too slowly; a chart over time, since the console keeps the last look alone.
 Open: whether the console tells anyone when a machine nears its limits, and at what figures.
 Spec: [runner/sign-in-machine-and-chat.md](../specs/runner/sign-in-machine-and-chat.md), "What the machine and its processes use"; [runner/the-heartbeat.md](../specs/runner/the-heartbeat.md), "The heartbeat"; [cli/agent-accounts.md](../specs/cli/agent-accounts.md), "Commands for agent accounts".
+
+## ADR-0349: An account's work is counted from listing to listing, with what ended between
+
+The work of an account's processes is counted from one listing of them to the next: what each that is in both used since, all of what one that began since has used, and, where the system says what a process's ended children had used, as Linux does, what ended since through whoever waited for it.
+Between two looks the runner lists the account's processes every two seconds for that alone, while the machine's cores are at work, and says the sum with the next look, of the stretch the cores' own work is said of.
+On a Mac nothing says what ended children used: what a process used after it was last listed is not counted, two seconds at the most for each that ended, and nothing of one that began and ended between two listings.
+Why: the count was of the processes in both of two looks five minutes apart, and most of what an agent starts begins and ends between them, so an account that kept most of a machine's cores at work read as none.
+Rejected: the share of the processor a listing says of each process, an average over its whole life on Linux and over a minute on a Mac, and neither the stretch the machine's figure is of;
+the listing's own sum over ended children on a Mac, which adds nothing there; looks closer together, which read the machine's memory too; a guess at what ended processes used, from the cores' work nobody was seen doing.
+Spec: [runner/sign-in-machine-and-chat.md](../specs/runner/sign-in-machine-and-chat.md), "What the machine and its processes use".

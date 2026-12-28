@@ -49,7 +49,8 @@ The body:
 - `load` is what the runner last measured of its machine ([ADR-0293](../../adr/runner-service.md), [ADR-0298](../../adr/runner-service.md)):
   `{ "at", "account": { "processes", "memory", "cpu", "lasting" }, "machine": { "cores", "cpu", "load", "memory", "free", "swap" } }`.
   `at` is when it was measured.
-  Of the runner's OS account: how many processes, the memory they hold together in bytes, the work they did since the look before in hundredths of one core, and `lasting`, `{ "count", "memory", "named" }`, its processes that have run for more than a day outside the runner's own tree, with `MAX_RUNNER_LASTING` (20) of them at the most, the largest first, by `{ "name", "memory", "days" }`:
+  Of the runner's OS account: how many processes, the memory they hold together in bytes, the work they did since the look before in hundredths of one core,
+  that of what began and ended between the two with it ([ADR-0349](../../adr/runner-service.md)), and `lasting`, `{ "count", "memory", "named" }`, its processes that have run for more than a day outside the runner's own tree, with `MAX_RUNNER_LASTING` (20) of them at the most, the largest first, by `{ "name", "memory", "days" }`:
   the program's name alone, on one line of `MAX_RUNNER_PROGRAM_LENGTH` (40) characters at the most, never its arguments.
   Of the machine: its cores, the work all of them did since the look before in hundredths of one core (`cpu`), the load of the last minute, the memory there is and what of it is free to use in bytes, and the swap in use.
   A figure is `null` where the runner's system gives none, `lasting` too.

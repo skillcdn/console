@@ -33,7 +33,15 @@ A page of [the runner's specification](../runner.md), beside [A session's life](
   An administrator reads the machines on the Agents page, under the accounts, where there is more than one or agent accounts share one, by one account of its system or by several:
   each once, the runners that name it alike on the same system counted to one, by what any of them measured last, with the memory each account of the system on it holds, the most first, and no figure of an account whose runner is not heard from.
   A look that fails says nothing but a line of the runner's log, and one whose figures are outside what the console takes is not said on, since a heartbeat is refused whole.
-  The work done is the processor time the account's processes used between two looks, so the first look says none.
+  The work done is the processor time the account's processes used since the look before, in hundredths of one core and no more than the machine has cores, so the first look says none ([ADR-0349](../../adr/runner-service.md)).
+  It is counted from each listing to the next: what a process in both used since, all of what one that began since has used, and nothing of one listed for the first time that began before the listing before, which is counted from then on.
+  A process is the one that held its number before where it has run for longer than the time between, or says the same start in the system's own count.
+  Between two looks the runner lists the account's processes again every two seconds, for that count alone and with nothing else read, one listing at a time;
+  it takes none while all the cores together did less than a quarter of one core's work since its timer last fired, which the runtime says with no program run.
+  On Linux each listed process's `/proc/<pid>/stat` is read too, for its own time to the hundredth of a second, the time of the children it waited for after they ended, and when it started; a process whose file is gone by then stands as the listing said it.
+  What ended between two listings is counted there through whoever waited for it: what the processes still there were handed since, less what the ended ones had used at the listing before, and one that nothing listed waited for is left out of both.
+  On a Mac nothing says what ended children used: what a process used after it was last listed is not counted, two seconds at the most for each that ended, and nothing of one that began and ended between two listings.
+  A look whose listing fails says no work, and the count begins again with the next listing.
   A process lasts where it has run for more than a day, holds 64 MiB or more, is not the runner nor anything its tree started, and is not a program under `/System/`, `/usr/libexec/`, `/usr/sbin/`, `/sbin/` or `/Library/Apple/`.
   Its name is the last part of its program's path, printable ASCII, anything else a `?`.
   The agent is told once for a process, with the next message the runner hands it and under the runner's header, and nobody is woken for it:

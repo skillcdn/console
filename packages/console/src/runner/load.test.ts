@@ -4,9 +4,11 @@ import {
   LASTING_AFTER_MS,
   LASTING_FLOOR_BYTES,
   type LastingSeen,
+  type Listing,
   lastingOf,
   lastingWords,
   linuxMemory,
+  linuxTimes,
   listedProcesses,
   listedTime,
   MAX_LASTING_NAMED,
@@ -18,6 +20,7 @@ import {
   programName,
   sizeWords,
   toldKey,
+  WORK_EVERY_MS,
   wasTold,
   workedBetween,
 } from "./load.js";
@@ -171,29 +174,205 @@ describe("the processes that last (ADR-0293)", () => {
   });
 });
 
-describe("the work done between two looks", () => {
-  const at = (pid: number, worked: number | undefined) => ({
+describe("the work an account's processes did between two listings (ADR-0349)", () => {
+  /** A process: its number, its parent's, for how long it has run and the time it has used, in seconds. */
+  const one = (
+    pid: number,
+    parent: number,
+    elapsed: number | undefined,
+    worked: number | undefined,
+    ended?: number,
+  ) => ({
     pid,
-    parent: 1,
+    parent,
     memory: 0,
-    elapsed: 1000,
-    worked,
+    elapsed: elapsed === undefined ? undefined : elapsed * 1000,
+    worked: worked === undefined ? undefined : worked * 1000,
     program: "p",
+    ...(ended === undefined ? {} : { ended: ended * 1000 }),
+  });
+  const MINUTE = 60_000;
+
+  it("counts what each process in both used since, and all of what one that began since has used", () => {
+    const before = { at: 0, listed: [one(1, 0, 100, 1), one(2, 1, 90, 0), one(3, 1, 80, 0.5)] };
+    // A minute on: one worked half of it, one all of it on two cores, one is gone, and one
+    // began twenty seconds ago and has used nine: the way before counted nothing of that one.
+    const now = {
+      at: MINUTE,
+      listed: [one(1, 0, 160, 31), one(2, 1, 150, 120), one(4, 1, 20, 9)],
+    };
+    expect(workedBetween(before, now)).toBe(30_000 + 120_000 + 9000);
   });
 
-  it("is the processor time used since, over the time between, in hundredths of one core", () => {
-    const before = { at: 0, listed: [at(1, 1000), at(2, 0), at(3, 500)] };
-    // A minute on: one worked half of it, one all of it on two cores, one is gone, one is new.
-    const now = { at: 60_000, listed: [at(1, 31_000), at(2, 120_000), at(4, 9000)] };
-    expect(workedBetween(before, now)).toBe(250);
-    expect(workedBetween(undefined, now)).toBeNull();
-    expect(workedBetween({ at: 59_500, listed: [] }, now)).toBeNull();
+  it("takes a number given again for the process that began since, and not for the one before it", () => {
+    const before = { at: 0, listed: [one(7, 1, 500, 50), one(8, 1, 500, 2)] };
+    // Each has run for less than the minute between: another process under the number.
+    const now = { at: MINUTE, listed: [one(7, 1, 10, 3), one(8, 1, 40, 30)] };
+    expect(workedBetween(before, now)).toBe(3000 + 30_000);
+    // One that says so in the system's own count is told apart by that alone.
+    const counted = (started: number, worked: number) => ({ ...one(9, 1, 600, worked), started });
+    expect(
+      workedBetween(
+        { at: 0, listed: [counted(41, 50)] },
+        { at: MINUTE, listed: [counted(41, 58)] },
+      ),
+    ).toBe(8000);
+    expect(
+      workedBetween(
+        { at: 0, listed: [counted(41, 50)] },
+        { at: MINUTE, listed: [counted(97, 58)] },
+      ),
+    ).toBe(0);
   });
 
-  it("counts nothing for a number another process holds since, or a time that did not read", () => {
-    const before = { at: 0, listed: [at(1, 50_000), at(2, 100)] };
-    const now = { at: 60_000, listed: [at(1, 20), at(2, undefined)] };
+  it("counts a process listed for the first time that began before from this listing on", () => {
+    // In the account since an hour and in no listing before, as one that came into it from
+    // another: what it used before is nobody's to say here.
+    const before = { at: 0, listed: [one(1, 0, 100, 1)] };
+    const now = { at: MINUTE, listed: [one(1, 0, 160, 1), one(5, 1, 3600, 900)] };
     expect(workedBetween(before, now)).toBe(0);
+    const later = { at: 2 * MINUTE, listed: [one(1, 0, 220, 1), one(5, 1, 3660, 912)] };
+    expect(workedBetween(now, later)).toBe(12_000);
+  });
+
+  it("counts nothing for a time that did not read, a time that ran back, or no time between", () => {
+    const before = { at: 0, listed: [one(1, 0, 100, 50), one(2, 1, 100, 1)] };
+    const now = { at: MINUTE, listed: [one(1, 0, 160, undefined), one(2, 1, 160, 0.5)] };
+    expect(workedBetween(before, now)).toBe(0);
+    expect(workedBetween(now, now)).toBe(0);
+    expect(workedBetween(now, before)).toBe(0);
+    // One that began since and does not say for how long it has run began nobody knows when.
+    expect(workedBetween(before, { at: MINUTE, listed: [one(6, 1, undefined, 40)] })).toBe(0);
+  });
+
+  it("does not count what a process used after it was last listed, where the system says nothing of ended children", () => {
+    // A Mac: the child worked on for some of the minute and ended, and nothing says how long.
+    const before = { at: 0, listed: [one(1, 0, 100, 1), one(2, 1, 30, 10)] };
+    const now = { at: MINUTE, listed: [one(1, 0, 160, 1)] };
+    expect(workedBetween(before, now)).toBe(0);
+  });
+
+  describe("where the system says what a process's ended children had used", () => {
+    it("counts what ended since through whoever waited for it, less what was counted of it before", () => {
+      // A shell that had waited for a hundred seconds of children, and a child of its own
+      // that had used forty and been handed five.
+      const before = { at: 0, listed: [one(10, 1, 900, 1, 100), one(11, 10, 60, 40, 5)] };
+      // The child used twelve more and ended; another began, used seven and ended, all since.
+      const now = { at: MINUTE, listed: [one(10, 1, 960, 1.5, 100 + 45 + 12 + 7)] };
+      expect(workedBetween(before, now)).toBe(500 + 12_000 + 7000);
+    });
+
+    it("follows what ended up from parent to parent, to the first that is still there", () => {
+      // A runner, its product, and a tool of the product's: the tool used four more and
+      // ended, then the product one more and ended, and the runner was handed all of both.
+      const before = {
+        at: 0,
+        listed: [one(1, 0, 900, 2, 0), one(2, 1, 800, 5, 0), one(3, 2, 100, 20, 0)],
+      };
+      const now = { at: MINUTE, listed: [one(1, 0, 960, 2, 5 + 1 + 20 + 4)] };
+      expect(workedBetween(before, now)).toBe(4000 + 1000);
+    });
+
+    it("takes nothing off for one that nothing listed waited for", () => {
+      // A server the system's first process had taken over ends: its fifty minutes were
+      // handed to nobody here, and are not held against the eight seconds the shell was.
+      const before = { at: 0, listed: [one(10, 1, 900, 1, 100), one(50, 1, 86_400, 3000, 0)] };
+      const now = { at: MINUTE, listed: [one(10, 1, 960, 1, 108)] };
+      expect(workedBetween(before, now)).toBe(8000);
+      // Nor does what was handed on ever count for less than nothing.
+      const child = { at: 0, listed: [one(10, 1, 900, 1, 100), one(11, 10, 60, 40, 0)] };
+      expect(workedBetween(child, { at: MINUTE, listed: [one(10, 1, 960, 1, 100)] })).toBe(0);
+    });
+
+    it("counts one that began since with what it was handed, and its ended children once", () => {
+      const before = { at: 0, listed: [one(10, 1, 900, 1, 100)] };
+      // A build that began since, used two seconds itself and waited for thirty of compilers.
+      const now = { at: MINUTE, listed: [one(10, 1, 960, 1, 100), one(20, 10, 45, 2, 30)] };
+      expect(workedBetween(before, now)).toBe(2000 + 30_000);
+      // It ends, having used one more and waited for six more: the shell is handed all of it.
+      const later = { at: 2 * MINUTE, listed: [one(10, 1, 1020, 1, 100 + 3 + 36)] };
+      expect(workedBetween(now, later)).toBe(1000 + 6000);
+    });
+  });
+
+  it("reads a process's times as Linux says them, whatever its program is called", () => {
+    // After the name: the state, the parent, nine more, then the time it used in the user's
+    // and the system's part, its ended children's in each, and when it started, the twentieth.
+    const said =
+      "15363 (bash) S 15358 15363 15363 34820 15363 4194560 453 1835 0 32 12 6 3400 512 20 0 1 0 27078405 4866048 864";
+    expect(linuxTimes(said)).toEqual({ worked: 180, ended: 39_120, started: 27_078_405 });
+    // A name holds anything, a bracket and what looks like the figures among it.
+    const named = said.replace("(bash)", "(a) S 1 1 1 1 1 1 1 1 1 1 9 9 9 9 (b)");
+    expect(linuxTimes(named)).toEqual({ worked: 180, ended: 39_120, started: 27_078_405 });
+    expect(linuxTimes("15363 (bash) S 15358")).toBeUndefined();
+    expect(linuxTimes(said.replace(" 3400 ", " -3400 "))).toBeUndefined();
+    expect(linuxTimes("")).toBeUndefined();
+  });
+
+  it("finds on a recorded run of short-lived children what they used, where the way before found nothing", () => {
+    // Recorded on Linux (2026-12-28), the first half minute of it: a shell (16869) lists its
+    // account about five seconds apart while a shell it started (16884) keeps four children
+    // at a time, each a `timeout` that waits for an `sh` that burns for 0.4 s. No child is
+    // ever in two listings. The times are in milliseconds, as each process's own file said.
+    const shells = (
+      elapsed: number,
+      lists: readonly [worked: number, ended: number],
+      burns: readonly [worked: number, ended: number],
+    ) => [
+      { ...one(16_869, 16_864, elapsed, 0), worked: lists[0], ended: lists[1] },
+      { ...one(16_884, 16_869, elapsed - 5, 0), worked: burns[0], ended: burns[1] },
+    ];
+    /** Four of `timeout` from a number on, and the `sh` of each with what it has used. */
+    const children = (first: number, worked: readonly number[]) => [
+      ...worked.map((_, at) => ({ ...one(first + at, 16_884, 0, 0), ended: 0 })),
+      ...worked.map((used, at) => ({ ...one(first + 4 + at, first + at, 0, 0), worked: used })),
+    ];
+    const run: Listing[] = [
+      { at: 0, listed: [{ ...one(16_869, 16_864, 0, 0), ended: 10 }] },
+      { at: 5033, listed: [...shells(5, [0, 10], [0, 0]), ...children(16_890, [10, 10, 20, 20])] },
+      {
+        at: 10_069,
+        listed: [...shells(10, [0, 20], [30, 19_200]), ...children(17_020, [160, 160, 160, 160])],
+      },
+      {
+        at: 15_149,
+        listed: [...shells(15, [20, 30], [70, 38_410]), ...children(17_152, [300, 300, 300, 300])],
+      },
+      {
+        at: 20_213,
+        listed: [...shells(20, [20, 50], [110, 59_180]), ...children(17_299, [30, 40, 40, 50])],
+      },
+      {
+        at: 25_287,
+        listed: [...shells(25, [40, 70], [130, 78_380]), ...children(17_426, [190, 190, 190, 190])],
+      },
+      {
+        at: 30_349,
+        listed: [...shells(30, [50, 80], [160, 97_590]), ...children(17_558, [340, 340, 340, 340])],
+      },
+    ];
+    const over = (listings: readonly Listing[]): number =>
+      listings
+        .slice(1)
+        .reduce((sum, now, at) => sum + workedBetween(listings[at] as Listing, now), 0);
+    // What the two shells used and were handed since the first listing, and what the four
+    // children that still run have used: 3.27 cores for the half minute, to the millisecond.
+    const all = 50 + (80 - 10) + 160 + 97_590 + 4 * 340;
+    expect(over(run)).toBe(all);
+    // The first and the last listing alone say as much there: what ended was handed on.
+    expect(over([run[0] as Listing, run.at(-1) as Listing])).toBe(all);
+    // The same listings with nothing said of ended children, as a Mac gives them: what the
+    // shells used themselves, and the little each child had used as it was listed.
+    const bare: Listing[] = run.map(({ at, listed }) => ({
+      at,
+      listed: listed.map((process) => ({ ...process, ended: undefined })),
+    }));
+    expect(over(bare)).toBe(4390);
+    // The way before counted the processes in both of two listings alone: here the listing
+    // shell's fifty milliseconds, of the ninety-nine seconds the account's processes used.
+    const [first, last] = [bare[0] as Listing, bare.at(-1) as Listing];
+    const inBoth = last.listed.filter((now) => first.listed.some((was) => was.pid === now.pid));
+    expect(inBoth.map((process) => process.worked)).toEqual([50]);
   });
 });
 
@@ -279,14 +458,18 @@ describe("a look at the machine, by its system", () => {
   ): {
     readonly machine: LoadMachine;
     readonly ran: string[];
+    /** What the look asked to have run again and again, and how long apart. */
+    readonly timers: { readonly ms: number; readonly run: () => void }[];
     /** Moves the clock on, the cores at work for `busy` of every hundred of their time since. */
     tick(ms: number, busy?: number): void;
   } {
     const ran: string[] = [];
+    const timers: { readonly ms: number; readonly run: () => void }[] = [];
     let now = NOW;
     let spent = { busy: 4_000_000, idle: 60_000_000 };
     return {
       ran,
+      timers,
       tick: (ms, busy = 0) => {
         now += ms;
         spent = {
@@ -303,6 +486,9 @@ describe("a look at the machine, by its system", () => {
           return said[command];
         },
         read: async (path) => files[path],
+        every: (ms, run) => {
+          timers.push({ ms, run });
+        },
         cores: () => 10,
         times: () => spent,
         load: () => 2.71659,
@@ -360,6 +546,130 @@ describe("a look at the machine, by its system", () => {
     const second = (await look()).load;
     expect(second.account.cpu).toBe(0);
     expect(second.machine.cpu).toBe(300);
+  });
+
+  /** Lets a listing between two looks come to its end: it is begun by a timer, and nothing waits for it. */
+  const settled = (): Promise<void> => new Promise((done) => setImmediate(done));
+  const LISTING = "/bin/ps -U 502 -o pid=,ppid=,rss=,etime=,time=,comm=";
+
+  it("lists a Mac account's processes between two looks while the cores are at work, and counts what began and ended there (ADR-0349)", async () => {
+    const said: Record<string, string> = { "/bin/ps": MAC };
+    const mac = machineOf("darwin", said);
+    const look = createLoadLook(mac.machine);
+    await look();
+    // A timer of the look's own, begun with its first look.
+    expect(mac.timers.map((timer) => timer.ms)).toEqual([WORK_EVERY_MS]);
+    const between = mac.timers[0]?.run ?? (() => undefined);
+    mac.ran.length = 0;
+    // A tool of the product's began a second ago and has used eight seconds, on eight cores.
+    mac.tick(WORK_EVERY_MS, 80);
+    said["/bin/ps"] = `${MAC}  900   710  10240       00:01   0:08.00 /usr/local/bin/node\n`;
+    between();
+    await settled();
+    // It ended, and another began two seconds ago and has used ten.
+    mac.tick(WORK_EVERY_MS, 80);
+    said["/bin/ps"] = `${MAC}  901   710  10240       00:02   0:10.00 /usr/local/bin/node\n`;
+    between();
+    await settled();
+    // The listing alone is run for it, and nothing of the machine's memory.
+    expect(mac.ran).toEqual([LISTING, LISTING]);
+    // The cores rest, all ten together under a quarter of one: there is no work to find.
+    mac.tick(WORK_EVERY_MS, 2);
+    between();
+    await settled();
+    expect(mac.ran).toHaveLength(2);
+    // Five minutes after the first look, neither is there: eighteen seconds of work were.
+    mac.tick(300_000 - 3 * WORK_EVERY_MS, 0);
+    said["/bin/ps"] = MAC;
+    expect((await look()).load.account.cpu).toBe(6);
+    // And none since.
+    mac.tick(300_000, 0);
+    expect((await look()).load.account.cpu).toBe(0);
+  });
+
+  it("counts from look to look alone for a host that runs nothing between, and what began since from nothing", async () => {
+    const said: Record<string, string> = { "/bin/ps": MAC };
+    const mac = machineOf("darwin", said);
+    const look = createLoadLook({ ...mac.machine, every: undefined });
+    await look();
+    expect(mac.timers).toEqual([]);
+    mac.tick(300_000, 10);
+    // Began a minute ago and has used half of it: the way before counted nothing of it.
+    said["/bin/ps"] = `${MAC}  900   710  10240       01:00   0:30.00 /usr/local/bin/node\n`;
+    expect((await look()).load.account.cpu).toBe(10);
+  });
+
+  it("begins the count anew where the machine's clock was set back, and says no work of that stretch", async () => {
+    const said: Record<string, string> = { "/bin/ps": MAC };
+    const mac = machineOf("darwin", said);
+    const look = createLoadLook({ ...mac.machine, every: undefined });
+    await look();
+    mac.tick(300_000, 10);
+    expect((await look()).load.account.cpu).toBe(0);
+    // An hour back: this listing is of before the one it follows, and nothing is said of it.
+    mac.tick(-3_600_000, 10);
+    expect((await look()).load.account.cpu).toBeNull();
+    // From then on the work is counted again: began a minute ago and has used half of it.
+    mac.tick(300_000, 10);
+    said["/bin/ps"] = `${MAC}  900   710  10240       01:00   0:30.00 /usr/local/bin/node\n`;
+    expect((await look()).load.account.cpu).toBe(10);
+  });
+
+  it("takes one listing at a time, and says of no account more work than its machine has cores", async () => {
+    let answer: (out: string) => void = () => undefined;
+    const said: Record<string, string> = { "/bin/ps": MAC };
+    const mac = machineOf("darwin", said);
+    const slow = { ...mac.machine };
+    const look = createLoadLook(slow);
+    await look();
+    const between = mac.timers[0]?.run ?? (() => undefined);
+    mac.ran.length = 0;
+    // A listing that takes its seconds: the timer fires twice more meanwhile.
+    slow.run = (command, args) => {
+      mac.ran.push([command, ...args].join(" "));
+      return new Promise((done) => {
+        answer = done;
+      });
+    };
+    mac.tick(WORK_EVERY_MS, 50);
+    between();
+    mac.tick(WORK_EVERY_MS, 50);
+    between();
+    mac.tick(WORK_EVERY_MS, 50);
+    between();
+    expect(mac.ran).toEqual([LISTING]);
+    // A count that cannot be: a thousand seconds of work of a process that began a second ago.
+    answer(`${MAC}  900   710  10240       00:01  16:40.00 /usr/local/bin/node\n`);
+    await settled();
+    slow.run = mac.machine.run;
+    mac.tick(4000, 50);
+    expect((await look()).load.account.cpu).toBe(1000);
+  });
+
+  it("reads on Linux each process's own file for its time and its ended children's, and counts what ended between two looks", async () => {
+    /** A process's file: the time it used and its ended children's, in hundredths of a second, and when it started. */
+    const stat = (pid: number, used: number, ended: number, started: number): string =>
+      `${pid} (node) S 1 ${pid} ${pid} 0 -1 4194560 0 0 0 0 ${used} 0 ${ended} 0 20 0 1 0 ${started} 1 1\n`;
+    const files: Record<string, string> = {
+      "/proc/meminfo": "MemAvailable: 1024 kB\n",
+      "/proc/700/stat": stat(700, 1200, 0, 5000),
+    };
+    const linux = machineOf(
+      "linux",
+      { ps: " 700 1 61440 02:10:05 00:00:12 node\n 431 1 409600 17-03:20:11 05:01:15 node\n" },
+      files,
+    );
+    const look = createLoadLook(linux.machine);
+    expect((await look()).load.account.cpu).toBeNull();
+    // Five minutes on the listing says what it said, to the second; the runner's own file
+    // says that it used three seconds more, and was handed forty-five by children that ended.
+    linux.tick(300_000, 20);
+    files["/proc/700/stat"] = stat(700, 1500, 4500, 5000);
+    expect((await look()).load.account.cpu).toBe(16);
+    // A process whose file is gone by the time it is read stands as the listing said it.
+    linux.tick(300_000, 20);
+    delete files["/proc/700/stat"];
+    expect((await look()).load.account).toMatchObject({ processes: 2, cpu: 0 });
   });
 
   it("names the largest that last up to what a page lists, and counts every one", async () => {

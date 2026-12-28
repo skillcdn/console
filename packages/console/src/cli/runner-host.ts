@@ -363,6 +363,10 @@ export function createRunnerHost(
           (text) => text,
           () => undefined,
         ),
+      // A timer of the look's own, which no turn waits for and which holds the process open for nothing.
+      every: (ms, run) => {
+        setInterval(run, ms).unref();
+      },
       cores: () => availableParallelism(),
       // Every core's time since the machine started, as the runtime reads it from the system.
       times: () => {

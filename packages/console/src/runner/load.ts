@@ -2,7 +2,9 @@
 // processes of the account with their memory and their work together, and the machine as a
 // whole, its cores and the work they did, its load, its memory and what of it is free to use,
 // and the swap in use. Measured a few
-// minutes apart and never in the way of a turn; said with the heartbeat, so that the account,
+// minutes apart and never in the way of a turn, the account's processes listed every few
+// seconds between, for their work alone (ADR-0349), since most of what an agent starts begins
+// and ends between two looks; said with the heartbeat, so that the account,
 // its supervisors and an administrator read it where they read the runner; and where a process
 // of the account's has run for more than a day outside the runner's own tree, said once to the
 // agent, by the program's name and its size. Nothing is ended by the runner, and the console
@@ -18,6 +20,17 @@ import { MAX_RUNNER_LASTING, MAX_RUNNER_PROGRAM_LENGTH } from "../limits.js";
 export const LOAD_EVERY_MS = 5 * 60_000;
 /** How long after it started a runner first looks: once its first heartbeats are out. */
 export const LOAD_FIRST_MS = 30_000;
+/** How long apart a runner lists its account's processes between two looks, for their work alone (ADR-0349). */
+export const WORK_EVERY_MS = 2_000;
+/**
+ * The work of all the machine's cores together, in cores, under which they are at rest: no
+ * listing is taken between two looks for less, since there is no work to find whose it is.
+ */
+export const WORK_REST_CORES = 0.25;
+/** How far off a listing may say how long a process has run: it says so in whole seconds. */
+const ELAPSED_SLACK_MS = 2_000;
+/** The clock ticks a second has in what Linux says of a process's time (`USER_HZ`). */
+const LINUX_TICK_MS = 10;
 /** The most one program of a look is given to answer. */
 export const LOAD_LOOK_MS = 5_000;
 /** How long a process has run before it is one that lasts. */
@@ -48,6 +61,19 @@ export interface ListedProcess {
   readonly worked: number | undefined;
   /** Its program as the system names it: a path on a Mac, a short name on Linux. */
   readonly program: string;
+  /**
+   * The processor time of the children it waited for once they had ended, theirs and what they
+   * had waited for in turn, in milliseconds (ADR-0349); nothing where the system does not say.
+   */
+  readonly ended?: number | undefined;
+  /** When it started, in a count of the system's own that stays as it is for the process; nothing where the system does not say. */
+  readonly started?: number | undefined;
+}
+
+/** The processes of an account as one listing said them, and when it was taken. */
+export interface Listing {
+  readonly at: number;
+  readonly listed: readonly ListedProcess[];
 }
 
 /** A process that lasts, as it is said on: its program's name, the memory it holds, and for how many whole days it has run. */
@@ -203,32 +229,103 @@ export function lastingOf(
 }
 
 /**
- * The work the account's processes did between two looks, in hundredths of one core: the
- * processor time each used since, of those that were there at both, over the time between.
- * Nothing where there was no look before, or no time between.
+ * What Linux says of a process's time (`/proc/<pid>/stat`), in milliseconds: what it used
+ * itself, what the children it waited for had used by their end, and when it started, in the
+ * system's own ticks since it booted. The program's name stands between brackets and may hold
+ * anything, a bracket among it, so the figures are read from after the last one.
  */
-export function workedBetween(
-  before: { readonly at: number; readonly listed: readonly ListedProcess[] } | undefined,
-  now: { readonly at: number; readonly listed: readonly ListedProcess[] },
-): number | null {
-  if (before === undefined || now.at - before.at < 1000) {
-    return null;
+export function linuxTimes(
+  text: string,
+): { readonly worked: number; readonly ended: number; readonly started: number } | undefined {
+  const head = text.slice(0, 4096);
+  const fields = head.slice(head.lastIndexOf(") ") + 2).split(" ");
+  // After the state: the parent, four of its group and its terminal, the flags, four counts of
+  // faults, then the times, its own and its children's, in the user's and the system's part each.
+  const [user, system, endedUser, endedSystem] = fields
+    .slice(11, 15)
+    .map((field) => (/^\d{1,15}$/.test(field) ? Number(field) : Number.NaN));
+  const started = /^\d{1,15}$/.test(fields[19] ?? "") ? Number(fields[19]) : Number.NaN;
+  const worked = ((user ?? Number.NaN) + (system ?? Number.NaN)) * LINUX_TICK_MS;
+  const ended = ((endedUser ?? Number.NaN) + (endedSystem ?? Number.NaN)) * LINUX_TICK_MS;
+  return Number.isSafeInteger(worked) && Number.isSafeInteger(ended) && !Number.isNaN(started)
+    ? { worked, ended, started }
+    : undefined;
+}
+
+/**
+ * Whether a process of a later listing is the one that held its number in the listing before.
+ * One that has run for longer than the time between was there before, and a number is one
+ * process's at a time; one that has run for less began since, under a number given again.
+ */
+function stayed(earlier: ListedProcess, later: ListedProcess, between: number): boolean {
+  if (earlier.started !== undefined && later.started !== undefined) {
+    return earlier.started === later.started;
+  }
+  if (later.elapsed !== undefined && Math.abs(later.elapsed - between) > ELAPSED_SLACK_MS) {
+    return later.elapsed > between;
+  }
+  // Begun about when the listing before was taken, or for a time that did not read: another
+  // process has used less than the one before it.
+  return (
+    earlier.worked === undefined || later.worked === undefined || later.worked >= earlier.worked
+  );
+}
+
+/**
+ * The processor time an account's processes used between two listings, in milliseconds
+ * (ADR-0349): what each that is in both used since, all of what one that began since has used,
+ * and, where the system says what a process's ended children had used, what ended since used
+ * after it was last listed. That last part is what the processes that stayed were handed by
+ * children they waited for, less what those children had used at the listing before; one that
+ * nothing listed waited for, as one the system's first process took over, hands its time to
+ * nobody here, and is left out of both. Where the system says nothing of ended children, a
+ * Mac, what a process used after it was last listed is not counted: the time between two
+ * listings at the most, for each process that ended.
+ *
+ * One that is listed for the first time and began before the listing before it is counted
+ * from this listing on: what it used before is nobody's to say here, as of a process that
+ * came into the account from another.
+ */
+export function workedBetween(before: Listing, now: Listing): number {
+  const between = now.at - before.at;
+  if (!(between > 0)) {
+    return 0;
   }
   const was = new Map(before.listed.map((one) => [one.pid, one]));
-  let worked = 0;
+  const there = new Set<number>();
+  let own = 0;
+  let handed = 0;
   for (const one of now.listed) {
     const earlier = was.get(one.pid);
-    if (
-      earlier?.worked === undefined ||
-      one.worked === undefined ||
-      // A number given to another process since: it has used less than the one before it.
-      one.worked < earlier.worked
-    ) {
+    if (earlier !== undefined && stayed(earlier, one, between)) {
+      there.add(one.pid);
+      if (one.worked !== undefined && earlier.worked !== undefined) {
+        own += Math.max(0, one.worked - earlier.worked);
+      }
+      if (one.ended !== undefined && earlier.ended !== undefined) {
+        handed += Math.max(0, one.ended - earlier.ended);
+      }
+    } else if (one.elapsed !== undefined && one.elapsed <= between + ELAPSED_SLACK_MS) {
+      own += one.worked ?? 0;
+      handed += one.ended ?? 0;
+    }
+  }
+  // What ended since was counted up to the listing before, and is in what was handed on whole.
+  let counted = 0;
+  for (const one of before.listed) {
+    if (there.has(one.pid)) {
       continue;
     }
-    worked += one.worked - earlier.worked;
+    // Handed up from parent to parent, as each ended, to the first that is still there.
+    let above = was.get(one.parent);
+    for (let steps = 0; above !== undefined && !there.has(above.pid) && steps < 64; steps += 1) {
+      above = was.get(above.parent);
+    }
+    if (above !== undefined && there.has(above.pid)) {
+      counted += (one.worked ?? 0) + (one.ended ?? 0);
+    }
   }
-  return Math.round((worked / (now.at - before.at)) * 100);
+  return own + Math.max(0, handed - counted);
 }
 
 /** The time a machine's cores spent since it started, all of them together, in milliseconds: at work, and idle. */

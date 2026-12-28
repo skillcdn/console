@@ -1,14 +1,17 @@
 import {
   busyBetween,
   type CoreTimes,
-  type ListedProcess,
+  type Listing,
   type LoadLook,
   lastingOf,
   linuxMemory,
+  linuxTimes,
   listedProcesses,
   MAX_LASTING_SAID,
   macFree,
   macSwap,
+  WORK_EVERY_MS,
+  WORK_REST_CORES,
   workedBetween,
 } from "./load.js";
 
@@ -19,6 +22,12 @@ import {
 // account's processes takes the system the better part of a minute, so nothing is said of the
 // account there, and of the machine what the runtime knows. Each program is given a few
 // seconds and is run with no shell; one that does not answer leaves its figures unsaid.
+//
+// The account's work is counted from listing to listing (ADR-0349), and its processes are
+// listed every few seconds between two looks for that alone, while the machine's cores are at
+// work: what an agent starts mostly begins and ends within minutes, and a process that is in
+// neither of two listings was never seen. On Linux each process's own file says its time to
+// the hundredth of a second, and what its ended children had used, which a listing does not.
 
 /** What a look takes of the machine it runs on: played in tests. */
 export interface LoadMachine {
@@ -32,6 +41,12 @@ export interface LoadMachine {
   run(command: string, args: readonly string[]): Promise<string | undefined>;
   /** A file of the system's, whole; nothing where it cannot be read. */
   read(path: string): Promise<string | undefined>;
+  /**
+   * Runs something again and again, so long apart, for as long as the process lives and
+   * without holding it open. Left out, the account's processes are listed at the looks alone,
+   * and what began and ended between two of them is not in its work.
+   */
+  every?(ms: number, run: () => void): void;
   cores(): number;
   /** The time the machine's cores spent since it started, at work and idle; nothing where the runtime says none. */
   times(): CoreTimes | undefined;
@@ -48,29 +63,118 @@ const counted = (value: number): number | null =>
 
 /**
  * What looks at a machine, again and again: each look says the account's share and the
- * machine's room, and holds the listing for the next, which says the work done between the two.
+ * machine's room, and the work the account's processes did since the look before, which is
+ * counted from every listing to the next, those between two looks among them.
  */
 export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
-  let before: { readonly at: number; readonly listed: readonly ListedProcess[] } | undefined;
+  /** The listing the next is counted from, the work counted since the last look, and from when. */
+  let before: Listing | undefined;
+  let worked = 0;
+  let since: number | undefined;
+  /** The listing under way: one at a time, so that each is counted from the one before it. */
+  let under: Promise<void> | undefined;
+  let timed = false;
   let spent: CoreTimes | undefined;
+  /** The cores' time when a listing between two looks was last due. */
+  let due: CoreTimes | undefined;
   const unix = machine.platform === "darwin" || machine.platform === "linux";
-  return async () => {
+  const linux = machine.platform === "linux";
+  const list = async (): Promise<Listing | undefined> => {
+    if (!unix || machine.uid === undefined) {
+      return undefined;
+    }
     const at = machine.now();
-    const out =
-      unix && machine.uid !== undefined
-        ? await machine.run(machine.platform === "darwin" ? "/bin/ps" : "ps", [
-            "-U",
-            String(machine.uid),
-            "-o",
-            "pid=,ppid=,rss=,etime=,time=,comm=",
-          ])
-        : undefined;
-    const listed = out === undefined ? undefined : listedProcesses(out);
+    const out = await machine.run(machine.platform === "darwin" ? "/bin/ps" : "ps", [
+      "-U",
+      String(machine.uid),
+      "-o",
+      "pid=,ppid=,rss=,etime=,time=,comm=",
+    ]);
+    const listed = out === undefined ? [] : listedProcesses(out);
     // A listing with nothing in it did not read: the runner itself is always there.
-    const seen = listed === undefined || listed.length === 0 ? undefined : listed;
+    if (listed.length === 0) {
+      return undefined;
+    }
+    if (!linux) {
+      return { at, listed };
+    }
+    // A process that ended since the listing has no file any more, and stands as it was listed.
+    const exact = await Promise.all(
+      listed.map(async (one) => {
+        const said = await machine.read(`/proc/${one.pid}/stat`);
+        return { ...one, ...(said === undefined ? undefined : linuxTimes(said)) };
+      }),
+    );
+    return { at, listed: exact };
+  };
+  const count = (seen: Listing): void => {
+    if (before !== undefined && seen.at === before.at) {
+      return;
+    }
+    // A listing of before the one it follows: the machine's clock was set back. The count
+    // begins anew with it, and is not held at none until the clock is where it was.
+    if (before === undefined || seen.at < before.at) {
+      since = seen.at;
+      worked = 0;
+    } else {
+      worked += workedBetween(before, seen);
+    }
+    before = seen;
+  };
+  const alone = (listed: Promise<unknown>): void => {
+    under = listed
+      .then(
+        () => undefined,
+        () => undefined,
+      )
+      .finally(() => {
+        under = undefined;
+      });
+  };
+  /**
+   * A listing between two looks, for the work alone: none while another is under way, and none
+   * while the cores rest, which the runtime says with no program run.
+   */
+  const between = (): void => {
+    const was = due;
+    due = machine.times();
+    const busy = was === undefined || due === undefined ? Number.NaN : due.busy - was.busy;
+    const idle = was === undefined || due === undefined ? Number.NaN : due.idle - was.idle;
+    const cores = machine.cores();
+    const rests = busy >= 0 && idle > 0 && (busy / (busy + idle)) * cores < WORK_REST_CORES;
+    if (under === undefined && !rests) {
+      alone(list().then((seen) => (seen === undefined ? undefined : count(seen))));
+    }
+  };
+  return async () => {
+    await under;
+    const at = machine.now();
+    const listed = list();
+    alone(listed);
+    const found = await listed;
+    const seen = found?.listed;
     const lasting = seen === undefined ? [] : lastingOf(seen, machine.pid, at);
-    const cpu = seen === undefined ? null : workedBetween(before, { at, listed: seen });
-    before = seen === undefined ? undefined : { at, listed: seen };
+    const has = machine.cores();
+    const cores = Number.isSafeInteger(has) && has > 0 ? has : null;
+    let cpu: number | null = null;
+    if (found === undefined) {
+      // Nothing is said of a stretch a look could not close, and the count begins anew.
+      before = undefined;
+      since = undefined;
+    } else {
+      count(found);
+      if (since !== undefined && found.at - since >= 1000) {
+        const said = Math.round((worked / (found.at - since)) * 100);
+        // An account's processes work on the machine's cores, and on no more than it has.
+        cpu = cores === null ? said : Math.min(said, cores * 100);
+      }
+      since = found.at;
+    }
+    worked = 0;
+    if (!timed && unix && machine.uid !== undefined) {
+      timed = true;
+      machine.every?.(WORK_EVERY_MS, between);
+    }
     let free: number | null = null;
     let swap: number | null = null;
     if (machine.platform === "linux") {
@@ -84,8 +188,6 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
     } else if (machine.platform === "win32") {
       free = counted(machine.free());
     }
-    const has = machine.cores();
-    const cores = Number.isSafeInteger(has) && has > 0 ? has : null;
     // The cores' work since the look before, over the same stretch the account's is counted.
     const times = machine.times();
     const busy = busyBetween(spent, times, cores);
