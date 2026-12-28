@@ -128,6 +128,7 @@ const reportOf = (last: string) => {
       hook_event_name: "Stop",
       effort: { level: "xhigh" },
     }),
+    SESSION,
   );
   const report = hook === undefined ? undefined : claudeReportOf(recordOf(last), hook);
   if (report === undefined) {
@@ -194,6 +195,8 @@ describe("what a session of an account's product reports through the console (AD
       "not a report",
       { ...report, key: "a key with spaces" },
       { ...report, key: "" },
+      { ...report, session: undefined },
+      { ...report, session: "a session with spaces" },
       { ...report, over: "yes" },
       { ...report, tokens: { read: 0 } },
       { ...report, events: [{ kind: "shell", text: "rm -rf /" }] },

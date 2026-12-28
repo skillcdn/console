@@ -12,6 +12,7 @@ import { reportWithheld } from "./agent-report.js";
 const VALUE = "an-invented-value-4f9a2c71";
 const redact = redactorOf([VALUE]);
 const REPORT: AgentReport = {
+  session: "cse_01AbCdEfGhJkLmNpQrStUvWx",
   key: "turn-1",
   over: true,
   model: "claude-opus-5-6",
@@ -58,7 +59,7 @@ describe("a report with the account's secrets out of it", () => {
             },
           }),
         ],
-        { event: "Stop", transcript: undefined, effort: undefined },
+        { session: REPORT.session, event: "Stop", transcript: undefined, effort: undefined },
       );
       // What the command sends ends inside the value, with the mark of a cut after it.
       expect(report?.events[0]?.text.endsWith(`${beginning}\u2026`)).toBe(true);
@@ -96,12 +97,14 @@ describe("a report with the account's secrets out of it", () => {
       redact,
     );
     expect(named).toEqual({
+      session: REPORT.session,
       key: "turn-1",
       over: true,
       tokens: REPORT.tokens,
       events: [{ kind: "tool_call", text: "x" }],
     });
     expect(reportWithheld({ ...REPORT, key: VALUE }, redact)).toBeUndefined();
+    expect(reportWithheld({ ...REPORT, session: VALUE }, redact)).toBeUndefined();
   });
 
   it("keeps a text within what a text may be where a mark made it longer, and the report within its bound by leaving the oldest out", () => {

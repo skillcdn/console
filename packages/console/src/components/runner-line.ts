@@ -160,6 +160,7 @@ const SENTENCES: Readonly<
     ),
   turn_unheard: (_, words) => words.turn_unheard,
   report_cut: (facts, words) => withAll([facts.count("left")], words.report_cut),
+  report_elsewhere: (_, words) => words.report_elsewhere,
   subagent_over: (facts, words) => named(words.subagent_over, facts.word("over")),
   subagent_again: (_, words) => words.subagent_again,
   no_browser: (facts, words) =>

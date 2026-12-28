@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MAX_REPORT_BYTES, MAX_REPORT_EVENTS, MAX_REPORT_TEXT_LENGTH } from "../limits.js";
 import { agentReportSchema } from "../schemas.js";
-import { claudeHookOf, claudeReportOf } from "./claude-report.js";
+import { claudeConversationOf, claudeHookOf, claudeReportOf } from "./claude-report.js";
 import { WITHHELD } from "./redact.js";
 
 // The report `console agent record` makes of a turn, from lines shaped as Claude Code 2.1.358
@@ -11,6 +11,7 @@ import { WITHHELD } from "./redact.js";
 const SECRET = "an-invented-value-0199c4d8";
 const LAST = "0199c4d8-0000-7000-8000-0000000000f4";
 const HOOK = {
+  session: "cse_01ABCDEFGHJKLMNPQRSTUVW2",
   event: "Stop",
   transcript: "/home/mira/.claude/projects/desk/s.jsonl",
   effort: "xhigh",
@@ -135,15 +136,38 @@ describe("what a hook was handed", () => {
           effort: { level: "xhigh" },
           model: "claude-opus-5-6",
         }),
+        HOOK.session,
       ),
     ).toEqual(HOOK);
-    expect(claudeHookOf(line({ hook_event_name: 7, transcript_path: ["x"] }))).toEqual({
+    expect(
+      claudeHookOf(line({ hook_event_name: 7, transcript_path: ["x"] }), "not a session"),
+    ).toEqual({
+      session: undefined,
       event: undefined,
       transcript: undefined,
       effort: undefined,
     });
-    expect(claudeHookOf("not json")).toBeUndefined();
-    expect(claudeHookOf(line(["a", "list"]))).toBeUndefined();
+    expect(claudeHookOf("not json", HOOK.session)).toBeUndefined();
+    expect(claudeHookOf(line(["a", "list"]), HOOK.session)).toBeUndefined();
+  });
+
+  it("is of the conversation the product names, whatever tag its name wears", () => {
+    expect(claudeConversationOf("cse_01ABCDEFGHJKLMNPQRSTUVW2")).toBe("01ABCDEFGHJKLMNPQRSTUVW2");
+    expect(claudeConversationOf("session_01ABCDEFGHJKLMNPQRSTUVW2")).toBe(
+      "01ABCDEFGHJKLMNPQRSTUVW2",
+    );
+    for (const none of [
+      undefined,
+      "",
+      "0199c4d8-0000-7000-8000-0000000000c1",
+      "cse_",
+      "cse_01 --help",
+      "cse_01/../x",
+    ]) {
+      expect(claudeConversationOf(none), String(none)).toBeUndefined();
+    }
+    // A session that is none at the provider's is reported nowhere.
+    expect(claudeReportOf(RECORD, { ...HOOK, session: undefined })).toBeUndefined();
   });
 });
 
@@ -151,6 +175,7 @@ describe("the report of a turn, from the product's record of the conversation", 
   it("holds the turn the record ends with: what the agent did in order, what it read, and the name of its last line", () => {
     const report = claudeReportOf(RECORD, HOOK);
     expect(report).toEqual({
+      session: HOOK.session,
       key: LAST,
       over: true,
       model: "claude-opus-5-6",
@@ -193,6 +218,7 @@ describe("the report of a turn, from the product's record of the conversation", 
     ];
     const report = claudeReportOf(bare, HOOK);
     expect(report).toEqual({
+      session: HOOK.session,
       key: LAST,
       over: true,
       effort: "xhigh",
@@ -273,6 +299,7 @@ describe("the report of a turn, from the product's record of the conversation", 
       ]),
     ];
     expect(claudeReportOf(hostile, { ...HOOK, effort: "x high" })).toEqual({
+      session: HOOK.session,
       key: "0199c4d8-0000-7000-8000-0000000000f7",
       over: true,
       // The one name that reads as a name is kept, and no other.

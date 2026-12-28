@@ -34,9 +34,12 @@ function cloud(
   };
 }
 
+/** The first session a stand-in makes: the one the settings name here. */
+const FIRST = "cse_01ABCDEFGHJKLMNPQRSTUVW2";
 /** A report of a turn, as `console agent record` makes one and the console sends it on the stream. */
 const reported = (over: Record<string, unknown> = {}): string =>
   JSON.stringify({
+    session: FIRST,
     key: "0199c4d8-0000-7000-8000-0000000000f4",
     over: true,
     model: "claude-opus-5-6",
@@ -56,7 +59,8 @@ describe.concurrent("a runner over the claude-cloud driver", () => {
   it("writes what the session reported of a turn on the record, the secrets out of it, and ends the turn with what it read", async ({
     setup,
   }) => {
-    const { driver, config, calls } = cloud();
+    const { kept, driver, config, calls } = cloud();
+    expect(kept.id).toBe(FIRST);
     const made = setup({
       ships: driver,
       config,
@@ -88,7 +92,7 @@ describe.concurrent("a runner over the claude-cloud driver", () => {
     made.console.report(reported());
     // What nobody here controls is read by a schema, and never becomes a line as it stands.
     made.console.report("<script>alert(1)</script>");
-    made.console.report(JSON.stringify({ key: "x y", over: true, events: [] }));
+    made.console.report(reported({ key: "x y" }));
     made.console.signal({ text: "And the docs." });
     await until("the second signal to be counted", () => made.saved.at(-1)?.delivered === 2);
     expect(calls()).toHaveLength(2);

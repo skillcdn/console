@@ -27,6 +27,18 @@ const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? v
 
 /** Takes a sign-in of the console out of a text, and nothing else: no value of the account's is known here. */
 const redact = redactorOf([]);
+/**
+ * A session at the product's provider as the product tags one: `cse_…` where it names the session
+ * to itself, `session_…` in the address of its page. What follows the tag is the same in both, as
+ * the product's documentation says.
+ */
+const TAGGED = /^(?:cse|session)_([A-Za-z0-9]{1,100})$/;
+
+/** Which conversation of the provider's a session's name is of, whatever tag it wears: nothing for what the product tags as none. */
+export function claudeConversationOf(session: string | undefined): string | undefined {
+  return session === undefined ? undefined : TAGGED.exec(session)?.[1];
+}
+
 /** How a report is named: what the console takes as a signal's key. */
 const KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 /** A name as the console takes one, a model's or a tool's: anything else is left out, never mended. */
@@ -37,6 +49,12 @@ const nameOf = (value: unknown): string | undefined =>
 
 /** What a hook of the product's is handed on its standard input, as far as a report reads it. */
 export interface ClaudeHook {
+  /**
+   * The session at the provider's that the product runs in, as it names it in the environment of
+   * what it starts there (`CLAUDE_CODE_REMOTE_SESSION_ID`): nothing on a machine of one's own.
+   * What the hook is handed as `session_id` is another id, of the product's record there.
+   */
+  readonly session: string | undefined;
   /** Which hook ran: a report made by `Stop` says that the turn is over. */
   readonly event: string | undefined;
   /** Where the product keeps its record of the conversation. */
@@ -45,8 +63,8 @@ export interface ClaudeHook {
   readonly effort: string | undefined;
 }
 
-/** What a hook was handed, read by its shape: nothing for what is no object. */
-export function claudeHookOf(input: string): ClaudeHook | undefined {
+/** What a hook of the session `session` was handed, read by its shape: nothing for what is no object. */
+export function claudeHookOf(input: string, session: string | undefined): ClaudeHook | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(input);
@@ -57,6 +75,7 @@ export function claudeHookOf(input: string): ClaudeHook | undefined {
     return undefined;
   }
   return {
+    session: claudeConversationOf(session) === undefined ? undefined : session,
     event: textOf(parsed.hook_event_name),
     transcript: textOf(parsed.transcript_path),
     effort: isObject(parsed.effort) ? textOf(parsed.effort.level) : textOf(parsed.effort),
@@ -74,7 +93,8 @@ type ReportEvent = AgentReport["events"][number];
  * and the name of the last line, which names the report. The latest events are kept where the
  * report holds no room for all, with how many were left (`left`). `partial` says that the
  * lines begin after the record's beginning and may hold a turn from its middle. Nothing where
- * the record holds no line of a turn to name a report by.
+ * the record holds no line of a turn to name a report by, and nothing of a session that is none
+ * at the provider's: no runner waits for it.
  */
 export function claudeReportOf(
   lines: readonly string[],
@@ -164,7 +184,7 @@ export function claudeReportOf(
       });
     }
   }
-  if (key === undefined) {
+  if (key === undefined || hook.session === undefined) {
     return undefined;
   }
   const requests = [...counted.values()];
@@ -178,6 +198,7 @@ export function claudeReportOf(
   const context = requests.at(-1)?.read ?? 0;
   const effort = nameOf(hook.effort);
   const head: Omit<AgentReport, "events" | "left"> = {
+    session: hook.session,
     key,
     over: hook.event === "Stop",
     ...(model === undefined ? {} : { model }),

@@ -1,5 +1,6 @@
 import { type AgentReport, agentReportSchema } from "../schemas.js";
 import { claudeSignInEnds, claudeVersion, SIGN_IN } from "./claude.js";
+import { claudeConversationOf } from "./claude-report.js";
 import { cloudSessionOf } from "./config.js";
 import { wait } from "./process.js";
 import {
@@ -52,8 +53,6 @@ import { saysUsageLimit } from "./usage.js";
 /** What every call begins and ends with: one answer as JSON; the session's name stands between. */
 const SENDS = ["-p", "--cloud"] as const;
 const READS = ["--output-format", "json"] as const;
-/** A session as the product tags one (`cse_…`, `session_…`), as its own refusal of another says. */
-const SESSION = /^(?:cse|session)_[A-Za-z0-9]{1,100}$/;
 /**
  * What the product says where it is not signed in for its provider's machines, beside what the
  * `claude` driver reads as that: its own words for no sign-in at all (seen), and for a token of
@@ -99,7 +98,7 @@ export function claudeCloudArguments(session: string): string[] {
  */
 export function claudeCloudSession(named: string | undefined): string | undefined {
   const name = cloudSessionOf(named);
-  return name !== undefined && SESSION.test(name) ? name : undefined;
+  return claudeConversationOf(name) === undefined ? undefined : name;
 }
 
 /** What a report says a turn read, where it counted (ADR-0391): nothing where it says none. */
@@ -196,6 +195,8 @@ function sessionOf(
    */
   const held: AgentReport["tokens"][] = [];
   const unknown = new Set<string>();
+  /** Whether it was said that a session the settings do not name reported a turn. */
+  let otherSaid = false;
   /** The reports read, by their names, the oldest first. */
   const reports: string[] = [];
   /** The calls under way, one after another, for whoever waits for the last to end. */
@@ -565,6 +566,21 @@ function sessionOf(
         return;
       }
       const told = read.data;
+      // An account may be at work in more than one session at the provider's, and each reports
+      // its turns as the account: the ends and the words of another are none of this one's.
+      const reported = claudeConversationOf(told.session);
+      if (reported === undefined || reported !== claudeConversationOf(host.session)) {
+        if (!otherSaid) {
+          otherSaid = true;
+          emit(
+            lineEvent(
+              "report_elsewhere",
+              "The account reported a turn of another session of the product's than the one its settings name: nothing of it is on this record. Where the agent works in that one, name it in the account's settings, as cloud.session.",
+            ),
+          );
+        }
+        return;
+      }
       // One handed over twice, by a hook that ran twice say, is read once.
       if (reports.includes(told.key)) {
         return;

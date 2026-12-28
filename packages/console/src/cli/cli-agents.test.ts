@@ -15,6 +15,7 @@ import {
   pageOf,
   peopleOf,
   refusalOf,
+  SIGNED_IN,
 } from "./testing/cli.js";
 
 // Agent accounts: made, read, told, woken and set, by whoever supervises them and by the account itself.
@@ -1699,6 +1700,35 @@ describe("agent record: what a hook of the product reports of a turn (ADR-0383)"
     effort: { level: "xhigh" },
   });
   const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
+  /** What the product tells a session on its provider's machines of itself, in the environment of its hooks. */
+  const SESSION = "cse_01ABCDEFGHJKLMNPQRSTUVW2";
+  const THERE = {
+    ...SIGNED_IN,
+    CLAUDE_CODE_REMOTE: "true",
+    CLAUDE_CODE_REMOTE_SESSION_ID: SESSION,
+  };
+
+  it("sends nothing of a session that is none at the provider's, says nothing and fails nothing", async () => {
+    for (const env of [SIGNED_IN, { ...SIGNED_IN, CLAUDE_CODE_REMOTE_SESSION_ID: "" }]) {
+      const { calls, cli } = fakeConsole({});
+      const read: string[] = [];
+      const ran = await cli("agent record", {
+        env,
+        readStdin: async () => {
+          read.push("standard input");
+          return HOOK;
+        },
+        readBytes: async (path) => {
+          read.push(path);
+          return bytes(RECORD);
+        },
+      });
+      expect(calls).toEqual([]);
+      expect(read).toEqual([]);
+      expect(ran.out()).toBe("");
+      expect(ran.err()).toBe("");
+    }
+  });
 
   it("reads what the hook hands it, makes the report of the turn the record ends with, and sends it as the account", async () => {
     const { calls, cli } = fakeConsole({
@@ -1706,6 +1736,7 @@ describe("agent record: what a hook of the product reports of a turn (ADR-0383)"
     });
     const read: string[] = [];
     const ran = await cli("agent record", {
+      env: THERE,
       readStdin: async () => HOOK,
       readBytes: async (path) => {
         read.push(path);
@@ -1715,6 +1746,7 @@ describe("agent record: what a hook of the product reports of a turn (ADR-0383)"
     expect(read).toEqual(["/home/mira/.claude/projects/desk/s.jsonl"]);
     expect(calls.map((call) => call.key)).toEqual(["POST /api/v1/agents/me/reports"]);
     expect(calls[0]?.body).toEqual({
+      session: SESSION,
       key: LAST,
       over: true,
       model: "claude-opus-5-6",
@@ -1734,6 +1766,7 @@ describe("agent record: what a hook of the product reports of a turn (ADR-0383)"
     });
     const asked: [string, number][] = [];
     await cli("agent record", {
+      env: THERE,
       readStdin: async () => HOOK,
       readTail: async (path, most) => {
         asked.push([path, most]);
@@ -1799,9 +1832,13 @@ describe("agent record: what a hook of the product reports of a turn (ADR-0383)"
         "console agent record: ENOENT: no such file\n",
       ],
       // Nobody signed in.
-      [["agent", "record"], { ...hooked, env: {} }, /^console agent record: .+\n$/],
+      [
+        ["agent", "record"],
+        { ...hooked, env: { CLAUDE_CODE_REMOTE_SESSION_ID: SESSION } },
+        /^console agent record: .+\n$/,
+      ],
     ] as const) {
-      const ran = await cli(args, { ...over, exit: EXIT.failed });
+      const ran = await cli(args, { env: THERE, ...over, exit: EXIT.failed });
       expect(ran.out()).toBe("");
       expect(ran.err()).toMatch(
         typeof says === "string"
@@ -1816,6 +1853,7 @@ describe("agent record: what a hook of the product reports of a turn (ADR-0383)"
   it("sends nothing where the record holds no line of a turn, and that is no failure", async () => {
     const { calls, cli } = fakeConsole({});
     const ran = await cli("agent record", {
+      env: THERE,
       readStdin: async () => HOOK,
       readBytes: async () => bytes(`${line({ type: "system", subtype: "stop_hook_summary" })}\n`),
     });

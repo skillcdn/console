@@ -124,6 +124,7 @@ The driver `claude-cloud` runs the Claude Code binary, unmodified, on the runner
 The session is `cloud.session` of the settings (ADR-0385), an id or its address; the driver makes none, says `desk: "away"` (ADR-0381), and begins no conversation (`can.anew: false`): a reset goes on in the session, and the agent is told so, never that the conversation is new.
 The call's one line of JSON says what became of the message: taken, by its `"ok": true` alone; not sent, by words the driver knows; else unknown (ADR-0384).
 A turn's end, its lines and its counts are what the session itself reports through the console (ADR-0391); with none the driver lets the turn go after a wait and says that nothing told its end, never that it completed.
+A report names its session by the id the product tells it, and one of another session than the settings name is left out.
 Why: the product begins a session there only from a terminal a person sits at, and its command signs itself in and leaves no credential with the runner.
 Rejected: the provider's interface spoken to directly; a session made by driving the terminal; a turn counted complete after a wait; a reset that says "new" of a conversation that goes on.
 Open: no message was seen taken by a real session.

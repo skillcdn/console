@@ -23,6 +23,8 @@ Some commands need more than their row:
 
 - `agent record`: Run by a hook of the product as a turn ends, never by hand: it reads on standard input what the hook is handed, which names where the product keeps its record of the conversation, and reads that record's end, 16 MiB of it at the most.
   The report is of the turn the record ends with: what the agent said and thought, the tools it called and what they answered, the latest 200 of them and each text within 2,000 characters, with what the turn's requests read where the product counted it, each request once.
+  It is of the session at the product's provider that the product names to it in `CLAUDE_CODE_REMOTE_SESSION_ID`, and says which.
+  Where that is not set, the session runs on some machine and no runner waits for a report of it: the command reads nothing, sends nothing, prints nothing and ends with 0.
   It reads the record of Claude Code, and of the session's own conversation: a sub-agent's is left out, and so are the words the agent was sent, which its runner records.
   It ends with 0, also where the record holds no line of a turn, and with 1 and one line on standard error where it could not, a flag it does not know among it: never with 2, which the product reads of a hook as a word not to stop.
 - `agent tell <handle> "<words>" [--waits]`, `agent interrupt|stop|restart|reset|wake <handle> ["<words>"]`: For a supervisor ([ADR-0085](../../adr/agent-sessions.md), [runner.md](../runner/signals.md)):

@@ -12,15 +12,16 @@ const MOST = Number.MAX_SAFE_INTEGER;
 /**
  * The report with the account's secrets out of it: each text of what the agent did, cut to what
  * a text may be where the marks made it longer; a name that holds a value is left out, and
- * nothing is answered where the report's own name holds one. Where the marks made the report
- * longer than `atMost`, the oldest of what the agent did is left out and counted (`left`).
+ * nothing is answered where the report's own name holds one, or its session's. Where the marks
+ * made the report longer than `atMost`, the oldest of what the agent did is left out and counted
+ * (`left`).
  */
 export function reportWithheld(
   report: AgentReport,
   redact: (text: string) => string,
   atMost: number = MAX_REPORT_BYTES,
 ): AgentReport | undefined {
-  if (redact(report.key) !== report.key) {
+  if (redact(report.key) !== report.key || redact(report.session) !== report.session) {
     return undefined;
   }
   const named = (value: string | undefined): string | undefined =>
@@ -40,6 +41,7 @@ export function reportWithheld(
     };
   });
   const head = {
+    session: report.session,
     key: report.key,
     over: report.over,
     ...(model === undefined ? {} : { model }),

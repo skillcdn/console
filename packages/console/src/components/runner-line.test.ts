@@ -129,6 +129,7 @@ const WRITTEN: Readonly<Record<RunnerLine, readonly (readonly [Data, string, str
   ],
   turn_unheard: [[{}, "더 기다리지 않습니다", "it is waited for no longer"]],
   report_cut: [[{ left: 12 }, "12건 더 있습니다", "no room for 12 more"]],
+  report_elsewhere: [[{}, "다른 세션의 턴", "another session of the product's"]],
   subagent_over: [
     [{ parent: "t1", subagent: "Explore", over: "completed" }, "일을 마쳤습니다"],
     [{ parent: "t1", over: "failed" }, "실패했습니다"],

@@ -72,6 +72,8 @@ The call ends when the session took the message, and the turn then runs where no
   A hook of the product makes it there, as a turn ends: `console agent record`, run by the `Stop` hook the desk away carries in `.claude/settings.json`, reads the product's own record of the conversation and sends the turn it ends with.
   The driver reads one by a schema (`agentReportSchema`), as untrusted data, and says its lines on the record: what the agent said and thought, its tool calls and their results, each cut to the record's bound, then the turn's end with the counts the report carries.
   A report that carries no count says none, never zero ([ADR-0391](../../adr/transcript-and-usage.md)).
+  A report says which session it is of, and the driver reads those of the session the settings name, by its id under either tag, `cse_` as the product tells it to the session or `session_` as its page's address does.
+  One of another session of the account's ends no turn here and leaves no word of its own: it is left out, and the record says so once (`report_elsewhere`).
   One that does not read as a report is said once as a line of an unknown kind and changes nothing; one heard a second time, by its key, is read once.
   An end is an end for the messages whose calls have answered, and says how many they are (`messages`, [The driver](the-driver.md)).
   One that comes while a call has not answered is the end of the turn that is under way, and is said at once, whatever becomes of the call's message.

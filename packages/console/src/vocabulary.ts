@@ -372,6 +372,7 @@ export const RUNNER_LINES = [
   "session_not_used",
   "turn_unheard",
   "report_cut",
+  "report_elsewhere",
   "subagent_over",
   "subagent_again",
   "no_browser",

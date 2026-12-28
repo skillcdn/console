@@ -1975,13 +1975,18 @@ const reportCount = z.int().check(z.positive(), z.lte(Number.MAX_SAFE_INTEGER));
  * What a product's own session reports of one turn through the console (ADR-0383), where the
  * product works on a machine the account's runner cannot reach: written by `console agent
  * record` there, from the product's own record of the turn, and read by the account's runner
- * as the record's lines. `key` names the report, so that one sent twice is one; `over` says
+ * as the record's lines. `session` is the session at the product's provider that the report is
+ * of, as the product names it to itself: the account's runner reads the reports of the one it
+ * speaks to, and of no other. `key` names the report, so that one sent twice is one; `over` says
  * that the turn ended with it; `tokens` is what the turn read, where the product counted it,
  * and is left out where it counted nothing, never zero; `events` is what the agent did, in
  * order and each within a bound, and `left` how many more the report holds no room for. All of
  * it comes from a machine nobody here controls: data, parsed here and bounded, and never run.
  */
 export const agentReportSchema = z.object({
+  session: z
+    .string()
+    .check(z.regex(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/), z.maxLength(MAX_SIGNAL_KEY_LENGTH)),
   key: z
     .string()
     .check(z.regex(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/), z.maxLength(MAX_SIGNAL_KEY_LENGTH)),

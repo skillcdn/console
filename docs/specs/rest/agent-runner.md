@@ -134,13 +134,14 @@ A browser's session asks from the console's own pages alone (`auth.forbidden_ori
 
 **What a session of an account's product reports of a turn** ([ADR-0383](../../adr/agent-sessions.md), [ADR-0391](../../adr/transcript-and-usage.md)).
 `POST /api/v1/agents/me/reports`, for an agent account on a session of its own and never a token it made (`agent.own_command`; `agent.not_found` for anyone else), sent by `console agent record` where the account's product works on a machine its runner cannot reach ([A desk away](../runner/a-desk-away.md)).
-It takes one report (`agentReportSchema`): `{ "key", "over", "model"?, "effort"?, "version"?, "tokens"?: { "read", "cached"?, "written"?, "context"? }, "events": [{ "kind", "text", "tool"?, "id"?, "error"? }], "left"? }`.
+It takes one report (`agentReportSchema`): `{ "session", "key", "over", "model"?, "effort"?, "version"?, "tokens"?: { "read", "cached"?, "written"?, "context"? }, "events": [{ "kind", "text", "tool"?, "id"?, "error"? }], "left"? }`.
+`session` is the session at the product's provider the report is of, as the product names it there, and the account's runner reads the reports of the one it speaks to alone;
 `key` names the report, by the last line of the turn it is of; `over` says that the turn ended; `kind` is `assistant`, `thinking`, `tool_call` or `tool_result`; `left` is how many more the report had no room for.
 A report holds 200 events of 2,000 characters each at the most and 48 KiB in all (`request.invalid`, `request.too_large`), and a count of nothing read is left out, never sent as zero.
 The console takes the values of the account's secrets out of every text of it, as the account's runner does of what it records, with the credential the request presents and whatever has the shape of a sign-in of the console ([The transcript](../runner/the-transcript.md)).
 It keeps the report as data until that runner read it, and runs nothing of it: `201` with `{ "known": false }`.
 A report of a name the account sent before changes nothing: `200` with `{ "known": true }`.
-A report whose own name holds a value of the account's secrets is `request.invalid`.
+A report whose own name, or its session's, holds a value of the account's secrets is `request.invalid`.
 An account's sessions report 600 within an hour: one more is `agent.too_many_reports` (`429`), with `retry-after`.
 Both are looked at before anything else of a report: for one that is not kept, no secret of the account's is opened.
 The console keeps the words of a report until the account's runner was sent it, and of the latest 200 at the most; it keeps the name of each for an hour, and of the latest 200 for longer.

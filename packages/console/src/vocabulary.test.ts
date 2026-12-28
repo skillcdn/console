@@ -49,6 +49,7 @@ const ENDS_A_TURN: Readonly<Record<RunnerLine, boolean>> = {
   session_kept: false,
   session_not_used: false,
   report_cut: false,
+  report_elsewhere: false,
   // Where the product, or whoever stopped it, ended one.
   model_refused: true,
   turn_refused: true,

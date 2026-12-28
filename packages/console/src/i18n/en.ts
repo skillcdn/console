@@ -3075,6 +3075,8 @@ export const en = {
             "Nothing was heard of the turn from where the product works. Whether it is over is not known, and it is waited for no longer. A session reports its turns once its desk has the hooks of a desk away.",
           report_cut: (left: number) =>
             `The session's report holds no room for ${left} more of what the agent did in the turn. The whole of it is at the product's page.`,
+          report_elsewhere:
+            "The account reported a turn of another session of the product's than the one its settings name. Nothing of it is on this record. Where the agent works in that one, name it in the account's settings, as cloud.session.",
           subagent_over: {
             completed: "The sub-agent is done.",
             failed: "The sub-agent failed.",

@@ -51,8 +51,10 @@ const message = (text: string, over: Partial<DriverMessage> = {}): DriverMessage
   ...over,
 });
 
+/** The first session a stand-in makes: the one the settings name, unless a test says another. */
+const FIRST = "cse_01ABCDEFGHJKLMNPQRSTUVW2";
 const report = (over: Partial<AgentReport> = {}): string =>
-  JSON.stringify({ key: "turn-1", over: true, events: [], ...over });
+  JSON.stringify({ session: FIRST, key: "turn-1", over: true, events: [], ...over });
 
 type World = ReturnType<typeof claudeCloud>;
 
@@ -517,7 +519,9 @@ describe("the claude-cloud driver", () => {
     it.each([
       ["no JSON", "{not json"],
       ["an array", "[]"],
-      ["no key", JSON.stringify({ over: true, events: [] })],
+      ["no key", JSON.stringify({ session: FIRST, over: true, events: [] })],
+      ["no session", JSON.stringify({ key: "turn-1", over: true, events: [] })],
+      ["a session that is an option", report({ session: "--help" })],
       ["a key that is a sentence", report({ key: "turn 1; rm -rf" })],
       [
         "an event of a kind of the runner's own",
@@ -563,6 +567,7 @@ describe("the claude-cloud driver", () => {
       });
       made.session.told?.({
         text: JSON.stringify({
+          session: FIRST,
           key: "turn-1",
           over: false,
           // Facts of the runner's own lines, which a report is not read for.
@@ -587,6 +592,47 @@ describe("the claude-cloud driver", () => {
         { type: "event", kind: "assistant", text: "A supervisor says: r[cut at 4000]" },
         { type: "event", kind: "tool_call", text: "curl", data: { tool: "Bash", id: null } },
       ]);
+    });
+  });
+
+  describe("which session a report is of", () => {
+    it("is read of the one the settings name, whatever tag either wears", async () => {
+      for (const session of [FIRST, FIRST.replace("cse_", "session_")]) {
+        const made = started();
+        expect(made.there.id).toBe(FIRST);
+        await made.session.send(message("Go."));
+        await until("the message to be taken", () => made.count("taken") === 1);
+        made.session.told?.({ text: report({ session }) });
+        await until("the turn to be over", () => made.count("turn_completed") === 1);
+        expect(made.lines()).not.toContain("report_elsewhere");
+      }
+    });
+
+    it("ends no turn of this one and writes no word of another's: left out, and said once", async () => {
+      const made = started({ host: { timing: { reportMs: [600_000, 600_000] } } });
+      const other = made.world.session();
+      await made.session.send(message("Go."));
+      await until("the message to be taken", () => made.count("taken") === 1);
+      for (const key of ["elsewhere-1", "elsewhere-2", "elsewhere-3"]) {
+        made.session.told?.({
+          text: report({
+            session: other.id,
+            key,
+            model: "claude-opus-5-6",
+            tokens: { read: 100 },
+            events: [{ kind: "assistant", text: "Work of the other session." }],
+          }),
+        });
+      }
+      await tick();
+      expect(made.count("turn_completed")).toBe(0);
+      expect(made.lines().filter((line) => line === "report_elsewhere")).toHaveLength(1);
+      expect(JSON.stringify(made.events)).not.toContain("Work of the other session.");
+      expect(JSON.stringify(made.events)).not.toContain(other.id);
+      expect(made.count("running")).toBe(1);
+      // The turn's own report, of a name the other's had too, is read all the same.
+      made.session.told?.({ text: report({ key: "elsewhere-1" }) });
+      await until("the turn to be over", () => made.count("turn_completed") === 1);
     });
   });
 

@@ -10222,7 +10222,14 @@ const agentRecord = async (args: readonly string[], io: CliIo): Promise<number> 
         "console agent record takes no word: a hook of the product hands it, on standard input, where the conversation's record is.",
       );
     }
-    const hook = claudeHookOf(await io.readStdin());
+    // What the product tells a session on its provider's machines of itself. A desk's hooks run
+    // in a session on any machine: one that is none there has no runner that waits for a report
+    // of it, and nothing is wrong.
+    const there = io.env.CLAUDE_CODE_REMOTE_SESSION_ID;
+    if (there === undefined || there.length === 0) {
+      return EXIT.ok;
+    }
+    const hook = claudeHookOf(await io.readStdin(), there);
     if (hook?.transcript === undefined) {
       throw failed(
         "Standard input names no record of a conversation: console agent record is run by a hook of the product, which hands it one.",

@@ -79,6 +79,8 @@ const ACCOUNT = {
   token: "fx-token-71528",
   machine: "fx-mac-mini-71528",
   user: "fx-os-user-71528",
+  /** Its session at the provider of its product, which stands in what was reported of it alone. */
+  cloudSession: "cse_fx71528QpNwYvRt",
 } as const;
 /** The agent of a member who stays, which no erasure may touch. */
 const BOBS_AGENT = "bobs-agent-30991";
@@ -678,6 +680,7 @@ async function runsItself(who: Member): Promise<void> {
   }
   // What a session of its product says of a turn, in its own words.
   await act("POST", mine("reports"), {
+    session: ACCOUNT.cloudSession,
     key: "a-turn",
     over: true,
     events: [{ kind: "assistant", text: `I am ${ACCOUNT.handle}.` }],
