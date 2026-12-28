@@ -134,8 +134,10 @@ The form lists the address's tools and its one prompt as they are synced from th
 
 - `node --test scripts/listing.test.mjs`, part of `pnpm check`: each folder holds the files of its directory and no other;
   what is one fact is the same in both manifests and the marketplace;
-  every full description says that the listing is a guide that only reads, asks for no sign-in and reaches no live board, in whatever sentence says it, and every short one that it is a guide;
-  the words are within the limits above, name no price, say no step as the listing's work, and hold no address but the listing's own;
+  every full description says that the listing is a guide that only reads, asks for no sign-in and reaches no live board, each in a sentence that says it, whatever the sentence, and not by a word in a sentence about something else;
+  every short one says that it is a guide, and so does the first paragraph of a connection's description, of ChatGPT's long description and of each translation of it;
+  the words are within the limits above, name no price and hold no address but the listing's own;
+  Claude's words say no step as the listing's work and name no other app, and each thing ChatGPT's words offer begins with what a guide does;
   a review has its five cases and its three, each naming tools the address has;
   every picture named is there;
   and the ZIP holds what the portable manifest names and nothing git does not track, the same bytes each time, each member's own header saying what the ZIP's directory says of it.
@@ -150,7 +152,7 @@ The form lists the address's tools and its one prompt as they are synced from th
   Its directory follows the repository; the words of a connection are typed again at the portal.
 - **ChatGPT's words:** in `chatgpt/plugin.json`, with its version raised, and a new ZIP uploaded, which is reviewed.
   A version under review is not changed in its words: the next words are the next version.
-  Its `description` went to review without a word on the board, and says all four from its next version on, which the test then asks of it.
+  At version 1.0.0 its `description` does not say that the listing reaches no live board. From the next version on it says so as well, and the test asks it.
 - **What both say,** the name, the publisher, the links, the license, the keywords: in both manifests, which the test holds equal.
 - **The skill:** once, in `plugin/skills/`, with both versions raised, since both carry it.
 - **The pack's address, a tool's name, the first page's path:** both connections, the skill and the review's cases name them.

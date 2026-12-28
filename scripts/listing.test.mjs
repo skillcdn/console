@@ -1,8 +1,9 @@
 // Holds listing/, what the console is listed with in the directories of AI apps (ADR-0175), to
 // what those directories take: each folder holds the files of its directory and no other, what is
 // one fact is the same in both manifests, each directory's words say what that listing does
-// (ADR-0351) within the directory's limits, name no price, say no step as the listing's work and
-// hold no address but the listing's own, the review cases are as many as a review asks for and
+// (ADR-0351) within the directory's limits, name no price and hold no address but the listing's
+// own, one directory's words say no step as the listing's work and the other's say each thing it
+// offers as what a guide explains, the review cases are as many as a review asks for and
 // name tools the pack's address has, every file a manifest names is there, and the ZIP one
 // directory is given holds what its manifest names and git tracks, as an archive every reader
 // takes. A directory's own validation, at its portal, is the last word; this keeps an edit from
@@ -62,6 +63,8 @@ const filesOf = (folder) =>
 function membersOf(archive) {
   const end = archive.length - 22;
   assert.equal(archive.readUInt32LE(end), 0x06054b50, "the archive ends with its directory's end");
+  assert.equal(archive.readUInt16LE(end + 4), 0, "the archive is one disk, the first");
+  assert.equal(archive.readUInt16LE(end + 6), 0, "and its directory is on that disk");
   const count = archive.readUInt16LE(end + 10);
   assert.equal(archive.readUInt16LE(end + 8), count, "every member is on the one disk");
   assert.equal(archive.readUInt16LE(end + 20), 0, "nothing stands after the end");
@@ -77,7 +80,9 @@ function membersOf(archive) {
     const local = archive.readUInt32LE(at + 42);
     assert.equal(local, next, `${name} begins where the member before it ends`);
     assert.equal(archive.readUInt32LE(local), 0x04034b50, name);
+    assert.equal(archive.readUInt16LE(at + 34), 0, `${name} begins on the one disk`);
     const listed = {
+      needs: archive.readUInt16LE(at + 6),
       flags: archive.readUInt16LE(at + 8),
       method: archive.readUInt16LE(at + 10),
       stamp: [archive.readUInt16LE(at + 12), archive.readUInt16LE(at + 14)],
@@ -86,6 +91,7 @@ function membersOf(archive) {
       size: archive.readUInt32LE(at + 24),
     };
     const written = {
+      needs: archive.readUInt16LE(local + 4),
       flags: archive.readUInt16LE(local + 6),
       method: archive.readUInt16LE(local + 8),
       stamp: [archive.readUInt16LE(local + 10), archive.readUInt16LE(local + 12)],
@@ -209,13 +215,20 @@ const portableSaid = [
  * not know and that says it as truly is added here, so that no one sentence is the only right one.
  */
 const SAYS = {
-  "that it is a guide": /\bguides?\b|안내|가이드/i,
+  // What the listing is, is said by a sentence of its own: a guide to something, that it is a
+  // guide, that it reads the public guides. The word alone says nothing of it ("answers from the
+  // console's guides", "the guide gives you the one line"), and neither does the Korean verb
+  // ("안내합니다"): a description may hold those and say that the app is the console itself.
+  "that it is a guide":
+    /\bguide (?:to|that|for)\b|\b(?:is|are) (?:a|the) (?:[\w-]+ )?guide\b|\breads? (?:the )?public [\w ]{0,30}guides\b|(?:안내서?|가이드)(?:입니다|예요|이에요|(?=\s*(?:[.!,]|$)))/i,
   "that it only reads":
     /\bread-only\b|\bonly reads?\b|\breads?,? and (?:writes|changes) nothing\b|읽기 전용|읽기만/i,
   "that it asks for no sign-in":
     /\bno (?:\w+ )?(?:sign-in|login|account)\b|\bwithout (?:a |any )?sign-in\b|로그인(?:이|도)? ?필요 ?없|로그인 없이/i,
+  // What it does not do to a board is said with the verb: a "not" that stands before "board" in
+  // a sentence about something else ("work is not lost: ... one board") says nothing of it.
   "that it reaches no live board":
-    /\b(?:cannot|can't|does not|doesn't|is not|isn't|never|has no access to)\b[^.!?\n]{0,60}\bboard\b|\b(?:reaches|opens|touches|changes) no (?:\w+ )?board\b|보드에는? (?:연결|접속)하(?:지 않|거나[^.\n]{0,40}않)/i,
+    /\b(?:cannot|can't|can not|does not|doesn't|is not|isn't|never|will not|won't) (?:be )?(?:access(?:es)?|reach(?:es)?|connect(?:s|ed)? to|open(?:s)?|touch(?:es)?|change(?:s)?|read(?:s)?)\b[^.!?\n]{0,40}\bboard\b|\bhas no access to\b[^.!?\n]{0,30}\bboard\b|\b(?:reaches|opens|touches|changes|accesses|reads) no (?:\w+ )?board\b|보드에는? (?:연결|접속)하(?:지 않|거나[^.\n]{0,40}않)|보드(?:를|는|도)? (?:열|읽|바꾸|건드리)지 않/i,
 };
 const says = (words, what, where) => {
   for (const one of what) assert.match(words, SAYS[one], `${where} says ${one}`);
@@ -232,17 +245,22 @@ const PRICES = [
   /[$€£¥₩]\s?\d|\d\s?[$€£¥₩]/,
   /\d[\d,.]*\s?(?:USD|KRW|EUR|JPY|dollars?|euros?|won|bucks?)\b|\b(?:USD|KRW|EUR|JPY)\s?\d/i,
   // Korean writes a figure with its unit of a thousand or ten thousand, a space or none
-  // ("3만 원", "1만5천원"), or wholly in words ("삼만 원", "수만 원"), which begin a word: the
-  // end of "하지만" before "원하는" is no figure.
-  /\d\s?[십백천만억]*\s?(?:원|달러|불)/,
-  /(?<![가-힣])[수몇]?(?:[일이삼사오육칠팔구]?[십백천만억]\s?)+원/,
+  // ("3만 원", "1만5천원"), or wholly in words ("삼만 원", "수만 원"). The unit is the word "원"
+  // and not the head of another ("원하는", "원격", "원본", "원칙"), and a figure in words begins a
+  // word, behind a space, a bracket or a mark of emphasis: neither the end of "하지만" nor the
+  // "만" of "AI만" is one.
+  /\d\s?[십백천만억]*\s?(?:원(?![하격본칙])|달러)/,
+  /(?<![가-힣A-Za-z0-9])[수몇]?(?:[일이삼사오육칠팔구]?[십백천만억]\s?)+원(?![하격본칙])/,
   /\d\s?% off\b/i,
   /\bfree\b|\bdiscount(?:s|ed)?\b|\bpricing\b|\bprice[ds]?\b|\bcheap(?:er|est)?\b|\baffordable\b/i,
-  /\btrials?\b|\bbill(?:ed|ing)\b|\bfees?\b|\bcoupons?\b/i,
+  // A trial that is an offer: "your trial", "a 14-day trial", "a trial period". A trial of the
+  // console on one's own computer is the guide's own word for a first try, and no price.
+  /\b(?:your|free|\d+[- ]day) trials?\b|\btrial (?:period|offer)s?\b/i,
+  /\bbill(?:ed|ing)\b|\bfees?\b|\bcoupons?\b/i,
   /\bper (?:month|year|seat|user)\b/i,
   // What is given away is priced too, and so is what a plan holds.
   /\b(?:no|zero|without) (?:extra |added |additional )?(?:cost|charge|fee)s?\b|\bcosts? (?:you )?nothing\b/i,
-  /\b(?:paid|premium|pro) (?:plan|tier|version|account)s?\b|\bplans? (?:start|begin)s? (?:at|from)\b|\bupgrade to\b/i,
+  /\b(?:paid|premium|pro) (?:plan|tier|version|account)s?\b|\bplans? (?:start|begin)s? (?:at|from)\b/i,
   // A plan by its name, which is written as one: "the Team plan", where "your team plans" is none.
   /\b(?:Pro|Plus|Premium|Team|Business|Enterprise|Starter|Basic|Free) (?:plan|tier)\b/,
   /무료|할인|특가|가격|요금|유료|구독료|이용료|월정액|공짜/,
@@ -258,8 +276,9 @@ const PROMISES = [
   /\b(?:does|do|done) (?:it|this|that|them) for you\b/i,
   // The listing, or the AI a person asks through it, as who carries a step out.
   /\b(?:it|your (?:own )?AI|this (?:plugin|connector|guide|app)|the (?:plugin|connector|guide|app)) (?:will )?(?:installs?|installing|hires?|hiring|deploys?|deploying|sets? (?:\w+ ){0,4}up|setting (?:\w+ ){0,4}up|creates?|creating|builds?|building|runs?|running|makes?|making|finish(?:es|ing))\b(?! (?:no|nothing)\b)/i,
-  // What a person would have of it: a board that runs where they sit.
-  /\brunning on your (?:own )?computer\b/i,
+  // What a person would have of it: a board that runs where they sit. A coding agent that
+  // runs there is who carries a step out, and no promise.
+  /\b(?:board|console) running on your (?:own )?computer\b/i,
   // A step said as an order, at the head of a line, a sentence or a heading in bold.
   /(?:^|^[-*] |[.!?]\s+|\*\*)(?:Hire|Deploy|Launch)\b/m,
 ];
@@ -274,13 +293,23 @@ const namesAnotherApp = (words) => OTHERS.test(words);
  * anything else that is the organization's own to keep.
  */
 const HOSTS = ["skillcdn.ai", "github.com", "kdxlabs.com", "agent-plugins.org"];
-/** A name that ends as an address does, written with no scheme: "skillcdn.ai/start". */
+/**
+ * A name that ends as an address does, written with no scheme: "skillcdn.ai/start". It ends
+ * where no letter of a name follows, so a full stop, a question mark or a Korean particle behind
+ * it ("youtu.be에서") leaves it a name, and "extensions.com.openai" is none.
+ */
 const BARE =
-  /(?<![\w@./-])((?:[a-z0-9-]+\.)+(?:com|net|org|io|ai|app|dev|be|tv|gl|ly|me|co|kr|so|to|sh|gg|us|link|page|video))(?=\/|[\s,;:)"'`\]]|\.(?:\s|$)|$)/gi;
+  /(?<![\w@./-])((?:[a-z0-9-]+\.)+(?:com|net|org|io|ai|app|dev|be|tv|gl|ly|me|co|kr|so|to|sh|gg|us|link|page|video))(?![\w-]|\.\w)/gi;
+/**
+ * The host of an address written with its scheme. What stands behind it in a sentence, a full
+ * stop, a comma, emphasis or a Korean particle, is no part of it: a host ends on a letter or a
+ * figure of ASCII. One with none of those is given as written, so that it is never passed over.
+ */
+const hostOf = (written) => written.replace(/[^a-z0-9]+$/i, "") || written;
 /** The hosts of every address a text holds, with its scheme or without one, that it may not be at. */
 const strangeHostsIn = (text) =>
   [
-    ...[...text.matchAll(/https?:\/\/([^\s/"'`<>)\]]+)/gi)].map((found) => found[1]),
+    ...[...text.matchAll(/https?:\/\/([^\s/?#"'`<>)\]]+)/gi)].map((found) => hostOf(found[1])),
     ...[...text.replace(/https?:\/\/\S+/gi, " ").matchAll(BARE)].map((found) => found[1]),
   ]
     .map((host) => host.toLowerCase())
@@ -429,9 +458,15 @@ test("every full description says that the listing is a guide that only reads, w
   says(face.shortDescription, ["that it is a guide"], "the subtitle");
   for (const [locale, words] of Object.entries(openai.publication.translations)) {
     says(words.subtitle, ["that it is a guide"], `${locale}: the subtitle`);
+    says(
+      words.description.split("\n\n")[0],
+      ["that it is a guide"],
+      `${locale}: the first paragraph`,
+    );
   }
-  // The portable manifest's few sentences went to review at 1.0.0 without the board. The words of
-  // a version under review are not changed: its next version says all four.
+  // At version 1.0.0 the portable manifest's few sentences do not say that the listing reaches
+  // no live board, and the words of a version are not changed: from the next version on they say
+  // that as well, with the other three.
   says(
     portable.description,
     portable.version === "1.0.0"
@@ -447,6 +482,19 @@ test("every full description says that the listing is a guide that only reads, w
 
 test("a sentence that says it otherwise is taken, and one that does not say it is not", () => {
   const forms = {
+    "that it is a guide": [
+      "This is the guide to SkillCDN Console.",
+      "A read-only guide to SkillCDN Console.",
+      "Guide to hiring an AI team",
+      "A guide that only reads, with no sign-in.",
+      "Good to know: this is a guide.",
+      "This connector reads public SkillCDN Console guides.",
+      "It reads the public guides, with no sign-in.",
+      "이 앱은 SkillCDN Console의 안내서입니다.",
+      "이 앱은 안내서입니다.",
+      "에이전트 직원 채용부터 운영까지 안내",
+      "처음 시작하는 분을 위한 가이드입니다.",
+    ],
     "that it only reads": [
       "Read-only, with no account.",
       "A guide that only reads.",
@@ -462,7 +510,11 @@ test("a sentence that says it otherwise is taken, and one that does not say it i
       "It cannot access your live board, change tasks or run setup commands.",
       "It is not connected to the user's board.",
       "It reaches no live board.",
+      "It never opens or changes your board.",
+      "It has no access to your team's board.",
       "내 보드에 접속하거나 내 컴퓨터에서 명령을 실행하지 않습니다.",
+      "보드에는 연결하지 않습니다.",
+      "보드를 열지 않습니다.",
     ],
   };
   for (const [what, sentences] of Object.entries(forms)) {
@@ -473,6 +525,26 @@ test("a sentence that says it otherwise is taken, and one that does not say it i
     ["that it asks for no sign-in", "Sign in with your SkillCDN account."],
     ["that it reaches no live board", "AI employees take the work from one board."],
     ["that it reaches no live board", "Connect it to your board. It cannot fail."],
+    // A "not" before "board" that says nothing of reaching one.
+    [
+      "that it reaches no live board",
+      "Work is not lost: AI employees take it from one board, report, and ask.",
+    ],
+    [
+      "that it reaches no live board",
+      "An AI employee does not wait to be asked: it takes the work from one board.",
+    ],
+    ["that it reaches no live board", "보드에 연결하면 에이전트 직원이 일을 가져갑니다."],
+    // The word as a verb says what a sentence does, and the word in a sentence about something
+    // else says what the listing reads or gives: neither says what the listing is.
+    ["that it is a guide", "거기까지 한 단계씩 안내합니다."],
+    ["that it is a guide", "이 앱은 SkillCDN Console입니다."],
+    ["that it is a guide", "콘솔의 안내서와 문서를 지금 있는 그대로 읽고 답합니다."],
+    ["that it is a guide", "그 앱에 안내서를 연결하는 한 줄과 그 앱에 할 말을 알려 드립니다."],
+    ["that it is a guide", "This is SkillCDN Console, and it takes you there step by step."],
+    ["that it is a guide", "It answers from the console's own guides and documents."],
+    ["that it is a guide", "The guide gives you the one line that connects it."],
+    ["that it is a guide", "Each of these is a step the guide explains."],
   ]) {
     assert.doesNotMatch(sentence, SAYS[what], sentence);
   }
@@ -495,6 +567,17 @@ test("no word of a listing names a price, and a word on what a step costs is tol
     "비용은 만들기 전에 알려 드립니다.",
     "에이전트 직원마다 AI 제품의 구독이 따로 필요합니다.",
     "하지만 원하는 만큼 물어보세요.",
+    // The guide's own word for a first try, and a newer version, are no offer.
+    "A trial on your own computer, from nothing to a first task worked on the board.",
+    "How to upgrade to a newer version of the console.",
+    // "원" at the head of another word, behind a figure or behind "만", is no unit of money.
+    "AI만 원하는 일을 맡기세요.",
+    "Claude Code만 원하면 됩니다.",
+    "Claude Code만 원인은 아닙니다.",
+    "Windows 11 원격 데스크톱에서도 됩니다.",
+    "버전 2 원본을 읽습니다.",
+    "수백만 원격 근무자가 씁니다.",
+    "단계 2 불러오기",
     "에이전트 직원은 팀의 일원으로 일합니다.",
     "사람 3명과 에이전트 직원 2명이 한 보드에서 일합니다.",
   ]) {
@@ -519,6 +602,8 @@ test("no word of a listing names a price, and a word on what a step costs is tol
     "Upgrade to the Pro plan.",
     "The Team plan has more.",
     "Start your trial today.",
+    "A 30-day trial for every team.",
+    "The trial period ends in a week.",
     "Try it at no cost.",
     "It costs nothing.",
     "Billed monthly.",
@@ -531,6 +616,8 @@ test("no word of a listing names a price, and a word on what a step costs is tol
     "월 만 원이면 충분합니다.",
     "한 달에 삼만 원입니다.",
     "수만 원이 듭니다.",
+    "**만 원**이면 됩니다.",
+    "(월 삼만 원)",
     "5달러부터.",
     "유료 요금제가 있습니다.",
     "구독료는 따로 없습니다.",
@@ -556,6 +643,7 @@ test("one directory's words say no step as work the listing does, and copy nothi
     "Ask how the work goes there, and your AI answers from the console's public guides.",
     "What it takes to try one on your own computer, and to open one for your whole team.",
     "It reaches no live board, changes no task, and runs nothing on your computer.",
+    "A step that installs something is carried out by a coding agent running on your computer.",
   ]) {
     assert.ok(!promises(kept), kept);
   }
@@ -650,6 +738,32 @@ test("no manifest and no page of the listing holds an address that is not the li
     ),
     ["vimeo.com", "drive.google.com"],
   );
+  // The listing's own address stands where a sentence puts it: before a full stop, a comma or
+  // a Korean particle, in emphasis, with a question behind it.
+  for (const own of [
+    "Built by KDX Labs: https://kdxlabs.com.",
+    "Read https://skillcdn.ai, and ask.",
+    "https://skillcdn.ai에서 읽습니다.",
+    "**https://skillcdn.ai**",
+    "같은 단계가 skillcdn.ai에 있습니다.",
+    "See https://github.com/skillcdn/console?tab=readme-ov-file.",
+    "The source is at github.com.",
+  ]) {
+    assert.deepEqual(strangeHostsIn(own), [], own);
+  }
+  // And another's is found there all the same, whatever stands behind it.
+  for (const [text, hosts] of [
+    ["녹화는 youtu.be에서 볼 수 있습니다.", ["youtu.be"]],
+    ["vimeo.com?x", ["vimeo.com"]],
+    ["https://youtu.be에서 봅니다.", ["youtu.be"]],
+    ["It is at https://vimeo.com.", ["vimeo.com"]],
+    ["https://vimeo.com?x=1", ["vimeo.com"]],
+    ["https://skillcdn.ai@recordings.example/a", ["skillcdn.ai@recordings.example"]],
+    // A host with no letter of ASCII in it is given as written, never passed over.
+    ["https://예시.한국/녹화", ["예시.한국"]],
+  ]) {
+    assert.deepEqual(strangeHostsIn(text), hosts, text);
+  }
   // What is no address is none: a path, a file, a key of the manifest, a version.
   assert.deepEqual(
     strangeHostsIn(
@@ -732,6 +846,8 @@ test("the ZIP is the same bytes each time, and reads back as the files it was ma
     ["assets/", "skills/", "skills/get-started/"],
   );
   for (const member of members) {
+    // Version 1.0 reads what is only stored: a reader refuses a member that asks for more.
+    assert.equal(member.needs, 10, `${member.name} needs no reader newer than the first`);
     assert.equal(member.method, 0, `${member.name} is stored as it is`);
     assert.equal(member.flags, 0, `${member.name}: its sizes stand before its bytes`);
     assert.equal(member.packed, member.size, `${member.name} takes the room of its bytes`);
