@@ -308,8 +308,10 @@ async function pass(
   const said: string[] = [];
   for (const one of Array.isArray(as) ? as : [as]) {
     let answer = await send(one, method, path, body);
-    // A plugin whose module took too long to load on a busy machine is asked for again.
-    for (let again = 0; answer.status === 503 && again < 3; again += 1) {
+    // A plugin whose host took too long to start on a busy machine is started again after a
+    // while of up to half a minute, and refused at once until then: it is asked for that long.
+    for (const until = Date.now() + 60_000; answer.status === 503 && Date.now() < until; ) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
       answer = await send(one, method, path, body);
     }
     const text = await answer.text();
