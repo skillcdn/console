@@ -77,7 +77,8 @@ describe("how an agent account is shown to stand", () => {
       state: running,
       work: { ...none, ...work },
     });
-    const word = (work: Partial<RestAgentWork>, now = NOW) => shownState(agent(work), now)?.state;
+    const word = (work: Partial<RestAgentWork>) => shownState(agent(work))?.state;
+    const line = (work: Partial<RestAgentWork>, now = NOW) => shownWork(agent(work), now)?.at;
 
     it("is at work while a turn or a sub-agent is under way, and free where nothing is", () => {
       expect(word({ turn: { since: ago(600), by: "board" } })).toBe("at_work");
@@ -87,23 +88,44 @@ describe("how an agent account is shown to stand", () => {
       expect(word({})).toBe("free");
     });
 
-    it("turns back a minute after the last of its work ended, by the clock alone", () => {
-      const ended = { turnEndedAt: ago(0), endedAt: ago(0) };
-      expect(word(ended)).toBe("at_work");
-      expect(word(ended, NOW + 59_999)).toBe("at_work");
-      expect(word(ended, NOW + 60_000)).toBe("free");
+    it("is free from the moment the last of its work ended, and its line says so for a minute", () => {
+      // Ended a second ago: the word is free at once, and the line that it just finished.
+      const ended = { turnEndedAt: ago(1), endedAt: ago(1) };
+      expect(word(ended)).toBe("free");
+      expect(line(ended)).toBe("ended");
+      expect(line(ended, NOW + 58_999)).toBe("ended");
+      expect(line(ended, NOW + 59_000)).toBe("free");
       // The console's clock some seconds ahead of the reader's: its work ended just now.
-      expect(word(ended, NOW - 5_000)).toBe("at_work");
+      expect(line(ended, NOW - 5_000)).toBe("ended");
+      // Its turn ended a second ago and a sub-agent it started goes on: at work still.
+      const left = { turnEndedAt: ago(1), subagents: { count: 1, since: ago(30) } };
+      expect(word(left)).toBe("at_work");
+      expect(line(left)).toBe("subagents");
+      // Ended, then begun again within the minute: at work, and nothing of what ended.
+      const again = { turnEndedAt: ago(40), turn: { since: ago(10), by: "board" } };
+      expect(word(again)).toBe("at_work");
+      expect(line(again)).toBe("turn");
+      // Never begun: free, and no line of having finished.
+      expect(word({ lastAt: null })).toBe("free");
+      expect(line({ lastAt: null })).toBe("free");
+    });
+
+    it("says one word to every reader of one answer, whatever their clocks say", () => {
+      // The word is read off what the console said and off no clock: a badge, the count over
+      // the list and the command, each with a clock of its own, cannot differ.
+      const ended = agent({ turnEndedAt: ago(1), endedAt: ago(1) });
+      expect(shownState.length).toBe(1);
+      expect(standingCounts.length).toBe(1);
+      expect(standingCounts([{ person: { status: "active" }, ...ended }])).toMatchObject({
+        at_work: 0,
+        free: 1,
+      });
     });
 
     it("stands as its runner said where it does not run it, whatever its session was at", () => {
       const work = { ...none, turn: { since: ago(600), by: "board" } };
-      expect(shownState({ state: { ...running, state: "stopped" }, work }, NOW)?.state).toBe(
-        "stopped",
-      );
-      expect(shownState({ state: { ...running, reason: "was_cut" }, work }, NOW)?.state).toBe(
-        "cut",
-      );
+      expect(shownState({ state: { ...running, state: "stopped" }, work })?.state).toBe("stopped");
+      expect(shownState({ state: { ...running, reason: "was_cut" }, work })?.state).toBe("cut");
       expect(shownWork({ state: { ...running, state: "failed" }, work }, NOW)).toBeUndefined();
       expect(shownWork({ state: { ...running, reason: "was_cut" }, work }, NOW)).toBeUndefined();
       expect(shownWork({ state: running }, NOW)).toBeUndefined();
@@ -134,7 +156,7 @@ describe("how an agent account is shown to stand", () => {
         quiet: undefined,
       });
       expect(shownWork(agent({ endedAt: ago(20), turnEndedAt: ago(20) }), NOW)).toEqual({
-        at: "held",
+        at: "ended",
         since: ago(20),
         turnEnded: ago(20),
       });
@@ -162,28 +184,28 @@ describe("how an agent account is shown to stand", () => {
         reason,
       });
       const turn = { ...none, turn: { since: ago(60), by: "board" } };
+      // Its work ended a moment ago: free, as its card says, and not at work for a minute more.
+      const ended = { ...none, turnEndedAt: ago(1), endedAt: ago(1) };
       expect(
-        standingCounts(
-          [
-            { person, state: running, work: turn },
-            { person, state: running, work: none },
-            { person, state: running, work: none },
-            { person, state: at("running", "was_cut"), work: turn },
-            // Its runner runs it, and the console does not know what it is at.
-            { person, state: running },
-            { person, state: at("failed") },
-            { person, state: at("unheard") },
-            { person, state: at("stopped", "stop") },
-            { person, state: null },
-            { person, state: null },
-            { person: { status: "deactivated" }, state: running, work: turn },
-            { person: { status: "deactivated" }, state: at("failed") },
-          ],
-          NOW,
-        ),
+        standingCounts([
+          { person, state: running, work: turn },
+          { person, state: running, work: ended },
+          { person, state: running, work: none },
+          { person, state: running, work: none },
+          { person, state: at("running", "was_cut"), work: turn },
+          // Its runner runs it, and the console does not know what it is at.
+          { person, state: running },
+          { person, state: at("failed") },
+          { person, state: at("unheard") },
+          { person, state: at("stopped", "stop") },
+          { person, state: null },
+          { person, state: null },
+          { person: { status: "deactivated" }, state: running, work: turn },
+          { person: { status: "deactivated" }, state: at("failed") },
+        ]),
       ).toEqual({
         at_work: 1,
-        free: 2,
+        free: 3,
         running: 1,
         cut: 1,
         look: 2,

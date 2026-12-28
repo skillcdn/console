@@ -171,6 +171,34 @@ describe("the agent accounts (ADR-0084)", () => {
         expect(waits).toContain("<span>42분째 일이 없습니다</span>");
       });
 
+      it("says free on a card and in the count over the list from the moment its work ended", () => {
+        // Twenty seconds ago: the card's line says that it just finished, and nothing says at work.
+        const ended = "2026-11-10T11:37:40.000Z";
+        const over = { ...free, endedAt: ended, turnEndedAt: ended };
+        // Its turn ended as lately, and two sub-agents it started go on: that one is at work.
+        const goesOn = { ...work, turn: null, turnEndedAt: ended };
+        const agents = [row({ state, work: over }), row({ state, work: goesOn })];
+        for (const at of [now, now - 3_600_000, now + 3_600_000]) {
+          const cards = drawn(<AgentAccountList agents={agents} now={at} />);
+          expect(count(cards, ">Free<")).toBe(1);
+          expect(count(cards, ">At work<")).toBe(1);
+        }
+        // The line over them takes no clock at all.
+        expect(drawn(<AgentAccountCounts agents={agents} />)).toBe(
+          '<p class="sc-note">At work 1 · Free 1</p>',
+        );
+        const cards = drawn(<AgentAccountList agents={agents} now={now} />);
+        expect(cards).toContain("<span>just finished</span>");
+        expect(cards).toContain("<span>2 sub-agents · for 18 min</span>");
+        const korean = drawnIn(
+          KOREAN,
+          <AgentAccountList agents={[agents[0] as RestAgent]} now={now} />,
+        );
+        expect(korean).toContain(">대기 중<");
+        expect(korean).not.toContain(">작업 중<");
+        expect(korean).toContain("<span>방금 마쳤습니다</span>");
+      });
+
       it("counts over the list how many stand how, naming what there is, so that the line adds up", () => {
         const agents = [
           row({ state, work }),
@@ -178,7 +206,7 @@ describe("the agent accounts (ADR-0084)", () => {
           row({ state, work: free }),
           row(),
         ];
-        const counts = (of: readonly RestAgent[]) => <AgentAccountCounts agents={of} now={now} />;
+        const counts = (of: readonly RestAgent[]) => <AgentAccountCounts agents={of} />;
         expect(drawn(counts(agents))).toBe(
           '<p class="sc-note">At work 1 · Free 2 · Not set up 1</p>',
         );

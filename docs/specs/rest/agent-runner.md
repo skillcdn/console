@@ -23,7 +23,8 @@ The moments are the console's own, of when it received what says so.
 A turn and a sub-agent are under way only in the open session its runner names, so that nothing is of an account whose runner died in the middle of one, and nothing is while its runner waits to go on with work that was cut.
 What was cut ended when its runner says it was and not when it was back to say so: a moment between the last the console heard of it and that word, or the last it heard where the runner says none.
 A turn an error ended, a usage limit say, ended with the last that was heard of it, and not when the agent was back.
-The pages and the command show an account as at work from the first of its work until a minute after `endedAt`, and as free from then on: that minute is counted where it is shown, and no answer says it.
+The pages and the command show an account as at work while `turn` or `subagents` says any, and as free otherwise: the word is read off the answer alone and by no clock, so that a card, the line over a list and the command say one word of one answer.
+For a minute after `endedAt` the line beside the word says that it just finished: that minute is counted where it is shown, and no answer says it.
 Each list of the Agents page has first the accounts that need a look, refused, failed or not heard from, then the others, those that are out last, each by name, and a line over it that says how many stand how.
 `usage` is what its product last said of what its subscription allows ([ADR-0156](../../adr/transcript-and-usage.md)), a window each, `{ "name", "used", "resetsAt", "near"?, "at" }`:
 the name its driver gives the window, the share used from 0 to 1 and the moment it resets, `null` each where the product does not say, whether the product calls it near its limit, and when the product said so.

@@ -45,10 +45,11 @@ export interface ShownState extends Omit<RestAgentState, "state"> {
 }
 
 /**
- * How long an account is shown at work after the last of its work ended (ADR-0332): turns
- * follow one another within seconds, and a word that changes with each is read by nobody.
+ * How long the line of what an account is at says that its work just ended (ADR-0332). The
+ * word of its state is free from the moment the last of its work ended: a badge that said at
+ * work beside a line that said just finished said two things of one account.
  */
-export const WORK_HELD_MS = 60_000;
+export const JUST_ENDED_MS = 60_000;
 
 /** How long nothing is heard of work under way before that is said beside it (ADR-0332): a word more, and no state. */
 export const WORK_QUIET_MS = 10 * 60_000;
@@ -56,21 +57,22 @@ export const WORK_QUIET_MS = 10 * 60_000;
 /** What of an agent account its state is read off. */
 type Standing = Pick<RestAgent, "state"> & { readonly work?: RestAgent["work"] };
 
-/** Whether what an account was at ended so lately that it is shown at work still. */
-const isHeld = (work: RestAgentWork, now: number): boolean => {
+/** Whether what an account was at ended so lately that its line says so. */
+const justEnded = (work: RestAgentWork, now: number): boolean => {
   const ended = work.endedAt === null ? Number.NaN : Date.parse(work.endedAt);
-  return now - ended < WORK_HELD_MS;
+  return now - ended < JUST_ENDED_MS;
 };
 
 /**
- * How an agent account stands at a moment, as the pages and the command show it; nothing where
+ * How an agent account stands, as the pages and the command show it; nothing where
  * no runner was heard from yet. As the console keeps it, but for one its runner runs: that is
- * at work while a turn or a sub-agent is under way and for a minute after the last of them
- * ended, and free otherwise. And one whose work was cut and whose runner waits before it goes
+ * at work while a turn or a sub-agent is under way, and free from the moment the last of them
+ * ended. And one whose work was cut and whose runner waits before it goes
  * on with it (ADR-0321) stands as running, since its runner puts it right by itself and nobody
- * is told, and nothing runs all the same: it is shown as cut, since then.
+ * is told, and nothing runs all the same: it is shown as cut, since then. No clock is read:
+ * the word is what the console last said, so that every reader of one answer says one word.
  */
-export function shownState(agent: Standing, now: number = Date.now()): ShownState | undefined {
+export function shownState(agent: Standing): ShownState | undefined {
   const { state, work } = agent;
   if (state === null) {
     return undefined;
@@ -84,7 +86,7 @@ export function shownState(agent: Standing, now: number = Date.now()): ShownStat
   if (work === undefined) {
     return state;
   }
-  const atWork = work.turn !== null || work.subagents !== null || isHeld(work, now);
+  const atWork = work.turn !== null || work.subagents !== null;
   return { ...state, state: atWork ? "at_work" : "free" };
 }
 
@@ -134,9 +136,9 @@ export type ShownWork =
       readonly turnEnded: string | undefined;
       readonly quiet: string | undefined;
     }
-  /** Nothing is under way, since less than a minute ago. */
+  /** Nothing is under way, since less than a minute ago: the account is free, and its line says that it just finished. */
   | {
-      readonly at: "held";
+      readonly at: "ended";
       readonly since: string | undefined;
       readonly turnEnded: string | undefined;
     }
@@ -150,7 +152,7 @@ export type ShownWork =
 /** What an account is at, at a moment; nothing where the console does not say, or its state says why it is at nothing. */
 export function shownWork(agent: Standing, now: number = Date.now()): ShownWork | undefined {
   const { work } = agent;
-  const shown = shownState(agent, now)?.state;
+  const shown = shownState(agent)?.state;
   if (work === undefined || (shown !== "at_work" && shown !== "free")) {
     return undefined;
   }
@@ -166,7 +168,11 @@ export function shownWork(agent: Standing, now: number = Date.now()): ShownWork 
     const { since, count } = work.subagents;
     return { at: "subagents", since, subagents: count, turnEnded, quiet };
   }
-  return { at: shown === "free" ? "free" : "held", since: work.endedAt ?? undefined, turnEnded };
+  return {
+    at: justEnded(work, now) ? "ended" : "free",
+    since: work.endedAt ?? undefined,
+    turnEnded,
+  };
 }
 
 /**
@@ -209,14 +215,13 @@ export type AgentStanding = (typeof STANDINGS)[number];
 /** How many of some accounts stand how. */
 export function standingCounts(
   agents: readonly (Standing & { readonly person: Pick<RestAgent["person"], "status"> })[],
-  now: number = Date.now(),
 ): Readonly<Record<AgentStanding, number>> {
   const counts = Object.fromEntries(STANDINGS.map((one) => [one, 0])) as Record<
     AgentStanding,
     number
   >;
   for (const agent of agents) {
-    const state = shownState(agent, now)?.state ?? "unset";
+    const state = shownState(agent)?.state ?? "unset";
     if (agent.person.status !== "active") {
       counts.deactivated += 1;
     } else if (state === "refused" || state === "failed" || state === "unheard") {

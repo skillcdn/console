@@ -5,7 +5,7 @@ const CLOCK_MS = 5_000;
 
 /**
  * The moment it is, for what a page counts from one: how long an account is at work, and that
- * it is not any more a minute after its work ended. The page keeps that time by itself, and
+ * its work ended less than a minute ago. The page keeps that time by itself, and
  * reads nothing for it. Every clock of a page turns at the same moments, so that two things
  * counted from one never disagree. A moment given is the one it stays at, as a list that has
  * a clock of its own, a test or a drawing gives it.

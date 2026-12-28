@@ -152,10 +152,12 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       expect(textOf(draw({ turn: { since: moment("11:38"), by: "itself" } }))).toMatch(
         /^ At work just started · since /,
       );
+      // The word is free from the moment the work ended; its line says that it just did.
       const ended = "2026-11-10T11:37:30.000Z";
-      expect(textOf(draw({ endedAt: ended, turnEndedAt: ended }))).toMatch(
-        /^ At work just finished · last turn ended at /,
-      );
+      const justEnded = draw({ endedAt: ended, turnEndedAt: ended });
+      expect(textOf(justEnded)).toMatch(/^ Free just finished · last turn ended at /);
+      expect(justEnded).toContain("sc-badge-success");
+      expect(justEnded).not.toContain("sc-badge-live");
     });
   });
 

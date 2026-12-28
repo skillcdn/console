@@ -236,7 +236,7 @@ export function formatPersonLine(person: RestPerson, reportsTo?: string | undefi
  * word, where it is listed among others (ADR-0332), the login it signs in with, whom it reports
  * to where the asker sees them, and that nobody signed in with it yet or that it is out, where so.
  */
-export function formatAgentLine(agent: RestAgent, listedAt?: number): string {
+export function formatAgentLine(agent: RestAgent, listed = false): string {
   const { person, manager } = agent;
   const called = [person.name, person.title].filter(
     (word): word is string => typeof word === "string" && word.length > 0,
@@ -256,7 +256,7 @@ export function formatAgentLine(agent: RestAgent, listedAt?: number): string {
       : []),
     ...(person.status === "active" ? [] : ["deactivated"]),
   ].join(", ");
-  const state = listedAt === undefined ? undefined : shownState(agent, listedAt);
+  const state = listed ? shownState(agent) : undefined;
   // Of one nobody signed in with yet, the brackets say so: it has no runner as a matter of course.
   const stands =
     state !== undefined
@@ -267,7 +267,7 @@ export function formatAgentLine(agent: RestAgent, listedAt?: number): string {
   return [
     `@${person.handle ?? person.login}`,
     called.join(", "),
-    ...(listedAt === undefined || person.status !== "active" ? [] : stands),
+    ...(!listed || person.status !== "active" ? [] : stands),
     `(${standing})`,
   ].join("  ");
 }
@@ -635,7 +635,7 @@ export function formatOwnWakeLine(wake: RestOwnWake): string {
  * what the account is at (ADR-0332), then since when its runner runs it.
  */
 export function formatAgentState(agent: RestAgent, now: number): string {
-  const state = shownState(agent, now);
+  const state = shownState(agent);
   if (state === undefined) {
     return "no runner has been heard from yet";
   }
@@ -687,9 +687,9 @@ function formatAgentWork(agent: RestAgent, now: number): string | undefined {
   if (work === undefined) {
     return undefined;
   }
-  if (work.at === "held" || work.at === "free") {
+  if (work.at === "ended" || work.at === "free") {
     const since = work.since === undefined ? "" : ` since ${moment(work.since)}`;
-    return work.at === "free" ? `free${since}` : `at work, just finished`;
+    return work.at === "free" ? `free${since}` : "free, just finished";
   }
   const quiet = work.quiet === undefined ? "" : `, last active ${moment(work.quiet)}`;
   const count = work.subagents;

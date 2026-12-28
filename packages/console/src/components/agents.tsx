@@ -186,14 +186,11 @@ export interface AgentAccountListProps {
  * word of its card, those someone has to look at under one, and one invited among those not set
  * up: the line adds up to the list.
  * Nothing for one account, whose card says it, and nothing where no runner was heard from yet.
+ * It counts by what the console said of each account and reads no clock, as a card's word does.
  */
-export function AgentAccountCounts(props: {
-  readonly agents: readonly RestAgent[];
-  readonly now?: number | undefined;
-}) {
+export function AgentAccountCounts(props: { readonly agents: readonly RestAgent[] }) {
   const words = useWords();
-  const now = useClock(props.now);
-  const counts = standingCounts(props.agents, now);
+  const counts = standingCounts(props.agents);
   if (props.agents.length < 2 || counts.unset + counts.deactivated === props.agents.length) {
     return null;
   }
@@ -238,7 +235,7 @@ export function AgentAccountList(props: AgentAccountListProps) {
         const out = person.status !== "active";
         const invited = person.invited === true;
         const title = person.title ?? "";
-        const state = shownState(agent, now) ?? null;
+        const state = shownState(agent) ?? null;
         const work = shownWork(agent, now);
         const at = work === undefined ? undefined : workWords(words.agents.page, work, now);
         // The reason has a moment of its own where it was said under a state that stayed; the

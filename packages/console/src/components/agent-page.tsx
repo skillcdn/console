@@ -253,10 +253,10 @@ export function workWords(
       {around.after}
     </>
   );
-  if (work.at === "held" || work.at === "free") {
+  if (work.at === "ended" || work.at === "free") {
     const free = length(work.since);
     return {
-      said: work.at === "held" ? at.ended : free === undefined ? at.freeNow : at.free(free),
+      said: work.at === "ended" ? at.ended : free === undefined ? at.freeNow : at.free(free),
       more: work.turnEnded === undefined ? undefined : moment(at.lastTurn, work.turnEnded),
     };
   }
@@ -305,7 +305,7 @@ export function AgentStateBadge(props: {
   const agents = useWords().agents;
   const words = agents.page.state;
   const now = useClock(props.now);
-  const state = shownState(props, now);
+  const state = shownState(props);
   if (state === undefined) {
     // Where there is room, an account no runner has spoken for says so as the others say how they
     // stand: a word in a badge, and why beside it.

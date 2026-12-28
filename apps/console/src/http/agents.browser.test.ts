@@ -6,8 +6,9 @@ import { browserOn, sent } from "../testing/browser.js";
 import { BROWSER_ADMIN } from "../testing/browser-console.js";
 
 // How an agent account stands on the pages as its work begins and ends (ADR-0332): its badge
-// turns by what the console is told, with no reload, and back a minute after the last of its
-// work, by the page's own clock and with nothing more told or read.
+// turns by what the console is told, with no reload, and back as the last of its work ends. The
+// line beside it says for a minute that it just finished, by the page's own clock and with
+// nothing more told or read.
 
 const { console_, signedIn, commandOf } = browserOn(process.env);
 
@@ -100,8 +101,9 @@ describe("an agent account at work and free (ADR-0332)", () => {
     await expect.poll(() => head.textContent(), { timeout: 15_000 }).toContain("its turn ended at");
     await stands(page, "At work");
     await events(["status", { parent: "c1", over: "completed" }]);
+    // The last of it is over: free at once, and the line says for a minute that it just finished.
     await expect.poll(() => head.textContent(), { timeout: 15_000 }).toContain("just finished");
-    await stands(page, "At work");
+    await stands(page, "Free");
     expect(await page.evaluate("window.unloaded")).toBe("never");
     await page.context().close();
   });
@@ -124,8 +126,7 @@ describe("an agent account at work and free (ADR-0332)", () => {
     await expect.poll(() => figure.textContent(), { timeout: 15_000 }).toMatch(/^4[01] min$/);
     const row = page.locator("tr", { hasText: "under way" }).first();
     expect(await row.textContent()).toMatch(/4[01]:\d\d/);
-    // Over, it stays counted as far as it was seen to go on, and falls back to no less. By the
-    // page's clock, forty minutes ahead of the console's, it ended long enough ago to be free.
+    // Over, it stays counted as far as it was seen to go on, and falls back to no less.
     await events(DONE);
     await stands(page, "Free");
     expect(await figure.textContent()).toMatch(/^4[01] min$/);
@@ -194,19 +195,21 @@ describe("an agent account at work and free (ADR-0332)", () => {
     await page.context().close();
   });
 
-  it("is free on the list a minute after the last of its work, by the page's own clock", async () => {
+  it("is free on the list as the last of its work ends, its card and the count over it saying one thing", async () => {
     await events(WOKEN, DONE);
     const page = await signedIn(BROWSER_ADMIN);
     await page.clock.install();
     await page.goto(`${console_.origin}/agents`);
-    await stands(page, "At work");
+    await stands(page, "Free");
     const main = page.locator(".sc-main");
-    expect(await main.textContent()).toContain("At work 1 · Free 0 · Not set up 1");
-    // From here on the console answers nothing of the accounts: the page has the time itself.
+    const line = page.locator(".sc-agent-card-now").first();
+    expect(await main.textContent()).toContain("At work 0 · Free 1 · Not set up 1");
+    expect(await line.textContent()).toContain("just finished");
+    // From here on the console answers nothing of the accounts: the page has the time itself,
+    // which changes the line alone.
     await page.route("**/api/v1/agents", (route) => route.abort());
-    await page.clock.fastForward(30_000);
-    await stands(page, "At work");
-    await page.clock.fastForward(35_000);
+    await page.clock.fastForward(65_000);
+    await expect.poll(() => line.textContent(), { timeout: 15_000 }).toContain("nothing to do");
     await stands(page, "Free");
     expect(await main.textContent()).toContain("At work 0 · Free 1 · Not set up 1");
     await page.context().close();

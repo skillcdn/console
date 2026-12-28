@@ -6572,7 +6572,7 @@ const agents: Command = async (args, io) => {
   answer(io, session, found, () =>
     found.items.length === 0
       ? "No agent accounts that you see. An administrator makes one on the Agents page."
-      : found.items.map((agent) => formatAgentLine(agent, io.now())).join("\n"),
+      : found.items.map((agent) => formatAgentLine(agent, true)).join("\n"),
   );
   return EXIT.ok;
 };

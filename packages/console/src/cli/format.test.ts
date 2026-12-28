@@ -545,13 +545,14 @@ describe("how an agent account stands, in a line", () => {
     const free = at({ endedAt: clock("14:10"), turnEndedAt: clock("14:03") });
     expect(standing(free)).toBe(`free since ${clock("14:10")}${runs}`);
     expect(standing(at({}))).toBe(`free${runs}`);
-    expect(standing(at({ endedAt: HEARD }))).toBe(`at work, just finished${runs}`);
+    // The last of its work ended a moment ago: free at once, as its badge on the pages says.
+    expect(standing(at({ endedAt: HEARD }))).toBe(`free, just finished${runs}`);
     // Among others an account says the word alone, before the rest of its line.
-    const line = (agent: RestAgent) => formatAgentLine(agent, NOW);
+    const line = (agent: RestAgent) => formatAgentLine(agent, true);
     expect(line(both)).toContain("  at work  (signs in as ");
     expect(line(after)).toContain("  at work  (");
     expect(line(free)).toContain("  free  (");
-    expect(line(at({ endedAt: HEARD }))).toContain("  at work  (");
+    expect(line(at({ endedAt: HEARD }))).toContain("  free  (");
     expect(line({ ...mira, state: { ...state, state: "stopped" } })).toContain("  stopped  (");
     expect(line(mira)).toContain("  no runner yet  (");
     const out = { ...both, person: { ...both.person, status: "deactivated" as const } };
