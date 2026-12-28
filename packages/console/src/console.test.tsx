@@ -30,6 +30,7 @@ import {
   ProjectsPage,
   ReadPart,
   reviewersOf,
+  saysNoProjectOverTiles,
   TaskMissing,
   TaskPartsUnread,
 } from "./console.js";
@@ -342,11 +343,27 @@ describe("what someone new meets on the front page and a board (ADR-0348)", () =
     expect(connectsNoAgent({ ...asked, me: undefined })).toBe(false);
   });
 
+  it("says that no project is there over the tiles only while the page is looked at, never while it is arranged", () => {
+    const page = { projects: 0, tiles: true, arranging: false, making: false };
+    expect(saysNoProjectOverTiles(page)).toBe(true);
+    // Being arranged, the grid is its person's to move, with nothing over it.
+    expect(saysNoProjectOverTiles({ ...page, arranging: true })).toBe(false);
+    // The form of the first project says it already; with a project there is nothing to say;
+    // and with no tile the grid says it in the tiles' place.
+    expect(saysNoProjectOverTiles({ ...page, making: true })).toBe(false);
+    expect(saysNoProjectOverTiles({ ...page, projects: 1 })).toBe(false);
+    expect(saysNoProjectOverTiles({ ...page, tiles: false })).toBe(false);
+  });
+
   it("opens the agents' page on the connected agents for whoever has no account to look at", () => {
-    expect(agentsViewOpened({ accounts: 0, viaToken: false })).toBe("connected");
-    expect(agentsViewOpened({ accounts: 2, viaToken: false })).toBe("mine");
+    const nobody = { managed: 0, others: 0, viaToken: false };
+    expect(agentsViewOpened(nobody)).toBe("connected");
+    expect(agentsViewOpened({ ...nobody, managed: 2 })).toBe("mine");
+    // An administrator who manages none looks at the accounts somebody else manages, listed
+    // under their own: the page opens on the accounts, where those are.
+    expect(agentsViewOpened({ ...nobody, others: 1 })).toBe("mine");
     // A console held through a token lists no tokens.
-    expect(agentsViewOpened({ accounts: 0, viaToken: true })).toBe("mine");
+    expect(agentsViewOpened({ ...nobody, viaToken: true })).toBe("mine");
     // The address that names a view is the view (ADR-0348): the page asks only where it names none.
     expect(routeAt("/agents")).toEqual({ name: "agents", view: undefined });
     expect(routeAt("/agents?view=mine")).toEqual({ name: "agents", view: "mine" });

@@ -585,7 +585,6 @@ export function ProjectsPage(props: {
   // plugin's widgets, and in their place where it has none. An administrator sees every
   // project, so that none for one is none at all, and the way to make the first.
   const none = noProjectWords(words.empty, administrator);
-  const noProject = data.projects.length === 0;
   const tiles = homeShows(data.plugins, me?.home);
   return (
     <>
@@ -627,7 +626,7 @@ export function ProjectsPage(props: {
           />
         </section>
       )}
-      {noProject && tiles && !arranging && !making && (
+      {saysNoProjectOverTiles({ projects: data.projects.length, tiles, arranging, making }) && (
         <Callout
           title={none.title}
           action={
@@ -722,6 +721,22 @@ export function noProjectWords(
     : { title: words.titleMember, body: words.bodyMember };
 }
 
+/**
+ * Whether the front page says over its tiles that no project is there (ADR-0348): where it shows
+ * none and has tiles of another kind, a plugin's widgets, under which the words would be lost.
+ * Not while its person arranges the page, whose grid is then theirs to move with nothing over
+ * it, nor beside the form of the first project, which says it already. With no tile at all the
+ * grid says it in the tiles' place.
+ */
+export function saysNoProjectOverTiles(page: {
+  readonly projects: number;
+  readonly tiles: boolean;
+  readonly arranging: boolean;
+  readonly making: boolean;
+}): boolean {
+  return page.projects === 0 && page.tiles && !page.arranging && !page.making;
+}
+
 /** Whether the front page shows a tile that is no project: a widget of a plugin that is on, which the person did not take off. */
 export function homeShows(
   plugins: readonly RestPlugin[],
@@ -758,10 +773,12 @@ export function connectsNoAgent(input: {
  * a token lists no tokens, and opens on the accounts.
  */
 export function agentsViewOpened(input: {
-  readonly accounts: number;
+  /** How many accounts whoever looks manages, and how many somebody else does, which an administrator is shown under them. */
+  readonly managed: number;
+  readonly others: number;
   readonly viaToken: boolean;
 }): AgentsView {
-  return input.accounts === 0 && !input.viaToken ? "connected" : "mine";
+  return input.managed + input.others === 0 && !input.viaToken ? "connected" : "mine";
 }
 
 /**
@@ -5146,7 +5163,7 @@ function WorkspacePage(props: {
     const { managed: mine, others } = agentAccountGroups(data.agents, me, data.people);
     const view: AgentsView = making
       ? "connected"
-      : (route.view ?? agentsViewOpened({ accounts: mine.length + others.length, viaToken }));
+      : (route.view ?? agentsViewOpened({ managed: mine.length, others: others.length, viaToken }));
     // The machines under them are an administrator's, whom alone the console answers what a
     // machine has (ADR-0293).
     const machines = administrator ? agentMachines(data.agents) : [];

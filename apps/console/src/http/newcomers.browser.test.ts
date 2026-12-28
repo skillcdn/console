@@ -5,23 +5,40 @@ import { BROWSER_ADMIN } from "../testing/browser-console.js";
 
 // What someone new meets, where only a browser shows it (ADR-0346, ADR-0347, ADR-0348): the
 // workspace's line read by a browser nobody is signed in on, the page of what the console keeps
-// opened in place from the sign-in page and by its address, and the view the agents' page opens
-// on once the lists it reads are there.
+// opened in place from the sign-in page, by its address and from the menu of whoever is signed
+// in, the view the agents' page opens on once the lists it reads are there, the way from the
+// bell to a project someone was put in, and an address the settings' form does not send.
 
 const { console_, newPage, signedIn } = browserOn(process.env);
 
 const JOIN = "https://chat.example/join";
 
+type Page = Awaited<ReturnType<typeof newPage>>;
+
+/** The id of a member of the fixture, as an administrator's page reads the people. */
+async function idOf(admin: Page, login: string): Promise<string> {
+  const people = (await sent(admin, "GET", "/api/v1/people")) as {
+    readonly items: readonly { readonly id: string; readonly login: string }[];
+  };
+  const id = people.items.find((person) => person.login === login)?.id;
+  if (id === undefined) {
+    throw new Error(`the fixture has no member ${login}`);
+  }
+  return id;
+}
+
 describe("what someone new meets", () => {
   it("shows nobody the workspace's line under the ways in and on a refusal, and what the console keeps with no sign-in", async () => {
     const admin = await signedIn(BROWSER_ADMIN);
-    expect(
-      await sent(admin, "PATCH", "/api/v1/workspace", {
-        signInNote: "Not a member yet? Ask to join.",
-        signInLink: JOIN,
-        contact: "privacy@acme.example",
-      }),
-    ).toMatchObject({ signInNote: "Not a member yet? Ask to join.", signInLink: JOIN });
+    const workspace = (await sent(admin, "PATCH", "/api/v1/workspace", {
+      signInNote: "Not a member yet? Ask to join.",
+      signInLink: JOIN,
+      contact: "privacy@acme.example",
+    })) as { readonly name: string };
+    expect(workspace).toMatchObject({
+      signInNote: "Not a member yet? Ask to join.",
+      signInLink: JOIN,
+    });
     await admin.context().close();
 
     const page = await newPage();
@@ -59,17 +76,88 @@ describe("what someone new meets", () => {
     // Nobody is signed in: no page of the console's is offered beside it.
     expect(await page.locator(".sc-header").count()).toBe(0);
 
-    // Opened by its address, it is read the same, and the way back is the sign-in page.
+    // Opened by its address, it is read the same, and the way on is said above its title: the
+    // sign-in page, by the workspace's name, followed in place.
     await page.goto(`${console_.origin}/kept`);
     await title.waitFor();
     expect(await page.locator("section.sc-panel").count()).toBe(6);
-    await page.goto(console_.origin);
+    const on = page.locator(".sc-doc-crumbs a");
+    expect(await on.count()).toBe(1);
+    expect(await on.textContent()).toBe(`Sign in to ${workspace.name}`);
+    // 4 is DOCUMENT_POSITION_FOLLOWING: the title comes after the link.
+    expect(
+      await page.evaluate(`(() => {
+        const link = document.querySelector(".sc-doc-crumbs a");
+        const heading = document.querySelector("h1.sc-page-title");
+        return (link.compareDocumentPosition(heading) & 4) !== 0;
+      })()`),
+    ).toBe(true);
+    await on.click();
+    await page.waitForURL((url) => url.pathname === "/");
     await page.locator(".sc-sign-in").waitFor();
     await page.context().close();
   });
 
+  it("leads whoever is signed in from their menu to what the console keeps, with the console around it", async () => {
+    const member = await signedIn("bob");
+    await member.locator('.sc-header summary[aria-label$=": menu"]').click();
+    await member.locator('nav.sc-menu-list a.sc-menu-link[href="/kept"]').click();
+    await member.waitForURL((url) => url.pathname === "/kept");
+    const title = member.locator("h1.sc-page-title");
+    await title.waitFor();
+    expect(await title.textContent()).toBe("What this console keeps");
+    expect(await member.locator("section.sc-panel").count()).toBeGreaterThanOrEqual(5);
+    // Signed in, the page stands in the console: its header over it, and no way to a sign-in.
+    expect(await member.locator(".sc-header").count()).toBe(1);
+    expect(await member.locator(".sc-doc-crumbs").count()).toBe(0);
+    // Read by its address, it is the same page.
+    await member.goto(`${console_.origin}/kept`);
+    await title.waitFor();
+    expect(await member.locator(".sc-header").count()).toBe(1);
+    expect(await member.locator(".sc-doc-crumbs").count()).toBe(0);
+    await member.context().close();
+  });
+
+  it("leads whoever was put in a project from the bell's row to the project", async () => {
+    const admin = await signedIn(BROWSER_ADMIN);
+    expect(
+      await sent(admin, "POST", "/api/v1/projects", {
+        key: "den",
+        name: "Den",
+        visibility: "private",
+      }),
+    ).toMatchObject({ key: "den" });
+    await sent(admin, "POST", "/api/v1/projects/den/members", {
+      personId: await idOf(admin, "bob"),
+    });
+    await admin.context().close();
+
+    const member = await signedIn("bob");
+    // The worker's next pass tells them.
+    await expect
+      .poll(
+        async () => {
+          const told = (await sent(member, "GET", "/api/v1/notifications")) as {
+            readonly items: readonly { readonly event: { readonly kind: string } }[];
+          };
+          return told.items.some((one) => one.event.kind === "project.member_added");
+        },
+        { timeout: 60_000, interval: 1_000 },
+      )
+      .toBe(true);
+    await member.goto(console_.origin);
+    await member.locator('summary[title="Notifications"]').click();
+    const row = member.locator('ul.sc-menu-rows a.sc-menu-row[href="/projects/den"]');
+    await row.waitFor();
+    expect(await row.count()).toBe(1);
+    await row.click();
+    await member.waitForURL((url) => url.pathname === "/projects/den");
+    await member.locator(".sc-header").waitFor();
+    await member.context().close();
+  });
+
   it("opens the agents' page on the connected agents for whoever has no account to look at, and on the view an address names", async () => {
-    const current = (page: Awaited<ReturnType<typeof newPage>>) =>
+    const current = (page: Page) =>
       page.locator(".sc-subtabs .sc-tab-current").getAttribute("href");
     // A member who manages no agent account: the tab opens where the way to connect one is said.
     const member = await signedIn("bob");
@@ -81,5 +169,64 @@ describe("what someone new meets", () => {
     await member.waitForURL((url) => url.search === "?view=mine");
     expect(await current(member)).toBe("/agents?view=mine");
     await member.context().close();
+
+    // An administrator who manages none: the connected agents too, until somebody else manages
+    // an account, which an administrator is shown under their own. Then the page opens on the
+    // accounts, where that one is.
+    const admin = await signedIn(BROWSER_ADMIN);
+    await admin.goto(`${console_.origin}/agents`);
+    await admin.locator(".sc-subtabs .sc-tab-current").waitFor();
+    expect(await current(admin)).toBe("/agents?view=connected");
+    const carol = await idOf(admin, "carol");
+    expect(
+      await sent(admin, "POST", "/api/v1/agents", {
+        host: "gh",
+        login: "acme-nori",
+        handle: "nori",
+        name: "Nori Vale",
+        managerId: carol,
+      }),
+    ).toMatchObject({ person: { managerId: carol } });
+    await admin.goto(`${console_.origin}/agents`);
+    await admin.locator('section[aria-label="Other agent accounts"]').waitFor();
+    expect(await current(admin)).toBe("/agents?view=mine");
+    await admin.context().close();
+  });
+
+  it("sends no address the pages would not show from the settings' form, and says so at its field", async () => {
+    const admin = await signedIn(BROWSER_ADMIN);
+    const before = (await sent(admin, "GET", "/api/v1/workspace")) as {
+      readonly signInLink: string | null;
+    };
+    const patches: string[] = [];
+    admin.on("request", (request) => {
+      if (request.method() === "PATCH" && new URL(request.url()).pathname === "/api/v1/workspace") {
+        patches.push(request.postData() ?? "");
+      }
+    });
+    await admin.goto(`${console_.origin}/settings?workspace`);
+    const field = admin.locator('form.sc-settings-form input[id$="-signInLink"]');
+    await field.waitFor();
+    expect(await field.getAttribute("aria-invalid")).toBe("false");
+    // Not over https: the field is told wrong in the pack's words, and the form holds.
+    await field.fill("http://chat.example/join");
+    expect(await field.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      await admin.evaluate(
+        `document.querySelector('form.sc-settings-form input[id$="-signInLink"]').validationMessage`,
+      ),
+    ).toBe(
+      "An address that begins with https://, with no space and no user name or password in it",
+    );
+    await admin.locator('form.sc-settings-form button[type="submit"]').click();
+    await field.press("Enter");
+    // An address the pages show is sent, and only that one: nothing went before it.
+    await field.fill("https://chat.example/ask");
+    expect(await field.getAttribute("aria-invalid")).toBe("false");
+    await admin.locator('form.sc-settings-form button[type="submit"]').click();
+    await expect.poll(() => patches.length, { timeout: 10_000 }).toBe(1);
+    expect(JSON.parse(patches[0] ?? "{}")).toEqual({ signInLink: "https://chat.example/ask" });
+    expect(before.signInLink).not.toBe("https://chat.example/ask");
+    await admin.context().close();
   });
 });
