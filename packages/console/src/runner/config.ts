@@ -374,8 +374,9 @@ export const runnerConfigSchema = z.object({
   /**
    * Where a product works that works on a machine the runner cannot reach (ADR-0381), for a
    * driver of such a product: the `environment` the provider keeps for the account's work, by
-   * the id the provider gives it; a `session` there to go on with, by its id, in place of the
-   * conversation the runner keeps; and the `repository` the desk is checked out from there.
+   * the id the provider gives it; a `session` there for the account's conversation to begin
+   * from, by its id, gone on with while the runner keeps none of its own and let go at a
+   * reset; and the `repository` the desk is checked out from there.
    * Each is a name and no secret. A driver whose product works in the desk takes nothing of
    * it; left out, as in every desk written so far, the product's own.
    */

@@ -359,7 +359,20 @@ describe("the codex-cloud driver", () => {
     expect(kept.turns.map((turn) => turn.text)).toEqual(["Go on."]);
   });
 
-  it("goes on with the thread the account's settings name, in place of the one the runner kept", async () => {
+  it("goes on with the thread the account's settings name where the runner keeps no conversation", async () => {
+    const world = codexCloud();
+    const named = world.thread();
+    const { session, events, calls, count } = started({
+      on: world,
+      host: { cloud: { session: named.id } },
+    });
+    await session.send(message("Go on."));
+    await until("the turn's end", () => count("turn_completed") === 1);
+    expect(calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "resume", named.id]);
+    expect(events).toContainEqual({ type: "conversation", id: named.id });
+  });
+
+  it("goes on with the conversation the runner keeps, whatever thread the account's settings name", async () => {
     const world = codexCloud();
     const named = world.thread();
     const kept = world.thread();
@@ -370,10 +383,23 @@ describe("the codex-cloud driver", () => {
     });
     await session.send(message("Go on."));
     await until("the turn's end", () => count("turn_completed") === 1);
-    expect(calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "resume", named.id]);
-    // A new one to the runner, which kept another.
-    expect(events).toContainEqual({ type: "conversation", id: named.id, anew: true });
-    expect(kept.turns).toEqual([]);
+    expect(calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "resume", kept.id]);
+    expect(events).toContainEqual({ type: "conversation", id: kept.id });
+    expect(named.turns).toEqual([]);
+  });
+
+  it("begins a thread where the conversation before was let go, whatever thread the account's settings name", async () => {
+    const world = codexCloud({ environments: [ENVIRONMENT] });
+    const named = world.thread();
+    const { session, calls, count } = started({
+      on: world,
+      host: { cloud: { environment: ENVIRONMENT, session: named.id } },
+      start: { fresh: true },
+    });
+    await session.send(message("Begin."));
+    await until("the turn's end", () => count("turn_completed") === 1);
+    expect(calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "--env", ENVIRONMENT]);
+    expect(named.turns).toEqual([]);
   });
 
   it("takes what is sent during a turn as the next turn, and says the turn over when nothing waits", async () => {

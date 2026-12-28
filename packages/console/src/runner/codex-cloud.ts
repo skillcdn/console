@@ -176,7 +176,7 @@ function sessionOf(
     readonly cwd: string;
     readonly scratch: DriverHost["scratch"];
     readonly environment: string | undefined;
-    /** The thread the account's settings name, which every session goes on with. */
+    /** The thread the account's settings name: where its conversation begins, while the runner keeps none. */
     readonly named: string | undefined;
     readonly holdMs: readonly number[];
     readonly holdAtMostMs: number;
@@ -209,8 +209,13 @@ function sessionOf(
 
   const cut = options.cut ?? plainCut;
   const cutEnd = options.cutEnd ?? plainCutEnd;
-  /** The thread the session goes on with, once one is known. */
-  let thread = host.named ?? word(options.resume);
+  /**
+   * The thread the session goes on with, once one is known: the conversation the runner keeps,
+   * or, where it keeps none and let none go, the one the account's settings name. A reset
+   * begins a thread of its own (ADR-0382): the settings say where a conversation begins, and
+   * not what it is for ever.
+   */
+  let thread = word(options.resume) ?? (options.fresh === true ? undefined : host.named);
   /** The conversation the runner holds for the session: the one it asked for, then the last one said to it. */
   let known = word(options.resume);
   let choice = { model: word(options.model), effort: word(options.effort) };

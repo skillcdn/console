@@ -19,7 +19,9 @@ What was seen and what was not is [at the end of this page](#what-was-seen-run-a
 - **Where it runs**: in an empty folder of the driver's own, made for the OS account alone under the system's folder for what does not last and taken away with the session, and never in the desk, of which the command then reads nothing.
   No call that was run left anything in its folder, and the product's own configuration did not change.
   The call is handed no variable beside the runner's own: no secret of the account's store is its to read ([A desk away](a-desk-away.md)), and the product finds its sign-in in the OS account's home, as it does under the `codex` driver.
-- **`runner.json`** says where the product works, under `cloud` ([`runner.json`](runner-json.md)): `environment`, the id the provider gives the environment a thread begins in, and `session`, a thread to go on with in place of the conversation the runner keeps.
+- **`runner.json`** says where the product works, under `cloud` ([`runner.json`](runner-json.md)): `environment`, the id the provider gives the environment a thread begins in, and `session`, a thread for the account's conversation to begin from.
+  The runner goes on with the thread named while it keeps no conversation of its own; once the product named that thread to it, the runner keeps it as any other.
+  A reset, a supervisor's or the account's own, and a new day or week where `conversation` says so, begin a new thread in the same environment, as the message after one tells the agent: `session` says where a conversation begins, and not what it is for ever.
   Each is one word, and is handed to the command as one.
   Left out, a thread begins in the environment the product chooses by itself.
 - **The conversation** is the thread: its id is the first thing the command prints (`thread.started`), the runner keeps it, and the next session goes on with it.
@@ -27,7 +29,7 @@ What was seen and what was not is [at the end of this page](#what-was-seen-run-a
 - **A thread the provider keeps no more** is said in the transcript with the product's reason, and a new one begins with the same message, as under the `codex` driver:
   where the id is none of a thread's, or the step that opens the thread is answered with the provider's status for an argument it refuses, which is what it answered for a thread it did not know.
   Another failure of that step, a service that could not be reached say, leaves the conversation as it is, `failed` with `start`.
-  A thread that `runner.json` names is never replaced: the file is the account's to mend.
+  A thread that `runner.json` names is not replaced by the driver: the file is the account's to mend, and a reset begins a new thread.
 - **What runs unasked** there is the environment's own.
   The command takes no permission mode beside `--cloud` and refuses the ones of a run on this machine, so `permissions` in `runner.json` is not read, and neither is `browser`.
 

@@ -242,6 +242,12 @@ export interface StartOptions {
   /** The conversation to go on with, or nothing for a new one. */
   readonly resume: string | undefined;
   /**
+   * Whether the conversation before was let go, at a reset or with a new day (ADR-0166), and
+   * the product named none since: a driver whose settings name a conversation to begin from
+   * (ADR-0382) begins a new one all the same. Nothing is said where none was let go.
+   */
+  readonly fresh?: boolean | undefined;
+  /**
    * The permission mode the product is started in, in the product's own word, as `runner.json`
    * names it; the driver's own for a run nobody attends where nothing names one.
    */

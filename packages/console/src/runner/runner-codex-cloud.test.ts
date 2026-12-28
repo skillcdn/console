@@ -13,8 +13,10 @@ import type { Driver, DriverMessage } from "./types.js";
 const ENVIRONMENT = "env-desk-1";
 const FILE = "0199c4d8-0000-7000-8000-0000000000a1";
 
-function cloud(over: Partial<DriverHost> = {}) {
-  const world = codexCloud({ environments: [ENVIRONMENT], exists: () => true });
+function cloud(
+  over: Partial<DriverHost> = {},
+  world = codexCloud({ environments: [ENVIRONMENT], exists: () => true }),
+) {
   const ships = createCodexCloudDriver({
     spawn: world.spawn,
     cwd: "/home/mira/desk",
@@ -304,5 +306,93 @@ describe.concurrent("a signal in doubt that a cut had been handed, under the cod
     expect(text).not.toContain("DEPLOY-A");
     expect(first.calls()).toHaveLength(1);
     await until("the turn", () => two.console.record().includes("status: The turn completed."));
+  });
+});
+
+// `cloud.session` of runner.json is where the account's conversation begins, and not what it
+// is for ever (ADR-0382): the runner goes on with the conversation it keeps, and a reset
+// begins a new thread, as the message after it tells the agent.
+describe.concurrent("a conversation that runner.json names, under the codex-cloud driver", () => {
+  it("is gone on with where the runner keeps none, and left for a new thread at a reset", async ({
+    setup,
+  }) => {
+    const world = codexCloud({ environments: [ENVIRONMENT] });
+    const named = world.thread({ environment: ENVIRONMENT });
+    const { driver, calls } = cloud(
+      { cloud: { environment: ENVIRONMENT, session: named.id } },
+      world,
+    );
+    const made = setup({ ships: driver, config: { driver: "codex-cloud" }, coolDownMs: 20 });
+    made.console.signal({ text: "First." });
+    await made.console.turnOver();
+    expect(calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "resume", named.id]);
+    expect(made.saved.at(-1)?.conversation).toBe(named.id);
+    made.console.signal({ kind: "reset", text: "Begin anew." });
+    await until("a second call", () => calls().length === 2);
+    await turnOver(made, 2);
+    // A thread of its own, in the same environment: the one named holds the first turn alone.
+    expect(calls()[1]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "--env", ENVIRONMENT]);
+    expect(calls()[1]?.input).toContain("this is a new conversation");
+    expect(named.turns).toHaveLength(1);
+    const begun = [...world.threads.values()].find((thread) => thread.id !== named.id);
+    expect(begun?.turns).toHaveLength(1);
+    expect(made.saved.at(-1)?.conversation).toBe(begun?.id);
+    // And the runner goes on with the one it keeps from there on.
+    made.console.signal({ text: "Third." });
+    await until("a third call", () => calls().length === 3);
+    expect(calls()[2]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "resume", begun?.id]);
+  });
+
+  it("is not gone back to by a runner started after a reset, before the product named a thread", async ({
+    setup,
+  }) => {
+    const world = codexCloud({ environments: [ENVIRONMENT] });
+    const named = world.thread({ environment: ENVIRONMENT });
+    const first = cloud({ cloud: { environment: ENVIRONMENT, session: named.id } }, world);
+    const one = setup({
+      ships: first.driver,
+      config: { driver: "codex-cloud" },
+      coolDownMs: 60_000,
+      state: { delivered: 0, conversation: named.id, driver: "codex-cloud" },
+    });
+    // The call after the reset is refused: no thread was named when the runner is stopped.
+    world.next({ refuses: "Error: thread/start failed: gRPC failed: RpcStatus { code: 14, .. }" });
+    one.console.signal({ kind: "reset", text: "Begin anew." });
+    await until("the refusal", () => first.calls().length === 1);
+    await until("the session to end", () => one.console.ended.length === 1);
+    one.runner.stop();
+    await one.done;
+    const kept = runnerStateOf(JSON.stringify(one.saved.at(-1)));
+    expect(kept?.conversation).toBeUndefined();
+    const next = cloud({ cloud: { environment: ENVIRONMENT, session: named.id } }, world);
+    const two = setup({
+      ships: next.driver,
+      config: { driver: "codex-cloud" },
+      coolDownMs: 20,
+      state: kept,
+    });
+    two.console.signal({ text: "Go on." });
+    await until("a call of the second runner", () => next.calls().length === 2);
+    expect(next.calls()[1]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "--env", ENVIRONMENT]);
+    expect(named.turns).toEqual([]);
+  });
+
+  it("is gone on with by a runner whose state is of another driver's conversation", async ({
+    setup,
+  }) => {
+    const world = codexCloud({ environments: [ENVIRONMENT] });
+    const named = world.thread({ environment: ENVIRONMENT });
+    const { driver, calls } = cloud(
+      { cloud: { environment: ENVIRONMENT, session: named.id } },
+      world,
+    );
+    const made = setup({
+      ships: driver,
+      config: { driver: "codex-cloud" },
+      state: { delivered: 0, conversation: "a-conversation-of-codex", driver: "codex" },
+    });
+    made.console.signal({ text: "First." });
+    await made.console.turnOver();
+    expect(calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "resume", named.id]);
   });
 });

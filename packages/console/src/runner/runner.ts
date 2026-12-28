@@ -405,6 +405,12 @@ export interface RunnerState {
    * a runner, and named to the agent with the next message it takes, whichever runner hands it.
    */
   readonly unsure?: readonly number[] | undefined;
+  /**
+   * Whether the conversation before was let go, at a reset or with a new day (ADR-0166), and
+   * the product named none since: a driver whose settings name a conversation to begin from
+   * (ADR-0382) begins a new one all the same, under a runner started meanwhile too.
+   */
+  readonly fresh?: true | undefined;
 }
 
 /** What a wake source keeps, as it is written down: each name with what stands under it, the oldest first. */
@@ -1059,6 +1065,13 @@ export function createRunner(options: RunnerOptions): Runner {
   let began = 0;
   let renewed = false;
   /**
+   * Whether the conversation before was let go by someone's word or with the day, and the
+   * product named none since: said to the driver with every session until it names one, and
+   * kept, so that a runner started meanwhile does not go back to a conversation its settings
+   * name (ADR-0382).
+   */
+  let fresh = false;
+  /**
    * When the agent was last told how it writes at a team's chat (ADR-0248): its conversation
    * holds the word for as long as it began before that moment, as a wake source counts what
    * it brought (ADR-0166).
@@ -1413,6 +1426,7 @@ export function createRunner(options: RunnerOptions): Runner {
         ...(atWork === undefined ? {} : { atWork }),
         ...(cut === undefined ? {} : { cut }),
         ...(unsure.length === 0 ? {} : { unsure }),
+        ...(fresh ? { fresh: true as const } : {}),
       });
       sayOver("state", "the runner's state is written again");
     } catch {
@@ -1471,6 +1485,7 @@ export function createRunner(options: RunnerOptions): Runner {
     event: Extract<DriverEvent, { type: "conversation" }>,
   ): void => {
     conversation = event.id;
+    fresh = false;
     if (event.anew === true) {
       began = beginsAt([...target.sent, ...target.handed.flatMap((message) => message.signals)]);
       above.clear();
@@ -1521,6 +1536,7 @@ export function createRunner(options: RunnerOptions): Runner {
     conversation = undefined;
     began = beginsAt();
     renewed = true;
+    fresh = true;
     above.clear();
   };
 
@@ -2596,6 +2612,7 @@ export function createRunner(options: RunnerOptions): Runner {
         model: settings.model,
         effort: settings.effort,
         resume,
+        ...(fresh ? { fresh: true } : {}),
         // Neither is the runner's to say of a product that works elsewhere (ADR-0381): what runs
         // unasked there is its environment's own, and so is its browser.
         permissions: away ? undefined : config.permissions,
@@ -5833,10 +5850,14 @@ export function createRunner(options: RunnerOptions): Runner {
       // A moment after now is none the conversation began at: held to the clock here, and
       // wherever a wake source asks.
       began = Math.min(kept?.began ?? 0, options.now());
+      // Let go under this driver alone: what another product's conversation was is nothing to it.
+      fresh = kept?.fresh === true && (kept.driver === undefined || kept.driver === driver.name);
       if (conversation !== undefined && kept?.driver !== undefined && kept.driver !== driver.name) {
         // Another product's conversation is nothing this one can go on with: asked to, it fails
         // at every turn until a supervisor resets it.
         letGo();
+        // By nobody's word: where this driver's settings name a conversation, it begins there.
+        fresh = false;
         log(
           `the conversation kept was begun under the driver ${kept.driver}: a new one begins under ${driver.name}`,
         );
