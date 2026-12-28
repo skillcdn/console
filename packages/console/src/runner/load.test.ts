@@ -716,6 +716,24 @@ describe("a look at the machine, by its system", () => {
     });
     expect(Math.ceil((MAX_LISTING_LINES + 1) / WORK_TURN_PROCESSES)).toBe(21);
     expect((await turns(cut)).at(-1)).toBe(0);
+    // Twenty turns pass for the two listings together, and the twenty-first takes both again.
+    for (let fired = 8; fired <= 21; fired += 1) {
+      cut.tick(WORK_EVERY_MS, 80);
+      cut.timers[0]?.run();
+      await settled();
+      expect([fired, cut.ran]).toEqual([fired, fired === 21 ? [WHOLE, OWN] : []]);
+    }
+    // The turns pass while the cores rest as well: after two at rest, the first at work lists.
+    const rested = machineOf("linux", { ps: others });
+    await createLoadLook(rested.machine)();
+    rested.ran.length = 0;
+    for (const busy of [0, 0, 80]) {
+      expect(rested.ran).toEqual([]);
+      rested.tick(WORK_EVERY_MS, busy);
+      rested.timers[0]?.run();
+      await settled();
+    }
+    expect(rested.ran).toEqual([WHOLE]);
   });
 
   it("lists seldom where no listing reads at all, and runs no program at every turn for it (ADR-0349)", async () => {
@@ -889,6 +907,61 @@ describe("a look at the machine, by its system", () => {
     // Ten cores do twenty seconds of work in the two since the listing before: seven
     // hundredths of a core over the five minutes, where all ten cores were said.
     expect((await look()).load.account.cpu).toBe(7);
+  });
+
+  it("holds a stretch to no bound where the runtime says no cores, and says what was counted (ADR-0349)", async () => {
+    const files: Record<string, string> = {
+      "/proc/meminfo": "MemAvailable: 1024 kB\n",
+      "/proc/700/stat": stat(700, 1, 1200, 0, 5000),
+    };
+    const linux = machineOf("linux", { ps: "502 700 1 61440 02:10:05 00:00:12 node\n" }, files);
+    const look = createLoadLook({ ...linux.machine, cores: () => 0 });
+    await look();
+    // Forty-eight seconds of work in five minutes, by a runtime that names no core to hold it to.
+    linux.tick(300_000, 20);
+    files["/proc/700/stat"] = stat(700, 1, 1500, 4500, 5000);
+    expect((await look()).load.account.cpu).toBe(16);
+  });
+
+  it("counts a stretch to the end of its listing's reading: what was done while the files were read is in what they say (ADR-0349)", async () => {
+    // As above, a shell that waits for a build this listing does not show.
+    const files: Record<string, string> = {
+      "/proc/700/stat": stat(700, 1, 1200, 0, 5000),
+      "/proc/710/stat": stat(710, 700, 100, 0, 6000),
+    };
+    const linux = machineOf(
+      "linux",
+      { ps: "502 700 1 61440 02:10:05 00:00:12 node\n502 710 700 4096 01:00:00 00:00:01 bash\n" },
+      files,
+    );
+    let slow = false;
+    const look = createLoadLook({
+      ...linux.machine,
+      read: async (path) => {
+        // Every core is at work, and the reading takes its four seconds.
+        if (slow && path === "/proc/710/stat") {
+          linux.tick(4000, 100);
+        }
+        return linux.machine.read(path);
+      },
+    });
+    await look();
+    const between = linux.timers[0]?.run ?? (() => undefined);
+    linux.tick(WORK_EVERY_MS, 100);
+    between();
+    await settled();
+    // The build ends, fifty seconds of work, as the shell's file says once it is read. Ten
+    // cores do sixty seconds of work in the six from the listing before to the end of this
+    // one, and twenty in the two to its beginning.
+    linux.tick(WORK_EVERY_MS, 100);
+    files["/proc/710/stat"] = stat(710, 700, 100, 5000, 6000);
+    slow = true;
+    between();
+    await settled();
+    slow = false;
+    linux.tick(300_000 - 2 * WORK_EVERY_MS - 4000, 0);
+    // Fifty seconds over the five minutes, where twenty were said.
+    expect((await look()).load.account.cpu).toBe(17);
   });
 
   describe("a child that ends while a listing is taken (ADR-0349)", () => {

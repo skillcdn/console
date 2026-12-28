@@ -22,7 +22,7 @@ import type { Duplex } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prepareBrowserHome } from "../runner/browser-home.js";
 import { restRunnerHeartbeatInputSchema } from "../schemas.js";
-import { createRunnerHost, everyUnheld } from "./runner-host.js";
+import { createRunnerHost, everyUnheld, readNow } from "./runner-host.js";
 
 // The word to stop, as the runner's host hears it: a signal, or the end of the process that
 // keeps the runner running, where the runner was told which that is.
@@ -311,6 +311,21 @@ describe("the runner's host", () => {
       await vi.waitFor(() => expect(ran).toBeGreaterThan(1));
     } finally {
       clearInterval(timer);
+    }
+  });
+
+  it("reads a file of the system's where a look asks, and answers nothing for one that is gone (ADR-0349)", async () => {
+    const desk = await mkdtemp(join(tmpdir(), "console-runner-host-"));
+    try {
+      await writeFile(join(desk, "stat"), "700 (node) S 1\n");
+      expect(readNow(join(desk, "stat"))).toBe("700 (node) S 1\n");
+      // A process that ended has no file any more, and one ends at nearly every listing,
+      // the listing program itself: that is an answer, and never a failure of the look.
+      expect(readNow(join(desk, "gone", "stat"))).toBeUndefined();
+      // Nor is what does not read as a file.
+      expect(readNow(desk)).toBeUndefined();
+    } finally {
+      await rm(desk, { recursive: true, force: true });
     }
   });
 

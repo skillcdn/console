@@ -368,16 +368,7 @@ export function createRunnerHost(
             (error, out) => done(error === null ? out : undefined),
           );
         }),
-      // The system's own files, which it answers from memory: read where the look asks, one
-      // at a time. Handed to a thread each, a listing of hundreds of processes held as many
-      // files open at once and cost its machine several times the reading (ADR-0349).
-      read: async (path) => {
-        try {
-          return readFileSync(path, "utf8");
-        } catch {
-          return undefined;
-        }
-      },
+      read: async (path) => readNow(path),
       every: (ms, run) => {
         everyUnheld(ms, run);
       },
@@ -564,6 +555,21 @@ export function createRunnerHost(
     // A session's mark is made of these: not to be guessed from outside the machine.
     random: () => randomInt(0, 2 ** 31) / 2 ** 31,
   };
+}
+
+/**
+ * A file of the system's own, which it answers from memory, read where it is asked for, one
+ * at a time: handed to a thread each, a listing of hundreds of processes held as many files
+ * open at once and cost its machine several times the reading (ADR-0349). Nothing where the
+ * file is not there, as a process's is once it ended, which is so of one at nearly every
+ * listing; and nothing where it does not read.
+ */
+export function readNow(path: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
 }
 
 /**
