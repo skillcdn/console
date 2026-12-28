@@ -18,6 +18,9 @@ coverage/
 *.pfx
 .aws/
 secrets/
+# What the backup of an installation writes beside its settings (deploy/upgrading.md): the
+# database, and a copy of every secret.
+deploy/console-backup*
 
 # Infrastructure state. Infra lives outside this repo; guard against accidents anyway.
 *.tfstate

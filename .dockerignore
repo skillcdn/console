@@ -25,6 +25,8 @@
 **/secrets
 **/*.tfstate*
 **/*.tfvars
+# What the backup of an installation writes beside its settings (deploy/upgrading.md).
+deploy/console-backup*
 
 .data
 tmp

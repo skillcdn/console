@@ -31,11 +31,14 @@ A restored console knows them as it did, by their hashes.
 Before every move, and as often as the work is worth: nothing of the smallest install backs itself up.
 
 ```sh
+umask 077
 docker compose exec -T postgres pg_dump -U console -d console --format=custom > console-backup.dump
 docker compose exec -T postgres pg_dumpall -U console --roles-only --no-role-passwords > console-backup-roles.sql
 cp -p .env console-backup.env
 ```
 
+- **`umask 077`** has this shell write files that their owner alone reads: the first of the three holds everything on the board, and the third every secret.
+  In a checkout the three names are ignored by git and kept out of an image built there (`deploy/console-backup*`), so that neither a commit nor `--build` takes them along.
 - **The first** is the database as it stood at one moment, taken while the console runs: nothing is stopped for it.
   `docker compose exec -T postgres pg_restore --list < console-backup.dump | grep -c "TABLE DATA"` says how many tables it holds the rows of, which is no proof: a backup is proved by restoring it once, as [a new host](#a-new-host) does.
 - **The second** names the roles of the database and holds no password: the console's own, and one for each plugin that keeps a schema of its own (`storage:sql`), which owns the plugin's tables.
