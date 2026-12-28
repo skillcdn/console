@@ -5608,6 +5608,626 @@
       ],
       "additionalProperties": false
     },
+    "restAgentSettingsInputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "settings": {
+          "type": "object",
+          "properties": {
+            "driver": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,39}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "wake": {
+              "anyOf": [
+                {
+                  "maxItems": 10,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,39}$"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "conversation": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "continuous",
+                    "daily",
+                    "weekly"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "secrets": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "env": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "files": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "pattern": "^[A-Za-z0-9._-]+(?:\\/[A-Za-z0-9._-]+)*$"
+                      },
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "type": "boolean",
+                      "const": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "after": {
+                          "type": "integer",
+                          "minimum": 5,
+                          "maximum": 600
+                        },
+                        "thinking": {
+                          "type": "object",
+                          "properties": {
+                            "emoji": {
+                              "type": "string",
+                              "pattern": "^:[a-z0-9_+-]{1,64}:$"
+                            },
+                            "text": {
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "working": {
+                          "type": "object",
+                          "properties": {
+                            "emoji": {
+                              "type": "string",
+                              "pattern": "^:[a-z0-9_+-]{1,64}:$"
+                            },
+                            "text": {
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "limited": {
+                          "type": "object",
+                          "properties": {
+                            "emoji": {
+                              "type": "string",
+                              "pattern": "^:[a-z0-9_+-]{1,64}:$"
+                            },
+                            "text": {
+                              "type": "string"
+                            },
+                            "back": {
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "gather": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "every": {
+                      "type": "integer",
+                      "minimum": 15,
+                      "maximum": 1440
+                    },
+                    "outsiders": {
+                      "type": "object",
+                      "properties": {
+                        "every": {
+                          "type": "integer",
+                          "minimum": 15,
+                          "maximum": 1440
+                        },
+                        "hour": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 600
+                        },
+                        "day": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 10000
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "cloud": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "environment": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
+                    },
+                    "session": {
+                      "type": "string"
+                    },
+                    "repository": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\\/[A-Za-z0-9._-]{1,100}$"
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "runs": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "machine",
+                    "hosted"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "settings"
+      ],
+      "additionalProperties": false
+    },
+    "restAgentSettingsMovedInputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "settings": {
+          "type": "object",
+          "properties": {
+            "driver": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,39}$"
+            },
+            "wake": {
+              "maxItems": 10,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,39}$"
+              }
+            },
+            "conversation": {
+              "type": "string",
+              "enum": [
+                "continuous",
+                "daily",
+                "weekly"
+              ]
+            },
+            "secrets": {
+              "type": "object",
+              "properties": {
+                "env": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "files": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "pattern": "^[A-Za-z0-9._-]+(?:\\/[A-Za-z0-9._-]+)*$"
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "status": {
+              "anyOf": [
+                {
+                  "type": "boolean",
+                  "const": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "after": {
+                      "type": "integer",
+                      "minimum": 5,
+                      "maximum": 600
+                    },
+                    "thinking": {
+                      "type": "object",
+                      "properties": {
+                        "emoji": {
+                          "type": "string",
+                          "pattern": "^:[a-z0-9_+-]{1,64}:$"
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "working": {
+                      "type": "object",
+                      "properties": {
+                        "emoji": {
+                          "type": "string",
+                          "pattern": "^:[a-z0-9_+-]{1,64}:$"
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "limited": {
+                      "type": "object",
+                      "properties": {
+                        "emoji": {
+                          "type": "string",
+                          "pattern": "^:[a-z0-9_+-]{1,64}:$"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "back": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "gather": {
+              "type": "object",
+              "properties": {
+                "every": {
+                  "type": "integer",
+                  "minimum": 15,
+                  "maximum": 1440
+                },
+                "outsiders": {
+                  "type": "object",
+                  "properties": {
+                    "every": {
+                      "type": "integer",
+                      "minimum": 15,
+                      "maximum": 1440
+                    },
+                    "hour": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 600
+                    },
+                    "day": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 10000
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "cloud": {
+              "type": "object",
+              "properties": {
+                "environment": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
+                },
+                "session": {
+                  "type": "string"
+                },
+                "repository": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\\/[A-Za-z0-9._-]{1,100}$"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "settings"
+      ],
+      "additionalProperties": false
+    },
+    "restAgentSettingsSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "settings": {
+          "type": "object",
+          "properties": {
+            "driver": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,39}$"
+            },
+            "wake": {
+              "maxItems": 10,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,39}$"
+              }
+            },
+            "conversation": {
+              "type": "string",
+              "enum": [
+                "continuous",
+                "daily",
+                "weekly"
+              ]
+            },
+            "secrets": {
+              "type": "object",
+              "properties": {
+                "env": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "files": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "pattern": "^[A-Za-z0-9._-]+(?:\\/[A-Za-z0-9._-]+)*$"
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "status": {
+              "anyOf": [
+                {
+                  "type": "boolean",
+                  "const": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "after": {
+                      "type": "integer",
+                      "minimum": 5,
+                      "maximum": 600
+                    },
+                    "thinking": {
+                      "type": "object",
+                      "properties": {
+                        "emoji": {
+                          "type": "string",
+                          "pattern": "^:[a-z0-9_+-]{1,64}:$"
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "working": {
+                      "type": "object",
+                      "properties": {
+                        "emoji": {
+                          "type": "string",
+                          "pattern": "^:[a-z0-9_+-]{1,64}:$"
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    "limited": {
+                      "type": "object",
+                      "properties": {
+                        "emoji": {
+                          "type": "string",
+                          "pattern": "^:[a-z0-9_+-]{1,64}:$"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "back": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "gather": {
+              "type": "object",
+              "properties": {
+                "every": {
+                  "type": "integer",
+                  "minimum": 15,
+                  "maximum": 1440
+                },
+                "outsiders": {
+                  "type": "object",
+                  "properties": {
+                    "every": {
+                      "type": "integer",
+                      "minimum": 15,
+                      "maximum": 1440
+                    },
+                    "hour": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 600
+                    },
+                    "day": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 10000
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "cloud": {
+              "type": "object",
+              "properties": {
+                "environment": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
+                },
+                "session": {
+                  "type": "string"
+                },
+                "repository": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\\/[A-Za-z0-9._-]{1,100}$"
+                }
+              },
+              "additionalProperties": false
+            },
+            "runs": {
+              "type": "string",
+              "enum": [
+                "machine",
+                "hosted"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "moved": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "settings",
+        "revision",
+        "moved",
+        "updatedAt"
+      ],
+      "additionalProperties": false
+    },
     "restAgentSetupSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -47666,6 +48286,11 @@
           ]
         },
         "listens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "settingsRevision": {
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991

@@ -43,6 +43,9 @@ import {
   type RestAgentSessionEndInput,
   type RestAgentSessionInput,
   type RestAgentSessions,
+  type RestAgentSettings,
+  type RestAgentSettingsInput,
+  type RestAgentSettingsMovedInput,
   type RestAgentSetup,
   type RestAgentSignIns,
   type RestAgents,
@@ -205,6 +208,7 @@ import {
   restAgentSecretValueSchema,
   restAgentSessionSchema,
   restAgentSessionsSchema,
+  restAgentSettingsSchema,
   restAgentSetupSchema,
   restAgentSignInsSchema,
   restAgentsSchema,
@@ -1089,6 +1093,29 @@ export interface ConsoleClient {
   cancelOwnWake(key: string): Promise<void>;
   /** Where an agent account listens at a messenger by its own word (ADR-0190); for its supervisors, and as `me` for the account and its runner. */
   listens(handle: string, signal?: AbortSignal): Promise<RestListens>;
+  /**
+   * An agent account's settings as the console keeps them (ADR-0385); for its supervisors, and
+   * as `me` for the account and its runner.
+   */
+  agentSettings(handle: string, signal?: AbortSignal): Promise<RestAgentSettings>;
+  /**
+   * Changes settings of an agent account, each key named whole, `null` for one put back to its
+   * default: by the account itself, as `me`, or by a supervisor of it, each for the keys that
+   * are theirs to say. Answers them as they are then.
+   */
+  setAgentSettings(
+    handle: string,
+    input: RestAgentSettingsInput,
+    signal?: AbortSignal,
+  ): Promise<RestAgentSettings>;
+  /**
+   * The account's runner hands over what a desk's `runner.json` said of the settings, once:
+   * each key fills what the console holds no word of. Answers them as they are then.
+   */
+  moveAgentSettings(
+    input: RestAgentSettingsMovedInput,
+    signal?: AbortSignal,
+  ): Promise<RestAgentSettings>;
   /** An agent account says where it listens from now on, by its own command; answers the places as they are then. */
   listen(input: RestListensInput, signal?: AbortSignal): Promise<RestListens>;
   /**
@@ -2403,6 +2430,30 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
       ),
     listen: (input, signal) =>
       request("POST", `${base}${agentPath("me", "listens")}`, input, restListensSchema, signal),
+    agentSettings: (handle, signal) =>
+      request(
+        "GET",
+        `${base}${agentPath(handle, "settings")}`,
+        undefined,
+        restAgentSettingsSchema,
+        signal,
+      ),
+    setAgentSettings: (handle, input, signal) =>
+      request(
+        "PATCH",
+        `${base}${agentPath(handle, "settings")}`,
+        input,
+        restAgentSettingsSchema,
+        signal,
+      ),
+    moveAgentSettings: (input, signal) =>
+      request(
+        "POST",
+        `${base}${agentPath("me", "settings", "moved")}`,
+        input,
+        restAgentSettingsSchema,
+        signal,
+      ),
     sendOwnReset: (input) =>
       request("POST", `${base}${agentPath("me", "reset")}`, input, restSignalSchema),
     sendAgentReport: (input) =>

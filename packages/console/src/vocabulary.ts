@@ -389,6 +389,7 @@ export const RUNNER_LINES = [
   "signed_anew",
   "runner_updated",
   "runner_changed",
+  "settings_changed",
   // What the runner told the agent, or woke it for.
   "woken",
   "update_told",

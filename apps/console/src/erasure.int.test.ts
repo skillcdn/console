@@ -29,6 +29,7 @@ import {
   agentSecretApprovals,
   agentSecretOffers,
   agentSecrets,
+  agentSettings,
   agentSignalFiles,
   agentSignals,
   agentWakes,
@@ -317,6 +318,7 @@ const GOES = [
   "public.agent_accounts.person_id",
   "public.agent_listens.person_id",
   "public.agent_writers.person_id",
+  "public.agent_settings.person_id",
   "public.agent_secrets.person_id",
   "public.agent_secret_accesses.person_id",
   "public.agent_secret_offers.person_id",
@@ -953,6 +955,9 @@ describe("an agent account erased", () => {
       await db()
         .insert(agentWriters)
         .values({ personId: quillId, source: "slack", writer: "U0GUEST", how: "off", setAt: now });
+      await db()
+        .insert(agentSettings)
+        .values({ personId: quillId, settings: { driver: "codex" }, revision: 1, updatedAt: now });
       await db()
         .insert(agentInvitations)
         .values({

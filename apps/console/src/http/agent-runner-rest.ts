@@ -65,6 +65,7 @@ import {
   sendSignal,
 } from "../db/queries/agent-runners.js";
 import { secretValuesOf } from "../db/queries/agent-secrets.js";
+import { settingsRevisionOf } from "../db/queries/agent-settings.js";
 import {
   cancelOwnWake,
   keepOwnWake,
@@ -307,6 +308,9 @@ export function registerAgentRunnerRest(
       settings: { model: runner.model ?? null, effort: runner.effort ?? null },
       state: runner.state ?? parsed.data.state,
       listens: runner.listens,
+      // How many times the account's settings were said anew (ADR-0385): its runner reads
+      // them again, and begins again with them, when the number is another than it began with.
+      settingsRevision: await settingsRevisionOf(database, caller.person.id),
     };
     return c.json(body);
   });

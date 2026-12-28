@@ -4,6 +4,30 @@
 // here: the server and the command line import this entry point, and nothing of the pages.
 
 export { agentLabel, shownAgent, shownAgentName } from "./agent-name.js";
+export {
+  AGENT_CONVERSATIONS,
+  AGENT_RUNS,
+  AGENT_SETTING_KEYS,
+  type AgentRuns,
+  type AgentSettingKey,
+  type AgentSettings,
+  agentSettingsSchema,
+  changedSettings,
+  filledSettings,
+  MAX_AGENT_SETTINGS_LENGTH,
+  MOVED_SETTING_KEYS,
+  maySetSetting,
+  OWN_SETTING_KEYS,
+  type RestAgentSettings,
+  type RestAgentSettingsInput,
+  type RestAgentSettingsMovedInput,
+  restAgentSettingsInputSchema,
+  restAgentSettingsMovedInputSchema,
+  restAgentSettingsSchema,
+  SUPERVISED_SETTING_KEYS,
+  settingAt,
+  settingWith,
+} from "./agent-settings.js";
 export { type TurnWaker, wakerOfSource } from "./agent-turns.js";
 export {
   USAGE_KEPT_MS,

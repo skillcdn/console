@@ -1012,3 +1012,38 @@ describe("what a client says of its writes (ADR-0304)", () => {
     expect(heard).toEqual(["/api/v1/projects/web/archive"]);
   });
 });
+
+describe("an agent account's settings (ADR-0385)", () => {
+  it("are read and changed at the account's address, and a desk's file is handed in under it", async () => {
+    const kept = {
+      settings: { driver: "codex" },
+      revision: 2,
+      moved: true,
+      updatedAt: WHEN,
+    };
+    const { send, calls } = fakeFetch({
+      "GET https://console.test/api/v1/agents/mira/settings": { body: kept },
+      "PATCH https://console.test/api/v1/agents/me/settings": { body: kept },
+      "POST https://console.test/api/v1/agents/me/settings/moved": { body: kept },
+    });
+    const client = createClient({ baseUrl: "https://console.test", token: "t", fetch: send });
+    expect(await client.agentSettings("mira")).toEqual(kept);
+    expect(
+      await client.setAgentSettings("me", { settings: { driver: null }, revision: 2 }),
+    ).toEqual(kept);
+    // The step under the settings is a step of the path, and no part of a name.
+    expect(await client.moveAgentSettings({ settings: { wake: ["slack"] } })).toEqual(kept);
+    expect(
+      calls.map((call) => `${call.init?.method ?? "GET"} ${new URL(call.url).pathname}`),
+    ).toEqual([
+      "GET /api/v1/agents/mira/settings",
+      "PATCH /api/v1/agents/me/settings",
+      "POST /api/v1/agents/me/settings/moved",
+    ]);
+    expect(JSON.parse(String(calls[1]?.init?.body))).toEqual({
+      settings: { driver: null },
+      revision: 2,
+    });
+    expect(JSON.parse(String(calls[2]?.init?.body))).toEqual({ settings: { wake: ["slack"] } });
+  });
+});

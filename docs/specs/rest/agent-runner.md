@@ -61,9 +61,10 @@ The console says when it last heard and claims nothing more ([ADR-0020](../../ad
   `{ "name", "every", "command", "wake", "ranAt", "ended", "code"?, "since", "skipped" }`, up to ten, a name of up to 32 lowercase letters, digits and hyphens, the minutes between two runs from 1 to 1440, the command in a line of 200 characters at the most, what it wakes for one of `failure`, `output` and `either`, when its last run ended and how, `ok`, `failed`, `timeout` or `unstarted`,
   `null` each where it has not run, the exit code where it ended by itself, since when what it wakes for holds or `null`, and the runs skipped, 9999 at most), which the console keeps as last said, none where a heartbeat names none or leaves them out, and answers as `runner.jobs` of the account to whoever reads its runner, the two words read as words there;
   never a word a job wrote, and a key the console does not know is not kept; every line bounded and read by schema (`request.invalid`), the body up to 64 KiB (`request.too_large`).
-  It answers `{ "latest", "delivered", "settings", "state", "listens" }`: the number of the account's newest signal; the most the console was ever told was delivered, where a runner that lost its own count goes on from;
+  It answers `{ "latest", "delivered", "settings", "state", "listens", "settingsRevision" }`: the number of the account's newest signal; the most the console was ever told was delivered, where a runner that lost its own count goes on from;
   the model and the effort chosen for it, `null` each for the product's own, and a choice this heartbeat's `offers` do not list, where they list any, is `null` from then on, since what is chosen is kept among what the product offers;
-  how the console has the agent, which is `stopped` whatever the runner says while a supervisor's `stop` stands; and how many times the account said anew where it listens at a messenger, by which its runner reads the places again only when they changed.
+  how the console has the agent, which is `stopped` whatever the runner says while a supervisor's `stop` stands; and how many times the account said anew where it listens at a messenger, by which its runner reads the places again only when they changed;
+  and `settingsRevision`, how many times the account's settings were said anew ([An account's settings](#an-accounts-settings)), by which its runner asks for them again only when they changed.
   A state that changed is `agent.state_changed`, by the account.
 - `GET /api/v1/agents/me/signals/stream?after=<number>` is a stream of server-sent events, each `signal` with a signal as its data and its number as its id, from the number after `after` on, in order, with a comment in the silences.
   `Last-Event-ID` is read in place of `after` where it is further on.
@@ -155,7 +156,7 @@ A runner asks it for its wake sources, and `console agent messages` for the line
 
 **Where an account listens at a messenger** ([ADR-0190](../../adr/messenger.md), [ADR-0216](../../adr/messenger.md), [ADR-0323](../../adr/messenger.md)).
 `POST /api/v1/agents/me/listens`, for an agent account on a session of its own, its command's or a browser's, and never a token it made (`agent.own_command`; `agent.not_found` for anyone else, a supervisor among them: the record is the account's own to say): `{ "listens": [{ "source", "place", "off"? }, ...] }`, one to fifty of them, all taken or none.
-`source` is a wake source by its name, as `runner.json` names one (`slack`); `place` is `<conversation>` or `<conversation>:<thread>`, each part a letter or a digit first, then letters, digits, `.`, `_` and `-`, 64 at most (`request.invalid` otherwise), which the console keeps as a name and reads nothing in but whether it is a thread's.
+`source` is a wake source by its name, as the account's settings name one (`slack`); `place` is `<conversation>` or `<conversation>:<thread>`, each part a letter or a digit first, then letters, digits, `.`, `_` and `-`, 64 at most (`request.invalid` otherwise), which the console keeps as a name and reads nothing in but whether it is a thread's.
 A conversation said with `off` is kept, as one left out of what the account's runner hands it gathered; said without, it is kept as one the account follows, which puts back one that was left out: no conversation is heard whole, and what following one means is its wake source's to say ([runner/wake-sources.md](../runner/wake-sources.md)).
 An account leaves 50 out: one more is `agent.too_many_listens` (`409`), with nothing of the request kept; one left out that is said so again takes no place more and is written with the moment of this word, as one followed is.
 Its word of 100 conversations followed is kept, the oldest let go of where one more is said; each saying of one counts from then, so one said again is not the oldest.
@@ -170,3 +171,24 @@ It answers `{ "items": [{ "source", "place", "off", "at" }, ...], "revision", "w
 The account's page shows what it answers on Settings, to those it answers and to nobody else, read there and changed by the account's command alone ([ADR-0209](../../adr/messenger.md)): what it follows, then what it left out or let go of, the conversations before the threads and the latest word first, ten at a time, each opened at its messenger where the workspace names that one's address.
 A browser's session says from the console's own pages alone (`auth.forbidden_origin`).
 Nothing is written to the feed.
+
+## An account's settings
+
+How an agent account runs, as the console keeps it ([ADR-0385](../../adr/agent-settings.md)); [runner/settings.md](../runner/settings.md) says each key, whose word it is and how a runner takes them.
+
+`GET /api/v1/agents/<handle>/settings` answers them to the account, as `me` or by its handle on a session of its own (`agent.own_command` for a token it made), and to its supervisors (`auth.forbidden` for anyone else who sees the account, `agent.not_found` for whoever does not):
+`{ "settings", "revision", "moved", "updatedAt" }`, the settings with every key left out that is at its default, `{}` for an account nobody said one of; how many times they were said anew, which the runner's heartbeat is answered too (`settingsRevision`);
+whether a desk's `runner.json` was taken into them already; and when they were last changed, `null` for never.
+A reader older than the console passes over a key it does not know.
+
+`PATCH /api/v1/agents/<handle>/settings` changes them, for the same askers, a browser's session from the console's own pages alone (`auth.forbidden_origin`): `{ "settings": { "<key>": <value> | null, ... }, "revision"? }`.
+Each key named is said whole, `null` puts one back to its default, as a key with nothing under it does, and a key left out stays.
+A key or a word under one that is not known, or a value a key does not take, is `request.invalid` with the path and why, and nothing is kept; a body past 64 KiB is `request.too_large`, and settings that would be more than 32 KB as JSON are `agent.settings_too_large` (`413`).
+A request that names a key which is not the asker's to say is refused whole (`403`): `agent.setting_supervised` for the account naming `gather` or `runs`, `agent.setting_own` for a supervisor naming `secrets`.
+With `revision`, the count whoever asks read, a change made meanwhile is not written over: `agent.settings_changed` (`409`).
+It answers them as they are then; a request that changes nothing counts nothing.
+A change is `person.updated` in the workspace's feed, by whoever made it and through which agent, with `fields: ["settings"]` and no value.
+
+`POST /api/v1/agents/me/settings/moved` is the runner's, on the command signed in as the account (`agent.own_command` otherwise, `agent.not_found` for a person): `{ "settings": { ... } }`, what a desk's `runner.json` names of them, every key but `runs`.
+Once an account: each key fills what the console holds no word of, the account is marked (`moved`), and it answers the settings as they are then.
+Asked again, by this runner or another desk's, it takes nothing and answers the same.

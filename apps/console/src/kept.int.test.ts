@@ -143,6 +143,7 @@ const TABLES: Readonly<Record<string, Placed>> = {
   "public.agent_accounts": { rows: [ELSEWHERE, WRITES] },
   "public.agent_listens": { rows: [ELSEWHERE] },
   "public.agent_writers": { rows: [ELSEWHERE, OUTSIDE_IDS] },
+  "public.agent_settings": { rows: [STANDING] },
   "public.agent_secrets": { rows: [SECRETS, WRITES] },
   "public.agent_secret_accesses": { rows: [SECRETS, WRITES] },
   "public.agent_secret_approvals": { rows: [SECRETS, WRITES] },

@@ -152,6 +152,8 @@ describe("an agent account's runner (ADR-0085)", () => {
       state: "running",
       // How many times the account said where it listens (ADR-0190): never yet.
       listens: 0,
+      // And how many times its settings were said anew (ADR-0385): never yet.
+      settingsRevision: 0,
     });
     // The workspace is told once, by the account, whose runner said so; a heartbeat that says
     // the same again tells nothing new.

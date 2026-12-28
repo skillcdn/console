@@ -188,6 +188,7 @@ const WRITTEN: Readonly<Record<RunnerLine, readonly (readonly [Data, string, str
   signed_anew: [[{}, "제품이 로그인에 쓰는 시크릿이"]],
   runner_updated: [[{ from: "0.8.0", to: "0.8.1" }, "0.8.0에서 0.8.1로", "from 0.8.0 to 0.8.1"]],
   runner_changed: [[{}, "runner.json이 바뀌어"]],
+  settings_changed: [[{}, "계정 설정이 바뀌어", "The account's settings changed"]],
   woken: [
     [
       { woken: "newer", console: "0.8.1", runs: "0.8.0" },

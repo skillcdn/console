@@ -21,7 +21,6 @@ import {
   MAX_AGENT_LENGTH,
   MAX_AGENT_LISTENED,
   MAX_AGENT_SECRET_BYTES,
-  MAX_AGENT_SECRET_NAME_LENGTH,
   MAX_AGENT_WRITERS,
   MAX_BODY_LENGTH,
   MAX_CATEGORY_KEY_LENGTH,
@@ -100,6 +99,7 @@ import {
 import { MAX_NOTIFICATION_PROJECTS_OFF, MAX_NOTIFICATIONS_READ } from "./notifications.js";
 import { PLUGIN_WIDGET_SIZE_NAMES } from "./plugin/manifest.js";
 import { isSecretHost } from "./secret-host.js";
+import { isSecretName } from "./secret-name.js";
 import { hasForbiddenCodePoint } from "./text.js";
 import {
   AGENT_STATE_REASONS,
@@ -1164,6 +1164,7 @@ export const RESERVED_HANDLES: readonly string[] = [
   "say",
   "listen",
   "hear",
+  "settings",
   "tell",
   "interrupt",
   "stop",
@@ -1648,6 +1649,12 @@ export const restRunnerHeartbeatSchema = z.object({
    * places again when the number is another than it last read.
    */
   listens: count,
+  /**
+   * How many times the account's settings were said anew (ADR-0385): a runner reads them
+   * again when the number is another than the one it was started with. Left out by a console
+   * that keeps no settings, one of before 0.9.
+   */
+  settingsRevision: z.optional(count),
 });
 export type RestRunnerHeartbeat = z.infer<typeof restRunnerHeartbeatSchema>;
 
@@ -2319,13 +2326,7 @@ export type RestTranscriptText = z.infer<typeof restTranscriptTextSchema>;
 export const restTranscriptSealInputSchema = z.object({ reason: line(MAX_SEAL_REASON_LENGTH) });
 export type RestTranscriptSealInput = z.infer<typeof restTranscriptSealInputSchema>;
 
-/** Whether `value` is spelled as a secret's name is: lowercase letters, digits, dots, hyphens and underscores, a letter or a digit first and last. */
-export function isSecretName(value: string): boolean {
-  return (
-    value.length <= MAX_AGENT_SECRET_NAME_LENGTH &&
-    /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/.test(value)
-  );
-}
+export { isSecretName };
 
 /**
  * A secret of an agent account's store as a listing says it (ADR-0087): its name, when it was
@@ -4730,4 +4731,5 @@ export const restRunEndInputSchema = z.object({
 export type RestRunEndInput = z.infer<typeof restRunEndInputSchema>;
 
 // The plugins' routes (docs/specs/plugins/rest-and-command.md, "REST"), beside the board's.
+export * from "./agent-settings.js";
 export * from "./plugin/rest-schemas.js";

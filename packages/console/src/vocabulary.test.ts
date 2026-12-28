@@ -75,6 +75,7 @@ const ENDS_A_TURN: Readonly<Record<RunnerLine, boolean>> = {
   signed_anew: false,
   runner_updated: false,
   runner_changed: false,
+  settings_changed: false,
   woken: false,
   limit_back: false,
   cut_back: false,

@@ -1,0 +1,506 @@
+import * as z from "zod/mini";
+import { isSecretName } from "./secret-name.js";
+import { hasForbiddenCodePoint } from "./text.js";
+
+// An agent account's settings (ADR-0385, docs/specs/runner/settings.md): what the account is,
+// whichever machine its runner is on and where it has none. The console keeps them, one small
+// document an account; the account reads them and so do its supervisors, and its runner works
+// by them. They name things and hold no secret. What is of one machine, where a product's
+// command is, its permission mode, the browser, the jobs, stays in the desk's `runner.json`
+// (`runner/config.ts`), which reads the same words for the keys it still takes from a desk
+// written before.
+
+/** A module's name, as a registry spells one. */
+export const moduleName = z.string().check(z.regex(/^[a-z][a-z0-9-]{0,39}$/));
+/** The name of an environment variable. */
+const variable = z.string().check(z.regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/));
+/** A file under the desk's ignored `work/`: a name or a few folders deep, never out of it. */
+const workFile = z.string().check(
+  z.minLength(1),
+  z.maxLength(200),
+  z.regex(/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/),
+  z.refine(
+    (path) => !path.split("/").some((part) => part === "." || part === ".."),
+    "stays in work/",
+  ),
+);
+const secretName = z.string().check(z.refine(isSecretName, "is the name of a secret"));
+/** How many names a list of them holds at the most. */
+export const MAX_SETTING_ENTRIES = 50;
+const bounded = <T extends Record<string, string>>(entries: T): boolean =>
+  Object.keys(entries).length <= MAX_SETTING_ENTRIES;
+/** The wake sources an account names beside the console's own, at the most. */
+export const MAX_WAKE_SOURCES = 10;
+
+/**
+ * An emoji of a status (ADR-0170), by its name between colons as a messenger spells one: never
+ * the character itself, and nothing a messenger would read as words.
+ */
+const statusEmoji = z
+  .string()
+  .check(
+    z.regex(/^:[a-z0-9_+-]{1,64}:$/, "is an emoji by its name between colons, as :hourglass:"),
+  );
+/** The words of a status: one line of plain words, within what a messenger shows of one. */
+const statusText = (most: number) =>
+  z
+    .string()
+    .check(
+      z.refine(
+        (text) =>
+          text.length > 0 &&
+          text.length <= most &&
+          text.trim() === text &&
+          !hasForbiddenCodePoint(text),
+        `is one line of plain words, ${most} characters at the most`,
+      ),
+    );
+/** The most a status says: what the messenger of the one source that shows one takes. */
+const MAX_STATUS_TEXT = 100;
+/**
+ * What the words of the usage limit go on with where the moment is known: `{time}` stands for
+ * it. Short enough that the two together, with the longest moment, stay within a status.
+ */
+const MAX_STATUS_LIMITED_TEXT = 60;
+const MAX_STATUS_BACK = 24;
+const statusBack = z
+  .string()
+  .check(
+    z.refine(
+      (text) =>
+        text.length <= MAX_STATUS_BACK &&
+        text.trim() === text &&
+        !hasForbiddenCodePoint(text) &&
+        text.split("{time}").length === 2,
+      `is a few plain words with {time} in them once, ${MAX_STATUS_BACK} characters at the most`,
+    ),
+  );
+/** The seconds a turn is given before the agent is shown as at work: where nothing says, and the least and the most that may be said. */
+export const STATUS_AFTER = 30;
+const MIN_STATUS_AFTER = 5;
+const MAX_STATUS_AFTER = 600;
+/**
+ * The minutes between two times a wake source hands over what it gathered (ADR-0216): the least
+ * and the most that may be said. Where nothing says, the source's own, sixty.
+ */
+export const MIN_GATHER_EVERY = 15;
+export const MAX_GATHER_EVERY = 24 * 60;
+/**
+ * The most wakes at once one outsider may be let cause within an hour, and outsiders altogether
+ * within a day (ADR-0354). Where nothing says, the source's own: twenty and a hundred.
+ */
+export const MAX_OUTSIDERS_AN_HOUR = 600;
+export const MAX_OUTSIDERS_A_DAY = 10_000;
+
+const statusAfter = z
+  .int("is a whole number of seconds")
+  .check(
+    z.gte(MIN_STATUS_AFTER, `is ${MIN_STATUS_AFTER} seconds at the least`),
+    z.lte(MAX_STATUS_AFTER, `is ${MAX_STATUS_AFTER} seconds at the most`),
+  );
+/** How a status is shown: its emoji and its words, each the source's own where left out. */
+const statusLook = z.strictObject({
+  emoji: z.optional(statusEmoji),
+  text: z.optional(statusText(MAX_STATUS_TEXT)),
+});
+const statusLimited = z.strictObject({
+  emoji: z.optional(statusEmoji),
+  text: z.optional(statusText(MAX_STATUS_LIMITED_TEXT)),
+  back: z.optional(statusBack),
+});
+const statusShown = z.strictObject({
+  after: z.optional(statusAfter),
+  thinking: z.optional(statusLook),
+  working: z.optional(statusLook),
+  limited: z.optional(statusLimited),
+});
+const STATUS_WORDS = "is false, or what is shown: after, thinking, working, limited";
+
+const gatherEvery = z
+  .int("is a whole number of minutes")
+  .check(
+    z.gte(MIN_GATHER_EVERY, `is ${MIN_GATHER_EVERY} minutes at the least`),
+    z.lte(MAX_GATHER_EVERY, `is ${MAX_GATHER_EVERY} minutes at the most`),
+  );
+const outsiders = z.strictObject({
+  every: z.optional(gatherEvery),
+  hour: z.optional(
+    z
+      .int("is a whole number of wakes")
+      .check(
+        z.gte(0, "is 0 at the least"),
+        z.lte(MAX_OUTSIDERS_AN_HOUR, `is ${MAX_OUTSIDERS_AN_HOUR} at the most`),
+      ),
+  ),
+  day: z.optional(
+    z
+      .int("is a whole number of wakes")
+      .check(
+        z.gte(0, "is 0 at the least"),
+        z.lte(MAX_OUTSIDERS_A_DAY, `is ${MAX_OUTSIDERS_A_DAY} at the most`),
+      ),
+  ),
+});
+const gather = z.strictObject({ every: z.optional(gatherEvery), outsiders: z.optional(outsiders) });
+
+/**
+ * A name a provider gives something of the account's on its own machines (ADR-0381), an
+ * environment or a conversation there: one word, handed to the product's command as one, so
+ * nothing a command line would read as an option or as more than a word.
+ */
+const CLOUD_WORD_WORDS =
+  "is one name of letters, digits, dots, hyphens and underscores, as the provider gives it, 100 characters at the most";
+const cloudWord = z
+  .string(CLOUD_WORD_WORDS)
+  .check(z.regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/, CLOUD_WORD_WORDS));
+/**
+ * A conversation there by its address at the product's page, which names it last (ADR-0383):
+ * what a person copies from a browser. Its host is the product's own, written here and never
+ * read from what is said, and what follows the name, a query, is let go.
+ */
+const CLOUD_SESSION_ADDRESS =
+  /^https:\/\/claude\.ai\/code\/([A-Za-z0-9][A-Za-z0-9._-]{0,99})(?:[?#][A-Za-z0-9._~%&=+-]{0,200})?$/;
+const CLOUD_SESSION_WORDS = `${CLOUD_WORD_WORDS}, or its address at the product's page, https://claude.ai/code/ and that name`;
+const cloudSession = z
+  .string(CLOUD_SESSION_WORDS)
+  .check(
+    z.refine(
+      (value) =>
+        /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(value) || CLOUD_SESSION_ADDRESS.test(value),
+      CLOUD_SESSION_WORDS,
+    ),
+  );
+/** The name of the conversation a `cloud.session` names: the name itself, or the one its address ends with. */
+export const cloudSessionOf = (session: string | undefined): string | undefined =>
+  session === undefined ? undefined : (CLOUD_SESSION_ADDRESS.exec(session)?.[1] ?? session);
+const CLOUD_REPOSITORY_WORDS = "is a repository as owner/name";
+const cloudRepository = z
+  .string(CLOUD_REPOSITORY_WORDS)
+  .check(
+    z.regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/[A-Za-z0-9._-]{1,100}$/, CLOUD_REPOSITORY_WORDS),
+  );
+const CLOUD_WORDS = "is of the keys environment, session and repository, and no other";
+const cloudShape = {
+  environment: z.optional(cloudWord),
+  session: z.optional(cloudSession),
+  repository: z.optional(cloudRepository),
+};
+
+const secretsEnv = z.record(variable, secretName).check(z.refine(bounded, "too many"));
+const secretsFiles = z.record(workFile, secretName).check(z.refine(bounded, "too many"));
+
+/** How a conversation goes on from one session to the next. */
+export const AGENT_CONVERSATIONS = ["continuous", "daily", "weekly"] as const;
+/**
+ * Where an account's runner is: on a `machine` somebody keeps for it, or `hosted`, kept by the
+ * deployment itself for an account with no machine. Left out, a machine.
+ */
+export const AGENT_RUNS = ["machine", "hosted"] as const;
+export type AgentRuns = (typeof AGENT_RUNS)[number];
+
+/** The words `runner.json` and the settings share, each as one key reads: for the file's own schema. */
+export const SETTING_WORDS = {
+  driver: moduleName,
+  wake: z.array(moduleName).check(z.maxLength(MAX_WAKE_SOURCES)),
+  conversation: z.enum(AGENT_CONVERSATIONS),
+  secretsEnv,
+  secretsFiles,
+  /** `false` shows nothing at all; else what is shown, each part the source's own where left out. */
+  status: z.union([z.literal(false), statusShown], STATUS_WORDS),
+  gather,
+  cloud: z.strictObject(cloudShape, CLOUD_WORDS),
+} as const;
+
+/**
+ * An account's settings as the console keeps and takes them: every key may be left out, which
+ * is the default, and a key or a word under one that is not known is refused whole, so that a
+ * mistyped name is said and never dropped.
+ *
+ * - `driver`: the product's driver; `claude` where none is named.
+ * - `wake`: the wake sources beside the console's own.
+ * - `conversation`: whether the conversation goes on from one session to the next, or begins
+ *   anew when the session is idle at the day's or the week's start.
+ * - `secrets`: which secrets of the account's store a session is handed, as environment
+ *   variables (`env`) and as files of mode 600 under the desk's `work/` (`files`). Names, never
+ *   a value.
+ * - `status`: how the agent stands to whoever waits for it at a messenger (ADR-0170).
+ * - `gather`: how often what wakes nobody is handed over (ADR-0216), and what people outside
+ *   the console may cost (ADR-0354).
+ * - `cloud`: where a product works that works on its provider's machines (ADR-0381).
+ * - `runs`: where the account's runner is.
+ */
+export const agentSettingsSchema = z.strictObject({
+  driver: z.optional(SETTING_WORDS.driver),
+  wake: z.optional(SETTING_WORDS.wake),
+  conversation: z.optional(SETTING_WORDS.conversation),
+  secrets: z.optional(
+    z.strictObject({ env: z.optional(secretsEnv), files: z.optional(secretsFiles) }),
+  ),
+  status: z.optional(SETTING_WORDS.status),
+  gather: z.optional(SETTING_WORDS.gather),
+  cloud: z.optional(SETTING_WORDS.cloud),
+  runs: z.optional(z.enum(AGENT_RUNS)),
+});
+export type AgentSettings = z.infer<typeof agentSettingsSchema>;
+export type AgentSettingKey = keyof AgentSettings;
+
+/** Every setting by its key, in the order a listing says them. */
+export const AGENT_SETTING_KEYS = [
+  "runs",
+  "driver",
+  "cloud",
+  "wake",
+  "conversation",
+  "gather",
+  "status",
+  "secrets",
+] as const satisfies readonly AgentSettingKey[];
+
+/**
+ * The settings that were keys of a desk's `runner.json` before the console kept them: what a
+ * runner hands the console once, from a desk written before (ADR-0385).
+ */
+export const MOVED_SETTING_KEYS = [
+  "driver",
+  "wake",
+  "conversation",
+  "secrets",
+  "status",
+  "gather",
+  "cloud",
+] as const satisfies readonly AgentSettingKey[];
+
+/**
+ * Whose word a setting is (ADR-0385). Most are the account's own to say, as its supervisors
+ * may. Which secrets a session is handed is the account's alone, as its store is (ADR-0087):
+ * a supervisor reads the names and changes none. What bounds cost and where the account runs
+ * are its supervisors' alone (ADR-0354): the account reads them.
+ */
+export const OWN_SETTING_KEYS: readonly AgentSettingKey[] = ["secrets"];
+export const SUPERVISED_SETTING_KEYS: readonly AgentSettingKey[] = ["gather", "runs"];
+
+/** Whether a setting is `who`'s to change: the account itself, or a supervisor of it. */
+export function maySetSetting(who: "account" | "supervisor", key: AgentSettingKey): boolean {
+  return who === "account"
+    ? !SUPERVISED_SETTING_KEYS.includes(key)
+    : !OWN_SETTING_KEYS.includes(key);
+}
+
+/** The most an account's settings are, as JSON: they name a few things. */
+export const MAX_AGENT_SETTINGS_LENGTH = 32 * 1024;
+
+// What the console answers is read by a command that may be older than the console: a word it
+// does not know is passed over there, and never refuses the whole.
+const answeredLook = z.object(statusLook.shape);
+const answeredSettings = z.object({
+  driver: z.optional(SETTING_WORDS.driver),
+  wake: z.optional(SETTING_WORDS.wake),
+  conversation: z.optional(SETTING_WORDS.conversation),
+  secrets: z.optional(z.object({ env: z.optional(secretsEnv), files: z.optional(secretsFiles) })),
+  status: z.optional(
+    z.union([
+      z.literal(false),
+      z.object({
+        after: z.optional(statusAfter),
+        thinking: z.optional(answeredLook),
+        working: z.optional(answeredLook),
+        limited: z.optional(z.object(statusLimited.shape)),
+      }),
+    ]),
+  ),
+  gather: z.optional(
+    z.object({
+      every: z.optional(gatherEvery),
+      outsiders: z.optional(z.object(outsiders.shape)),
+    }),
+  ),
+  cloud: z.optional(z.object(cloudShape)),
+  runs: z.optional(z.enum(AGENT_RUNS)),
+});
+
+const count = z.int().check(z.nonnegative());
+
+/**
+ * `GET /api/v1/agents/<handle>/settings`: the account's settings as the console keeps them, a
+ * key left out being the default; how many times they were said anew, which the runner's
+ * heartbeat is answered too; whether a desk's `runner.json` was taken into them already, after
+ * which no desk's file counts for these keys; and when they were last changed, `null` for
+ * never.
+ */
+export const restAgentSettingsSchema = z.object({
+  settings: answeredSettings,
+  revision: count,
+  moved: z.boolean(),
+  updatedAt: z.nullable(z.iso.datetime()),
+});
+export type RestAgentSettings = z.infer<typeof restAgentSettingsSchema>;
+
+/**
+ * What `PATCH /api/v1/agents/<handle>/settings` takes: the keys to change, each whole, `null`
+ * for one put back to its default, a key left out staying as it is; and, where whoever asks
+ * read them first, the `revision` they read, so that a change made meanwhile is not written
+ * over.
+ */
+export const restAgentSettingsInputSchema = z.strictObject({
+  settings: z.strictObject({
+    driver: z.optional(z.nullable(SETTING_WORDS.driver)),
+    wake: z.optional(z.nullable(SETTING_WORDS.wake)),
+    conversation: z.optional(z.nullable(SETTING_WORDS.conversation)),
+    secrets: z.optional(
+      z.nullable(z.strictObject({ env: z.optional(secretsEnv), files: z.optional(secretsFiles) })),
+    ),
+    status: z.optional(z.nullable(SETTING_WORDS.status)),
+    gather: z.optional(z.nullable(SETTING_WORDS.gather)),
+    cloud: z.optional(z.nullable(SETTING_WORDS.cloud)),
+    runs: z.optional(z.nullable(z.enum(AGENT_RUNS))),
+  }),
+  revision: z.optional(count),
+});
+export type RestAgentSettingsInput = z.infer<typeof restAgentSettingsInputSchema>;
+
+/**
+ * What `POST /api/v1/agents/me/settings/moved` takes, from the account's runner: the keys a
+ * desk's `runner.json` held that the console keeps now. Taken once an account: each fills
+ * what the console holds no word of, and from then on no desk's file counts.
+ */
+export const restAgentSettingsMovedInputSchema = z.strictObject({
+  settings: z.strictObject({
+    driver: z.optional(SETTING_WORDS.driver),
+    wake: z.optional(SETTING_WORDS.wake),
+    conversation: z.optional(SETTING_WORDS.conversation),
+    secrets: z.optional(
+      z.strictObject({ env: z.optional(secretsEnv), files: z.optional(secretsFiles) }),
+    ),
+    status: z.optional(SETTING_WORDS.status),
+    gather: z.optional(SETTING_WORDS.gather),
+    cloud: z.optional(SETTING_WORDS.cloud),
+  }),
+});
+export type RestAgentSettingsMovedInput = z.infer<typeof restAgentSettingsMovedInputSchema>;
+
+/** A setting with nothing under it is none: `{}` reads as left out, so that an emptied key is the default again. */
+const isEmpty = (value: unknown): boolean =>
+  value !== null &&
+  typeof value === "object" &&
+  !Array.isArray(value) &&
+  Object.values(value).every((inner) => inner === undefined || isEmpty(inner));
+
+/**
+ * The settings with `change` taken into them: a key that is `null`, or emptied, is left out
+ * from then on, and one not named stays. Answers which keys are another than they were.
+ */
+export function changedSettings(
+  before: AgentSettings,
+  change: RestAgentSettingsInput["settings"],
+): { readonly settings: AgentSettings; readonly keys: readonly AgentSettingKey[] } {
+  const next: Record<string, unknown> = { ...before };
+  const keys: AgentSettingKey[] = [];
+  for (const key of AGENT_SETTING_KEYS) {
+    const said = change[key];
+    if (said === undefined) {
+      continue;
+    }
+    const value = said === null || isEmpty(said) ? undefined : pruned(said);
+    if (JSON.stringify(value) === JSON.stringify(before[key])) {
+      continue;
+    }
+    keys.push(key);
+    if (value === undefined) {
+      delete next[key];
+    } else {
+      next[key] = value;
+    }
+  }
+  return { settings: next as AgentSettings, keys };
+}
+
+/** A value without what is empty under it, so that the same settings are always written the same way. */
+function pruned(value: unknown): unknown {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return value;
+  }
+  const kept = Object.entries(value)
+    .filter(([, inner]) => inner !== undefined && !isEmpty(inner))
+    .map(([name, inner]) => [name, pruned(inner)] as const);
+  return Object.fromEntries(kept);
+}
+
+/**
+ * What a desk's file fills of the settings (ADR-0385): each key the console holds no word of
+ * takes the file's, and one it holds stays. Answers which keys were filled.
+ */
+export function filledSettings(
+  before: AgentSettings,
+  file: RestAgentSettingsMovedInput["settings"],
+): { readonly settings: AgentSettings; readonly keys: readonly AgentSettingKey[] } {
+  const unset: Partial<Record<AgentSettingKey, unknown>> = {};
+  for (const key of MOVED_SETTING_KEYS) {
+    if (before[key] === undefined && file[key] !== undefined) {
+      unset[key] = file[key];
+    }
+  }
+  return changedSettings(before, unset as RestAgentSettingsInput["settings"]);
+}
+
+/** A path's parts. Under `secrets.env` and `secrets.files` what follows is one name, dots and all: a file's name has them. */
+function partsOf(path: string): string[] {
+  const parts = path.split(".");
+  return parts[0] === "secrets" && parts.length > 3
+    ? [...parts.slice(0, 2), parts.slice(2).join(".")]
+    : parts;
+}
+
+/**
+ * One setting read or changed by a path of its keys with dots between, as the command and a
+ * page name one: `driver`, `gather.outsiders.day`, `secrets.env.GH_TOKEN`. `settingAt` answers
+ * what stands there, nothing where nothing does.
+ */
+export function settingAt(settings: AgentSettings, path: string): unknown {
+  let at: unknown = settings;
+  for (const part of partsOf(path)) {
+    if (at === null || typeof at !== "object" || Array.isArray(at)) {
+      return undefined;
+    }
+    at = (at as Record<string, unknown>)[part];
+  }
+  return at;
+}
+
+/**
+ * The whole of a setting's key with `value` put at `path` under it, or taken away there with
+ * `undefined`: what a change of one word sends, since a key is changed whole. Nothing for a
+ * path that names no setting.
+ */
+export function settingWith(
+  settings: AgentSettings,
+  path: string,
+  value: unknown,
+): { readonly key: AgentSettingKey; readonly whole: unknown } | undefined {
+  const [first, ...rest] = partsOf(path);
+  const key = AGENT_SETTING_KEYS.find((one) => one === first);
+  if (key === undefined || rest.some((part) => part.length === 0)) {
+    return undefined;
+  }
+  if (rest.length === 0) {
+    return { key, whole: value === undefined ? null : value };
+  }
+  const put = (under: unknown, parts: readonly string[]): unknown => {
+    const [part, ...further] = parts;
+    if (part === undefined) {
+      return value;
+    }
+    const held =
+      under !== null && typeof under === "object" && !Array.isArray(under)
+        ? { ...(under as Record<string, unknown>) }
+        : {};
+    const inner = put(held[part], further);
+    if (inner === undefined) {
+      delete held[part];
+    } else {
+      held[part] = inner;
+    }
+    return held;
+  };
+  const whole = put(settings[key], rest);
+  return { key, whole: isEmpty(whole) ? null : whole };
+}

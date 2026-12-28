@@ -196,6 +196,7 @@ const SENTENCES: Readonly<
   runner_updated: (facts, words) =>
     withAll([facts.word("from"), facts.word("to")], words.runner_updated),
   runner_changed: (_, words) => words.runner_changed,
+  settings_changed: (_, words) => words.settings_changed,
   woken: (facts, { woken: words }) => {
     switch (facts.word("woken")) {
       case "newer":

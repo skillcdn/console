@@ -1,0 +1,404 @@
+import {
+  agentPath,
+  MAX_AGENT_SETTINGS_LENGTH,
+  REST_ROUTES,
+  restAgentSettingsSchema,
+  restEventsSchema,
+  restRunnerHeartbeatSchema,
+  restTokenCreatedSchema,
+} from "@skillcdn/console/api";
+import { sql } from "drizzle-orm";
+import { beforeAll, describe, expect, it } from "vitest";
+import { drizzleOf } from "./db/client.js";
+import { agentSettings } from "./db/schema.js";
+import { type As, apiOf, bearer, boardOf, errorOf, fromPages } from "./testing/api.js";
+import { createFixtureProvider } from "./testing/fixture-provider.js";
+import { SIGN_IN_URL } from "./testing/harness.js";
+
+// An agent account's settings (ADR-0385): kept by the console, read by the account, its runner
+// and its supervisors, changed by the account or a supervisor for the keys that are theirs to
+// say, filled once from a desk's file, and counted for the heartbeat.
+// On a database of its own.
+
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider("gh")],
+  admins: ["alice", "dana"],
+  listed: ["alice", "bob", "dana"],
+});
+const { get, send, readAs, sendAs, commandOf } = apiOf(h);
+
+let alice: string;
+let bob: string;
+let dana: string;
+let mira: string;
+let otis: string;
+/** The secret of Mira's command, signed in as the account itself: her runner's one credential. */
+let command: string;
+
+const RUNNER = agentPath("me", "runner");
+const MOVED = `${agentPath("me", "settings")}/moved`;
+const at = (handle: string) => agentPath(handle, "settings");
+const kept = async (as: As, handle = "me") => await readAs(restAgentSettingsSchema, as, at(handle));
+const change = (as: As, handle: string, body: unknown) => send(as, "PATCH", at(handle), body);
+const changed = async (as: As, handle: string, settings: unknown) =>
+  restAgentSettingsSchema.parse(await (await change(as, handle, { settings })).json());
+const heartbeat = async (secret = command) =>
+  await sendAs(restRunnerHeartbeatSchema, bearer(secret), "PUT", RUNNER, {
+    state: "running",
+    reason: "started",
+    delivered: 0,
+    session: null,
+    machine: { name: "mac-mini", os: "macOS 15.1", user: "mira" },
+    runner: "0.9.0",
+    product: { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true },
+    offers: { models: [], efforts: [], steer: true, images: true, resume: true },
+    running: { model: null, effort: null },
+    sources: [],
+    usage: [],
+    reasonAt: new Date().toISOString(),
+    signIn: null,
+  });
+const rowsOf = async (): Promise<number> => {
+  const rows = await drizzleOf(h.database)
+    .select({ id: agentSettings.personId })
+    .from(agentSettings);
+  return rows.length;
+};
+
+beforeAll(async () => {
+  alice = await h.signIn("alice");
+  bob = await h.signIn("bob");
+  dana = await h.signIn("dana");
+  // Alice makes the accounts, and is whom they report to. Dana administers and stands outside
+  // their line: a supervisor too (ADR-0084). Bob sees them and supervises neither, and neither
+  // account supervises the other.
+  for (const [login, handle, name] of [
+    ["carol", "mira", "Mira"],
+    ["acme-otis", "otis", "Otis"],
+  ]) {
+    await send(alice, "POST", REST_ROUTES.agents, { host: "gh", login, handle, name });
+  }
+  mira = await h.signIn("carol");
+  otis = await h.signIn("acme-otis");
+  command = await commandOf(mira);
+});
+
+describe("an agent account's settings are the console's (ADR-0385)", () => {
+  it("are every default until somebody says one, with no row kept and nothing counted", async () => {
+    const none = { settings: {}, revision: 0, moved: false, updatedAt: null };
+    expect(await kept(bearer(command))).toEqual(none);
+    expect(await kept(alice, "mira")).toEqual(none);
+    expect((await heartbeat()).settingsRevision).toBe(0);
+    expect(await rowsOf()).toBe(0);
+  });
+
+  it("are read by the account, as me or by its handle, and by its supervisors, and by nobody else", async () => {
+    for (const [headers, handle] of [
+      [bearer(command), "me"],
+      [mira, "me"],
+      [mira, "mira"],
+      [alice, "mira"],
+      [dana, "mira"],
+    ] as const) {
+      expect((await get(headers, at(handle))).status).toBe(200);
+    }
+    // Another member who sees the account, and another agent account: not theirs to read.
+    for (const headers of [bob, otis]) {
+      const refused = await get(headers, at("mira"));
+      expect(refused.status).toBe(403);
+      expect(await errorOf(refused)).toBe("auth.forbidden");
+    }
+    // A person has no settings of an account of their own; nobody signed out reads any.
+    const person = await get(alice, at("me"));
+    expect(person.status).toBe(404);
+    expect(await errorOf(person)).toBe("agent.not_found");
+    expect((await get({}, at("mira"))).status).toBe(401);
+    expect((await get(alice, at("nobody"))).status).toBe(404);
+    // A token the account made stands in for it nowhere.
+    const helper = bearer(
+      (await sendAs(restTokenCreatedSchema, mira, "POST", REST_ROUTES.tokens, { name: "a helper" }))
+        .secret,
+    );
+    const own = await get(helper, at("me"));
+    expect(own.status).toBe(403);
+    expect(await errorOf(own)).toBe("agent.own_command");
+    expect((await get(helper, at("mira"))).status).toBe(403);
+    expect((await change(helper, "me", { settings: { driver: "codex" } })).status).toBe(403);
+    expect((await change(helper, "mira", { settings: { driver: "codex" } })).status).toBe(403);
+    expect((await kept(alice, "mira")).revision).toBe(0);
+  });
+
+  it("takes a change from the account itself, on its command or from the console's own pages, and counts each", async () => {
+    const first = await changed(bearer(command), "me", { driver: "codex", wake: ["slack"] });
+    expect(first.settings).toEqual({ driver: "codex", wake: ["slack"] });
+    expect(first.revision).toBe(1);
+    expect(first.moved).toBe(false);
+    expect(first.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect((await heartbeat()).settingsRevision).toBe(1);
+    // From its own pages, by its handle: a key named is taken whole, and the rest stays.
+    const pages = await changed(fromPages(mira), "mira", {
+      conversation: "daily",
+      secrets: { env: { GH_TOKEN: "github.token" } },
+      status: { after: 45, thinking: { emoji: ":thought_balloon:" } },
+      cloud: { environment: "env-1", repository: "acme/desk-mira" },
+    });
+    expect(pages.settings).toEqual({
+      driver: "codex",
+      wake: ["slack"],
+      conversation: "daily",
+      secrets: { env: { GH_TOKEN: "github.token" } },
+      status: { after: 45, thinking: { emoji: ":thought_balloon:" } },
+      cloud: { environment: "env-1", repository: "acme/desk-mira" },
+    });
+    expect(pages.revision).toBe(2);
+    // Said again the same, nothing changed: not counted, and no runner begins again for it.
+    const same = await changed(bearer(command), "me", { driver: "codex" });
+    expect(same.revision).toBe(2);
+    expect(same.updatedAt).toBe(pages.updatedAt);
+    // Put back with null, or emptied: left out from then on, which is the default.
+    const back = await changed(bearer(command), "me", {
+      wake: null,
+      status: {},
+      secrets: { env: {} },
+    });
+    expect(back.settings).toEqual({
+      driver: "codex",
+      conversation: "daily",
+      cloud: { environment: "env-1", repository: "acme/desk-mira" },
+    });
+    expect(back.revision).toBe(3);
+    expect((await heartbeat()).settingsRevision).toBe(3);
+    // Otis's are his own: nothing of Mira's is his.
+    expect((await kept(otis)).settings).toEqual({});
+  });
+
+  it("takes a change from a supervisor, the manager and an administrator outside the line alike, with a session from the pages or a token", async () => {
+    const byManager = await changed(fromPages(alice), "mira", { gather: { every: 30 } });
+    expect(byManager.settings.gather).toEqual({ every: 30 });
+    const byAdministrator = await changed(fromPages(dana), "mira", {
+      gather: { every: 30, outsiders: { hour: 5, day: 40 } },
+      runs: "hosted",
+      driver: "claude",
+    });
+    expect(byAdministrator.settings).toMatchObject({
+      driver: "claude",
+      gather: { every: 30, outsiders: { hour: 5, day: 40 } },
+      runs: "hosted",
+    });
+    const token = bearer(
+      (
+        await sendAs(restTokenCreatedSchema, alice, "POST", REST_ROUTES.tokens, {
+          name: "alice's agent",
+        })
+      ).secret,
+    );
+    const byToken = await changed(token, "mira", { runs: "machine" });
+    expect(byToken.settings.runs).toBe("machine");
+    // A session that does not come from the console's own pages changes nothing.
+    const foreign = await change({ cookie: alice, origin: "https://elsewhere.example" }, "mira", {
+      settings: { driver: "codex" },
+    });
+    expect(foreign.status).toBe(403);
+    expect((await change({ origin: SIGN_IN_URL }, "mira", { settings: {} })).status).toBe(401);
+    // Who changed them is on the feed, by name, with the agent a token acted as.
+    const feed = await readAs(restEventsSchema, alice, `${REST_ROUTES.events}?after=0`);
+    const last = feed.items.findLast((event) => event.kind === "person.updated");
+    expect(last?.data.fields).toEqual(["settings"]);
+    expect(last?.data.handle).toBe("mira");
+    expect(last?.agent).toBe("alice's agent");
+  });
+
+  it("refuses whole a change that names a key which is not the asker's to say", async () => {
+    const before = await kept(alice, "mira");
+    // What bounds cost and where it runs are its supervisors' alone (ADR-0354).
+    for (const settings of [
+      { gather: { every: 15 } },
+      { gather: null },
+      { runs: "hosted" },
+      { driver: "acp", gather: { outsiders: { day: 10000 } } },
+    ]) {
+      for (const [headers, handle] of [
+        [bearer(command), "me"],
+        [fromPages(mira), "mira"],
+      ] as const) {
+        const refused = await change(headers, handle, { settings });
+        expect(refused.status).toBe(403);
+        expect(await errorOf(refused)).toBe("agent.setting_supervised");
+      }
+    }
+    // Which secrets a session is handed is the account's alone (ADR-0087): a supervisor reads
+    // the names and changes none, its manager and an administrator alike.
+    for (const headers of [fromPages(alice), fromPages(dana)]) {
+      for (const settings of [
+        { secrets: { env: { NODE_OPTIONS: "anything" } } },
+        { secrets: null },
+        { driver: "codex", secrets: { files: { "x.txt": "a.b" } } },
+      ]) {
+        const refused = await change(headers, "mira", { settings });
+        expect(refused.status).toBe(403);
+        expect(await errorOf(refused)).toBe("agent.setting_own");
+      }
+    }
+    // Neither a member who supervises nobody, nor another account, changes anything.
+    for (const headers of [fromPages(bob), fromPages(otis)]) {
+      const refused = await change(headers, "mira", { settings: { driver: "codex" } });
+      expect(refused.status).toBe(403);
+      expect(await errorOf(refused)).toBe("auth.forbidden");
+    }
+    expect(await kept(alice, "mira")).toEqual(before);
+  });
+
+  it("refuses whoever read them at another revision than they stand at", async () => {
+    const read = await kept(alice, "mira");
+    await changed(bearer(command), "me", { conversation: "weekly" });
+    const stale = await change(fromPages(alice), "mira", {
+      settings: { driver: "codex" },
+      revision: read.revision,
+    });
+    expect(stale.status).toBe(409);
+    expect(await errorOf(stale)).toBe("agent.settings_changed");
+    const fresh = await change(fromPages(alice), "mira", {
+      settings: { driver: "codex" },
+      revision: read.revision + 1,
+    });
+    expect(fresh.status).toBe(200);
+  });
+
+  it("refuses what does not read, and keeps nothing of it", async () => {
+    const before = await kept(alice, "mira");
+    const names = Object.fromEntries(
+      Array.from({ length: 51 }, (_, index) => [`V${index}`, "a.b"]),
+    );
+    for (const body of [
+      null,
+      [],
+      "driver",
+      {},
+      { settings: null },
+      { settings: [] },
+      { driver: "codex" },
+      { settings: { driver: "codex" }, more: 1 },
+      { settings: { driver: "codex" }, revision: -1 },
+      { settings: { driver: "codex" }, revision: "3" },
+      { settings: { unknown: 1 } },
+      { settings: { driver: "Claude" } },
+      { settings: { driver: "--help" } },
+      { settings: { driver: ["claude"] } },
+      { settings: { driver: "a".repeat(41) } },
+      { settings: { wake: "slack" } },
+      { settings: { wake: Array.from({ length: 11 }, () => "slack") } },
+      { settings: { wake: ["../slack"] } },
+      { settings: { conversation: "hourly" } },
+      { settings: { status: true } },
+      { settings: { status: { after: 4 } } },
+      { settings: { status: { thinking: { emoji: "hourglass" } } } },
+      { settings: { status: { working: { text: "<b>busy</b>\u202e" } } } },
+      { settings: { status: { limited: { back: "back soon" } } } },
+      { settings: { status: { more: 1 } } },
+      { settings: { cloud: { environment: "--env" } } },
+      { settings: { cloud: { session: "a b" } } },
+      { settings: { cloud: { repository: "desk" } } },
+      { settings: { cloud: { repository: "../../etc/passwd" } } },
+      { settings: { cloud: { token: "x" } } },
+      { settings: { cloud: { environment: "e".repeat(101) } } },
+    ]) {
+      const refused = await change(bearer(command), "me", body);
+      expect([body, refused.status]).toEqual([body, 400]);
+      expect(await errorOf(refused)).toBe("request.invalid");
+    }
+    for (const settings of [
+      { secrets: { env: { "1BAD": "a.b" } } },
+      { secrets: { env: { GOOD: "Not A Name" } } },
+      { secrets: { env: names } },
+      { secrets: { files: { "../out": "a.b" } } },
+      { secrets: { files: { "/etc/passwd": "a.b" } } },
+      { secrets: { files: { "a/./b": "a.b" } } },
+      { secrets: { value: "hunter2" } },
+    ]) {
+      const refused = await change(bearer(command), "me", { settings });
+      expect([settings, refused.status]).toEqual([settings, 400]);
+    }
+    for (const settings of [
+      { gather: { every: 14 } },
+      { gather: { every: 1441 } },
+      { gather: { every: 30.5 } },
+      { gather: { outsiders: { hour: -1 } } },
+      { gather: { outsiders: { day: 10001 } } },
+      { gather: { outsiders: { more: 1 } } },
+      { runs: "cloud" },
+    ]) {
+      const refused = await change(fromPages(alice), "mira", { settings });
+      expect([settings, refused.status]).toEqual([settings, 400]);
+    }
+    const large = await send(bearer(command), "PATCH", at("me"), {
+      settings: { driver: "codex" },
+      pad: "x".repeat(70_000),
+    });
+    expect(large.status).toBe(413);
+    expect(await kept(alice, "mira")).toEqual(before);
+    expect(JSON.stringify(before.settings).length).toBeLessThan(MAX_AGENT_SETTINGS_LENGTH);
+  });
+
+  it("takes a desk's file once: it fills what the console holds no word of, and no desk's file counts after it", async () => {
+    // Otis has no settings yet but one a supervisor said before any runner started.
+    await changed(fromPages(alice), "otis", { gather: { every: 20 } });
+    await changed(fromPages(alice), "otis", { driver: "codex" });
+    const runner = await commandOf(otis);
+    const moved = (secret: string, settings: unknown) =>
+      send(bearer(secret), "POST", MOVED, { settings });
+    const first = restAgentSettingsSchema.parse(
+      await (
+        await moved(runner, {
+          driver: "claude",
+          wake: ["console", "slack"],
+          conversation: "daily",
+          secrets: { env: { CLAUDE_CODE_OAUTH_TOKEN: "claude.token" }, files: {} },
+          gather: { every: 60, outsiders: { day: 50 } },
+        })
+      ).json(),
+    );
+    // What the console held stays, the driver and the whole of `gather`; the rest is the file's.
+    expect(first.settings).toEqual({
+      driver: "codex",
+      gather: { every: 20 },
+      wake: ["console", "slack"],
+      conversation: "daily",
+      secrets: { env: { CLAUDE_CODE_OAUTH_TOKEN: "claude.token" } },
+    });
+    expect(first.moved).toBe(true);
+    expect(first.revision).toBe(3);
+    expect((await heartbeat(runner)).settingsRevision).toBe(3);
+    // A second desk of the same account, with another file: nothing of it is taken.
+    const second = restAgentSettingsSchema.parse(
+      await (await moved(runner, { status: false, cloud: { session: "s-1" } })).json(),
+    );
+    expect(second).toEqual(first);
+    // An account with nothing said, whose desk names none of them: marked, and nothing counted.
+    const empty = restAgentSettingsSchema.parse(await (await moved(command, {})).json());
+    expect(empty.moved).toBe(true);
+    expect(empty.revision).toBe((await kept(alice, "mira")).revision);
+    // Only the account's own runner hands a file over: its command, never a browser, a token,
+    // a supervisor or a person.
+    for (const headers of [fromPages(otis), fromPages(alice), bob]) {
+      const refused = await send(headers, "POST", MOVED, { settings: {} });
+      expect([403, 404]).toContain(refused.status);
+    }
+    expect((await send({}, "POST", MOVED, { settings: {} })).status).toBe(401);
+    // Where it runs is no key of a desk's file, and a key the file never had is refused.
+    for (const settings of [{ runs: "hosted" }, { browser: "none" }, { driver: "Bad Name" }]) {
+      expect((await moved(runner, settings)).status).toBe(400);
+    }
+    expect((await moved(runner, null)).status).toBe(400);
+  });
+
+  it("reads a document a newer release wrote, with the word it does not know passed over", async () => {
+    await drizzleOf(h.database).execute(
+      sql`update agent_settings set settings = settings || '{"later": {"a": 1}, "cloud": {"session": "s-9", "branch": "main"}}'::jsonb
+          where person_id = (select id from people where handle = 'otis')`,
+    );
+    const read = await kept(alice, "otis");
+    expect(read.settings.cloud).toEqual({ session: "s-9" });
+    expect(read.settings.driver).toBe("codex");
+    expect(Object.keys(read.settings)).not.toContain("later");
+  });
+});

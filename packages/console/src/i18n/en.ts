@@ -261,6 +261,12 @@ export const en = {
       "The account leaves as many conversations out of what is gathered for it as it may. It puts one back first.",
     "agent.too_many_writers":
       "The account said how it takes as many writers as it may. It takes its word of one back first.",
+    "agent.setting_own": "Which secrets a session is handed is the account's own to say.",
+    "agent.setting_supervised":
+      "What bounds cost, and where the account runs, is for a supervisor of the account to say.",
+    "agent.settings_changed":
+      "The settings were changed since they were read. Read them again, and say the change anew.",
+    "agent.settings_too_large": "An account's settings name a few things: these are too many.",
     "setup.not_found":
       "No setup has that code: it was never made, its day has passed, or the account's command has signed in already.",
     "secret.not_found": "The account keeps no secret of that name.",
@@ -1114,7 +1120,7 @@ export const en = {
       },
       standing: {
         name: "How it stands",
-        says: "Whether it runs and why, what it is at, and how much of its product's allowance is used, which every member who sees the account reads. The product it runs, the model and the hours chosen for it, when its product's sign-in ends, and the jobs its runner runs by itself, each with its command line, which whoever supervises it reads.",
+        says: "Whether it runs and why, what it is at, and how much of its product's allowance is used, which every member who sees the account reads. The product it runs, the model and the hours chosen for it, when its product's sign-in ends, how it is set to run, the names of the secrets a session is handed and the place of a product that works elsewhere among it, and the jobs its runner runs by itself, each with its command line, which whoever supervises it reads.",
       },
       machine: {
         name: "Its machine",
@@ -1889,6 +1895,7 @@ export const en = {
       avatar: "the avatar",
       kind: "the kind of account",
       account: "the account at a messenger",
+      settings: "the settings",
     } as Readonly<Record<string, string>>,
     event: {
       personJoined: () => "joined the board",
@@ -3106,6 +3113,7 @@ export const en = {
           runner_updated: (from: string, to: string) =>
             `The runner's command was updated, from ${from} to ${to}. The runner starts again with it.`,
           runner_changed: "The desk's runner.json changed. The runner starts again with it.",
+          settings_changed: "The account's settings changed. The runner starts again with them.",
           /** What the runner woke the agent for. */
           woken: {
             newer: (version: string, runs: string) =>

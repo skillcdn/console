@@ -44,6 +44,7 @@ GET /api/v1/agents/:handle/sessions/:id/events
 GET /api/v1/agents/:handle/sessions/:id/events/:n/text
 GET /api/v1/agents/:handle/sessions/:id/events/stream
 GET /api/v1/agents/:handle/sessions/:id/files/:file
+GET /api/v1/agents/:handle/settings
 GET /api/v1/agents/:handle/sign-ins
 GET /api/v1/agents/:handle/signals
 GET /api/v1/agents/:handle/signals/:number/files/:file
@@ -147,6 +148,7 @@ GET /api/v1/workspace/skills/rows
 GET /healthz
 GET /readyz
 PATCH /api/v1/agents/:handle
+PATCH /api/v1/agents/:handle/settings
 PATCH /api/v1/categories/:key
 PATCH /api/v1/me
 PATCH /api/v1/people/:id
@@ -173,6 +175,7 @@ POST /api/v1/agents/me/sessions
 POST /api/v1/agents/me/sessions/:id/end
 POST /api/v1/agents/me/sessions/:id/events
 POST /api/v1/agents/me/sessions/:id/files
+POST /api/v1/agents/me/settings/moved
 POST /api/v1/agents/me/signals
 POST /api/v1/agents/me/wakes
 POST /api/v1/agents/me/writers

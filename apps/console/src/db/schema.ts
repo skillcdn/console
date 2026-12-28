@@ -1,5 +1,6 @@
 import {
   AGENT_STATES,
+  type AgentSettings,
   ARTIFACT_KINDS,
   CATEGORY_COLORS,
   type ChosenNotifications,
@@ -910,6 +911,23 @@ export const agentWriters = pgTable(
     check("agent_writers_how_check", sql`${table.how} in (${sql.raw(literals(WRITER_HOWS))})`),
   ],
 );
+
+/**
+ * An agent account's settings (ADR-0385): what the account is on whichever machine its runner
+ * is, and where it has none. One small document an account, of names and never a secret, as
+ * the package's schema reads it; how many times it was said anew, which the runner's heartbeat
+ * is answered; and when a desk's `runner.json` was taken into it, after which no desk's file
+ * counts for these keys. No row is every setting at its default, and no file taken yet.
+ */
+export const agentSettings = pgTable("agent_settings", {
+  personId: uuid()
+    .primaryKey()
+    .references(() => people.id, { onDelete: "cascade" }),
+  settings: jsonb().$type<AgentSettings>().notNull(),
+  revision: integer().notNull().default(0),
+  movedAt: instant(),
+  updatedAt: instant(),
+});
 
 /**
  * A file a supervisor sent with a tell (ADR-0095): of that signal, kept with the

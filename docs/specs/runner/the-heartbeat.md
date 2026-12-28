@@ -86,12 +86,14 @@ The body:
 The console answers what the account's settings are and where the record stands:
 
 ```json
-{ "latest": 8815, "delivered": 8812, "settings": { "model": "opus", "effort": "high" }, "state": "running", "listens": 3 }
+{ "latest": 8815, "delivered": 8812, "settings": { "model": "opus", "effort": "high" }, "state": "running", "listens": 3, "settingsRevision": 5 }
 ```
 
 `latest` is the number of the newest signal of the account; `delivered` the most the console was ever told was delivered, and never more than it sent, whatever a runner says, which is where a runner that lost its own count goes on from; `settings` is what a supervisor chose, `null` each where nothing was, and where the product does not offer it any more:
 a choice is kept among what the product offers, so one that this heartbeat's `offers` do not list, where they list any, is the product's own again from then on, since a product refuses at every turn a model it does not have, another product's once the desk's driver changed say; `state` is how the console has the agent, which is `stopped` whatever the runner says while a supervisor's `stop` stands;
-`listens` is how many times the account said anew where it listens at a messenger ([ADR-0190](../../adr/messenger.md), [Wake sources](wake-sources.md)), by which the runner reads the places again where the number is another than it last read.
+`listens` is how many times the account said anew where it listens at a messenger ([ADR-0190](../../adr/messenger.md), [Wake sources](wake-sources.md)), by which the runner reads the places again where the number is another than it last read;
+`settingsRevision` is how many times the account's settings were said anew ([An agent account's settings](settings.md)), by which the runner asks for them again, and takes them between two turns, where the number is another than the one it runs with.
+A console of before 0.9 answers none, and a runner that is answered none asks for none.
 The console keeps when it last heard from the runner and claims nothing more ([ADR-0020](../../adr/runs-and-reviews.md)).
 
 A change of state is `agent.state_changed` in the workspace's feed, with `login`, `handle`, `state`, `was`, `detail`, the reason, `until` where the runner said a moment, and, for `usage_limit`, `window`, the window the limit stands in,
