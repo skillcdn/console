@@ -98,8 +98,13 @@ const PICTURE_ENDINGS: Readonly<Record<string, string>> = {
 };
 
 type Json = Record<string, unknown>;
-/** What one call said of its turn: that it completed, with what it read, or why it failed. */
+/**
+ * What one call said: whether it printed the thread, a `thread.started` line of its own and no
+ * other line, since the product prints the thread before it asks for a turn (ADR-0382); and of
+ * its turn, that it completed, with what it read, or why it failed.
+ */
 interface Turn {
+  opened: boolean;
   done: boolean;
   failed?: string;
   tokens?: TurnTokens | undefined;
@@ -301,6 +306,7 @@ function sessionOf(
     }
     switch (event.type) {
       case "thread.started": {
+        turn.opened = true;
         const id = word(typeof event.thread_id === "string" ? event.thread_id : undefined);
         if (id === undefined) {
           return;
@@ -431,9 +437,8 @@ function sessionOf(
       effort: effortOf(),
       pictures,
     });
-    const turn: Turn = { done: false };
+    const turn: Turn = { opened: false, done: false };
     began = false;
-    let heard = false;
     let mine: Child;
     try {
       mine = host.spawn(host.command, args, { cwd: folder?.path ?? host.cwd, env: {} });
@@ -447,7 +452,6 @@ function sessionOf(
     try {
       let leaving = false;
       for await (const line of mine.lines) {
-        heard = true;
         read(line, messages.length, turn);
         if (!leaving && (turn.done || turn.failed !== undefined)) {
           // The turn is over, and the call with it: one that stays is ended, so that the
@@ -493,7 +497,7 @@ function sessionOf(
             { seen: false },
           ),
         );
-      } else if (heard) {
+      } else if (turn.opened) {
         // The thread was open as the call was ended: sent or not, nothing tells (ADR-0384).
         emit(...messages.map((): DriverEvent => ({ type: "outcome_unknown", what: "" })));
       }
@@ -532,7 +536,7 @@ function sessionOf(
     if (saysUsageLimit(written)) {
       return limited(shown);
     }
-    if (!heard && thread !== undefined && thread !== host.named && NO_THREAD.test(written)) {
+    if (!turn.opened && thread !== undefined && thread !== host.named && NO_THREAD.test(written)) {
       // The provider keeps no such thread, and nothing was sent: said, and a new one begun
       // with the same message, as the `codex` driver begins one. A thread the account's
       // settings name is theirs to mend, and is refused as it is below.
@@ -540,8 +544,8 @@ function sessionOf(
       thread = undefined;
       return "anew";
     }
-    if (!heard && !TURN_ASKED.test(written)) {
-      // It printed nothing, no thread among it: a turn is asked for on an open thread alone,
+    if (!turn.opened && !TURN_ASKED.test(written)) {
+      // It printed no thread, whatever else it printed: a turn is asked for on an open thread alone,
       // so none was, and the message is the runner's to send again. Its words say why, an
       // argument it does not take or a thread it could not open among them.
       return cannot(

@@ -41,12 +41,13 @@ What it had printed by then tells, in three ways ([ADR-0384](../../adr/agent-ses
 | The call ended | The message | The driver |
 |---|---|---|
 | after `turn.started` | was taken: a turn began with it | says `taken` as that line is printed, once for each message of the call |
-| having printed nothing | was not sent: a turn is asked for on an open thread alone, and the product prints the thread before it asks | goes by the product's words: holds the message, begins a thread anew, or says why it cannot go on ([below](#a-message-that-was-not-sent)) |
+| having printed no thread | was not sent: a turn is asked for on an open thread alone, and the product prints the thread before it asks | goes by the product's words: holds the message, begins a thread anew, or says why it cannot go on ([below](#a-message-that-was-not-sent)) |
 | with the thread printed and no `turn.started` | may have been sent | says `outcome_unknown` for each message, with the product's words, and the session goes on |
 
 Each was seen with the real product, the command ended by the trial at that point and the thread asked afterwards what it had been told.
 Ended before it printed anything, the message had not reached the thread; ended the moment the thread was printed, it had not; ended 450 ms after that, before `turn.started`, it had.
-A call that printed nothing and names the step that asks for a turn (`turn/start`) in its last words is read as the third row all the same; none was seen.
+A call that printed no thread and names the step that asks for a turn (`turn/start`) in its last words is read as the third row all the same; none was seen.
+The thread printed is a `thread.started` line of that call, and no other line: a notice of the command's own on its standard output, of which none was seen, opens nothing.
 
 What the product says of an environment or a thread it could not open reads `request outcome may be unknown`, and is the second row: it says so of the thread, no turn was asked for, and nothing was sent.
 Read as the third, every signal of a desk whose `runner.json` names an environment wrongly would be counted delivered.

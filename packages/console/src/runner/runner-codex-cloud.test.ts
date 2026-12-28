@@ -51,10 +51,16 @@ function cloud(
       [...world.threads.values()].flatMap((thread) => thread.turns.map((turn) => turn.text)),
   };
 }
-/** Waits until a turn is over on the record of the session begun `index`th. */
-const turnOver = (made: { readonly console: FakeConsole }, index: number): Promise<void> =>
-  until(`a turn of session ${index} to be over`, () =>
-    made.console.record(index).includes("status: The turn completed."),
+/**
+ * Waits until so many turns are over on the record, in whichever session: a product that
+ * could not go on ended one, and how many sessions a message then takes is the machine's pace.
+ */
+const turnsOver = (made: { readonly console: FakeConsole }, turns: number): Promise<void> =>
+  until(
+    `${turns} turns to be over`,
+    () =>
+      [...made.console.kept.values()].flat().filter((event) => event.text === "The turn completed.")
+        .length >= turns,
   );
 /** How many times a word stands in what the provider took. */
 const times = (turns: readonly string[], word: string): number =>
@@ -166,7 +172,7 @@ describe.concurrent("a message whose turn began, under the codex-cloud driver", 
       await until("the second to wait with the driver", () => sent.length === 2);
       calls()[0]?.finish("A is deployed");
       await until("the second to be taken", () => made.saved.at(-1)?.delivered === 2);
-      await turnOver(made, 2);
+      await turnsOver(made, 1);
       // Three calls: the first's turn, the refusal, and the second's turn after the cool-down.
       expect(calls()).toHaveLength(3);
       expect(times(turns(), "DEPLOY-A")).toBe(1);
@@ -199,7 +205,7 @@ describe.concurrent("a message whose turn began, under the codex-cloud driver", 
       thread.active = false;
     }
     await until("the second to be taken", () => made.saved.at(-1)?.delivered === 2);
-    await turnOver(made, 2);
+    await turnsOver(made, 1);
     expect(times(turns(), "DEPLOY-A")).toBe(1);
     expect(times(turns(), "ASK-B")).toBe(1);
   });
@@ -329,7 +335,7 @@ describe.concurrent("a conversation that runner.json names, under the codex-clou
     expect(made.saved.at(-1)?.conversation).toBe(named.id);
     made.console.signal({ kind: "reset", text: "Begin anew." });
     await until("a second call", () => calls().length === 2);
-    await turnOver(made, 2);
+    await turnsOver(made, 2);
     // A thread of its own, in the same environment: the one named holds the first turn alone.
     expect(calls()[1]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "--env", ENVIRONMENT]);
     expect(calls()[1]?.input).toContain("this is a new conversation");
@@ -425,5 +431,41 @@ describe.concurrent("signals in doubt, however many, under the codex-cloud drive
     expect(text).toContain("Whether you took #2-#61 is not known");
     expect(text).toContain("console agent signals me --json --before 62 --limit 60\n");
     expect(text).not.toContain("Signal 2.");
+  });
+});
+
+// "The thread was printed" is a `thread.started` line of the call, and no other line
+// (ADR-0382): a notice of the command's own ahead of a refusal makes nothing unknown.
+describe.concurrent("a refusal behind a line that is no thread, under the codex-cloud driver", () => {
+  it("leaves the signal the runner's to send again, and counts nothing delivered", async ({
+    setup,
+  }) => {
+    const world = codexCloud({ environments: [ENVIRONMENT] });
+    const { driver, calls } = cloud(
+      {
+        spawn: (command, args, options) => {
+          const child = world.spawn(command, args, options);
+          return args[0] !== "exec"
+            ? child
+            : {
+                ...child,
+                lines: (async function* () {
+                  yield "A newer version of the command is there.";
+                  yield* child.lines;
+                })(),
+              };
+        },
+        cloud: { environment: "env-mistyped" },
+      },
+      world,
+    );
+    const made = setup({ ships: driver, config: { driver: "codex-cloud" }, coolDownMs: 20 });
+    made.console.signal({ text: "Deploy it." });
+    // Tried again after the cool-down, as what a product refused is.
+    await until("a second try", () => calls().length >= 2);
+    expect(made.saved.at(-1)?.delivered ?? 0).toBe(0);
+    expect(made.saved.at(-1)?.unsure).toBeUndefined();
+    expect(made.console.lines("outcome_unknown")).toEqual([]);
+    expect(calls()[1]?.input).toContain("Deploy it.");
   });
 });

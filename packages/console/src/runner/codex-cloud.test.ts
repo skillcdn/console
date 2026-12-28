@@ -747,6 +747,74 @@ describe("the codex-cloud driver", () => {
     }
   });
 
+  describe("a line on the standard output that is no thread", () => {
+    /** The stand-in's command with a notice of its own ahead of whatever it prints. */
+    const noticed = (world: World): DriverHost["spawn"] => {
+      return (command, args, options) => {
+        const child = world.spawn(command, args, options);
+        return args[0] !== "exec"
+          ? child
+          : {
+              ...child,
+              lines: (async function* () {
+                yield "A newer version of the command is there.";
+                yield* child.lines;
+              })(),
+            };
+      };
+    };
+
+    it("does not make a refusal a message of which nothing tells: the thread was not printed", async () => {
+      const world = codexCloud({ environments: [ENVIRONMENT] });
+      const { session, events, read, lines, count } = started({
+        on: world,
+        host: { spawn: noticed(world), cloud: { environment: "env-mistyped" } },
+      });
+      await session.send(message("One."));
+      await read;
+      // Nothing was sent, and the message is the runner's to send again.
+      expect(count("outcome_unknown")).toBe(0);
+      expect(lines()).toEqual(["turn_refused"]);
+      expect(events).toContainEqual({ type: "cannot_go_on", state: "failed", reason: "start" });
+      expect(world.threads.size).toBe(0);
+    });
+
+    it("does not keep a thread the provider has no more from being begun anew", async () => {
+      const world = codexCloud({ environments: [ENVIRONMENT] });
+      const { session, lines, count, calls } = started({
+        on: world,
+        host: { spawn: noticed(world) },
+        start: { resume: "0199c4d8-0000-7000-8000-00000000beef" },
+      });
+      await session.send(message("One."));
+      await until("the turn's end", () => count("turn_completed") === 1);
+      expect(count("outcome_unknown")).toBe(0);
+      expect(lines()).toContain("conversation_anew");
+      expect(calls()).toHaveLength(2);
+      expect([...world.threads.values()][0]?.turns.map((turn) => turn.text)).toEqual(["One."]);
+    });
+
+    it("leaves a call that was stopped before its thread as one that sent nothing", async () => {
+      const world = codexCloud({ environments: [ENVIRONMENT] });
+      // The call says its notice and no more: no thread is printed when the session is stopped.
+      const { session, read, count, calls } = started({
+        on: world,
+        host: {
+          spawn: (command, args, options) => {
+            const child = noticed(world)(command, args, options);
+            return args[0] === "exec" ? { ...child, end: () => undefined } : child;
+          },
+        },
+      });
+      await session.send(message("One."));
+      await until("the call", () => calls().length === 1);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await session.stop();
+      await read;
+      expect(count("outcome_unknown")).toBe(0);
+    });
+  });
+
   it("goes on with the thread after a message of which nothing tells", async () => {
     const { world, session, calls, count } = started();
     world.next({ lost: "Error: stream closed before the turn was accepted" });
