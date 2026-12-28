@@ -508,23 +508,25 @@ describe("the codex-cloud driver", () => {
         },
       }),
     );
-    // Once, for as long as the runner runs: a session after says it no more.
-    const said: string[] = [];
-    const next = at.driver.start({
-      cwd: DESK,
-      env: {},
-      model: null,
-      effort: null,
-      resume: kept.id,
-    });
-    void (async () => {
-      for await (const event of next.events) {
-        said.push(event.type === "event" ? String(event.data?.line) : event.type);
-      }
-    })();
-    await next.send(message("Go on."));
-    await until("the turn's end", () => said.includes("turn_completed"));
-    expect(said).not.toContain("session_not_used");
+    // Once for each conversation it goes on with, for as long as the runner runs: a session
+    // after says it no more of the same one, and says it of another.
+    const saidIn = async (resume: string): Promise<string[]> => {
+      const said: string[] = [];
+      const next = at.driver.start({ cwd: DESK, env: {}, model: null, effort: null, resume });
+      void (async () => {
+        for await (const event of next.events) {
+          said.push(event.type === "event" ? String(event.data?.line) : event.type);
+        }
+      })();
+      await next.send(message("Go on."));
+      await until("the turn's end", () => said.includes("turn_completed"));
+      return said.filter((line) => line === "session_not_used");
+    };
+    const other = world.thread();
+    expect(await saidIn(kept.id)).toEqual([]);
+    expect(await saidIn(other.id)).toEqual(["session_not_used"]);
+    expect(await saidIn(other.id)).toEqual([]);
+    expect(await saidIn(kept.id)).toEqual([]);
   });
 
   it.each([

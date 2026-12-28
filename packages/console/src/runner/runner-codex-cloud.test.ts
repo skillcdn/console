@@ -787,8 +787,6 @@ describe.concurrent("the model a thread was begun with, under the codex-cloud dr
   });
 });
 
-// A call that prints nothing and does not end holds nothing up for ever (ADR-0382): an
-// interrupt ends it, which the record says, and what it was handed is the runner's again.
 // A thread keeps the model it began with (ADR-0382): what the console is told the agent runs is
 // that model, whatever was chosen since, in the session as it begins and with every heartbeat.
 describe.concurrent("the model the console is told of, under the codex-cloud driver", () => {
@@ -851,6 +849,8 @@ describe.concurrent("the model the console is told of, under the codex-cloud dri
   });
 });
 
+// A call that prints nothing and does not end holds nothing up for ever (ADR-0382): an
+// interrupt ends it, which the record says, and what it was handed is the runner's again.
 describe.concurrent("a call that names no thread, under the codex-cloud driver", () => {
   /** A driver whose n-th call of a turn opens and says nothing, as the real one does for half a minute. */
   const slowAt = (nth: number, world = codexCloud({ environments: [ENVIRONMENT] })) => {
