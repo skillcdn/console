@@ -301,3 +301,23 @@ export async function setWorkspaceState(
     await told(tx, id);
   });
 }
+
+/**
+ * Writes down that a workspace was asked something at `now`, and tells it on a channel of its
+ * own, so that whoever works for the workspaces works for this one soon. Not a change of the
+ * registry, and not told as one: no process reads it again for this. Whoever calls it keeps to
+ * once a minute a workspace.
+ */
+export async function noteWorkspaceActive(
+  control: ControlDatabase,
+  id: string,
+  now: Date,
+): Promise<void> {
+  await controlDrizzleOf(control).transaction(async (tx) => {
+    await tx
+      .update(controlWorkspaces)
+      .set({ lastActiveAt: now })
+      .where(eq(controlWorkspaces.id, id));
+    await tx.execute(sql`select pg_notify(${WORKSPACE_AWAKE_CHANNEL}, ${id})`);
+  });
+}

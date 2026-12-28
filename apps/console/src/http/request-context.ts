@@ -51,7 +51,7 @@ export function loggedPath(path: string): string {
 }
 
 /** The address of the peer on the socket. Absent when the app is called without a socket (tests). */
-function peerAddressOf(env: unknown): string | undefined {
+export function peerAddressOf(env: unknown): string | undefined {
   if (typeof env !== "object" || env === null || !("incoming" in env)) {
     return undefined;
   }

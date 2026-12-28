@@ -1,0 +1,221 @@
+import { setTimeout as sleep } from "node:timers/promises";
+import { systemClock } from "../adapters/system-clock.js";
+import { ConfigError, type WorkspacesConfig } from "../config/config.js";
+import { createControlDatabase } from "../db/control/client.js";
+import { getControlSchemaStatus } from "../db/control/migrate.js";
+import { noteWorkspaceActive } from "../db/control/workspaces.js";
+import { createClientAddressResolver } from "../http/client-address.js";
+import { startServer } from "../http/server.js";
+import type { Logger } from "../logger.js";
+import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
+import { checkSkillsDirectory, webRootOf } from "../roles/api.js";
+import { shutdownSignal, untilStopped } from "../stop.js";
+import { APP_NAME } from "../version.js";
+import { createFront, type FrontOptions } from "./front.js";
+import { frontDoorHostOf } from "./host.js";
+import { openRegistry, type RegistryOptions, type WorkspaceRegistry } from "./registry.js";
+import { createUnits, type UnitsOptions, WorkspaceUnserved } from "./units.js";
+
+// The `api` role of a deployment that holds several workspaces (ADR-0360, ADR-0361): one HTTP
+// server for all of them, routed by host, over the registry in memory and a unit for each
+// workspace someone asks something of.
+
+/** How long until the control database is asked again, while the registry could not be read at the start. */
+const OPEN_AGAIN_AFTER_MS = 2_000;
+/** How often at most it is said that it could not. */
+const OPEN_SAID_EVERY_MS = 30_000;
+
+export interface WorkspacesApiOptions {
+  /**
+   * What answers at the deployment's own origin: where people sign in and choose a workspace.
+   * Left out, nothing is there.
+   */
+  readonly frontDoor?: FrontOptions["frontDoor"];
+  /** Resolves with what ends the process: what the entry point heard of a stop signal, or a test's own word. Listened for here where left out. */
+  readonly until?: Promise<string> | undefined;
+  /** Told the port once the server listens. For tests. */
+  readonly onListening?: ((port: number) => void) | undefined;
+  /** The registry's and the units' own times, which a test shortens. */
+  readonly registry?:
+    | Pick<RegistryOptions, "refreshEveryMs" | "reconnectDelayMs" | "askEveryMs" | "answerWithinMs">
+    | undefined;
+  readonly units?:
+    | Pick<UnitsOptions, "clock" | "sweepEveryMs" | "failedForMs" | "build">
+    | undefined;
+  readonly openAgainAfterMs?: number | undefined;
+}
+
+/**
+ * The host of the deployment's own origin, where its front door is. An address in numbers names
+ * no origin a workspace's could stand beside, and is a setting to fix.
+ */
+export function frontHostOf(config: WorkspacesConfig): string {
+  const host = frontDoorHostOf(config.auth.publicUrl);
+  if (host === undefined) {
+    throw new ConfigError([
+      "PUBLIC_URL: with CONTROL_DATABASE_URL it is the deployment's own origin, beside which each workspace has one: a name, never an address in numbers",
+    ]);
+  }
+  return host;
+}
+
+/**
+ * The composition root of the `api` role where the deployment names a control database: reads
+ * what the process holds once, opens the registry, serves every workspace by its host, and owns
+ * shutdown. It listens before the control database has answered, so that a platform's probes
+ * are answered while it waits; it is ready once the registry is read. Resolves when the process
+ * has shut down cleanly.
+ */
+export async function runWorkspacesApi(
+  config: WorkspacesConfig,
+  logger: Logger,
+  options: WorkspacesApiOptions = {},
+): Promise<void> {
+  if (config.worker.inProcess) {
+    throw new ConfigError([
+      "WORKER_IN_PROCESS: not read with CONTROL_DATABASE_URL in this build: the api role serves the workspaces and carries no worker's job for them",
+    ]);
+  }
+  const host = frontHostOf(config);
+  // What the entry point listened for before this module was loaded (stop.ts), as a console's
+  // api is handed it: a signal that comes while the role still starts ends it once it has
+  // started.
+  const stopped = options.until ?? shutdownSignal();
+  const web = await webRootOf(config, logger);
+  await checkSkillsDirectory(config, logger);
+  if (config.auth.previousSecret !== undefined) {
+    // A rotation under way (ADR-0127): said at every start, as a console says it.
+    logger.warn(
+      "a previous secret is read beside the current one: run migrate reseal, then take AUTH_SECRET_PREVIOUS out",
+    );
+  }
+  const control = createControlDatabase({
+    connectionString: config.control.url,
+    ca: config.database.ca,
+    applicationName: `${APP_NAME}-api`,
+  });
+  // One thread of previews for every unit (ADR-0287), started by the first picture drawn.
+  const previews = new Previews({ worker: PREVIEW_WORKER, logger });
+  let registry: WorkspaceRegistry | undefined;
+  const units = createUnits({
+    config,
+    logger,
+    shared: { web, previews },
+    noteActive: (id, now) => noteWorkspaceActive(control, id, now),
+    // What no workspace's session may reach but its own: asked of the registry in memory.
+    databases: () => registry?.all().map((one) => one.databaseName) ?? [],
+    ...options.units,
+  });
+
+  /** What a readiness probe is told until the registry is read. */
+  let waitingFor = "control_unreachable";
+  const stopping = new AbortController();
+  const openAgainAfterMs = options.openAgainAfterMs ?? OPEN_AGAIN_AFTER_MS;
+
+  /** Reads the registry, again and again until the control database gives it or the process ends. */
+  const open = async (): Promise<void> => {
+    let saidAt: number | undefined;
+    const say = (words: string, said: Record<string, unknown>): void => {
+      const now = systemClock.now().getTime();
+      if (saidAt === undefined || now - saidAt >= OPEN_SAID_EVERY_MS) {
+        saidAt = now;
+        logger.warn(said, words);
+      }
+    };
+    while (!stopping.signal.aborted) {
+      const schema = await getControlSchemaStatus(control);
+      if (!schema.current) {
+        waitingFor = (await control.ping()) ? "control_schema_behind" : "control_unreachable";
+        say(
+          "the control database does not answer, or is behind this build's schema: no workspace is served until migrate has run over it",
+          { expected: schema.expected },
+        );
+      } else {
+        try {
+          const opened = await openRegistry({
+            control,
+            connectionString: config.control.url,
+            ca: config.database.ca,
+            logger,
+            ...options.registry,
+          });
+          if (stopping.signal.aborted) {
+            await opened.close();
+            return;
+          }
+          opened.onChange((changes) => units.changed(changes));
+          registry = opened;
+          logger.info({ workspaces: opened.all().length }, "the registry of workspaces is read");
+          return;
+        } catch (error) {
+          waitingFor = "control_unreachable";
+          say("the registry of workspaces could not be read: no workspace is served until it is", {
+            err: error,
+          });
+        }
+      }
+      await sleep(openAgainAfterMs, undefined, { signal: stopping.signal }).catch(() => undefined);
+    }
+  };
+  const opening = open();
+
+  const front = createFront({
+    host,
+    workspaceOf: async (named) => {
+      if (registry === undefined) {
+        throw new WorkspaceUnserved("unread", Math.max(1, Math.ceil(openAgainAfterMs / 1000)));
+      }
+      return registry.byHost(named);
+    },
+    units,
+    addresses: createClientAddressResolver({
+      trustedProxies: config.http.trustedProxies,
+      header: config.http.clientIpHeader,
+    }),
+    ready: async () =>
+      registry === undefined ? { ready: false, status: waitingFor } : { ready: true },
+    frontDoor: options.frontDoor,
+  });
+
+  let server: Awaited<ReturnType<typeof startServer>>;
+  try {
+    server = await startServer({
+      fetch: front.fetch,
+      host: config.http.host,
+      port: config.http.port,
+      keepAliveMs: config.http.keepAliveMs,
+      requestTimeoutMs: config.http.requestTimeoutMs,
+      logger,
+    });
+  } catch (error) {
+    // The port could not be taken: nothing stays open behind a process that did not start.
+    stopping.abort();
+    await opening;
+    await registry?.close();
+    await units.close();
+    await previews.close();
+    await control.close();
+    throw error;
+  }
+  logger.info(
+    { host: config.http.host, port: server.port, front: host },
+    "api listening for the workspaces of the deployment",
+  );
+  options.onListening?.(server.port);
+
+  const signal = await untilStopped(stopped);
+  logger.info({ signal }, "shutting down");
+  // Readiness fails from here on, no request is let into a unit, and every unit lets its streams
+  // go; the server stops accepting, and requests in flight finish. Then the units close, each
+  // its pool last, and after them what the process held for all of them.
+  stopping.abort();
+  front.drain();
+  units.drain();
+  await server.close(config.http.shutdownGraceMs);
+  await units.close();
+  await opening;
+  await registry?.close();
+  await previews.close();
+  await control.close();
+  logger.info("shutdown complete");
+}

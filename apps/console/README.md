@@ -230,18 +230,22 @@ src/
                  what it is told on the command line and the one name it answers by in
                  preview-plugins.ts), and `pnpm dev`, the same with the pages served from their
                  sources by Vite in front of it (live-pages.ts); not compiled
-  tenancy/       a deployment that holds several workspaces (ADR-0363, ADR-0364), and the only
+  tenancy/       a deployment that holds several workspaces (ADR-0360 to ADR-0364), and the only
                  place that reaches db/control/: host.ts (the host a request names, read
                  strictly), registry.ts (the workspaces as a process holds them: in memory, read
                  again when told and on a timer), keys.ts (what a workspace's row keeps sealed,
                  drawn and opened), provision.ts (the making of a workspace, every right read
-                 back), check.ts and admin.ts (`admin workspace new | list | check`), roles.ts
-                 (the image's roles over a control database), rollout.ts (`migrate` over every
-                 workspace, ADR-0369), unit-config.ts (one workspace as a role reads a console),
-                 rotation.ts (the rotation of one workspace's own secret), worker.ts (the
-                 jobs of the workspaces in use, and a pass over the quiet ones), front-door.ts
-                 (the origin of PUBLIC_URL: the provider's flow run once for every workspace,
-                 ADR-0362) and tickets.ts (the ticket it hands a workspace, sealed and opened)
+                 back), check.ts and admin.ts (`admin workspace new | list | check`), units.ts
+                 (the units a process keeps, one a workspace in use: built on the first
+                 request, closed when unused), front.ts (what answers every request: the
+                 probes, then the host's workspace, or nothing), serve.ts (the api role over
+                 them), roles.ts (the image's roles over a control database), rollout.ts
+                 (`migrate` over every workspace, ADR-0369), unit-config.ts (one workspace as a
+                 role reads a console), rotation.ts (the rotation of one workspace's own
+                 secret), worker.ts (the jobs of the workspaces in use, and a pass over the
+                 quiet ones), front-door.ts (the origin of PUBLIC_URL: the provider's flow
+                 run once for every workspace, ADR-0362) and tickets.ts (the ticket it hands
+                 a workspace, sealed and opened)
   errors.ts      the base class of errors that cross a boundary, with their stable code
   version.ts     what the process calls itself
 web/             the default UI: one page that mounts the package's composition, built by Vite into
@@ -334,6 +338,10 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   `verify` and `admin list`, `grant` and `revoke` with the workspace named and refused without, and the operator's record without a login.
   `src/tenancy/worker.int.test.ts` runs the `worker` over three workspaces, reading what a job did from each one's own database: the awake one keeps its jobs, the quiet one gets its pass and no pool, the suspended one nothing;
   a notification wakes one at once and ten minutes of a clock the test moves put it back; one whose database is away keeps no other waiting; one behind the build's schema gets no job; and no session is left once it is closed.
+- `src/tenancy/serve.int.test.ts` runs the `api` role over a deployment of three workspaces and asks it over a socket, naming a host ([ADR-0361](../../docs/adr/workspaces.md)):
+  each host answered from its own database as its own role, one build for many first requests, a unit closed when unused and when the process keeps as many as it may, a suspended workspace, one taken away under an open stream, one behind the schema and one whose role reaches what is not its own refused alone;
+  the headers a stranger sends, a proxy's forwarded host, the control database away, a start before `migrate`, and no session left at any database after the shutdown.
+  `src/tenancy/units.test.ts` and `src/tenancy/front.test.ts` hold the same rules without a database, over units a test makes, and `src/tenancy/boundary.test.ts` reads the sources for an import of the control database, the registry or the units from outside `src/tenancy/`.
 - `src/tenancy/front-door.int.test.ts` signs people in through the front door at two workspaces, each over a database provisioning made, with browsers that carry their cookies from hop to hop ([ADR-0362](../../docs/adr/workspaces.md)):
   the refusals of a ticket sealed for another workspace, read before, presented without the cookie of the browser that asked, past its minute, and sealed with a workspace's own secret;
   a workspace not served, a page to come back to that leaves the workspace, a provider's answer in another browser, a person not listed, the same person at both, the command's sign-in, and no ticket in any line logged.
@@ -395,6 +403,7 @@ The generator knows no trigger: the one that keeps the operator's record written
 The two sets never meet: each has its own table of what was applied and its own lock, and `migrate` applies the control database's where the deployment names one.
 A test file of a deployment that holds several workspaces starts from `deploymentOf` or `workspacesOf` (`src/testing/workspaces.ts`): a control database of the file's own under a role that is no superuser, the workspaces made as the operator's word makes them, and every role and database taken away at the end.
 Making a workspace runs every migration of the board, some seconds each: a file makes as few as it needs.
+`serveWorkspaces` (`src/testing/workspaces-api.ts`) runs the `api` role over such a deployment in the test's process and asks it by host, and `tokenIn` (`src/testing/workspace-people.ts`) lets a member into one workspace as a sign-in does and answers their token.
 
 ## Data model
 

@@ -1,0 +1,667 @@
+import { randomBytes } from "node:crypto";
+import { pino } from "pino";
+import { describe, expect, it, vi } from "vitest";
+import { type Config, holdsWorkspaces, loadDeployment } from "../config/config.js";
+import type { WorkspaceRow } from "../db/control/workspaces.js";
+import type { SessionReach } from "../db/queries/separation.js";
+import type { ApiUnit, ApiUnitShared } from "../roles/api.js";
+import { drawWorkspaceKeys, openWorkspaceKeys } from "./keys.js";
+import {
+  createUnits,
+  reachAmiss,
+  type UnitsOptions,
+  unitConfigOf,
+  WorkspaceUnserved,
+} from "./units.js";
+
+// The units a process keeps (ADR-0360), over units a test makes: one build however many ask,
+// what closes one, and that a request is never handed a unit on its way out. What a unit reads
+// of its own database before it serves is tried over real ones (serve.int.test.ts).
+
+const CONTROL_DATABASE_URL = "postgres://control_role:not-a-real-password@db.internal:5432/control";
+
+function configOf(more: Record<string, string> = {}) {
+  const loaded = loadDeployment(
+    {
+      CONTROL_DATABASE_URL,
+      PUBLIC_URL: "https://console.example.com",
+      AUTH_SECRET: "an-auth-secret-of-at-least-32-characters",
+      GITHUB_CLIENT_ID: "client-id-of-the-app",
+      GITHUB_CLIENT_SECRET: "client-secret-of-the-app",
+      SHUTDOWN_GRACE_SECONDS: "1",
+      ...more,
+    },
+    () => {
+      throw new Error("no file expected");
+    },
+  );
+  if (!holdsWorkspaces(loaded)) {
+    throw new Error("the test's configuration names no control database");
+  }
+  return loaded;
+}
+
+const config = configOf();
+
+let made = 0;
+function rowOf(slug: string, over: Partial<WorkspaceRow> = {}): WorkspaceRow {
+  made += 1;
+  const keys = drawWorkspaceKeys(config);
+  return {
+    id: `0193f2a0-0000-7000-8000-${String(made).padStart(12, "0")}`,
+    slug,
+    name: slug,
+    host: `${slug}.console.example.com`,
+    databaseName: `cw_${randomBytes(8).toString("hex")}`,
+    databasePasswordSealed: keys.databasePasswordSealed,
+    databaseUrlSealed: null,
+    secretSealed: keys.secretSealed,
+    secretPreviousSealed: null,
+    blobPrefix: `w/${slug}/`,
+    state: "active",
+    schemaVersion: null,
+    migratedAt: null,
+    createdAt: new Date(0),
+    lastActiveAt: null,
+    ...over,
+  };
+}
+
+interface Built {
+  readonly config: Config;
+  readonly shared: ApiUnitShared;
+  readonly unit: ApiUnit;
+  /** What happened to it, in order. */
+  readonly did: string[];
+}
+
+/** Units over a build a test holds: each build waits for `release` where one is given. */
+function unitsOf(
+  over: Partial<UnitsOptions> & {
+    readonly config?: ReturnType<typeof configOf>;
+    readonly gate?: () => Promise<void>;
+    readonly fails?: () => boolean;
+  } = {},
+) {
+  let at = 1_000_000;
+  const builds: Built[] = [];
+  const lines: Record<string, unknown>[] = [];
+  const logger = pino(
+    { level: "info" },
+    { write: (line: string) => void lines.push(JSON.parse(line) as Record<string, unknown>) },
+  );
+  const units = createUnits({
+    config: over.config ?? config,
+    logger,
+    clock: { now: () => new Date(at) },
+    sweepEveryMs: 0,
+    build: async (unitConfig, _logger, shared = {}) => {
+      await over.gate?.();
+      if (over.fails?.() === true) {
+        throw new Error("the unit could not be built");
+      }
+      const did: string[] = [];
+      const unit: ApiUnit = {
+        fetch: () => new Response(unitConfig.workspace.name),
+        signIn: [],
+        drain: () => void did.push("drain"),
+        close: async () => void did.push("close"),
+      };
+      builds.push({ config: unitConfig, shared, unit, did });
+      return unit;
+    },
+    ...over,
+  });
+  return {
+    units,
+    builds,
+    lines,
+    pass: (ms: number) => {
+      at += ms;
+    },
+  };
+}
+
+/** A gate a test opens. */
+function gateOf() {
+  let open: () => void = () => undefined;
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { wait: () => opened, open };
+}
+
+const unserved = async (entering: Promise<unknown>): Promise<WorkspaceUnserved> => {
+  try {
+    await entering;
+  } catch (error) {
+    if (error instanceof WorkspaceUnserved) {
+      return error;
+    }
+    throw error;
+  }
+  throw new Error("expected the workspace not to be served");
+};
+
+/** Waits until a unit has been told to let its streams go, and has closed or not yet. */
+const did = (built: Built | undefined, what: readonly string[]): Promise<void> =>
+  vi.waitFor(() => expect(built?.did).toEqual(what));
+
+describe("the configuration of a workspace's unit", () => {
+  it("is the deployment's, with what is the workspace's own in place of it", () => {
+    const deployment = configOf({
+      WORKSPACE_POOL_MAX: "3",
+      S3_ENDPOINT: "https://bucket.internal:9000",
+      S3_BUCKET: "console",
+      S3_ACCESS_KEY_ID: "an-invented-key-id",
+      S3_SECRET_ACCESS_KEY: "not-a-real-bucket-secret",
+      S3_KEY_PREFIX: "live/",
+    });
+    const row = rowOf("acme", { name: "Acme" });
+    const keys = openWorkspaceKeys(deployment, row);
+    if (keys === undefined) {
+      throw new Error("the keys did not open");
+    }
+    const unit = unitConfigOf(deployment, row);
+    if (unit === undefined) {
+      throw new Error("the unit's configuration was not made");
+    }
+    expect(unit).toMatchObject({
+      database: { url: keys.databaseUrl, poolMax: 3, ca: undefined },
+      workspace: { name: "Acme" },
+      auth: {
+        publicUrl: "https://acme.console.example.com",
+        secret: keys.secret,
+        previousSecret: undefined,
+        github: undefined,
+        google: undefined,
+      },
+      worker: { inProcess: false },
+      plugins: { dir: undefined },
+      http: deployment.http,
+      skills: deployment.skills,
+    });
+    // Its own role in its own database, at the control database's server.
+    const address = new URL(unit.database.url);
+    expect([address.username, address.pathname, address.host]).toEqual([
+      row.databaseName,
+      `/${row.databaseName}`,
+      "db.internal:5432",
+    ]);
+    // Its secret is its own, never the deployment's.
+    expect(unit.auth?.secret).not.toBe(deployment.auth.secret);
+    // Nothing of the control database goes into a unit.
+    expect(Object.keys(unit)).not.toContain("control");
+    expect(JSON.stringify(unit)).not.toContain("control_role");
+    expect(unit.blobs.bucket?.keyPrefix).toBe("live/w/acme/");
+  });
+
+  it("serves a workspace from the deployment's scheme and port, at the workspace's host", () => {
+    for (const [front, host, origin] of [
+      [
+        "https://console.example.com",
+        "acme.console.example.com",
+        "https://acme.console.example.com",
+      ],
+      ["https://console.example.com/", "acme.example.org", "https://acme.example.org"],
+      [
+        "http://console.localhost:11100",
+        "acme.console.localhost",
+        "http://acme.console.localhost:11100",
+      ],
+    ] as const) {
+      const unit = unitConfigOf(configOf({ PUBLIC_URL: front }), rowOf("acme", { host }));
+      expect(unit?.auth?.publicUrl).toBe(origin);
+    }
+  });
+
+  it("is none where what the workspace's row keeps sealed does not open", () => {
+    const other = configOf({ AUTH_SECRET: "another-secret-of-at-least-32-characters" });
+    expect(unitConfigOf(other, rowOf("acme"))).toBeUndefined();
+  });
+});
+
+describe("what must hold of the session that serves a workspace (ADR-0364)", () => {
+  const name = "cw_00000000000000aa";
+  const holds: SessionReach = {
+    role: name,
+    database: name,
+    superuser: false,
+    createdb: false,
+    createrole: false,
+    replication: false,
+    bypassrls: false,
+    owns: true,
+    publicConnects: false,
+    grantees: [],
+    connects: [],
+    reaches: [],
+    setBy: [],
+  };
+
+  it("is nothing amiss for its own role in its own database, reaching nothing else", () => {
+    expect(reachAmiss(holds, name)).toEqual([]);
+  });
+
+  it("says each thing that does not hold", () => {
+    expect(
+      reachAmiss(
+        {
+          role: "postgres",
+          database: "postgres",
+          superuser: true,
+          createdb: true,
+          createrole: true,
+          replication: true,
+          bypassrls: true,
+          owns: false,
+          publicConnects: true,
+          grantees: ["cw_00000000000000bb", "someone"],
+          connects: ["control", "cw_00000000000000bb"],
+          reaches: ["pg_read_all_data"],
+          setBy: ["control_role"],
+        },
+        name,
+      ),
+    ).toEqual([
+      "its session is not its own role's",
+      "its session is not in its own database",
+      "its role is a superuser",
+      "its role may make databases",
+      "its role may make roles",
+      "its role may replicate",
+      "its role passes row security",
+      "its database is another role's",
+      "its database is open to every role of the server",
+      "2 other roles are let into its database",
+      "its role may connect to 2 databases that are not its own",
+      "its role is a member of 1 roles that hold more than it may",
+      "1 other roles may act as its role",
+    ]);
+    for (const [over, said] of [
+      [{ connects: ["control"] }, "its role may connect to 1 databases that are not its own"],
+      [{ publicConnects: true }, "its database is open to every role of the server"],
+      [{ grantees: ["someone"] }, "1 other roles are let into its database"],
+      [{ setBy: ["someone"] }, "1 other roles may act as its role"],
+      [{ createrole: true }, "its role may make roles"],
+    ] as const) {
+      expect(reachAmiss({ ...holds, ...over }, name)).toEqual([said]);
+    }
+  });
+});
+
+describe("a workspace's unit", () => {
+  it("is built once, however many ask for it at once, and handed what the process shares", async () => {
+    const gate = gateOf();
+    const web = { files: 0 } as unknown as NonNullable<ApiUnitShared["web"]>;
+    const { units, builds } = unitsOf({ gate: gate.wait, shared: { web } });
+    const acme = rowOf("acme");
+    const asking = Array.from({ length: 8 }, () => units.enter(acme));
+    expect(units.awake()).toEqual([acme.id]);
+    gate.open();
+    const entered = await Promise.all(asking);
+    expect(builds).toHaveLength(1);
+    expect(new Set(entered.map((one) => one.unit)).size).toBe(1);
+    expect(builds[0]?.shared).toMatchObject({
+      web,
+      signInElsewhere: true,
+      pictureCacheBytes: 8 * 1024 * 1024,
+    });
+    expect(builds[0]?.shared.before).toBeTypeOf("function");
+    // And a later request finds it built.
+    const later = await units.enter(acme);
+    expect(later.unit).toBe(entered[0]?.unit);
+    expect(builds).toHaveLength(1);
+    await units.close();
+  });
+
+  it("is each workspace's own", async () => {
+    const { units, builds } = unitsOf();
+    const acme = rowOf("acme");
+    const globex = rowOf("globex");
+    const [a, g] = await Promise.all([units.enter(acme), units.enter(globex)]);
+    expect(await (await a.unit.fetch(new Request("https://x.example/"))).text()).toBe("acme");
+    expect(await (await g.unit.fetch(new Request("https://x.example/"))).text()).toBe("globex");
+    expect(builds.map((built) => new URL(built.config.database.url).pathname)).toEqual([
+      `/${acme.databaseName}`,
+      `/${globex.databaseName}`,
+    ]);
+    expect([...units.awake()].sort()).toEqual([acme.id, globex.id].sort());
+    await units.close();
+  });
+
+  it("is closed once nobody asked anything of it for long enough, and never under a request", async () => {
+    const { units, builds, pass } = unitsOf();
+    const acme = rowOf("acme");
+    const globex = rowOf("globex");
+    (await units.enter(acme)).leave();
+    const held = await units.enter(globex);
+    pass(config.control.idleMs - 1);
+    await units.sweep();
+    expect(builds.map((built) => built.did)).toEqual([[], []]);
+    pass(1);
+    await units.sweep();
+    expect(builds[0]?.did).toEqual(["drain", "close"]);
+    // A request in flight, a stream that stays open, keeps its workspace awake however long.
+    pass(10 * config.control.idleMs);
+    await units.sweep();
+    expect(builds[1]?.did).toEqual([]);
+    expect(units.awake()).toEqual([globex.id]);
+    // It counts as used until the request has left.
+    held.leave();
+    await units.sweep();
+    expect(builds[1]?.did).toEqual([]);
+    pass(config.control.idleMs);
+    await units.sweep();
+    expect(builds[1]?.did).toEqual(["drain", "close"]);
+    expect(units.awake()).toEqual([]);
+    // Whoever asks next has a new one built.
+    (await units.enter(acme)).leave();
+    expect(builds).toHaveLength(3);
+    await units.close();
+  });
+
+  it("gives way to another once the process keeps as many as it may: the longest unused goes", async () => {
+    const { units, builds, pass, lines } = unitsOf({
+      config: configOf({ WORKSPACES_AWAKE_AT_MOST: "2" }),
+    });
+    const [acme, globex, initech, umbrella] = ["acme", "globex", "initech", "umbrella"].map(
+      (slug) => rowOf(slug),
+    ) as [WorkspaceRow, WorkspaceRow, WorkspaceRow, WorkspaceRow];
+    (await units.enter(acme)).leave();
+    pass(10);
+    (await units.enter(globex)).leave();
+    pass(10);
+    // Acme is used again: Globex is now the one unused the longest.
+    (await units.enter(acme)).leave();
+    pass(10);
+    const third = await units.enter(initech);
+    await did(builds[1], ["drain", "close"]);
+    expect(builds.map((built) => built.did)).toEqual([[], ["drain", "close"], []]);
+    expect([...units.awake()].sort()).toEqual([acme.id, initech.id].sort());
+    expect(lines.filter((line) => line.level === 40)).toEqual([]);
+
+    // Both in use: the one used the longest ago is let go all the same, and closes once its
+    // request has left.
+    pass(10);
+    const first = await units.enter(acme);
+    pass(10);
+    const fourth = await units.enter(umbrella);
+    expect([...units.awake()].sort()).toEqual([acme.id, umbrella.id].sort());
+    await did(builds[2], ["drain"]);
+    expect(lines.filter((line) => line.level === 40)).toMatchObject([
+      {
+        awakeAtMost: 2,
+        msg: "more workspaces are asked something of at once than this process keeps (WORKSPACES_AWAKE_AT_MOST): one in use is closed for another",
+      },
+    ]);
+    third.leave();
+    await did(builds[2], ["drain", "close"]);
+    first.leave();
+    fourth.leave();
+    await units.close();
+  });
+
+  it("that could not be built is refused for a while without another try, then tried again", async () => {
+    let fails = true;
+    const { units, builds, pass, lines } = unitsOf({ fails: () => fails, failedForMs: 10_000 });
+    const acme = rowOf("acme");
+    const first = await unserved(units.enter(acme));
+    expect([first.reason, first.retryAfterSeconds, first.code]).toEqual([
+      "failed",
+      10,
+      "workspace.unavailable",
+    ]);
+    expect(units.awake()).toEqual([]);
+    fails = false;
+    pass(4_000);
+    const second = await unserved(units.enter(acme));
+    expect([second.reason, second.retryAfterSeconds]).toEqual(["failed", 6]);
+    expect(builds).toHaveLength(0);
+    // Said once, by the workspace's id and never its name.
+    expect(lines.filter((line) => line.level === 50)).toMatchObject([
+      { workspace: acme.id, msg: "a workspace is not served: its unit could not be built" },
+    ]);
+    pass(6_000);
+    (await units.enter(acme)).leave();
+    expect(builds).toHaveLength(1);
+    await units.close();
+  });
+
+  it("is tried again at once where the registry says the workspace changed", async () => {
+    let fails = true;
+    const { units, builds } = unitsOf({ fails: () => fails });
+    const acme = rowOf("acme");
+    await unserved(units.enter(acme));
+    fails = false;
+    units.changed([{ id: acme.id, before: acme, after: { ...acme, lastActiveAt: new Date(5) } }]);
+    (await units.enter(acme)).leave();
+    expect(builds).toHaveLength(1);
+    await units.close();
+  });
+
+  it("is not built for a workspace whose sealed values do not open", async () => {
+    const { units, builds, lines } = unitsOf();
+    const other = drawWorkspaceKeys(
+      configOf({ AUTH_SECRET: "another-secret-of-at-least-32-characters" }),
+    );
+    const acme = rowOf("acme", { secretSealed: other.secretSealed });
+    const refused = await unserved(units.enter(acme));
+    expect(refused.reason).toBe("keys");
+    expect(builds).toHaveLength(0);
+    expect(lines.filter((line) => line.level === 50)).toMatchObject([
+      {
+        workspace: acme.id,
+        msg: "a workspace is not served: what the control database keeps sealed of it does not open under the deployment's secret",
+      },
+    ]);
+    await units.close();
+  });
+
+  it("is not built for a workspace being made or taken away", async () => {
+    const { units, builds } = unitsOf();
+    for (const state of ["making", "deleting"] as const) {
+      await unserved(units.enter(rowOf("acme", { state })));
+    }
+    expect(builds).toHaveLength(0);
+    await units.close();
+  });
+});
+
+describe("a change of the registry", () => {
+  it("takes a unit away where the workspace is gone, or is being taken away", async () => {
+    for (const after of [undefined, "deleting", "making"] as const) {
+      const { units, builds } = unitsOf();
+      const acme = rowOf("acme");
+      const held = await units.enter(acme);
+      units.changed([
+        {
+          id: acme.id,
+          before: acme,
+          after: after === undefined ? undefined : { ...acme, state: after },
+        },
+      ]);
+      // No new request finds it, and the one in flight still has it: it lets its streams go, and
+      // closes once that request has left.
+      expect(units.awake()).toEqual([]);
+      await did(builds[0], ["drain"]);
+      held.leave();
+      await did(builds[0], ["drain", "close"]);
+      await units.close();
+    }
+  });
+
+  it("has the unit built again where what it was built with changed", async () => {
+    const rotated = drawWorkspaceKeys(config);
+    for (const over of [
+      { secretSealed: rotated.secretSealed },
+      { secretPreviousSealed: rotated.secretSealed },
+      { databasePasswordSealed: rotated.databasePasswordSealed },
+      { host: "acme.example.org" },
+      { name: "Acme, renamed" },
+    ] satisfies Partial<WorkspaceRow>[]) {
+      const { units, builds } = unitsOf();
+      const acme = rowOf("acme");
+      (await units.enter(acme)).leave();
+      const changed = { ...acme, ...over };
+      units.changed([{ id: acme.id, before: acme, after: changed }]);
+      await did(builds[0], ["drain", "close"]);
+      (await units.enter(changed)).leave();
+      expect(builds).toHaveLength(2);
+      await units.close();
+    }
+  });
+
+  it("lets go of what is open in a workspace that is suspended, or served again", async () => {
+    for (const [from, to] of [
+      ["active", "suspended"],
+      ["suspended", "active"],
+    ] as const) {
+      const { units, builds } = unitsOf();
+      const before = rowOf("acme", { state: from });
+      const held = await units.enter(before);
+      const after = { ...before, state: to };
+      units.changed([{ id: before.id, before, after }]);
+      // A stream opened before is let go, a runner's among them: no new request finds the unit,
+      // and it closes once what was in flight has ended.
+      expect(units.awake()).toEqual([]);
+      await did(builds[0], ["drain"]);
+      held.leave();
+      await did(builds[0], ["drain", "close"]);
+      // Whoever asks next is answered by a unit built for the workspace as it stands.
+      (await units.enter(after)).leave();
+      expect(builds).toHaveLength(2);
+      await units.close();
+    }
+  });
+
+  it("leaves the unit where nothing it was built with changed", async () => {
+    const { units, builds } = unitsOf();
+    const acme = rowOf("acme");
+    (await units.enter(acme)).leave();
+    for (const over of [
+      { lastActiveAt: new Date(9) },
+      { schemaVersion: "0042_next", migratedAt: new Date(9) },
+    ] satisfies Partial<WorkspaceRow>[]) {
+      const changed = { ...acme, ...over };
+      units.changed([{ id: acme.id, before: acme, after: changed }]);
+      (await units.enter(changed)).leave();
+    }
+    expect(builds).toHaveLength(1);
+    expect(builds[0]?.did).toEqual([]);
+    await units.close();
+  });
+
+  it("is heard by a request that brings the changed row before the registry told it", async () => {
+    const { units, builds } = unitsOf();
+    const acme = rowOf("acme");
+    (await units.enter(acme)).leave();
+    const changed = { ...acme, secretSealed: drawWorkspaceKeys(config).secretSealed };
+    const entered = await units.enter(changed);
+    expect(builds).toHaveLength(2);
+    expect(entered.unit).toBe(builds[1]?.unit);
+    entered.leave();
+    await did(builds[0], ["drain", "close"]);
+    await units.close();
+  });
+
+  it("refuses a request that waited for a unit taken away meanwhile, and closes what was built", async () => {
+    const gate = gateOf();
+    const { units, builds } = unitsOf({ gate: gate.wait });
+    const acme = rowOf("acme");
+    const waiting = unserved(units.enter(acme));
+    units.changed([{ id: acme.id, before: acme, after: undefined }]);
+    gate.open();
+    const refused = await waiting;
+    expect([refused.reason, refused.retryAfterSeconds]).toEqual(["retired", 1]);
+    await did(builds[0], ["drain", "close"]);
+    expect(units.awake()).toEqual([]);
+    await units.close();
+  });
+
+  it("closes a unit a request never leaves once the grace is over", async () => {
+    const { units, builds } = unitsOf();
+    const acme = rowOf("acme");
+    await units.enter(acme);
+    units.changed([{ id: acme.id, before: acme, after: undefined }]);
+    await units.close();
+    expect(builds[0]?.did).toEqual(["drain", "close"]);
+  });
+});
+
+describe("the end of the process", () => {
+  it("lets no request in, lets every unit's streams go, and closes all of them", async () => {
+    const gate = gateOf();
+    let gated = false;
+    const { units, builds } = unitsOf({ gate: () => (gated ? gate.wait() : Promise.resolve()) });
+    const acme = rowOf("acme");
+    const globex = rowOf("globex");
+    const held = await units.enter(acme);
+    // One still being built as the end begins.
+    gated = true;
+    const building = unserved(units.enter(globex));
+    units.drain();
+    expect(builds[0]?.did).toEqual(["drain"]);
+    const refused = await unserved(units.enter(acme));
+    expect(refused.reason).toBe("draining");
+    held.leave();
+    const closing = units.close();
+    gate.open();
+    await closing;
+    expect((await building).reason).toBe("retired");
+    expect(builds.map((built) => built.did.at(-1))).toEqual(["close", "close"]);
+    expect(builds.every((built) => built.did.includes("drain"))).toBe(true);
+    expect(units.awake()).toEqual([]);
+  });
+});
+
+describe("a workspace someone asks something of", () => {
+  it("is written down as in use, once a minute at most, and never a suspended one", async () => {
+    const noted: [string, number][] = [];
+    const { units, pass } = unitsOf({
+      noteActive: async (id, now) => void noted.push([id, now.getTime()]),
+    });
+    const acme = rowOf("acme");
+    const globex = rowOf("globex");
+    const frozen = rowOf("frozen", { state: "suspended" });
+    for (let asked = 0; asked < 5; asked += 1) {
+      (await units.enter(acme)).leave();
+      (await units.enter(frozen)).leave();
+      pass(10_000);
+    }
+    (await units.enter(globex)).leave();
+    pass(10_000);
+    (await units.enter(acme)).leave();
+    expect(noted).toEqual([
+      [acme.id, 1_000_000],
+      [globex.id, 1_050_000],
+      [acme.id, 1_060_000],
+    ]);
+    await units.close();
+  });
+
+  it("is served all the same where the control database could not be told", async () => {
+    const { units, lines, pass } = unitsOf({
+      noteActive: async () => {
+        throw new Error("the control database is away");
+      },
+    });
+    const acme = rowOf("acme");
+    const globex = rowOf("globex");
+    (await units.enter(acme)).leave();
+    (await units.enter(globex)).leave();
+    pass(61_000);
+    (await units.enter(acme)).leave();
+    // Said once a minute, not once a workspace.
+    await vi.waitFor(() =>
+      expect(
+        lines.filter(
+          (line) =>
+            line.msg ===
+            "the control database was not told that a workspace is in use: its work may begin later",
+        ),
+      ).toHaveLength(2),
+    );
+    await units.close();
+  });
+});

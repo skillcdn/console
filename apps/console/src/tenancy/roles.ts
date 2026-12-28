@@ -15,6 +15,7 @@ import { runWorkspaceAdmin, workspaceFlag } from "./admin.js";
 import { controlClosed, superuserRefusal } from "./provision.js";
 import { rollOutWorkspaces } from "./rollout.js";
 import { resealWorkspace } from "./rotation.js";
+import { runWorkspacesApi } from "./serve.js";
 import { workspaceNamed } from "./unit-config.js";
 
 // The roles of the image where the deployment names a control database (ADR-0363, ADR-0369): the
@@ -154,9 +155,9 @@ async function withControl<T>(
  * keeps the control database and rolls every workspace out; its `reseal`, `verify` and the
  * `admin` words of a single console work on the one workspace `--workspace` names, by the code a
  * single console runs, over that workspace's database and under its own secret. The `worker`
- * runs the jobs of every workspace (`worker.ts`). Serving the workspaces is refused as a setting
- * at fault until this build does it, and never done over the control database as if it were a
- * board's.
+ * runs the jobs of every workspace (`worker.ts`), and `api` serves them, each by its host
+ * (`serve.ts`, ADR-0361), until the process is told to end. None does over the control database
+ * what a role does over a board's.
  */
 export async function runWorkspacesRole(
   config: WorkspacesConfig,
@@ -221,7 +222,11 @@ export async function runWorkspacesRole(
         : { left: verified.unheld };
     });
   }
+  if (role === "api") {
+    await runWorkspacesApi(config, logger, { until: stopped });
+    return { left: 0 };
+  }
   throw new ConfigError([
-    `CONTROL_DATABASE_URL: the ${role} role does not run over several workspaces in this build: migrate, worker, verify and admin keep them, and a console is served over DATABASE_URL`,
+    `CONTROL_DATABASE_URL: the ${role} role does not run over several workspaces in this build: api serves them, and migrate, worker, verify and admin keep them`,
   ]);
 }

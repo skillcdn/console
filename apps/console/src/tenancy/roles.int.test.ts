@@ -112,15 +112,16 @@ describe("the roles of a deployment that holds several workspaces", () => {
     });
   });
 
-  it("refuses to serve over the control database, as a setting at fault", async () => {
+  it("refuses an api told to carry the worker's jobs, as a setting at fault", async () => {
     const { logger } = logged();
-    for (const role of ["api"] as const) {
-      const refused = runWorkspacesRole(deployment.config, logger, role, []);
-      await expect(refused).rejects.toBeInstanceOf(ConfigError);
-      await expect(refused).rejects.toThrow(
-        `the ${role} role does not run over several workspaces`,
-      );
-    }
+    const refused = runWorkspacesRole(
+      deployment.configWith({ WORKER_IN_PROCESS: "true" }),
+      logger,
+      "api",
+      [],
+    );
+    await expect(refused).rejects.toBeInstanceOf(ConfigError);
+    await expect(refused).rejects.toThrow("WORKER_IN_PROCESS: not read with CONTROL_DATABASE_URL");
     // And made nothing there for it.
     const { rows } = await deployment.admin.query(
       "select count(*)::int as sessions from pg_stat_activity where datname = $1 and application_name in ('console-api', 'console-worker', 'console-listener')",

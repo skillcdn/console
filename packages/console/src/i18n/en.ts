@@ -369,6 +369,9 @@ export const en = {
     "workspace.identity_unavailable":
       "Nobody signs in to this console through that service: the identity service is one people sign in through here.",
     "workspace.pack_token_refused": "SkillCDN doesn't serve the pack to this token.",
+    "workspace.suspended":
+      "This workspace is suspended: it can be read, and nothing in it can be changed.",
+    "workspace.unavailable": "This workspace cannot be reached for now. Try again shortly.",
   },
   nav: {
     projects: "Projects",

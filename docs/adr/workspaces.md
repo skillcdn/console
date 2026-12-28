@@ -1,6 +1,6 @@
 # Decisions: several workspaces in one deployment
 
-A deployment that holds several workspaces: what a process builds for each of them, the database that names them, and what keeps one workspace's data from another's.
+A deployment that holds several workspaces: what a process builds for each of them, the origin each is served at, the database that names them, and what keeps one workspace's data from another's.
 The one image and its roles are in [deploy.md](deploy.md), and who is in a workspace and who administers it in [workspace.md](workspace.md).
 How these pages are kept is in [README.md](README.md).
 
@@ -8,11 +8,23 @@ How these pages are kept is in [README.md](README.md).
 
 Everything the `api` role builds for its database but the HTTP server is one value, a unit, made by a function that is given that database's configuration: the pool, the store of files, the app with its feed, the listener's connection, the jobs and the plugins, and the order they close in.
 The `worker` role's jobs over a database are a unit the same way.
-A role builds one and serves it; a process that holds several workspaces builds one for each, each over a database of its own, and closes one while the others serve.
+A role builds one and serves it; a process that holds several workspaces keeps them in one module, which nothing else reaches: one for each, over a database of its own, built when its workspace is first asked something and closed when it is not used, while the others serve.
 A unit keeps what it opened in itself: a module keeps state only under the pool it belongs to, and what a process makes once, the loaded UI and the thread of previews, is handed to a unit and stays its maker's to close.
 Why: two workspaces in one process must share no connection, no cache and no timer, and one that is closed must leave nothing behind; a unit the roles themselves run is one whose start and shutdown every deployment tries.
 Rejected: a workspace's id carried through one pool and every query, where each query is a place one workspace's rows can be read for another; a process a workspace, which keeps a process for a workspace nobody is using; a second composition for several workspaces beside the roles' own, which would drift from it.
-Spec: [runtime.md](../architecture/runtime.md), "Runtime: one image, several roles".
+Spec: [runtime.md](../architecture/runtime.md), "Runtime: one image, several roles", "Several workspaces in one deployment".
+
+## ADR-0361: A workspace is an origin of its own, and a request is its host's
+
+A process that serves several workspaces has one HTTP server, and the host a request names says whose it is: no path, no cookie and no claim of a token does.
+Each workspace is served at a host of its own, so that a browser keeps one workspace's cookies, storage and links from another's by its own rule; the deployment's own origin is the front door, and any other name is answered as nothing, with no word of a workspace in it.
+The host is read from `Host`, or from `X-Forwarded-Host` where the peer is a proxy the deployment trusts, and from nobody else; what is not plainly one name is nobody's.
+A suspended workspace is read and takes no change, and its streams are let go: no runner is handed what wakes its agent; one being made or taken away is answered as no workspace; one that cannot be served is unavailable alone, with when to ask again and nothing of why.
+The probes are the process's own: answered at every name, waking no workspace.
+A unit asks no provider who anyone is: people arrive signed in.
+Why: an origin is the one line a browser holds itself, and a host is read before anything a client may forge.
+Rejected: a path a workspace, where all share one origin's cookies and storage; a header or a token that names the workspace, which whoever sends it writes; a workspace's own readiness as the process's, where one workspace's database takes every other out of service.
+Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deployment"; [deploy/README.md](../../deploy/README.md), "Several workspaces".
 
 ## ADR-0362: People sign in to a workspace at the front door, proved by a ticket read once
 
@@ -44,7 +56,7 @@ Each workspace has a database at the control database's server and a role that o
 The role makes neither databases nor roles: one it made would sign in under no limit, a grant away from another workspace, so a plugin's roles here are to be made by the control database's role, each with a limit.
 The control database's role makes roles and databases and holds no more: a superuser is refused, and a server older than 16, where such a role could give itself any other.
 No grant is taken for done, since PostgreSQL only warns of one it could not make: every right, and who is let in at each database, is read back from the catalogue, and a workspace stays `making`, served to nobody, until all holds.
-An operator's check reads the same back, and serving is to refuse a workspace whose separation does not hold.
+An operator's check reads the same back, and a process serves no workspace its session finds kept apart by less.
 Why: what keeps one workspace's rows from another's is the database's own refusal, which no query of the console can forget.
 Rejected: a schema a workspace with row security, where one missed policy shows another's rows; one role for every database, which any process could cross.
 Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deployment"; [deploy/README.md](../../deploy/README.md), "Several workspaces".

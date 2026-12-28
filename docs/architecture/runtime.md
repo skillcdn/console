@@ -60,7 +60,17 @@ A workspace is made only by the build a rollout last ran with (`src/tenancy/roll
 `verify`, `migrate reseal` and the `admin` words of one console work on the workspace `--workspace` names, by the code a single console runs, over the configuration made of its row (`src/tenancy/unit-config.ts`): its own database, secret, name, host and place among the files.
 The `worker` builds the worker's unit for each workspace in use and keeps it while it is ([ADR-0369](../adr/workspaces.md), `src/tenancy/worker.ts`): a workspace is awake for ten minutes after it was last used, which the row says and a channel of the control database tells at once,
 and a quiet one gets one pass of every job every five minutes, its pool closed after it, so that the idle workspaces of a deployment hold no connection.
-The `api` does not run over a control database yet: serving the workspaces, each as a unit of its own, is built on this.
+The `api` role serves them from one HTTP server, routed by host (`src/tenancy/front.ts`, [ADR-0361](../adr/workspaces.md)): the host is read from `Host`, or from `X-Forwarded-Host` where the peer is one of `TRUSTED_PROXIES`, and from nothing else of the request.
+The origin of `PUBLIC_URL` is the front door, where people sign in; a workspace's host is answered by its unit; any other name, and a workspace being made or taken away, is answered `404` with nothing of a workspace in it.
+A suspended workspace is read: a request that asks for a change, other than signing out, is answered `403 workspace.suspended`, and so is the stream a runner reads its signals from.
+What was open in a workspace when it is suspended, such a stream among it, is let go: its state is part of what its unit was built for.
+A unit is built the first time its workspace is asked something (`src/tenancy/units.ts`, [ADR-0360](../adr/workspaces.md)), once however many ask, over that same configuration of its row, with `WORKSPACE_POOL_MAX` connections, no provider and no worker's job.
+Before anything is wired on its pool the process reads, as the workspace's own role, what that session holds and whether it reaches the control database or another workspace's ([ADR-0364](../adr/workspaces.md)), and whether its schema is the build's.
+A workspace that fails either, or whose sealed values do not open, is answered `503 workspace.unavailable` with `retry-after` and nothing of why, that one alone, and is tried again after ten seconds; why is in the log, by the workspace's id.
+A unit is closed once no request and no stream has been its for `WORKSPACE_IDLE_SECONDS`; when the process keeps `WORKSPACES_AWAKE_AT_MOST` of them and another is asked for, the longest unused first; and when the registry says that what it was built with changed, that the workspace is suspended or served again, or that it is gone.
+Requests in flight finish first, within the grace period, and none is answered by another workspace's unit; a signal closes every unit, each its pool last, and the control database's connections after them.
+`/healthz` and `/readyz` are the process's own at every name and wake no workspace: it listens at once, is ready when it has read the registry, which needs the control database at the build's schema, and stays ready while the control database is away.
+A workspace someone asks something of is written down in the control database, once a minute at most, and told on the channel the `worker` hears (`workspace_awake`).
 
 ## Data and storage
 

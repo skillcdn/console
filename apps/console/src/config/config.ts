@@ -67,9 +67,21 @@ const NOT_WITH_WORKSPACES = [
   "PLUGINS_DIR",
 ] as const;
 /** What is read only where it does. */
-const WORKSPACES_NAMES = ["WORKSPACE_HOST_PATTERN", "WORKSPACE_CONNECTION_LIMIT"] as const;
+const WORKSPACES_NAMES = [
+  "WORKSPACE_HOST_PATTERN",
+  "WORKSPACE_CONNECTION_LIMIT",
+  "WORKSPACE_POOL_MAX",
+  "WORKSPACE_IDLE_SECONDS",
+  "WORKSPACES_AWAKE_AT_MOST",
+] as const;
 /** How many connections a workspace's role may hold at once, unless the deployment says. */
 const WORKSPACE_CONNECTION_LIMIT = 20;
+/** How many of them a process serving a workspace keeps for it, unless the deployment says. */
+const WORKSPACE_POOL_MAX = 4;
+/** How long a workspace nobody asks anything of stays built in a process, unless it says. */
+const WORKSPACE_IDLE_SECONDS = 300;
+/** How many workspaces a process keeps built at once, unless it says. */
+const WORKSPACES_AWAKE_AT_MOST = 100;
 
 const integer = (fallback: number, min: number, max: number) =>
   z.coerce.number().int().min(min).max(max).default(fallback);
@@ -240,6 +252,9 @@ const environmentSchema = z.object({
     )
     .optional(),
   WORKSPACE_CONNECTION_LIMIT: z.coerce.number().int().min(4).max(10_000).optional(),
+  WORKSPACE_POOL_MAX: z.coerce.number().int().min(1).max(200).optional(),
+  WORKSPACE_IDLE_SECONDS: z.coerce.number().int().min(1).max(86_400).optional(),
+  WORKSPACES_AWAKE_AT_MOST: z.coerce.number().int().min(1).max(10_000).optional(),
   DATABASE_POOL_MAX: integer(10, 1, 200),
   DATABASE_CA: z
     .string()
@@ -561,6 +576,12 @@ export interface ControlConfig {
   readonly hostPattern: string | undefined;
   /** How many connections a workspace's role may hold at the database at once, every process together. */
   readonly connectionLimit: number;
+  /** How many of them one process serving a workspace keeps for it (ADR-0360). */
+  readonly poolMax: number;
+  /** How long a workspace with no request and no open stream stays built in a process. */
+  readonly idleMs: number;
+  /** How many workspaces a process keeps built at once: past it, the longest unused is closed. */
+  readonly awakeAtMost: number;
 }
 
 /**
@@ -947,13 +968,24 @@ function controlOf(
       `${refused.join(", ")}: not read with CONTROL_DATABASE_URL, where who is in a workspace is listed in it and no plugin runs`,
     );
   }
+  const connectionLimit = env.WORKSPACE_CONNECTION_LIMIT ?? WORKSPACE_CONNECTION_LIMIT;
+  const poolMax = env.WORKSPACE_POOL_MAX ?? WORKSPACE_POOL_MAX;
+  if (poolMax > connectionLimit) {
+    // A process alone would be refused its own connections by the workspace's role.
+    problems.push(
+      `WORKSPACE_POOL_MAX: ${poolMax} is more than WORKSPACE_CONNECTION_LIMIT (${connectionLimit}), all a workspace's database user may hold`,
+    );
+  }
   if (problems.length > before) {
     return undefined;
   }
   return {
     url: env.CONTROL_DATABASE_URL,
     hostPattern: env.WORKSPACE_HOST_PATTERN,
-    connectionLimit: env.WORKSPACE_CONNECTION_LIMIT ?? WORKSPACE_CONNECTION_LIMIT,
+    connectionLimit,
+    poolMax,
+    idleMs: (env.WORKSPACE_IDLE_SECONDS ?? WORKSPACE_IDLE_SECONDS) * 1000,
+    awakeAtMost: env.WORKSPACES_AWAKE_AT_MOST ?? WORKSPACES_AWAKE_AT_MOST,
   };
 }
 

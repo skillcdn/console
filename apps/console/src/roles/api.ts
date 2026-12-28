@@ -137,6 +137,14 @@ export interface ApiPorts {
   readonly plugins?: Plugins | undefined;
   /** The previews of pictures (ADR-0287), shared with the plugins. Left out, the API's own, drawn by the compiled thread. */
   readonly previews?: Previews | undefined;
+  /**
+   * Whether people sign in somewhere else and arrive here signed in (ADR-0361): with `auth`
+   * configured, sessions, tokens and sealed values are kept with no provider to ask, and nothing
+   * is said at the start of what an operator of one console does. Left out, they sign in here.
+   */
+  readonly signInElsewhere?: boolean | undefined;
+  /** How many bytes of pictures from elsewhere are kept in memory. Left out, a console's own share. */
+  readonly pictureCacheBytes?: number | undefined;
 }
 
 /** The times of the live feed; for the tests, which shorten them. */
@@ -209,8 +217,11 @@ export function createApi(
   // are no sessions, and the board is nobody's.
   let auth: AppAuth | undefined;
   const { frontDoor } = ports;
-  const providers = frontDoor === undefined ? (ports.providers ?? []) : [];
-  if (config.auth !== undefined && (providers.length > 0 || frontDoor !== undefined)) {
+  // Where people sign in elsewhere no provider is asked here, whatever was handed over; a front
+  // door is such an elsewhere, and the one a browser can come in through.
+  const signInElsewhere = ports.signInElsewhere === true || frontDoor !== undefined;
+  const providers = signInElsewhere ? [] : (ports.providers ?? []);
+  if (config.auth !== undefined && (providers.length > 0 || signInElsewhere)) {
     const origin = config.auth.publicUrl;
     const secure = origin.startsWith("https://");
     const membership = new Membership({
@@ -218,7 +229,7 @@ export function createApi(
       organization: ports.organization,
       logger,
     });
-    if (membership.empty && frontDoor === undefined) {
+    if (membership.empty && !signInElsewhere) {
       // People are let in on the People page, and the first administrator by the operator. Not
       // said where the deployment holds several workspaces: nothing is ever named there, and
       // the first administrator is made with the workspace.
@@ -235,7 +246,7 @@ export function createApi(
       secure,
     });
     const secrets = createSecrets(config.auth.secret, config.auth.previousSecret);
-    if (config.auth.previousSecret !== undefined) {
+    if (config.auth.previousSecret !== undefined && !signInElsewhere) {
       // A rotation under way (ADR-0127): said at every start, so that the secret before does
       // not stay read for good once what it sealed is sealed again.
       logger.warn(
@@ -383,7 +394,7 @@ export function createApi(
         ports.pictures ??
         createHttpsPictures({ userAgent: `${APP_NAME}/${APP_VERSION}`, maxBytes: MAX_FILE_BYTES }),
       clock,
-      maxBytes: PICTURE_CACHE_BYTES,
+      maxBytes: ports.pictureCacheBytes ?? PICTURE_CACHE_BYTES,
       maxEntryBytes: MAX_FILE_BYTES,
       freshMs: PICTURE_FRESH_MS,
       staleMs: PICTURE_STALE_MS,
@@ -504,6 +515,19 @@ export interface ApiUnitShared {
    * as it closes; one given is its maker's to close, after the units that draw with it.
    */
   readonly previews?: Previews | undefined;
+  /**
+   * Whether people sign in somewhere else and arrive at the unit signed in (ADR-0361), as in a
+   * deployment that holds several workspaces: the unit keeps sessions and tokens and asks no
+   * provider, and says nothing at its start of what an operator of one console does.
+   */
+  readonly signInElsewhere?: boolean | undefined;
+  /** How many bytes of pictures from elsewhere the unit keeps in memory. Left out, a console's own share. */
+  readonly pictureCacheBytes?: number | undefined;
+  /**
+   * What its maker reads over the unit's own pool before anything is wired on it. One that
+   * throws leaves the unit unbuilt, with nothing open.
+   */
+  readonly before?: ((database: Database) => Promise<void>) | undefined;
 }
 
 /**
@@ -558,6 +582,7 @@ export async function buildApiUnit(
     }
   };
   try {
+    await shared.before?.(database);
     return await wireApiUnit(config, logger, shared, database, previews, closePreviews);
   } catch (error) {
     // A unit that is not built holds nothing: the process goes on to build another without a
@@ -572,15 +597,17 @@ export async function buildApiUnit(
 async function wireApiUnit(
   config: Config,
   logger: Logger,
-  { web, frontDoor }: ApiUnitShared,
+  shared: ApiUnitShared,
   database: Database,
   previews: Previews,
   closePreviews: () => Promise<void>,
 ): Promise<ApiUnit> {
   const userAgent = `${APP_NAME}/${APP_VERSION}`;
-  // A unit people sign in to at the front door asks no provider who they are (ADR-0362), and so
-  // holds no provider's credentials.
-  const providers = frontDoor === undefined ? identityProvidersOf(config.auth, userAgent) : [];
+  const { frontDoor } = shared;
+  // A unit people sign in to somewhere else, at the front door (ADR-0362), asks no provider who
+  // they are, and so holds no provider's credentials.
+  const signInElsewhere = shared.signInElsewhere === true || frontDoor !== undefined;
+  const providers = signInElsewhere ? [] : identityProvidersOf(config.auth, userAgent);
   const organization = organizationOf(config, userAgent);
   const blobs = await blobStoreOf(config, database, logger, userAgent);
   const plugins =
@@ -597,10 +624,12 @@ async function wireApiUnit(
     clock: systemClock,
     logger,
     isShuttingDown: () => shuttingDown,
-    web,
+    web: shared.web,
     blobs,
     plugins,
     previews,
+    signInElsewhere,
+    pictureCacheBytes: shared.pictureCacheBytes,
   });
   // What any process changes reaches this one's subscribers through the database's own channel.
   const listener = startEventListener({
@@ -662,7 +691,7 @@ async function wireApiUnit(
     : undefined;
   runnerWatch?.start();
   const workspace = workspaceResolver(database, systemClock, config.workspace.name);
-  if (config.auth !== undefined) {
+  if (config.auth !== undefined && !signInElsewhere) {
     void sayHowAdministratorsStand({
       database,
       workspaceId: async () => (await workspace()).id,
@@ -719,7 +748,10 @@ async function wireApiUnit(
 }
 
 /** The build of the default UI the configuration names, read once for the process; none where it names none. */
-async function webRootOf(config: Config, logger: Logger): Promise<WebRoot | undefined> {
+export async function webRootOf(
+  config: Pick<Config, "web">,
+  logger: Logger,
+): Promise<WebRoot | undefined> {
   if (config.web.root === undefined) {
     return undefined;
   }
@@ -738,7 +770,10 @@ async function webRootOf(config: Config, logger: Logger): Promise<WebRoot | unde
 }
 
 /** Holds the directory the packs served from this machine are read from to being one, where one is named. */
-async function checkSkillsDirectory(config: Config, logger: Logger): Promise<void> {
+export async function checkSkillsDirectory(
+  config: Pick<Config, "skills">,
+  logger: Logger,
+): Promise<void> {
   if (config.skills.directory === undefined) {
     return;
   }

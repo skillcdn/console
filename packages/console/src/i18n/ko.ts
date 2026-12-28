@@ -320,6 +320,10 @@ export const ko: Messages = {
     "workspace.identity_unavailable":
       "이 콘솔에서는 그 서비스로 로그인할 수 없습니다. 로그인 서비스는 이 콘솔의 로그인 수단 중 하나여야 합니다.",
     "workspace.pack_token_refused": "SkillCDN이 이 토큰으로는 팩을 제공하지 않습니다.",
+    "workspace.suspended":
+      "이 워크스페이스는 정지되어 있습니다. 읽을 수는 있지만 아무것도 바꿀 수 없습니다.",
+    "workspace.unavailable":
+      "지금은 이 워크스페이스에 연결할 수 없습니다. 잠시 후 다시 시도하세요.",
   },
   nav: {
     projects: "프로젝트",

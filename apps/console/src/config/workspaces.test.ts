@@ -67,6 +67,16 @@ describe("a deployment of one console", () => {
     ).toEqual([
       "WORKSPACE_HOST_PATTERN, WORKSPACE_CONNECTION_LIMIT: read only with CONTROL_DATABASE_URL set",
     ]);
+    expect(
+      problemsOf({
+        DATABASE_URL,
+        WORKSPACE_POOL_MAX: "2",
+        WORKSPACE_IDLE_SECONDS: "60",
+        WORKSPACES_AWAKE_AT_MOST: "10",
+      }),
+    ).toEqual([
+      "WORKSPACE_POOL_MAX, WORKSPACE_IDLE_SECONDS, WORKSPACES_AWAKE_AT_MOST: read only with CONTROL_DATABASE_URL set",
+    ]);
   });
 });
 
@@ -75,7 +85,14 @@ describe("a deployment that holds several workspaces", () => {
     const deployment = loadDeployment(workspaces, noFiles);
     expect(holdsWorkspaces(deployment)).toBe(true);
     expect(deployment).toMatchObject({
-      control: { url: CONTROL_DATABASE_URL, hostPattern: undefined, connectionLimit: 20 },
+      control: {
+        url: CONTROL_DATABASE_URL,
+        hostPattern: undefined,
+        connectionLimit: 20,
+        poolMax: 4,
+        idleMs: 300_000,
+        awakeAtMost: 100,
+      },
       database: { poolMax: 10, ca: undefined },
       auth: { secret: signIn.AUTH_SECRET, previousSecret: undefined },
       plugins: { dir: undefined },
@@ -151,6 +168,9 @@ describe("a deployment that holds several workspaces", () => {
       url: CONTROL_DATABASE_URL,
       hostPattern: "{label}.console.example.com",
       connectionLimit: 40,
+      poolMax: 4,
+      idleMs: 300_000,
+      awakeAtMost: 100,
     });
     for (const pattern of [
       "console.example.com",
@@ -214,6 +234,43 @@ describe("a deployment that holds several workspaces", () => {
     expect(
       loadDeployment({ DATABASE_URL: "postgresql:///console?host=/var/run/postgresql" }, noFiles),
     ).toMatchObject({ database: { url: "postgresql:///console?host=/var/run/postgresql" } });
+  });
+
+  it("reads what a process keeps of a workspace: its connections, how long, and how many at once", () => {
+    const deployment = loadDeployment(
+      {
+        ...workspaces,
+        WORKSPACE_POOL_MAX: "2",
+        WORKSPACE_IDLE_SECONDS: "60",
+        WORKSPACES_AWAKE_AT_MOST: "10",
+      },
+      noFiles,
+    );
+    expect(holdsWorkspaces(deployment) && deployment.control).toMatchObject({
+      poolMax: 2,
+      idleMs: 60_000,
+      awakeAtMost: 10,
+    });
+    for (const [name, values] of [
+      ["WORKSPACE_POOL_MAX", ["0", "-1", "201", "some", "1.5"]],
+      ["WORKSPACE_IDLE_SECONDS", ["0", "-1", "86401", "soon"]],
+      ["WORKSPACES_AWAKE_AT_MOST", ["0", "-1", "10001", "all"]],
+    ] as const) {
+      for (const value of values) {
+        const [problem, ...more] = problemsOf({ ...workspaces, [name]: value });
+        expect(problem, `${name}=${value}`).toMatch(new RegExp(`^${name}: `));
+        expect(more).toEqual([]);
+      }
+    }
+    // One process alone may not ask for more than the workspace's role may hold.
+    expect(problemsOf({ ...workspaces, WORKSPACE_POOL_MAX: "21" })).toEqual([
+      "WORKSPACE_POOL_MAX: 21 is more than WORKSPACE_CONNECTION_LIMIT (20), all a workspace's database user may hold",
+    ]);
+    expect(
+      problemsOf({ ...workspaces, WORKSPACE_POOL_MAX: "8", WORKSPACE_CONNECTION_LIMIT: "6" }),
+    ).toEqual([
+      "WORKSPACE_POOL_MAX: 8 is more than WORKSPACE_CONNECTION_LIMIT (6), all a workspace's database user may hold",
+    ]);
   });
 
   it("takes the control database's address from a file, and never says it in a problem", () => {
