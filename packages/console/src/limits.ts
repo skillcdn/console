@@ -310,9 +310,10 @@ export const MAX_DECISIONS_PER_PROJECT = 20_000;
 export const MAX_DOCUMENTS_PER_PROJECT = 5_000;
 export const MAX_RUNS_PER_TASK = 500;
 /**
- * How many streams one person holds at once, and how many one process of the console holds for
- * everyone: a window holds one while it is looked at (ADR-0316), and one more where it shows an
- * agent account's session as it runs.
+ * How many streams one person holds at once, and how many one process holds for everyone of a
+ * workspace: a window holds one while it is looked at (ADR-0316), and one more where it shows an
+ * agent account's session as it runs. A process that serves several workspaces holds so many for
+ * each of them.
  */
 export const MAX_STREAMS_PER_PERSON = 20;
 export const MAX_STREAMS = 1_000;

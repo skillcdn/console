@@ -34,7 +34,7 @@ export interface Quotas {
   readonly runsPerTask: number;
   /** How many streams one person holds at once, across their windows in view and scripts: of the names of what changed, of an agent account's signals, of a session's transcript. */
   readonly streamsPerPerson: number;
-  /** How many streams this process holds for everyone: each is a connection held open, and written to on every change its person may hear of. */
+  /** How many streams this process holds for everyone of the workspace: each is a connection held open, and written to on every change its person may hear of. */
   readonly streams: number;
   /**
    * What an agent account's runner writes in an hour (ADR-0132): the events one session's
@@ -79,7 +79,7 @@ export const DEFAULT_QUOTAS: Quotas = {
 };
 
 /**
- * The refusal of one stream more than `owner` may hold, or than the process holds for everyone:
+ * The refusal of one stream more than `owner` may hold, or than the process holds for the workspace:
  * a browser with a tab too many, or a script that opens streams and never closes them, is told
  * to close one or try again later. Nothing where there is room. Asked of every stream there is,
  * the feed's and an agent account's alike, so that all of them count against the one bound.

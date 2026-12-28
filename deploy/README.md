@@ -745,6 +745,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   A process keeps `WORKSPACES_AWAKE_AT_MOST` workspaces open at once and never more, and closes the one unused the longest for another.
   One that pages and runners only listen to counts as in use until it has been open a minute; past that it may be closed for another, and they connect again.
   Where every one is in use, another workspace waits five seconds and is then answered `503` with `retry-after`, and the log warns once a minute, "more workspaces are in use at once than this process keeps", with `open` and `waiting`: give the process more, or run another process.
+  A process holds a thousand streams for each workspace (`MAX_STREAMS`) and counts no further across them: what it may hold in all is that for as many as it keeps open.
   A process that does the worker's work holds up to four connections to the database of each workspace whose jobs it runs, and an `api` that does it (`WORKER_IN_PROCESS`) holds them beside those it serves with.
   Every process of the deployment holds its own, and what all of them may hold at one workspace's database stays within `WORKSPACE_CONNECTION_LIMIT`: (`WORKSPACE_POOL_MAX` + 1) for each `api`, 4 for each process that does the worker's work, and 2 for one `migrate`, `verify` or `admin` beside them.
   Two `api` and one `worker` at the defaults hold 2 × (4 + 1) + 4 + 2, 16 of 20.

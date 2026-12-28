@@ -68,7 +68,7 @@ Changes that come together are told together: the board is looked at a fifth of 
 What is told ends at the feed's settled end, as every read of the feed does ([below](#following-a-project-by-number)), and a process that knows none yet answers `feed.unsettled` (`503`).
 Events are what most names are told from; a token, a decision that waits for the reader or a mark of what was read is no event, and is told in the half minute after it and not to a reader who was away for longer: after a gap a page reads `me`, `tokens`, and what it shows of an agent account or a plugin, without being told.
 
-A person holds at most `MAX_STREAMS_PER_PERSON` streams at once and a process `MAX_STREAMS` for everyone, this one, an agent account's signals and a session's transcript counted together: one more is `feed.too_many` (`429`, `retry-after`).
+A person holds at most `MAX_STREAMS_PER_PERSON` streams at once and a process `MAX_STREAMS` for everyone of a workspace, this one, an agent account's signals and a session's transcript counted together: one more is `feed.too_many` (`429`, `retry-after`).
 A page that is refused one reads what it shows every half a minute and asks for a stream again, three seconds later and then further apart, up to half a minute and by each window's own chance half as much more or less.
 
 ## Following a project by number
