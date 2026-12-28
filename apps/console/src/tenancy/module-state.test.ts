@@ -22,6 +22,8 @@ const KEPT: Readonly<Record<string, string>> = {
   // one workspace's entry cannot be asked for with another's.
   "db/client.ts handles": "the driver behind each unit's own Database",
   "db/control/client.ts handles": "the driver behind the control database's handle",
+  "db/control/client.ts actors":
+    "whose acts are written through each handle of the control database",
   "db/queries/event-order.ts settling": "how far each Database's own feed has settled",
   "db/queries/transcript.ts made": "the months each Database's own partitions were seen made for",
   // By a route's own handler: what the route declares of itself, which is the source's own words.
@@ -159,7 +161,7 @@ describe("what a module keeps between two requests", READING, () => {
   });
 
   it("is named with its reason, in the package's modules the server loads", () => {
-    const entries = ["api", "plugin", "web"].map((entry) =>
+    const entries = ["api", "front-door/api", "plugin", "web"].map((entry) =>
       fileURLToPath(import.meta.resolve(`@skillcdn/console/${entry}`)),
     );
     const root = dirname(entries[0] ?? "");

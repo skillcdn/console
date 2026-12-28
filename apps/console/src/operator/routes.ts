@@ -1,0 +1,486 @@
+import { hostOfLogin, isLoginAt } from "@skillcdn/console/api";
+import {
+  type OperatorAct,
+  type OperatorFigures,
+  type OperatorOneWorkspace,
+  type OperatorRecord,
+  type OperatorWorkspace,
+  type OperatorWorkspaces,
+  operatorAdministratorSchema,
+  operatorHostSchema,
+  operatorLimitsSchema,
+  operatorNewWorkspaceSchema,
+} from "@skillcdn/console/front-door/api";
+import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import * as z from "zod";
+import type { WorkspacesConfig } from "../config/config.js";
+import { boundTyped, DEFAULT_LIMIT_SET, limitsOf } from "../config/limit-sets.js";
+import { type ActRead, readOperatorActs } from "../db/control/audit.js";
+import { type ControlDatabase, controlAs } from "../db/control/client.js";
+import { isMakingUnderWay } from "../db/control/making.js";
+import {
+  changeWorkspaceHost,
+  findWorkspaceRow,
+  listWorkspaceRows,
+  type WorkspaceRow,
+} from "../db/control/workspaces.js";
+import { errorBody } from "../http/error-body.js";
+import type { Problem } from "../http/problem.js";
+import { askedOf, takes } from "../http/query.js";
+import type { AppEnv } from "../http/request-context.js";
+import type { Clock } from "../ports/clock.js";
+import type { Quotas } from "../quotas.js";
+import { type RefusalCode, statusOf } from "../refusals.js";
+import { frontDoorHostOf, workspaceHostOf, workspaceOriginOf } from "../tenancy/host.js";
+import { changeWorkspaceLimits, type LimitsRefusal, untilTyped } from "../tenancy/limits.js";
+import { nameProblem, nameSchema, slugSchema } from "../tenancy/names.js";
+import type { OperatorPorts, WorkspaceFigures } from "./ports.js";
+import type { OperatorSessions, SignedInOperator } from "./sessions.js";
+
+// What an operator of the deployment reads and does at the front door (ADR-0367). Every request
+// is an operator's, by the session their browser holds, or is answered as nobody's, whatever it
+// asks: no token opens anything here, and neither does a session of a workspace, whose cookie
+// is another host's. What is answered is what the registry has of a workspace, and its numbers,
+// which are handed in (`ports.ts`): never a title, a name of a file, a member or a secret.
+
+const MAX_BODY_BYTES = 16 * 1024;
+const PAGE = 50;
+const RECORD_PAGE = 50;
+
+type OperatorEnv = AppEnv & { Variables: { operator: SignedInOperator } };
+type Asked = Context<OperatorEnv>;
+
+export interface OperatorRoutesOptions {
+  readonly config: WorkspacesConfig;
+  readonly control: ControlDatabase;
+  readonly sessions: OperatorSessions;
+  readonly ports: OperatorPorts;
+  readonly clock: Clock;
+  /** The newest migration of the board's schema this build has, which a workspace is current at. */
+  readonly building: string | undefined;
+}
+
+/** What the list of workspaces is asked with: words of a name or an address, and where it goes on from. */
+const workspacesQuery = z.object({
+  q: z.string().max(100).default(""),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+/** What the record is asked with: the act it goes on from, and the one workspace it is of. */
+const recordQuery = z.object({ before: z.uuid().optional(), workspace: slugSchema.optional() });
+
+/** The bounds that say a number: one without a bound is not said. */
+const said = (quotas: Partial<Quotas>): Record<string, number> =>
+  Object.fromEntries(
+    Object.entries(quotas).filter(
+      (entry): entry is [string, number] => entry[1] !== undefined && Number.isFinite(entry[1]),
+    ),
+  );
+
+/** A value of the record's detail in a line. */
+const lineOf = (value: unknown): string =>
+  Array.isArray(value) ? value.map(String).join(", ") : String(value);
+
+const actOf = (act: ActRead): OperatorAct => ({
+  id: act.id,
+  at: act.at.toISOString(),
+  operator: act.operator,
+  act: act.act,
+  // One that was taken away is still said by the name the act was written with.
+  workspace: act.workspace ?? (typeof act.detail.slug === "string" ? act.detail.slug : null),
+  outcome: act.outcome,
+  detail: Object.entries(act.detail)
+    .filter(([name]) => name !== "slug")
+    .map(([name, value]) => ({ name, value: lineOf(value) })),
+});
+
+const figuresOf = (figures: WorkspaceFigures): OperatorFigures => ({
+  readAt: figures.readAt.toISOString(),
+  served: figures.served,
+  held: figures.held === undefined ? null : { ...figures.held },
+  runners: figures.runners.map(({ version, count, heard }) => ({ version, count, heard })),
+  troubles: figures.troubles.map(({ kind, count }) => ({ kind, count })),
+});
+
+const LIMITS_REFUSED: Readonly<Record<LimitsRefusal, RefusalCode>> = {
+  gone: "not_found",
+  no_sets: "workspace.set_unknown",
+  unknown_set: "workspace.set_unknown",
+  nothing_to_end: "workspace.end_of_nothing",
+  past: "workspace.end_past",
+};
+
+export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv> {
+  const { config, control, sessions, ports, clock, building } = options;
+  const { publicUrl } = config.auth;
+  const front = frontDoorHostOf(publicUrl);
+
+  const sets = [
+    {
+      name: DEFAULT_LIMIT_SET,
+      bounds: said(config.limits.sets.get(DEFAULT_LIMIT_SET)?.quotas ?? {}),
+    },
+    ...[...config.limits.sets]
+      .filter(([name]) => name !== DEFAULT_LIMIT_SET)
+      .map(([name, set]) => ({ name, bounds: said(set.quotas) }))
+      .sort((one, other) => one.name.localeCompare(other.name, "en")),
+  ];
+
+  /** A workspace's row as an operator reads it, with where its making stands where it is being made. */
+  const workspaceOf = async (row: WorkspaceRow, underWay: boolean): Promise<OperatorWorkspace> => {
+    const limits = limitsOf(config.limits.sets, row);
+    const ended =
+      limits.own?.until !== undefined && limits.own.until.getTime() <= clock.now().getTime();
+    const stopped = row.state === "making" && (row.makingStoppedAt !== null || !underWay);
+    const [last] = stopped
+      ? await readOperatorActs(control, { workspaceId: row.id, limit: 1 })
+      : [];
+    const why = last?.outcome === "failed" ? last.detail.said : undefined;
+    return {
+      slug: row.slug,
+      name: row.name,
+      host: row.host,
+      url: workspaceOriginOf(publicUrl, row.host),
+      state: row.state,
+      making:
+        row.state === "making"
+          ? { step: row.makingStep, stopped, why: typeof why === "string" ? why : null }
+          : null,
+      limits: {
+        set: row.limitSet ?? DEFAULT_LIMIT_SET,
+        known: limits.unknownSet === undefined,
+        held: said({ ...limits.quotas, ...(ended ? {} : limits.own?.quotas) }),
+        own:
+          limits.own === undefined
+            ? null
+            : {
+                bounds: said(limits.own.quotas),
+                until: limits.own.until?.toISOString() ?? null,
+                ended,
+              },
+      },
+      schema: { version: row.schemaVersion, current: row.schemaVersion === building },
+      createdAt: row.createdAt.toISOString(),
+      lastActiveAt: row.lastActiveAt?.toISOString() ?? null,
+    };
+  };
+
+  const refuse = (c: Asked, code: RefusalCode, said: string | Problem): Response =>
+    c.json(errorBody(code, said), statusOf(code));
+  const nothing = (c: Asked): Response => refuse(c, "not_found", "There is nothing at this path.");
+  const invalid = (c: Asked, said: string | Problem): Response =>
+    refuse(c, "request.invalid", said);
+  /** The control database in the hands of whoever asks: what is written in the record is theirs. */
+  const theirs = (c: Asked): ControlDatabase => controlAs(control, c.get("operator").operator.id);
+  const named = async (c: Asked): Promise<WorkspaceRow | undefined> => {
+    const slug = slugSchema.safeParse(c.req.param("slug"));
+    return slug.success ? findWorkspaceRow(control, { slug: slug.data }) : undefined;
+  };
+  const answerOne = async (c: Asked, slug: string): Promise<Response> => {
+    const row = await findWorkspaceRow(control, { slug });
+    if (row === undefined) {
+      return nothing(c);
+    }
+    const underWay = row.state === "making" && (await isMakingUnderWay(control));
+    return c.json({
+      workspace: await workspaceOf(row, underWay),
+      sets,
+    } satisfies OperatorOneWorkspace);
+  };
+  const bodyOf = async (c: Asked): Promise<unknown> => {
+    try {
+      return await c.req.json();
+    } catch {
+      return undefined;
+    }
+  };
+  /** A host as it was typed, read, or why it is none a workspace may have. */
+  const hostOf = (
+    c: Asked,
+    typedHost: string,
+  ): { readonly host: string } | { readonly refused: Response } => {
+    const host = workspaceHostOf(typedHost.trim());
+    if (host === undefined) {
+      return {
+        refused: refuse(
+          c,
+          "workspace.host_invalid",
+          "A workspace's host is one name, as console.example.com: no port, no address in numbers.",
+        ),
+      };
+    }
+    return host === front
+      ? {
+          refused: refuse(
+            c,
+            "workspace.host_front",
+            "That is the deployment's own host, where its front door answers.",
+          ),
+        }
+      : { host };
+  };
+
+  const app = new Hono<OperatorEnv>();
+  // Who asks comes before everything, and before whether there is anything at the path: nobody
+  // learns here which routes or workspaces there are.
+  app.use(async (c, next) => {
+    c.header("cache-control", "no-store");
+    const operator = await sessions.resolve(c.req.header("cookie"));
+    if (operator === undefined) {
+      return refuse(c, "operator.required", "Sign in as an operator of the deployment.");
+    }
+    if (c.req.method !== "GET" && c.req.header("origin") !== publicUrl) {
+      return refuse(
+        c,
+        "auth.forbidden_origin",
+        "This request must come from the console's own pages.",
+      );
+    }
+    c.set("operator", operator);
+    return next();
+  });
+  app.use(
+    bodyLimit({
+      maxSize: MAX_BODY_BYTES,
+      onError: (c) => c.json(errorBody("request.too_large", "The request body is too large."), 413),
+    }),
+  );
+
+  app.post("/sign-out", async (c) => {
+    c.header("set-cookie", await sessions.end(c.req.header("cookie")));
+    return c.body(null, 204);
+  });
+
+  app.get("/workspaces", takes(workspacesQuery), async (c) => {
+    const query = askedOf(c, workspacesQuery);
+    if (!query.success) {
+      return invalid(c, "The list is asked for with words, q, and where to go on from, offset.");
+    }
+    const words = query.data.q.trim().toLowerCase();
+    const rows = (await listWorkspaceRows(control)).filter((row) =>
+      [row.slug, row.name.toLowerCase(), row.host].some((one) => one.includes(words)),
+    );
+    const page = rows.slice(query.data.offset, query.data.offset + PAGE);
+    const underWay =
+      page.some((row) => row.state === "making") && (await isMakingUnderWay(control));
+    const items: OperatorWorkspace[] = [];
+    for (const row of page) {
+      items.push(await workspaceOf(row, underWay));
+    }
+    return c.json({
+      items,
+      total: rows.length,
+      sets,
+      hostPattern: config.control.hostPattern ?? null,
+    } satisfies OperatorWorkspaces);
+  });
+
+  app.post("/workspaces", async (c) => {
+    const body = operatorNewWorkspaceSchema.safeParse(await bodyOf(c));
+    if (!body.success) {
+      return invalid(
+        c,
+        "A new workspace is a short name and the login of its first administrator.",
+      );
+    }
+    const asked = body.data;
+    const slug = slugSchema.safeParse(asked.slug.trim());
+    if (!slug.success) {
+      return refuse(
+        c,
+        "workspace.slug_invalid",
+        "A short name is lowercase letters, digits and hyphens, forty at most, a letter or a digit first and last.",
+      );
+    }
+    const name = nameSchema.safeParse(asked.name ?? slug.data);
+    if (!name.success) {
+      return invalid(c, nameProblem(name.error));
+    }
+    const administrator = asked.administrator.trim();
+    if (!isLoginAt(hostOfLogin(administrator), administrator)) {
+      return refuse(
+        c,
+        "workspace.login_invalid",
+        "An administrator is a login at the git host, or an address at Google.",
+      );
+    }
+    const typedHost = asked.host ?? config.control.hostPattern?.replace("{label}", slug.data);
+    if (typedHost === undefined) {
+      return refuse(c, "workspace.host_needed", "A workspace needs a host of its own.");
+    }
+    const host = hostOf(c, typedHost);
+    if ("refused" in host) {
+      return host.refused;
+    }
+    const called = await findWorkspaceRow(control, { slug: slug.data });
+    if (called !== undefined && called.state !== "making") {
+      return refuse(c, "workspace.slug_taken", "A workspace has that short name already.");
+    }
+    const there = await findWorkspaceRow(control, { host: host.host });
+    if (there !== undefined && there.slug !== slug.data) {
+      return refuse(c, "workspace.host_taken", "Another workspace answers at that host.");
+    }
+    const begun = await ports.make(c.get("operator").operator.id, {
+      slug: slug.data,
+      name: name.data,
+      host: host.host,
+      administrator,
+    });
+    if ("refused" in begun) {
+      return refuse(c, "workspace.not_made", begun.refused);
+    }
+    return c.json(
+      { workspace: await workspaceOf(begun.begun, true), sets } satisfies OperatorOneWorkspace,
+      202,
+    );
+  });
+
+  app.get("/workspaces/:slug", async (c) => {
+    const row = await named(c);
+    return row === undefined ? nothing(c) : answerOne(c, row.slug);
+  });
+
+  app.get("/workspaces/:slug/figures", async (c) => {
+    const row = await named(c);
+    return row === undefined || row.state === "making" || row.state === "deleting"
+      ? nothing(c)
+      : c.json(figuresOf(await ports.figures(row)));
+  });
+
+  app.put("/workspaces/:slug/limits", async (c) => {
+    const row = await named(c);
+    if (row === undefined) {
+      return nothing(c);
+    }
+    const body = operatorLimitsSchema.safeParse(await bodyOf(c));
+    if (!body.success) {
+      return invalid(c, "Limits are a set, bounds of the workspace's own and their end.");
+    }
+    const bounds: Partial<Record<keyof Quotas, number>> = {};
+    for (const [bound, value] of Object.entries(body.data.bounds)) {
+      // The rule an operator's words are read by: the same names, the same most.
+      const read = boundTyped(`${bound}=${value}`);
+      if ("said" in read) {
+        return refuse(c, "workspace.bound_invalid", read.said);
+      }
+      bounds[read.bound] = read.value;
+    }
+    const until = body.data.until === null ? null : untilTyped(body.data.until);
+    if (until === undefined) {
+      return invalid(c, "An end is a day, as 2027-03-31, or a moment as ISO 8601 writes one.");
+    }
+    const none = Object.keys(bounds).length === 0;
+    const changed = await changeWorkspaceLimits(
+      { config, control: theirs(c), now: clock.now() },
+      row,
+      {
+        set: body.data.set === DEFAULT_LIMIT_SET ? null : body.data.set,
+        clear: true,
+        ...(none ? {} : { bounds, until }),
+      },
+    );
+    if ("refused" in changed) {
+      return changed.refused === "gone"
+        ? nothing(c)
+        : refuse(c, LIMITS_REFUSED[changed.refused], changed.said);
+    }
+    return answerOne(c, row.slug);
+  });
+
+  app.put("/workspaces/:slug/host", async (c) => {
+    const row = await named(c);
+    if (row === undefined) {
+      return nothing(c);
+    }
+    const body = operatorHostSchema.safeParse(await bodyOf(c));
+    if (!body.success) {
+      return invalid(c, "Name the host the workspace is to answer at.");
+    }
+    const host = hostOf(c, body.data.host);
+    if ("refused" in host) {
+      return host.refused;
+    }
+    if (host.host !== row.host) {
+      const outcome = await changeWorkspaceHost(
+        theirs(c),
+        row.id,
+        { from: row.host, to: host.host },
+        {
+          act: "workspace host",
+          workspaceId: row.id,
+          outcome: "done",
+          detail: { slug: row.slug, before: row.host, after: host.host },
+          now: clock.now(),
+        },
+      );
+      if (outcome === "host_taken") {
+        return refuse(c, "workspace.host_taken", "Another workspace answers at that host.");
+      }
+      if (outcome === "moved") {
+        return refuse(
+          c,
+          "workspace.changed_meanwhile",
+          "The workspace was changed meanwhile: read it again.",
+        );
+      }
+    }
+    return answerOne(c, row.slug);
+  });
+
+  app.post("/workspaces/:slug/administrators", async (c) => {
+    const row = await named(c);
+    if (row === undefined) {
+      return nothing(c);
+    }
+    const body = operatorAdministratorSchema.safeParse(await bodyOf(c));
+    const login = body.success ? body.data.administrator.trim() : "";
+    if (!isLoginAt(hostOfLogin(login), login)) {
+      return refuse(
+        c,
+        "workspace.login_invalid",
+        "An administrator is a login at the git host, or an address at Google.",
+      );
+    }
+    if (row.state !== "active") {
+      return refuse(
+        c,
+        "workspace.not_served",
+        "Nothing is changed in a workspace that is not served.",
+      );
+    }
+    const done = await ports.nameAdministrator(c.get("operator").operator.id, row, login);
+    return done
+      ? c.body(null, 204)
+      : refuse(
+          c,
+          "workspace.administrator_refused",
+          "That login could not be made an administrator from here. Somebody who administers the workspace does it on its People page.",
+        );
+  });
+
+  app.get("/record", takes(recordQuery), async (c) => {
+    const query = askedOf(c, recordQuery);
+    if (!query.success) {
+      return invalid(c, "The record is asked for before an act, and of a workspace.");
+    }
+    const { before, workspace: slug } = query.data;
+    const row = slug === undefined ? undefined : await findWorkspaceRow(control, { slug });
+    if (slug !== undefined && row === undefined) {
+      return nothing(c);
+    }
+    const acts = await readOperatorActs(control, {
+      limit: RECORD_PAGE + 1,
+      before,
+      workspaceId: row?.id,
+    });
+    const items = acts.slice(0, RECORD_PAGE);
+    return c.json({
+      items: items.map(actOf),
+      next: acts.length > RECORD_PAGE ? (items.at(-1)?.id ?? null) : null,
+    } satisfies OperatorRecord);
+  });
+
+  app.all("*", nothing);
+  return app;
+}

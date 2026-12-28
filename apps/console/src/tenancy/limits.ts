@@ -93,18 +93,36 @@ export function limitsSaid(config: WorkspacesConfig, row: WorkspaceRow, now: Dat
   return lines.join("\n");
 }
 
+/** What the limits are read and changed with. */
+export interface LimitsContext {
+  readonly config: WorkspacesConfig;
+  readonly control: ControlDatabase;
+  readonly now: Date;
+}
+
+/** Why what was asked of a workspace's limits is not done; what went wrong in words beside it. */
+export type LimitsRefusal = "gone" | "no_sets" | "unknown_set" | "nothing_to_end" | "past";
+
+/** What a workspace is held to, as the record says it: the set's name and its own bounds, each as it is typed. */
+function limitsRecorded(row: WorkspaceRow): string {
+  const own = ownBoundsOf(row.limits);
+  return [
+    row.limitSet ?? DEFAULT_LIMIT_SET,
+    ...BOUND_NAMES.flatMap((bound) =>
+      own?.[bound] === undefined ? [] : [`${bound}=${own[bound]}`],
+    ),
+    ...(own === undefined || row.limitsUntil === null
+      ? []
+      : [`until ${row.limitsUntil.toISOString()}`]),
+  ].join(" ");
+}
+
 /**
- * Reads, or changes, what one workspace is held to, and writes the act to the operator's record
- * with the names of what changed and never a number of anybody's use. A set must be one the
- * setting holds, so that a typing mistake is said here and not found as a workspace held to
- * nothing; an end without bounds of its own to end is refused.
+ * Reads, or changes, what one workspace is held to, from the image's words: the change itself is
+ * `changeWorkspaceLimits`, which the operator's pages ask too.
  */
 export async function runWorkspaceLimits(
-  context: {
-    readonly config: WorkspacesConfig;
-    readonly control: ControlDatabase;
-    readonly now: Date;
-  },
+  context: LimitsContext,
   asked: LimitsAsked,
 ): Promise<AdminAnswer> {
   const { config, control, now } = context;
@@ -120,16 +138,6 @@ export async function runWorkspaceLimits(
     asked.bounds !== undefined ||
     asked.clear ||
     asked.until !== undefined;
-  const refuse = async (said: string): Promise<AdminAnswer> => {
-    await recordOperatorAct(control, {
-      act: "workspace limits",
-      workspaceId: row.id,
-      outcome: "refused",
-      detail: { slug: row.slug },
-      now,
-    });
-    return { said, refused: true };
-  };
   if (!changes) {
     await recordOperatorAct(control, {
       act: "workspace limits",
@@ -140,9 +148,40 @@ export async function runWorkspaceLimits(
     });
     return { said: limitsSaid(config, row, now), refused: false };
   }
+  const changed = await changeWorkspaceLimits(context, row, asked);
+  return "refused" in changed
+    ? { said: changed.said, refused: true }
+    : { said: limitsSaid(config, changed.row, now), refused: false };
+}
+
+/**
+ * Changes what one workspace is held to, and writes the act to the operator's record with what
+ * it was held to before and is from now on, and never a number of anybody's use. A set must be
+ * one the setting holds, so that a typing mistake is said here and not found as a workspace held
+ * to nothing; an end without bounds of its own to end is refused.
+ */
+export async function changeWorkspaceLimits(
+  context: LimitsContext,
+  row: WorkspaceRow,
+  asked: Omit<LimitsAsked, "slug">,
+): Promise<
+  { readonly row: WorkspaceRow } | { readonly refused: LimitsRefusal; readonly said: string }
+> {
+  const { config, control, now } = context;
+  const refuse = async (refused: LimitsRefusal, said: string) => {
+    await recordOperatorAct(control, {
+      act: "workspace limits",
+      workspaceId: row.id,
+      outcome: "refused",
+      detail: { slug: row.slug },
+      now,
+    });
+    return { refused, said };
+  };
   if (typeof asked.set === "string" && !config.limits.sets.has(asked.set)) {
     const names = [...config.limits.sets.keys()].sort();
     return refuse(
+      names.length === 0 ? "no_sets" : "unknown_set",
       names.length === 0
         ? `WORKSPACE_LIMIT_SETS names no set: write ${asked.set} there first`
         : `WORKSPACE_LIMIT_SETS names no set called ${asked.set}: it names ${names.join(", ")}`,
@@ -152,10 +191,13 @@ export async function runWorkspaceLimits(
   const own: Partial<Quotas> = { ...before, ...asked.bounds };
   const none = Object.keys(own).length === 0;
   if (none && asked.until !== undefined && asked.until !== null) {
-    return refuse("an end needs bounds of its own to end: say them with --limit <bound>=<number>");
+    return refuse(
+      "nothing_to_end",
+      "an end needs bounds of its own to end: say them with --limit <bound>=<number>",
+    );
   }
   if (asked.until instanceof Date && asked.until.getTime() <= now.getTime()) {
-    return refuse("that end is past already: say a day to come, or none for without end");
+    return refuse("past", "that end is past already: say a day to come, or none for without end");
   }
   const changed = await setWorkspaceLimits(control, row.id, {
     ...(asked.set === undefined ? {} : { limitSet: asked.set }),
@@ -168,7 +210,7 @@ export async function runWorkspaceLimits(
         : { limitsUntil: asked.until }),
   });
   if (changed === undefined) {
-    return refuse(`${row.slug} is there no more`);
+    return refuse("gone", `${row.slug} is there no more`);
   }
   await recordOperatorAct(control, {
     act: "workspace limits",
@@ -182,10 +224,12 @@ export async function runWorkspaceLimits(
       ...(asked.until === undefined
         ? {}
         : { until: asked.until === null ? "none" : asked.until.toISOString() }),
+      before: limitsRecorded(row),
+      after: limitsRecorded(changed),
     },
     now,
   });
-  return { said: limitsSaid(config, changed, now), refused: false };
+  return { row: changed };
 }
 
 /** What `admin workspace list` adds to a workspace's line of what it is held to; nothing where it is `default` and no more. */

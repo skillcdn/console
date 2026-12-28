@@ -41,6 +41,8 @@ export type SealPurpose =
   | "workspace-login"
   /** What the front door remembers the same sign-in by while the browser is away at the provider, under the deployment's secret. */
   | "front-door-login"
+  /** The same for the sign-in of an operator of the deployment at the front door's own pages (ADR-0367), which is no workspace's. */
+  | "operator-login"
   /** The ticket the front door proves a sign-in to a workspace with (ADR-0362), under the deployment's secret, good for a minute. */
   | "workspace-ticket";
 

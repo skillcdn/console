@@ -22,7 +22,7 @@ export function takes(schema: z.ZodObject): MiddlewareHandler<AppEnv> {
 
 /** The query of a request as the schema its route declared reads it. A schema it did not declare is a mistake of the route's, and no request's. */
 export function askedOf<S extends z.ZodObject>(
-  c: Context<AppEnv>,
+  c: Pick<Context<AppEnv>, "get" | "req">,
   schema: S,
 ): z.ZodSafeParseResult<z.output<S>> {
   if (c.get("takes") !== schema) {

@@ -1,6 +1,8 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { sql } from "drizzle-orm";
 import { openClient } from "../client.js";
 import { lockHolder } from "../migrate.js";
+import { type ControlDatabase, controlDrizzleOf } from "./client.js";
 
 // One making or taking away of a workspace at a time in a deployment (ADR-0364, ADR-0370): every
 // step of either brings a thing to what it must be, whoever ran it last, but two runs at once
@@ -92,4 +94,22 @@ export async function holdMakingLock(
     await client.end().catch(() => {});
     throw error;
   }
+}
+
+/**
+ * Whether a making is under way anywhere in the deployment now: some session holds its lock. A
+ * workspace that is `making` while none is was left half made by a run that ended, however it
+ * ended, and is finished by asking again.
+ */
+export async function isMakingUnderWay(control: ControlDatabase): Promise<boolean> {
+  // A lock by one number is kept as its two halves, the higher first, and `objsubid` 1.
+  const { rows } = await controlDrizzleOf(control).execute<{ held: boolean }>(sql`
+    select exists (
+      select from pg_locks
+      where locktype = 'advisory' and classid = 0 and objid = ${MAKING_LOCK_KEY}::oid
+        and objsubid = 1 and granted
+        and database = (select oid from pg_database where datname = current_database())
+    ) as held
+  `);
+  return rows[0]?.held === true;
 }

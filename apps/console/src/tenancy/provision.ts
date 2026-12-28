@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { hostOfLogin } from "@skillcdn/console/api";
 import { PLUGIN_SQL_CONNECTIONS } from "@skillcdn/console/plugin";
+import { systemClock } from "../adapters/system-clock.js";
 import type { WorkspacesConfig } from "../config/config.js";
 import { CONNECT_MS, createDatabase } from "../db/client.js";
 import { type OperatorAct, recordOperatorAct } from "../db/control/audit.js";
@@ -37,6 +38,7 @@ import {
   insertWorkspaceRow,
   markWorkspaceMade,
   newWorkspaceId,
+  noteMaking,
   reviseUnmadeWorkspace,
   type WorkspaceRow,
 } from "../db/control/workspaces.js";
@@ -44,6 +46,7 @@ import { migrateDatabase, shippedMigrations } from "../db/migrate.js";
 import { listAdministratorAlone } from "../db/queries/admins.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { scramVerifier } from "../plugins/sql.js";
+import type { Clock } from "../ports/clock.js";
 import { APP_NAME } from "../version.js";
 import { halfMade } from "./half-made.js";
 import { frontDoorHostOf } from "./host.js";
@@ -115,12 +118,19 @@ export interface ProvisionOptions {
   readonly config: WorkspacesConfig;
   readonly control: ControlDatabase;
   readonly now: Date;
+  /** What says when each step began, beside `now`, which is the whole making's. */
+  readonly clock?: Clock | undefined;
   /** Random bytes, for the name and the secrets; a test's own where it must know the name. */
   readonly random?: Random | undefined;
   /** How long it waits for another making at the deployment to end, before it says so. */
   readonly lockWaitMs?: number | undefined;
   /** The migrations this build ships, oldest first: its journal's, or what a test has stand for another build's. */
   readonly ships?: readonly string[] | undefined;
+  /**
+   * Told once the workspace has a row, before anything of it is made at the server: whoever
+   * asked is answered then, and reads how the making goes from the row (ADR-0367).
+   */
+  readonly onBegun?: ((workspace: WorkspaceRow) => void) | undefined;
 }
 
 /** The step a making stopped at, with what to say of it. */
@@ -692,6 +702,7 @@ async function makeWorkspace(
 ): Promise<Provisioned> {
   const { config, control, now } = options;
   const random = options.random ?? randomBytes;
+  const clock = options.clock ?? systemClock;
   const actOf = (
     outcome: "done" | "refused" | "failed",
     workspaceId: string | undefined,
@@ -769,6 +780,7 @@ async function makeWorkspace(
   const name = workspace.databaseName;
   /** The logins a run before listed as its administrator, taken away by this one. */
   let unlisted: readonly string[] = [];
+  options.onBegun?.(workspace);
 
   try {
     password ??= openDatabasePassword(config, workspace);
@@ -786,6 +798,8 @@ async function makeWorkspace(
     };
     const at = async <T>(step: ProvisionStep, run: () => Promise<T>): Promise<T> => {
       try {
+        // Written for whoever watches it being made (ADR-0367).
+        await noteMaking(control, workspace.id, { step }, clock.now());
         return await run();
       } catch (error) {
         throw error instanceof Stopped ? error : new Stopped(step, wordsOf(error));
@@ -899,6 +913,7 @@ async function makeWorkspace(
     const step = error instanceof Stopped ? error.step : "row";
     const said = wordsOf(error);
     await recordOperatorAct(control, actOf("failed", workspace.id, { step, resumed, said }));
+    await noteMaking(control, workspace.id, { stopped: true }, clock.now());
     return { outcome: "failed", step, said, workspaceId: workspace.id };
   }
 }

@@ -149,7 +149,12 @@ afterAll(async () => {
 function registered(): { readonly unit: readonly Route[]; readonly door: readonly Route[] } {
   const each = (apps as Hono[]).map(routesOf);
   const units = each.filter((routes) => routes.length > 50);
-  const door = each.filter((routes) => routes.length <= 50);
+  // The front door is the one a provider sends people back to: what it answers its operators and
+  // whoever has an invitation (ADR-0367, ADR-0368) is made apart and stands in it.
+  const door = each.filter(
+    (routes) =>
+      routes.length <= 50 && routes.some(({ key }) => key === "GET /auth/:provider/callback"),
+  );
   expect(units.length, "both workspaces' units were made").toBeGreaterThanOrEqual(2);
   expect(door.length, "the front door was made").toBe(1);
   expect(units[0]?.length).toBeGreaterThan(200);

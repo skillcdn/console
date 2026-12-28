@@ -121,6 +121,8 @@ describe("the migrations of the control database", () => {
         "drizzle.__drizzle_control_migrations",
         "public.meta",
         "public.operator_audit",
+        "public.operator_sessions",
+        "public.operators",
         "public.workspaces",
       ]);
       const { rows: applied } = await session.query(

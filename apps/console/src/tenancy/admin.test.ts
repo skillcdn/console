@@ -478,3 +478,43 @@ describe("the words after admin workspace limits (ADR-0365)", () => {
     expect(limits("acme", ...many)).toEqual(usage);
   });
 });
+
+describe("the words after admin operator (ADR-0367)", () => {
+  it("reads who operates the deployment, one more of them, and one no more", () => {
+    expect(workspaceStep(["operator", "list"], undefined)).toEqual({
+      step: "operator",
+      word: "list",
+    });
+    expect(workspaceStep(["operator", "grant", "ada"], undefined)).toEqual({
+      step: "operator",
+      word: "grant",
+      login: "ada",
+    });
+    expect(workspaceStep(["operator", "revoke", "ada@example.com"], PATTERN)).toEqual({
+      step: "operator",
+      word: "revoke",
+      login: "ada@example.com",
+    });
+  });
+
+  it("answers the usage for any other word, one too many and a workspace, which an operator is not of", () => {
+    for (const args of [
+      ["operator"],
+      ["operator", "make", "ada"],
+      ["operator", "list", "ada"],
+      ["operator", "grant"],
+      ["operator", "grant", "ada", "bob"],
+      ["operator", "grant", "ada", "--workspace", "acme"],
+      ["operator", "--workspace", "acme", "revoke", "ada"],
+    ]) {
+      expect(workspaceStep(args, PATTERN), args.join(" ")).toEqual(usage);
+    }
+  });
+
+  it("says what is wrong with a login that is none, and takes nothing it could not be", () => {
+    for (const login of ["", "a b", "ada\u0000", "../ada", "x".repeat(300), "<b>ada</b>"]) {
+      const step = workspaceStep(["operator", "grant", login], undefined);
+      expect(Object.keys(step), JSON.stringify(login)).toEqual(["usage"]);
+    }
+  });
+});

@@ -43,6 +43,29 @@ export function createControlDatabase(options: DatabaseOptions): ControlDatabase
   return control;
 }
 
+/** Who acts through a handle, by the id of their row: an operator at the deployment's own pages. */
+const actors = new WeakMap<ControlDatabase, string>();
+
+/**
+ * The same control database, in the hands of an operator (ADR-0367): whatever is done through it
+ * is written in the record as theirs, by whichever function writes it, so that none has to be
+ * told who asked. Closing it closes nothing: the pool is the one it was made from.
+ */
+export function controlAs(control: ControlDatabase, operatorId: string): ControlDatabase {
+  const theirs: ControlDatabase = Object.freeze({
+    ping: control.ping,
+    close: async () => {},
+  });
+  handles.set(theirs, controlDrizzleOf(control));
+  actors.set(theirs, operatorId);
+  return theirs;
+}
+
+/** For this directory only: whose acts a handle's are; nothing for the image's `admin` role. */
+export function operatorIdOf(control: ControlDatabase): string | undefined {
+  return actors.get(control);
+}
+
 /** For this directory only: the ORM behind a {@link ControlDatabase}. */
 export function controlDrizzleOf(control: ControlDatabase): ControlDrizzle {
   const handle = handles.get(control);

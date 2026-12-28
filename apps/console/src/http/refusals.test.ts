@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { REFUSALS } from "../refusals.js";
+import { FRONT_DOOR_REFUSALS, REFUSALS } from "../refusals.js";
 import { callsOf, nodesOf, sourcesIn } from "../testing/sources.js";
 
 // A program goes by a refusal's code and by its status, so a code has one status wherever it is
@@ -11,7 +11,7 @@ import { callsOf, nodesOf, sourcesIn } from "../testing/sources.js";
 /** Where a body of the refusal's form is written by hand: the function itself, and a refusal in a plugin's own words, whose code no table has. */
 const BY_HAND = ["http/error-body.ts", "http/plugins-rest.ts"];
 
-const sources = [...sourcesIn("http"), ...sourcesIn("tenancy")];
+const sources = [...sourcesIn("http"), ...sourcesIn("operator"), ...sourcesIn("tenancy")];
 /** Each refusal a route answers: the code as it is written, and the status beside it. */
 const answered = sources.flatMap((source) =>
   callsOf(source, source.nodes, /^c\.json$/).flatMap((call) => {
@@ -28,13 +28,18 @@ describe("a refusal", () => {
   it("is answered with the status its code has, wherever it is answered", () => {
     // Fewer, and the sources are not read as they are written.
     expect(answered.length).toBeGreaterThan(80);
-    const statuses: Readonly<Record<string, number>> = REFUSALS;
+    const statuses: Readonly<Record<string, number>> = { ...REFUSALS, ...FRONT_DOOR_REFUSALS };
     const wrong = answered.filter(({ code, status }) => {
       const literal = /^"(.+)"$/.exec(code)?.[1];
       const told = `statusOf(${code})`;
       return status !== told && (literal === undefined || status !== String(statuses[literal]));
     });
     expect(wrong).toEqual([]);
+  });
+
+  it("has its code in one table alone, the one a release keeps or the front door's own", () => {
+    const kept = new Set(Object.keys(REFUSALS));
+    expect(Object.keys(FRONT_DOOR_REFUSALS).filter((code) => kept.has(code))).toEqual([]);
   });
 
   it("is made by errorBody where it is answered, and by hand nowhere else", () => {

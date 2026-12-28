@@ -317,7 +317,7 @@ describe("signing in through the front door", () => {
     expect(atDoor.headers.get("cache-control")).toBe("no-store");
     expect(atDoor.headers.getSetCookie()).toEqual([
       expect.stringMatching(
-        /^__Host-console_login=v1\.[A-Za-z0-9_-]+; Path=\/; Max-Age=600; HttpOnly; SameSite=Lax; Secure$/,
+        /^__Host-console_sign_in_[0-9a-f]{16}=v1\.[A-Za-z0-9_-]+; Path=\/; Max-Age=600; HttpOnly; SameSite=Lax; Secure$/,
       ),
     ]);
 
@@ -331,7 +331,7 @@ describe("signing in through the front door", () => {
     expect(handed.headers.get("cache-control")).toBe("no-store");
     expect(handed.headers.get("referrer-policy")).toBe("no-referrer");
     expect(handed.headers.getSetCookie()).toEqual([
-      expect.stringMatching(/^__Host-console_login=; Path=\/; Max-Age=0; /),
+      expect.stringMatching(/^__Host-console_sign_in_[0-9a-f]{16}=; Path=\/; Max-Age=0; /),
     ]);
     expect(browser.cookies(FRONT_DOOR)).toBe("");
     expect(provider.calls).toEqual({
@@ -823,13 +823,19 @@ describe("signing in through the front door", () => {
     expect(stranger.headers.get("location")).toBeNull();
 
     // A browser that asked for a sign-in of its own, at another workspace: the answer is not to
-    // its question, and it goes back to where it asked with no ticket.
+    // its question either, and its own goes on to where it asked (ADR-0368).
     const second = new Browser();
-    await second.follow(await begin(second, two, "/p/web"), two.origin);
+    const own = await second.follow(await begin(second, two, "/p/web"), two.origin);
     const crossed = await second.get(answer);
-    expect(crossed.status).toBe(302);
-    expect(sentTo(crossed)).toBe(`${two.origin}${AUTH_ROUTES.ticket}?error=failed`);
-    expect(sentTo(await second.follow(crossed, FRONT_DOOR))).toBe("/p/web?sign_in=failed");
+    expect(crossed.status).toBe(400);
+    expect(crossed.headers.get("location")).toBeNull();
+    expect(provider.calls).toEqual(asked);
+    const said = locationOf(own)?.searchParams.get("state") ?? "";
+    const refused = await second.get(
+      `${FRONT_DOOR}/auth/gh/callback?error=server_error&state=${said}`,
+    );
+    expect(sentTo(refused)).toBe(`${two.origin}${AUTH_ROUTES.ticket}?error=failed`);
+    expect(sentTo(await second.follow(refused, FRONT_DOOR))).toBe("/p/web?sign_in=failed");
     expect(provider.calls).toEqual(asked);
 
     // The person who says no at the provider is told so at the workspace.

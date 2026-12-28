@@ -139,6 +139,8 @@ Two things come sooner than that.
   A console of one's own names the version it is built on exactly, and moves to the next with the changelog open.
 - An agent account at the console, `runs: hosted`: the role `runner` keeps its name, and what it does and what it asks of an installation may change in a patch, with the products it hands messages to ([runner/at-the-console.md](runner/at-the-console.md)).
 - The tables of the database, the layout of the bucket and whatever else an installation keeps for itself: they are reached through the API and the roles.
+- The routes under `/front/v1` and `/operator/v1` at the front door of a deployment that holds several workspaces, with the pages there, `@skillcdn/console/front-door` and `/front-door/api`: they are the deployment's own pages', served by the same image, and change with them.
+  A script of the operator's uses the words of the image's role `admin`.
 - How a deployment is run.
   This page is about the software; whoever operates a console says what they promise of theirs.
 

@@ -1,4 +1,4 @@
-import { hasForbiddenCodePoint, takenText } from "@skillcdn/console/api";
+import { hasForbiddenCodePoint } from "@skillcdn/console/api";
 import * as z from "zod";
 import { systemClock } from "../adapters/system-clock.js";
 import type { WorkspacesConfig } from "../config/config.js";
@@ -26,6 +26,8 @@ import {
   runWorkspaceLimits,
   untilTyped,
 } from "./limits.js";
+import { nameSchema, slugSchema } from "./names.js";
+import { type OperatorAsked, runOperators } from "./operators.js";
 import { type NewWorkspace, provisionWorkspace } from "./provision.js";
 import { removeWorkspace } from "./removal.js";
 import { forgetWorkspaceSecret, turnWorkspaceSecret } from "./rotation.js";
@@ -43,38 +45,19 @@ import { workspaceNamed } from "./unit-config.js";
  * where it is (`adopt.ts`); `admin workspace delete` takes one away with all it holds
  * (`removal.ts`);
  * `admin workspace rotate` turns one workspace's own secret, and with `--forget` ends that
- * rotation (`rotation.ts`). The words of a single console, `admin list`, `grant` and
+ * rotation (`rotation.ts`); `admin operator` keeps who operates the deployment through its own
+ * pages (`operators.ts`). The words of a single console, `admin list`, `grant` and
  * `revoke`, keep who administers the workspace `--workspace` names, and are not read without
- * it. Each writes what it did to the operator's record, and no login. What it did is written for
- * whoever runs it on the standard output; a refusal on the standard error, and answered
- * `refused`.
+ * it. Each writes what it did to the operator's record, and no login but an operator's. What it
+ * did is written for whoever runs it on the standard output; a refusal on the standard error,
+ * and answered `refused`.
  */
 export const WORKSPACE_ADMIN_USAGE =
-  "admin workspace new <slug> <login> [--name <name>] [--host <host>] | admin workspace list | admin workspace check | admin workspace suspend <slug> | admin workspace resume <slug> | admin workspace export <slug> --to <file> | admin workspace adopt <slug> --host <host> [--name <name>] [--files <prefix>] | admin workspace delete <slug> --confirm <slug> | admin workspace rotate <slug> [--forget] | admin workspace limits <slug> [--set <name|none>] [--limit <bound>=<number>]... [--until <day|none>] [--clear] | admin list --workspace <slug> | admin grant <login> --workspace <slug> | admin revoke <login> --workspace <slug>";
+  "admin workspace new <slug> <login> [--name <name>] [--host <host>] | admin workspace list | admin workspace check | admin workspace suspend <slug> | admin workspace resume <slug> | admin workspace export <slug> --to <file> | admin workspace adopt <slug> --host <host> [--name <name>] [--files <prefix>] | admin workspace delete <slug> --confirm <slug> | admin workspace rotate <slug> [--forget] | admin workspace limits <slug> [--set <name|none>] [--limit <bound>=<number>]... [--until <day|none>] [--clear] | admin operator list | admin operator grant <login> | admin operator revoke <login> | admin list --workspace <slug> | admin grant <login> --workspace <slug> | admin revoke <login> --workspace <slug>";
 
 /** The most words the command reads, and the most characters of one: more is nobody's mistake. */
 const ARGS_AT_MOST = 40;
 const ARG_CHARACTERS_AT_MOST = 400;
-
-/**
- * What an operator calls a workspace by, and what stands for `{label}` in the deployment's host
- * pattern: one label of a name, lowercase. It names the workspace to people only: nothing at the
- * database or in the bucket is called by it.
- */
-const slugSchema = z
-  .string()
-  .regex(
-    /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/,
-    "is lowercase letters, digits and hyphens, forty at most, a letter or a digit first and last",
-  );
-
-/** What a board is called, as `WORKSPACE_NAME` reads one. */
-const nameSchema = z
-  .string()
-  .trim()
-  .min(1, "is empty")
-  .max(100, "is longer than 100 characters")
-  .superRefine(takenText("line"));
 
 export type WorkspaceStep =
   | { readonly step: "list" }
@@ -87,6 +70,7 @@ export type WorkspaceStep =
   | ({ readonly step: "adopt" } & AdoptedWorkspace)
   | { readonly step: "rotate"; readonly slug: string; readonly forget: boolean }
   | ({ readonly step: "limits" } & LimitsAsked)
+  | ({ readonly step: "operator" } & OperatorAsked)
   /** A single console's words, of the workspace named: `words` is what `adminStep` reads. */
   | { readonly step: "members"; readonly slug: string; readonly words: readonly string[] }
   | { readonly usage: string };
@@ -211,6 +195,9 @@ export function workspaceStep(
 ): WorkspaceStep {
   if (args.length > ARGS_AT_MOST || args.some((word) => word.length > ARG_CHARACTERS_AT_MOST)) {
     return { usage: WORKSPACE_ADMIN_USAGE };
+  }
+  if (args[0] === "operator") {
+    return operatorStep(args.slice(1));
   }
   if (args[0] !== "workspace") {
     // A single console's words: of one workspace, which is named, or they are not read.
@@ -344,6 +331,21 @@ function goesOnWith(row: WorkspaceRow): string {
     default:
       return row.adoptedFrom === null ? "" : ", taken in from a console of its own";
   }
+}
+
+/** What the words after `admin operator` ask for, or why they are not read: a login as `admin grant` reads one. */
+function operatorStep(rest: readonly string[]): WorkspaceStep {
+  const [word] = rest;
+  if (word !== "list" && word !== "grant" && word !== "revoke") {
+    return { usage: WORKSPACE_ADMIN_USAGE };
+  }
+  const asked = adminStep(rest);
+  if ("usage" in asked) {
+    return { usage: asked.usage === ADMIN_USAGE ? WORKSPACE_ADMIN_USAGE : asked.usage };
+  }
+  return asked.step === "list"
+    ? { step: "operator", word: "list" }
+    : { step: "operator", word: asked.step, login: asked.login };
 }
 
 /** What the words after `admin workspace limits` ask for, or why they are not read. */
@@ -531,6 +533,10 @@ export async function runWorkspaceAdmin(
       const { step: _step, ...limits } = asked;
       // Awaited here: the control database is closed once this answers.
       return await runWorkspaceLimits({ config, control, now }, limits);
+    }
+    if (asked.step === "operator") {
+      // Awaited here: the control database is closed once this answers.
+      return await runOperators({ control, now, origin: config.auth.publicUrl }, asked);
     }
     if (asked.step === "members") {
       // Who administers one workspace, by a single console's own words over its database. The

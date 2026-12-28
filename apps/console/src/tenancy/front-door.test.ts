@@ -1,12 +1,12 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { pino } from "pino";
 import { describe, expect, it } from "vitest";
-import { pendingCookie } from "../auth/login.js";
 import { createSecrets, pkceChallenge, sealJson } from "../auth/secrets.js";
 import { holdsWorkspaces, loadDeployment, type WorkspacesConfig } from "../config/config.js";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
 import { createFixtureProvider, type FixtureProvider } from "../testing/fixture-provider.js";
-import { createFrontDoor } from "./front-door.js";
+import { ATTEMPTS_AT_MOST, attemptCookies } from "./attempts.js";
+import { createFrontDoor, type FrontDoorOptions } from "./front-door.js";
 import { openSignInTicket } from "./tickets.js";
 import { workspaceConfigOf } from "./unit-config.js";
 
@@ -61,6 +61,9 @@ const rowOf = (over: Partial<WorkspaceRow>): WorkspaceRow => ({
   limitSet: null,
   limits: null,
   limitsUntil: null,
+  makingStep: null,
+  makingAt: null,
+  makingStoppedAt: null,
   ...over,
 });
 
@@ -78,6 +81,8 @@ interface DoorOptions {
   readonly admit?: () => Promise<void>;
   /** What a workspace does when handed a ticket's row; left out, it takes it. */
   readonly take?: () => Promise<void>;
+  /** The front door's own pages, where the image has them; left out, it has none. */
+  readonly web?: FrontDoorOptions["web"];
 }
 
 /**
@@ -125,6 +130,7 @@ function door(rows: readonly WorkspaceRow[], options: DoorOptions = {}) {
       };
     },
     providers,
+    web: options.web,
     clock: now === undefined ? undefined : { now },
     logger: pino(
       { level: "info" },
@@ -178,7 +184,10 @@ describe("the front door, where the deployment's default set names protect (ADR-
     expect(looked.times).toBe(3);
     const refused = await get("/auth/gh/callback?code=made-up", undefined, "203.0.113.1");
     expect(refused.status).toBe(429);
-    expect(refused.headers.get("retry-after")).toBe("60");
+    // A minute, less what the asking itself took.
+    const wait = Number(refused.headers.get("retry-after"));
+    expect(wait).toBeGreaterThan(30);
+    expect(wait).toBeLessThanOrEqual(60);
     expect(await refused.json()).toMatchObject({ error: { code: "request.limited" } });
     // Another address has its own, and an address is not made another by a header it sends.
     expect((await get(login(one.id), undefined, "203.0.113.2")).status).toBe(302);
@@ -222,7 +231,7 @@ describe("the front door, of a stranger's request", () => {
     // An answer nobody asked for: no cookie, one that is no seal, one another secret sealed,
     // and one of this deployment's own for another purpose. None is looked up, none asks the
     // provider, and none is sent anywhere.
-    const name = pendingCookie(true).name;
+    const name = attemptCookies(true).nameOf("a state");
     const words = {
       provider: "gh",
       state: "a state",
@@ -256,15 +265,24 @@ describe("the front door, of a stranger's request", () => {
   it("takes an answer with its own cookie as far as the provider's word, and no further on a made-up code", async () => {
     const one = rowOf({});
     const { looked, inside, issued, provider, get, config, lines } = door([one]);
-    const name = pendingCookie(true).name;
+    const { nameOf } = attemptCookies(true);
+    const name = nameOf("a state");
     const sealed = sealJson(
       createSecrets(config.auth.secret),
       "front-door-login",
       { provider: "gh", state: "a state", verifier: "a verifier", workspace: one.id, challenge },
       new Date(Date.now() + 60_000),
     );
-    // Another state than the cookie's: back to the workspace with no ticket, the provider not asked.
-    const crossed = await get("/auth/gh/callback?code=made-up&state=another", `${name}=${sealed}`);
+    // A state no cookie of this browser is kept by: a question it never asked, and over.
+    const unknown = await get("/auth/gh/callback?code=made-up&state=another", `${name}=${sealed}`);
+    expect(unknown.status).toBe(400);
+    expect(await unknown.json()).toMatchObject({ error: { code: "sign_in.expired" } });
+    expect(looked.times).toBe(0);
+    // One put under another state's name: back to the workspace with no ticket, the provider not asked.
+    const crossed = await get(
+      "/auth/gh/callback?code=made-up&state=another",
+      `${nameOf("another")}=${sealed}`,
+    );
     expect(crossed.headers.get("location")).toBe(`https://${one.host}/auth/ticket?error=failed`);
     expect(provider.calls.exchangeCode).toBe(0);
     expect(inside.ever).toBe(0);
@@ -477,6 +495,140 @@ describe("the front door, of whose answer it takes", () => {
     const second = await begun(get, one.id);
     at += 10 * 60_000 - 1;
     expect(ticketOf(await answer(second))).toMatch(/^v1\./);
+  });
+});
+
+describe("the front door, of several sign-ins in one browser (ADR-0368)", () => {
+  /** A browser at the front door: every cookie it was given and not told to forget, in their order. */
+  const browser = () => {
+    const jar = new Map<string, string>();
+    return {
+      jar,
+      header: (): string => [...jar].map(([name, value]) => `${name}=${value}`).join("; "),
+      take: (answered: Response): void => {
+        for (const cookie of answered.headers.getSetCookie()) {
+          const [name, value] = [
+            cookie.slice(0, cookie.indexOf("=")),
+            (cookie.split(";")[0] ?? "").slice(cookie.indexOf("=") + 1),
+          ];
+          jar.delete(name);
+          if (!/max-age=0/i.test(cookie)) {
+            jar.set(name, value);
+          }
+        }
+      },
+    };
+  };
+
+  it("brings two tabs that sign in to two workspaces at once each to its own", async () => {
+    const one = rowOf({});
+    const two = rowOf({ slug: "two", host: "two.console.example.com" });
+    const { get, provider } = door([one, two]);
+    const tabs = browser();
+    const begin = async (workspace: string): Promise<string> => {
+      const answered = await get(login(workspace), tabs.header());
+      tabs.take(answered);
+      return new URL(answered.headers.get("location") ?? "").searchParams.get("state") ?? "";
+    };
+    const first = await begin(one.id);
+    const second = await begin(two.id);
+    expect(tabs.jar.size).toBe(2);
+    const arrive = async (state: string): Promise<URL> => {
+      const answered = await get(
+        `/auth/gh/callback?code=${provider.codeFor("alice", state)}&state=${state}`,
+        tabs.header(),
+      );
+      tabs.take(answered);
+      return new URL(answered.headers.get("location") ?? "");
+    };
+    // The one begun last arrives first, and takes nothing of the other's along.
+    const there = await arrive(second);
+    expect(there.host).toBe(two.host);
+    expect(there.searchParams.get("ticket")).toMatch(/^v1\./);
+    expect(tabs.jar.size).toBe(1);
+    const here = await arrive(first);
+    expect(here.host).toBe(one.host);
+    expect(here.searchParams.get("ticket")).toMatch(/^v1\./);
+    expect(tabs.jar.size).toBe(0);
+  });
+
+  it("keeps a few at most, and one more in place of the oldest", async () => {
+    const one = rowOf({});
+    const { get } = door([one]);
+    const tabs = browser();
+    const names: string[] = [];
+    for (let n = 0; n < ATTEMPTS_AT_MOST + 3; n += 1) {
+      tabs.take(await get(login(one.id), tabs.header()));
+      names.push([...tabs.jar.keys()].at(-1) ?? "");
+      expect(tabs.jar.size).toBe(Math.min(n + 1, ATTEMPTS_AT_MOST));
+    }
+    expect([...tabs.jar.keys()]).toEqual(names.slice(-ATTEMPTS_AT_MOST));
+  });
+});
+
+/** A build with one page, which answers what a console's does: every path but the API's. */
+const web: FrontDoorOptions["web"] = {
+  files: 1,
+  respond: (request) =>
+    Promise.resolve(
+      new URL(request.url).pathname.startsWith("/auth/")
+        ? undefined
+        : new Response("<!doctype html>", { headers: { "content-type": "text/html" } }),
+    ),
+};
+
+describe("the front door, where it has pages (ADR-0368)", () => {
+  /** Where a browser ends that was sent on from here, and that a page answers it there. */
+  const endOf = async (get: ReturnType<typeof door>["get"], answered: Response) => {
+    expect(answered.status).toBe(302);
+    const to = answered.headers.get("location") ?? "";
+    expect(to).toMatch(/^\//);
+    expect((await get(to)).headers.get("content-type")).toBe("text/html");
+    return to;
+  };
+
+  it("leaves nobody on an answer for programs, wherever a sign-in led nowhere", async () => {
+    const one = rowOf({});
+    const { get, provider } = door([one], { web });
+    // A workspace nobody serves, a provider the deployment has not, and a path that is none.
+    for (const path of [
+      login(randomUUID()),
+      "/auth/gh/login",
+      login(one.id).replace("/gh/", "/google/"),
+      "/auth/google/callback?code=made-up&state=made-up",
+      "/auth/ticket?ticket=made-up",
+    ]) {
+      expect(await endOf(get, await get(path)), path).toBe("/?sign_in=failed");
+    }
+    // An answer to nothing this browser asked, as one that comes a second time is.
+    const { state } = await begun(get, one.id);
+    const code = provider.codeFor("alice", state);
+    expect(await endOf(get, await get(`/auth/gh/callback?code=${code}&state=${state}`))).toBe(
+      "/?sign_in=expired",
+    );
+  });
+
+  it("says a sign-in that failed on the way on a page, and the failure in the log alone", async () => {
+    const one = rowOf({});
+    const provider = createFixtureProvider("gh");
+    const broken: FixtureProvider = {
+      ...provider,
+      exchangeCode: () => Promise.reject(new Error("a socket closed")),
+    };
+    const { get, lines } = door([one], { web, providers: [broken] });
+    const { state, cookie } = await begun(get, one.id);
+    const answered = await get(`/auth/gh/callback?code=made-up&state=${state}`, cookie);
+    expect(await endOf(get, answered)).toBe("/?sign_in=failed");
+    expect(lines.filter((line) => line.msg === "unhandled request error")).toHaveLength(1);
+  });
+
+  it("answers a program as before: a path of its own API that is none", async () => {
+    const { front } = door([], { web });
+    const answered = await front.fetch(
+      new Request(`${FRONT_DOOR}/auth/gh/login`, { method: "POST" }),
+    );
+    expect(answered.status).toBe(404);
+    expect(await answered.json()).toMatchObject({ error: { code: "not_found" } });
   });
 });
 

@@ -1,19 +1,26 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { loadWebRoot, type WebRoot, WebRootError } from "@skillcdn/console/web";
 import { systemClock } from "../adapters/system-clock.js";
 import { ConfigError, type WorkspacesConfig } from "../config/config.js";
 import { createControlDatabase } from "../db/control/client.js";
 import { getControlSchemaStatus } from "../db/control/migrate.js";
 import { noteWorkspaceActive } from "../db/control/workspaces.js";
+import { latestMigration } from "../db/migrate.js";
 import { startServer } from "../http/server.js";
 import type { Logger } from "../logger.js";
+import { operatorRoutes } from "../operator/routes.js";
+import { OperatorSessions } from "../operator/sessions.js";
 import { PREVIEW_WORKER } from "../previews/previews.js";
 import { PreviewThread } from "../previews/thread.js";
 import { checkSkillsDirectory, webRootOf } from "../roles/api.js";
 import { type Stop, shutdownSignal, untilStopped, withinGrace } from "../stop.js";
 import { APP_NAME } from "../version.js";
+import { createFigures } from "./figures.js";
 import { createFront } from "./front.js";
 import { createFrontDoor, type FrontDoorOptions } from "./front-door.js";
 import { frontDoorHostOf } from "./host.js";
+import { createMakings } from "./makings.js";
+import { operatorPorts } from "./operator-ports.js";
 import {
   openWorkspacesPlugins,
   type WorkspacesPlugins,
@@ -62,6 +69,31 @@ export interface WorkspacesApiOptions {
   readonly plugins?:
     | Pick<WorkspacesPluginsOptions, "hostEntry" | "startMs" | "outbound">
     | undefined;
+}
+
+/**
+ * The front door's own pages (ADR-0367), of the same build the workspaces' pages come from. A
+ * build that holds none, a console of an organization's own written before there were any,
+ * serves its workspaces as it did: the front door then signs people in and shows no page.
+ */
+async function frontPagesOf(
+  config: WorkspacesConfig,
+  logger: Logger,
+): Promise<WebRoot | undefined> {
+  if (config.web.root === undefined) {
+    return undefined;
+  }
+  try {
+    return await loadWebRoot(config.web.root, "front.html");
+  } catch (error) {
+    if (!(error instanceof WebRootError)) {
+      throw error;
+    }
+    logger.warn(
+      "WEB_ROOT holds no front.html: the deployment's own origin signs people in, and shows no page",
+    );
+    return undefined;
+  }
 }
 
 /**
@@ -137,6 +169,21 @@ async function serveUntil(
   let registry: WorkspaceRegistry | undefined;
   /** The worker's work, where this process carries it: over the same registry, from when that is read. */
   let worker: WorkspacesWorker | undefined;
+  // What the deployment's operators read and do at its own pages (ADR-0367): they hold the
+  // control database, and of a workspace what is handed to them in numbers.
+  const makings = createMakings({ config, control, logger, clock: systemClock });
+  const operators = new OperatorSessions({
+    control,
+    clock: systemClock,
+    secure: config.auth.publicUrl.startsWith("https://"),
+  });
+  const ports = operatorPorts({
+    config,
+    control,
+    clock: systemClock,
+    figures: createFigures({ config, logger, clock: systemClock, over: stop.over }),
+    makings,
+  });
   // Where people sign in (ADR-0362): the deployment's own origin runs the provider's flow for
   // every workspace, and each unit is handed the reading of its own tickets and of no other's.
   // It knows the workspaces the registry has in memory, so none until that is read.
@@ -155,6 +202,23 @@ async function serveUntil(
       return units.enter(row);
     },
     logger,
+    operators: {
+      sessions: operators,
+      mount: (app, prefix) => {
+        app.route(
+          prefix,
+          operatorRoutes({
+            config,
+            control,
+            sessions: operators,
+            ports,
+            clock: systemClock,
+            building: latestMigration()?.tag,
+          }),
+        );
+      },
+    },
+    web: await frontPagesOf(config, logger),
     providers: options.providers,
   });
   const units = createUnits({
@@ -299,6 +363,9 @@ async function serveUntil(
   const jobsEnded = opening.then(() => worker?.close());
   await server.close(stop.over);
   await units.close();
+  // A workspace that is being made is given what is left of the grace, and is finished by
+  // asking again where that is not enough.
+  await makings.close(stop.over);
   await jobsEnded;
   await registry?.close();
   await plugins?.close();

@@ -1,0 +1,501 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
+import { AUTH_ROUTES, REST_ROUTES } from "@skillcdn/console/api";
+import {
+  FRONT_PAGES,
+  FRONT_ROUTES,
+  frontLoginPath,
+  frontMeSchema,
+  OPERATOR_ROUTES,
+  operatorFiguresSchema,
+  operatorOneWorkspaceSchema,
+  operatorRecordSchema,
+  operatorWorkspacePath,
+  operatorWorkspacesSchema,
+} from "@skillcdn/console/front-door/api";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { readOperatorActs } from "../db/control/audit.js";
+import { findOperatorSession, signOperatorIn } from "../db/control/operators.js";
+import { runWorkspaceAdmin } from "../tenancy/admin.js";
+import { createFixtureProvider } from "../testing/fixture-provider.js";
+import { tokenIn } from "../testing/workspace-people.js";
+import { workspacesOf } from "../testing/workspaces.js";
+import { type Answered, type Serving, serveWorkspaces } from "../testing/workspaces-api.js";
+import { OPERATOR_SESSION_MS, OperatorSessions } from "./sessions.js";
+
+// What an operator of a deployment does at its front door (ADR-0367), as the image serves it:
+// who gets in, what nobody learns, what no answer ever holds, and that what is changed is
+// written down. The `api` role of a deployment that holds one workspace with a board in it, and
+// makes a second from the operator's pages.
+
+const FRONT = "console.example.com";
+const ORIGIN = `https://${FRONT}`;
+const WAIT = { timeout: 60_000, interval: 100 };
+const COOKIE = "__Host-console_operator";
+/** Where a sign-in ends whose account operates nothing. */
+const REFUSED = `${FRONT_PAGES.operator}?sign_in=refused`;
+
+/** A build with the console's page and the front door's, so that a sign-in ends on one. */
+const pages = mkdtempSync(join(tmpdir(), "console-front-pages-"));
+const PAGE = { workspace: "<!doctype html><p>a board</p>", front: "<!doctype html><p>a door</p>" };
+writeFileSync(join(pages, "index.html"), PAGE.workspace);
+writeFileSync(join(pages, "front.html"), PAGE.front);
+
+const deployment = workspacesOf(process.env.TEST_DATABASE_URL, ["acme"], {
+  environment: {
+    WEB_ROOT: pages,
+    WORKSPACE_HOST_PATTERN: "{label}.console.example.com",
+    WORKSPACE_LIMIT_SETS: JSON.stringify({ default: { people: 5 }, large: { people: 50 } }),
+  },
+});
+const provider = createFixtureProvider("gh");
+let serving: Serving;
+/** A token of the workspace's own administrator, and what they wrote in it. */
+let ada: string;
+const WRITTEN = [
+  "Orchard relocation",
+  "orchard-key",
+  "Move the hives before Friday",
+  "The keeper is allergic",
+  "honey-ledger",
+  "Honey, by the jar",
+  "ada",
+];
+
+const admin = (...words: string[]) => runWorkspaceAdmin(deployment.config, words, {});
+
+/** The name and value of the cookie an answer sets under a name that begins so. */
+const cookieOf = (answered: Answered, begins: string): string =>
+  ((answered.headers["set-cookie"] ?? []).find((one) => one.startsWith(begins)) ?? "").split(
+    ";",
+  )[0] ?? "";
+
+/** A sign-in at the front door's own pages, up to what the provider's answer led to. */
+async function signIn(person: string): Promise<Answered> {
+  const begun = await serving.ask(FRONT, frontLoginPath("gh", "operator"), {
+    headers: { "sec-fetch-site": "same-origin" },
+  });
+  const state = new URL(begun.headers.location ?? "").searchParams.get("state") ?? "";
+  return serving.ask(
+    FRONT,
+    `${AUTH_ROUTES.callback("gh")}?code=${provider.codeFor(person, state)}&state=${state}`,
+    { headers: { cookie: cookieOf(begun, "__Host-console_sign_in_") } },
+  );
+}
+
+/** The operator's own requests, once they are signed in. */
+function asOperator(cookie: string) {
+  const ask = (method: string, path: string, body?: unknown) =>
+    serving.ask(FRONT, path, {
+      method,
+      headers: { cookie, origin: ORIGIN, "content-type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  return {
+    get: (path: string) => ask("GET", path),
+    put: (path: string, body: unknown) => ask("PUT", path, body),
+    post: (path: string, body?: unknown) => ask("POST", path, body),
+  };
+}
+const codeOf = (answered: Answered): string =>
+  (answered.json() as { error: { code: string } }).error.code;
+
+let alice: ReturnType<typeof asOperator>;
+let aliceCookie: string;
+
+beforeAll(async () => {
+  const [acme] = deployment.workspaces;
+  if (acme === undefined) {
+    throw new Error("the deployment holds no workspace");
+  }
+  ada = await tokenIn(deployment, acme);
+  serving = await serveWorkspaces(deployment.config, { providers: [provider] });
+  await vi.waitFor(async () => {
+    expect((await serving.ask(FRONT, "/readyz")).status).toBe(200);
+  }, WAIT);
+  const board = (path: string, body: unknown, method = "POST") =>
+    serving.ask(acme.host, path, {
+      method,
+      headers: { authorization: `Bearer ${ada}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  await vi.waitFor(async () => {
+    const made = await board(REST_ROUTES.projects, {
+      key: "orchard-key",
+      name: "Orchard relocation",
+    });
+    expect(made.status, made.text).toBe(201);
+  }, WAIT);
+  const task = await board(`${REST_ROUTES.projects}/orchard-key/tasks`, {
+    title: "Move the hives before Friday",
+    body: "The keeper is allergic",
+  });
+  expect(task.status, task.text).toBe(201);
+  const page = await board(
+    `${REST_ROUTES.projects}/orchard-key/docs/honey-ledger`,
+    { title: "Honey, by the jar", body: "The keeper is allergic" },
+    "PUT",
+  );
+  expect(page.status, page.text).toBeLessThan(300);
+
+  expect(await admin("operator", "grant", "alice")).toMatchObject({ refused: false });
+  const signedIn = await signIn("alice");
+  aliceCookie = cookieOf(signedIn, COOKIE);
+  alice = asOperator(aliceCookie);
+}, 180_000);
+
+afterAll(async () => {
+  await serving?.stop();
+  rmSync(pages, { recursive: true, force: true });
+}, 60_000);
+
+describe("signing in as an operator", () => {
+  it("is for whoever the image's words granted it to, and says so of nobody else", async () => {
+    const listed = await admin("operator", "list");
+    // The login as the provider writes it, from the first sign-in on.
+    expect("said" in listed ? listed.said : "").toContain("Alice (gh), last signed in ");
+    expect(await admin("operator", "grant", "alice")).toMatchObject({
+      said: "alice operates the deployment already",
+    });
+    expect(await admin("operator", "revoke", "nobody-here")).toMatchObject({ refused: true });
+
+    // Bob has an account at the provider and no grant here: refused, and no cookie is his.
+    const refused = await signIn("bob");
+    expect(refused.headers.location).toBe(REFUSED);
+    expect(cookieOf(refused, COOKIE)).toBe("");
+    // Nor may a page elsewhere begin one: following its link leads to the page with the button.
+    const lured = await serving.ask(FRONT, frontLoginPath("gh", "operator"), {
+      headers: { "sec-fetch-site": "cross-site" },
+    });
+    expect(lured.headers.location).toBe(FRONT_PAGES.operator);
+    expect(lured.headers["set-cookie"]).toBeUndefined();
+  });
+
+  it("gives a session of the front door's own, for twelve hours and no longer", async () => {
+    const signedIn = await signIn("alice");
+    expect(signedIn.headers.location).toBe(FRONT_PAGES.operator);
+    const set = (signedIn.headers["set-cookie"] ?? []).find((one) => one.startsWith(COOKIE)) ?? "";
+    expect(set).toMatch(/; Path=\/(;|$)/i);
+    expect(set).toMatch(/; HttpOnly/i);
+    expect(set).toMatch(/; Secure/i);
+    expect(set).toMatch(/; SameSite=Lax/i);
+    expect(set).toMatch(new RegExp(`; Max-Age=${OPERATOR_SESSION_MS / 1000}(;|$)`, "i"));
+    const me = await serving.ask(FRONT, FRONT_ROUTES.me, { headers: { cookie: aliceCookie } });
+    expect(frontMeSchema.parse(me.json()).operator?.login).toBe("Alice");
+    expect(
+      frontMeSchema.parse((await serving.ask(FRONT, FRONT_ROUTES.me)).json()).operator,
+    ).toBeNull();
+
+    // By a clock a test moves: used all day long, it ends when it ends. It begins at this moment,
+    // since a sign-in sweeps what had ended by its own.
+    const began = new Date();
+    let at = began;
+    const sessions = new OperatorSessions({
+      control: deployment.control,
+      clock: { now: () => at },
+      secure: true,
+    });
+    const account = { provider: "gh", accountId: "1001", login: "Alice" } as const;
+    const cookie = (await sessions.start(account))?.split(";")[0];
+    at = new Date(began.getTime() + OPERATOR_SESSION_MS - 1000);
+    expect(await sessions.resolve(cookie)).toMatchObject({ operator: { login: "Alice" } });
+    at = new Date(began.getTime() + OPERATOR_SESSION_MS);
+    expect(await sessions.resolve(cookie)).toBeUndefined();
+  });
+
+  it("keeps the session's hash alone, and binds a grant to the account that first took it", async () => {
+    const token = aliceCookie.slice(aliceCookie.indexOf("=") + 1);
+    expect(token).toMatch(/^cns_o_/);
+    expect(
+      await findOperatorSession(deployment.control, token, new Date()),
+      "found by the token itself",
+    ).toBeUndefined();
+    // The login changed hands at the provider: another account under it operates nothing.
+    expect(
+      await signOperatorIn(deployment.control, {
+        provider: "gh",
+        accountId: "9999",
+        login: "alice",
+        tokenHash: "f".repeat(64),
+        expiresAt: new Date(Date.now() + 60_000),
+        now: new Date(),
+      }),
+    ).toBeUndefined();
+  });
+
+  it("ends at once when the grant is taken away", async () => {
+    expect(await admin("operator", "grant", "bob")).toMatchObject({ refused: false });
+    const bob = asOperator(cookieOf(await signIn("bob"), COOKIE));
+    expect((await bob.get(OPERATOR_ROUTES.workspaces)).status).toBe(200);
+    expect(await admin("operator", "revoke", "bob")).toMatchObject({ refused: false });
+    expect((await bob.get(OPERATOR_ROUTES.workspaces)).status).toBe(401);
+    expect((await signIn("bob")).headers.location).toBe(REFUSED);
+    // And one who signs out is out, with the same cookie still in their hands.
+    const again = await signIn("alice");
+    const out = asOperator(cookieOf(again, COOKIE));
+    expect((await out.post(OPERATOR_ROUTES.signOut)).status).toBe(204);
+    expect((await out.get(OPERATOR_ROUTES.workspaces)).status).toBe(401);
+    expect((await alice.get(OPERATOR_ROUTES.workspaces)).status).toBe(200);
+  });
+});
+
+describe("the operator's routes, for anybody else", () => {
+  const paths = [
+    OPERATOR_ROUTES.workspaces,
+    OPERATOR_ROUTES.record,
+    operatorWorkspacePath("acme"),
+    operatorWorkspacePath("acme", "figures"),
+    operatorWorkspacePath("nobody-has-this"),
+    "/operator/v1/there-is-no-such-thing",
+  ];
+
+  it("answer nobody, a member's token and an administrator of a workspace the same", async () => {
+    const [acme] = deployment.workspaces;
+    const nobody: readonly Readonly<Record<string, string>>[] = [
+      {},
+      { cookie: `${COOKIE}=cns_o_${"x".repeat(43)}` },
+      { cookie: "__Host-console_session=cns_s_made-up" },
+      // The workspace's own administrator, by a token and by the cookie its session would be.
+      { authorization: `Bearer ${ada}` },
+      { cookie: `${COOKIE}=${ada}` },
+    ];
+    for (const path of paths) {
+      const answers = new Set<string>();
+      for (const headers of nobody) {
+        const answered = await serving.ask(FRONT, path, { headers });
+        answers.add(`${answered.status} ${answered.text}`);
+      }
+      expect([...answers], path).toEqual([
+        '401 {"error":{"code":"operator.required","message":"Sign in as an operator of the deployment."}}',
+      ]);
+    }
+    // At a workspace's own host there is no such route, whoever asks: its own page is at every
+    // address it has nothing else at.
+    const known: readonly Readonly<Record<string, string>>[] = [
+      { authorization: `Bearer ${ada}` },
+      { cookie: aliceCookie },
+    ];
+    for (const headers of known) {
+      const there = await serving.ask(acme?.host ?? "", OPERATOR_ROUTES.workspaces, { headers });
+      expect(there.text).toBe(PAGE.workspace);
+    }
+  });
+
+  it("take no change that did not come from the front door's own pages", async () => {
+    for (const origin of [
+      undefined,
+      "null",
+      "https://acme.console.example.com",
+      `${ORIGIN}.evil`,
+    ]) {
+      const answered = await serving.ask(FRONT, operatorWorkspacePath("acme", "limits"), {
+        method: "PUT",
+        headers: {
+          cookie: aliceCookie,
+          "content-type": "application/json",
+          ...(origin === undefined ? {} : { origin }),
+        },
+        body: JSON.stringify({ set: "large", bounds: {}, until: null }),
+      });
+      expect(answered.status).toBe(403);
+      expect(codeOf(answered)).toBe("auth.forbidden_origin");
+    }
+  });
+
+  it("and an operator is nobody at a workspace", async () => {
+    const host = deployment.workspaces[0]?.host ?? "";
+    const me = await serving.ask(host, REST_ROUTES.me, { headers: { cookie: aliceCookie } });
+    expect(me.json()).toMatchObject({ person: null });
+    // Not even with the operator's token in the place of the workspace's own session.
+    const token = aliceCookie.slice(aliceCookie.indexOf("=") + 1);
+    const taken: readonly Readonly<Record<string, string>>[] = [
+      { cookie: `__Host-console_session=${token}` },
+      { authorization: `Bearer ${token}` },
+    ];
+    for (const headers of taken) {
+      const projects = await serving.ask(host, REST_ROUTES.projects, { headers });
+      expect(projects.status).toBe(401);
+    }
+  });
+});
+
+describe("what an operator is answered", () => {
+  it("is how a workspace stands and its numbers, and no word anybody wrote in it", async () => {
+    const list = operatorWorkspacesSchema.parse(
+      (await alice.get(OPERATOR_ROUTES.workspaces)).json(),
+    );
+    expect(list).toMatchObject({
+      total: list.items.length,
+      hostPattern: "{label}.console.example.com",
+      sets: [
+        { name: "default", bounds: { people: 5 } },
+        { name: "large", bounds: { people: 50 } },
+      ],
+    });
+    expect(list.items.find((one) => one.slug === "acme")).toMatchObject({
+      host: "acme.console.example.com",
+      url: "https://acme.console.example.com",
+      state: "active",
+      making: null,
+      limits: { set: "default", known: true, held: { people: 5 }, own: null },
+      schema: { current: true },
+    });
+    const figures = operatorFiguresSchema.parse(
+      (await alice.get(operatorWorkspacePath("acme", "figures"))).json(),
+    );
+    expect(figures).toMatchObject({
+      served: "served",
+      held: { projects: 1, people: 1, agentAccounts: 0, plugins: 0 },
+      runners: [],
+      troubles: [],
+    });
+
+    const read = [
+      OPERATOR_ROUTES.workspaces,
+      `${OPERATOR_ROUTES.workspaces}?q=acme`,
+      operatorWorkspacePath("acme"),
+      operatorWorkspacePath("acme", "figures"),
+      OPERATOR_ROUTES.record,
+      `${OPERATOR_ROUTES.record}?workspace=acme`,
+    ];
+    for (const path of read) {
+      const answered = await alice.get(path);
+      expect(answered.status, path).toBe(200);
+      for (const word of WRITTEN) {
+        // The workspace's first administrator is the operator's own word, written by none of these.
+        expect(answered.text.includes(word), `${path} says ${word}`).toBe(false);
+      }
+      expect(answered.text, path).not.toMatch(/sealed|postgres:|cns_[a-z]_/i);
+    }
+    for (const path of [
+      `${OPERATOR_ROUTES.workspaces}?offset=-1`,
+      `${OPERATOR_ROUTES.workspaces}?q=${"a".repeat(101)}`,
+      `${OPERATOR_ROUTES.record}?before=1`,
+      `${OPERATOR_ROUTES.record}?workspace=No%20Such`,
+    ]) {
+      expect(codeOf(await alice.get(path)), path).toBe("request.invalid");
+    }
+  });
+});
+
+describe("what an operator changes", () => {
+  it("is a workspace's limits, said whole and written down with what they were", async () => {
+    const path = operatorWorkspacePath("acme", "limits");
+    const set = await alice.put(path, {
+      set: "large",
+      bounds: { people: 80 },
+      until: "2031-03-31",
+    });
+    expect(set.status, set.text).toBe(200);
+    expect(operatorOneWorkspaceSchema.parse(set.json()).workspace.limits).toEqual({
+      set: "large",
+      known: true,
+      held: expect.objectContaining({ people: 80 }),
+      own: { bounds: { people: 80 }, until: "2031-04-01T00:00:00.000Z", ended: false },
+    });
+    const [act] = await readOperatorActs(deployment.control, { limit: 1 });
+    expect(act).toMatchObject({
+      act: "workspace limits",
+      operator: "Alice",
+      workspace: "acme",
+      outcome: "done",
+      detail: { before: "default", after: "large people=80 until 2031-04-01T00:00:00.000Z" },
+    });
+    for (const [body, code] of [
+      [{ set: "vast", bounds: {}, until: null }, "workspace.set_unknown"],
+      [{ set: "large", bounds: { hives: 3 }, until: null }, "workspace.bound_invalid"],
+      [{ set: "large", bounds: { people: 3 }, until: "2020-01-01" }, "workspace.end_past"],
+      [{ set: "large", bounds: {}, until: 5 }, "request.invalid"],
+    ] as const) {
+      const refused = await alice.put(path, body);
+      expect(refused.status).toBe(400);
+      expect(codeOf(refused)).toBe(code);
+    }
+    const back = await alice.put(path, { set: "default", bounds: {}, until: null });
+    expect(operatorOneWorkspaceSchema.parse(back.json()).workspace.limits).toMatchObject({
+      set: "default",
+      own: null,
+    });
+  });
+
+  it("is who administers one, by a login said in no record", async () => {
+    const path = operatorWorkspacePath("acme", "administrators");
+    expect((await alice.post(path, { administrator: "grace-of-the-orchard" })).status).toBe(204);
+    const record = await alice.get(OPERATOR_ROUTES.record);
+    expect(operatorRecordSchema.parse(record.json()).items[0]).toMatchObject({
+      act: "admin grant",
+      operator: "Alice",
+      workspace: "acme",
+      outcome: "done",
+    });
+    expect(record.text).not.toContain("grace-of-the-orchard");
+    const listed = await admin("list", "--workspace", "acme");
+    expect(JSON.stringify(listed)).toContain("grace-of-the-orchard");
+    expect(codeOf(await alice.post(path, { administrator: "not a login" }))).toBe(
+      "workspace.login_invalid",
+    );
+    expect((await alice.post(operatorWorkspacePath("nobody"), { administrator: "x" })).status).toBe(
+      404,
+    );
+  });
+
+  it("is a new workspace, made while they watch, and its address", async () => {
+    const asked = { slug: "globex", name: "Globex", administrator: "bob" };
+    for (const [over, code] of [
+      [{ slug: "Not A Slug" }, "workspace.slug_invalid"],
+      [{ slug: "acme" }, "workspace.slug_taken"],
+      [{ administrator: "a b" }, "workspace.login_invalid"],
+      [{ host: "acme.console.example.com" }, "workspace.host_taken"],
+      [{ host: FRONT }, "workspace.host_front"],
+      [{ host: "203.0.113.7" }, "workspace.host_invalid"],
+    ] as const) {
+      const refused = await alice.post(OPERATOR_ROUTES.workspaces, { ...asked, ...over });
+      expect(codeOf(refused)).toBe(code);
+    }
+    const begun = await alice.post(OPERATOR_ROUTES.workspaces, asked);
+    expect(begun.status, begun.text).toBe(202);
+    expect(operatorOneWorkspaceSchema.parse(begun.json()).workspace).toMatchObject({
+      slug: "globex",
+      host: "globex.console.example.com",
+      state: "making",
+      making: { stopped: false },
+    });
+    // A second asking while it goes on makes no second one.
+    expect((await alice.get(operatorWorkspacePath("globex", "figures"))).status).toBe(404);
+    const steps = new Set<string>();
+    await vi.waitFor(async () => {
+      const { workspace } = operatorOneWorkspaceSchema.parse(
+        (await alice.get(operatorWorkspacePath("globex"))).json(),
+      );
+      steps.add(workspace.making?.step ?? "made");
+      expect(workspace.making?.stopped ?? false).toBe(false);
+      expect(workspace).toMatchObject({ state: "active", making: null });
+    }, WAIT);
+    expect([...steps].at(-1)).toBe("made");
+    const [act] = await readOperatorActs(deployment.control, { limit: 1 });
+    expect(act).toMatchObject({ act: "workspace new", operator: "Alice", outcome: "done" });
+    expect(JSON.stringify(act)).not.toContain("bob");
+    // It is served at its address, and at its next one once that is changed.
+    await vi.waitFor(async () => {
+      const there = await serving.ask("globex.console.example.com", REST_ROUTES.me);
+      expect(there.status).toBe(200);
+    }, WAIT);
+    const path = operatorWorkspacePath("globex", "host");
+    expect(codeOf(await alice.put(path, { host: "acme.console.example.com" }))).toBe(
+      "workspace.host_taken",
+    );
+    const moved = await alice.put(path, { host: "team.example.org" });
+    expect(operatorOneWorkspaceSchema.parse(moved.json()).workspace.host).toBe("team.example.org");
+    await vi.waitFor(async () => {
+      expect((await serving.ask("team.example.org", REST_ROUTES.me)).status).toBe(200);
+      expect((await serving.ask("globex.console.example.com", REST_ROUTES.me)).status).toBe(404);
+    }, WAIT);
+    const [host] = await readOperatorActs(deployment.control, { limit: 1 });
+    expect(host).toMatchObject({
+      act: "workspace host",
+      detail: { before: "globex.console.example.com", after: "team.example.org" },
+    });
+  }, 180_000);
+});

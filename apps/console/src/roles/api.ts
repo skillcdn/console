@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
 import { type ClientPolicy, MAX_FILE_BYTES, MAX_TOKENS_PER_PERSON } from "@skillcdn/console/api";
-import { loadWebRoot, type WebRoot, WebRootError } from "@skillcdn/console/web";
+import { loadWebRoot, type WebPage, type WebRoot, WebRootError } from "@skillcdn/console/web";
 import type { Hono } from "hono";
 import { createBucketStore } from "../adapters/bucket.js";
 import { createDirectorySource } from "../adapters/directory-packs.js";
@@ -830,13 +830,14 @@ async function wireApiUnit(
 export async function webRootOf(
   config: Pick<Config, "web">,
   logger: Logger,
+  page?: WebPage,
 ): Promise<WebRoot | undefined> {
   if (config.web.root === undefined) {
     return undefined;
   }
   let web: WebRoot;
   try {
-    web = await loadWebRoot(config.web.root);
+    web = await loadWebRoot(config.web.root, page);
   } catch (error) {
     if (error instanceof WebRootError) {
       // A setting that points at the wrong place, not a failure of the process.

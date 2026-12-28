@@ -31,6 +31,9 @@ role admin workspace adopt <slug> --host <host> [--name <name>] [--files <prefix
 role admin workspace delete <slug> --confirm <slug>
 role admin workspace rotate <slug> [--forget]
 role admin workspace limits <slug> [--set <name|none>] [--limit <bound>=<number>]... [--until <day|none>] [--clear]
+role admin operator list
+role admin operator grant <login>
+role admin operator revoke <login>
 role admin list --workspace <slug>
 role admin grant <login> --workspace <slug>
 role admin revoke <login> --workspace <slug>

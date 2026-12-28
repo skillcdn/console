@@ -865,7 +865,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   `--until <day>` ends them at the end of that day by the universal clock, as `2027-03-31`, or at a moment as ISO 8601 writes one; `none` holds them without end, which is how they are held unless said.
   A process reads a change within a minute, as it reads every change of the registry; bounds of its own that end, end by the clock in a process that never reads the row again.
   A workspace whose row names a set the setting holds no more is held to `default` and never refused: `admin workspace check` says it under `to know:`, and `admin workspace list` names the set of a workspace that is in one.
-  Each change is written to the operator's record with the names of what changed, and no number.
+  Each change is written to the operator's record with what the workspace was held to before, and what after.
 - **`admin workspace suspend <slug>`** keeps a workspace as it is: whoever is in it reads it, nothing in it is changed, no agent is woken and no job runs, once every process has read the registry again, within a minute.
   **`admin workspace resume <slug>`** serves it again.
   Said of one that stands so already, either changes nothing and ends with `0`.
@@ -922,6 +922,23 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   Each is written to the operator's record with the workspace, and without the login.
 
 Run each of these with the settings the `api` runs with: the secret that seals what the control database keeps is among them.
+
+### The operator's pages
+
+The same work from a browser, at `PUBLIC_URL/operator` ([ADR-0367](../docs/adr/workspaces.md)).
+They are served from the image's own build (`front.html` in `WEB_ROOT`); an image whose `WEB_ROOT` is a console of the organization's own, built without them, signs people in at the front door as before, shows no page there, and says so in the log at its start.
+
+- **`admin operator grant <login>`** lets a login operate the deployment, one at the git host or an address at Google; **`admin operator revoke <login>`** takes it back and ends their sign-in at once, and **`admin operator list`** says who may.
+  No page grants it.
+  Grant a login its owner holds already: whoever first signs in with it is bound to the grant, and nobody after them who takes the login.
+- **Signing in** is at the front door, for twelve hours, and is no sign-in to any workspace: an operator is a member only where a workspace lists them.
+- **Looking:** each workspace with its address, how it stands, what it holds against its limits, how far its database is, the versions its agent accounts' runners run from, what goes wrong in it by kind and in numbers, and when it was last used.
+  Nothing anybody wrote in a workspace is shown there, nor who its people are; opening the page is not counted as using the workspace.
+- **Making** a workspace asks for a name, a short name, an address where `WORKSPACE_HOST_PATTERN` makes none, and the login of its first administrator; it goes on in the `api` process whether or not the page stays open.
+  One that stopped says at which step and why, and is gone on with from the same page, or with `admin workspace new`.
+  A stop of the process waits for a making under way within `SHUTDOWN_GRACE_MS`, and one cut off is half made, as an interrupted word leaves it.
+- **Changing** a workspace: its set of limits and its own, until a day or without end; its address, which its people then sign in at again; and an administrator named by login, where nobody who administers it can get in.
+- **The record** of all of it, from the pages and from these words alike, is read there, and only ever added to.
 
 ## Agent accounts at the console
 

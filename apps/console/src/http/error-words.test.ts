@@ -16,7 +16,7 @@ const SOURCE = join(dirname(fileURLToPath(import.meta.url)), "..");
  * messenger's host, and a field of a plugin's manifest.
  */
 const NOT_A_FAILURE =
-  /^(store\.icon|console\.[a-z]+|files\.[a-z]+|[a-z]+\.(json|toml|pem|tgz|com))$/;
+  /^(store\.icon|console\.[a-z]+|files\.[a-z]+|[a-z]+\.(json|toml|pem|tgz|com|html))$/;
 
 /**
  * What the tests and the preview console are made of. The names in it are of invented things, a

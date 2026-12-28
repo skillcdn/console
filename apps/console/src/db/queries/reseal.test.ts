@@ -187,13 +187,14 @@ describe("the sealing of the app", () => {
     // What the control database keeps sealed is read by its own step (ADR-0363). A sign-in in
     // flight is a single console's, or the three of one through the front door (ADR-0362): what
     // the workspace and the front door each remember it by, and the ticket between them, none
-    // of which outlives ten minutes.
+    // of which outlives ten minutes; and an operator's at the front door is one more (ADR-0367).
     const kept: readonly SealPurpose[] = [
       ...RESEALED_PURPOSES,
       ...CONTROL_RESEALED_PURPOSES,
       "login",
       "workspace-login",
       "front-door-login",
+      "operator-login",
       "workspace-ticket",
     ];
     expect([...purposes].sort()).toEqual([...kept].sort());

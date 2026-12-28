@@ -149,6 +149,9 @@ const row = (over: Partial<WorkspaceRow>): WorkspaceRow => ({
   limitSet: null,
   limits: null,
   limitsUntil: null,
+  makingStep: null,
+  makingAt: null,
+  makingStoppedAt: null,
   ...over,
 });
 

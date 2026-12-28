@@ -89,6 +89,7 @@ src/
                  its name, its codes, its statement and where it was thrown from, never with what
                  a statement was given
   http/          app.ts (the Hono app: probes, not found, errors; everything else registers on it),
+                 error-body.ts (what a refusal is answered with),
                  auth.ts (signing in and out, who is signed in, and `Access`: who a request is for
                  and whether it may change anything), rest.ts (the REST API of the board, and the
                  names of what changed as server-sent events), changes.ts (what an event may have
@@ -121,7 +122,7 @@ src/
                  or a JPEG within bounds, shrinking, turning, writing again; KINDS, the one list
                  of decoders); picture-size.ts beside it reads a picture's size off its header
   auth/          signing in and what follows from it: secrets.ts (sealing, under the secret and
-                 read under the one before too, ADR-0127; token making and hashing), login.ts (the round trip to the git host), ticket-login.ts (a workspace's sign-in at the front door of a deployment that holds several, ADR-0362), admission.ts (what either ends in: the account let in and written down, or refused), sessions.ts, connect.ts (an agent connecting with a code, ADR-0011), tokens.ts (the
+                 read under the one before too, ADR-0127; token making and hashing), cookies.ts, login.ts (the round trip to the git host), ticket-login.ts (a workspace's sign-in at the front door of a deployment that holds several, ADR-0362), admission.ts (what either ends in: the account let in and written down, or refused), sessions.ts, connect.ts (an agent connecting with a code, ADR-0011), tokens.ts (the
                  tokens people make for their agents, scripts and consoles of their own, presented
                  as bearers), membership.ts (who may sign in, and whether a person is still in:
                  the domains and the organization the configuration names, the listings an
@@ -141,6 +142,7 @@ src/
                  control database of several workspaces, ADR-0363, behind a handle of its own:
                  schema.ts, which drizzle-kit reads into drizzle-control/, migrate.ts,
                  workspaces.ts the registry's rows, audit.ts the operator's record, meta.ts,
+                 operators.ts who operates the deployment and their sessions,
                  reseal.ts the rotation's step over it, making.ts the lock one making holds, and
                  cluster.ts, what its role reads and makes of the server, each name it writes
                  into a statement drawn and never typed)
@@ -250,8 +252,8 @@ src/
                  preview-plugins.ts), and `pnpm dev`, the same with the pages served from their
                  sources by Vite in front of it (live-pages.ts), and a gateway in front of the
                  database that forgets its connections (gateway.ts); not compiled
-  tenancy/       a deployment that holds several workspaces (ADR-0360 to ADR-0364), and the only
-                 place that reaches db/control/: host.ts (the host a request names, read
+  tenancy/       a deployment that holds several workspaces (ADR-0360 to ADR-0369), and, with
+                 operator/, the only place that reaches db/control/: host.ts (the host a request names, read
                  strictly), registry.ts (the workspaces as a process holds them: in memory, read
                  again when told and on a timer), keys.ts (what a workspace's row keeps sealed,
                  drawn and opened), provision.ts (the making of a workspace, every right read
@@ -268,17 +270,26 @@ src/
                  role reads a console), rotation.ts (the rotation of one workspace's own
                  secret), worker.ts (the jobs of the workspaces in use, and a pass over the
                  quiet ones), runner.ts (the agent accounts at the console, of every workspace,
-                 one in use or with something waiting held), plugins.ts and plugin-roles.ts
-                 (the plugins of a deployment as one workspace is handed them, and the roles
-                 made for them, ADR-0372), front-door.ts (the origin of PUBLIC_URL: the provider's flow
-                 run once for every workspace, ADR-0362) and tickets.ts (the ticket it hands
-                 a workspace, sealed and opened)
+                 one in use or with something waiting held), plugins.ts and plugin-roles.ts (the
+                 plugins of a deployment as one workspace is handed them, and the roles made for
+                 them, ADR-0372), front-door.ts (the origin of PUBLIC_URL: the provider's flow
+                 run once for every workspace, ADR-0362), attempts.ts (what a browser remembers of
+                 each sign-in it is in, ADR-0368), tickets.ts (the ticket it hands a workspace,
+                 sealed and opened), operators.ts (`admin operator grant | list | revoke`),
+                 makings.ts (a making begun from a page, its steps written as they are taken),
+                 figures.ts (a workspace in numbers, over one short connection) and
+                 operator-ports.ts (what operator/ is handed of all this)
+  operator/      the pages of whoever operates such a deployment (ADR-0367): sessions.ts (their
+                 sign-in at the front door), routes.ts (what answers under /operator/v1) and
+                 ports.ts (what of a workspace it is handed: numbers, and no board)
   errors.ts      the base class of errors that cross a boundary, with their stable code
   version.ts     what the process calls itself
 web/             the default UI: one page that mounts the package's composition, built by Vite into
                  web/dist, which the api role serves from WEB_ROOT with the package's
                  @skillcdn/console/web (the files of the build, and the page for every other path,
-                 under a content security policy; what console serve serves a person's own with); its
+                 under a content security policy; what console serve serves a person's own with), with
+                 the front door's own page beside it (front.html, a build of its own run second,
+                 which only a deployment of several workspaces serves, ADR-0367); its
                  marks and icons come from @skillcdn/brand, SkillCDN's trademarks under the main
                  repository's trademark policy and not under the code's license (ADR-0013), and its Korean face
                  from the pretendard package, bundled by the build in subsets
@@ -415,6 +426,10 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   a ticket the deployment's secret sealed and the front door did not issue signs nobody in, over the row of the forger's own sign-in too, nor one sealed under the secret before while a rotation lasts;
   a sign-in at the provider when the process is told to stop is finished, and its ticket read by another process;
   and a suspended workspace lets in whoever it has written down, writing the session and nothing else of them, and nobody new, whose sign-in leaves no person, listing or event behind.
+- `src/operator/operator.int.test.ts` runs the operator's pages' routes as the image serves them ([ADR-0367](../../docs/adr/workspaces.md)): the grant from the image's words, the session, its twelve hours and its end with the grant;
+  one answer for a stranger, a made-up cookie and a workspace's own administrator, a write from another origin refused, and the operator's cookie opening nothing at a workspace;
+  no word written in a seeded workspace in any answer; and the limits, an administrator, a making watched to its end and a change of address, each in the record under the operator's login.
+  `src/tenancy/boundary.test.ts` follows the imports of `src/operator/` and fails where they reach a board's queries.
 - `src/db/control/control.int.test.ts` covers the control database ([ADR-0363](../../docs/adr/workspaces.md)): its own migrations and their lock, a board's database refused, the record no row of which is changed or removed, the rotation of what it keeps sealed, that of one workspace's secret compared with what its caller read,
   and the rollout's target: moved forward only, and what a rollout and a making wait for of each other;
   `src/config/workspaces.test.ts` the configuration of the mode, one database or a control database and never both, the form the control database's address is held to, and a single console read as before.
@@ -821,12 +836,14 @@ Not here yet: the job queue's own schema, which arrives with the first job.
 
 ### The control database
 
-Where a deployment holds several workspaces ([ADR-0363](../../docs/adr/workspaces.md)), a second database keeps the three tables below and no table of the board's; each workspace's own database holds the model above, whole.
+Where a deployment holds several workspaces ([ADR-0363](../../docs/adr/workspaces.md)), a second database keeps the five tables below and no table of the board's; each workspace's own database holds the model above, whole.
 
 | Table | What a row is | Keys and indexes |
 |---|---|---|
 | `workspaces` | A workspace of the deployment: its short name (`slug`), what its board is called, the `host` it answers at, where its database is and what opens it, its `state` and how far its schema is. | unique `slug`, `host`, `database_name` |
 | `operator_audit` | What an operator did: the act, the workspace it was done to, how it ended (`done`, `refused`, `failed`) and names and counts of it (`detail`). Written once. | `(at)`, `(workspace_id, at)` |
+| `operators` | A login that operates the deployment ([ADR-0367](../../docs/adr/workspaces.md)): where it is one (`provider`), the account that first signed in with it, null until then, and when it was granted and taken back. | unique `(provider, lower(login))` and `(provider, account_id)`, each while it stands |
+| `operator_sessions` | An operator signed in at the front door: the hash of what their browser holds, and its end. | unique `token_hash` |
 | `meta` | A fact of the deployment by its key: the board's schema a rollout is bringing every workspace to (`schema_target`). | `key` |
 
 - `workspaces`: `database_name` is the workspace's database and the role that signs in to it, one name for both, the control database's role owning the database, `cw_` and sixteen hexadecimal digits drawn at random ([ADR-0364](../../docs/adr/workspaces.md)).
@@ -835,6 +852,9 @@ Where a deployment holds several workspaces ([ADR-0363](../../docs/adr/workspace
   `adopted_from` is what the database of such a console was called before it had the workspace's name; null for a workspace made here ([ADR-0370](../../docs/adr/workspaces.md)).
   `state` is `making` until everything of it was made, or taken in, and read back, then `active`; `suspended` while it is kept and changed by nobody, and `deleting` while it is taken away.
   `schema_version` and `migrated_at` are the board's migration last applied to its database, written at its making and by each rollout that brought it further ([ADR-0369](../../docs/adr/workspaces.md)).
-  `limit_set` names the set of bounds the workspace is held to, null for the deployment's `default`; `limits` holds bounds of its own over that set's, by the names of the console's quotas, and `limits_until` the moment they end, null for without end ([ADR-0365](../../docs/adr/workspaces.md)); written by `admin workspace limits` alone, and read by a schema: what does not read gives nothing.
+  `limit_set` names the set of bounds the workspace is held to, null for the deployment's `default`; `limits` holds bounds of its own over that set's, by the names of the console's quotas, and `limits_until` the moment they end, null for without end ([ADR-0365](../../docs/adr/workspaces.md));
+  `admin workspace limits` and the operator's pages alone write them, and they are read by a schema: what does not read gives nothing.
+  `making_step`, `making_at` and `making_stopped_at` say how far its making is, when that step began, and when it stopped, null once it is made.
 - `operator_audit`: a trigger refuses every update, delete and truncate, its owner's and a superuser's alike.
-  `workspace_id` references nothing, since the record outlives its workspace; `operator_id` is null for an act run from the image's `admin` role; `detail` never holds a secret or a login.
+  `workspace_id` references nothing, since the record outlives its workspace; `operator_id` is null for an act run from the image's `admin` role; `detail` never holds a secret, nor the login of anybody but an operator.
+- `operators`: a grant taken back stays as a row with its `revoked_at`, so that the record goes on naming who did what; its sessions are deleted with it.

@@ -11,8 +11,9 @@ import {
 } from "drizzle-orm/pg-core";
 
 // The control database of a deployment that holds several workspaces (ADR-0363): which
-// workspaces there are, where each one's database is and what opens it, and what an operator did.
-// No person, no session, no token and nothing a workspace holds is kept here. One file on
+// workspaces there are, where each one's database is and what opens it, who operates the
+// deployment, and what they did. No member of a workspace, no session of one, no token and
+// nothing a workspace holds is kept here. One file on
 // purpose: drizzle-kit reads it directly (`drizzle-control.config.ts`), into `drizzle-control/`,
 // a set of migrations of its own. The data model is documented in the workspace's README.md.
 
@@ -82,6 +83,14 @@ export const controlWorkspaces = pgTable(
     migratedAt: instant(),
     createdAt: instant().notNull(),
     lastActiveAt: instant(),
+    /**
+     * Where the making of it stands (ADR-0367): the step under way and since when, and when it
+     * stopped there; null each once it is made. Whoever watches it being made reads it here,
+     * from whichever process, and never why it stopped: that is in the operator's record.
+     */
+    makingStep: text(),
+    makingAt: instant(),
+    makingStoppedAt: instant(),
   },
   (table) => [
     uniqueIndex("workspaces_slug_key").on(table.slug),
@@ -104,6 +113,55 @@ export const controlMeta = pgTable("meta", {
   value: text().notNull(),
   updatedAt: instant().notNull(),
 });
+
+/**
+ * Who operates the deployment through its pages (ADR-0367): an account at an identity provider,
+ * granted by its login from the image's `admin` role, and bound to the account that first signs
+ * in as it, so that whoever takes the login over later is nobody here. Nobody's membership: an
+ * operator is in no workspace by this. A row is kept once revoked, since the record names it.
+ */
+export const operators = pgTable(
+  "operators",
+  {
+    id: id(),
+    /** The provider the account is at, by its key, and its login there, as it was granted or last seen. */
+    provider: text().notNull(),
+    login: text().notNull(),
+    /** Which account that is at the provider, by the provider's own id; null until its first sign-in. */
+    accountId: text(),
+    grantedAt: instant().notNull(),
+    lastSignedInAt: instant(),
+    revokedAt: instant(),
+  },
+  (table) => [
+    // One standing grant a login, and one an account, however the login is written.
+    uniqueIndex("operators_login_key")
+      .on(table.provider, sql`lower(${table.login})`)
+      .where(sql`${table.revokedAt} is null`),
+    uniqueIndex("operators_account_key")
+      .on(table.provider, table.accountId)
+      .where(sql`${table.revokedAt} is null and ${table.accountId} is not null`),
+  ],
+);
+
+/** An operator's sign-in at the front door: a hash of what their browser holds, and its end. Gone with the grant. */
+export const operatorSessions = pgTable(
+  "operator_sessions",
+  {
+    id: id(),
+    operatorId: uuid()
+      .notNull()
+      .references(() => operators.id, { onDelete: "cascade" }),
+    tokenHash: text().notNull(),
+    createdAt: instant().notNull(),
+    expiresAt: instant().notNull(),
+  },
+  (table) => [
+    uniqueIndex("operator_sessions_token_hash_key").on(table.tokenHash),
+    index("operator_sessions_operator_idx").on(table.operatorId),
+    index("operator_sessions_expires_idx").on(table.expiresAt),
+  ],
+);
 
 /**
  * What an operator did to the deployment's workspaces, a row an act, written once: a trigger the

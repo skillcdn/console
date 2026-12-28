@@ -1,11 +1,25 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { AUTH_ROUTES, isProviderKey, PROVIDER_KEYS } from "@skillcdn/console/api";
+import {
+  AUTH_ROUTES,
+  isProviderKey,
+  PROVIDER_KEYS,
+  type SignInFailure,
+  signInPath,
+} from "@skillcdn/console/api";
+import {
+  FRONT_PAGES,
+  FRONT_ROUTES,
+  FRONT_SIGN_IN_PARAM,
+  FRONT_SIGN_INS,
+  type FrontMe,
+  OPERATOR_ROUTES,
+} from "@skillcdn/console/front-door/api";
+import type { WebRoot } from "@skillcdn/console/web";
 import { type Context, Hono } from "hono";
 import * as z from "zod";
 import { identityProvidersOf } from "../adapters/identity-providers.js";
 import { systemClock } from "../adapters/system-clock.js";
-import { readCookie } from "../auth/cookies.js";
-import { LOGIN_TTL_MS, pendingCookie } from "../auth/login.js";
+import { LOGIN_TTL_MS } from "../auth/login.js";
 import { createSecrets, openJson, pkceChallenge, sameSecret, sealJson } from "../auth/secrets.js";
 import {
   CHALLENGE_PARAM,
@@ -22,6 +36,7 @@ import { errorBody } from "../http/error-body.js";
 import { Protection, protecting } from "../http/protection.js";
 import { type AppEnv, requestContext } from "../http/request-context.js";
 import type { Logger } from "../logger.js";
+import type { OperatorSessions } from "../operator/sessions.js";
 import type { Clock } from "../ports/clock.js";
 import {
   type IdentityProvider,
@@ -30,6 +45,7 @@ import {
 } from "../ports/identity-provider.js";
 import type { ApiUnit } from "../roles/api.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
+import { attemptCookies } from "./attempts.js";
 import { workspaceOriginOf } from "./host.js";
 import type { WorkspaceRegistry } from "./registry.js";
 import { openSignInTicket, sealSignInTicket } from "./tickets.js";
@@ -41,22 +57,39 @@ import { openSignInTicket, sealSignInTicket } from "./tickets.js";
 // that workspace with a ticket that says who it was. It remembers nobody and decides nothing:
 // who is in a workspace is the workspace's to say, once it has read the ticket.
 //
-// It holds no database. A request costs it one look in the process's memory at most, for a
-// workspace named as one is, and what a stranger sends is refused by its shape or by its seal
-// before anything is asked: only for an answer whose state this browser's own cookie holds is
-// the workspace's unit entered and the provider asked, and a ticket's row is written there only
-// once the provider said who signed in.
+// Signing in to a workspace asks no database here. A request costs it one look in the process's
+// memory at most, for a workspace named as one is, and what a stranger sends is refused by its
+// shape or by its seal before anything is asked: only for an answer whose state this browser's
+// own cookie holds is the workspace's unit entered and the provider asked, and a ticket's row is
+// written there only once the provider said who signed in.
+//
+// The deployment's own pages are here too (ADR-0367): whoever operates it signs in by the same
+// flow to a session of this origin, which is no workspace's and opens none.
 
 const WORKSPACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-const pendingSchema = z.object({
+const attemptSchema = {
   provider: z.enum(PROVIDER_KEYS),
   state: z.string().min(1),
   verifier: z.string().min(1),
+};
+const pendingSchema = z.object({
+  ...attemptSchema,
   /** The workspace the sign-in is for, by its id, and the challenge its browser was sent with. */
   workspace: z.string().regex(WORKSPACE_ID),
   challenge: z.string().regex(CHALLENGE_SHAPE),
 });
+/** A sign-in begun on the front door's own pages, for whoever operates the deployment. */
+const operatorPendingSchema = z.object(attemptSchema);
+/** What the browser remembers of any sign-in while it is away. */
+type Attempt = z.infer<typeof operatorPendingSchema>;
+
+/** What stands at the front door for the deployment's operators (ADR-0367). */
+export interface OperatorDoor {
+  readonly sessions: OperatorSessions;
+  /** Registers what answers under `/operator/v1`, which asks who is there itself (`operatorRoutes`). */
+  readonly mount: (app: Hono<AppEnv>, prefix: string) => void;
+}
 
 /** A workspace's unit as a sign-in holds it: to have a ticket's row written there, and for nothing else. */
 export interface HeldWorkspace {
@@ -79,6 +112,13 @@ export interface FrontDoorOptions {
    */
   readonly enter: (workspace: string) => Promise<HeldWorkspace>;
   readonly logger: Logger;
+  /** The front door for the deployment's operators; left out, nobody operates it through its pages. */
+  readonly operators?: OperatorDoor | undefined;
+  /**
+   * The front door's own pages; left out, it answers its API and a sign-in alone, and says a
+   * sign-in that led nowhere without a page.
+   */
+  readonly web?: WebRoot | undefined;
   /** The identity providers, in place of the ones the configuration names; for tests. */
   readonly providers?: readonly IdentityProvider[] | undefined;
   readonly clock?: Clock | undefined;
@@ -109,7 +149,8 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
     ),
   );
   const offered = [...providers.values()].map(({ key, label }) => ({ key, label }));
-  const cookie = pendingCookie(origin.startsWith("https://"));
+  const attempts = attemptCookies(origin.startsWith("https://"));
+  const { operators, web } = options;
 
   const app = new Hono<AppEnv>();
   app.use(
@@ -162,31 +203,22 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
     c.header("referrer-policy", "no-referrer");
   };
 
-  // A workspace's sign-in arriving. It comes by a redirect from another origin, so nothing a
-  // browser says of where a navigation began can be asked of it; that a person pressed the
-  // button is the workspace's to check before it sends them. What is asked here is answered only
-  // in the browser that holds what the challenge is the hash of.
-  app.get("/auth/:provider/login", (c) => {
-    const provider = providerOf(c);
-    const workspace = servedOf(c.req.query(WORKSPACE_PARAM));
-    const challenge = c.req.query(CHALLENGE_PARAM);
-    if (
-      provider === undefined ||
-      workspace === undefined ||
-      challenge === undefined ||
-      !CHALLENGE_SHAPE.test(challenge)
-    ) {
-      return c.notFound();
-    }
+  /** Sends the browser to the provider, and has it remember what it left for. */
+  const leave = (
+    c: Context<AppEnv>,
+    provider: IdentityProvider,
+    sealed: (attempt: Attempt, until: Date) => string,
+  ): Response => {
     const state = randomBytes(24).toString("base64url");
     const verifier = randomBytes(32).toString("base64url");
-    const pending = sealJson(
-      secrets,
-      "front-door-login",
-      { provider: provider.key, state, verifier, workspace: workspace.id, challenge },
+    const value = sealed(
+      { provider: provider.key, state, verifier },
       new Date(clock.now().getTime() + LOGIN_TTL_MS),
     );
-    c.header("set-cookie", cookie.write(pending, Math.floor(LOGIN_TTL_MS / 1000)));
+    const seconds = Math.floor(LOGIN_TTL_MS / 1000);
+    for (const kept of attempts.keep(c.req.header("cookie"), state, value, seconds)) {
+      c.header("set-cookie", kept, { append: true });
+    }
     unkept(c);
     return c.redirect(
       provider.authorizationUrl({
@@ -196,49 +228,169 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
       }),
       302,
     );
-  });
+  };
+  /** Why a sign-in led nowhere, said on a page of the front door, or in an answer where it has none. */
+  const nowhere = (c: Context<AppEnv>, page: string, failure: SignInFailure): Response =>
+    web === undefined
+      ? c.json(
+          errorBody(
+            "sign_in.expired",
+            "This sign-in is over. Go back to your workspace and sign in again.",
+          ),
+          400,
+        )
+      : c.redirect(signInPath(page, failure), 302);
 
-  // The provider's answer. Whatever it is, the browser goes back to the workspace it came for,
-  // with a ticket or with the word that there is none, and what remembered the attempt here is
-  // forgotten.
-  app.get("/auth/:provider/callback", async (c) => {
-    const provider = providerOf(c);
-    if (provider === undefined) {
+  /**
+   * What a person is answered under the sign-in's paths where there is nothing: a workspace
+   * nobody serves, a provider the deployment has not. A browser is there by a link that is old
+   * or wrong, so it is told on a page; without one, as any path with nothing at it.
+   */
+  const lost = (c: Context<AppEnv>): Response | Promise<Response> => {
+    if (web === undefined) {
       return c.notFound();
     }
     unkept(c);
-    c.header("set-cookie", cookie.write("", 0));
-    const sealed = readCookie(c.req.header("cookie"), cookie.name);
-    const attempt =
-      sealed === undefined
-        ? undefined
-        : pendingSchema.safeParse(openJson(secrets, "front-door-login", sealed, clock.now()));
-    const pending = attempt?.success === true ? attempt.data : undefined;
+    return nowhere(c, FRONT_PAGES.root, "failed");
+  };
+
+  // A sign-in arriving. A workspace's comes by a redirect from another origin, so nothing a
+  // browser says of where a navigation began can be asked of it; that a person pressed the
+  // button is the workspace's to check before it sends them. What is asked here is answered only
+  // in the browser that holds what the challenge is the hash of. One begun on the front door's
+  // own pages says so, and is asked for that: following a link elsewhere signs nobody in.
+  app.get("/auth/:provider/login", (c) => {
+    const provider = providerOf(c);
+    if (provider === undefined) {
+      return lost(c);
+    }
+    const reason = FRONT_SIGN_INS.find((one) => one === c.req.query(FRONT_SIGN_IN_PARAM));
+    if (reason !== undefined && operators !== undefined) {
+      const site = c.req.header("sec-fetch-site");
+      if (site !== undefined && site !== "same-origin") {
+        unkept(c);
+        return c.redirect(FRONT_PAGES.operator, 302);
+      }
+      return leave(c, provider, (attempt, until) =>
+        sealJson(secrets, "operator-login", attempt, until),
+      );
+    }
+    const workspace = servedOf(c.req.query(WORKSPACE_PARAM));
+    const challenge = c.req.query(CHALLENGE_PARAM);
+    if (workspace === undefined || challenge === undefined || !CHALLENGE_SHAPE.test(challenge)) {
+      return lost(c);
+    }
+    return leave(c, provider, (attempt, until) =>
+      sealJson(
+        secrets,
+        "front-door-login",
+        { ...attempt, workspace: workspace.id, challenge },
+        until,
+      ),
+    );
+  });
+
+  /**
+   * Who the provider says signed in, for the code it sent the browser back with, or nothing
+   * where it does not say. The code becomes a credential, the credential says who the person
+   * is, and then it is dropped: nothing of the provider's is kept, here or in a ticket.
+   */
+  const accountOf = async (
+    provider: IdentityProvider,
+    code: string,
+    verifier: string,
+  ): Promise<ProviderAccount | undefined> => {
+    try {
+      const issued = await provider.exchangeCode({
+        code,
+        redirectUri: redirectUri(provider),
+        codeVerifier: verifier,
+      });
+      return await provider.getAccount(issued.accessToken);
+    } catch (failure) {
+      if (!(failure instanceof ProviderError)) {
+        throw failure;
+      }
+      logger.warn(
+        { err: failure, kind: failure.kind, provider: provider.key },
+        "a sign-in did not complete",
+      );
+      return undefined;
+    }
+  };
+
+  /** The end of an operator's sign-in: a session of this origin where a grant is theirs. */
+  const operatorSignIn = async (
+    c: Context<AppEnv>,
+    door: OperatorDoor,
+    provider: IdentityProvider,
+    verifier: string,
+  ): Promise<Response> => {
+    const { code, error } = c.req.query();
+    const over = (failure: SignInFailure): Response => nowhere(c, FRONT_PAGES.operator, failure);
+    if (code === undefined) {
+      return over(error === "access_denied" ? "denied" : "failed");
+    }
+    const account = await accountOf(provider, code, verifier);
+    if (account === undefined) {
+      return over("failed");
+    }
+    const cookie = await door.sessions.start({
+      provider: provider.key,
+      accountId: account.accountId,
+      login: account.login,
+    });
+    if (cookie === undefined) {
+      logger.warn({ provider: provider.key }, "an account that operates nothing asked to");
+      return over("refused");
+    }
+    c.header("set-cookie", cookie, { append: true });
+    return c.redirect(FRONT_PAGES.operator, 302);
+  };
+
+  // The provider's answer. Whatever it is, the browser goes back to where it came from, with a
+  // ticket or a session, or with the word that there is none, and what remembered the attempt
+  // here is forgotten. The attempt is found by the state the provider hands back, so the answer
+  // is to a question this very browser asked, or it is to none.
+  app.get("/auth/:provider/callback", async (c) => {
+    const provider = providerOf(c);
+    if (provider === undefined) {
+      return lost(c);
+    }
+    unkept(c);
+    const taken = attempts.take(c.req.header("cookie"), c.req.query("state"));
+    if (taken !== undefined) {
+      c.header("set-cookie", taken.forget, { append: true });
+    }
+    const opened = (purpose: "front-door-login" | "operator-login"): unknown =>
+      taken === undefined ? undefined : openJson(secrets, purpose, taken.value, clock.now());
+    /** Whether an attempt is the one the provider answers: its own state, and the provider it was begun at. */
+    const isAnswered = (attempt: { readonly provider: string; readonly state: string }): boolean =>
+      attempt.provider === provider.key && sameSecret(c.req.query("state") ?? "", attempt.state);
+
+    const asOperator = operatorPendingSchema.safeParse(opened("operator-login"));
+    if (asOperator.success && operators !== undefined) {
+      return isAnswered(asOperator.data)
+        ? operatorSignIn(c, operators, provider, asOperator.data.verifier)
+        : nowhere(c, FRONT_PAGES.operator, "failed");
+    }
+    const attempt = pendingSchema.safeParse(opened("front-door-login"));
+    const pending = attempt.success ? attempt.data : undefined;
     const workspace = servedOf(pending?.workspace);
     if (pending === undefined || workspace === undefined) {
       // Nothing says which workspace this browser came for any more, so there is nowhere to
       // send it: it is told so, and signs in again where it began.
-      return c.json(
-        errorBody(
-          "sign_in.expired",
-          "This sign-in is over. Go back to your workspace and sign in again.",
-        ),
-        400,
-      );
+      return nowhere(c, FRONT_PAGES.root, "expired");
     }
     const back = (name: string, value: string): Response => {
       const to = new URL(`${originOf(workspace)}${AUTH_ROUTES.ticket}`);
       to.searchParams.set(name, value);
       return c.redirect(to.href, 302);
     };
-    const { code, state, error } = c.req.query();
+    const { code, error } = c.req.query();
     // The answer has to be to the question this browser asked, at the provider it asked it of,
     // or someone else's sign-in could be finished in it.
-    if (
-      pending.provider !== provider.key ||
-      state === undefined ||
-      !sameSecret(state, pending.state)
-    ) {
+    if (!isAnswered(pending)) {
       return back(TICKET_ERROR_PARAM, "failed");
     }
     if (code === undefined) {
@@ -257,24 +409,8 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
       return back(TICKET_ERROR_PARAM, "failed");
     }
     try {
-      // The code becomes a credential, the credential says who the person is, and then it is
-      // dropped: nothing of the provider's is kept, here or in the ticket.
-      let account: ProviderAccount;
-      try {
-        const issued = await provider.exchangeCode({
-          code,
-          redirectUri: redirectUri(provider),
-          codeVerifier: pending.verifier,
-        });
-        account = await provider.getAccount(issued.accessToken);
-      } catch (failure) {
-        if (!(failure instanceof ProviderError)) {
-          throw failure;
-        }
-        logger.warn(
-          { err: failure, kind: failure.kind, provider: provider.key },
-          "a sign-in did not complete",
-        );
+      const account = await accountOf(provider, code, pending.verifier);
+      if (account === undefined) {
         return back(TICKET_ERROR_PARAM, "failed");
       }
       const ticket = sealSignInTicket(
@@ -304,9 +440,36 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
     }
   });
 
+  app.get("/auth/*", lost);
+
+  // What the front door's own pages ask first: the ways in, and who is there already.
+  app.get(FRONT_ROUTES.me, async (c) => {
+    c.header("cache-control", "no-store");
+    const signedIn = await operators?.sessions.resolve(c.req.header("cookie"));
+    return c.json({
+      signIn: offered,
+      operator:
+        signedIn === undefined
+          ? null
+          : { login: signedIn.operator.login, endsAt: signedIn.expiresAt.toISOString() },
+    } satisfies FrontMe);
+  });
+  if (operators !== undefined) {
+    // Under what every route of the operator's stands under.
+    const { workspaces } = OPERATOR_ROUTES;
+    operators.mount(app, workspaces.slice(0, workspaces.lastIndexOf("/")));
+  }
+  if (web !== undefined) {
+    app.on(["GET", "HEAD"], "*", async (c) => (await web.respond(c.req.raw)) ?? c.notFound());
+  }
+
   app.notFound((c) => c.json(errorBody("not_found", "There is nothing at this path."), 404));
   app.onError((error, c) => {
     logger.error({ err: error, requestId: c.get("requestId") }, "unhandled request error");
+    // A sign-in is a person's browser on its way: it ends on a page, not on an answer for programs.
+    if (web !== undefined && c.req.method === "GET" && c.req.path.startsWith("/auth/")) {
+      return lost(c);
+    }
     return c.json(errorBody("internal", "The request could not be served."), 500);
   });
 

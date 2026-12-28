@@ -35,6 +35,9 @@ function importsOf(path: string, text: string): string[] {
     .map((name) => named(resolve(dirname(path), name)).replace(/\.js$/, ".ts"));
 }
 
+/** A source without the imports that are types alone, which carry nothing into the process. */
+const valuesOf = (text: string): string => text.replace(/\b(?:import|export)\s+type\s[^;]*;/g, "");
+
 /** Whether a source is of the set a test or its support is: it serves nobody. */
 const isTestOnly = (file: string): boolean =>
   file.startsWith("testing/") || file.endsWith(".test.ts");
@@ -48,11 +51,16 @@ const HELD = (file: string): boolean =>
 
 /** Whether a source is on this side of the line. */
 const isWithin = (file: string): boolean =>
-  file.startsWith("tenancy/") || file.startsWith("db/control/");
+  file.startsWith("tenancy/") || file.startsWith("db/control/") || file.startsWith("operator/");
 
 /** The names of what holds every workspace, however a file comes by them. */
 const OF_THEM_ALL =
   /\b(?:WorkspacesConfig|ControlConfig|ControlDatabase|createControlDatabase|WorkspaceRegistry|openRegistry|WorkspaceRow|createUnits|UnitsOptions|createFront|listWorkspaceRows)\b/;
+
+/** What the operator's code may take of what is held (ADR-0367): the registry's rows, and the rules a word is read by. */
+const OPERATORS_MAY = (imported: string): boolean =>
+  imported.startsWith("db/control/") ||
+  ["tenancy/host.ts", "tenancy/limits.ts", "tenancy/names.ts"].includes(imported);
 
 function crossings(): string[] {
   return sourcesUnder(SOURCES).flatMap((path) => {
@@ -115,6 +123,47 @@ describe("the line around what holds every workspace", READING, () => {
       "roles/verify.ts",
       "roles/worker.ts",
     ]);
+  });
+
+  it("hands the operator's code no workspace's board: numbers through a port, and the registry's rows", () => {
+    // Everything it stands on of this app's own, however far down: one that reached a board's
+    // queries by way of another module would show here as the same.
+    const reached = new Map<string, string>();
+    const follow = (path: string, by: string): void => {
+      const file = named(path);
+      if (reached.has(file) || !file.endsWith(".ts")) {
+        return;
+      }
+      if (file === "db/client.ts" || file === "db/migrate.ts") {
+        // What opens a pool at the address it is given, and names the board's tables for whoever
+        // reads one; and what brings a database to its schema, and says who holds a lock: the
+        // control database is opened and moved with them, and nothing else here is.
+        expect(by.startsWith("db/control/"), by).toBe(true);
+        return;
+      }
+      reached.set(file, by);
+      for (const imported of importsOf(path, valuesOf(readFileSync(path, "utf8")))) {
+        follow(join(SOURCES, imported), file);
+      }
+    };
+    const own = sourcesUnder(join(SOURCES, "operator")).filter((path) => !isTestOnly(named(path)));
+    expect(own.length).toBeGreaterThan(2);
+    for (const path of own) {
+      follow(path, "the operator's code");
+      const crossed = importsOf(path, readFileSync(path, "utf8")).filter(
+        (imported) =>
+          (HELD(imported) || imported.startsWith("tenancy/")) && !OPERATORS_MAY(imported),
+      );
+      expect(crossed, named(path)).toEqual([]);
+    }
+    const board = [...reached].filter(
+      ([file]) =>
+        file.startsWith("db/queries/") ||
+        ["db/schema.ts", "tenancy/units.ts", "tenancy/registry.ts", "tenancy/keys.ts"].includes(
+          file,
+        ),
+    );
+    expect(board).toEqual([]);
   });
 
   it("reads an import however it is written", () => {

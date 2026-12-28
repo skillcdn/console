@@ -206,18 +206,85 @@ export async function markWorkspaceMade(
     }
     const changed = await tx
       .update(controlWorkspaces)
-      .set({ state: "active", schemaVersion: made.schemaVersion, migratedAt: made.now })
+      .set({
+        state: "active",
+        schemaVersion: made.schemaVersion,
+        migratedAt: made.now,
+        makingStep: null,
+        makingAt: null,
+        makingStoppedAt: null,
+      })
       .where(and(eq(controlWorkspaces.id, id), eq(controlWorkspaces.state, "making")))
       .returning({ id: controlWorkspaces.id });
     if (changed.length === 0) {
       return "not_making";
     }
     if (act !== undefined) {
-      await writeOperatorAct(tx, act);
+      await writeOperatorAct(control, tx, act);
     }
     await told(tx, id);
     return "made";
   });
+}
+
+/**
+ * Writes where the making of a workspace stands, for whoever watches it from another process
+ * (ADR-0367): the step that begins, or that it stopped at the one under way. Told on no
+ * channel: a workspace that is being made is served to nobody.
+ */
+export async function noteMaking(
+  control: ControlDatabase,
+  id: string,
+  stands: { readonly step: string } | { readonly stopped: true },
+  now: Date,
+): Promise<void> {
+  await controlDrizzleOf(control)
+    .update(controlWorkspaces)
+    .set(
+      "step" in stands
+        ? { makingStep: stands.step, makingAt: now, makingStoppedAt: null }
+        : { makingStoppedAt: now },
+    )
+    .where(and(eq(controlWorkspaces.id, id), eq(controlWorkspaces.state, "making")));
+}
+
+/**
+ * Has a workspace answer at another host (ADR-0367), where it still answers at the one the
+ * caller read: `moved` where it does not any more, or is being made or taken away, and
+ * `host_taken` where the host is another's. Written with what the record says of it.
+ */
+export async function changeWorkspaceHost(
+  control: ControlDatabase,
+  id: string,
+  host: { readonly from: string; readonly to: string },
+  act: OperatorAct,
+): Promise<"changed" | "host_taken" | "moved"> {
+  try {
+    return await controlDrizzleOf(control).transaction(async (tx) => {
+      const changed = await tx
+        .update(controlWorkspaces)
+        .set({ host: host.to })
+        .where(
+          and(
+            eq(controlWorkspaces.id, id),
+            eq(controlWorkspaces.host, host.from),
+            inArray(controlWorkspaces.state, ["active", "suspended"]),
+          ),
+        )
+        .returning({ id: controlWorkspaces.id });
+      if (changed.length === 0) {
+        return "moved";
+      }
+      await writeOperatorAct(control, tx, act);
+      await told(tx, id);
+      return "changed";
+    });
+  } catch (error) {
+    if (takenOf(error) === "host_taken") {
+      return "host_taken";
+    }
+    throw error;
+  }
 }
 
 /**
@@ -305,7 +372,7 @@ export async function beginWorkspaceRotation(
     if (changed.length === 0) {
       return false;
     }
-    await writeOperatorAct(tx, rotation.done);
+    await writeOperatorAct(control, tx, rotation.done);
     await told(tx, id);
     return true;
   });
@@ -384,7 +451,7 @@ export async function moveWorkspaceState(
       return false;
     }
     if (act !== undefined) {
-      await writeOperatorAct(tx, act);
+      await writeOperatorAct(control, tx, act);
     }
     await told(tx, id);
     return true;
@@ -409,7 +476,7 @@ export async function removeWorkspaceRow(
     if (gone.length === 0) {
       return false;
     }
-    await writeOperatorAct(tx, act);
+    await writeOperatorAct(control, tx, act);
     await told(tx, id);
     return true;
   });
@@ -439,7 +506,7 @@ export async function giveUpAdoptionRow(
     if (gone.length === 0) {
       return false;
     }
-    await writeOperatorAct(tx, act);
+    await writeOperatorAct(control, tx, act);
     await told(tx, id);
     return true;
   });

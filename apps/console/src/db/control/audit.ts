@@ -1,12 +1,13 @@
 import { firstOf, withoutForbiddenCodePoints } from "@skillcdn/console/api";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, lt } from "drizzle-orm";
 import {
   type ControlDatabase,
   type ControlDrizzle,
   type ControlTransaction,
   controlDrizzleOf,
+  operatorIdOf,
 } from "./client.js";
-import { type AuditOutcome, operatorAudit } from "./schema.js";
+import { type AuditOutcome, controlWorkspaces, operatorAudit, operators } from "./schema.js";
 
 // What an operator did to the deployment's workspaces (ADR-0363): written once, an act a row,
 // and never changed, which the table's own trigger holds. Names and counts, never a secret.
@@ -42,9 +43,12 @@ function bounded(value: unknown): unknown {
     : undefined;
 }
 
-/** Writes what an operator did. The operator is nobody here: an act run from the image's `admin` role. */
+/**
+ * Writes what an operator did: whoever the handle is in the hands of (`controlAs`), or nobody
+ * for an act run from the image's `admin` role.
+ */
 export async function recordOperatorAct(control: ControlDatabase, act: OperatorAct): Promise<void> {
-  await writeOperatorAct(controlDrizzleOf(control), act);
+  await writeOperatorAct(control, controlDrizzleOf(control), act);
 }
 
 /**
@@ -53,6 +57,7 @@ export async function recordOperatorAct(control: ControlDatabase, act: OperatorA
  * this directory only.
  */
 export async function writeOperatorAct(
+  control: ControlDatabase,
   handle: ControlDrizzle | ControlTransaction,
   act: OperatorAct,
 ): Promise<void> {
@@ -65,6 +70,7 @@ export async function writeOperatorAct(
   }
   await handle.insert(operatorAudit).values({
     at: act.now,
+    operatorId: operatorIdOf(control),
     act: act.act,
     workspaceId: act.workspaceId,
     outcome: act.outcome,
@@ -103,4 +109,56 @@ export async function lastDoneAt(
     .orderBy(desc(operatorAudit.at), desc(operatorAudit.id))
     .limit(1);
   return row?.at;
+}
+
+/** One act of the record as an operator reads it: who did it, and what the workspace is called now. */
+export interface ActRead {
+  readonly id: string;
+  readonly at: Date;
+  /** The operator's login; null for an act run from the image's `admin` role. */
+  readonly operator: string | null;
+  readonly act: string;
+  readonly workspaceId: string | null;
+  /** The workspace's short name while there is such a workspace. */
+  readonly workspace: string | null;
+  readonly outcome: AuditOutcome;
+  readonly detail: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * A page of the record, the latest written first, after the act `before` where one is named; of
+ * one workspace where one is.
+ */
+export function readOperatorActs(
+  control: ControlDatabase,
+  page: {
+    readonly limit: number;
+    readonly before?: string | undefined;
+    readonly workspaceId?: string | undefined;
+  },
+): Promise<ActRead[]> {
+  return controlDrizzleOf(control)
+    .select({
+      id: operatorAudit.id,
+      at: operatorAudit.at,
+      operator: operators.login,
+      act: operatorAudit.act,
+      workspaceId: operatorAudit.workspaceId,
+      workspace: controlWorkspaces.slug,
+      outcome: operatorAudit.outcome,
+      detail: operatorAudit.detail,
+    })
+    .from(operatorAudit)
+    .leftJoin(operators, eq(operators.id, operatorAudit.operatorId))
+    .leftJoin(controlWorkspaces, eq(controlWorkspaces.id, operatorAudit.workspaceId))
+    .where(
+      and(
+        page.before === undefined ? undefined : lt(operatorAudit.id, page.before),
+        page.workspaceId === undefined
+          ? undefined
+          : eq(operatorAudit.workspaceId, page.workspaceId),
+      ),
+    )
+    .orderBy(desc(operatorAudit.id))
+    .limit(page.limit);
 }

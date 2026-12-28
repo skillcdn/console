@@ -177,7 +177,34 @@ export const REFUSALS = {
   ...PLUGIN_REFUSALS,
 } as const;
 
-export type RefusalCode = keyof typeof REFUSALS;
+/**
+ * What the front door of a deployment that holds several workspaces refuses its own pages with
+ * beside those, under `/operator/v1` and `/front/v1` (ADR-0367, ADR-0368): of the same form,
+ * with one status each, and kept by no release, since the pages that read them are served by the
+ * same image.
+ */
+export const FRONT_DOOR_REFUSALS = {
+  "operator.required": 401,
+  "workspace.administrator_refused": 409,
+  "workspace.bound_invalid": 400,
+  "workspace.changed_meanwhile": 409,
+  "workspace.end_of_nothing": 400,
+  "workspace.end_past": 400,
+  "workspace.host_front": 409,
+  "workspace.host_invalid": 400,
+  "workspace.host_needed": 400,
+  "workspace.host_taken": 409,
+  "workspace.login_invalid": 400,
+  "workspace.not_made": 409,
+  "workspace.not_served": 409,
+  "workspace.set_unknown": 400,
+  "workspace.slug_invalid": 400,
+  "workspace.slug_taken": 409,
+} as const;
+
+const STATUSES = { ...REFUSALS, ...FRONT_DOOR_REFUSALS };
+
+export type RefusalCode = keyof typeof STATUSES;
 
 /** The status a code is answered with, for whoever answers one that was thrown. */
-export const statusOf = <C extends RefusalCode>(code: C): (typeof REFUSALS)[C] => REFUSALS[code];
+export const statusOf = <C extends RefusalCode>(code: C): (typeof STATUSES)[C] => STATUSES[code];

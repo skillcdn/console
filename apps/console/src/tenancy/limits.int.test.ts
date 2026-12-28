@@ -156,7 +156,7 @@ describe("admin workspace limits", () => {
       people: 50,
       storedBytes: 1_000_000,
     });
-    // The record says which bounds, and never a number.
+    // The record says what it was held to before, and what after (ADR-0367).
     const act = (await listOperatorActs(deployment.control))[0];
     expect(act).toMatchObject({
       act: "workspace limits",
@@ -165,9 +165,10 @@ describe("admin workspace limits", () => {
         slug: "acme",
         bounds: ["people", "plugins"],
         until: "2031-04-01T00:00:00.000Z",
+        before: "large",
+        after: "large people=80 plugins=2 until 2031-04-01T00:00:00.000Z",
       },
     });
-    expect(JSON.stringify(act?.detail)).not.toContain("80");
   });
 
   it("adds a bound to those a workspace has, and holds them without end where told", async () => {
