@@ -54,7 +54,7 @@ Of [the runner](runner.md), so that an account set up on a release is run by the
 - The keys of an agent account's settings and of a desk's `runner.json`, and the words each takes ([the settings](runner/settings.md), [runner.json](runner/runner-json.md)), and the modules those keys name: the drivers, the wake sources and the services the package ships.
   A new key that may be left out and a new module are additions.
 - What a runner left on its machine is where the next release goes on from: the sign-in, the desk with its files, its state and what it had not sent yet.
-- The service a setup wrote keeps starting the runner across an update ([ADR-0101](../adr/runner.md)).
+- The service a setup wrote keeps starting the runner across an update ([ADR-0101](../adr/runner.md)), with what it was written to set, `CONSOLE_RUNNER_KEEPER` among it.
 - The names of the console's own skills, which a desk's instructions and the help name.
 
 What a session is handed in words is not covered: its first words, the text of a wake, the instructions a new desk is written with, what a skill says.
@@ -78,7 +78,8 @@ Of [the contract for its operator](../../deploy/README.md):
 
 - The names and the meanings of the environment variables.
   A new variable has a default under which the installation behaves as it did.
-- The roles of the image (`api`, `worker`, `migrate`, `verify`, `admin`), what each exits with, and the routes `GET /healthz` and `GET /readyz`.
+- The settings an installation starts with: no later release asks for one more.
+- The roles of the image (`api`, `worker`, `migrate`, `verify`, `admin`), the words a role takes after it (`admin grant`, `migrate reseal`), what each exits with, and the routes `GET /healthz` and `GET /readyz`.
 - **Moving up.**
   An installation at any release since 0.9.0 moves to a later one by running `migrate` of the new release and then its roles.
   One that passes over a line reads the changelog of the line it passed over: what that line announced is gone in the next.
@@ -139,7 +140,8 @@ Three things come sooner than that.
 - **The names** a program, an agent account, a plugin and an operator go by are written down, one a line, in `surface/` of the workspace that declares them.
   `packages/console/surface/` holds the commands with their forms, options and exit codes, the keys of each answer of `--json` the command puts together, the variables the command and the runner read, the keys of `runner.json` with the modules and the skills;
   and of a plugin the manifest, the capabilities, the members of `ctx`, the bridge and the refusals, with every name the entry points for `/api` and `/plugin` export.
-  `apps/console/surface/` holds the routes of the API, and the roles, the exit codes and the variables of the image.
+  `apps/console/surface/` holds the routes of the API,
+  and of the image the roles with their words, the exit codes, the variables and the settings it starts with.
   Beside a key stand the words it takes and its bounds, where a schema says them.
   A test prints each from what the code declares and fails where the two differ; `pnpm surface:write` writes the records again.
 - **What was released is held to.**

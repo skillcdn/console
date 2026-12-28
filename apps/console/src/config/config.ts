@@ -613,20 +613,26 @@ export class ConfigError extends Error {
 
 export type Environment = Readonly<Record<string, string | undefined>>;
 
-/**
- * The variables the image reads, as the schema above names them: each with whether the image
- * starts without it, and whether it may arrive as `NAME_FILE`. For the record of what a release
- * keeps (`surface/image.txt`, docs/specs/stability.md), and for nothing that runs.
- */
-export function environmentNames(): readonly {
+/** A variable the image reads, as its schema says it. */
+export interface EnvironmentName {
   readonly name: string;
-  readonly required: boolean;
+  /** Whether it may arrive as `NAME_FILE`. */
   readonly file: boolean;
-}[] {
+  /** What it may be: a closed list of words, the bounds of a number, a pattern. */
+  readonly said: z.core.JSONSchema.BaseSchema;
+}
+
+/**
+ * The variables the image reads, as the schema above names them. For the record of what a
+ * release keeps (`surface/image.txt`, docs/specs/stability.md), and for nothing that runs. What
+ * one variable asks of another is read below, not in the schema: with which of them the image
+ * starts, the record tries.
+ */
+export function environmentNames(): readonly EnvironmentName[] {
   return Object.entries(environmentSchema.shape).map(([name, schema]) => ({
     name,
-    required: !schema.safeParse(undefined).success,
     file: (SECRET_NAMES as readonly string[]).includes(name),
+    said: z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }),
   }));
 }
 

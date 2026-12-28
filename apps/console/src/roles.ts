@@ -17,6 +17,12 @@ export type Role = (typeof ROLES)[number];
  */
 export const IMAGE_EXIT = { refused: 1, usage: 64, failure: 70, configuration: 78 } as const;
 
+/** The words `migrate` and `verify` read after them, as a misuse is answered with them. */
+export const ROLE_USAGE = {
+  migrate: "migrate [reseal]",
+  verify: "verify [<month>...]",
+} as const;
+
 export type RoleSelection =
   | { readonly ok: true; readonly role: Role; readonly args: readonly string[] }
   | { readonly ok: false; readonly reason: "missing" | "unknown" };

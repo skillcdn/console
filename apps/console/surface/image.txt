@@ -1,83 +1,213 @@
 # The image as it declares itself (src/roles.ts, src/config/config.ts): the roles its
-# first word selects, what a role exits with beside 0, and every variable it reads of the
-# environment, with whether it starts without one and whether one may arrive as a file
-# (NAME_FILE). A variable not listed is not read.
+# first word selects, with the words a role reads after it, over one console and then
+# over several workspaces; what a role exits with beside 0; the least settings it starts
+# with, which every role reads alike before its own work, and none of them without its
+# database; and every variable it reads of the environment, with the words it takes
+# where they are a closed list, its bounds and its pattern. A name in _FILE names a file
+# that holds the value. A variable not listed is not read.
 
 role api
 role worker
 role migrate
 role verify
 role admin
+role migrate [reseal]
+role verify [<month>...]
+role admin list
+role admin grant <login>
+role admin revoke <login>
+
+role migrate [reseal [--workspace <slug>]]
+role verify --workspace <slug> [<month>...]
+role admin workspace new <slug> <login> [--name <name>] [--host <host>]
+role admin workspace list
+role admin workspace check
+role admin workspace suspend <slug>
+role admin workspace resume <slug>
+role admin workspace export <slug> --to <file>
+role admin workspace delete <slug> --confirm <slug>
+role admin workspace rotate <slug> [--forget]
+role admin list --workspace <slug>
+role admin grant <login> --workspace <slug>
+role admin revoke <login> --workspace <slug>
 
 exits 1 (refused)
 exits 64 (usage)
 exits 70 (failure)
 exits 78 (configuration)
 
+nothing set: DATABASE_URL, or CONTROL_DATABASE_URL in its place (required)
+starts with DATABASE_URL
+starts with DATABASE_URL, PUBLIC_URL, AUTH_SECRET, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET
+starts with DATABASE_URL, PUBLIC_URL, AUTH_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
+starts with DATABASE_URL, PUBLIC_URL, AUTH_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_WORKSPACE_DOMAIN
+starts with DATABASE_URL, PUBLIC_URL, AUTH_SECRET, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GITHUB_APP_ID, GITHUB_APP_PRIVATE_KEY, GITHUB_ORG
+starts with DATABASE_URL, S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY
+starts with DATABASE_URL, S3_ENDPOINT, S3_BUCKET, S3_CREDENTIALS, AWS_CONTAINER_CREDENTIALS_RELATIVE_URI
+starts with CONTROL_DATABASE_URL, PUBLIC_URL, AUTH_SECRET, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET
+starts with CONTROL_DATABASE_URL, PUBLIC_URL, AUTH_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
+
 ACCESS_LOG
+ACCESS_LOG = "false"
+ACCESS_LOG = "true"
 ADMINS
-AUTH_SECRET, or AUTH_SECRET_FILE
-AUTH_SECRET_PREVIOUS, or AUTH_SECRET_PREVIOUS_FILE
+AUTH_SECRET
+AUTH_SECRET at least 32 characters
+AUTH_SECRET_FILE
+AUTH_SECRET_PREVIOUS
+AUTH_SECRET_PREVIOUS at least 32 characters
+AUTH_SECRET_PREVIOUS_FILE
 AWS_CONTAINER_AUTHORIZATION_TOKEN
 AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE
 AWS_CONTAINER_CREDENTIALS_FULL_URI
 AWS_CONTAINER_CREDENTIALS_RELATIVE_URI
 CLIENT_CITY_HEADER
+CLIENT_CITY_HEADER matches ^[A-Za-z0-9-]{1,64}$
 CLIENT_COUNTRY_HEADER
+CLIENT_COUNTRY_HEADER matches ^[A-Za-z0-9-]{1,64}$
 CLIENT_IP_HEADER
+CLIENT_IP_HEADER matches ^[A-Za-z0-9-]{1,64}$
 CLIENT_REGION_HEADER
-CONTROL_DATABASE_URL, or CONTROL_DATABASE_URL_FILE
-DATABASE_CA, or DATABASE_CA_FILE
+CLIENT_REGION_HEADER matches ^[A-Za-z0-9-]{1,64}$
+CONTROL_DATABASE_URL
+CONTROL_DATABASE_URL matches ^postgres(ql)?:\/\/
+CONTROL_DATABASE_URL_FILE
+DATABASE_CA
+DATABASE_CA matches ^(?:-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----\s*)+$
+DATABASE_CA_FILE
 DATABASE_POOL_MAX
-DATABASE_URL, or DATABASE_URL_FILE
+DATABASE_POOL_MAX at least 1
+DATABASE_POOL_MAX at most 200
+DATABASE_URL
+DATABASE_URL matches ^postgres(ql)?:\/\/
+DATABASE_URL_FILE
 GITHUB_API_URL
 GITHUB_APP_ID
-GITHUB_APP_PRIVATE_KEY, or GITHUB_APP_PRIVATE_KEY_FILE
+GITHUB_APP_ID matches ^[A-Za-z0-9._-]{1,64}$
+GITHUB_APP_PRIVATE_KEY
+GITHUB_APP_PRIVATE_KEY matches ^-----BEGIN (?:RSA )?PRIVATE KEY-----\r?\n[A-Za-z0-9+/=\r\n]+-----END (?:RSA )?PRIVATE KEY-----\s*$
+GITHUB_APP_PRIVATE_KEY_FILE
 GITHUB_CLIENT_ID
-GITHUB_CLIENT_SECRET, or GITHUB_CLIENT_SECRET_FILE
+GITHUB_CLIENT_ID matches ^[A-Za-z0-9._-]{1,64}$
+GITHUB_CLIENT_SECRET
+GITHUB_CLIENT_SECRET at least 1 characters
+GITHUB_CLIENT_SECRET_FILE
 GITHUB_ORG
+GITHUB_ORG matches ^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$
 GITHUB_WEB_URL
 GOOGLE_CLIENT_ID
-GOOGLE_CLIENT_SECRET, or GOOGLE_CLIENT_SECRET_FILE
+GOOGLE_CLIENT_ID matches ^[A-Za-z0-9._-]{1,128}$
+GOOGLE_CLIENT_SECRET
+GOOGLE_CLIENT_SECRET at least 1 characters
+GOOGLE_CLIENT_SECRET_FILE
 GOOGLE_WORKSPACE_DOMAIN
+GOOGLE_WORKSPACE_DOMAIN matches ^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$
 HOST
+HOST at least 1 characters
 HTTP_KEEP_ALIVE_SECONDS
+HTTP_KEEP_ALIVE_SECONDS at least 1
+HTTP_KEEP_ALIVE_SECONDS at most 3600
 HTTP_REQUEST_TIMEOUT_SECONDS
+HTTP_REQUEST_TIMEOUT_SECONDS at least 1
+HTTP_REQUEST_TIMEOUT_SECONDS at most 3600
 LOG_LEVEL
+LOG_LEVEL = "debug"
+LOG_LEVEL = "error"
+LOG_LEVEL = "fatal"
+LOG_LEVEL = "info"
+LOG_LEVEL = "silent"
+LOG_LEVEL = "trace"
+LOG_LEVEL = "warn"
 NODE_ENV
+NODE_ENV = "development"
+NODE_ENV = "production"
+NODE_ENV = "test"
 PLUGINS_DIR
+PLUGINS_DIR at least 1 characters
 PLUGIN_FILE_BYTES_AT_MOST
+PLUGIN_FILE_BYTES_AT_MOST above 0
 PLUGIN_MEMORY_MB_AT_MOST
+PLUGIN_MEMORY_MB_AT_MOST at least 64
+PLUGIN_MEMORY_MB_AT_MOST at most 8192
 PORT
+PORT at least 1
+PORT at most 65535
 PROJECT_FILE_BYTES_AT_MOST
+PROJECT_FILE_BYTES_AT_MOST at least 1
 PROXY_HEADERS
+PROXY_HEADERS = "cloudflare"
+PROXY_HEADERS = "cloudfront"
 PUBLIC_URL
 REQUEST_ID_HEADER
+REQUEST_ID_HEADER matches ^[A-Za-z0-9-]{1,64}$
 RUN_ENDED_AFTER_HOURS
+RUN_ENDED_AFTER_HOURS at least 0
+RUN_ENDED_AFTER_HOURS at most 8760
 S3_ACCESS_KEY_ID
+S3_ACCESS_KEY_ID matches ^\S{1,128}$
 S3_BUCKET
+S3_BUCKET matches ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$
 S3_CREDENTIALS
+S3_CREDENTIALS = "keys"
+S3_CREDENTIALS = "platform"
 S3_ENDPOINT
 S3_KEY_PREFIX
+S3_KEY_PREFIX matches ^(?:[A-Za-z0-9._-]+\/)*(?:[A-Za-z0-9._-]+)?$
 S3_PATH_STYLE
+S3_PATH_STYLE = "false"
+S3_PATH_STYLE = "true"
 S3_REGION
-S3_SECRET_ACCESS_KEY, or S3_SECRET_ACCESS_KEY_FILE
-S3_SESSION_TOKEN, or S3_SESSION_TOKEN_FILE
+S3_REGION matches ^[a-z0-9-]{1,64}$
+S3_SECRET_ACCESS_KEY
+S3_SECRET_ACCESS_KEY at least 1 characters
+S3_SECRET_ACCESS_KEY_FILE
+S3_SESSION_TOKEN
+S3_SESSION_TOKEN at least 1 characters
+S3_SESSION_TOKEN_FILE
 SESSION_HISTORY_DAYS
+SESSION_HISTORY_DAYS at least 0
+SESSION_HISTORY_DAYS at most 3650
 SESSION_TTL_DAYS
+SESSION_TTL_DAYS at least 1
+SESSION_TTL_DAYS at most 365
 SHUTDOWN_GRACE_SECONDS
+SHUTDOWN_GRACE_SECONDS at least 1
+SHUTDOWN_GRACE_SECONDS at most 600
 SKILLCDN_URL
 SKILLS_ADDRESS
+SKILLS_ADDRESS at least 1 characters
+SKILLS_ADDRESS at most 2048 characters
 SKILLS_DIR
+SKILLS_DIR at least 1 characters
 TASK_ARCHIVE_AFTER_DAYS
+TASK_ARCHIVE_AFTER_DAYS at least 0
+TASK_ARCHIVE_AFTER_DAYS at most 3650
 TOKEN_DAYS_AT_MOST
+TOKEN_DAYS_AT_MOST at least 1
+TOKEN_DAYS_AT_MOST at most 365
 TRANSCRIPT_PUT_AWAY_AFTER_DAYS
+TRANSCRIPT_PUT_AWAY_AFTER_DAYS at least 0
+TRANSCRIPT_PUT_AWAY_AFTER_DAYS at most 3650
 TRUSTED_PROXIES
 WEB_ROOT
+WEB_ROOT at least 1 characters
 WORKER_IN_PROCESS
+WORKER_IN_PROCESS = "false"
+WORKER_IN_PROCESS = "true"
 WORKSPACES_AWAKE_AT_MOST
+WORKSPACES_AWAKE_AT_MOST at least 1
+WORKSPACES_AWAKE_AT_MOST at most 10000
 WORKSPACE_CONNECTION_LIMIT
+WORKSPACE_CONNECTION_LIMIT at least 4
+WORKSPACE_CONNECTION_LIMIT at most 10000
 WORKSPACE_HOST_PATTERN
+WORKSPACE_HOST_PATTERN matches ^(?=.{1,200}$)\{label\}(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$
 WORKSPACE_IDLE_SECONDS
+WORKSPACE_IDLE_SECONDS at least 1
+WORKSPACE_IDLE_SECONDS at most 86400
 WORKSPACE_NAME
+WORKSPACE_NAME at least 1 characters
+WORKSPACE_NAME at most 100 characters
 WORKSPACE_POOL_MAX
+WORKSPACE_POOL_MAX at least 1
+WORKSPACE_POOL_MAX at most 200

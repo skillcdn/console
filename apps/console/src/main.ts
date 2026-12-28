@@ -1,7 +1,7 @@
 import process from "node:process";
 import { ConfigError, holdsWorkspaces, loadDeployment } from "./config/config.js";
 import { createLogger } from "./logger.js";
-import { IMAGE_EXIT, migrateStep, ROLES, type Role, selectRole } from "./roles.js";
+import { IMAGE_EXIT, migrateStep, ROLE_USAGE, ROLES, type Role, selectRole } from "./roles.js";
 import { shutdownSignal } from "./stop.js";
 
 // The one entry point of the image: the first argument selects the role (ADR-0002). Exit
@@ -75,7 +75,7 @@ async function run(role: Role, args: readonly string[]): Promise<void> {
       const { runVerify } = await import("./roles/verify.js");
       const verified = await runVerify(config, logger, args);
       if ("usage" in verified) {
-        process.stderr.write(`usage: console verify [<month>...]: ${verified.usage}\n`);
+        process.stderr.write(`usage: console ${ROLE_USAGE.verify}: ${verified.usage}\n`);
         process.exitCode = EXIT_USAGE;
       } else if (verified.unheld > 0) {
         process.exitCode = EXIT_BROKEN;
@@ -83,7 +83,7 @@ async function run(role: Role, args: readonly string[]): Promise<void> {
     } else {
       const step = migrateStep(args);
       if (step === undefined) {
-        process.stderr.write("usage: console migrate [reseal]\n");
+        process.stderr.write(`usage: console ${ROLE_USAGE.migrate}\n`);
         process.exitCode = EXIT_USAGE;
       } else if (step === "reseal") {
         const { runReseal } = await import("./roles/reseal.js");
