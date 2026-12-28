@@ -22,8 +22,11 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
-import { test } from "node:test";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { crc32 } from "node:zlib";
+// biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
+import { ofAScratchFolder, ofItsFolder } from "./git-env.mjs";
 // biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
 import { entriesOf, OUTPUT, zipOf } from "./pack-listing.mjs";
 
@@ -33,6 +36,8 @@ const CLAUDE = "listing/plugin";
 const PORTABLE = "listing/chatgpt";
 const ADDRESS = "https://skillcdn.ai/gh/skillcdn/console";
 const TOOLS = ["browse_repo", "search_repo", "load_skill", "read_repo_file"];
+/** What a git started for a scratch folder is given: nothing of the caller's git, nor the machine's. */
+const SCRATCH = ofAScratchFolder();
 
 const json = (folder, file) => JSON.parse(readFileSync(join(folder, file), "utf8"));
 const length = (text) => [...text].length;
@@ -41,7 +46,7 @@ const filesOf = (folder) =>
   execFileSync(
     "git",
     ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", folder],
-    { encoding: "utf8" },
+    { env: ofItsFolder(), encoding: "utf8" },
   )
     .split("\0")
     .filter((file) => file.length > 0 && existsSync(file))
@@ -101,15 +106,26 @@ function membersOf(archive) {
   return members;
 }
 
+/** Every scratch folder a test made, removed at the end whatever became of the test. */
+const made = [];
+after(() => {
+  for (const folder of made) rmSync(folder, { recursive: true, force: true });
+});
+
 /**
  * A repository of its own, with the packer in it and these files, all tracked: the packer goes
- * by the folder its own file is in, so a copy of it packs the copy's repository.
+ * by the folder its own file is in, so a copy of it packs the copy's repository. Its git is
+ * given nothing of the caller's, so that it is this folder's whatever started the test.
  */
 function repositoryOf(files) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "pack-listing-")));
-  const git = (...argv) => execFileSync("git", argv, { cwd: root, stdio: "ignore" });
+  made.push(root);
+  const git = (...argv) => execFileSync("git", argv, { cwd: root, env: SCRATCH, stdio: "ignore" });
   git("init", "--quiet");
-  const all = { ...files, "scripts/pack-listing.mjs": readFileSync("scripts/pack-listing.mjs") };
+  const all = Object.assign({}, files);
+  for (const script of ["scripts/pack-listing.mjs", "scripts/git-env.mjs"]) {
+    all[script] = readFileSync(script);
+  }
   for (const [name, content] of Object.entries(all)) {
     mkdirSync(dirname(join(root, name)), { recursive: true });
     writeFileSync(join(root, name), content);
@@ -129,6 +145,7 @@ const SMALL_NAMES = ["assets/logo.png", "plugin.json", "skills/get-started/SKILL
 const pack = (root, from, ...argv) =>
   spawnSync(process.execPath, [join(root, "scripts/pack-listing.mjs"), ...argv], {
     cwd: join(root, from),
+    env: SCRATCH,
     encoding: "utf8",
   });
 const filesIn = (archive) =>
@@ -801,6 +818,30 @@ test("the packer packs what git tracks and no file left beside it", () => {
   }
 });
 
+test("the packer packs the repository its file is in, whatever repository a caller's git names", () => {
+  // A hook is told of a repository by git; the packer a hook runs packs its own all the same.
+  const root = repositoryOf(SMALL);
+  const callers = repositoryOf({ ...SMALL, "listing/chatgpt/more.json": "{}\n" });
+  try {
+    const run = spawnSync(process.execPath, [join(root, "scripts/pack-listing.mjs")], {
+      cwd: root,
+      env: {
+        ...SCRATCH,
+        GIT_DIR: join(callers, ".git"),
+        GIT_WORK_TREE: callers,
+        GIT_INDEX_FILE: join(callers, ".git/index"),
+      },
+      encoding: "utf8",
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(filesIn(readFileSync(join(root, OUTPUT))), SMALL_NAMES);
+    assert.ok(!existsSync(join(callers, OUTPUT)), "nothing written at the caller's");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(callers, { recursive: true, force: true });
+  }
+});
+
 test("the packer writes nothing where a tracked file is gone or a source holds none, and names it", () => {
   const gone = repositoryOf(SMALL);
   const empty = repositoryOf({ "listing/chatgpt/plugin.json": "{}\n" });
@@ -887,6 +928,49 @@ test("the repository's marketplace lists the plugin where it is, and its page sa
   assert.ok(length(listed.description) <= 1024);
   // The line installs the plugin from this repository, by the name the marketplace lists it under.
   assert.ok(page.includes(`\n/plugin install ${portable.name} --marketplace skillcdn/console\n`));
+});
+
+/** Marks the run of this file that the test below starts, which starts none itself. */
+const UNDER = "CONSOLE_TEST_UNDER_A_CALLERS_GIT";
+
+test("under the GIT_DIR of a caller, this file passes and leaves the caller's repository as it was", {
+  skip: process.env[UNDER] === "1",
+}, () => {
+  // git hands a hook, and a command a rebase runs, its repository in the environment. A
+  // repository made here stands for that caller's: one file tracked, one not.
+  const callers = realpathSync(mkdtempSync(join(tmpdir(), "listing-callers-")));
+  try {
+    const git = (...argv) =>
+      execFileSync("git", argv, { cwd: callers, env: SCRATCH, encoding: "utf8" });
+    git("init", "--quiet");
+    writeFileSync(join(callers, "tracked.md"), "a page\n");
+    git("add", "tracked.md");
+    writeFileSync(join(callers, "untracked.md"), "another\n");
+    const stateOf = () => ({
+      index: git("ls-files", "--stage"),
+      configuration: readFileSync(join(callers, ".git/config"), "utf8"),
+      files: readdirSync(callers).sort(),
+    });
+    const before = stateOf();
+    const environment = Object.fromEntries(
+      Object.entries(process.env).filter(([name]) => name !== "NODE_TEST_CONTEXT"),
+    );
+    const run = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], {
+      env: {
+        ...environment,
+        [UNDER]: "1",
+        GIT_DIR: join(callers, ".git"),
+        GIT_WORK_TREE: callers,
+        GIT_INDEX_FILE: join(callers, ".git/index"),
+      },
+      encoding: "utf8",
+      timeout: 300_000,
+    });
+    assert.deepEqual(stateOf(), before, "its index, its configuration and its files");
+    assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+  } finally {
+    rmSync(callers, { recursive: true, force: true });
+  }
 });
 
 test("the plugin is no part of the pack", () => {

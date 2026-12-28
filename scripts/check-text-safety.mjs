@@ -15,6 +15,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+// biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
+import { ofItsFolder } from "./git-env.mjs";
 
 // Every binary type the repository tracks is listed here; anything else is read as text.
 const BINARY = /\.(png|jpe?g|gif|ico|webp|avif|mp4|webm|pdf|woff2?|ttf|zip|gz|tgz)$/i;
@@ -163,10 +165,12 @@ export function shownName(file) {
 }
 
 function main() {
+  // The files of the checkout this is run in, by its folder: a hook that runs the check was
+  // told of a repository by git, and that one is read only where it is this folder's.
   const files = execFileSync(
     "git",
     ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    { env: ofItsFolder(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
   )
     .split("\0")
     .filter((file) => file.length > 0);

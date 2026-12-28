@@ -2,7 +2,15 @@
 // test is made from its number, so that this file holds none of them itself.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
@@ -17,26 +25,32 @@ import {
   unseenKind,
   // biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
 } from "./check-text-safety.mjs";
+// biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
+import { ofAScratchFolder } from "./git-env.mjs";
 
 const of = (...codePoints) => String.fromCodePoint(...codePoints);
 const SCRIPT = fileURLToPath(new URL("./check-text-safety.mjs", import.meta.url));
+/** What a git started for a scratch folder is given: nothing of the caller's git, nor the machine's. */
+const SCRATCH = ofAScratchFolder();
 
-/** A folder of git's with these files in it, none of them tracked yet; removed by who made it. */
-function folderOf(files) {
+/** git in a scratch folder, given nothing of the caller's git: the folder's own repository. */
+const git = (root, ...argv) =>
+  execFileSync("git", argv, { cwd: root, env: SCRATCH, stdio: "ignore" });
+/**
+ * The check itself, run as `pnpm check` runs it, in a folder of git's with these files in it,
+ * none of them tracked until `before` adds them: its exit code and what it wrote. The folder is
+ * removed whatever became of the run, a git that failed in the making among it.
+ */
+function checkOf(files, before = () => {}, environment = SCRATCH) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "text-safety-")));
-  execFileSync("git", ["init", "--quiet"], { cwd: root });
-  for (const [name, content] of Object.entries(files)) {
-    mkdirSync(dirname(join(root, name)), { recursive: true });
-    writeFileSync(join(root, name), content);
-  }
-  return root;
-}
-/** The check itself, run as `pnpm check` runs it, in a folder: its exit code and what it wrote. */
-function checkOf(files, before = () => {}) {
-  const root = folderOf(files);
   try {
+    git(root, "init", "--quiet");
+    for (const [name, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, name)), { recursive: true });
+      writeFileSync(join(root, name), content);
+    }
     before(root);
-    return spawnSync(process.execPath, [SCRIPT], { cwd: root, encoding: "utf8" });
+    return spawnSync(process.execPath, [SCRIPT], { cwd: root, env: environment, encoding: "utf8" });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -260,7 +274,7 @@ test("the check itself fails for one character in a new file, and names the file
   assert.equal(fresh.stdout, "");
   // Tracked: the same.
   const tracked = checkOf({ "skills/a/SKILL.md": `a joiner ${of(0x200d)}\n` }, (root) =>
-    execFileSync("git", ["add", "--all"], { cwd: root }),
+    git(root, "add", "--all"),
   );
   assert.equal(tracked.status, 1);
   assert.match(tracked.stderr, /^ {2}skills\/a\/SKILL\.md:1: U\+200D, a zero-width character$/m);
@@ -278,6 +292,26 @@ test("the check itself reads names, of a file whose bytes are no text too", () =
   assert.match(picture.stderr, /a<U\+E0041>\.png: its name holds U\+E0041, a tag character/);
 });
 
+test("the check itself reads the folder it is run in, whatever repository a caller's git names", () => {
+  // A hook is told of a repository by git; the check a hook runs reads its own folder all the same.
+  const callers = realpathSync(mkdtempSync(join(tmpdir(), "text-safety-callers-")));
+  try {
+    git(callers, "init", "--quiet");
+    writeFileSync(join(callers, "clean.md"), "a clean page\n");
+    git(callers, "add", "--all");
+    const run = checkOf({ "docs/page.md": `a joiner ${of(0x200d)}\n` }, undefined, {
+      ...SCRATCH,
+      GIT_DIR: join(callers, ".git"),
+      GIT_WORK_TREE: callers,
+      GIT_INDEX_FILE: join(callers, ".git/index"),
+    });
+    assert.equal(run.status, 1, run.stdout);
+    assert.match(run.stderr, /^ {2}docs\/page\.md:1: U\+200D, a zero-width character$/m);
+  } finally {
+    rmSync(callers, { recursive: true, force: true });
+  }
+});
+
 test("the check itself passes over what git ignores and what is gone, and keeps the one exception", () => {
   const ignored = checkOf({
     ".gitignore": "build/\n",
@@ -287,7 +321,7 @@ test("the check itself passes over what git ignores and what is gone, and keeps 
   assert.equal(ignored.status, 0, ignored.stderr);
   // Tracked and taken out of the working tree: a deletion not committed yet holds nothing.
   const gone = checkOf({ "README.md": "# A page\n", "old.md": `was ${of(0xfe0f)}\n` }, (root) => {
-    execFileSync("git", ["add", "--all"], { cwd: root });
+    git(root, "add", "--all");
     rmSync(join(root, "old.md"));
   });
   assert.equal(gone.status, 0, gone.stderr);
@@ -297,4 +331,47 @@ test("the check itself passes over what git ignores and what is gone, and keeps 
   assert.equal(more.status, 1);
   assert.doesNotMatch(more.stderr, /U\+FE0F/);
   assert.match(more.stderr, /CHANGELOG\.md:1: U\+200D/);
+});
+
+/** Marks the run of this file that the test below starts, which starts none itself. */
+const UNDER = "CONSOLE_TEST_UNDER_A_CALLERS_GIT";
+
+test("under the GIT_DIR of a caller, this file passes and leaves the caller's repository as it was", {
+  skip: process.env[UNDER] === "1",
+}, () => {
+  // git hands a hook, and a command a rebase runs, its repository in the environment. A
+  // repository made here stands for that caller's: one file tracked, one not.
+  const callers = realpathSync(mkdtempSync(join(tmpdir(), "text-safety-callers-")));
+  try {
+    const git = (...argv) =>
+      execFileSync("git", argv, { cwd: callers, env: SCRATCH, encoding: "utf8" });
+    git("init", "--quiet");
+    writeFileSync(join(callers, "tracked.md"), "a page\n");
+    git("add", "tracked.md");
+    writeFileSync(join(callers, "untracked.md"), "another\n");
+    const stateOf = () => ({
+      index: git("ls-files", "--stage"),
+      configuration: readFileSync(join(callers, ".git/config"), "utf8"),
+      files: readdirSync(callers).sort(),
+    });
+    const before = stateOf();
+    const environment = Object.fromEntries(
+      Object.entries(process.env).filter(([name]) => name !== "NODE_TEST_CONTEXT"),
+    );
+    const run = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], {
+      env: {
+        ...environment,
+        [UNDER]: "1",
+        GIT_DIR: join(callers, ".git"),
+        GIT_WORK_TREE: callers,
+        GIT_INDEX_FILE: join(callers, ".git/index"),
+      },
+      encoding: "utf8",
+      timeout: 300_000,
+    });
+    assert.deepEqual(stateOf(), before, "its index, its configuration and its files");
+    assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+  } finally {
+    rmSync(callers, { recursive: true, force: true });
+  }
 });

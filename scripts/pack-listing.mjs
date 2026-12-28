@@ -15,6 +15,8 @@ import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { crc32 } from "node:zlib";
+// biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
+import { ofItsFolder } from "./git-env.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -39,13 +41,15 @@ const DATE = (1 << 5) | 1;
  * repository: every file of the sources that git tracks, and no other, so that a copy an editor
  * left, a file not added yet or an archive packed before is never uploaded. A tracked file that
  * is not in the working tree and a source that holds no file are refused: the manifest names
- * what they held, and an archive short of it is taken by no directory.
+ * what they held, and an archive short of it is taken by no directory. The repository is the one
+ * this file is in, whatever repository a hook that runs it was started for.
  */
 export function entriesOf(root = ROOT) {
   const entries = [];
   for (const [folder, under] of SOURCES) {
     const files = execFileSync("git", ["ls-files", "-z", "--cached", "--", folder], {
       cwd: root,
+      env: ofItsFolder(),
       encoding: "utf8",
     })
       .split("\0")
