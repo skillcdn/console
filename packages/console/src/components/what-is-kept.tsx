@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useWords } from "../i18n/index.js";
-import { TRANSCRIPT_CONSOLE_DAYS, TRANSCRIPT_READ_DAYS } from "../limits.js";
+import { MAX_SAID_BEFORE, TRANSCRIPT_CONSOLE_DAYS, TRANSCRIPT_READ_DAYS } from "../limits.js";
 import { NOTIFICATIONS_KEPT_DAYS } from "../notifications.js";
 import { outsideHref } from "../workspace-lines.js";
 
@@ -80,7 +80,7 @@ export function WhatIsKept(props: WhatIsKeptProps) {
         title={outside.title}
         rows={[
           outside.who,
-          outside.kept,
+          { name: outside.kept.name, says: outside.kept.says(MAX_SAID_BEFORE) },
           outside.goes,
           {
             name: outside.readers.name,

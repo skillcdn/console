@@ -133,11 +133,13 @@ const TABLES: Readonly<Record<string, Placed>> = {
   // With its heartbeat, a wake source's count of what came from outside the console in a day.
   "public.agent_runners": { rows: [STANDING, MACHINE, ELSEWHERE, OUTSIDE_IDS] },
   "public.agent_invitations": { rows: [ACCOUNT, WRITES] },
-  // What a wake carried is what someone said to the account at a messenger, an outsider among them.
-  "public.agent_wakes": { rows: [TRANSCRIPT, OUTSIDE_WORDS] },
+  // The wakes an account keeps for itself for later, in its own words: nothing a messenger brought.
+  "public.agent_wakes": { rows: [TRANSCRIPT] },
   "public.agent_wake_cursors": {
     none: "how far the board's wake rules have read the feed, a number for the workspace",
   },
+  // What the account was sent, a messenger's wake among it: that carries what someone wrote
+  // there, an outsider too, with the id the messenger gives them.
   "public.agent_signals": { rows: [SENDS, TRANSCRIPT, OUTSIDE_WORDS] },
   "public.agent_signal_files": { rows: [SENDS, TRANSCRIPT] },
   // What a session where the product works reports of a turn, until the runner has it.
@@ -338,6 +340,32 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
     ],
     [BARE]: ["id", "person_id", "created_at"],
   },
+  "public.agent_secrets": {
+    // Its values are sealed; the day one ends is told to the account ahead (`warned_on`).
+    [SECRETS]: ["name", "sealed", "expires_on", "seeded", "set_by_id", "set_at", "host"],
+    [BARE]: ["person_id", "warned_on", "created_at"],
+  },
+  "public.agent_secret_accesses": {
+    // The record of the store, a line for each thing done, with when (`created_at`).
+    [SECRETS]: ["name", "action", "actor_id", "agent", "seeded", "host", "within", "created_at"],
+    [BARE]: ["id", "person_id"],
+  },
+  "public.agent_secret_approvals": {
+    [SECRETS]: ["name", "host", "within", "approved_by_id", "agent", "created_at"],
+    [BARE]: ["id", "person_id"],
+  },
+  "public.agent_settings": {
+    [STANDING]: ["settings"],
+    [BARE]: ["person_id", "revision", "moved_at", "updated_at"],
+  },
+  "public.agent_reports": {
+    [TRANSCRIPT]: ["text", "sent_at"],
+    [BARE]: ["person_id", "key", "created_at"],
+  },
+  "public.agent_wakes": {
+    [TRANSCRIPT]: ["key", "at", "text", "agent"],
+    [BARE]: ["person_id", "created_at"],
+  },
 };
 
 /** The columns of a table, as the catalog has them. */
@@ -423,6 +451,9 @@ describe("what the console keeps, table by table (ADR-0347)", () => {
         "public.messenger_accounts",
         "public.member_directories",
         "public.agent_writers",
+        "public.agent_secrets",
+        "public.agent_secret_accesses",
+        "public.agent_secret_approvals",
       ]),
     );
     for (const [table, placed] of Object.entries(COLUMNS)) {

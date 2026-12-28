@@ -176,6 +176,11 @@ export const MAX_AGENT_CONVERSATIONS_FOLLOWED = 100;
  * wrote most in a day.
  */
 export const MAX_AGENT_WRITERS = 200;
+/**
+ * How many messages written before the one that woke an agent account its wake carries at the
+ * most (ADR-0163), whoever wrote them: what the page of what the console keeps says too.
+ */
+export const MAX_SAID_BEFORE = 10;
 export const MAX_RUNNER_OUTSIDE_NAMED = 3;
 /** How many signals one page of an account's record carries when none is asked for, and the most it may. */
 /** How many files a supervisor sends with one tell, pictures among them, together within `MAX_FILE_BYTES`. */

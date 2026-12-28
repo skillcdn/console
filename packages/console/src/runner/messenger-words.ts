@@ -1,4 +1,4 @@
-import { MAX_SIGNAL_LENGTH } from "../limits.js";
+import { MAX_SAID_BEFORE, MAX_SIGNAL_LENGTH } from "../limits.js";
 import { firstOf } from "../text.js";
 import { wakeTextOf } from "./message.js";
 import type { WakePart } from "./types.js";
@@ -112,7 +112,7 @@ export function leadOf(carried: (most: number) => WakePart[]): WakePart[] {
  * What a wake carries of what was said before the message that raised it: so many messages at
  * the most, so much of each, and so much of them together as the text a signal carries holds.
  */
-export const MAX_BEFORE = 10;
+export const MAX_BEFORE = MAX_SAID_BEFORE;
 export const MAX_BEFORE_TEXT = 500;
 export const MAX_BEFORE_LENGTH = 3000;
 /**

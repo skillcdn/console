@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ENGLISH, KOREAN } from "../i18n/index.js";
-import { TRANSCRIPT_CONSOLE_DAYS, TRANSCRIPT_READ_DAYS } from "../limits.js";
+import { MAX_SAID_BEFORE, TRANSCRIPT_CONSOLE_DAYS, TRANSCRIPT_READ_DAYS } from "../limits.js";
 import { NOTIFICATIONS_KEPT_DAYS } from "../notifications.js";
 import { count, drawn, drawnIn, textOf } from "../testing/drawing.js";
 import { WhatIsKept } from "./what-is-kept.js";
@@ -36,11 +36,19 @@ describe("the page of what the console keeps (ADR-0347)", () => {
       `The account and whoever supervises it read the last ${TRANSCRIPT_READ_DAYS} days of it, and an administrator the last ${TRANSCRIPT_CONSOLE_DAYS}.`,
     );
     expect(text).toContain(`Your notifications are removed after ${NOTIFICATIONS_KEPT_DAYS} days.`);
+    // To someone outside, each figure where it belongs: the days a supervisor reads first, those
+    // an administrator reads after, and how many messages of before it a wake carries.
+    expect(TRANSCRIPT_READ_DAYS).not.toBe(TRANSCRIPT_CONSOLE_DAYS);
+    expect(text).toContain(
+      `whoever supervises it reads the last ${TRANSCRIPT_READ_DAYS} days of its transcript and an administrator the last ${TRANSCRIPT_CONSOLE_DAYS}.`,
+    );
+    expect(text).toContain(`whoever wrote it: up to ${MAX_SAID_BEFORE} messages`);
     // No figure is written into a sentence of either language: each takes it as it is given.
     for (const pack of [ENGLISH, KOREAN]) {
       const { agent, outside, time } = pack.messages.kept;
       expect(agent.transcript.says(3, 11)).toMatch(/3.*11/);
       expect(outside.readers.says(3, 11)).toMatch(/3.*11/);
+      expect(outside.kept.says(23)).toContain("23");
       expect(time.notifications.says(17)).toContain("17");
     }
   });
