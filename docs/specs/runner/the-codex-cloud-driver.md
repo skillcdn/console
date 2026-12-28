@@ -103,10 +103,18 @@ Read as the third, every signal of a desk whose `runner.json` names an environme
 - **The effort** is said with every call.
   The product takes `low`, `medium` and `high` for a turn there and refuses another level, which the driver leaves unsaid: the thread's own then stands.
   The binary's own list names more levels than that, and the driver offers the three.
-- **A picture** is a file the command reads: the driver writes it into its own folder under a name of its own, `picture-1.png`, never the sender's, and names it with `-i`.
-  Eight at the most, of the kinds PNG, JPEG, GIF and WebP; another kind is left out of the call, and the message still names it.
+- **A picture** is a file the command reads: the driver writes it into its own folder under a name of its own, `picture-1.png`, never the sender's, and names it with `-i` by that name alone, from the folder the call runs in.
+  No word of the folder's path is the command's, which splits what it is named at a comma.
+  Every picture of a call's messages is handed over, of the kinds PNG, JPEG, GIF and WebP, and a name is free for the next call once its own is over.
   The flag takes every word up to the next option, so each picture has its own and an option follows the last.
+- **A picture is said to be shown where it is handed over, and nowhere else.**
+  The runner asks the driver to write the file before it writes the message (`keep` of [the driver](the-driver.md)).
+  One whose file could not be written is named in the message as not shown, with the command that writes it where the agent works, `console agent signals me --files <number>`, and marked `unseen` on the record.
+  A picture the driver is handed with a message and cannot hand on, it says so in that message's last words.
   Where the driver was handed no folder to write in, it takes no picture.
+- **The product refuses a picture as a file** in the system's own words, before it opens a thread: `Error:`, the words, and `(os error 2)`, with nothing between.
+  A call that carried a picture and ended so sent nothing: the record says it, and no session of the driver hands the product a picture for as long as that runner runs.
+  The message is handed over again after the cool-down, with each picture named as not shown and the command beside it.
 
 ## Signing in, and setting a machine up
 

@@ -233,7 +233,10 @@ export function codexCloud(
         refuse(CLOUD_REFUSALS.noPrompt);
         return;
       }
-      if (said.pictures.some((path) => over.exists?.(path) !== true)) {
+      // A picture is named from the folder the call runs in, or by its whole path.
+      const whole = (path: string): string =>
+        /^(?:\/|[A-Za-z]:[\\/])/.test(path) ? path : `${options.cwd}/${path}`;
+      if (said.pictures.some((path) => over.exists?.(whole(path)) !== true)) {
         refuse(CLOUD_REFUSALS.noPicture);
         return;
       }

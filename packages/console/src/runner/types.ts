@@ -231,6 +231,14 @@ export interface DriverSession {
    */
   images?(): boolean | undefined;
   /**
+   * Makes a picture ready for the product ahead of the message that carries it, where that can
+   * fail on the runner's machine: a file the driver writes for the product's command to read
+   * (ADR-0382). True where the product will be handed it; false where it will not, and the
+   * runner then says of it in the message that it was not shown, in place of that it was. Left
+   * out by a driver whose product is handed a picture's bytes with the message.
+   */
+  keep?(picture: Picture): Promise<boolean>;
+  /**
    * Takes what the product's own session reported through the console (ADR-0381), and says
    * what it reads of it as events, as it does of what a process writes. Left out by a driver
    * that reads its product's process, which is told nothing this way.

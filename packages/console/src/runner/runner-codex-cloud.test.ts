@@ -553,3 +553,98 @@ describe.concurrent("a call that names no thread, under the codex-cloud driver",
     expect(calls()[1]?.input).toContain("Stop.");
   });
 });
+
+// A picture is a file the command reads on the runner's machine (ADR-0382). The message says
+// "shown to you" of exactly the pictures the call hands over, and of every other that it was
+// not shown, with the command that writes it where the agent works.
+describe.concurrent("pictures, under the codex-cloud driver", () => {
+  const FOLDER = "/tmp/console-runner-b2";
+  /** A folder of the driver's own, with what was written in it; one file cannot be written, by its turn, where the test says. */
+  const scratch = (refused?: number) => {
+    const written: string[] = [];
+    let asked = 0;
+    return {
+      written,
+      make: async () => ({
+        path: FOLDER,
+        write: async (name: string) => {
+          asked += 1;
+          if (asked === refused) {
+            throw new Error("ENOSPC: no space left on device");
+          }
+          written.push(name);
+          return `${FOLDER}/${name}`;
+        },
+        remove: async () => undefined,
+      }),
+    };
+  };
+  const pictures = (which: string, count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      id: `0199c4d8-0000-7000-8000-0000000000${index + 10}`,
+      name: `${which}-${index + 1}.png`,
+      size: 3,
+      contentType: "image/png",
+    }));
+  const flags = (args: readonly string[] | undefined): number =>
+    (args ?? []).filter((word) => word === "-i").length;
+
+  it("are all handed over where two signals of six went in one call, and each is said to be shown", async ({
+    setup,
+  }) => {
+    const { world, driver, calls, sent } = cloud({ scratch: scratch().make });
+    const made = setup({ ships: driver, config: { driver: "codex-cloud" }, coolDownMs: 20 });
+    world.next({ holds: true });
+    made.console.signal({ text: "First." });
+    await until("the first to be taken", () => made.saved.at(-1)?.delivered === 1);
+    made.console.signal({ text: "Look at one.", attachments: pictures("one", 6) });
+    made.console.signal({ text: "Look at two.", attachments: pictures("two", 6) });
+    await until("both to wait with the driver", () =>
+      sent.some((message) => message.text.includes("Look at two.")),
+    );
+    calls()[0]?.finish("Done.");
+    await until("both to be taken", () => made.saved.at(-1)?.delivered === 3);
+    const call = calls()[1];
+    expect(flags(call?.args)).toBe(12);
+    expect((call?.input ?? "").split("attached picture, shown to you").length - 1).toBe(12);
+    expect(call?.cwd).toBe(FOLDER);
+  });
+
+  it("says of a picture whose file could not be written that it was not shown, with the command, and marks it on the record", async ({
+    setup,
+  }) => {
+    const { driver, calls } = cloud({ scratch: scratch(2).make });
+    const made = setup({ ships: driver, config: { driver: "codex-cloud" }, coolDownMs: 20 });
+    made.console.signal({ text: "Look.", attachments: pictures("one", 3) });
+    await made.console.turnOver();
+    const text = calls()[0]?.input ?? "";
+    expect(flags(calls()[0]?.args)).toBe(2);
+    expect(text.split("attached picture, shown to you").length - 1).toBe(2);
+    expect(text).toContain(
+      "attached picture, not shown to you: one-2.png · image/png · 3 B · not on your machine, this writes it to work/inbox/1/: console agent signals me --files 1]",
+    );
+    const sent = [...made.console.kept.values()].flat().find((event) => event.text === "Look.");
+    expect(sent?.data?.unseen).toBe("one-2.png");
+  });
+
+  it("names a picture with the command once the product refused one as a file, and hands it none", async ({
+    setup,
+  }) => {
+    // The command finds no file where the driver wrote one, and refuses before it opens a thread.
+    const world = codexCloud({ environments: [ENVIRONMENT], exists: () => false });
+    const { driver, calls } = cloud({ scratch: scratch().make }, world);
+    const made = setup({ ships: driver, config: { driver: "codex-cloud" }, coolDownMs: 20 });
+    made.console.signal({ text: "Look.", attachments: pictures("one", 1) });
+    await until("the signal to be taken", () => made.saved.at(-1)?.delivered === 1);
+    await turnsOver(made, 1);
+    expect(calls()).toHaveLength(2);
+    expect(flags(calls()[0]?.args)).toBe(1);
+    expect(calls()[0]?.input).toContain("attached picture, shown to you");
+    expect(made.console.record().join("\n")).toContain("(os error 2)");
+    // Handed over again after the cool-down, without the picture and with what writes it.
+    expect(flags(calls()[1]?.args)).toBe(0);
+    expect(calls()[1]?.input).toContain(
+      "attached picture, not shown to you: one-1.png · image/png · 3 B · not on your machine, this writes it to work/inbox/1/: console agent signals me --files 1]",
+    );
+  });
+});

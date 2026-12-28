@@ -39,6 +39,8 @@ interface DriverSession {
   /** The model and the effort, where the product takes them in a running session; false where it does not. */
   set(choice: { model?: string; effort?: string }): Promise<boolean>;
   stop(): Promise<void>;
+  /** Makes a picture ready ahead of its message, for a driver that writes it as a file for the product's command: false where the product will not be handed it, and the message then says that it was not shown. */
+  keep?(picture: Picture): Promise<boolean>;
   /** One report of the product's own session, as the console kept it, for a driver that reads no process of its product; the runner hands none yet. */
   told?(report: { signal: number; text: string }): void;
   /** What the product does, as whole blocks, until it ends. */

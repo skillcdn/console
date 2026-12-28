@@ -32,8 +32,8 @@ import { saysUsageLimit } from "./usage.js";
 // runner's. A session starts no process. A message is one call of `codex exec --cloud`, which
 // begins a thread there or goes on with one, prints what the agent says as JSON, a line each,
 // and ends with the turn; the words go in on its standard input, never as an argument. The
-// call runs in an empty folder of the driver's own, so that nothing of the desk is the
-// command's to read, and is handed no secret.
+// call runs in a folder of the driver's own, which holds nothing but the pictures of its
+// messages, so that nothing of the desk is the command's to read, and is handed no secret.
 //
 // Written from what the binary did when it was run signed in (0.180.0-alpha.5.1, on Windows,
 // 2026-12-28): a thread begun and gone on with, the words on standard input, a picture with a
@@ -102,9 +102,17 @@ const OPEN_MS = 10 * 60_000;
 /** Why a call was ended that named no thread yet, where someone interrupted: the words of the record. */
 const INTERRUPTED =
   "The call was ended at an interrupt, before the product named a conversation: nothing was sent.";
-/** How many pictures one call is handed, and how many kinds the driver says it has no reading for. */
-const MAX_PICTURES = 8;
+/** How many kinds the driver says it has no reading for. */
 const MAX_UNKNOWN = 8;
+/**
+ * The product refused a call for a file it could not read, in the system's own words and
+ * language with the system's number after them, and nothing before them: what it says of a
+ * picture it was named, before it opens a thread (seen: `(os error 2)`).
+ */
+const FILE_REFUSED = /(?:^|\n)Error: [^:\n]*\(os error \d+\)$/;
+/** What a message ends with whose picture the command was not handed, with the command that writes it where the agent works. */
+const notShown = (count: number): string =>
+  `(${count === 1 ? "A picture that came with this was" : `${count} pictures that came with this were`} not shown to you after all: no file of ${count === 1 ? "it" : "them"} could be handed to your product. This writes the files of a signal where you work, by the number in its header: console agent signals me --files <number>)`;
 /** The ending a picture's file is given, by its kind: a name of the driver's own, never the sender's. */
 const PICTURE_ENDINGS: Readonly<Record<string, string>> = {
   "image/png": "png",
@@ -196,6 +204,8 @@ function sessionOf(
     readonly command: string;
     readonly cwd: string;
     readonly scratch: DriverHost["scratch"];
+    /** Whether the product refused a picture as a file, of whichever session of the driver, and what says that it did. */
+    readonly pictures: { refused(): boolean; refuse(): void };
     readonly environment: string | undefined;
     /** The thread the account's settings name: where its conversation begins, while the runner keeps none. */
     readonly named: string | undefined;
@@ -266,6 +276,10 @@ function sessionOf(
   /** What ends a wait at once where the session is stopped in it. */
   let wake: (() => void) | undefined;
   let folder: Scratch | undefined;
+  let making: Promise<Scratch> | undefined;
+  /** The pictures kept as files, each under its name, and the numbers of the names taken. */
+  const kept = new WeakMap<Picture, { readonly name: string; readonly number: number }>();
+  const numbers = new Set<number>();
   let opened = false;
   /** Whether it was said, of the turn under way, that nothing here stops it; and which models were said to wait for a new conversation. */
   let goesOnSaid = false;
@@ -471,37 +485,103 @@ function sessionOf(
     }
   };
 
-  /** The pictures of the messages as files of the driver's own folder, a few: what the command reads one from. */
-  const picturesOf = async (messages: readonly DriverMessage[]): Promise<string[]> => {
-    const paths: string[] = [];
-    const pictures: Picture[] = messages.flatMap((message) => [...message.images]);
-    for (const picture of pictures.slice(0, MAX_PICTURES)) {
-      const ending = PICTURE_ENDINGS[picture.contentType];
-      if (folder === undefined || ending === undefined) {
-        continue;
+  /** The driver's own folder, made once where the host makes one: the calls run in it, and the pictures are its files. */
+  const folderOf = async (): Promise<Scratch | undefined> => {
+    if (folder !== undefined || host.scratch === undefined) {
+      return folder;
+    }
+    making ??= host.scratch();
+    try {
+      const made = await making;
+      if (over) {
+        // The session ended while it was made: nothing is left behind.
+        void made.remove();
+        return undefined;
       }
-      try {
-        paths.push(await folder.write(`picture-${paths.length + 1}.${ending}`, picture.bytes));
-      } catch {
-        // Handed over without it: the message names the picture all the same.
+      folder = made;
+    } finally {
+      making = undefined;
+    }
+    return folder;
+  };
+
+  /**
+   * Keeps a picture as a file of the driver's own folder, under a name of the driver's own and
+   * never the sender's: what the command reads one from, by that name alone, from the folder
+   * it runs in. Nothing where the product is handed none: a kind the driver has no ending for,
+   * no folder, a file that could not be written, a product that refused one as a file.
+   */
+  const keepPicture = async (picture: Picture): Promise<string | undefined> => {
+    if (over || host.pictures.refused()) {
+      return undefined;
+    }
+    const had = kept.get(picture);
+    if (had !== undefined) {
+      return had.name;
+    }
+    const ending = PICTURE_ENDINGS[picture.contentType];
+    if (ending === undefined) {
+      return undefined;
+    }
+    // The lowest number free, taken before the file is written: two kept at once are two files.
+    let number = 1;
+    while (numbers.has(number)) {
+      number += 1;
+    }
+    numbers.add(number);
+    const name = `picture-${number}.${ending}`;
+    try {
+      const mine = await folderOf();
+      if (mine === undefined) {
+        throw new Error("no folder");
+      }
+      await mine.write(name, picture.bytes);
+    } catch {
+      numbers.delete(number);
+      return undefined;
+    }
+    kept.set(picture, { name, number });
+    return name;
+  };
+
+  /** The names of the pictures of messages whose call is over are free: the files of one call are written over by the next. */
+  const release = (messages: readonly DriverMessage[]): void => {
+    for (const picture of messages.flatMap((message) => [...message.images])) {
+      const had = kept.get(picture);
+      if (had !== undefined) {
+        numbers.delete(had.number);
+        kept.delete(picture);
       }
     }
-    return paths;
   };
 
   /** One call: the messages as one turn's words, read to its end. */
   const call = async (messages: readonly DriverMessage[]): Promise<Outcome> => {
-    if (folder === undefined && host.scratch !== undefined) {
-      try {
-        folder = await host.scratch();
-      } catch (error) {
-        return cannot(
-          notStarted(error instanceof Error ? error.message : "no folder could be made for it"),
-          "start",
-        );
-      }
+    try {
+      await folderOf();
+    } catch (error) {
+      return cannot(
+        notStarted(error instanceof Error ? error.message : "no folder could be made for it"),
+        "start",
+      );
     }
-    const pictures = await picturesOf(messages);
+    // Each picture as a file of that folder, however many: one the runner had kept ahead of
+    // its message is that file already. A message whose picture is not handed over says so
+    // itself, since what the runner wrote of it says that it was shown.
+    const pictures: string[] = [];
+    const words: string[] = [];
+    for (const message of messages) {
+      let left = 0;
+      for (const picture of message.images) {
+        const name = await keepPicture(picture);
+        if (name === undefined) {
+          left += 1;
+        } else {
+          pictures.push(name);
+        }
+      }
+      words.push(left === 0 ? message.text : `${message.text}\n\n${notShown(left)}`);
+    }
     // Asked to stop meanwhile: nothing is started, and nothing was sent.
     if (stopping) {
       return "stopped";
@@ -542,7 +622,7 @@ function sessionOf(
       }
     });
     // The words on its standard input, and nothing after them: the turn begins when it closes.
-    await mine.write(messages.map((message) => message.text).join("\n\n")).catch(() => undefined);
+    await mine.write(words.join("\n\n")).catch(() => undefined);
     mine.end();
     try {
       let leaving = false;
@@ -650,6 +730,22 @@ function sessionOf(
       modelsSaid.clear();
       return "anew";
     }
+    if (!turn.opened && pictures.length > 0 && FILE_REFUSED.test(written.trimEnd())) {
+      // It could not read a file, and it was named none but the pictures: no thread was opened
+      // and nothing sent. No session of this driver hands it a picture from here on, so that
+      // the message the runner sends again names each with what writes it where the agent works.
+      host.pictures.refuse();
+      return cannot(
+        errorLine(
+          "turn_refused",
+          withWhy(
+            "The product refused the turn.",
+            `${shown}\nIt was handed a picture as a file with it. None is handed over from here on: a message names each picture with what writes it where the agent works.`,
+          ),
+        ),
+        "start",
+      );
+    }
     if (!turn.opened && !TURN_ASKED.test(written)) {
       // It printed no thread, whatever else it printed: a turn is asked for on an open thread alone,
       // so none was, and the message is the runner's to send again. Its words say why, an
@@ -727,6 +823,7 @@ function sessionOf(
           // What came meanwhile is the same turn's.
           messages = [...messages, ...waiting.splice(0)];
         }
+        release(messages);
       }
     } finally {
       busy = false;
@@ -738,8 +835,9 @@ function sessionOf(
   return {
     events: events(),
     // A picture is a file the command reads on the runner's machine: taken where the driver
-    // has a folder of its own to write one in.
-    images: () => host.scratch !== undefined,
+    // has a folder of its own to write one in, until the product refuses one as a file.
+    images: () => host.scratch !== undefined && !host.pictures.refused(),
+    keep: async (picture) => (await keepPicture(picture)) !== undefined,
     async send(message) {
       if (over || stopping) {
         throw new Error("the session takes no more input");
@@ -814,6 +912,9 @@ const TRIED: readonly string[] = ["0.180.0-alpha.5.1"];
 export function createCodexCloudDriver(host: DriverHost): Driver {
   const command = host.command ?? "codex";
   const probe = codexProbe(host, command);
+  // Whether the product refused a picture as a file: of the driver, since the session it was
+  // refused in is over by then, and for as long as this runner runs.
+  let refused = false;
   return {
     name: "codex-cloud",
     product: { name: "Codex", tried: TRIED },
@@ -840,6 +941,12 @@ export function createCodexCloudDriver(host: DriverHost): Driver {
           command,
           cwd: host.cwd,
           scratch: host.scratch,
+          pictures: {
+            refused: () => refused,
+            refuse: () => {
+              refused = true;
+            },
+          },
           environment: word(host.cloud?.environment),
           named: word(host.cloud?.session),
           holdMs: host.timing?.holdMs ?? HOLD_MS,

@@ -4,7 +4,7 @@ import { KOREAN } from "../i18n/index.js";
 import { cloudArguments, createCodexCloudDriver } from "./codex-cloud.js";
 import type { DriverHost, Scratch } from "./registry.js";
 import { CLOUD_REFUSALS, type CloudTurn, codexCloud } from "./testing/codex-cloud.js";
-import type { DriverEvent, DriverMessage, DriverSession, StartOptions } from "./types.js";
+import type { DriverEvent, DriverMessage, DriverSession, Picture, StartOptions } from "./types.js";
 
 // The `codex-cloud` driver against a stand-in for `codex exec --cloud`
 // (`testing/codex-cloud.ts`): a call a turn, which the stand-in answers as the real command
@@ -1241,12 +1241,14 @@ describe("the codex-cloud driver", () => {
   });
 
   describe("pictures", () => {
-    it("are files of the driver's own folder, under names of its own, each by its flag", async () => {
+    const png = (name: string): Picture => ({ name, contentType: "image/png", bytes: PNG });
+
+    it("are files of the driver's own folder, under names of its own, each by its flag and its name alone", async () => {
       const { world, session, calls, count, written } = started();
       await session.send(
         message("What is in them?", {
           images: [
-            { name: "../../.ssh/id.png", contentType: "image/png", bytes: PNG },
+            png("../../.ssh/id.png"),
             { name: "notes.svg", contentType: "image/svg+xml", bytes: PNG },
             { name: "b.jpeg", contentType: "image/jpeg", bytes: PNG },
           ],
@@ -1255,38 +1257,155 @@ describe("the codex-cloud driver", () => {
       await until("the turn's end", () => count("turn_completed") === 1);
       // A kind the driver has no ending for is left out; the sender's name is never a path.
       expect([...written.keys()]).toEqual([`${FOLDER}/picture-1.png`, `${FOLDER}/picture-2.jpg`]);
+      // Named from the folder the call runs in: no word of that folder's path is the command's.
+      expect(calls()[0]?.cwd).toBe(FOLDER);
       expect(calls()[0]?.args.slice(4, 10)).toEqual([
         "-i",
-        `${FOLDER}/picture-1.png`,
+        "picture-1.png",
         "-i",
-        `${FOLDER}/picture-2.jpg`,
+        "picture-2.jpg",
         ...READS,
       ]);
       expect([...world.threads.values()][0]?.turns[0]?.pictures).toBe(2);
+      // The one that was left out is said so, in the words the turn begins with.
+      expect(calls()[0]?.input).toBe(
+        "What is in them?\n\n(A picture that came with this was not shown to you after all: no file of it could be handed to your product. This writes the files of a signal where you work, by the number in its header: console agent signals me --files <number>)",
+      );
     });
 
-    it("are handed over a few at the most", async () => {
+    it("are read from a folder whose path holds a comma, at which the command splits what it is named", async () => {
+      const comma = "/tmp/console,runner-a1";
+      const written = new Set<string>();
+      const { session, calls, count, world } = started({
+        world: { exists: (path) => written.has(path) },
+        host: {
+          scratch: async () => ({
+            path: comma,
+            write: async (name) => {
+              written.add(`${comma}/${name}`);
+              return `${comma}/${name}`;
+            },
+            remove: async () => undefined,
+          }),
+        },
+      });
+      await session.send(message("Look.", { images: [png("a.png")] }));
+      await until("the turn's end", () => count("turn_completed") === 1);
+      expect(calls()[0]?.cwd).toBe(comma);
+      expect(calls()[0]?.args.join(" ")).not.toContain(",");
+      expect([...world.threads.values()][0]?.turns[0]?.pictures).toBe(1);
+    });
+
+    it("are all handed over, however many the messages of one call carry", async () => {
       const { session, calls, count } = started();
       await session.send(
         message("Many.", {
-          images: Array.from({ length: 12 }, (_, index) => ({
-            name: `${index}.png`,
-            contentType: "image/png",
-            bytes: PNG,
-          })),
+          images: Array.from({ length: 12 }, (_, index) => png(`${index}.png`)),
         }),
       );
       await until("the turn's end", () => count("turn_completed") === 1);
-      expect(calls()[0]?.args.filter((word) => word === "-i")).toHaveLength(8);
+      expect(calls()[0]?.args.filter((word) => word === "-i")).toHaveLength(12);
+      expect(calls()[0]?.args).toContain("picture-12.png");
+      expect(calls()[0]?.input).toBe("Many.");
+    });
+
+    it("are kept ahead of the message where the runner asks, and one that cannot be kept is said to it", async () => {
+      const { session, calls, count, written } = started();
+      const one = png("a.png");
+      expect(await session.keep?.(one)).toBe(true);
+      expect([...written.keys()]).toEqual([`${FOLDER}/picture-1.png`]);
+      // A kind the command reads none of is not kept, and the runner tells the agent so.
+      expect(
+        await session.keep?.({ name: "notes.svg", contentType: "image/svg+xml", bytes: PNG }),
+      ).toBe(false);
+      await session.send(message("Look.", { images: [one] }));
+      await until("the turn's end", () => count("turn_completed") === 1);
+      expect(calls()[0]?.args.slice(4, 6)).toEqual(["-i", "picture-1.png"]);
+      expect(calls()[0]?.input).toBe("Look.");
+      // The name is free again once the call that carried it is over.
+      await session.send(message("And this.", { images: [png("b.png")] }));
+      await until("the second turn's end", () => count("turn_completed") === 2);
+      expect(calls()[1]?.args.slice(4, 6)).toEqual(["-i", "picture-1.png"]);
+      expect([...written.keys()]).toEqual([`${FOLDER}/picture-1.png`]);
+    });
+
+    it("are not kept where the file cannot be written, or no folder made", async () => {
+      const full = started({
+        host: {
+          scratch: async () => ({
+            path: FOLDER,
+            write: async () => {
+              throw new Error("ENOSPC: no space left on device");
+            },
+            remove: async () => undefined,
+          }),
+        },
+      });
+      expect(await full.session.keep?.(png("a.png"))).toBe(false);
+      const none = started({
+        host: {
+          scratch: async () => {
+            throw new Error("EACCES: permission denied, mkdtemp");
+          },
+        },
+      });
+      expect(await none.session.keep?.(png("a.png"))).toBe(false);
+    });
+
+    it("are handed to the product no more, by a session of the driver, once it refused one as a file it could not read", async () => {
+      // The file is not there for the command, whatever the driver wrote: it refuses, in the
+      // system's words for a file, before it opens a thread.
+      const { driver, session, events, read, lines } = started({ world: { exists: () => false } });
+      expect(session.images?.()).toBe(true);
+      await session.send(message("Look.", { images: [png("a.png")] }));
+      await read;
+      expect(lines()).toEqual(["turn_refused"]);
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          kind: "error",
+          text: expect.stringContaining("(os error 2)"),
+        }),
+      );
+      expect(events).toContainEqual({ type: "cannot_go_on", state: "failed", reason: "start" });
+      // The message is the runner's again, and it names the picture with what writes it where
+      // the agent works: no session of this driver takes one from here on.
+      expect(session.images?.()).toBe(false);
+      const next = driver.start({
+        cwd: DESK,
+        env: {},
+        model: null,
+        effort: null,
+        resume: undefined,
+      });
+      expect(next.images?.()).toBe(false);
+      expect(await next.keep?.(png("b.png"))).toBe(false);
+      await next.stop();
+    });
+
+    it("are handed over still after a call that carried none was refused in the system's words", async () => {
+      const { world, driver, session, read, lines } = started();
+      world.next({ refuses: "Error: Access is denied. (os error 5)" });
+      await session.send(message("No picture."));
+      await read;
+      expect(lines()).toEqual(["turn_refused"]);
+      expect(session.images?.()).toBe(true);
+      const next = driver.start({
+        cwd: DESK,
+        env: {},
+        model: null,
+        effort: null,
+        resume: undefined,
+      });
+      expect(await next.keep?.(png("a.png"))).toBe(true);
+      await next.stop();
     });
 
     it("are taken where the driver has a folder to write one in, and nowhere else", async () => {
       expect(started().session.images?.()).toBe(true);
       const bare = started({ host: { scratch: undefined } });
       expect(bare.session.images?.()).toBe(false);
-      await bare.session.send(
-        message("Look.", { images: [{ name: "a.png", contentType: "image/png", bytes: PNG }] }),
-      );
+      expect(await bare.session.keep?.(png("a.png"))).toBe(false);
+      await bare.session.send(message("Look.", { images: [png("a.png")] }));
       await until("the turn's end", () => bare.count("turn_completed") === 1);
       expect(bare.calls()[0]?.args).not.toContain("-i");
       expect(bare.calls()[0]?.cwd).toBe(DESK);

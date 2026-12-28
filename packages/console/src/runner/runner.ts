@@ -3213,13 +3213,21 @@ export function createRunner(options: RunnerOptions): Runner {
           }
         }
         // A product that takes a picture as a file takes it by its path in the desk.
-        const shown =
+        let shown =
           picture &&
           bytes !== undefined &&
           takesPictures &&
           (driver.can.imageFiles !== true || path !== undefined);
         if (picture && bytes !== undefined) {
           const kept = { name: file.name, contentType: file.contentType, bytes, path };
+          if (shown && target.driver.keep !== undefined) {
+            // A product that is handed a picture as a file its driver writes: one the driver
+            // could not make ready is said not to be shown, and marked so on the record.
+            shown = await target.driver.keep(kept).catch(() => false);
+            if (!shown) {
+              log(`a picture of signal #${signal.number} could not be made ready for the product`);
+            }
+          }
           pictures.set(signal.number, [...(pictures.get(signal.number) ?? []), kept]);
           if (shown) {
             images.push(kept);
