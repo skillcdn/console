@@ -64,7 +64,9 @@
   the exceptions the `claude` driver hands its product's classifier for what is the account's own reach as far as the account's record: an account that writes a service into its record has told the classifier that it holds an account there ([ADR-0188](../adr/agent-sessions.md));
   an invitation code names an account and the organization's services for a week and gives nobody the account ([ADR-0088](../adr/agent-accounts.md)); whether an agent administers its machine is its operator's choice, and agents that do, on one shared machine, are not separated from one another.
   An agent account that signs in at a git host is bound to the host's id of its account when it is added, where the deployment names its organization, and is otherwise let in at its first sign-in only on the organization's word ([ADR-0126](../adr/agent-accounts.md)).
-  Nobody signed in is told more of the workspace than its name and its language.
+  Nobody signed in is told of the workspace its name, its language and the four lines an administrator wrote for whoever is not in, and nothing else of it:
+  a line and an address for whoever cannot sign in ([ADR-0346](../adr/pages.md)), and whom to ask about what the console keeps, a line and an address too ([ADR-0347](../adr/pages.md)).
+  The four are taken as data and by one rule, which refuses an address a page would not show as it is written and a line with nothing in it a reader sees.
   A secret of its store reaches a page's field without passing the agent:
   the relay before its browser types it, takes it out of what the browser answers afterwards, and types it only at the host it was first used at, which the console keeps and the page is asked for by the browser's own word, into a page that came by https or is on the agent's own machine,
   and into a frame only where every page around it is at the frame's host or at a domain that host is under, is beside it and named to it alone by the frame's own service, or was approved by a supervisor for that secret and those two hosts ([ADR-0331](../adr/agent-browser.md));
