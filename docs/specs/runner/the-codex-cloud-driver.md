@@ -105,6 +105,7 @@ Read as the third, every signal of an account whose settings name an environment
   The product does not say which model a thread runs, so the driver says the one it began a thread with to the runner, which keeps it with the conversation (`begunWith` in its state) and says it to every session that goes on.
   What the driver says it runs with is the thread's model where that is known, whatever is chosen since, and nothing of a thread it did not begin.
   The console is told the same, of the session as it begins and with every heartbeat: the model the thread was begun with, `null` where none was said, until a thread is begun with another.
+  Of a thread that was not begun here, the one the settings name or one kept by a runner before this rule, it is told `null` too, and never the model chosen, which that thread does not run: the accounts' list then names none.
   A new conversation takes it ([An account's own reset](an-accounts-own-reset.md)).
   A thread begun with a model the provider does not have fails each of its turns in the product's words, and a new conversation mends that too.
 - **The effort** is said with every call.

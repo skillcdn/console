@@ -246,7 +246,11 @@ export function AgentAccountList(props: AgentAccountListProps) {
         const said = state === null ? undefined : reasonMoment(state);
         const stood = state === null ? undefined : states.sinceAs(states[state.state]);
         const product = agent.runner?.product ?? null;
-        const model = agent.runner?.running?.model ?? agent.runner?.settings.model ?? null;
+        // What was chosen stands in only where no session is open: of one that is, a model its
+        // runner does not know is not said to be the one chosen.
+        const runner = agent.runner ?? null;
+        const model =
+          runner?.running?.model ?? (runner?.session === null ? runner.settings.model : null);
         return (
           <li
             key={person.id}

@@ -102,6 +102,21 @@ describe("the agent accounts (ADR-0084)", () => {
       expect(running).toContain('<a class="sc-agent-card-link" href="/agents/mira">Mira</a>');
     });
 
+    it("says no model of a session whose runner does not know one, and the one chosen only where no session is open", () => {
+      const state = aStanding("running", "started");
+      const settings = { model: "sonnet", effort: null };
+      const runs = (over: Parameters<typeof aRunner>[0]) =>
+        /<dt>Runs<\/dt><dd>([^<]*)<\/dd>/.exec(
+          drawn(listOf(row({ state, runner: aRunner({ settings, ...over }) }))),
+        )?.[1];
+      const unknown = { model: null, effort: null };
+      expect(runs({ session: idOf("a1"), running: unknown })).toBe("Claude Code 2.1.0");
+      expect(runs({ session: idOf("a1"), running: { model: "opus", effort: null } })).toBe(
+        "Claude Code 2.1.0 · opus",
+      );
+      expect(runs({ session: null, running: null })).toBe("Claude Code 2.1.0 · sonnet");
+    });
+
     it("gives a reason said later, under a state that stayed, its own moment beside it", () => {
       // The state keeps its own under it. In Korean the state's word follows its moment.
       const state = aStanding("running", "reset", {

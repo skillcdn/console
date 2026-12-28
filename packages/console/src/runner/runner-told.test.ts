@@ -390,6 +390,46 @@ describe.concurrent("a signal a turn began with, under a desk away", () => {
   });
 });
 
+describe.concurrent("the model of a conversation begun elsewhere", () => {
+  it("is not known to the console, whatever was chosen", async ({ setup }) => {
+    const world = codexCloud({ environments: [ENVIRONMENT] });
+    const named = world.thread({ environment: ENVIRONMENT, model: "gpt-6-luna" });
+    const c = cloud({ cloud: { environment: ENVIRONMENT, session: named.id } }, world);
+    const made = setup({
+      ships: c.driver,
+      config,
+      before: (at: FakeConsole) => {
+        at.says.settings = { model: "gpt-6-sol", effort: null };
+      },
+    });
+    made.console.signal({ text: "First." });
+    await completed(made, 1);
+    await made.console.quiet();
+    expect(made.console.begun.map((begun) => begun.model)).toEqual([null]);
+    expect(made.console.beats.at(-1)?.running).toEqual({ model: null, effort: null });
+    // A reset begins one here, with the model chosen, which is known from then on.
+    made.console.signal({ kind: "reset", text: "Anew." });
+    await completed(made, 2);
+    expect(made.console.begun.map((begun) => begun.model)).toEqual([null, "gpt-6-sol"]);
+  });
+
+  it("is not known of one the runner kept with no model either", async ({ setup }) => {
+    const c = cloud();
+    const kept = c.world.thread({ environment: ENVIRONMENT });
+    const made = setup({
+      ships: c.driver,
+      config,
+      state: { delivered: 0, conversation: kept.id, driver: "codex-cloud" },
+      before: (at: FakeConsole) => {
+        at.says.settings = { model: "gpt-6-sol", effort: null };
+      },
+    });
+    made.console.signal({ text: "First." });
+    await completed(made, 1);
+    expect(made.console.begun.map((begun) => begun.model)).toEqual([null]);
+  });
+});
+
 // The two promises over runs nobody wrote: what the product does and what people do is drawn
 // from a seed, so that a run that fails can be played again, as near as the machine's pace lets it.
 

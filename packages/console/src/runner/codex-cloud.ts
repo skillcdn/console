@@ -1044,6 +1044,7 @@ export function createCodexCloudDriver(host: DriverHost): Driver {
     // is said with each call; the model with the one that begins a thread.
     can: { steer: false, images: true, resume: true, set: true, holdsTaken: true },
     desk: "away",
+    named: word(host.cloud?.session) !== undefined,
     // What runs unasked there is the environment's own: the command takes no word of it.
     permissions: { modes: ["environment"], unattended: "environment", least: "environment" },
     signIn: { renews: true },

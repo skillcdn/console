@@ -2715,8 +2715,19 @@ export function createRunner(options: RunnerOptions): Runner {
     const own = options.own === undefined ? undefined : await options.own().catch(() => undefined);
     const resume = driver.can.resume ? conversation : undefined;
     // The model the session runs: the one its conversation was begun with, where its product
-    // keeps that one for the conversation's life (ADR-0382), and else the one chosen.
-    const model = resume === undefined || begunWith === undefined ? settings.model : begunWith;
+    // keeps that one for the conversation's life (ADR-0382), and else the one chosen. Of a
+    // conversation that was begun elsewhere, where the product works away, nothing here knows
+    // it: `null`, and never the one chosen, which it does not run.
+    const elsewhere =
+      away &&
+      (resume === undefined
+        ? driver.can.anew === false || (driver.named === true && !fresh)
+        : begunWith === undefined);
+    const model = elsewhere
+      ? null
+      : resume === undefined || begunWith === undefined
+        ? settings.model
+        : begunWith;
     let handed: { env: Record<string, string>; written: string[] };
     try {
       handed = await handOver();

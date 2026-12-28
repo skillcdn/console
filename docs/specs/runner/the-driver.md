@@ -27,6 +27,8 @@ interface Driver {
   readonly can: { readonly steer: boolean; readonly images: boolean; readonly imageFiles?: boolean; readonly resume: boolean; readonly set: boolean; readonly holdsTaken?: boolean; readonly anew?: false };
   /** `away` for a product that works on a machine the runner cannot reach: the runner then writes and runs nothing for it on its own ([a desk away](a-desk-away.md)). */
   readonly desk?: "away";
+  /** Whether the account's settings name the conversation its first session goes on with, one begun elsewhere: which model that one runs is then not known here. */
+  readonly named?: boolean;
   /** The product's permission modes, the one for a run nobody attends, and the one that allows the least. */
   readonly permissions: { readonly modes: readonly string[]; readonly unattended: string; readonly least: string };
   /**

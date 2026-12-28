@@ -422,6 +422,12 @@ export interface Driver {
    */
   readonly desk?: "away" | undefined;
   /**
+   * Whether the account's settings name the conversation its first session goes on with
+   * (ADR-0382), one that was begun elsewhere: which model it runs is then not the runner's to
+   * say. Left out by a driver that is named none.
+   */
+  readonly named?: boolean | undefined;
+  /**
    * The product's permission modes, in its own words: what runs without asking. `unattended` is
    * the one the driver starts the product in where `runner.json` names none, and `least` the
    * one it starts it in where what is named is none of the product's.
