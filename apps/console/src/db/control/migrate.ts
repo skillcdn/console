@@ -21,8 +21,9 @@ const CONTROL_MIGRATIONS_FOLDER = fileURLToPath(
 const MIGRATIONS_SCHEMA = "drizzle";
 /**
  * Not the board's table of the same schema: a control address that names a board's database by
- * mistake then finds nothing applied, and fails on the first table, which is there, with nothing
- * changed.
+ * mistake then finds nothing applied, and fails on the first table, which is there. Nothing of
+ * the board's is changed; what the mistake leaves there is this table, empty, as a board's
+ * address that names the control database leaves the board's own table of migrations in it.
  */
 const MIGRATIONS_TABLE = "__drizzle_control_migrations";
 /** Arbitrary constant, and not the board's: serializes the runs of this set alone. */

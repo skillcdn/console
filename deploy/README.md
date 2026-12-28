@@ -698,7 +698,10 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
 - **`admin workspace new <slug> <login> [--name <name>] [--host <host>]`** makes a workspace: its database and user, the schema, and `<login>` listed as its first administrator.
   Its host is its own: `PUBLIC_URL`'s host is the deployment's front door, and no workspace's, so a workspace asked for there is refused, and `admin workspace check` names one found there after `PUBLIC_URL` was changed.
   Every right is read back from the server before the workspace is said made; one that stopped halfway is `making`, served to nobody, and the same words again finish it.
+  Finished under another login than the run before named, it lists that one alone: whoever the run before listed is listed no more, and the answer says so.
+  One making runs at a time in a deployment: a second waits for the first to end, two minutes at most, and answers for what it then finds, so that a workspace that is made is never said half made.
 - **`admin workspace list`** says which workspaces there are, and **`admin workspace check`** reads back, for each, what keeps it from the others, and says what does not hold; it ends with `1` then.
+  Who is let in at each database is read from the database itself, so that a user the console did not make, let in at a workspace's database or at the control database, is named as another workspace's is.
 - **Signing in** goes through the front door, the origin of `PUBLIC_URL` ([ADR-0362](../docs/adr/workspaces.md)): the callback address registered at each provider is `PUBLIC_URL/auth/<provider>/callback`, as one console's is ([Signing in](#signing-in)), and a workspace made later needs nothing registered.
   A workspace's pages send a person there and take them back with a proof that is read once and is good for a minute; the session that follows is that workspace's alone.
   The provider's app lets any account of the provider authorize, not those of the operator's organization alone: who is in a workspace is listed in it.

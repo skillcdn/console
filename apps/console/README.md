@@ -136,8 +136,9 @@ src/
                  control database of several workspaces, ADR-0363, behind a handle of its own:
                  schema.ts, which drizzle-kit reads into drizzle-control/, migrate.ts,
                  workspaces.ts the registry's rows, audit.ts the operator's record, meta.ts,
-                 reseal.ts the rotation's step over it, and cluster.ts, what its role reads and
-                 makes of the server, each name it writes into a statement drawn and never typed)
+                 reseal.ts the rotation's step over it, making.ts the lock one making holds, and
+                 cluster.ts, what its role reads and makes of the server, each name it writes
+                 into a statement drawn and never typed)
   jobs/          janitor.ts: the sweep of what time has ended, and of what an erasure left to
                  remove (ADR-0352), on a timer; archivist.ts: a task done
                  or dropped and not touched for TASK_ARCHIVE_AFTER_DAYS put away, on a timer
@@ -317,10 +318,14 @@ Whom a request is made as is part of what a test of a permission says, so it is 
 - `src/admin-grants.int.test.ts` covers who administers ([ADR-0244](../../docs/adr/workspace.md)): the words of the role `admin`; the first administrator granted before anyone signed in, and the grant used up at the sign-in;
   granting one signed in already, taking it back, and refusing to take the last person who administers away; a grant taken back that lets nobody in; a login the organization let in made an administrator by its grant; and `ADMINS` listed once, whatever the restarts.
 - `src/roles/units.int.test.ts` builds two units of the `api` role and two of the `worker` role in one process, each over a database of its own ([ADR-0360](../../docs/adr/workspaces.md)):
-  both answer from their own database, one is closed while the other serves, and the server holds no session at the closed one's database.
+  both answer from their own database, one is closed while the other serves, and the server holds no session at the closed one's database; a unit that cannot be built ends the pool it made.
 - `src/tenancy/provision.int.test.ts` makes workspaces at a real server as a control database's role that is no superuser ([ADR-0364](../../docs/adr/workspaces.md)):
   the role and the database under one name drawn at random, every right read by the server's superuser, the role of one workspace refused at another's database and at the control database, which makes no role of its own;
-  a making that stops, left `making` and finished by the same words; a server it is refused at; and the words `admin workspace list` and `check`, the check finding each thing undone.
+  its database copied from `template0` while another's role sits at `template1`, and read the moment it is there, closed until `PUBLIC` holds nothing on it;
+  a making that stops, left `making` and finished by the same words, under a corrected login too, which is then the one listed; two at once, of which one makes; the deployment's own host refused;
+  a server it is refused at, a superuser's role among them; and the words `admin workspace list` and `check`, the check finding each thing undone, a role the registry does not name let in among them.
+  `src/tenancy/provision.test.ts` holds what a server must be before anything is made at it, `src/tenancy/keys.test.ts` the address made for a workspace from the control database's,
+  and `src/db/control/cluster.test.ts` that a refused statement is said by the server's code and words, never by the statement or what it carries of a password.
   `src/tenancy/registry.int.test.ts` covers the registry a process holds: by host, on a change told, on its timer, thousands of hosts that name nobody answered with no query, and the control database away and back;
   `src/tenancy/host.test.ts` the host a request names, and `src/tenancy/admin.test.ts` the operator's words, each with what a stranger could write; `src/tenancy/roles.int.test.ts` the image's roles over a control database.
   `src/tenancy/rollout.int.test.ts` runs `migrate` over workspaces at a real server ([ADR-0369](../../docs/adr/workspaces.md)): one whose database takes no connection is left behind and named while the others are migrated,
@@ -334,7 +339,7 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   a workspace not served, a page to come back to that leaves the workspace, a provider's answer in another browser, a person not listed, the same person at both, the command's sign-in, and no ticket in any line logged.
   `src/tenancy/tickets.test.ts` covers the ticket by itself, and `src/tenancy/front-door.test.ts` and `src/auth/ticket-login.test.ts` what a stranger's request costs each side: no query of any database, and one look in memory at most.
 - `src/db/control/control.int.test.ts` covers the control database ([ADR-0363](../../docs/adr/workspaces.md)): its own migrations and their lock, a board's database refused, the record no row of which is changed or removed, and the rotation of what it keeps sealed;
-  `src/config/workspaces.test.ts` the configuration of the mode, one database or a control database and never both, and a single console read as before.
+  `src/config/workspaces.test.ts` the configuration of the mode, one database or a control database and never both, the form the control database's address is held to, and a single console read as before.
 - `src/roles/migrate.int.test.ts` covers the `migrate` role with a plugin in the image, and `src/roles/reseal.int.test.ts` a console while its secret is rotated ([ADR-0127](../../docs/adr/deploy.md)).
 - `src/pack-notes.int.test.ts` covers the notes on the pack and who keeps it ([ADR-0178](../../docs/adr/skills.md)): a note left by a person, through an agent and for a job no skill fit, telling nobody; who reads everyone's and who their own, and that a project is named only to whoever may see it;
   the keeper named by an administrator alone; a note closed once, and taken back by its author; the round's wake by a clock the test moves:

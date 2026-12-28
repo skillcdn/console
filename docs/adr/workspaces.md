@@ -31,24 +31,22 @@ A deployment holds several workspaces where it names a control database in place
 The control database is a registry and a record: which workspaces there are, the host each answers at, what opens each one's database and its own secret, sealed under the deployment's secret, and what an operator did, a row an act, which a trigger keeps from being changed or removed.
 It keeps no person, no session, no token and nothing a workspace holds.
 Its migrations are a set of their own, applied by `migrate` under a lock of their own.
-A process reads the registry once and answers from memory, sealed values still sealed; it reads again when told of a change and on a timer, and goes on answering while the control database is away.
-A request is routed by its host, read strictly, and a workspace keeps the host it was given.
+A process reads the registry once and answers from memory, sealed values still sealed, and an unknown host costs it no question; it reads again when told of a change and on a timer, and goes on answering while the control database is away.
+A request is routed by its host, read strictly, and a workspace keeps the host it was given, never the deployment's own.
 Why: a single console must not pay for a mode it does not use; a request must not wait on a second database, nor fail with it.
-Rejected: a list of workspaces in every board's database, which shows each the others; asking the control database at each request, which makes it every request's dependency; a path a workspace, where all share one origin and its cookies.
+Rejected: a list of workspaces in every board's database, which shows each the others; asking the control database at each request, or of each unknown host, which makes it every request's dependency; a path a workspace, where all share one origin and its cookies.
 Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deployment"; [deploy/README.md](../../deploy/README.md), "Several workspaces".
 
 ## ADR-0364: A workspace is a database and a role of its own, under a name drawn at random, with every right read back
 
-Each workspace has a database at the control database's server and a role that owns it, both under one name drawn at random: a name at the server says nothing of whose it is, and nothing a person typed is ever part of one.
-`PUBLIC` holds nothing on that database, nor `CONNECT` on the control database, so a workspace's role is refused at every other workspace's database and at the control database.
-The databases every role of a server may open, its maintenance database and `template1`, keep nothing of the console's, and a workspace's database is copied from `template0`, which takes no connection.
-The role makes neither databases nor roles: one it made would sign in under no limit of its own, one grant away from another workspace's database, so a plugin's roles in this mode are to be made for the workspace by the control database's role, each with a limit.
-A server older than 16 is refused, where a role that may make roles, as the control database's must, could give itself any role of the server; the schema needs 18.
-The control database's role is no superuser: it acts as the owner only to close the new database, and gives that up.
-No grant or revoke is taken for done, since PostgreSQL only warns of one it could not make: each is read back from the catalogue, and a workspace stays `making`, served to nobody, until all of it holds; the same words again finish it.
-An operator's check reads the same back of every workspace, and a process that serves them is to refuse one whose separation does not hold.
+Each workspace has a database at the control database's server and a role that owns it, both under one name drawn at random: nothing a person typed is part of a name at the server.
+`PUBLIC` holds nothing on that database, nor `CONNECT` on the control database: a workspace's role is refused at every other workspace's and at the control database, and its own is copied from `template0`.
+The role makes neither databases nor roles: one it made would sign in under no limit, a grant away from another workspace, so a plugin's roles here are to be made by the control database's role, each with a limit.
+The control database's role makes roles and databases and holds no more: a superuser is refused, and a server older than 16, where such a role could give itself any other.
+No grant is taken for done, since PostgreSQL only warns of one it could not make: every right, and who is let in at each database, is read back from the catalogue, and a workspace stays `making`, served to nobody, until all holds.
+An operator's check reads the same back, and serving is to refuse a workspace whose separation does not hold.
 Why: what keeps one workspace's rows from another's is the database's own refusal, which no query of the console can forget.
-Rejected: a schema a workspace with row security, where one missed policy shows another's rows; one role for every database, which any process could cross; names made of the workspace's own, which put what a person typed into statements.
+Rejected: a schema a workspace with row security, where one missed policy shows another's rows; one role for every database, which any process could cross.
 Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deployment"; [deploy/README.md](../../deploy/README.md), "Several workspaces".
 
 ## ADR-0369: The image's roles work over every workspace of a deployment: one rollout, and jobs for the workspaces in use
