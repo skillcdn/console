@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { ApiError } from "../client.js";
 import { MAX_SIGNAL_LENGTH } from "../limits.js";
+import { restRunnerWakeSchema } from "../schemas.js";
 import { wakeTextOf } from "./message.js";
 import {
   askedOnce,
@@ -54,6 +56,8 @@ function desk(
     readonly kept?: Map<string, string>;
     readonly bounds?: { every?: number; hour?: number; day?: number };
     readonly takes?: () => boolean;
+    /** A console that refuses a wake as it is written, by its text: the answer of its schema. */
+    readonly refuses?: (text: string) => boolean;
   } = {},
 ) {
   let now = T0;
@@ -61,6 +65,7 @@ function desk(
   const raised: Raised[] = [];
   const words: WakeWriterWord[] = [];
   const pending = new Set<string>();
+  const log: string[] = [];
   const waits: { due: number; over: () => void }[] = [];
   let working = false;
   const flush = async (): Promise<void> => {
@@ -72,12 +77,18 @@ function desk(
     Required<Pick<WakeHost, "now" | "writerWords" | "atWork" | "holds" | "outsiders">> = {
     kept,
     now: () => now,
-    log: () => undefined,
+    log: (line) => {
+      log.push(line);
+    },
     writerWords: () => words,
     atWork: () => working,
     holds: (key) => pending.has(key),
     outsiders: () => over.bounds ?? {},
     raise: async (wake) => {
+      const parts = "parts" in wake ? wake.parts : [{ words: wake.text }];
+      if (over.refuses?.(wakeTextOf(parts, MAX_SIGNAL_LENGTH)) === true) {
+        throw new ApiError(400, "request.invalid", "The request is not valid.");
+      }
       const took = over.takes?.() ?? true;
       if (took) {
         raised.push({
@@ -108,6 +119,7 @@ function desk(
     host,
     kept,
     raised,
+    log,
     outside,
     pending,
     now: () => now,
@@ -588,6 +600,84 @@ describe("what an account says of a writer, and what it is shown of the day (ADR
         { writer: "W1", messages: 2 },
       ],
     });
+  });
+
+  it("hands over no character the console takes in no text, whatever a writer typed", async () => {
+    const t = desk();
+    // A family joined by U+200D, a mark of direction, a null and a bell: none of them shows.
+    const typed = "Hello \u{1F468}\u200D\u{1F469}\u200D\u{1F467} there\u202E\u0000\u0007.";
+    t.take("W1", "P1", "outsider", { words: typed });
+    await t.outside.handOver(t.host);
+    const text = t.text(t.raised[0]);
+    expect(
+      restRunnerWakeSchema.safeParse({
+        kind: "wake",
+        source: "messenger",
+        key: t.raised[0]?.key,
+        text,
+      }).success,
+    ).toBe(true);
+    expect(text).toContain("> Hello \u{1F468}\u{1F469}\u{1F467} there.");
+  });
+
+  it("hands over once more as counts and places alone what the console refuses as it is written, and lets it go either way", async () => {
+    // A console that takes no text with a writer's words in it, whatever they are.
+    let refuses = (text: string): boolean => text.includes("Message");
+    const t = desk({ refuses: (text) => refuses(text) });
+    t.take("W1", "P1", "outsider");
+    t.take("W2", "P2", "outsider");
+    t.take("W2", "P2", "outsider");
+    await t.outside.handOver(t.host);
+    // One wake went up, of the counts and the places, with where to read.
+    expect(t.raised).toHaveLength(1);
+    expect(t.lines(t.raised[0])).toEqual([
+      "Gathered from Chat: 3 messages of 2 writers said to you since the last time, none of which woke you: people outside the console, and whoever you take so. The console took no wake with their words: they are here without them, to read where each line says. Where you answer, what is written wakes you at once for an hour after. To take a writer otherwise: console agent hear chat:<account> --now | --gathered | --off",
+      "the account W1, outside the console, 1 message in the direct conversation P1, 1 second ago, none of them here. Read there: console agent messages chat:P1",
+      "the account W2, outside the console, 2 messages in the direct conversation P2, the first 1 second ago and the latest 1 second ago, none of them here. Read there: console agent messages chat:P2",
+    ]);
+    expect(t.text(t.raised[0])).not.toContain("Message");
+    expect(t.outside.counts()).toMatchObject({ waiting: 0, wakes: 1 });
+    expect(t.log).toEqual([
+      "what chat gathered of outsiders was refused by the console as it is written (request.invalid): it is handed over once more without their words",
+    ]);
+    // What is written after it is handed over as ever: nothing stands in front of it.
+    refuses = () => false;
+    t.take("W3", "P3", "outsider");
+    await t.outside.handOver(t.host);
+    expect(t.text(t.raised[1])).toContain("> Message 4 of W3.");
+    expect(t.lines(t.raised[1])[0]).not.toContain("without them");
+
+    // Refused without the words too, it is let go: never tried again as it is.
+    refuses = () => true;
+    t.take("W1", "P1", "outsider");
+    await t.outside.handOver(t.host);
+    expect(t.raised).toHaveLength(2);
+    expect(t.outside.counts()).toMatchObject({ waiting: 0 });
+    expect(t.log.at(-1)).toBe(
+      "what chat gathered of outsiders was refused by the console without their words too (request.invalid): 1 message is let go, to read at the messenger",
+    );
+    refuses = () => false;
+    await t.outside.handOver(t.host);
+    expect(t.raised).toHaveLength(2);
+  });
+
+  it("keeps what waits, words and all, while the console is not there", async () => {
+    let there = false;
+    const t = desk({
+      refuses: () => {
+        if (!there) {
+          throw new ApiError(0, "network", "No answer.");
+        }
+        return false;
+      },
+    });
+    t.take("W1", "P1", "outsider");
+    await t.outside.handOver(t.host);
+    expect(t.raised).toHaveLength(0);
+    expect(t.outside.counts()).toMatchObject({ waiting: 1 });
+    there = true;
+    await t.outside.handOver(t.host);
+    expect(t.text(t.raised[0])).toContain("> Message 1 of W1.");
   });
 
   it("keeps what waits when the console did not take the hand-over, for the next", async () => {

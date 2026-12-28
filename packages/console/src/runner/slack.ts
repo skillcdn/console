@@ -48,6 +48,7 @@ import { keep as keepLatest, type ToldSpan, toldBy } from "./messenger-kept.js";
 import {
   askedOnce,
   consoleStands,
+  type OutsideQuiet,
   type OutsiderShape,
   type Outsiders,
   type OutsiderTaken,
@@ -55,6 +56,7 @@ import {
   outsidersKept,
   outsidersKeptFits,
   outsidersOf,
+  quietSaid,
   standsSaid,
   type WriterStands,
 } from "./messenger-outsiders.js";
@@ -788,7 +790,7 @@ interface Heard {
    * other organization: the workspace of whoever writes there, where a message names none.
    */
   readonly home: string | undefined;
-  /** The message's own words, of which a hand-over of what outsiders wrote carries the beginning (ADR-0354). */
+  /** The message's own words, with a mark for what hangs under it, of which a hand-over of what outsiders wrote carries the beginning (ADR-0354). */
   readonly words: string;
 }
 
@@ -969,7 +971,7 @@ function heardOf(payload: unknown, hears: Hears, read = false): Heard | undefine
       user_team: event.user_team,
     },
     home: parsed.data.is_ext_shared_channel === false ? workspaceOf(installed?.team_id) : undefined,
-    words: whole.words,
+    words: wordsAmong(whole),
   };
 }
 
@@ -1361,6 +1363,21 @@ async function threadOf(
   return { ok: true, messages: inOrder(messages), more: true };
 }
 
+/**
+ * A message's words as a wake carries them among others, before the message that woke or in a
+ * hand-over of what outsiders wrote: what hangs under it is marked in the words and not
+ * carried, and the agent reads it with the command.
+ */
+const wordsAmong = (said: Said): string =>
+  [
+    said.words,
+    ...said.under.map((one) =>
+      one.passedOn ? "[a message passed on, not carried in this wake]" : leftOut("attachment"),
+    ),
+  ]
+    .filter((part) => part !== "")
+    .join("\n");
+
 /** The command that reads on where a wake was raised: the conversation, or the thread in it. */
 const readWith = (channel: string, thread: string | undefined, after?: string): string =>
   `console agent messages slack:${channel}${thread === undefined ? "" : `:${thread}`}${after === undefined ? "" : ` --after ${after}`}`;
@@ -1378,15 +1395,7 @@ function earlierOf(
   most = MAX_BEFORE_TEXT,
   too = "",
 ): readonly [WakePart, WakePart] {
-  const said = saidOf(message);
-  const words = [
-    said.words,
-    ...said.under.map((one) =>
-      one.passedOn ? "[a message passed on, not carried in this wake]" : leftOut("attachment"),
-    ),
-  ]
-    .filter((part) => part !== "")
-    .join("\n");
+  const words = wordsAmong(saidOf(message));
   const cut = words.length > most ? `, cut after ${most} of its ${words.length} characters` : "";
   // The agent's own message, carried where its conversation holds it no more, is said as its own.
   const from =
@@ -2707,6 +2716,43 @@ async function takenOf(host: WakeHost, heard: Heard, reading: AbortSignal): Prom
 }
 
 /**
+ * Of what a read found said to the agent in a place and a wake is owed still, the one that
+ * wakes (ADR-0354): each is taken by who wrote it, the oldest first, as an event of it would
+ * have been, so that whoever outside wrote last there hides nobody's message. What someone
+ * outside wrote is held for the hand-over, each one counted, or left by the account's word
+ * (`quiet` says which, by the message's name); the latest of the others wakes, and where
+ * several of an outsider's would each have woken at once, the one wake carries the earlier
+ * ones and counts once. Nothing where there is nothing to take by who wrote: the read's own
+ * choice wakes as it did, on a host that hands nothing over say.
+ */
+async function wakesAmong(
+  host: WakeHost,
+  ones: readonly Heard[],
+  reading: AbortSignal,
+  quiet: OutsideQuiet,
+): Promise<{ readonly wakes: Heard | undefined } | undefined> {
+  if (host.now === undefined || ones.length === 0) {
+    return undefined;
+  }
+  const outside = outsidersOf(host, OUTSIDE);
+  let wakes: Heard | undefined;
+  let settled: string | undefined;
+  for (const one of ones) {
+    const how = await takenOf(host, one, reading);
+    if (how === "held" || how === "left") {
+      quiet.set(carriedAs(one.channel, one.ts), how === "held" ? "gathered" : "left");
+      continue;
+    }
+    if (settled !== undefined) {
+      outside.folded(settled);
+    }
+    settled = how === "settle" ? one.user : undefined;
+    wakes = one;
+  }
+  return { wakes };
+}
+
+/**
  * The command that sends an answer to what a wake carried (ADR-0192): to the thread of a message
  * of a channel, and to a group conversation or a direct one itself where the message began no
  * thread; with the moment of the message that woke, but in a direct conversation, where nobody
@@ -3569,7 +3615,11 @@ async function raiseGathered(
   // said to the agent. It is left out of what is gathered and raised as a message of a gap is,
   // one wake a place, the latest, which carries what was said before it: where nothing woke
   // for it, and no wake of it is on its way from the connection.
-  const said = saidLatest<Heard>(before, (one) => toldAlready(host.kept, one));
+  const said = saidLatest<Heard>(
+    before,
+    (one) => toldAlready(host.kept, one),
+    (one) => one.user,
+  );
   /** What this hand-over judges said to the agent so as to wake it, by place and moment. */
   const judged = new Map<string, Map<string, Heard>>();
   const tell = (heard: Heard): void => {
@@ -3634,9 +3684,17 @@ async function raiseGathered(
     for (const [index, place] of places.entries()) {
       // The latest there that is owed one: where the latest woke already, or is on its way, an
       // earlier one that nothing woke for is not lost behind it.
-      const heard = said.of(place, owed);
-      if (heard === undefined || heard.waits) {
+      const latest = said.of(place, owed);
+      if (latest === undefined || latest.waits) {
         // Nothing is owed there: it woke meanwhile, is on its way, or the account wrote since.
+        again.unread.delete(place);
+        continue;
+      }
+      // Each owed one there is taken by who wrote it, and the latest that wakes is raised.
+      const taken = await wakesAmong(host, said.owed(place, owed), reading, new Map());
+      const heard = taken === undefined ? latest : taken.wakes;
+      if (heard === undefined) {
+        // Held for the hand-over of what outsiders wrote, or left by the account's word.
         again.unread.delete(place);
         continue;
       }
@@ -3646,14 +3704,20 @@ async function raiseGathered(
       const over = host.heard?.();
       let has: boolean | "unread";
       try {
-        has = await raiseOf(host, late ? lateOf(host, heard, false) : heard, reading, {
-          said: saidIn(place),
-          held: among.held(place),
-          ends: among.ends,
-          // Patient once: a read of what was said before that failed the last time too does
-          // not hold the wake back again.
-          patient: again.unread.get(place)?.unread !== true,
-        });
+        has = await raiseOf(
+          host,
+          late ? lateOf(host, heard, false) : heard,
+          reading,
+          {
+            said: saidIn(place),
+            held: among.held(place),
+            ends: among.ends,
+            // Patient once: a read of what was said before that failed the last time too does
+            // not hold the wake back again.
+            patient: again.unread.get(place)?.unread !== true,
+          },
+          taken !== undefined,
+        );
       } finally {
         over?.();
       }
@@ -4343,6 +4407,8 @@ interface SlackLeft {
   /** What was said to the agent, by place (`saidLatest`), and the places that are owed no wake any more: raised, or nothing to raise. */
   readonly places: ReturnType<typeof saidLatest<Heard>>;
   readonly handed: Set<string>;
+  /** The messages it raised no wake for by who wrote them (ADR-0354), each by its name: what the runner's line counts. */
+  readonly quiet: OutsideQuiet;
   /** The places it was told of from what a run heard and the console did not take (`heardInto`): their wake waits for no read of the sweep's. */
   readonly heard: Set<string>;
   /** The joinings read in the gap that the agent is still to be told, by channel. */
@@ -4388,8 +4454,13 @@ const leftAnew = (kept: ReadonlyMap<string, string>): SlackLeft => ({
   past: new Set(),
   found: [],
   moves: new Map(),
-  places: saidLatest<Heard>(before, (one) => toldAlready(kept, one)),
+  places: saidLatest<Heard>(
+    before,
+    (one) => toldAlready(kept, one),
+    (one) => one.user,
+  ),
   handed: new Set(),
+  quiet: new Map(),
   heard: new Set(),
   joined: new Map(),
   counts: {
@@ -4567,7 +4638,7 @@ function raisesOf(
       return;
     }
     tried += 1;
-    const outcome: { late: boolean | "unread" } = { late: false };
+    const outcome: { late: boolean | "unread"; quiet: boolean } = { late: false, quiet: false };
     const has = await raisedInTurn(
       host,
       queue,
@@ -4577,22 +4648,39 @@ function raisesOf(
         if (!owes(heard)) {
           return true;
         }
+        // Who wrote decides which message of the place wakes (ADR-0354): each owed one is
+        // taken as an event of it would have been, and the latest that wakes is raised. A
+        // place where only what waited stands is raised as it was.
+        const among = await wakesAmong(host, left.places.owed(place, owes), reading, left.quiet);
+        const wakes = among === undefined ? heard : among.wakes;
+        if (wakes === undefined) {
+          outcome.quiet = true;
+          return true;
+        }
         // With what this sweep judged said to the agent there, which the wake's own read may
         // not reach; and patient while a pass is to come, so that a read of what was said
         // before which fails for now raises nothing yet.
         // The message's moment to the thousandth, as the watch is told it of a wake the
         // console did not take (`GapWatch.missed`): a message heard is known by it.
-        const written = Math.floor(Number(heard.ts) * 1000);
-        outcome.late = await raiseOf(host, lateOf(host, heard, unheard(written)), reading, {
-          said: left.places.woke(place),
-          patient: !pass.last,
-        });
+        const written = Math.floor(Number(wakes.ts) * 1000);
+        outcome.late = await raiseOf(
+          host,
+          lateOf(host, wakes, unheard(written)),
+          reading,
+          { said: left.places.woke(place), patient: !pass.last },
+          among !== undefined,
+        );
         return outcome.late === true;
       },
       // Whoever wrote sees that the agent has the message now, as with an event's (ADR-0170).
       () => !heard.waits && owes(heard),
     );
-    if (has && outcome.late === true) {
+    if (has && outcome.quiet) {
+      // Every message owed there is held for the hand-over of what outsiders wrote, or left
+      // by the account's word: the place is owed no wake, and none was raised.
+      left.handed.add(place);
+      tried -= 1;
+    } else if (has && outcome.late === true) {
       left.handed.add(place);
       counts.raised += 1;
     } else if (has) {
@@ -4682,7 +4770,7 @@ async function raisedAgain(
   const untold = left.joined.size;
   const through = wakeless === 0 && untold === 0;
   host.log(
-    `the slack wake source raised again what the console did not take of what it heard: ${soMany(left.counts.raised, "wake")} raised${
+    `the slack wake source raised again what the console did not take of what it heard: ${soMany(left.counts.raised, "wake")} raised${quietSaid(left.quiet)}${
       through
         ? ""
         : pass.last
@@ -5382,7 +5470,7 @@ async function sweepOf(
     ...(wakeless + untold > 0 ? [`${counted(wakeless + untold, "wake")} not raised yet`] : []),
   ];
   host.log(
-    `the slack wake source read what was written in the last ${stretchOf(Math.max(0, (host.now?.() ?? 0) - pass.since) / 1000)}, after nothing listened for a while: ${counted(counts.conversations, "conversation")} and ${counted(counts.threads, "thread")}, ${counted(counts.raised, "wake")} raised${
+    `the slack wake source read what was written in the last ${stretchOf(Math.max(0, (host.now?.() ?? 0) - pass.since) / 1000)}, after nothing listened for a while: ${counted(counts.conversations, "conversation")} and ${counted(counts.threads, "thread")}, ${counted(counts.raised, "wake")} raised${quietSaid(left.quiet)}${
       leftovers.length === 0 ? "" : `; not read: ${leftovers.join(", ")}`
     }${counts.longer === 0 ? "" : `; ${counts.longer} longer than a sweep reads`}${
       more

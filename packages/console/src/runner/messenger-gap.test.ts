@@ -1810,6 +1810,33 @@ describe("the one wake a place of what a read of a gap read", () => {
     expect(places.of("ops", below(6))).toBeUndefined();
   });
 
+  it("answers every message held of a place that is owed a wake, the oldest first, and holds the latest of each writer whoever wrote last, and however much", () => {
+    const writer = (one: string): string | undefined => one.split(" ")[0];
+    const places = saidLatest<string>(before, () => false, writer);
+    places.said("ops", "1", "tom 1");
+    places.said("ops", "2", "kim 2");
+    // Someone writes more after them than a read holds of a place.
+    for (let moment = 3; moment < 3 + GAP_OWED + 5; moment += 1) {
+      places.said("ops", String(moment), `guest ${moment}`);
+    }
+    const all = places.owed("ops", () => true);
+    expect(all.slice(0, 3)).toEqual(["tom 1", "kim 2", "guest 8"]);
+    expect(all).toHaveLength(GAP_OWED + 2);
+    expect(all.at(-1)).toBe(`guest ${GAP_OWED + 7}`);
+    // Only what is owed a wake still, and the place's one wake chosen among the same.
+    expect(places.owed("ops", (one) => !one.startsWith("guest"))).toEqual(["tom 1", "kim 2"]);
+    expect(places.of("ops", (one) => !one.startsWith("guest"))).toBe("kim 2");
+    // None of before the account's own last message there.
+    places.own("ops", "2");
+    expect(places.owed("ops", () => true)[0]).toBe("kim 2");
+    // Of so many writers, those who wrote last.
+    for (let other = 0; other < GAP_OWED; other += 1) {
+      places.said("ops", String(100 + other), `w${other} ${100 + other}`);
+    }
+    expect(places.owed("ops", (one) => one.startsWith("kim"))).toEqual([]);
+    expect(places.owed("ops", (one) => one.startsWith("w"))).toHaveLength(GAP_OWED);
+  });
+
   it("passes over what the agent has by the time it is told, and holds of the rest the latest so many: its place alone is kept", () => {
     const has = (one: string): boolean => Number(one.slice("message ".length)) > 100;
     const places = saidLatest<string>(before, has);

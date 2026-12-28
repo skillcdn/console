@@ -39,6 +39,7 @@ import {
   discordSaidOf,
   discordToCome,
   discordWriterOf,
+  wordsAmong,
 } from "./discord-message.js";
 import { DISCORD_OUTSIDE, discordTaken } from "./discord-outsiders.js";
 import {
@@ -163,25 +164,6 @@ export function discordWakeOf(
 /** Whether a message is the bot's own. */
 export const mine = (message: DiscordMessage, me: string): boolean =>
   message.author?.id === me && !message.author.webhook;
-
-/**
- * A message's words as a wake carries them among others, before the message that woke or
- * gathered: what hangs under it is marked in the words and not carried, and the agent reads it
- * with the command. `own` is the agent's own account, whose name is not shown to it.
- */
-export function wordsAmong(message: DiscordMessage, own?: string): string {
-  const said = discordSaidOf(message.shown, own);
-  return [
-    said.words,
-    ...said.under.map((one) =>
-      one.passedOn
-        ? "[a message passed on, not carried in this wake]"
-        : "[what Discord shows under it, not carried in this wake]",
-    ),
-  ]
-    .filter((part) => part !== "")
-    .join("\n");
-}
 
 /**
  * An earlier message as a wake carries it: a line of the source's own that says how long before

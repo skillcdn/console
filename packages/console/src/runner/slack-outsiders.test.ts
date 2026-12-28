@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
+import { restRunnerWakeSchema } from "../schemas.js";
 import { wakeTextOf } from "./message.js";
-import { direct, fakeHost, MEMBER, message, payload, run, TOM, wholeOf } from "./testing/slack.js";
+import { KEPT_LISTENED } from "./messenger-gap.js";
+import {
+  direct,
+  fakeHost,
+  MEMBER,
+  message,
+  payload,
+  run,
+  TOM,
+  wholeOf,
+  wrote,
+} from "./testing/slack.js";
 import type { WakeAccount, WakeHost, WakeWriter } from "./types.js";
 
 // The `slack` wake source: who wrote decides whether what is said to the account wakes it at
@@ -74,6 +86,53 @@ describe("the slack wake source, of who wrote (ADR-0354)", () => {
     };
   const keysOf = (host: { raised: readonly { key: string }[] }): string[] =>
     host.raised.map((wake) => wake.key);
+  const HELLO = { type: "hello", num_connections: 1 };
+  /** The messenger, as it answers a read after a while in which nothing listened: the conversations the account is in, and what was written in each. */
+  const slackOf =
+    (by: { conversations: unknown[]; messages: Record<string, Record<string, unknown>[]> }) =>
+    (url: URL): unknown => {
+      const method = url.pathname.replace("/api/", "");
+      if (method === "users.info") {
+        const user = url.searchParams.get("user") ?? "";
+        return { ok: true, user: { id: user, is_restricted: user === GUEST } };
+      }
+      if (method === "auth.test") {
+        return { ok: true, user_id: MEMBER, team_id: "T0ACME" };
+      }
+      if (method === "users.conversations") {
+        return { ok: true, channels: by.conversations };
+      }
+      const oldest = url.searchParams.get("oldest");
+      const latest = url.searchParams.get("latest");
+      const thread = url.searchParams.get("ts");
+      const all = by.messages[url.searchParams.get("channel") ?? ""] ?? [];
+      const ends = url.searchParams.get("inclusive") === "true";
+      const within = (one: Record<string, unknown>): boolean =>
+        (oldest === null || String(one.ts) > oldest || (ends && one.ts === oldest)) &&
+        (latest === null || String(one.ts) < latest || (ends && one.ts === latest));
+      return method === "conversations.replies"
+        ? {
+            ok: true,
+            messages: all.filter(
+              (one) => one.ts === thread || (one.thread_ts === thread && within(one)),
+            ),
+            has_more: false,
+          }
+        : {
+            ok: true,
+            messages: all
+              .filter(
+                (one) => (one.thread_ts === undefined || one.thread_ts === one.ts) && within(one),
+              )
+              .toReversed(),
+            has_more: false,
+          };
+    };
+  /** The runner's line of a read after a gap, from where it says what it raised. */
+  const gapLines = (log: readonly string[]): string[] =>
+    log
+      .filter((line) => line.includes("after nothing listened for a while"))
+      .map((line) => line.replace(/^.* threads?, /, ""));
 
   it("wakes at once for a supervisor, a member and a full member of the workspace, and gathers a guest and someone of another company", async () => {
     const asked: string[] = [];
@@ -245,6 +304,183 @@ describe("the slack wake source, of who wrote (ADR-0354)", () => {
     expect(keysOf(one)).toEqual([`slack:C0OPS:${root}`]);
     // Nothing of the thread waits for a hand-over: the wake carried it.
     expect(one.host.kept.get(`out:p:${EXT}/C0OPS:${root}`)).toBe(`0 - ${root} ${root}`);
+  });
+
+  it("hands over what a guest typed without a character the console takes in no text, and a message passed on by its mark", async () => {
+    const clock = clockAt(T0);
+    const one = fakeHost({
+      member: TOKEN,
+      now: clock.now,
+      arrives: [
+        // A family joined by U+200D and a space of no width: neither shows, and the console takes neither.
+        event(dm(GUEST, 1, { text: "hello \u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200B" })),
+        // A message passed on, with no word typed beside it.
+        event(
+          dm(GUEST, 2, {
+            text: "",
+            attachments: [{ is_share: true, text: "The plan, as it stood.", author_id: "U0ELSE" }],
+          }),
+        ),
+        clock.pass(30),
+      ],
+      read: members(),
+      writers: told,
+    });
+    await run(one.host);
+    expect(keysOf(one)).toEqual(["slack:outside"]);
+    const text = wakeTextOf(wholeOf(one.raised[0]));
+    expect(
+      restRunnerWakeSchema.safeParse({
+        kind: "wake",
+        source: "messenger",
+        key: "slack:outside",
+        text,
+      }).success,
+    ).toBe(true);
+    expect(text).toContain("> hello \u{1F468}\u{1F469}\u{1F467}");
+    expect(text).toContain("> [a message passed on, not carried in this wake]");
+    expect(text).not.toContain("The plan, as it stood.");
+  });
+
+  it("after a while in which nothing listened, wakes for what a supervisor said though a guest wrote after them, and gathers the guest's", async () => {
+    const minute = (minutes: number): string => at(minutes * 60);
+    for (const words of [[], [{ writer: GUEST, how: "off" as const, at: 0 }]]) {
+      const clock = clockAt(T0 + 180 * MINUTE);
+      const one = fakeHost({
+        member: TOKEN,
+        now: clock.now,
+        kept: new Map([[KEPT_LISTENED, String(T0)]]),
+        arrives: [HELLO, clock.pass(31), () => undefined, clock.pass(31), () => undefined],
+        read: slackOf({
+          conversations: [{ id: "G0TEAM", is_mpim: true }],
+          messages: {
+            G0TEAM: [
+              wrote(minute(60), TOM, "Stop the release now.", { team: "T0ACME" }),
+              wrote(minute(61), GUEST, "ok thanks", { team: "T0ACME" }),
+            ],
+          },
+        }),
+        writers: told,
+      });
+      const host: WakeHost = { ...one.host, writerWords: () => words };
+      await run(host);
+      // The supervisor's message wakes, whoever wrote last there.
+      expect(keysOf(one)).toEqual(
+        words.length === 0
+          ? [`slack:G0TEAM:${minute(60)}`, "slack:outside"]
+          : [`slack:G0TEAM:${minute(60)}`],
+      );
+      expect(wakeTextOf(wholeOf(one.raised[0]))).toContain("Stop the release now.");
+      // And the runner's line says what became of each, by its count.
+      expect(gapLines(one.log)).toEqual([
+        words.length === 0
+          ? "1 wake raised, 1 message gathered by who wrote, for the hand-over"
+          : "1 wake raised, 1 message left by the account's word of who wrote",
+      ]);
+      if (words.length === 0) {
+        expect(wakeTextOf(wholeOf(one.raised[1]))).toContain(
+          `the member ${GUEST}, outside the console, 1 message in the group conversation G0TEAM`,
+        );
+      }
+    }
+  });
+
+  it("after such a while, gathers every direct message a guest wrote, and says no wake raised for them", async () => {
+    const clock = clockAt(T0 + 180 * MINUTE);
+    const one = fakeHost({
+      member: TOKEN,
+      now: clock.now,
+      kept: new Map([[KEPT_LISTENED, String(T0)]]),
+      // The read is over a moment after the connection stands: the interval runs from then.
+      arrives: [HELLO, clock.pass(31), () => undefined, clock.pass(31), () => undefined],
+      read: slackOf({
+        conversations: [{ id: "D0GUEST", is_im: true }],
+        messages: {
+          D0GUEST: [1, 2, 3, 4, 5].map((n) =>
+            wrote(at((60 + n) * 60), GUEST, `Question ${n}`, { team: "T0ACME" }),
+          ),
+        },
+      }),
+      writers: told,
+    });
+    await run(one.host);
+    expect(keysOf(one)).toEqual(["slack:outside"]);
+    const text = wakeTextOf(wholeOf(one.raised[0]));
+    expect(text).toContain("Gathered from Slack: 5 messages of 1 writer said to you");
+    expect(text).toContain("the first and the latest 2 of them here");
+    for (const carried of ["Question 1", "Question 4", "Question 5"]) {
+      expect(text).toContain(`> ${carried}`);
+    }
+    expect(gapLines(one.log)).toEqual([
+      "0 wakes raised, 5 messages gathered by who wrote, for the hand-over",
+    ]);
+  });
+
+  it("after such a while, raises one wake for what a guest wrote where the account answered within the hour, and counts one", async () => {
+    const clock = clockAt(T0 + 180 * MINUTE);
+    const one = fakeHost({
+      member: TOKEN,
+      now: clock.now,
+      kept: new Map([
+        [KEPT_LISTENED, String(T0)],
+        // The account wrote there ten minutes ago, as the run before this one kept it.
+        ["out:o:D0GUEST", String(T0 + 170 * MINUTE)],
+      ]),
+      arrives: [HELLO, clock.pass(1), () => undefined],
+      read: slackOf({
+        conversations: [{ id: "D0GUEST", is_im: true }],
+        messages: {
+          D0GUEST: [171, 172, 173].map((minutes) =>
+            wrote(at(minutes * 60), GUEST, `Answer ${minutes}`, { team: "T0ACME" }),
+          ),
+        },
+      }),
+      writers: told,
+    });
+    await run(one.host);
+    // Three messages that would each have woken at once: the latest wakes, and carries the others.
+    expect(keysOf(one)).toEqual([`slack:D0GUEST:${at(173 * 60)}`]);
+    const text = wakeTextOf(wholeOf(one.raised[0]));
+    for (const carried of ["Answer 171", "Answer 172", "Answer 173"]) {
+      expect(text).toContain(carried);
+    }
+    // One wake of the writer's twenty an hour, and of the day's hundred.
+    expect(one.host.kept.get(`out:w:${GUEST}`)).toMatch(/^[0-9]+ 3 1 [0-9]+ 1 0 -$/);
+    expect(one.host.kept.get("out:day")).toMatch(/^[0-9]+ 3 1 0 0$/);
+    expect(gapLines(one.log)).toEqual(["1 wake raised"]);
+  });
+
+  it("raises, of what a hand-over of a channel found said to the agent, what a supervisor wrote though someone outside wrote after them", async () => {
+    const clock = clockAt(T0);
+    const one = fakeHost({
+      member: TOKEN,
+      now: clock.now,
+      // A channel written in since it was last handed over: read at the interval.
+      kept: new Map([
+        ["gathered", at(0)],
+        ["fresh:C0OPS", at(-1000)],
+      ]),
+      arrives: [clock.pass(60), () => undefined],
+      read: slackOf({
+        conversations: [],
+        messages: {
+          C0OPS: [
+            wrote(at(-900), KIM, "Shipping at noon.", { team: "T0ACME" }),
+            // Two that name the account, of which no event came.
+            wrote(at(-800), TOM, `<@${MEMBER}> stop the release`, { team: "T0ACME" }),
+            wrote(at(-700), EXT, `<@${MEMBER}> hello`, { team: "T0OTHER", user_team: "T0OTHER" }),
+          ],
+        },
+      }),
+      writers: told,
+    });
+    await run(one.host);
+    // The supervisor's wakes; the other's is counted, and handed over with what outsiders wrote.
+    expect(keysOf(one)).toEqual([`slack:C0OPS:${at(-800)}`, "slack:outside"]);
+    expect(wakeTextOf(wholeOf(one.raised[0]))).toContain("stop the release");
+    expect(wakeTextOf(wholeOf(one.raised[1]))).toContain(
+      `the member ${EXT} of another workspace (T0OTHER), outside the console, 1 message in the thread ${at(-700)} of the channel C0OPS`,
+    );
   });
 
   it("gathers nothing on a host that says no moment, which hands nothing over", async () => {

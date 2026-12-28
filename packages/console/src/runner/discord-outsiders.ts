@@ -1,8 +1,9 @@
 import type { DiscordHeard } from "./discord-event.js";
-import { discordAccountsOf, discordWriterOf } from "./discord-message.js";
+import { discordAccountsOf, discordWriterOf, wordsAmong } from "./discord-message.js";
 import { isSnowflake, momentOfSnowflake, snowflakeBefore } from "./discord-rest.js";
 import {
   consoleStands,
+  type OutsideQuiet,
   type OutsiderShape,
   type OutsiderTaken,
   outsidersOf,
@@ -84,6 +85,46 @@ export async function discordTaken(
       : where.thread
         ? `the thread ${where.id}`
         : `the channel ${where.id}`,
-    words: typeof message.shown.content === "string" ? message.shown.content : "",
+    // As a wake carries a message among others: its words without what the console takes in
+    // no text, and a mark for a file, a sticker and what hangs under it.
+    words: wordsAmong(message, heard.me),
   });
+}
+
+/**
+ * Of what a read found said to the agent in a place and a wake is owed still, the one that
+ * wakes (ADR-0354): each is taken by who wrote it, the oldest first, as an event of it would
+ * have been, so that whoever outside wrote last there hides nobody's message. What someone
+ * outside wrote is held for the hand-over, each one counted, or left by the account's word
+ * (`quiet` says which, by the message's id); the latest of the others wakes, and where several
+ * of an outsider's would each have woken at once, the one wake carries the earlier ones and
+ * counts once. Nothing where there is nothing to take by who wrote: the read's own choice
+ * wakes as it did, on a host that hands nothing over say.
+ */
+export async function discordWakesAmong(
+  host: WakeHost,
+  ones: readonly DiscordHeard[],
+  servers: readonly string[],
+  reading: AbortSignal,
+  quiet: OutsideQuiet,
+): Promise<{ readonly wakes: DiscordHeard | undefined } | undefined> {
+  if (host.now === undefined || ones.length === 0) {
+    return undefined;
+  }
+  const outside = outsidersOf(host, DISCORD_OUTSIDE);
+  let wakes: DiscordHeard | undefined;
+  let settled: string | undefined;
+  for (const one of ones) {
+    const how = await discordTaken(host, one, servers, reading);
+    if (how === "held" || how === "left") {
+      quiet.set(one.message.id, how === "held" ? "gathered" : "left");
+      continue;
+    }
+    if (settled !== undefined) {
+      outside.folded(settled);
+    }
+    settled = how === "settle" ? one.message.author?.id : undefined;
+    wakes = one;
+  }
+  return { wakes };
 }

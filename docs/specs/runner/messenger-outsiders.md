@@ -18,6 +18,11 @@ It holds for `slack` and `discord` alike, through one module (`messenger-outside
 
   The account's own word of a writer comes before every row but the first ([ADR-0355](../../adr/messenger.md), "The account's word of a writer" below).
   A message whose wake would wait anyway ([ADR-0214](../../adr/decisions-and-notifications.md)), said to others in a thread the account follows, waits as before and is counted nowhere, unless the account said `--gathered` or `--off` of its writer.
+- **What a read finds is taken message by message.**
+  After a while in which nothing listened ([Wake sources](wake-sources.md), "One wake a place"), and where a gathering's read finds what was said to the account, each message a wake is owed still is taken by its writer, the oldest first, as an event of it would have been.
+  An outsider's is counted and held for the hand-over, every one, or left by the account's word; the latest of the others is the place's one wake, whoever wrote last there.
+  Several of an outsider's that would each have woken at once are that one wake, and count once.
+  The runner's line of the read says what became of them after its wakes: `..., 1 wake raised, 5 messages gathered by who wrote, for the hand-over`, or `..., 1 message left by the account's word of who wrote`.
 - **Who a writer is.**
   The console is asked first, as for a wake's own line ([ADR-0164](../../adr/messenger.md)), once for both, and within one wait of five seconds: a supervisor, a member, nobody it knows, or nothing.
   It says nothing where no plugin told it whose the accounts of that workspace or server are, or where it did not answer: such a writer wakes at once, so a workspace that says nothing of its messenger's accounts is woken as it was.
@@ -65,8 +70,13 @@ It holds for `slack` and `discord` alike, through one module (`messenger-outside
   Its first line says how many messages of how many writers, that none of them woke the account, that an answer makes a place live for an hour, and the command that takes a writer otherwise.
   Then a line a place, direct conversations first: who wrote, how many messages, in which place, when the first came, and the command that reads there (`console agent messages <source>:<place>`).
   Under it the beginning of the first message and of the latest two, three hundred characters each at the most, each with how long ago it came and its id; a longer one says how long it is.
+  The words are taken as a wake carries a message among others: without a character the console takes in no text, and with a mark for a file, a sticker and what hangs under the message (`[a message passed on, not carried in this wake]`).
   What does not fit in a wake is counted in a last line (`And 12 messages more, not named here`).
   A thousand messages of one writer in one place are one wake of under two thousand characters.
+- **A hand-over the console refuses as it is written is never sent again as it is.**
+  Where the console answers that the wake is not valid (a status of 400, 413 or 422: never an outage, and never a wake too many within the hour), the same goes up once more as counts and places alone, its first line saying `The console took no wake with their words: they are here without them, to read where each line says.`
+  What it held is let go whether the console takes that or refuses it too, and the runner writes a line each time: one message never stands in front of the others.
+  While the console is not there, everything waits as it stands, words and all.
 - **In a turn it is raised waiting.**
   A hand-over that falls due while a turn is under way is raised as a wake that waits ([ADR-0214](../../adr/decisions-and-notifications.md)): it is read with whatever wakes the account next, and costs no turn.
   The source looks a minute on, and then at every look, whether it is still held (`WakeHost.holds`); where it is and no turn is under way, a wake of one line brings it (`Gathered from Slack while you were at work: ...`).

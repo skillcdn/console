@@ -578,6 +578,26 @@ export function discordSaidOf(shown: DiscordShown, own?: string): Said {
 }
 
 /**
+ * A message's words as a wake carries them among others, before the message that woke or
+ * gathered, or in a hand-over of what outsiders wrote: what hangs under it is marked in the
+ * words and not carried, and the agent reads it with the command. `own` is the agent's own
+ * account, whose name is not shown to it.
+ */
+export function wordsAmong(message: Pick<DiscordMessage, "shown">, own?: string): string {
+  const said = discordSaidOf(message.shown, own);
+  return [
+    said.words,
+    ...said.under.map((one) =>
+      one.passedOn
+        ? "[a message passed on, not carried in this wake]"
+        : "[what Discord shows under it, not carried in this wake]",
+    ),
+  ]
+    .filter((part) => part !== "")
+    .join("\n");
+}
+
+/**
  * Who wrote a message, as a line of the source's says it: the account by its id, never by a
  * name, since an agent goes by the account (ADR-0160); `through an app` for an app's bot, as an
  * agent account's is; and what was posted through a webhook as an app's, in nobody's name.

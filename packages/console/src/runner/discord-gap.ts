@@ -24,6 +24,7 @@ import {
   keepFollowed,
 } from "./discord-kept.js";
 import { type DiscordMessage, discordMessageOf } from "./discord-message.js";
+import { discordWakesAmong } from "./discord-outsiders.js";
 import {
   DISCORD_CHANNEL,
   DISCORD_READ_MOST,
@@ -54,6 +55,7 @@ import {
   saidLatest,
   sharedOut,
 } from "./messenger-gap.js";
+import { type OutsideQuiet, quietSaid } from "./messenger-outsiders.js";
 import type { WakeQueue } from "./messenger-queue.js";
 import { stretchOf } from "./messenger-words.js";
 import type { WakeHost } from "./types.js";
@@ -295,6 +297,8 @@ export interface DiscordLeft {
   /** What was said to the agent, by place (`saidLatest`), and the places that are owed no wake any more: raised, or nothing to raise. */
   readonly places: ReturnType<typeof saidLatest<DiscordHeard>>;
   readonly handed: Set<string>;
+  /** The messages it raised no wake for by who wrote them (ADR-0354), each by its id: what the runner's line counts. */
+  readonly quiet: OutsideQuiet;
   /**
    * The places a message of the gap has the account follow from there on, a channel or a thread
    * it was named in: the one wake of the place says so, whichever message of it wakes, since the
@@ -427,10 +431,13 @@ export async function sweepDiscordGap(
       asked: new Set(),
       answers: new Map(),
       lasting: new Map(),
-      places: saidLatest<DiscordHeard>(snowflakeBefore, (one) =>
-        discordHas(host.kept, one, state.awaited),
+      places: saidLatest<DiscordHeard>(
+        snowflakeBefore,
+        (one) => discordHas(host.kept, one, state.awaited),
+        (one) => one.message.author?.id,
       ),
       handed: new Set(),
+      quiet: new Map(),
       begun: new Map(),
       counts: {
         direct: 0,
@@ -632,56 +639,74 @@ export async function sweepDiscordGap(
       left.handed.add(place);
       return;
     }
-    const heard = { ...latest, begins: latest.begins ?? left.begun.get(place) };
     if (untaken || tried >= GAP_WAKES) {
       return;
     }
     tried += 1;
     // What this sweep judged said to the agent there, which the wake's own read may not reach.
     const judged = new Set(left.places.woke(place));
-    const outcome: { late: boolean | "unread" } = { late: false };
+    const outcome: { late: boolean | "unread"; quiet: boolean; woke?: DiscordHeard } = {
+      late: false,
+      quiet: false,
+    };
     const has = await raisedInTurn(
       host,
       running.queue,
       until,
       async (reading) => {
         // Heard on the connection meanwhile, and raised as that.
-        if (!owes(heard)) {
+        if (!owes(latest)) {
           return true;
         }
+        // Who wrote decides which message of the place wakes (ADR-0354): each owed one is
+        // taken as an event of it would have been, and the latest that wakes is raised. A
+        // place where only what waited stands is raised as it was.
+        const servers = [...state.servers.keys()];
+        const among = await discordWakesAmong(
+          host,
+          left.places.owed(place, owes),
+          servers,
+          reading,
+          left.quiet,
+        );
+        const wakes = among === undefined ? latest : among.wakes;
+        if (wakes === undefined) {
+          outcome.quiet = true;
+          return true;
+        }
+        const heard = { ...wakes, begins: wakes.begins ?? left.begun.get(place) };
+        outcome.woke = heard;
         // With the calls the pass began with, never the source's of now, which may be
         // another bot's by then: ended under the pass, they answer its read at no request.
-        outcome.late = await raiseDiscordWake(
-          host,
-          client,
-          heard,
-          [...state.servers.keys()],
-          reading,
-          state,
-          {
-            late: true,
-            // Why it comes late is said only where the watch knows that nothing listened
-            // then, and never of a message heard whose wake was not taken.
-            unheard: told.unheard?.(heard.message.at, left.ahead ?? 0) === true,
-            said: [...judged],
-            // While a pass is to come, a read of what was said before that fails for now
-            // raises nothing yet. Neither does one that says no token of the account's is
-            // taken, at the last pass either: the pass stops as at any asking of its.
-            patient: (read) => bars(read) || (!last && forNow(read)),
-            toAgent: (message) =>
-              judged.has(message.id) ||
-              discordSaidInGap(running, message, heard.where.direct, left.ahead),
-          },
-        );
+        outcome.late = await raiseDiscordWake(host, client, heard, servers, reading, state, {
+          judged: among !== undefined,
+          late: true,
+          // Why it comes late is said only where the watch knows that nothing listened
+          // then, and never of a message heard whose wake was not taken.
+          unheard: told.unheard?.(heard.message.at, left.ahead ?? 0) === true,
+          said: [...judged],
+          // While a pass is to come, a read of what was said before that fails for now
+          // raises nothing yet. Neither does one that says no token of the account's is
+          // taken, at the last pass either: the pass stops as at any asking of its.
+          patient: (read) => bars(read) || (!last && forNow(read)),
+          toAgent: (message) =>
+            judged.has(message.id) ||
+            discordSaidInGap(running, message, heard.where.direct, left.ahead),
+        });
         return outcome.late === true;
       },
       // The bot is shown as typing once the wake went up, never for one that comes back unread.
-      () => running.shows(heard, false),
+      () => running.shows(latest, false),
     );
-    if (has && outcome.late === true) {
+    if (has && outcome.quiet) {
+      // Every message owed there is held for the hand-over of what outsiders wrote, or left
+      // by the account's word: the place is owed no wake, and none was raised.
+      left.handed.add(place);
+      tried -= 1;
+    } else if (has && outcome.late === true) {
       left.handed.add(place);
       counts.raised += 1;
-      running.types(heard);
+      running.types(outcome.woke ?? latest);
     } else if (has) {
       // It woke by its own event meanwhile, which is no try of this pass: the place's wake is
       // the latest before it that is owed one, where any is.
@@ -1209,7 +1234,7 @@ export async function sweepDiscordGap(
       only
         ? `${what} (a thread followed before the source knew so, or a wake the console did not take)`
         : `what was written in the last ${stretchOf(Math.max(0, (host.now?.() ?? 0) - pass.since) / 1000)}, after nothing listened for a while`
-    }: ${counted(counts.direct, "direct conversation")}, ${counted(counts.channel, "channel")} and ${counted(counts.thread, "thread")}, ${counted(counts.raised, "wake")} raised${
+    }: ${counted(counts.direct, "direct conversation")}, ${counted(counts.channel, "channel")} and ${counted(counts.thread, "thread")}, ${counted(counts.raised, "wake")} raised${quietSaid(left.quiet)}${
       leftovers.length === 0 ? "" : `; not read: ${leftovers.join(", ")}`
     }${counts.longer === 0 ? "" : `; ${counts.longer} longer than a sweep reads`}${
       more

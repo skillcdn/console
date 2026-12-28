@@ -24,7 +24,9 @@ import {
   discordMessageOf,
   discordToCome,
   discordWriterOf,
+  wordsAmong,
 } from "./discord-message.js";
+import { discordWakesAmong } from "./discord-outsiders.js";
 import {
   DISCORD_CHANNEL,
   type DiscordClient,
@@ -36,7 +38,7 @@ import {
   snowflakeAt,
   snowflakeBefore,
 } from "./discord-rest.js";
-import { mine, raiseDiscordWake, wordsAmong } from "./discord-wake.js";
+import { mine, raiseDiscordWake } from "./discord-wake.js";
 import { gapSince, gapSpan, saidLatest } from "./messenger-gap.js";
 import {
   fewOf,
@@ -419,7 +421,11 @@ export async function raiseDiscordGathered(
     // which carries what was said before it, with the line that says it comes late where it
     // was written a minute ago or longer. Where the console does not take one, nothing is
     // handed over this time, and every note stays.
-    const saidTo = saidLatest<DiscordHeard>(snowflakeBefore);
+    const saidTo = saidLatest<DiscordHeard>(
+      snowflakeBefore,
+      () => false,
+      (one) => one.message.author?.id,
+    );
     for (const one of gathered.said) {
       take(one.message, one.type, (heard) =>
         saidTo.said(heard.where.id, one.message.id, heard, heard.waits),
@@ -434,7 +440,21 @@ export async function raiseDiscordGathered(
       // The latest there that is owed a wake, as the read after a gap chooses it: one that
       // woke already, or that a wake counted as said to the agent, leaves the wake to the
       // latest before it that the agent has nothing of.
-      const heard = saidTo.of(place, (one) => !discordHas(host.kept, one, state.awaited));
+      const owes = (one: DiscordHeard): boolean => !discordHas(host.kept, one, state.awaited);
+      const latest = saidTo.of(place, owes);
+      if (latest === undefined) {
+        continue;
+      }
+      // Each owed one there is taken by who wrote it (ADR-0354), and the latest that wakes is
+      // raised: what someone outside wrote is held for the hand-over, or left.
+      const taken = await discordWakesAmong(
+        host,
+        saidTo.owed(place, owes),
+        servers,
+        reading,
+        new Map(),
+      );
+      const heard = taken === undefined ? latest : taken.wakes;
       if (heard === undefined) {
         continue;
       }
@@ -444,6 +464,7 @@ export async function raiseDiscordGathered(
       let has: boolean | "unread";
       try {
         has = await raiseDiscordWake(host, client, heard, servers, reading, state, {
+          judged: taken !== undefined,
           late: discordNow(host.now?.() ?? now) - heard.message.at >= LATE_FROM_MS,
           said: [...judged],
           met,

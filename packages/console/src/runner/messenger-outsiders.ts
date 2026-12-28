@@ -1,5 +1,5 @@
 import { MAX_SIGNAL_LENGTH } from "../limits.js";
-import { firstOf } from "../text.js";
+import { firstOf, withoutForbiddenCodePoints } from "../text.js";
 import { wakeTextOf } from "./message.js";
 import { GATHER_MARGIN } from "./messenger-gather.js";
 import { GATHER_LEAST_MS } from "./messenger-queue.js";
@@ -253,6 +253,8 @@ interface Memory {
   readonly settling: Map<string, Settling>;
   /** When the source last handed over or first listened, where nothing is kept of outsiders yet. */
   marked: number | undefined;
+  /** Whether the console refused a hand-over as it was written: the next goes up without the words. */
+  wordless: boolean;
   /** What the console answered of an account a moment ago, for the wake that follows the asking. */
   readonly answered: Map<string, { readonly answer: WakeWriter; readonly until: number }>;
 }
@@ -277,6 +279,7 @@ function memoryOf(kept: object): Memory {
     quiet: new Map(),
     settling: new Map(),
     marked: undefined,
+    wordless: false,
     answered: new Map(),
   };
   MEMORY.set(kept, memory);
@@ -293,6 +296,23 @@ function remember<Value>(map: Map<string, Value>, name: string, value: Value): v
     }
     map.delete(oldest);
   }
+}
+
+/**
+ * Whether the console refused a wake as it is written, and why by its code: its schema's
+ * answer, which the same text meets again however often it is sent. An outage is none, nor a
+ * wake that is one too many within the hour.
+ */
+function refusedAsWritten(error: unknown): string | undefined {
+  const { status, code } =
+    typeof error === "object" && error !== null
+      ? (error as { status?: unknown; code?: unknown })
+      : {};
+  return status === 400 || status === 413 || status === 422
+    ? typeof code === "string"
+      ? code
+      : String(status)
+    : undefined;
 }
 
 type OutsiderHost = Pick<WakeHost, "kept"> &
@@ -324,6 +344,12 @@ export interface Outsiders {
   quiet(writer: string): boolean;
   /** Takes a message said to the agent: counts it, and says whether it wakes (`OutsiderTaken`). */
   take(written: OutsiderWritten): OutsiderTaken;
+  /**
+   * A wake at once of a writer's went up as part of a later one, which carries its message
+   * among what was said before: its count is taken back, so that several messages one wake
+   * brought cost the writer's bound, and the day's, one wake.
+   */
+  folded(writer: string): void;
   /** The account wrote in a place: what is written there wakes at once for a while, and nothing waits there. */
   own(place: string, at: number): void;
   /** A wake brought the agent what was said in a place up to a message: that waits no more. */
@@ -351,6 +377,21 @@ export interface Outsiders {
   look(host: Pick<WakeHost, "raise" | "log">): Promise<void>;
   /** The day's counts. */
   counts(): OutsideCounts;
+}
+
+/**
+ * How a message a read found was taken where it raised no wake (ADR-0354), by a name of the
+ * source's own for the message: gathered for the hand-over, or left by the account's word.
+ */
+export type OutsideQuiet = Map<string, "gathered" | "left">;
+
+/** What a read's line of the runner says after its wakes of the messages it raised none for, by who wrote them. */
+export function quietSaid(quiet: ReadonlyMap<string, "gathered" | "left">): string {
+  const all = [...quiet.values()];
+  const gathered = all.filter((how) => how === "gathered").length;
+  const left = all.length - gathered;
+  const counted = (count: number): string => `${count} message${count === 1 ? "" : "s"}`;
+  return `${gathered === 0 ? "" : `, ${counted(gathered)} gathered by who wrote, for the hand-over`}${left === 0 ? "" : `, ${counted(left)} left by the account's word of who wrote`}`;
 }
 
 /** The key a hand-over is raised under: it names no place. */
@@ -444,7 +485,14 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
   const counted = (count: number, what: string): string =>
     `${count} ${what}${count === 1 ? "" : "s"}`;
 
-  const self: Outsiders = {
+  const self: Outsiders & {
+    /**
+     * Hands over what waits, in one wake, once: answers why where the console refused the wake
+     * as it is written (`refusedAsWritten`), and nothing where it took it, where nothing
+     * waits, or where it was not there, which leaves everything as it waits.
+     */
+    handOnce(raiser: Pick<WakeHost, "raise" | "log">): Promise<{ readonly refused?: string }>;
+  } = {
     word,
     stood: (writer) => {
       const was = memory.stands.get(writer);
@@ -540,10 +588,14 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
         last: message,
         held: message,
       });
-      const cut = written.words.length > BEGINNING ? written.words.length : 0;
+      // Held without what the console takes in no text, a character that does not show say,
+      // whichever source hands the words: one left in would have the console refuse the
+      // hand-over whole, and every other writer's message with it.
+      const words = withoutForbiddenCodePoints(written.words, true);
+      const cut = words.length > BEGINNING ? words.length : 0;
       const begun: Begun = {
         message,
-        words: cut === 0 ? written.words : `${firstOf(written.words, BEGINNING)}…`,
+        words: cut === 0 ? words : `${firstOf(words, BEGINNING)}…`,
         cut,
       };
       const held = (count === 1 ? undefined : memory.begun.get(name)) ?? {
@@ -558,6 +610,7 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
       remember(memory.begun, name, held);
       return taken("held");
     },
+    folded: uncount,
     own(place, at) {
       if (!shape.place(place)) {
         return;
@@ -630,10 +683,43 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
       }
     },
     async handOver(raiser) {
+      const went = await self.handOnce(raiser);
+      if (went.refused === undefined) {
+        return;
+      }
+      // What the console refuses as it is written it refuses again: never tried a second time
+      // as it is, it goes up once more as counts and places alone, and is let go whether the
+      // console takes that or refuses it too. One message stands in front of no other.
+      raiser.log(
+        `what ${shape.source} gathered of outsiders was refused by the console as it is written (${went.refused}): it is handed over once more without their words`,
+      );
+      for (const { name } of places()) {
+        memory.begun.delete(name);
+      }
+      memory.wordless = true;
+      const again = await self.handOnce(raiser);
+      if (again.refused === undefined) {
+        return;
+      }
+      let gone = numberAt(REST);
+      for (const { name, one } of places()) {
+        if (one.count > 0) {
+          gone += one.count;
+          keepPlace(name, { ...one, count: 0, first: NONE });
+        }
+      }
+      kept.delete(REST);
+      kept.delete(LEFT);
+      memory.wordless = false;
+      raiser.log(
+        `what ${shape.source} gathered of outsiders was refused by the console without their words too (${again.refused}): ${counted(gone, "message")} ${gone === 1 ? "is" : "are"} let go, to read at the messenger`,
+      );
+    },
+    async handOnce(raiser) {
       const waiting = places().filter(({ one }) => one.count > 0);
       const rest = numberAt(REST);
       if (waiting.length === 0 && rest === 0) {
-        return;
+        return {};
       }
       // A direct conversation first, where nobody else answers; then whoever waited longest.
       const direct = (place: string): boolean => memory.where.get(place)?.direct === true;
@@ -644,8 +730,11 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
       );
       const messages = order.reduce((sum, { one }) => sum + one.count, 0) + rest;
       const writers = new Set(order.map(({ writer }) => writer)).size;
+      const wordless = memory.wordless
+        ? " The console took no wake with their words: they are here without them, to read where each line says."
+        : "";
       const first: WakePart = {
-        says: `Gathered from ${shape.messenger}: ${counted(messages, "message")} of ${counted(writers, "writer")} said to you since the last time, none of which woke you: people outside the console, and whoever you take so. Where you answer, what is written wakes you at once for an hour after. To take a writer otherwise: console agent hear ${shape.source}:<account> --now | --gathered | --off`,
+        says: `Gathered from ${shape.messenger}: ${counted(messages, "message")} of ${counted(writers, "writer")} said to you since the last time, none of which woke you: people outside the console, and whoever you take so.${wordless} Where you answer, what is written wakes you at once for an hour after. To take a writer otherwise: console agent hear ${shape.source}:<account> --now | --gathered | --off`,
       };
       const lineOf = ({ writer, place, one }: (typeof order)[number], here: string): WakePart => ({
         says: `${memory.who.get(writer) ?? shape.who(writer)}, ${counted(one.count, "message")} in ${memory.where.get(place)?.says ?? shape.where(place)}, ${
@@ -722,17 +811,22 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
       // product takes a message within one, and otherwise with whatever wakes it next.
       const waits = host.atWork?.() === true && host.holds !== undefined;
       const key = outsidersKey(shape.source);
+      let refused: string | undefined;
       const took = await raiser
         .raise({ key, parts, ...(waits ? { waits: true } : {}) })
         .catch((error: unknown) => {
-          raiser.log(
-            `what ${shape.source} gathered of outsiders was not handed over (${error instanceof Error ? error.name : "error"})`,
-          );
+          refused = refusedAsWritten(error);
+          if (refused === undefined) {
+            raiser.log(
+              `what ${shape.source} gathered of outsiders was not handed over (${error instanceof Error ? error.name : "error"})`,
+            );
+          }
           return false;
         });
       if (!took) {
-        return;
+        return refused === undefined ? {} : { refused };
       }
+      memory.wordless = false;
       for (const { name, one } of order) {
         const is = placeOf(kept.get(name), shape);
         if (is === undefined) {
@@ -754,6 +848,7 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
         const day = dayOf();
         keepDay({ ...day, handed: day.handed + 1 });
       }
+      return {};
     },
     async look(raiser) {
       if (!kept.has(WAITED)) {
