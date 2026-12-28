@@ -13,7 +13,11 @@ interface Driver {
   readonly product: { readonly name: string; readonly tried: readonly string[] };
   /** What the installed product is and offers, asked without starting a session. */
   probe(): Promise<{ version: string | undefined; models: string[]; efforts: string[] }>;
-  /** Starts the product: resuming the conversation before where `resume` is given, with a model and an effort where they are. */
+  /**
+   * Starts the product: resuming the conversation before where `resume` is given, with a model and an effort where they are.
+   * `fresh` says that the conversation before was let go, at a reset or with a new day, and none named since: a driver whose settings name a conversation to begin from begins a new one all the same.
+   * `begunWith` is the model the conversation to go on with was begun with, where its driver said one as it named the conversation.
+   */
   start(options: StartOptions): DriverSession;
   /**
    * `imageFiles`: whether the product takes a picture by its path in the desk, where others take its bytes. `holdsTaken`: whether a message the driver said was taken
