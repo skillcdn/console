@@ -6,9 +6,9 @@ import {
   heldAwake,
   inALoginWords,
   lookAtMachine,
+  placeOf,
   standsInTheWay,
   systemPageWords,
-  worksAway,
 } from "./machine-check.js";
 import type { Ran, SetupMachine } from "./setup-machine.js";
 
@@ -121,11 +121,14 @@ describe("the look at a machine before a setup", () => {
         },
         cwd: ".",
       });
-      expect(worksAway(name), name).toBe(driver?.desk === "away");
+      expect(placeOf(name) !== undefined, name).toBe(driver?.desk === "away");
     }
-    expect(["claude-cloud", "codex-cloud"].map(worksAway)).toEqual([true, true]);
-    expect(worksAway(undefined)).toBe(false);
-    expect(worksAway("lathe")).toBe(false);
+    expect(["claude-cloud", "codex-cloud"].map((name) => placeOf(name)?.setting)).toEqual([
+      "cloud.session",
+      "cloud.environment",
+    ]);
+    expect(placeOf(undefined)).toBeUndefined();
+    expect(placeOf("lathe")).toBeUndefined();
   });
 
   it("looks for the binary of a driver whose product works elsewhere only where that driver is named", async () => {

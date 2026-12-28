@@ -101,7 +101,9 @@ import {
   runnerConfigOf,
 } from "../runner/config.js";
 import {
+  AWAY_HOOKS_FILE,
   awayDeskFiles,
+  awayHookMissing,
   DESK_FOLDER,
   deskFiles,
   deskServicesOf,
@@ -313,10 +315,10 @@ import {
   inALoginWords,
   lookAtMachine,
   type MachineLook,
+  placeOf,
   type SetupBrowser,
   standsInTheWay,
   systemPageWords,
-  worksAway,
 } from "./machine-check.js";
 import { nameGiven, nearLine, nearNames } from "./named.js";
 import type { NoticeStore } from "./notices.js";
@@ -9241,9 +9243,11 @@ async function settleDesk(
     look === undefined
       ? undefined
       : await settleSettings(io, client, { driver: look.driver, withoutLogin });
-  const away = worksAway(driver);
+  const place = placeOf(driver);
   const written: string[] = [];
-  for (const [path, body] of (away ? awayDeskFiles : deskFiles)({
+  /** What a settings file that is there already is to be given, where it is without the desk's hook. */
+  let missing: string | undefined;
+  for (const [path, body] of (place === undefined ? deskFiles : awayDeskFiles)({
     agent: { name: person.name ?? handle, handle, title: person.title ?? null },
     console: { url, workspace: workspace.name },
     services: deskServicesOf(workspace, handle),
@@ -9256,25 +9260,33 @@ async function settleDesk(
             // A browser is named where the product is started with one: under a driver that
             // takes nothing of the name, a desk that named one would read as having it, and
             // under one whose product works elsewhere none on this machine is the agent's.
-            ...(away
+            ...(place !== undefined
               ? { browser: "none" as const }
               : look.browser === undefined
                 ? {}
                 : { browser: look.browser }),
           },
+    place,
   })) {
     const file = machine.path(desk, path);
     if (!(await machine.exists(file))) {
       await machine.write(file, body, 0o644);
       written.push(path);
+    } else if (path === AWAY_HOOKS_FILE) {
+      missing = awayHookMissing((await machine.read(file)) ?? "");
     }
   }
   io.stdout(
     `A new desk is written at ${desk} (${written.join(", ")}). It is the agent's from now on: to edit and to push to its git host.\n`,
   );
-  if (away) {
+  if (place !== undefined) {
     io.stdout(
-      "Its product works on its provider's machines: push this desk to its git host, make the environment there as the desk's README.md says, and name the session in the account's settings (console agent settings --set cloud.session=<its address>).\n",
+      `Its product works on its provider's machines: push this desk to its git host, make the environment there as the desk's README.md says, and name the ${place.what} in the account's settings (console agent settings --set ${place.setting}=<${place.value}>).\n`,
+    );
+  }
+  if (missing !== undefined) {
+    io.stdout(
+      `The desk's ${AWAY_HOOKS_FILE} is there already, and is left as it is, with no hook that reports a turn: the account's record then holds nothing of what the agent does there. Add under its "hooks": ${missing}\n`,
     );
   }
   await settleDeskGit(io, machine, desk, url, person.login, deskRemoteOf(workspace, handle));

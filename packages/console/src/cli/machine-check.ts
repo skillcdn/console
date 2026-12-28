@@ -1,5 +1,6 @@
 import { HEADLESS_TOOL, headlessToolCommand, headlessToolKnowsWords } from "../runner/browser.js";
 import type { RunnerBrowser } from "../runner/config.js";
+import { type AwayPlace, CLAUDE_PLACE } from "../runner/desk.js";
 import { type SetupMachine, screenOf } from "./setup-machine.js";
 
 // What `console agent setup` looks for on a machine before it asks anyone to sign in (ADR-0140):
@@ -34,13 +35,14 @@ interface Product {
    */
   readonly named?: true | undefined;
   /**
-   * What the place the product works in needs, for a driver whose product works on a machine
-   * the runner cannot reach (ADR-0381): a setup sees none of it from here, says it once as a
-   * note, and stops for none of it. It is there for every driver that says `desk: "away"`
+   * The place the product works in, for a driver whose product works on a machine the runner
+   * cannot reach (ADR-0381): what a person makes there and the account's settings name, and
+   * what the place needs, of which a setup sees nothing from here: it says so once as a note,
+   * and stops for none of it. It is there for every driver that says `desk: "away"`
    * and for no other, since a setup makes no driver: a new desk under one is written from the
    * template of a desk away.
    */
-  readonly elsewhere?: string | undefined;
+  readonly elsewhere?: { readonly place: AwayPlace; readonly needs: string } | undefined;
 }
 
 export const PRODUCTS: readonly Product[] = [
@@ -81,8 +83,11 @@ export const PRODUCTS: readonly Product[] = [
     },
     named: true,
     // Nothing of the place was seen from here: what it needs is what the desk away is written for.
-    elsewhere:
-      "Claude Code works on its provider's machines under this driver, in a session a person makes at the product's page: name it as cloud.session in the account's settings. The console command is needed there too, with the agent account's own sign-in in CONSOLE_URL and CONSOLE_TOKEN: the README.md of a desk this setup writes says how the environment is made.",
+    elsewhere: {
+      place: CLAUDE_PLACE,
+      needs:
+        "Claude Code works on its provider's machines under this driver, in a session a person makes at the product's page: name it as cloud.session in the account's settings. The console command is needed there too, with the agent account's own sign-in in CONSOLE_URL and CONSOLE_TOKEN: the README.md of a desk this setup writes says how the environment is made.",
+    },
   },
   {
     // The same binary at work on its provider's machines (ADR-0382): it is the command that
@@ -97,14 +102,22 @@ export const PRODUCTS: readonly Product[] = [
     },
     named: true,
     // A thread begun with no environment named was read-only in the one real turn run so.
-    elsewhere:
-      "Codex works on its provider's machines under this driver. Name the environment it works in as cloud.environment in the account's settings: with none the product chooses one, and in the one turn that was tried so the agent could write no file there. The console command is needed there too, installed and signed in as the agent account: the agent's messages name its commands.",
+    elsewhere: {
+      place: {
+        what: "environment",
+        setting: "cloud.environment",
+        value: "the environment's id",
+        hooks: false,
+      },
+      needs:
+        "Codex works on its provider's machines under this driver. Name the environment it works in as cloud.environment in the account's settings: with none the product chooses one, and in the one turn that was tried so the agent could write no file there. The console command is needed there too, installed and signed in as the agent account: the agent's messages name its commands.",
+    },
   },
 ];
 
-/** Whether the product of a driver works away from the machine a setup is on: a new desk is then a desk away. */
-export const worksAway = (driver: string | undefined): boolean =>
-  PRODUCTS.some((product) => product.driver === driver && product.elsewhere !== undefined);
+/** The place the product of a driver works in, where that is not the machine a setup is on: a new desk is then a desk away. */
+export const placeOf = (driver: string | undefined): AwayPlace | undefined =>
+  PRODUCTS.find((product) => product.driver === driver)?.elsewhere?.place;
 
 /** The browsers a setup looks for, and the one for none: what a new desk may name from a setup. */
 export type SetupBrowser = Exclude<RunnerBrowser, "window">;
@@ -321,7 +334,7 @@ export async function lookAtMachine(
     }
   }
   if (found?.product.elsewhere !== undefined) {
-    notes.push(found.product.elsewhere);
+    notes.push(found.product.elsewhere.needs);
   }
   if (found !== undefined) {
     notes.push(

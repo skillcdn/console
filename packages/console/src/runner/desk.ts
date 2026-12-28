@@ -18,6 +18,27 @@ import { DEFAULT_RUNNER_CONFIG, type MACHINE_CONFIG_KEYS, type RunnerConfig } fr
 // by which a session there reports its turns (ADR-0391). `examples/agent-desk-away` is what it
 // writes for the same invented account, held equal to it by the same test.
 
+/**
+ * The place a person makes at the page of a product that works on its provider's machines, as a
+ * setup and the desk name it: what of it the account's settings name, and whether the product
+ * runs there the hooks the desk carries in `.claude/settings.json`.
+ */
+export interface AwayPlace {
+  readonly what: "session" | "environment";
+  /** The setting that names it, as `console agent settings --set` takes it, and what is said in its value's place. */
+  readonly setting: "cloud.session" | "cloud.environment";
+  readonly value: string;
+  readonly hooks: boolean;
+}
+
+/** The place of Claude Code: what a desk away is written for where nothing else is said. */
+export const CLAUDE_PLACE: AwayPlace = {
+  what: "session",
+  setting: "cloud.session",
+  value: "the session's address",
+  hooks: true,
+};
+
 export interface DeskInput {
   /** The account: what it is called, its handle, and what it does where a title says. */
   readonly agent: {
@@ -43,6 +64,8 @@ export interface DeskInput {
         readonly account: string | undefined;
       }[]
     | undefined;
+  /** For a desk away: the place its product works in, Claude Code's where left out. */
+  readonly place?: AwayPlace | undefined;
 }
 
 /**
@@ -91,7 +114,7 @@ const ROLE_WORDS_SEVERAL: Readonly<Record<string, string>> = {
 const listed = (names: readonly string[]): string =>
   names.length < 3 ? names.join(" and ") : `${names[0]} and ${names.length - 1} more`;
 
-function readme(input: DeskInput, away = false): string {
+function readme(input: DeskInput, place?: AwayPlace): string {
   const name = plain(input.agent.name);
   const title = input.agent.title === null ? "" : plain(input.agent.title);
   return `# ${name}'s desk
@@ -103,14 +126,14 @@ This repository is my desk: who I am, how I work, and whatever should outlive th
 - \`AGENTS.md\`: my instructions, read as they are by whichever agent product I run in.
 - \`CLAUDE.md\`: one line that points a product to them.
 - \`runner.json\`: what the runner takes of the machine it runs on. No secret is in it.
-${away ? "- `.claude/settings.json`: the hook that sends what a turn did to my record on the console, for Claude Code.\n" : ""}- \`records/\`: what I keep, in the shape that fits it.
+${place?.hooks === true ? "- `.claude/settings.json`: the hook that sends what a turn did to my record on the console, for Claude Code.\n" : ""}- \`records/\`: what I keep, in the shape that fits it.
 - \`web/\`: my pages, my own extension of the console's pages.
 - \`work/\`: the projects I work on, checked out here, and under \`work/inbox/\` the files a supervisor sent me; ignored by this repository.
 
 Of the last three, each is there once it is used.
 
 What I do is on the console's board, under my own name.
-${away ? awayPlace(input) : ""}`;
+${place === undefined ? "" : awayPlace(input, place)}`;
 }
 
 /**
@@ -119,12 +142,13 @@ ${away ? awayPlace(input) : ""}`;
  * in, since the command reads its sign-in from the two variables at every call; the second is
  * a place for a secret, and never the secret.
  */
-function awayPlace(input: DeskInput): string {
+function awayPlace(input: DeskInput, place: AwayPlace): string {
+  const session = place.what === "session";
   return [
     "",
     "## Where I work",
     "",
-    "I work in a checkout of this repository on a machine of my product's provider, and my runner, on a machine of its own, hands each message to my session there. A person makes that place once, at the product's page: an environment with this repository, and a session in it.",
+    `I work in a checkout of this repository on a machine of my product's provider, and my runner, on a machine of its own, hands each message to my ${session ? "session" : "product"} there. A person makes that place once, at the product's page: an environment with this repository${session ? ", and a session in it" : ""}.`,
     "",
     "The environment's setup script installs the console's command as a machine is made:",
     "",
@@ -141,10 +165,10 @@ function awayPlace(input: DeskInput): string {
     "",
     "The second is a secret: it is kept with the environment at the product's page, and never in this desk. The environment's network access reaches the console's address and the package registry.",
     "",
-    "The session's address is then said in my settings at the console, by me or by a supervisor:",
+    `${place.value.charAt(0).toUpperCase()}${place.value.slice(1)} is then said in my settings at the console, by me or by a supervisor:`,
     "",
     "```sh",
-    `console agent settings ${input.agent.handle} --set cloud.session=<the session's address>`,
+    `console agent settings ${input.agent.handle} --set ${place.setting}=<${place.value}>`,
     "```",
     "",
   ].join("\n");
@@ -338,28 +362,44 @@ export function deskFiles(input: DeskInput): ReadonlyMap<string, string> {
  * to the account's record (ADR-0391). It is given half a minute, and the turn ends whatever
  * it answers: the command never asks the product to go on.
  */
+const AWAY_COMMAND = "console agent record";
 const AWAY_HOOKS = {
   hooks: {
-    Stop: [{ hooks: [{ type: "command", command: "console agent record", timeout: 30 }] }],
+    Stop: [{ hooks: [{ type: "command", command: AWAY_COMMAND, timeout: 30 }] }],
   },
 };
+/** Where a product reads those hooks from, in the desk. */
+export const AWAY_HOOKS_FILE = ".claude/settings.json";
+
+/**
+ * What a settings file of the desk's own is to be given for a session there to report its turns,
+ * as the key and its value under its `hooks`; nothing where it names the command already.
+ */
+export function awayHookMissing(settings: string): string | undefined {
+  return settings.includes(AWAY_COMMAND)
+    ? undefined
+    : `"Stop": ${JSON.stringify(AWAY_HOOKS.hooks.Stop)}`;
+}
 
 /**
  * The files of a new desk away (ADR-0381), by their path in it: the desk's five, in the words
- * that hold where the product works on its provider's machines, and `.claude/settings.json`,
- * the one file `.gitignore` keeps of its folder. `runner.json` names no browser, since none on
- * the runner's machine is the agent's; the driver is the account's setting. Text, with a line
- * ending each.
+ * that hold where the product works on its provider's machines, and, for a product that reads
+ * its hooks from there, `.claude/settings.json`, the one file `.gitignore` keeps of its folder.
+ * `runner.json` names no browser, since none on the runner's machine is the agent's; the driver
+ * is the account's setting. Text, with a line ending each.
  */
 export function awayDeskFiles(input: DeskInput): ReadonlyMap<string, string> {
   const runner = input.runner ?? { ...DEFAULT_DESK_RUNNER, browser: "none" };
+  const place = input.place ?? CLAUDE_PLACE;
   return new Map([
-    ["README.md", readme(input, true)],
+    ["README.md", readme(input, place)],
     ["AGENTS.md", agents(input, true)],
     ["CLAUDE.md", "@AGENTS.md\n"],
     ["runner.json", `${JSON.stringify(runner, null, 2)}\n`],
-    [".gitignore", AWAY_GITIGNORE],
-    [".claude/settings.json", `${JSON.stringify(AWAY_HOOKS, null, 2)}\n`],
+    [".gitignore", place.hooks ? AWAY_GITIGNORE : GITIGNORE],
+    ...(place.hooks
+      ? ([[AWAY_HOOKS_FILE, `${JSON.stringify(AWAY_HOOKS, null, 2)}\n`]] as const)
+      : []),
   ]);
 }
 

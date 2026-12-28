@@ -662,6 +662,23 @@ describe("the template of a desk away", () => {
     expect(readme).toContain(
       "```sh\nconsole agent settings mira --set cloud.session=<the session's address>\n```",
     );
+    // For a product whose settings name an environment, and which reads no hooks of a desk: that
+    // is what a person makes and names, and the desk holds no file of hooks and speaks of none.
+    const other = awayDeskFiles({
+      ...MIRA,
+      place: {
+        what: "environment",
+        setting: "cloud.environment",
+        value: "the environment's id",
+        hooks: false,
+      },
+    });
+    expect([...other.keys()]).toEqual([...deskFiles(MIRA).keys()]);
+    expect(other.get(".gitignore")).toBe(deskFiles(MIRA).get(".gitignore"));
+    expect(other.get("README.md")).toContain(
+      "```sh\nconsole agent settings mira --set cloud.environment=<the environment's id>\n```",
+    );
+    expect(other.get("README.md")).not.toMatch(/session|\.claude/);
     // A name is written as text there too, and the desk's own README says none of it.
     expect(own).not.toContain("CONSOLE_TOKEN");
     expect(own).not.toContain(".claude/settings.json");

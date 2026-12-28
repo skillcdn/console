@@ -745,7 +745,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
         "A new desk is written at /Users/mira/desk (README.md, AGENTS.md, CLAUDE.md, runner.json, .gitignore, .claude/settings.json).",
       );
       expect(set.out()).toContain(
-        "Its product works on its provider's machines: push this desk to its git host, make the environment there as the desk's README.md says, and name the session in the account's settings (console agent settings --set cloud.session=<its address>).\n",
+        "Its product works on its provider's machines: push this desk to its git host, make the environment there as the desk's README.md says, and name the session in the account's settings (console agent settings --set cloud.session=<the session's address>).\n",
       );
       const at = (name: string): string => cloud.files.get(`/Users/mira/desk/${name}`) ?? "";
       // The driver is the account's setting (ADR-0385), and no browser of this machine is its.
@@ -761,6 +761,26 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       expect(at("AGENTS.md")).toContain("I commit and push before every turn ends");
       expect(at("README.md")).toContain(`CONSOLE_URL=${ORIGIN}\n`);
       expect(at("README.md")).not.toMatch(/cns_[a-z]_/);
+      expect(at("README.md")).toContain("--set cloud.session=<the session's address>\n");
+      // Under the driver whose settings name an environment, that is what is named, there and in
+      // the desk's README; its product reads no hooks of this desk, which holds none.
+      const codex = fakeMachine();
+      const environment = await consoleOf().cli([...LINE, "--driver", "codex-cloud"], {
+        machine: codex.machine,
+        store: memoryStore().store,
+      });
+      expect(environment.out()).toContain(
+        "A new desk is written at /Users/mira/desk (README.md, AGENTS.md, CLAUDE.md, runner.json, .gitignore).",
+      );
+      expect(environment.out()).toContain(
+        "make the environment there as the desk's README.md says, and name the environment in the account's settings (console agent settings --set cloud.environment=<the environment's id>).\n",
+      );
+      expect(environment.out()).not.toContain("cloud.session");
+      const place = codex.files.get("/Users/mira/desk/README.md") ?? "";
+      expect(place).toContain("--set cloud.environment=<the environment's id>\n");
+      expect(place).not.toContain("cloud.session");
+      expect(place).not.toContain(".claude/settings.json");
+      expect(codex.files.has("/Users/mira/desk/.claude/settings.json")).toBe(false);
       // The desk is written for the driver the account's settings name, where a supervisor said
       // one before: this machine has another product, and its browser is not the agent's.
       const before = consoleOf({
@@ -792,6 +812,33 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       expect(here.files.get("/Users/mira/desk/AGENTS.md")).toContain(
         "I commit and push when I finish something",
       );
+    });
+
+    it("says of a settings file the folder has already that no hook of the desk is in it, and what to add", async () => {
+      const own = '{ "model": "opus" }\n';
+      const HOOK =
+        '"Stop": [{"hooks":[{"type":"command","command":"console agent record","timeout":30}]}]';
+      for (const [text, says] of [
+        [own, true],
+        // One that runs the command already is as it is to be.
+        [`{ "hooks": { ${HOOK} } }\n`, false],
+      ] as const) {
+        const found = fakeMachine({
+          ran: (command) =>
+            command === "claude" ? { code: 0, out: "2.1.358 (Claude Code)\n", err: "" } : undefined,
+        });
+        found.files.set("/Users/mira/desk/.claude/settings.json", text);
+        const set = await consoleOf().cli([...LINE, "--driver", "claude-cloud"], {
+          machine: found.machine,
+          store: memoryStore().store,
+        });
+        // Left as it is, whatever it holds.
+        expect(found.files.get("/Users/mira/desk/.claude/settings.json")).toBe(text);
+        expect(set.out().includes("is there already, and is left as it is, with no hook")).toBe(
+          says,
+        );
+        expect(set.out().includes(HOOK)).toBe(says);
+      }
     });
 
     it("is the product that is named, which the new desk names with the browser its driver takes (ADR-0307)", async () => {
