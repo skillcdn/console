@@ -502,6 +502,21 @@ export async function readWorkspaceRoles(
 }
 
 /**
+ * Whether a role at the server carries the name already, or is called after it: one that stayed
+ * of a workspace that is gone among them (`dropWorkspaceRoles`), whose name no other is given.
+ */
+export async function isWorkspaceNameTaken(
+  control: ControlDatabase,
+  name: string,
+): Promise<boolean> {
+  named(name);
+  const { rows } = await controlDrizzleOf(control).execute<{ taken: boolean }>(
+    sql`select exists (select 1 from pg_roles where left(rolname::text, 19) = ${name}) as taken`,
+  );
+  return rows[0]?.taken !== false;
+}
+
+/**
  * The control database's role takes what the workspace's roles hold: only so may it end their
  * sessions, whoever owns the database, and drop a database that is the workspace's role's own.
  * It goes with the roles, which are dropped after the database.
@@ -536,6 +551,35 @@ async function ownDatabase(
 }
 
 /**
+ * Shuts a workspace's role for good: it signs in no more, has no password and no session to
+ * have, holds nothing on a database but its own, which goes, and nobody the control database's
+ * role lent it to acts as it, that one itself among them. Nothing of the workspace then rests on
+ * whether it can be dropped. Safe to run again.
+ */
+async function shutWorkspaceRole(control: ControlDatabase, name: string): Promise<void> {
+  const db = controlDrizzleOf(control);
+  const role = roleNamed(name);
+  await made("the workspace's role could not be shut", async () => {
+    await db.execute(sql`alter role ${role} with nologin connection limit 0 password null`);
+    const { rows: members } = await db.execute<{ member: string }>(
+      sql`select distinct r.rolname::text as member from pg_auth_members m join pg_roles r on r.oid = m.member where m.roleid = (select oid from pg_roles where rolname = ${name}) and m.grantor = (select oid from pg_roles where rolname = current_user)`,
+    );
+    for (const { member } of members) {
+      await db.execute(sql`revoke ${role} from ${sql.identifier(member)} cascade`);
+    }
+    // At another owner's database a revoke would change nothing, and only warn of it.
+    const { rows: databases } = await db.execute<{ database: string }>(
+      sql`select d.datname::text as database from pg_database d where d.datdba = (select oid from pg_roles where rolname = current_user) and d.datconnlimit <> -2 and d.datname <> left(${name}::text, 19) and exists (select 1 from aclexplode(d.datacl) a where a.grantee = (select oid from pg_roles where rolname = ${name}))`,
+    );
+    for (const { database } of databases) {
+      await db.execute(
+        sql`revoke all on database ${sql.identifier(database)} from ${role} cascade`,
+      );
+    }
+  });
+}
+
+/**
  * Shuts a workspace out of the server before it is taken away: none of its roles signs in from
  * here on, and its database takes no connection. What is open at that moment stays open until
  * the database goes. Safe to run again, and where some of it is gone already.
@@ -544,9 +588,7 @@ export async function shutWorkspaceDatabase(control: ControlDatabase, name: stri
   const db = controlDrizzleOf(control);
   const roles = await readWorkspaceRoles(control, name);
   for (const role of roles) {
-    await made("the workspace's role could not be kept from signing in", () =>
-      db.execute(sql`alter role ${roleNamed(role)} with nologin`),
-    );
+    await shutWorkspaceRole(control, role);
   }
   const database = await ownDatabase(control, name);
   // One whose drop was cut short is shut for good, and the server refuses to change it.
@@ -572,13 +614,108 @@ export async function dropWorkspaceDatabase(control: ControlDatabase, name: stri
   }
 }
 
-/** Drops every role of a workspace, once its database is gone, and answers how many there were. */
-export async function dropWorkspaceRoles(control: ControlDatabase, name: string): Promise<number> {
-  const roles = await readWorkspaceRoles(control, name);
-  for (const role of roles) {
-    await made("the workspace's role could not be dropped", () =>
-      controlDrizzleOf(control).execute(sql`drop role ${roleNamed(role)}`),
-    );
-  }
-  return roles.length;
+/** A role that stays at the server when its workspace is gone, and what names it there. */
+export interface HeldRole {
+  readonly name: string;
+  /** The databases where something names it, and how much in each. */
+  readonly databases: readonly { readonly name: string; readonly things: number }[];
+  /** What names it at the server itself, as the server calls it: a database of another owner. */
+  readonly shared: readonly string[];
 }
+
+/** What came of dropping some roles: how many went, and those that something still names. */
+export interface RolesDropped {
+  readonly dropped: number;
+  readonly held: readonly HeldRole[];
+}
+
+/**
+ * What the server refuses a drop with while something names the role: a right on a table, given
+ * by whoever owns that table and in whatever database, or a transaction that gives one and has
+ * not ended. Every role of the server may name any other so, another workspace's among them.
+ */
+const NAMED_STILL: readonly (string | undefined)[] = ["2BP01", "55P03"];
+
+async function dropRoles(
+  control: ControlDatabase,
+  roles: readonly string[],
+): Promise<RolesDropped> {
+  const held: string[] = [];
+  for (const role of roles) {
+    await shutWorkspaceRole(control, role);
+    try {
+      await made("the workspace's role could not be dropped", () =>
+        controlDrizzleOf(control).execute(sql`drop role ${roleNamed(role)}`),
+      );
+    } catch (error) {
+      if (!(error instanceof ClusterRefusal && NAMED_STILL.includes(error.sqlState))) {
+        throw error;
+      }
+      held.push(role);
+    }
+  }
+  return { dropped: roles.length - held.length, held: await readHolders(control, held) };
+}
+
+/**
+ * Drops every role of a workspace, once its database is gone. One that something at the server
+ * still names cannot be: it stays, shut for good, and is answered with what names it, since that
+ * is another's to end and may never be. `dropLeftRoles` tries it again.
+ */
+export const dropWorkspaceRoles = async (
+  control: ControlDatabase,
+  name: string,
+): Promise<RolesDropped> => dropRoles(control, await readWorkspaceRoles(control, name));
+
+/** What names each of the roles, as the server keeps it for every database it has. */
+async function readHolders(
+  control: ControlDatabase,
+  roles: readonly string[],
+): Promise<HeldRole[]> {
+  if (roles.length === 0) {
+    return [];
+  }
+  const { rows } = await controlDrizzleOf(control).execute<{
+    role: string;
+    database: string | null;
+    shared: string | null;
+    things: number;
+  }>(
+    sql`select r.rolname::text as role, d.datname::text as database, case when s.dbid = 0 then pg_describe_object(s.classid, s.objid, s.objsubid) end as shared, count(*)::int as things from pg_roles r left join pg_shdepend s on s.refclassid = 'pg_authid'::regclass and s.refobjid = r.oid left join pg_database d on d.oid = s.dbid where r.rolname = any(${namesOf(roles)}) group by 1, 2, 3 order by 1, 2, 3`,
+  );
+  return roles.map((name) => {
+    const of = rows.filter((row) => row.role === name);
+    return {
+      name,
+      databases: of.flatMap(({ database, things }) =>
+        database === null ? [] : [{ name: database, things }],
+      ),
+      shared: of.flatMap(({ shared }) => (shared === null ? [] : [shared])),
+    };
+  });
+}
+
+/** The roles, by the names of their workspaces' databases, that stayed of workspaces that are gone: shut, with no database, and none that `kept` names. */
+async function leftRoles(control: ControlDatabase, kept: readonly string[]): Promise<string[]> {
+  const { rows } = await controlDrizzleOf(control).execute<{ name: string; database: string }>(
+    sql`select r.rolname::text as name, left(r.rolname::text, 19) as database from pg_roles r where r.rolname ~ ${WORKSPACE_ROLE_NAME.source} and not r.rolcanlogin and r.rolconnlimit = 0 and pg_has_role(r.oid, 'MEMBER WITH ADMIN OPTION') and not exists (select 1 from pg_database d where d.datname = left(r.rolname::text, 19)) order by 1`,
+  );
+  const known = new Set(kept);
+  return rows.filter((row) => !known.has(row.database)).map((row) => row.name);
+}
+
+/**
+ * The roles that stayed at the server of workspaces that are gone, and what names each still;
+ * `kept` are the names of the workspaces there are, one being taken away among them. Those of
+ * another deployment at the same server, which this one's role does not administer, are its own.
+ */
+export const readLeftRoles = async (
+  control: ControlDatabase,
+  kept: readonly string[],
+): Promise<HeldRole[]> => readHolders(control, await leftRoles(control, kept));
+
+/** Tries again to drop every role that stayed of a workspace that is gone (`readLeftRoles`). */
+export const dropLeftRoles = async (
+  control: ControlDatabase,
+  kept: readonly string[],
+): Promise<RolesDropped> => dropRoles(control, await leftRoles(control, kept));

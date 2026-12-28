@@ -5,6 +5,7 @@ import {
   type ControlServer,
   readControlServer,
   readDatabases,
+  readLeftRoles,
   readRoles,
 } from "../db/control/cluster.js";
 import { listWorkspaceRows, type WorkspaceRow } from "../db/control/workspaces.js";
@@ -26,7 +27,7 @@ import {
   versionRefusal,
   workspaceAmiss,
 } from "./provision.js";
-import { leftAtServer } from "./removal.js";
+import { HELD_THEN, heldLine, leftAtServer } from "./removal.js";
 
 // The check an operator runs over a deployment's workspaces (ADR-0364): what the separation
 // rests on, read back from the catalogue for every workspace the registry names, and what else
@@ -221,6 +222,15 @@ export async function checkWorkspaces(
     } else {
       amiss.push(amissLine(strayAmiss(stray, who, "the control database")));
     }
+  }
+  // Shut, with nothing behind it: whoever names it can keep it there, and breaks nothing by it.
+  const stayed = await readLeftRoles(control, names);
+  notes.push(...stayed.slice(0, NAMES_AT_MOST).map((one) => heldLine(one, rows)));
+  if (stayed.length > NAMES_AT_MOST) {
+    notes.push(`${stayed.length - NAMES_AT_MOST} more roles stay so`);
+  }
+  if (stayed.length > 0) {
+    notes.push(HELD_THEN);
   }
   const others = [...databases.values()]
     .filter(

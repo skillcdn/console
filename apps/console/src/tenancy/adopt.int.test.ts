@@ -542,6 +542,36 @@ describe("an adoption that stops at a step", () => {
     });
     expect(await findWorkspaceRow(inRows.control, { slug: "given-up" })).toBeUndefined();
     expect((await readRoles(inRows.control, [databaseName])).size).toBe(0);
+
+    // A role that somebody named meanwhile keeps nothing of it but itself, shut.
+    await adopt(inRows, untouched, { slug: "given-up" }, stopAt("role"));
+    const again = (await rowNamed(inRows, "given-up")).databaseName;
+    const elsewhere = new Client({ connectionString: inRows.adminUrlOf(inRows.controlDatabase) });
+    await elsewhere.connect();
+    try {
+      await elsewhere.query("create table named (id int)");
+      await elsewhere.query(`grant select on named to ${again}`);
+      const given = await say(inRows, "delete", "given-up", "--confirm", "given-up");
+      expect(given).toMatchObject({
+        refused: false,
+        said: expect.stringContaining(
+          `and it runs on them as it did; the role "${again}" stays at the server, shut for good, for as long as it is named by 1 thing in the database "${inRows.controlDatabase}": `,
+        ),
+      });
+      expect("said" in given && given.said).toMatch(/^given-up is given up: its row is gone\. /);
+      expect(await findWorkspaceRow(inRows.control, { slug: "given-up" })).toBeUndefined();
+      expect((await readRoles(inRows.control, [again])).get(again)).toMatchObject({
+        canLogin: false,
+        connectionLimit: 0,
+      });
+      await elsewhere.query("drop table named");
+    } finally {
+      await elsewhere.end();
+    }
+    expect(await say(inRows, "delete", "given-up", "--confirm", "given-up")).toEqual({
+      refused: true,
+      said: "no workspace is called given-up: admin workspace list says which there are; of workspaces deleted before, 1 role that stayed is gone now",
+    });
     expect(await rowsOf(untouched.url)).toEqual(before);
     expect(
       await onHarness({ connectionString: untouched.url, secret: untouched.secret }, (h) =>

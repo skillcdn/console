@@ -6,8 +6,11 @@ import { recordOperatorAct } from "../db/control/audit.js";
 import { type ControlDatabase, createControlDatabase } from "../db/control/client.js";
 import {
   ClusterRefusal,
+  dropLeftRoles,
   dropWorkspaceDatabase,
   dropWorkspaceRoles,
+  type HeldRole,
+  type RolesDropped,
   readDatabases,
   readWorkspaceRoles,
   shutWorkspaceDatabase,
@@ -16,6 +19,7 @@ import { holdMakingLock, lockedOut, MAKING_LOCK_WAIT_MS } from "../db/control/ma
 import {
   findWorkspaceRow,
   giveUpAdoptionRow,
+  listWorkspaceRows,
   moveWorkspaceState,
   removeWorkspaceRow,
   type WorkspaceRow,
@@ -24,13 +28,18 @@ import type { Logger } from "../logger.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 import { adoptionStands } from "./adopt.js";
 import { halfMade } from "./half-made.js";
-import { wordsOf } from "./provision.js";
+import { quoted, wordsOf } from "./provision.js";
 
 // The taking away of a workspace (ADR-0370): served to nobody first, then its database, its
 // roles, its files and its row, in that order, so that the registry names it for as long as
 // anything of it is left. Every step finds what is still there and goes on from it, so that a
 // run that stopped anywhere is finished by running it again, and a workspace is said deleted
 // only once nothing of it is found. Nothing it holds is read.
+//
+// One thing may stay, and holds nothing up: a role is shut for good before anything else goes,
+// and the server drops it only once nothing in any database names it, which any other role of
+// the server may do for as long as it likes. It is said with what names it, and every later
+// deletion tries it again.
 
 /**
  * How long one statement of it may take: a large database is dropped file by file, and a drop
@@ -73,14 +82,82 @@ export interface RemovalOptions {
   readonly afterStep?: ((step: RemovalStep) => Promise<void>) | undefined;
 }
 
-/** What is found at the server of a workspace that is being taken away, in words; empty where nothing is. */
-export async function leftAtServer(control: ControlDatabase, name: string): Promise<string[]> {
+/**
+ * What is found at the server of a workspace that is being taken away, in words; empty where
+ * nothing is. The roles in `held` are known to stay.
+ */
+export async function leftAtServer(
+  control: ControlDatabase,
+  name: string,
+  held: readonly HeldRole[] = [],
+): Promise<string[]> {
   const database = (await readDatabases(control)).has(name);
-  const roles = (await readWorkspaceRoles(control, name)).length;
+  const roles = (await readWorkspaceRoles(control, name)).filter(
+    (role) => !held.some((one) => one.name === role),
+  ).length;
   return [
     database ? "its database" : undefined,
     roles === 0 ? undefined : `${roles} ${roles === 1 ? "role" : "roles"}`,
   ].filter((one) => one !== undefined);
+}
+
+/** How many of the places that name a role a line says. */
+const PLACES_SAID = 5;
+
+/**
+ * What is said of a role that stays at the server when its workspace is gone: what names it
+ * there, and the statement that ends that. The control database's role may not run it, since what
+ * names it is another's; `rows` say whose, where it is a workspace's.
+ */
+export function heldLine(
+  held: HeldRole,
+  rows: readonly Pick<WorkspaceRow, "slug" | "databaseName">[],
+): string {
+  const role = quoted(held.name);
+  const places = [
+    ...held.databases.map(({ name, things }) => {
+      const whose = rows.find((row) => row.databaseName === name);
+      return `${things} ${things === 1 ? "thing" : "things"} in the database ${quoted(name)}${
+        whose === undefined ? "" : ` (${whose.slug})`
+      }`;
+    }),
+    ...held.shared.map((one) => `the rights on the ${one.replace(/[^\x20-\x7e]/g, "?")}`),
+  ];
+  const stays = `the role ${role} stays at the server, shut for good`;
+  if (places.length === 0) {
+    return `${stays}: what named it is gone, or is a transaction that has not ended`;
+  }
+  const more = places.length - PLACES_SAID;
+  return `${stays}, for as long as it is named by ${places.slice(0, PLACES_SAID).join(", ")}${
+    more > 0 ? ` and ${more} more` : ""
+  }: drop owned by ${role} ends that, run ${
+    held.databases.length > 1
+      ? "in each of those databases"
+      : `in ${held.databases.length === 1 ? "that" : "any"} database`
+  } by a superuser, or by a role that inherits both it and the role whose things they are`;
+}
+
+/** How a role that stayed is taken away in the end. */
+export const HELD_THEN =
+  "each admin workspace delete tries such a role again, whichever workspace it names, one that is gone already among them";
+
+/**
+ * Tries again the roles that stayed of workspaces that are gone, under the lock of
+ * `removeWorkspace`. What fails here is no failure of the deletion it is done beside, which is
+ * answered nothing then: only a shut role is left of those workspaces, and the next one tries again.
+ */
+async function sweep(
+  { control, logger }: Pick<RemovalOptions, "control" | "logger">,
+  server: ControlDatabase,
+): Promise<(RolesDropped & { readonly rows: readonly WorkspaceRow[] }) | undefined> {
+  try {
+    const rows = await listWorkspaceRows(control);
+    const kept = rows.map((row) => row.databaseName);
+    return { ...(await dropLeftRoles(server, kept)), rows };
+  } catch (error) {
+    logger.warn({ err: error }, "the roles that stayed of deleted workspaces could not be tried");
+    return undefined;
+  }
 }
 
 /**
@@ -122,8 +199,17 @@ export async function removeWorkspace(
   try {
     const row = await findWorkspaceRow(control, { slug });
     if (row === undefined) {
+      const { dropped = 0, held = [], rows = [] } = (await sweep(options, server)) ?? {};
       return await refused(
-        `no workspace is called ${slug}: admin workspace list says which there are`,
+        [
+          `no workspace is called ${slug}: admin workspace list says which there are`,
+          ...(dropped === 0
+            ? []
+            : [
+                `of workspaces deleted before, ${dropped === 1 ? "1 role that stayed is" : `${dropped} roles that stayed are`} gone now`,
+              ]),
+          ...held.map((one) => heldLine(one, rows)),
+        ].join("; "),
       );
     }
     if (row.databaseUrlSealed !== null) {
@@ -163,8 +249,9 @@ async function giveUp(
   from: string,
 ): Promise<{ readonly said: string; readonly refused: boolean }> {
   const { slug } = row;
+  let held: readonly HeldRole[];
   try {
-    await dropWorkspaceRoles(server, row.databaseName);
+    ({ held } = await dropWorkspaceRoles(server, row.databaseName));
   } catch (error) {
     return {
       said: `${halfMade(row)}: the role made for it could not be taken away: ${wordsOf(error)}`,
@@ -178,12 +265,18 @@ async function giveUp(
     detail: { slug, given_up: true },
     now,
   });
-  return gone
-    ? {
-        said: `${slug} is given up: the role made for it and its row are gone. The console's database ${JSON.stringify(from)} and its files are as they were, and it runs on them as it did`,
-        refused: false,
-      }
-    : { said: `${slug} was changed meanwhile: run the same words again`, refused: true };
+  if (!gone) {
+    return { said: `${slug} was changed meanwhile: run the same words again`, refused: true };
+  }
+  const rows = held.length === 0 ? [] : await listWorkspaceRows(control);
+  return {
+    said: [
+      `${slug} is given up: ${held.length === 0 ? "the role made for it and its row are gone" : "its row is gone"}. The console's database ${JSON.stringify(from)} and its files are as they were, and it runs on them as it did`,
+      ...held.map((one) => heldLine(one, rows)),
+      ...(held.length === 0 ? [] : [HELD_THEN]),
+    ].join("; "),
+    refused: false,
+  };
 }
 
 /** The taking away itself, under the lock of `removeWorkspace`. */
@@ -196,7 +289,7 @@ async function takeAway(
   const { slug, databaseName: name } = row;
   const after = options.afterStep ?? (async () => {});
   let step: RemovalStep = "state";
-  let roles = 0;
+  let roles: RolesDropped = { dropped: 0, held: [] };
   let files = 0;
   try {
     // Served to nobody from here on: every process is told, and answers for its host as for one
@@ -259,7 +352,7 @@ async function takeAway(
     await after("files");
 
     step = "row";
-    const still = await leftAtServer(server, name);
+    const still = await leftAtServer(server, name, roles.held);
     if (still.length > 0) {
       throw new Unfinished(`${still.join(" and ")} came back meanwhile`);
     }
@@ -274,12 +367,26 @@ async function takeAway(
       throw new Unfinished("another run took it away, or changed it, meanwhile");
     }
     await after("row");
+    // Nothing rests on this any more. Its own are among them, tried once again.
+    const { held, rows } = (await sweep(options, server)) ?? { held: roles.held, rows: [] };
+    const { dropped } = roles;
+    const said = [
+      "its database",
+      dropped > 1
+        ? `its ${dropped} roles`
+        : dropped === 1
+          ? "its role"
+          : roles.held.length > 0
+            ? undefined
+            : "its roles",
+      bucket === undefined ? undefined : `${files} ${files === 1 ? "file" : "files"} in the bucket`,
+    ].filter((one) => one !== undefined);
     return {
-      said: `${slug} is deleted: its database, ${
-        roles === 0 ? "its roles" : roles === 1 ? "its role" : `its ${roles} roles`
-      }${
-        bucket === undefined ? "" : `, ${files} ${files === 1 ? "file" : "files"} in the bucket`
-      } and its row are gone. What is left is the operator's record, whose earlier lines say its short name and its host, and whatever backups of the server and of the bucket you keep`,
+      said: [
+        `${slug} is deleted: ${said.join(", ")} and its row are gone. What is left is the operator's record, whose earlier lines say its short name and its host, and whatever backups of the server and of the bucket you keep`,
+        ...held.map((one) => heldLine(one, rows)),
+        ...(held.length === 0 ? [] : [HELD_THEN]),
+      ].join("; "),
       refused: false,
     };
   } catch (error) {

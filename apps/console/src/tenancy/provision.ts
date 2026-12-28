@@ -9,6 +9,7 @@ import {
   type ControlServer,
   closeControlDatabase,
   type DatabaseRights,
+  isWorkspaceNameTaken,
   MIN_SERVER_VERSION,
   makeWorkspaceDatabase,
   makeWorkspaceRole,
@@ -541,6 +542,25 @@ export async function separationAmiss(
   ];
 }
 
+/** How many names are drawn before it is said that each was taken, which chance never brings about. */
+const NAMES_DRAWN = 8;
+
+/**
+ * Draws the name of a workspace's database and of its role: never made of what was asked, since
+ * a name at the server says nothing of whose it is, and never one that a role there carries: one
+ * that stayed of a workspace that is gone may hold what somebody gave it in another's database,
+ * which the next of its name would hold too.
+ */
+export async function drawWorkspaceName(control: ControlDatabase, random: Random): Promise<string> {
+  for (let drawn = 0; drawn < NAMES_DRAWN; drawn += 1) {
+    const name = `cw_${random(8).toString("hex")}`;
+    if (!(await isWorkspaceNameTaken(control, name))) {
+      return name;
+    }
+  }
+  throw new Error("every name drawn for the workspace is another role's at the server");
+}
+
 /** The making itself, under the lock of `provisionWorkspace`. */
 async function makeWorkspace(
   options: ProvisionOptions,
@@ -584,8 +604,7 @@ async function makeWorkspace(
       slug: asked.slug,
       name: asked.name,
       host: asked.host,
-      // Drawn, never made of what was asked: a name at the server says nothing of whose it is.
-      databaseName: `cw_${random(8).toString("hex")}`,
+      databaseName: await drawWorkspaceName(control, random),
       databasePasswordSealed: keys.databasePasswordSealed,
       secretSealed: keys.secretSealed,
       blobPrefix: `w/${id}/`,

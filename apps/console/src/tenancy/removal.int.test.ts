@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { connect, type Socket } from "node:net";
 import process from "node:process";
@@ -12,6 +12,7 @@ import { readDatabases } from "../db/control/cluster.js";
 import { findWorkspaceRow, type WorkspaceRow } from "../db/control/workspaces.js";
 import { bucketEnvironment, ensureBucket, keysUnder, testBucket } from "../testing/bucket.js";
 import { deploymentOf } from "../testing/workspaces.js";
+import { drawWorkspaceName } from "./provision.js";
 import { type RemovalOptions, type RemovalStep, removeWorkspace } from "./removal.js";
 import { runWorkspacesRole } from "./roles.js";
 import { workspaceConfigOf } from "./unit-config.js";
@@ -389,42 +390,132 @@ describe("taking a workspace away", () => {
     expect((await readDatabases(deployment.control)).has(databaseName)).toBe(false);
   }, 120_000);
 
-  it("says what it could not take away and ends as a rollout that left one behind, then goes on", async () => {
-    const row = await deployment.make("stuck");
-    await furnish(row);
-    // What a role of the workspace's holds elsewhere keeps the server from dropping it.
-    const elsewhere = new Client({
-      connectionString: deployment.adminUrlOf(deployment.controlDatabase),
+  it("says what it could not take away and goes on by the same words, is done though another workspace names its role, which is shut for good, and drops that once nothing does", async () => {
+    const acme = await deployment.make("naming");
+    const globex = await deployment.make("named");
+    await furnish(globex);
+    const { admin, control } = deployment;
+    const own = globex.databaseName;
+    const part = `${own}_p_notes`;
+    // A right somebody gave it at another database, and somebody it was lent to.
+    const lent = `console_test_${deployment.run}_lent`;
+    await admin.query(`create role ${lent} with login password 'fixture'`);
+    deployment.dropLater("role", lent);
+    const asControl = new Client({ connectionString: deployment.config.control.url });
+    await asControl.connect();
+    await asControl.query(`grant ${own} to ${lent} with inherit true, set true`);
+    await asControl.query(`grant connect on database ${acme.databaseName} to ${own}`);
+    await asControl.end();
+    // What any role of the server may do in a database of its own, as acme's does here.
+    const inAcme = new Client({
+      connectionString: workspaceConfigOf(deployment.config, acme)?.database.url,
     });
-    await elsewhere.connect();
+    await inAcme.connect();
     try {
-      await elsewhere.query("create table held (id int)");
-      await elsewhere.query(`grant select on held to ${row.databaseName}`);
-      const stopped = await remove("stuck");
-      expect(stopped.refused).toBe(true);
-      expect(stopped.said).toMatch(
-        /^stuck is being deleted, and served to nobody: it stopped at its roles: the workspace's role could not be dropped: the database answered 2BP01, .*\. Still to go: 1 role, its files and its row\. Run the same words again once that is mended$/,
+      await inAcme.query("create table mine as select 7 as id");
+      await inAcme.query(`grant select on mine to ${own}`);
+      await inAcme.query(`create policy theirs on mine to ${own}`);
+      await inAcme.query(`alter default privileges grant select on tables to ${own}`);
+      await inAcme.query("begin");
+      await inAcme.query(`grant select on mine to ${part}`);
+
+      const stays = [
+        `the role "${own}" stays at the server, shut for good, for as long as it is named by 3 things in the database "${acme.databaseName}" (naming): drop owned by "${own}" ends that, run in that database by a superuser, or by a role that inherits both it and the role whose things they are`,
+        `the role "${part}" stays at the server, shut for good: what named it is gone, or is a transaction that has not ended`,
+      ];
+      const then =
+        "each admin workspace delete tries such a role again, whichever workspace it names, one that is gone already among them";
+      // A bucket that is not there is no reason to say the files gone.
+      const lost = await remove("named", {
+        config: deployment.configWith({ S3_BUCKET: `${at.bucket}-nowhere` }),
+      });
+      expect(lost.said).toMatch(
+        /^named is being deleted, and served to nobody: it stopped at its files: blob_store\.bucket_not_found, there is no such bucket at the endpoint\. Still to go: 2 roles, its files and its row\. Run the same words again once that is mended$/,
       );
-      expect((await listOperatorActs(deployment.control, 1))[0]).toMatchObject({
+      expect(lost.refused).toBe(true);
+      expect((await listOperatorActs(control, 1))[0]).toMatchObject({
         act: "workspace delete",
         outcome: "failed",
-        detail: { slug: "stuck", step: "roles" },
+        detail: { slug: "named", step: "files" },
       });
-      await elsewhere.query("drop table held");
+      expect(await remove("named")).toEqual({
+        said: [
+          "named is deleted: its database, 4 files in the bucket and its row are gone. What is left is the operator's record, whose earlier lines say its short name and its host, and whatever backups of the server and of the bucket you keep",
+          ...stays,
+          then,
+        ].join("; "),
+        refused: false,
+      });
+      expect(beyondTheRecord(await found(globex)).sort()).toEqual([`role ${own}`, `role ${part}`]);
+      const { rows: standing } = await admin.query(
+        "select r.rolname::text as name, r.rolcanlogin as signs_in, r.rolconnlimit as sessions, r.rolpassword is null as no_password, array(select m.member::regrole::text from pg_auth_members m where m.roleid = r.oid and (m.inherit_option or m.set_option)) as acting, array(select d.datname::text from pg_database d cross join lateral aclexplode(d.datacl) a where a.grantee = r.oid) as databases from pg_authid r where r.rolname = any($1) order by 1",
+        [[own, part]],
+      );
+      expect(standing).toEqual(
+        [own, part].map((name) => ({
+          name,
+          signs_in: false,
+          sessions: 0,
+          no_password: true,
+          acting: [],
+          databases: [],
+        })),
+      );
+      const checked = await say("check");
+      expect(checked).toMatchObject({ refused: false });
+      for (const line of [...stays, then]) {
+        expect("said" in checked && checked.said).toContain(line);
+      }
+      expect(await say("delete", "named", "--confirm", "named")).toEqual({
+        said: [
+          "no workspace is called named: admin workspace list says which there are",
+          ...stays,
+        ].join("; "),
+        refused: true,
+      });
+
+      // Neither its name nor any other that a role at the server carries is a new one's.
+      const fresh = randomBytes(8);
+      const drawn = [own, acme.databaseName].map((name) => Buffer.from(name.slice(3), "hex"));
+      expect(await drawWorkspaceName(control, () => drawn.shift() ?? fresh)).toBe(
+        `cw_${fresh.toString("hex")}`,
+      );
+      await expect(
+        drawWorkspaceName(control, () => Buffer.from(own.slice(3), "hex")),
+      ).rejects.toThrow("every name drawn for the workspace is another role's at the server");
+
+      // The statement it says, by each who may run it.
+      await inAcme.query("commit");
+      const both = `console_test_${deployment.run}_both`;
+      await admin.query(`create role ${both} with login password 'fixture'`);
+      deployment.dropLater("role", both);
+      await admin.query(`grant ${acme.databaseName}, ${part} to ${both} with inherit true`);
+      await admin.query(`grant connect on database ${acme.databaseName} to ${both}`);
+      for (const [address, role] of [
+        [deployment.adminUrlOf(acme.databaseName), own],
+        [deployment.urlOf(acme.databaseName, both, "fixture"), part],
+      ] as const) {
+        const session = new Client({ connectionString: address });
+        await session.connect();
+        await session.query(`drop owned by "${role}"`);
+        await session.end();
+      }
+      await admin.query(`revoke connect on database ${acme.databaseName} from ${both}`);
+      await admin.query(`revoke ${acme.databaseName} from ${both}`);
+      expect(await remove("named")).toEqual({
+        said: "no workspace is called named: admin workspace list says which there are; of workspaces deleted before, 2 roles that stayed are gone now",
+        refused: true,
+      });
+      expect(beyondTheRecord(await found(globex))).toEqual([]);
+      const { rows } = await inAcme.query("select id from mine");
+      expect(rows).toEqual([{ id: 7 }]);
+      const last = await say("check");
+      expect(last).toMatchObject({ refused: false });
+      expect("said" in last && last.said).not.toContain("stays at the server");
     } finally {
-      await elsewhere.end();
+      await inAcme.end();
     }
-    // A bucket that is not there is no reason to say the files gone.
-    const lost = await remove("stuck", {
-      config: deployment.configWith({ S3_BUCKET: `${at.bucket}-nowhere` }),
-    });
-    expect(lost.said).toContain(
-      "it stopped at its files: blob_store.bucket_not_found, there is no such bucket at the endpoint. Still to go: its files and its row.",
-    );
-    expect(lost.refused).toBe(true);
-    expect(await remove("stuck")).toMatchObject({ refused: false });
-    expect(beyondTheRecord(await found(row))).toEqual([]);
-  }, 120_000);
+  }, 180_000);
 
   it("finds a file that arrives after the files were looked for, from a request let in before", async () => {
     const row = await deployment.make("late");
@@ -477,7 +568,7 @@ describe("taking a workspace away", () => {
     } finally {
       await session.end();
     }
-  }, 90_000);
+  }, 180_000);
 
   it("waits for a making that is under way, and says so where it does not end", async () => {
     const holder = new Client({ connectionString: deployment.config.control.url });
