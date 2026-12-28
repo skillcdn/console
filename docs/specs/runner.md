@@ -29,7 +29,7 @@ The specification is a page a subject, under [`runner/`](runner/), each read whe
 | [The transcript](runner/the-transcript.md) | What the runner reports of a session (`kind`, `text`, `data`, `files`), what is taken out before it leaves the machine, sending while the console is away, months put away, sealing an event |
 | [The desk](runner/the-desk.md) | The files of an agent account's desk and what its `AGENTS.md` says and why, `records/`, `web/` and `work/`, its git and the autosave, and a person's desk |
 | [An agent account's settings](runner/settings.md) | How an account runs, kept by the console: `driver`, `wake`, `conversation`, `secrets`, `cloud`, `gather`, `status`, `runs`; whose word each is, how a runner takes a change, the console away, and a desk written before 0.9 |
-| [`runner.json`](runner/runner-json.md) | Every key of the file and its default: `driver`, `conversation`, `secrets`, `permissions`, `autosave`, `browser`, `wake`, `gather`, `status`, `jobs`; and how a file that changed is taken |
+| [`runner.json`](runner/runner-json.md) | What a desk's file says of its machine, each key with its default: `product`, `permissions`, `autosave`, `browser`, `jobs`; the keys of a desk written before 0.9; and how a file that changed is taken |
 | [Jobs](runner/jobs.md) | A command the runner runs by itself at an interval: the entry, the clock, what of its output is kept, when it wakes the agent |
 | [The relay before the browser](runner/the-relay-before-the-browser.md) | `fill_secret` and `keep_secret`, how a value is typed and kept from everything the agent reads, the host a secret belongs to, pages by plain http, frames and fields with no uid, pictures of a page, the working folders, and the clipboard for the `chrome` browser |
 | [Wake sources](runner/wake-sources.md) | What a wake source is, whichever messenger it listens to: its interface, how one is started again, how a wake is written in parts, where the account listens, reading, sending, gathering and a status (`read`, `say`, `gather`, `show`), and what was written while nothing listened |
@@ -49,7 +49,7 @@ The specification is a page a subject, under [`runner/`](runner/), each read whe
 | [The `claude` driver](runner/the-claude-driver.md) | Claude Code: its flags and permission mode, its classifier, steering a turn, what is read of its stream, its allowance and limit, model and effort, signing in |
 | [The `codex` driver](runner/the-codex-driver.md) | Codex, as its app server: the sandbox and the mode, the browser, a turn and steering it, what is read, what stops it, pictures |
 | [The `codex-cloud` driver](runner/the-codex-cloud-driver.md) | Codex at work on its provider's machines, outside what 0.9 promises to keep: a call a turn, whether a message was sent, a message held while a turn runs there, what is read and what is not, what the command refuses, what was seen run |
-| [The `claude-cloud` driver](runner/the-claude-cloud-driver.md) | Claude Code at work on its provider's machines, outside what 0.9 promises to keep: a call a message, the session `runner.json` names, whether a message was sent, a turn's end by the session's own report or let go, a reset that goes on in the same session, what the command refuses, what was seen run |
+| [The `claude-cloud` driver](runner/the-claude-cloud-driver.md) | Claude Code at work on its provider's machines, outside what 0.9 promises to keep: a call a message, the session the account's settings name, whether a message was sent, a turn's end by the session's own report or let go, a reset that goes on in the same session, what the command refuses, what was seen run |
 | [The `acp` driver](runner/the-acp-driver.md) | Any product that speaks the Agent Client Protocol: the command, the session, the browser, a turn, the permissions it asks, what was run against it and what was not |
 
 ## Words
@@ -57,7 +57,7 @@ The specification is a page a subject, under [`runner/`](runner/), each read whe
 | Word | Meaning |
 |---|---|
 | runner | `console runner`: one process per agent account on its machine, started by hand or kept running by a service |
-| product | The agent product the runner starts: Claude Code first. The runner never modifies it and keeps none of its credentials, handing it the secrets of the account's store that `runner.json` maps |
+| product | The agent product the runner starts: Claude Code first. The runner never modifies it and keeps none of its credentials, handing it the secrets of the account's store that the account's settings map |
 | driver | The module that speaks to one product: starts it, sends it messages, reads what it does. `claude` first, then `codex`, `acp` for whichever product speaks the Agent Client Protocol, and `codex-cloud` and `claude-cloud` for Codex and Claude Code at work on their providers' machines |
 | wake source | A module that raises wakes from outside the console, a messenger say. `console`, the console's own stream of signals, is built in |
 | service | The module that keeps the runner running across restarts of the machine: `launchd` first |

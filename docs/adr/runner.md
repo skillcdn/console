@@ -6,7 +6,7 @@ How these pages are kept is in [README.md](README.md).
 
 ## ADR-0144: A runner takes its `runner.json` as it changes, and says how its wake sources stand
 
-A runner takes its desk's `runner.json` when the file changes and reads, once nothing goes on in its session (ADR-0162): the open session ends as one restarted, and the next runner begins in the same process with the same conversation.
+A runner takes its desk's `runner.json` when the file changes and reads, and the account's settings when the console says them anew (ADR-0385), once nothing goes on in its session (ADR-0162): the open session ends as one restarted, and the next runner begins in the same process with the same conversation.
 A file that does not read changes nothing, and the runner tells its agent what is wrong with it.
 Each wake source says how it stands in one of a few fixed words, which the runner says with its heartbeat and the console answers to the account and its supervisors: never what a message said.
 Why: the file is the agent's own, and a change that waits for a restart waits for a person at the machine, since an agent that restarts its runner ends its own session; a source's standing said in the runner's log alone lets neither the agent check its work nor its manager see why a message woke nobody.
@@ -75,7 +75,7 @@ Spec: [runner/updates.md](../specs/runner/updates.md), "The product is kept curr
 
 ## ADR-0261: A runner knows when its product's sign-in ends and says so ahead, and the account renews it
 
-The runner knows the end of its product's sign-in from the day of the secret the product signs in with, where `runner.json` hands it one, and else from the product's own word where its driver can ask; a product that renews its sign-in by itself is never asked.
+The runner knows the end of its product's sign-in from the day of the secret the product signs in with, where the account's settings hand it one, and else from the product's own word where its driver can ask; a product that renews its sign-in by itself is never asked.
 It tells the account ahead, at leads that are constants of the runner, each once for a period of a sign-in, in a word of its own that wakes an agent at rest (ADR-0204).
 The account renews the sign-in, and the runner makes none.
 The heartbeat says the end, and whom the account reports to is notified once it is within `SIGN_IN_TOLD_DAYS`.

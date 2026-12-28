@@ -2768,13 +2768,13 @@ export const ko: Messages = {
           not_found: (command) =>
             `제품을 시작하지 못했습니다. 명령${command === undefined ? "" : `(${command})`}을 찾을 수 없습니다. 설치하거나, 명령이 있는 폴더를 러너의 PATH에 넣어 주세요.`,
           not_named:
-            "제품을 시작하지 못했습니다. runner.json의 드라이버가 acp인데 명령이 없습니다. 이 프로토콜을 쓰는 프로그램을 product.command에 적어 주세요.",
+            "제품을 시작하지 못했습니다. 계정의 드라이버가 acp인데 runner.json에 명령이 없습니다. 이 프로토콜을 쓰는 프로그램을 runner.json의 product.command에 적어 주세요.",
           no_session: {
             plain: "제품이 세션을 열지 못했습니다.",
             time: "제품이 제때 답하지 않아 세션을 열지 못했습니다.",
             unnamed: "제품이 어느 세션인지 알려 주지 않아 세션을 열지 못했습니다.",
             unset:
-              "제품이 세션을 열지 못했습니다. 계정 설정에 세션이 지정되어 있지 않고, 여기서는 세션을 만들 수 없습니다. 제품 페이지에서 세션을 만들고 그 주소를 runner.json의 cloud.session에 넣어 주세요.",
+              "제품이 세션을 열지 못했습니다. 계정 설정에 세션이 지정되어 있지 않고, 여기서는 세션을 만들 수 없습니다. 제품 페이지에서 세션을 만들고 그 주소를 계정 설정의 cloud.session에 넣어 주세요.",
             protocol: (theirs, ours) =>
               `제품이 세션을 열지 못했습니다. Agent Client Protocol의 버전이 서로 다릅니다(제품 ${theirs}, 러너 ${ours}).`,
             old: (version, oldest) =>

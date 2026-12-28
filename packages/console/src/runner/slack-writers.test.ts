@@ -474,7 +474,7 @@ describe("the slack wake source", () => {
 
   describe("the agent's status, where the messenger refuses it (ADR-0170)", () => {
     const NOTE =
-      'Your status at Slack is not shown while you work (missing_scope): your app lacks the user scope users.profile:write. The skill running-an-agent says how to add it (references/slack-app.md); "status": false in runner.json shows none';
+      "Your status at Slack is not shown while you work (missing_scope): your app lacks the user scope users.profile:write. The skill running-an-agent says how to add it (references/slack-app.md); status=false in your settings shows none (console agent settings)";
     /** The member's token, invented when the test runs. */
     const drawn = (): string => ["xoxp", "invented", randomBytes(6).toString("hex")].join("-");
     /** A messenger that reads a conversation and refuses a status. */

@@ -380,7 +380,7 @@ function refusedAsWritten(error: unknown): string | undefined {
 type OutsiderHost = Pick<WakeHost, "kept"> &
   Partial<Pick<WakeHost, "now" | "outsiders" | "writerWords" | "atWork" | "holds" | "log">>;
 
-/** The bounds a desk says (`runner.json`, `gather.outsiders`), each the source's own where it says none. */
+/** The bounds the account's settings say (`gather.outsiders`), each the source's own where they say none. */
 export function outsiderBounds(host: Pick<OutsiderHost, "outsiders">): {
   readonly every: number;
   readonly hour: number;

@@ -41,13 +41,13 @@ It takes an administrator of the Mac, once, and leaves the runner in no login:
 2. **The product is signed in by a token.**
    A runner in no login has no keychain that a login unlocks, and that is where Claude Code keeps a subscription's sign-in on a Mac.
    In a terminal of the agent's OS account, signed in as the agent's subscription, run `claude setup-token`, and put what it prints in as the account's secret `claude.token`, on the account's settings page, `<console>/agents/<handle>/settings`.
-   A desk the setup wrote names that secret already; in a desk that was there, the agent adds `"secrets": { "env": { "CLAUDE_CODE_OAUTH_TOKEN": "claude.token" } }` to its `runner.json`.
+   The setup names that secret in the account's settings where they named none; where it did not, the agent does: `console agent settings --set secrets.env.CLAUDE_CODE_OAUTH_TOKEN=claude.token`.
    Until the secret is kept, the product is not signed in under the service.
    An account whose product is Codex was seen at work so, signed in; how Codex, or a product behind `acp`, is signed in there, its own documentation says.
 3. **Other tools are signed in again, or handed their token.**
    What a tool kept in the login keychain is not found, and the tool answers as one that is signed out.
    Signed in again from the agent's own session, a tool keeps its sign-in in a file of its own that only the account reads, as a git host's command line does (`~/.config/gh/hosts.yml`).
-   A tool that reads its token from a variable needs no sign-in: keep the token as a secret of the account and name it under `secrets.env` in `runner.json`, `"GH_TOKEN": "<the secret's name>"` for that command line say, and every session is handed it from the store.
+   A tool that reads its token from a variable needs no sign-in: keep the token as a secret of the account and name it under `secrets.env` in the account's settings, `console agent settings --set secrets.env.GH_TOKEN=<the secret's name>` for that command line say, and every session is handed it from the store.
 4. **The runner finds what the setup's shell found.**
    The unit carries the `PATH` the setup was run with, and no login's: a tool that was not found there, the runner and its sessions do not find.
    Run the refresh with the tool's folder in your `PATH`, from your session too: it adds the folder and loses none that is there ([ADR-0335](/docs/adr/runner-service.md)).

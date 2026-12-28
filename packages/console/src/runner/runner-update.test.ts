@@ -377,6 +377,92 @@ describe.concurrent("the runner", () => {
     await sleep(120);
     expect(session.sent).toHaveLength(2);
   });
+  it("ends for the account's settings where the console says them anew, between two turns, as for a file (ADR-0385)", async ({
+    setup,
+  }) => {
+    // What the runner hands whoever started it: the count the heartbeat was last answered.
+    const said: (number | undefined)[] = [];
+    let started: number | undefined;
+    /** How many heartbeats the console had taken when the runner first asked of another count. */
+    let askedAt: number | undefined;
+    /** Whether the runner had said that it takes the change when it asked of it a second time. */
+    let takenBySecond: boolean | undefined;
+    let asks = 0;
+    const TAKEN = "the account's settings at the console changed since the runner started";
+    const { console, done, log, saved, begun } = setup({
+      reconfigured: async ({ settings }) => {
+        said.push(settings);
+        started ??= settings;
+        if (settings !== started) {
+          askedAt ??= console.beats.length;
+          asks += 1;
+          if (asks === 2) {
+            takenBySecond = log.some((line) => line.startsWith(TAKEN));
+          }
+        }
+        return settings === started ? "same" : "settings";
+      },
+    });
+    console.says.settingsRevision = 3;
+    const session = await begun();
+    session.emit(...STARTED);
+    await until("the transcript", () => console.events().length >= 2);
+    await until("the count to be handed on", () => said.includes(3));
+    expect(console.ended).toEqual([]);
+    // A supervisor changes a setting in the middle of a turn. The answer to the next heartbeat
+    // says so, the runner asks in that same heartbeat and takes the change at that first sight,
+    // with no second look a heartbeat later: a change is known within one heartbeat.
+    const changedAt = console.beats.length;
+    console.says.settingsRevision = 4;
+    await until("the change to be seen", () => log.some((line) => line.startsWith(TAKEN)));
+    expect(askedAt).toBe(changedAt + 1);
+    expect(takenBySecond ?? true).toBe(true);
+    await sleep(80);
+    expect(console.ended).toEqual([]);
+    session.emit({ type: "event", kind: "assistant", text: "Begun." }, { type: "turn_completed" });
+    expect(await done).toBe("changed");
+    // The conversation is kept for the runner that begins with them, and the record says why.
+    expect(console.ended).toEqual(["restarted"]);
+    expect(saved.at(-1)).toMatchObject({ delivered: 1, conversation: "c-1" });
+    expect(console.record()).toContain(
+      "status: The account's settings at the console changed: the runner ends, and starts again with them.",
+    );
+    expect(console.record()).not.toContain("runner.json changed");
+    expect(log.at(-1)).toBe("the runner ended, for the account's settings");
+  });
+
+  it("goes on with what it has where the account's settings are none it can run with, and tells its agent, once (ADR-0385)", async ({
+    setup,
+  }) => {
+    let now: "same" | { readonly problem: string; readonly of: "settings" } = "same";
+    const { console, done, log, runner, begun } = setup({ reconfigured: async () => now });
+    const session = await begun();
+    session.emit(
+      ...STARTED,
+      { type: "event", kind: "assistant", text: "Begun." },
+      { type: "turn_completed" },
+    );
+    now = {
+      problem: "the account's settings name the driver pager, which this command does not have",
+      of: "settings",
+    };
+    await until("the agent to be told", () => session.sent.length === 2);
+    expect(session.sent[1]?.text).toMatch(
+      /^\[console [a-z0-9]{6} · runner\]\nYour settings at the console are not ones this runner can run with: the account's settings name the driver pager, which this command does not have\. The runner goes on with those it was started with\. Put them right \(console agent settings\)/,
+    );
+    await sleep(120);
+    expect(session.sent).toHaveLength(2);
+    expect(log.filter((line) => line.includes("goes on with the settings"))).toEqual([
+      "the account's settings name the driver pager, which this command does not have: the runner goes on with the settings it was started with",
+    ]);
+    expect(console.ended).toEqual([]);
+    now = "same";
+    await until("the settings to be said the same again", () =>
+      log.includes("the account's settings are as the runner was started with them again"),
+    );
+    runner.stop();
+    expect(await done).toBe("stopped");
+  });
 });
 
 describe.concurrent("the runner, of a newer command (ADR-0182, ADR-0204)", () => {

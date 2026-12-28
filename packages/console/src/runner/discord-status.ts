@@ -162,7 +162,7 @@ function shown(standing: Standing): void {
  * The presence a session of this source begins with (`DiscordGatewayOptions.presence`): what
  * the runner said last. It counts among what was sent from here, since whoever asks sends it;
  * whether it is shown the connection says, once Discord took the session it was begun with.
- * Nothing where the runner never said how the agent stands, as where `runner.json` shows no
+ * Nothing where the runner never said how the agent stands, as where the settings show no
  * status: the bot is there, with no words.
  */
 export function discordPresenceOf(kept: object): DiscordPresence | undefined {

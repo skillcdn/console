@@ -238,6 +238,8 @@ export function fakeConsole() {
     delivered: 0,
     state: undefined as "stopped" | undefined,
     settings: { model: null as string | null, effort: null as string | null },
+    /** How many times the account's settings were said anew (ADR-0385); none from a console that keeps none. */
+    settingsRevision: undefined as number | undefined,
     /** What the next sending of a transcript is answered with, once. */
     refuse: undefined as ApiError | undefined,
     /** Whether the console refuses the runner's command as too old, at every heartbeat. */
@@ -300,6 +302,7 @@ export function fakeConsole() {
         settings: says.settings,
         state: says.state ?? input.state,
         listens: says.listens.revision,
+        ...(says.settingsRevision === undefined ? {} : { settingsRevision: says.settingsRevision }),
       };
     },
     // As the console does: where an account listens. The runner reads it and writes none: its
@@ -624,7 +627,7 @@ export interface Over {
   /** The package's changelog as it stands on the machine; a runner that is told none where left out. */
   changelog?: RunnerOptions["changelog"];
   /** How the desk's runner.json stands against the one the runner was started with; a runner that never looks where left out. */
-  reconfigured?: () => Promise<"same" | "changed" | { readonly problem: string }>;
+  reconfigured?: RunnerOptions["reconfigured"];
   /** The most bytes that wait to be sent before the oldest are let go. */
   outboxBytes?: number;
   /** Paths the desk takes no file at, from the start. */

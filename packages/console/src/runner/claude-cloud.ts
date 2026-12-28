@@ -333,11 +333,11 @@ function sessionOf(
         host.named
           ? noSessionSince(
               "unset",
-              "the account's settings name one the product does not tag as a session. Put the address of a session of its page in runner.json as cloud.session.",
+              "the account's settings name one the product does not tag as a session. Say the address of a session of its page in the account's settings, as cloud.session.",
             )
           : noSessionSince(
               "unset",
-              "the account's settings name none, and none is made from here. Make one at the product's page, and put its address in runner.json as cloud.session.",
+              "the account's settings name none, and none is made from here. Make one at the product's page, and say its address in the account's settings, as cloud.session.",
             ),
         "start",
       );

@@ -43,7 +43,7 @@ It holds for `slack` and `discord` alike, through one module (`messenger-outside
 - **The bounds.**
   One outsider causes at most twenty wakes at once within an hour, the sixty minutes before each message, counted by the minute, and outsiders altogether a hundred within a day, the day counted in UTC; past either, what they write is gathered again, and members wake as ever.
   A hundred is about four an hour around the clock, or five conversations of twenty exchanges each; the hand-overs are bounded by the interval, forty-eight a day at thirty minutes.
-  Both and the interval are the desk's (`gather.outsiders` of [`runner.json`](runner-json.md)): they are cost, which is its manager's.
+  Both and the interval are settings of the account that its supervisors alone say (`gather.outsiders`, [An agent account's settings](settings.md)): they are cost.
 
 ## The account's word of a writer
 

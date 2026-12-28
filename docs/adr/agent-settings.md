@@ -9,7 +9,7 @@ The console keeps how an agent account runs, one bounded document an account: it
 The desk's `runner.json` keeps what is of one machine: the product's command, the permission mode, the browser, autosave, jobs.
 The account changes its own as its supervisors may; `secrets` is the account's alone, `gather` and `runs` its supervisors' alone, and no rule reads the member's kind (ADR-0180).
 A runner asks for them at its start and takes a change by the count its heartbeat is answered, between two turns, as a file that changed (ADR-0144); with the console away it runs by what it last read.
-A desk written before hands its file's keys over once, each filling what the console holds no word of; from then on no file is read for them, but at a console of before 0.9.
+A desk written before hands its file's keys over once, each filling what the console holds no word of; from then on no file is read for them.
 Why: an account with no machine has no file, a supervisor reaches no file on a machine, and two machines of one account would say two things.
 Rejected: every key moved, a supervisor then naming a command on a machine they do not keep; the file winning where both speak, which leaves the page changing nothing; a signal that carries a change, a line of the record; a supervisor's word over `secrets`, which is code run in the account's session; a column a key, a migration for each.
 Open: what serves an account whose runner is the deployment's, and whether a machine's runner then stands down.

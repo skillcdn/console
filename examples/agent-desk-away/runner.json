@@ -1,13 +1,4 @@
 {
-  "driver": "claude-cloud",
-  "wake": [
-    "console"
-  ],
-  "conversation": "continuous",
-  "secrets": {
-    "env": {},
-    "files": {}
-  },
   "autosave": true,
   "browser": "none"
 }

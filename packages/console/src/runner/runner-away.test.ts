@@ -101,9 +101,9 @@ describe.concurrent("a runner whose product works on a machine it cannot reach (
     expect(session.options.browser).toBeUndefined();
     expect(away.files.written).toEqual([]);
     // Said once to whoever reads the runner's log, and with no value.
-    const said = away.log.filter((line) => line.includes("maps secrets"));
+    const said = away.log.filter((line) => line.includes("map secrets"));
     expect(said).toEqual([
-      "runner.json maps secrets for the product, which works on a machine this runner cannot reach under the driver claude: none is handed over, and the agent reads a secret with console secret",
+      "the account's settings map secrets for the product, which works on a machine this runner cannot reach under the driver claude: none is handed over, and the agent reads a secret with console secret",
     ]);
     // What the product reports is still cut of every value of the store.
     session.emit(

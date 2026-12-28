@@ -30,7 +30,7 @@ After the guide:
    Else, where the workspace's git host says where a desk is cloned from (`https://github.com/<account>/desk.git` for `github`) and the account keeps the secret `git.token`, which is an account that pushed a desk before, the desk is cloned:
    `git clone` is run with the token in its environment, answered by a credential helper named in the environment too, for the remote's own origin and no other host, so that the token is on no command line and in no file; a clone that fails stops the setup, and `--new-desk` begins a new desk instead.
    For `gitlab` the address is `https://<host>/<account>/desk.git`, or, for the account the host has for a machine (`form` is `service`), which has no place of its own there, a project of the organization's group, `https://<host>/<group>/<handle>-desk.git`.
-   Otherwise the template is written ([runner.md](../runner/the-desk.md)), over no file that is there, its `runner.json` naming the driver of the product found and the browser looked for and found, `"browser": "headless"` or, where `--browser chrome` said so, `"browser": "chrome"`, and `"browser": "none"` where `--no-browser` said that;
+   Otherwise the template is written ([runner.md](../runner/the-desk.md)), over no file that is there, its `runner.json` naming the browser looked for and found, `"browser": "headless"` or, where `--browser chrome` said so, `"browser": "chrome"`, and `"browser": "none"` where `--no-browser` said that;
    `"browser": "none"` too where the product is started with no browser of the kind asked for, since a desk that said nothing would mean the one with no window;
    and for a product the setup looks for no browser of, behind `acp`, no `browser` at all.
    Under a driver whose product works on its provider's machines, `claude-cloud` and `codex-cloud`, the template is that of a desk away, a file more ([runner/the-desk.md](../runner/the-desk.md)), and the setup says in a line what a person does next:
@@ -51,8 +51,8 @@ After the guide:
    The line is plain commands, for a person or an agent account that administers the machine to run ([runner.md](../runner/the-service.md)).
    The command reads the file the system loads the daemon from, and prints the line for as long as that file does not hold what it wrote.
    Then it says what a runner in no login is without, a screen and a keychain a login unlocks, and how the product is signed in all the same:
-   for Claude Code, by the account's secret `claude.token`, which a new desk's `runner.json` hands the product as `CLAUDE_CODE_OAUTH_TOKEN`, which a person makes in a terminal of the OS account (`claude setup-token`) and puts in on the account's page, under Settings;
-   for a desk that was there, the words that would name the secret in its `runner.json`; for another product, that its own documentation says.
+   for Claude Code, by the account's secret `claude.token`, which the account's settings hand the product as `CLAUDE_CODE_OAUTH_TOKEN`, which a person makes in a terminal of the OS account (`claude setup-token`) and puts in on the account's page, under Settings;
+   where the settings name none, the line that would, `console agent settings --set secrets.env.CLAUDE_CODE_OAUTH_TOKEN=claude.token`; for another product, that its own documentation says.
    It looks for the runner all the same, says that it starts once the line was run where it is not heard from, and hands over without waiting for a session.
    Where a service was written and could not be loaded, and the OS account does not own the Mac's screen (`/dev/console`), so that it has no login to load a launch agent into, the failure names the service that needs none with its whole line,
    `console agent setup --refresh --service launchd-daemon` in the desk and then the line that prints, an administrator's ([ADR-0292](../../adr/runner-service.md)); nothing of that service is written unasked.

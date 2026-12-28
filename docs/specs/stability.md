@@ -51,7 +51,7 @@ A program reads `--json` and the exit code, never the words.
 
 Of [the runner](runner.md), so that an account set up on a release is run by the next ([ADR-0220](../adr/runner.md)):
 
-- The keys of a desk's `runner.json` and the words each takes ([runner.json](runner/runner-json.md)), and the modules those keys name: the drivers, the wake sources and the services the package ships.
+- The keys of an agent account's settings and of a desk's `runner.json`, and the words each takes ([the settings](runner/settings.md), [runner.json](runner/runner-json.md)), and the modules those keys name: the drivers, the wake sources and the services the package ships.
   A new key that may be left out and a new module are additions.
 - What a runner left on its machine is where the next release goes on from: the sign-in, the desk with its files, its state and what it had not sent yet.
 - The service a setup wrote keeps starting the runner across an update ([ADR-0101](../adr/runner.md)).

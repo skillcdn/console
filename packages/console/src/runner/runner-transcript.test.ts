@@ -39,10 +39,12 @@ describe.concurrent("the runner", () => {
     expect(session.options.env).toEqual({ GIT_TOKEN: TOKEN });
     expect(files.written).toEqual([[".netrc", "machine git.example password hunter2-not-real"]]);
     // One the store does not hold is said, and nothing stands in its place.
-    expect(log.filter((line) => line.startsWith("runner.json names the secret"))).toEqual([
-      "runner.json names the secret not.kept, which the account's store does not hold",
-      "runner.json names the secret nor.this, which the account's store does not hold",
-    ]);
+    expect(log.filter((line) => line.startsWith("the account's settings name the secret"))).toEqual(
+      [
+        "the account's settings name the secret not.kept, which the account's store does not hold",
+        "the account's settings name the secret nor.this, which the account's store does not hold",
+      ],
+    );
     // Every value of the store was read, the ones no session is handed among them.
     expect([...console.read].sort()).toEqual(["git.token", "mail.password", "netrc"]);
     session.emit(

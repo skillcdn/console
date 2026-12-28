@@ -3,42 +3,25 @@
 A page of [the runner's specification](../runner.md).
 
 In the desk, the working directory the runner is started in; written by setup, the agent's from then on; no secret in it.
+It says what is of the machine the desk is on:
 
 ```json
 {
-  "driver": "claude",
-  "wake": ["console"],
-  "conversation": "continuous",
-  "secrets": { "env": { "GIT_TOKEN": "git.token" }, "files": { ".netrc": "netrc" } },
   "autosave": true,
   "browser": "headless"
 }
 ```
 
-- `driver`: the product's driver, `claude` when the file names none, `codex` for Codex, `acp` for a product that speaks the Agent Client Protocol, and `codex-cloud` and `claude-cloud` for Codex and Claude Code at work on their providers' machines.
-  Those two ship outside what 0.9 promises to keep ([the `codex-cloud` driver](the-codex-cloud-driver.md), [the `claude-cloud` driver](the-claude-cloud-driver.md)).
-  `product`, left out of the example: `{ "command": "...", "args": [...] }`, the product's command where it is another than the driver's own, and for `acp`, which has none, the command that speaks the protocol with the words it is started with.
+How the account runs, on whichever machine, is its settings at the console ([An agent account's settings](settings.md), [ADR-0385](../../adr/agent-settings.md)): `driver`, `wake`, `conversation`, `secrets`, `status`, `gather` and `cloud`.
+A desk written before 0.9 names them in this file: its first runner of 0.9 hands them to the console once, and from then on the file's are not read, which the runner says in a line at each start, naming them.
+They are still read for what they are, so that such a file is not refused: one that does not read under them is refused whole as before.
+They may be taken out of it.
+
+- `product`, left out of the example: `{ "command": "...", "args": [...] }`, the product's command on this machine where it is another than the driver's own, and for `acp`, which has none, the command that speaks the protocol with the words it is started with.
   The runner starts a product without a shell: on Windows that does not start the `.cmd` file a product installed with npm is found as, so `product.command` names the product's own program there, its `.exe`.
-  `wake`: the wake sources beside the console's own, `slack` and `discord` ([Wake sources](wake-sources.md)).
-- `conversation`: `continuous`, or `daily` or `weekly` to begin a new conversation with that briefing when the session is idle then.
-  Whatever it says, the agent begins one itself where its work has a break ([An account's own reset](an-accounts-own-reset.md)).
-  Under a driver that begins no conversation from here, `claude-cloud`, neither begins one: the session `cloud.session` names goes on, and the agent is told so.
-- `secrets`: which secrets of the account's store the runner hands a session, as environment variables and as files of mode 600 under the desk's ignored `work/`, written at the session's start and removed at its end, or at once where the session does not begin.
-  A variable's name is a variable's, a file's path stays under `work/`, and a secret's name is one the store could hold; a file that does not read is used in no part.
-  Whatever the file names, the runner reads every value of the store, when a session starts and when the store says one changed, to take them out of what it reports.
 - `permissions`, left out of the example: the permission mode the product is started in, in the product's own word (`dontAsk` or `bypassPermissions` for `claude`, `workspace-write` or `danger-full-access` for `codex`;
   for `acp`, one of the agent's own modes, or the driver's own `allow` or `deny`, [The `acp` driver](the-acp-driver.md#what-an-agent-over-acp-asks-leave-for)), for whoever prepares the machine to say what the agent does there without asking, as they say whether its OS account may use `sudo`.
   Left out, the product runs in its own default where that is one for a run nobody attends; where it is not, the driver names one: `auto` for `claude`, which starts such a run in its manual mode otherwise, `approve-for-me` for `codex`, which runs it in its read-only sandbox otherwise, and for `acp` the mode the agent has for such a run, where the driver was run against the agent.
-- `cloud`, left out of the example: where a product works that works on a machine the runner cannot reach ([A desk away](a-desk-away.md)), for a driver of such a product, as `{ "environment": "...", "session": "...", "repository": "owner/name" }`, each key left out where nothing is to be said.
-  `environment` is the id the provider gives the environment the account's work begins in, `session` a conversation there for the account's to begin from, and `repository` the repository the desk is checked out from there, for a driver that is told one.
-  The first two are one word each, of letters, digits, dots, hyphens and underscores, 100 characters at the most, and each is handed to the product's command as one word; a key the runner does not know is refused with the file.
-  None of them is a secret, and none is a credential of the provider's.
-  `session` may also be the address of a session at the product's page, `https://claude.ai/code/<id>`, as a person copies it there, of which a driver hands its command the id alone.
-  The `codex-cloud` driver reads `environment` and `session` and takes no `repository`, which the environment names at the provider; the `claude-cloud` driver reads `session` alone, which it needs, since it makes none; a driver whose product works in the desk reads none of them.
-  Under the `codex-cloud` driver the runner goes on with the `session` named while it keeps no conversation of its own: a reset, a supervisor's or the account's own, or a new day or week under `conversation`, begins a new thread in the same environment, and the runner goes on with that one.
-  A new day or week leaves the `session` named only where a conversation was kept or had been let go: the first signal of an account may be the day's, and goes to it.
-  Where the runner goes on with another conversation than the one named, the record says so once for as long as the runner runs (`session_not_used`), with the one in use and since when; the one named is taken up only where the runner keeps no conversation and let none go, as at a first start, and a reset does not go to it.
-  An `environment` left out leaves the choice to the product, and in the one real turn that was run so the agent could write no file: a desk whose agent is to work under that driver names one.
 - `autosave`: at the end of every session the runner commits and pushes the desk ([ADR-0088](../../adr/agent-accounts.md)), a net under the agent's own commits:
   where the desk is a repository, everything it does not ignore is staged, and nothing under `work/` whatever the desk ignores, committed where anything changed, as `Autosave at the end of a session`, and pushed.
   The push is handed the token the account's store keeps as `git.token`, where it keeps one and the workspace names a git host: answered by a credential helper in the environment of that one command, to that host alone, on no command line and in no file, as the clone of the desk was.
@@ -98,35 +81,10 @@ In the desk, the working directory the runner is started in; written by setup, t
   `channels`, which a desk written before 0.6.5 may hold, the ids of the channels the agent listened to (`["C0123ABCD"]`, fifty at most, never a name), still reads, so that such a file is not refused, and says nothing any more ([ADR-0216](../../adr/messenger.md)):
   no conversation is heard whole, and the runner moves nothing of it to the account's record.
   The agent may take it out of the file.
-- `gather`, left out of the example: how often what a wake source gathered is handed over ([ADR-0216](../../adr/messenger.md), [Wake sources](wake-sources.md)), `{ "every": 30 }`, in whole minutes, 15 at the least and 1440 at the most.
-  Left out, sixty.
-  With `outsiders`, the desk says what people outside the console may cost ([ADR-0354](../../adr/messenger.md), [What people outside the console write](messenger-outsiders.md)): `{ "every": 60, "outsiders": { "every": 15, "hour": 20, "day": 100 } }`, each key optional.
-  `every`, the whole minutes between two hand-overs of what they wrote, 15 at the least and 1440 at the most, thirty where left out; `hour`, how many wakes at once one outsider causes within an hour, 0 to 600, twenty where left out; `day`, how many all of them cause within a day, 0 to 10000, a hundred where left out.
-  At 0 no outsider wakes the account at once, whatever it says of one: what they write is handed over gathered.
-- `status`, left out of the example: how the agent stands to whoever waits for it, shown where a wake source has a place for it ([ADR-0170](../../adr/messenger.md), [Wake sources](wake-sources.md)).
-  Left out, as setup writes a desk and as every desk written before has it, it is shown with the source's own emoji and words, and a turn is given thirty seconds before the agent is said to be at work.
-  `false` shows nothing at all.
-  An object names what the desk wants otherwise, each key left out staying the source's own:
-
-  ```json
-  {
-    "status": {
-      "after": 45,
-      "thinking": { "emoji": ":eyes:", "text": "Reading" },
-      "working": { "emoji": ":hammer_and_wrench:", "text": "Working · a bit slow to reply" },
-      "limited": { "emoji": ":low_battery:", "text": "Recharging", "back": "back at {time}" }
-    }
-  }
-  ```
-
-  `after` is the seconds a turn is given, a whole number from 5 to 600.
-  An `emoji` is named between colons as a messenger spells one (`:hourglass:`, small letters, digits, `_`, `+` and `-`), never the character itself; at Discord it is shown as the character, where the package knows it ([The agent's status at Discord](discord-status-and-sending.md#the-agents-status-at-discord)).
-  A `text` is one line of plain words, a hundred characters at the most, and sixty for `limited`, whose words go on with `back` where the moment the agent is back is known: a few words, twenty-four characters at the most, with `{time}` in them once, which stands for that moment.
-  Anything else under `status`, a key the runner does not know among it, is refused with the rest of the file, in words that say which and why (`runner.json: status.thinking.emoji: is an emoji by its name between colons, as :hourglass:`).
 - `jobs`, left out of the example: the commands the runner runs by itself at an interval, which cost no turn and wake the agent only where one fails or writes ([Jobs](jobs.md), [ADR-0295](../../adr/runner.md)).
   Left out, as in every desk setup writes, there is none.
-- A runner started where there is no `runner.json` runs with these defaults and hands the session no secret.
-- **A file that changed is taken by itself** ([ADR-0144](../../adr/runner.md)).
+- A runner started where there is no `runner.json` runs with these defaults, and with the account's settings.
+- **A file that changed is taken by itself** ([ADR-0144](../../adr/runner.md)), and so are settings that changed ([An agent account's settings](settings.md)).
   The runner looks at it with every heartbeat.
   One that reads and is another than the runner was started with, seen so twice a heartbeat apart, has the runner end between two turns, the open session ended as one restarted and a `status` event saying why, and the command begins the next runner with the file as it is, in the same process and with the conversation kept.
   The look goes on until then, and a file put back, or one that stopped reading, ends nothing; where the file stops reading between the runner's end and the next one's beginning, the next begins with the file as it last read.

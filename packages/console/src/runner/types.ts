@@ -264,7 +264,7 @@ export interface DriverSession {
 export interface StartOptions {
   /** The desk: the directory the product works in. */
   readonly cwd: string;
-  /** What is added to the product's environment: the secrets `runner.json` maps to variables. */
+  /** What is added to the product's environment: the secrets the account's settings map to variables. */
   readonly env: Readonly<Record<string, string>>;
   readonly model: string | null;
   readonly effort: string | null;
@@ -426,7 +426,7 @@ export interface Driver {
    */
   readonly signIn?:
     | {
-        /** The variable the product reads a token of its own from, which `runner.json` maps a secret to. */
+        /** The variable the product reads a token of its own from, which the account's settings map a secret to. */
         readonly variable?: string | undefined;
         /** The name the command keeps such a token under in the account's store, where a desk names none. */
         readonly secret?: string | undefined;
@@ -705,8 +705,8 @@ export interface WakeHost {
    */
   writerWords?(): readonly WakeWriterWord[];
   /**
-   * What the desk says of what people outside the console write (`runner.json`,
-   * `gather.outsiders`, ADR-0354): how often it is handed over, in milliseconds, how many wakes
+   * What the account's settings say of what people outside the console write
+   * (`gather.outsiders`, ADR-0354): how often it is handed over, in milliseconds, how many wakes
    * at once one of them causes within an hour, and all of them within a day. Each left out is
    * the source's own.
    */
@@ -756,7 +756,7 @@ export interface WakeHost {
   now?(): number;
   /**
    * How long a source lets what it gathers wait before it hands it over (ADR-0216), in
-   * milliseconds, as `runner.json` says (`gather`). Left out, the source's own default.
+   * milliseconds, as the account's settings say (`gather`). Left out, the source's own default.
    */
   gatherEvery?(): number;
   /**
@@ -848,7 +848,7 @@ export interface WakeHost {
  * - `idle`: nothing to show. With `last`, the runner ends and says nothing after it: what the
  *   source showed is taken back now or not at all;
  * - `thinking`: what that source raised reached the runner, and the turn it began is under way;
- * - `working`: the agent has been at work for longer than `runner.json` gives a turn before it
+ * - `working`: the agent has been at work for longer than the settings give a turn before it
  *   is said, whatever woke it, sub-agents in its background among it;
  * - `limited`: the usage limit of its product stopped it, until the moment `until` where the
  *   product said one, in milliseconds since the epoch.
@@ -860,7 +860,7 @@ export type AgentStatus =
   | { readonly state: "limited"; readonly until?: number | undefined };
 
 /**
- * What `runner.json` says of how each of them is shown, under `status`: an emoji by its name
+ * What the settings say of how each of them is shown, under `status`: an emoji by its name
  * and a line of words, each the source's own where the desk says none. `back` is what the
  * words of `limited` go on with where the moment is known, `{time}` in it standing for the
  * moment.
@@ -966,7 +966,7 @@ export interface WakeSource {
     host: Pick<WakeHost, "secret" | "fetch" | "wait" | "log" | "kept">,
     status: AgentStatus,
     options: {
-      /** What `runner.json` says of the emoji and the words. */
+      /** What the settings say of the emoji and the words. */
       readonly words: StatusWords;
       /** The language of the workspace, where the runner knows it: the source's own words are in it where it has them. */
       readonly language?: string | undefined;

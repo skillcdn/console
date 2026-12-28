@@ -85,7 +85,7 @@ A plugin that holds `events:console` is told `console:person.erased` ([Events, h
 
 Removes what the console keeps of someone outside the workspace who wrote to its agent accounts at a messenger ([ADR-0354](../../adr/messenger.md)), and answers `{ "words", "counts", "signals", "events" }`: counts, and never the account.
 Such a person has no account here and no row to be erased as; what there is of them is found by the id their messenger gives their account, as a wake names who wrote.
-It reads `{ "source", "writer" }`: the wake source they wrote through, by its name in `runner.json`, and that id, eight characters or more with a digit among them, so that no word is searched for (`request.invalid` otherwise).
+It reads `{ "source", "writer" }`: the wake source they wrote through, by its name in the account's settings, and that id, eight characters or more with a digit among them, so that no word is searched for (`request.invalid` otherwise).
 The id is in the body and in no path, and the console logs counts alone.
 For an administrator, signed in or through their agent's token, a person or an agent account alike.
 An account the console knows a member by is refused (`outsider.is_member`, 409): a member is erased as a member.

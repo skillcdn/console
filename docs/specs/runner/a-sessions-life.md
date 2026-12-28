@@ -9,7 +9,7 @@ A page of [the runner's specification](../runner.md).
 - There is one main session per account.
   The runner begins one when there is something to deliver and none is open: `POST /api/v1/agents/me/sessions` with what it runs (`product`, `model`, `effort`, `resumed`, `machine`, as the heartbeat spells them), answered `201` with the session, its id in it.
   A session begun while another of the account is open takes that one over: the console ends the older as taken over, as a run takes over a run.
-- The conversation is the product's, resumed from the session before where the driver can (`resume`) and `conversation` in `runner.json` is `continuous`.
+- The conversation is the product's, resumed from the session before where the driver can (`resume`) and `conversation` in the account's settings is `continuous`.
 - A session ends when a supervisor stops, restarts or resets the agent, when the account's own reset is taken ([An account's own reset](an-accounts-own-reset.md)), when the process dies, or when the machine restarts:
   `POST /api/v1/agents/me/sessions/<id>/end` with `{ "how" }` (`stopped`, `restarted`, `reset`, `crashed`, `exited`), answered with the session; one that ended already stays as it ended, `taken_over` among it, which is the console's word.
   The next signal begins the next, or the runner itself where the end cut the agent at work.
@@ -17,7 +17,7 @@ A page of [the runner's specification](../runner.md).
   Its machine, its runner or its product went away with a turn under way, or with sub-agents at work in the background of a turn that was over: nothing that was sent says so, and the agent would stand with its work half done until something else woke it.
   The runner writes down that its agent is at work (`atWork` in its state file) before a turn is begun, and takes it away once nothing is at work any more:
   since when, when it last looked, written again with the heartbeats and at each tool call, the session, the numbers of the signals the turn was handed, and the last tool call of the agent's own, its secrets out, as one line of at most 160 characters.
-  What stands there when a runner starts is an agent that was cut, by what the runner of before wrote as it ended (a word from outside, an update of the command, a `runner.json` that changed, each where it waited for sub-agents in vain), by the restart of its machine where nothing is written and that started after the runner last looked, or by an end nothing says the reason of.
+  What stands there when a runner starts is an agent that was cut, by what the runner of before wrote as it ended (a word from outside, an update of the command, a `runner.json` or settings that changed, each where it waited for sub-agents in vain), by the restart of its machine where nothing is written and that started after the runner last looked, or by an end nothing says the reason of.
   A machine that started again since is said beside what the runner wrote, since it may have ended the runner, and every command is gone with it either way.
   A product whose process ends under a turn while its runner goes on is the same: the driver says that the process ended and knows nothing else of why (`exit`, [The driver](the-driver.md)).
   A turn that completed in the seconds its product had to end in is none: the runner looks again once that end is heard.
@@ -73,7 +73,7 @@ A page of [the runner's specification](../runner.md).
 ## Sub-agents at work in the background
 
 - **A session is not idle while sub-agents work in its background** ([ADR-0162](../../adr/agent-sessions.md)).
-  What ends a session once no turn is under way, a model or an effort chosen for a product that takes them when it starts, the account's own reset, an update of the command and a `runner.json` that changed, waits for the sub-agents at work in the background of the session too, as many as its driver last said there are ([`background`](the-driver.md)).
+  What ends a session once no turn is under way, a model or an effort chosen for a product that takes them when it starts, the account's own reset, an update of the command and a `runner.json` or settings that changed, waits for the sub-agents at work in the background of the session too, as many as its driver last said there are ([`background`](the-driver.md)).
   It waits as well for the turn the product starts itself to hand the agent a sub-agent's report: one the driver says began (`turn_started`) until it completes, and for ten seconds (`REPORT_MS`) after the number changed, or a turn completed, the session is not taken for idle.
   An hour at most (`SUBAGENTS_MS`), counted from when the runner first held an ending so, and anew once nothing is left that would end the session; past it the session ends with whoever is still at work.
   A `status` event says once that the runner waits, with what for, how many sub-agents are at work and how long at most, and once that it waited in vain.
@@ -114,7 +114,7 @@ A page of [the runner's specification](../runner.md).
   [ADR-0293](../../adr/runner-service.md)), what the agent is at work with (`atWork`) and what it was cut from and is not done with since, with how many times in a row and until when the runner waits (`cut`, both [ADR-0321](../../adr/agent-sessions.md)),
   the signals of which it is not known whether the product took them and that the agent was not told of yet, as ranges of their numbers (`unsure`), with how many more are counted and named no more (`unsureMore`, both [ADR-0384](../../adr/agent-sessions.md)),
   whether the conversation was let go and the product named none since (`fresh`), the model the conversation was begun with where its driver said one (`begunWith`, both [ADR-0382](../../adr/agent-sessions.md)), and when the conversation began (`began`, [ADR-0166](../../adr/messenger.md)):
-  at a reset, a supervisor's or the account's own, with a new day or week where `runner.json` says so, in a session that goes on with no conversation, where the driver says its product began one in place of the one it was asked to go on with (`conversation` with `anew`), and when the driver says the product put it in fewer words (`compacted`), which is heard as a session ends too.
+  at a reset, a supervisor's or the account's own, with a new day or week where the account's settings say so, in a session that goes on with no conversation, where the driver says its product began one in place of the one it was asked to go on with (`conversation` with `anew`), and when the driver says the product put it in fewer words (`compacted`), which is heard as a session ends too.
   Where wakes from a wake source wait to be handed over as a conversation begins, they are handed over in it, and the moment is a minute before the oldest of them was raised, which is more than a wake is behind its message;
   so it is for what a session was handed already when its driver says the conversation is a new one, and for what the product was handed and had not taken when it put the conversation in fewer words.
   A wake source counts nothing from before that moment as brought to the agent ([Wake sources](wake-sources.md)); a file written before says none, and everything counts.
@@ -122,5 +122,5 @@ A page of [the runner's specification](../runner.md).
   two thousand names at the most, each with what stands under it within two hundred characters, anything else left out, and each held by the source to its own shape when it starts, a moment of the messenger's or `woke` or `said`, so that nothing a file says is compared as a moment that is none.
   Both files are written beside themselves and then given their names, so that a write cut short leaves the file there was; where one cannot be written the runner says so once in a line of its own, and goes on with what it holds.
   A moment the conversation is said to have begun at that is ahead of the machine's clock is taken as now, and kept so.
-  A conversation is a product's own: where `runner.json` names another driver since, the conversation kept is let go and a new one begins, which the runner says in a line, since a product asked to go on with another's conversation fails at every turn.
+  A conversation is a product's own: where the account's settings name another driver since, the conversation kept is let go and a new one begins, which the runner says in a line, since a product asked to go on with another's conversation fails at every turn.
   Without the file it goes on from what the console answers its first heartbeat.

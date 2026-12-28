@@ -9,7 +9,7 @@ A page of [the runner's specification](../runner.md); what every wake source is 
   Written from the messenger's documentation of that method and from what a trial found of how often it may be called, and tested against invented answers; what was seen of it at a workspace is in [what was not seen run yet](../../../skills/running-an-agent/references/what-was-not-seen-run-yet.md).
   - **What it says**: `:thought_balloon:` and `Thinking`; `:hammer_and_wrench:` and `Working · a bit slow to reply`; `:low_battery:` and `Recharging`, going on with `· back at 05:40` where the moment is known.
     In Korean where that is the workspace's language, and in English for any language the package has no words in: the words are in the language packs (`agents.status`).
-    `status` in `runner.json` names an emoji or words of the desk's own for each.
+    `status` in the account's settings names an emoji or words of its own for each.
     Where the words of the usage limit and the moment are more together than the hundred characters a status holds, the moment is left out of the words.
   - **`thinking` is shown from the moment the source takes a message**, and not from when its wake went up: before that the source reads the conversation and asks the console who wrote, within five seconds, behind the wakes heard before it, and whoever wrote would wait that long to see that the agent has the message.
     The source says so to the runner as the event passes what wakes the agent (`heard`), and ends that word once the wake was raised, which is shown from there as any wake on its way is, or was not: an event that came again for a message that woke already, a wake the console did not take, a source that ended.
@@ -27,7 +27,7 @@ A page of [the runner's specification](../runner.md); what every wake source is 
     As the runner ends, the status is taken back at once, outside that count of calls; not where the messenger asked to be left alone for longer than the runner's end waits.
   - **Where it cannot be shown**, no wake and no turn is the worse for it.
     A refusal (`missing_scope`, `not_allowed_token_type`, `invalid_auth`, a workspace that forbids it, an emoji the workspace does not have) is said once in the runner's lines, by the messenger's own word where it is spelled as one, and is not tried again until the runner starts again or the account keeps another token;
-    and the agent is told once, in a line of the source's own at the end of the next wake it raises that has room for it: `Your status at Slack is not shown while you work (missing_scope): your app lacks the user scope users.profile:write. The skill running-an-agent says how to add it (references/slack-app.md); "status": false in runner.json shows none`.
+    and the agent is told once, in a line of the source's own at the end of the next wake it raises that has room for it: `Your status at Slack is not shown while you work (missing_scope): your app lacks the user scope users.profile:write. The skill running-an-agent says how to add it (references/slack-app.md); status=false in your settings shows none (console agent settings)`.
     A call that failed in passing, the network or an answer that does not read, is said once and tried again when the runner next says how the agent stands, so that a status the source could not take back is taken back half a minute later.
     Where the account keeps no `slack.user_token`, nothing is shown and a line says so once.
     Nothing of the token is in a line, a wake or the kept file.

@@ -114,6 +114,9 @@ console agent secrets <handle> --offered
 console agent set <handle>
 console agent set <handle> --effort
 console agent set <handle> --model
+console agent settings
+console agent settings --default
+console agent settings --set
 console agent setup
 console agent setup --browser
 console agent setup --code

@@ -107,7 +107,7 @@ Spec: [runner/a-desk-away.md](../specs/runner/a-desk-away.md), "A message the pr
 ## ADR-0382: The `codex-cloud` driver speaks to Codex on its provider's machines by the product's own command, a call a turn
 
 The driver `codex-cloud` runs the Codex binary, unmodified, on the runner's machine as `codex exec --cloud`: a session starts no process, and a message is one call, its words on the standard input, in an empty folder of the driver's own, which begins a thread or goes on with one and ends with the turn.
-It says `desk: "away"` (ADR-0381), stops no turn, and takes `cloud.environment` and `cloud.session` of `runner.json`, a word each; the session is where the conversation begins, and a reset begins a new thread.
+It says `desk: "away"` (ADR-0381), stops no turn, and takes `cloud.environment` and `cloud.session` of the settings (ADR-0385); the session is where the conversation begins, and a reset begins a new thread.
 What the call had printed when it ended says what became of the message: after `turn.started` it was taken; with no thread printed it was not sent, since the product prints the thread before it asks for a turn; with the thread printed and no turn, nothing tells (ADR-0384).
 A message refused because a turn runs in the thread already is held and tried again, at 5, 10 and 20 seconds and then every minute, for two hours; a thread the provider keeps no more is begun anew;
 a call that names no thread in ten minutes, or is interrupted before, is ended, its message the runner's again; a call that ends in a turn leaves the turn running, and the runner brings the agent back as after any cut.
@@ -120,7 +120,7 @@ Spec: [runner/the-codex-cloud-driver.md](../specs/runner/the-codex-cloud-driver.
 ## ADR-0383: The `claude-cloud` driver hands a message to a session a person made, and hears a turn's end from the session's own report
 
 The driver `claude-cloud` runs the Claude Code binary, unmodified, on the runner's machine as `claude -p --cloud <session> --output-format json`: a message is one call, its words on the standard input, which ends once the session took them and reads no turn.
-The session is `cloud.session` of `runner.json`, an id or its address; the driver makes none, says `desk: "away"` (ADR-0381), and begins no conversation (`can.anew: false`): a reset goes on in the session, and the agent is told so, never that the conversation is new.
+The session is `cloud.session` of the settings (ADR-0385), an id or its address; the driver makes none, says `desk: "away"` (ADR-0381), and begins no conversation (`can.anew: false`): a reset goes on in the session, and the agent is told so, never that the conversation is new.
 The call's one line of JSON says what became of the message: taken, by its `"ok": true` alone; not sent, by words the driver knows; else unknown (ADR-0384).
 A turn's end, its lines and its counts are what the session itself reports through the console (ADR-0391); with none the driver lets the turn go after a wait and says that nothing told its end, never that it completed.
 Why: the product begins a session there only from a terminal a person sits at, and its command signs itself in and leaves no credential with the runner.

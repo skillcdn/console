@@ -59,7 +59,7 @@ Why: a turn reads the account's whole conversation again, whatever the message s
 Rejected: a channel heard whole within a share of the hour, still a turn for a message that asked nothing; an interval counted from each message, a wake of its own for every quiet channel's message; gathering the replies of threads not followed, which crowd out the channel; a digest written by a model, a second reader of other people's words;
 reading every conversation the account is in as its runner starts, which takes a list of them and a request for each.
 Spec: [runner/wake-sources.md](../specs/runner/wake-sources.md), "Wake sources"; [runner/slack.md](../specs/runner/slack.md), "The `slack` wake source"; [runner/slack-gathering.md](../specs/runner/slack-gathering.md), "What the `slack` wake source gathers";
-[runner/discord-gathering.md](../specs/runner/discord-gathering.md), "What the `discord` wake source gathers"; [runner/runner-json.md](../specs/runner/runner-json.md), "`runner.json`".
+[runner/discord-gathering.md](../specs/runner/discord-gathering.md), "What the `discord` wake source gathers"; [runner/settings.md](../specs/runner/settings.md), "The keys".
 
 ## ADR-0354: What people outside the console say to an account at a messenger is handed to it gathered
 
@@ -67,7 +67,7 @@ Who wrote decides whether a message said to an agent account wakes it at once.
 A member of the console does, and a full member of the messenger's own workspace; what anyone else wrote, a guest, someone of another organization in a shared channel, at Discord whoever is no member of the console, is counted and handed over in one wake at an interval of its own, writer by writer, with the beginning of a few messages and when each came.
 Where the account wrote within the hour, what is written there wakes it at once, within a bound an hour for each writer and one a day for all of them.
 A supervisor of the account always wakes it, and so does a writer the console can say nothing of.
-The interval and the bounds are the desk's, since they are cost.
+The interval and the bounds are settings its supervisors alone say (ADR-0385), since they are cost.
 What the console keeps of such a writer an administrator removes by the id the messenger gives them: they have no row to be erased as (ADR-0352), and such an id is found whole in a text where a name is not.
 Why: a turn reads the account's whole conversation again (ADR-0213), so an account anyone may write to costs what anyone chooses; a person at a messenger answers colleagues at once and reads the rest when they look.
 Rejected: an answer sent by itself, which speaks for the account unasked; a model that reads each message for urgency, a second reader of a stranger's words at a turn's cost; a conversation kept live by the writer's own messages, which one writer holds open alone.
@@ -80,7 +80,7 @@ It says so with its own command, the console keeps the word with where it listen
 No word holds against a supervisor of the account: who is one is asked as each message arrives.
 A writer not taken is told nothing, and how many of their messages were left is counted where the account and its supervisors read it.
 Why: who is worth a turn is known to whoever does the work and changes with it; a word kept on the machine is lost with it and read by nobody who answers for the account.
-Rejected: the word in the desk's `runner.json`, the manager's file, for whom each new contact would be a step; an answer that tells a writer they are not taken, which judges a stranger aloud; a rule over names or domains, which a messenger does not give an app for every writer.
+Rejected: the word among the settings its supervisors say, for whom each new contact would be a step; an answer that tells a writer they are not taken, which judges a stranger aloud; a rule over names or domains, which a messenger does not give an app for every writer.
 Spec: [runner/messenger-outsiders.md](../specs/runner/messenger-outsiders.md), "The account's word of a writer"; [cli/agent-signals.md](../specs/cli/agent-signals.md); [rest/agent-runner.md](../specs/rest/agent-runner.md), "A messenger: who wrote, and where the account listens".
 
 ## ADR-0325: What was written at a messenger while nothing listened is brought once its source listens again
@@ -142,8 +142,8 @@ Spec: [runner/sign-in-machine-and-chat.md](../specs/runner/sign-in-machine-and-c
 
 The runner decides how its agent stands, thinking, at work, stopped by its product's usage limit or nothing to show, for each wake source it keeps, and a source shows it where its messenger has a place for it: at Slack as the member's own status, written with the member's own token.
 Every status ends by itself, the source takes back only what it set and reads no profile to find out, and showing it costs no wake and no turn: a refusal is said once and nothing waits for it.
-The desk's `runner.json` names other words, or no status at all.
+The account's settings name other words, or no status at all (ADR-0385).
 Why: whoever writes to an agent account sees nothing until its answer, and takes a long turn or a usage limit for an agent that is away; the runner knows each of these moments without a turn.
 Rejected: the agent setting its own status, a turn each time and a status left standing after a turn that ended in a failure or a limit; a message that says it is at work, one more for everyone to read that says nothing of when it is over;
 reading the profile to give back what stood there, a scope and a read more for a status its member may have changed meanwhile; a status with no end, which a runner that is killed leaves for days; the account's page alone, where whoever waits at the messenger does not look.
-Spec: [runner/wake-sources.md](../specs/runner/wake-sources.md), "Wake sources"; [runner/slack-status-and-sending.md](../specs/runner/slack-status-and-sending.md), "The agent's status at Slack"; [runner/runner-json.md](../specs/runner/runner-json.md), "`runner.json`".
+Spec: [runner/wake-sources.md](../specs/runner/wake-sources.md), "Wake sources"; [runner/slack-status-and-sending.md](../specs/runner/slack-status-and-sending.md), "The agent's status at Slack"; [runner/settings.md](../specs/runner/settings.md), "The keys".

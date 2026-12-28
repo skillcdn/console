@@ -555,7 +555,7 @@ export interface RunnerOptions {
         },
       ) => Promise<number | null>)
     | undefined;
-  /** The wake sources `runner.json` names beside the console's own, and what they need of the machine. */
+  /** The wake sources the account's settings name beside the console's own, and what they need of the machine. */
   readonly wakes?:
     | {
         readonly sources: readonly WakeSource[];
@@ -597,12 +597,23 @@ export interface RunnerOptions {
    */
   readonly language?: string | undefined;
   /**
-   * How the desk's `runner.json` stands against the one this runner was started with (ADR-0144):
-   * the same, another that reads, or one that does not read, with what is wrong with it in a few
-   * words. Left out, the runner never ends for its file.
+   * How the desk's `runner.json` stands against the one this runner was started with (ADR-0144),
+   * and the account's settings at the console against those it was started with (ADR-0385), of
+   * which the heartbeat's answer says how many times they were said anew (`settings`; nothing
+   * from a console that keeps none): the same, a file that is another and reads (`changed`),
+   * settings that are others while the file is the same (`settings`), or what does not read,
+   * with what is wrong with it in a few words, `of` the settings where it is they that do not.
+   * Left out, the runner never ends for either.
    */
   readonly reconfigured?:
-    | (() => Promise<"same" | "changed" | { readonly problem: string }>)
+    | ((said: {
+        readonly settings: number | undefined;
+      }) => Promise<
+        | "same"
+        | "changed"
+        | "settings"
+        | { readonly problem: string; readonly of?: "settings" | undefined }
+      >)
     | undefined;
   /** The durations, for a test to shorten. */
   readonly timing?: Partial<{
@@ -674,6 +685,7 @@ interface Outgoing {
 const ENDS_FOR = {
   update: "for an update of the command the runner runs from",
   change: "for the desk's runner.json, which changed",
+  settings: "for the account's settings, which changed",
   choice: "for the model or the effort chosen",
   reset: "for the account's own reset",
 };
@@ -1320,6 +1332,10 @@ export function createRunner(options: RunnerOptions): Runner {
     | undefined;
   let reconfigure = false;
   let toldOf: string | undefined;
+  /** Which of the two it ends for: the desk's file, or the account's settings alone (ADR-0385). */
+  let changedIs: "change" | "settings" = "change";
+  /** How many times the console said the account's settings were said anew, as its last answer had it. */
+  let settingsSaid: number | undefined;
   /**
    * When the runner last looked at the clock, and the time it did not run in that its agent is
    * still to be told of: said with the next message the agent is handed.
@@ -1369,7 +1385,7 @@ export function createRunner(options: RunnerOptions): Runner {
     { readonly source: WakeSource; readonly host: WakeHost; said: string; at: number }
   >();
   /**
-   * What `runner.json` says of how the agent stands is shown: `false` for not at all, and the
+   * What the settings say of how the agent stands is shown: `false` for not at all, and the
    * sources' own way where it says nothing, a desk of before and a config put together by hand
    * among them.
    */
@@ -1754,7 +1770,7 @@ export function createRunner(options: RunnerOptions): Runner {
     }
   };
 
-  /** The secret the product is handed as its sign-in, where runner.json maps the product's variable to one. */
+  /** The secret the product is handed as its sign-in, where the settings map the product's variable to one. */
   const signInSecret = (): string | undefined => {
     const variable = driver.signIn?.variable;
     return variable !== undefined && Object.hasOwn(config.secrets.env, variable)
@@ -1770,7 +1786,7 @@ export function createRunner(options: RunnerOptions): Runner {
 
   /**
    * Looks at the product's sign-in (ADR-0261): the day of the secret the product is handed as
-   * its sign-in, where runner.json maps one, and else what the product says of itself, asked
+   * its sign-in, where the settings map one, and else what the product says of itself, asked
    * with what a session is handed of the store. A product that renews its sign-in by itself is
    * not asked, and an end that does not read is not known: nothing is said of it.
    */
@@ -2577,7 +2593,7 @@ export function createRunner(options: RunnerOptions): Runner {
       if (Object.keys(config.secrets.env).length + Object.keys(config.secrets.files).length > 0) {
         sayOnce(
           "secrets away",
-          `runner.json maps secrets for the product, which works on a machine this runner cannot reach under the driver ${driver.name}: none is handed over, and the agent reads a secret with console secret`,
+          `the account's settings map secrets for the product, which works on a machine this runner cannot reach under the driver ${driver.name}: none is handed over, and the agent reads a secret with console secret`,
         );
       }
       return { env, written };
@@ -2585,7 +2601,9 @@ export function createRunner(options: RunnerOptions): Runner {
     for (const [variable, name] of Object.entries(config.secrets.env)) {
       const value = secretValues.get(name);
       if (value === undefined) {
-        log(`runner.json names the secret ${name}, which the account's store does not hold`);
+        log(
+          `the account's settings name the secret ${name}, which the account's store does not hold`,
+        );
       } else {
         env[variable] = value;
       }
@@ -2593,7 +2611,9 @@ export function createRunner(options: RunnerOptions): Runner {
     for (const [path, name] of Object.entries(config.secrets.files)) {
       const value = secretValues.get(name);
       if (value === undefined) {
-        log(`runner.json names the secret ${name}, which the account's store does not hold`);
+        log(
+          `the account's settings name the secret ${name}, which the account's store does not hold`,
+        );
         continue;
       }
       try {
@@ -3123,7 +3143,7 @@ export function createRunner(options: RunnerOptions): Runner {
         return;
       }
     }
-    // A new day or a new week begins a new conversation where `runner.json` says so, when the agent is idle then.
+    // A new day or a new week begins a new conversation where the settings say so, when the agent is idle then.
     const anew = pending.some(
       (signal) =>
         signal.kind === "wake" &&
@@ -5252,7 +5272,7 @@ export function createRunner(options: RunnerOptions): Runner {
    * How the agent stands to whoever waits for it at a wake source (ADR-0170). Its usage limit
    * first, until the moment the product named where it named one: nothing is answered before
    * it, whatever else goes on, and past it the runner brings the agent back in a turn as any
-   * other. Then that it has been at work for longer than `runner.json` gives a turn, whatever
+   * other. Then that it has been at work for longer than the settings give a turn, whatever
    * woke it; then that it thinks over what this source raised.
    */
   const statusFor = (name: string, now: number): AgentStatus => {
@@ -5310,7 +5330,7 @@ export function createRunner(options: RunnerOptions): Runner {
   /**
    * Has the wake sources show how the agent stands (ADR-0170): each is said when that changed,
    * and again every heartbeat while it stands, so that a source keeps what it shows from
-   * lapsing. Nothing is said where `runner.json` turned it off.
+   * lapsing. Nothing is said where the settings turned it off.
    */
   const showStatus = (): void => {
     if (shownAs === false) {
@@ -5425,6 +5445,7 @@ export function createRunner(options: RunnerOptions): Runner {
       });
       settings = answer.settings;
       listensCounted(answer.listens);
+      settingsSaid = answer.settingsRevision;
       tooOldSaid = false;
       refused = false;
       sayOver("heartbeat", "the console takes the heartbeat again");
@@ -5524,51 +5545,82 @@ export function createRunner(options: RunnerOptions): Runner {
     if (options.reconfigured === undefined) {
       return;
     }
-    const now = await options.reconfigured().catch(() => "same" as const);
-    if (now === "same") {
+    const read = await options
+      .reconfigured({ settings: settingsSaid })
+      .catch(() => "same" as const);
+    if (read === "same") {
       if (reconfigure) {
-        log("runner.json is as the runner was started with it again: the runner goes on");
+        log(
+          changedIs === "settings"
+            ? "the account's settings are as the runner was started with them again: the runner goes on"
+            : "runner.json is as the runner was started with it again: the runner goes on",
+        );
       }
       sighted = undefined;
       reconfigure = false;
       toldOf = undefined;
-      sayOver("config", "runner.json is as the runner was started with it again");
+      sayOver(
+        "config",
+        changedIs === "settings"
+          ? "the account's settings are as the runner was started with them again"
+          : "runner.json is as the runner was started with it again",
+      );
       return;
     }
+    // The account's settings alone changed (ADR-0385): taken as a file that changed is.
+    const ofSettings = read === "settings" || (typeof read === "object" && read.of === "settings");
+    const now = read === "settings" ? "changed" : read;
     const same =
       sighted !== undefined &&
+      ofSettings === (changedIs === "settings") &&
       (now === "changed"
         ? sighted.what === "changed"
         : sighted.what !== "changed" && sighted.what.problem === now.problem);
+    changedIs = ofSettings ? "settings" : "change";
+    // The account's settings are said whole or not at all (ADR-0385): that they changed is
+    // taken at the first sight of it, since nothing of them is read halfway, as a file that is
+    // being written is.
+    const whole = ofSettings && now === "changed";
     if (!same) {
       // Another state than the one before: counted from now, and nothing ends for the old one.
       sighted = { what: now, at: options.now() };
-      reconfigure = false;
-      return;
+      if (!whole) {
+        reconfigure = false;
+        return;
+      }
     }
     const since = sighted?.at ?? options.now();
-    if (options.now() - since < timing.heartbeatMs - Math.min(1000, timing.heartbeatMs / 2)) {
+    if (
+      !whole &&
+      options.now() - since < timing.heartbeatMs - Math.min(1000, timing.heartbeatMs / 2)
+    ) {
       return;
     }
     if (now === "changed") {
       if (!reconfigure) {
         reconfigure = true;
         log(
-          "runner.json changed since the runner started: the runner ends once no turn is under way, and starts again with it",
+          ofSettings
+            ? "the account's settings at the console changed since the runner started: the runner ends once no turn is under way, and starts again with them"
+            : "runner.json changed since the runner started: the runner ends once no turn is under way, and starts again with it",
         );
       }
       return;
     }
     sayOnce(
       "config",
-      `${now.problem}: the runner goes on with the runner.json it was started with`,
+      ofSettings
+        ? `${now.problem}: the runner goes on with the settings it was started with`
+        : `${now.problem}: the runner goes on with the runner.json it was started with`,
     );
     // Told once it can be: a session that opens later is told then. Not an agent whose
     // product works elsewhere (ADR-0381): the file that does not read is the one on this machine.
     if (!away && toldOf !== now.problem && session !== undefined && !session.first) {
       const told = await sayToAgent(
         session,
-        `The desk's runner.json does not read: ${now.problem}. The runner goes on with the one it was started with. Put the file right, and the runner takes it by itself once your turn is over.`,
+        ofSettings
+          ? `Your settings at the console are not ones this runner can run with: ${now.problem}. The runner goes on with those it was started with. Put them right (console agent settings), and the runner takes them by itself once your turn is over.`
+          : `The desk's runner.json does not read: ${now.problem}. The runner goes on with the one it was started with. Put the file right, and the runner takes it by itself once your turn is over.`,
       );
       if (told) {
         toldOf = now.problem;
@@ -6323,7 +6375,7 @@ export function createRunner(options: RunnerOptions): Runner {
           // the session, for as long as the runner waits for them (ADR-0162).
           if (
             (updatedTo !== undefined || reconfigure) &&
-            !busy(session, updatedTo !== undefined ? "update" : "change")
+            !busy(session, updatedTo !== undefined ? "update" : changedIs)
           ) {
             how = updatedTo !== undefined ? "updated" : "changed";
             if (session !== undefined) {
@@ -6333,6 +6385,12 @@ export function createRunner(options: RunnerOptions): Runner {
                   "runner_updated",
                   `The command the runner runs from was updated, from ${options.version} to ${updatedTo}: the runner ends, to be started again with it.`,
                   { from: options.version, to: updatedTo },
+                );
+              } else if (changedIs === "settings") {
+                recordLine(
+                  session,
+                  "settings_changed",
+                  "The account's settings at the console changed: the runner ends, and starts again with them.",
                 );
               } else {
                 recordLine(
@@ -6409,7 +6467,14 @@ export function createRunner(options: RunnerOptions): Runner {
               // Said every thirty seconds, and at once when how the agent stands changed.
               const changed = said !== standing();
               if (changed || !queue.some((queued) => queued.t === "heartbeat")) {
+                const settingsBefore = settingsSaid;
                 await beat();
+                // The answer counts how many times the account's settings were said anew
+                // (ADR-0385): another count is looked into now and not a heartbeat later, so
+                // that a change is taken within one heartbeat of its being said.
+                if (settingsSaid !== settingsBefore) {
+                  await lookForChange();
+                }
                 if (await readSecrets()) {
                   // The store changed, the secret the product signs in with perhaps (ADR-0261).
                   await lookAtSignIn();
@@ -6513,7 +6578,9 @@ export function createRunner(options: RunnerOptions): Runner {
             how === "updated"
               ? "the runner ended, for the update"
               : how === "changed"
-                ? "the runner ended, for its runner.json"
+                ? changedIs === "settings"
+                  ? "the runner ended, for the account's settings"
+                  : "the runner ended, for its runner.json"
                 : "the runner stopped",
           );
         }

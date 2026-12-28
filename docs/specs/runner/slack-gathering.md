@@ -9,7 +9,7 @@ A page of [the runner's specification](../runner.md); what every wake source is 
   Not a message of a direct conversation, which wakes; not the member's own; not a reply in a thread the account does not follow, whose thread's first message says how many replies stand under it; and not in a conversation the account left out by its word (`console agent listen slack:C0123ABCD --off`).
   A conversation the account says it follows ([ADR-0323](../../adr/messenger.md)) is gathered as every other the member is in: at Slack that word only puts back one that was left out, and the source reads nothing else in it.
   - **The interval.**
-    Once a minute the source looks whether the interval has passed since it last did (`gathered`, among what it keeps): sixty minutes, or what `gather.every` of `runner.json` names, never less than fifteen.
+    Once a minute the source looks whether the interval has passed since it last did (`gathered`, among what it keeps): sixty minutes, or what `gather.every` of the account's settings names, never less than fifteen.
     It counts on from that moment whether or not anything is handed over, so that what is written next waits for the time after, and no message is a wake of its own.
     A source that listens for the first time hands nothing over until an interval has passed, and a moment kept that is still to come, of a clock set back say, is counted from now.
   - **The read.**

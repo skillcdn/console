@@ -12,6 +12,7 @@ import { type CliIo, deskGit, EXIT, keepRunning, oneInstall, runCli } from "./cl
 import type { RunnerHost } from "./runner-host.js";
 import { ME, PERSON, WHEN } from "./testing/board.js";
 import {
+  type Answer,
   fakeConsole,
   harness,
   MISSING,
@@ -20,6 +21,13 @@ import {
   refusalOf,
   SIGNED_IN,
 } from "./testing/cli.js";
+
+/** The settings of the account at the console (ADR-0385), as said there, its desk's file handed over. */
+const settingsOf = (settings: Record<string, unknown> = {}): Record<string, Answer> => ({
+  "GET /api/v1/agents/me/settings": {
+    body: { settings, revision: 0, moved: true, updatedAt: null },
+  },
+});
 
 /** Who the console says is signed in, where it is the agent account itself. */
 const MIRAS = { ...ME, person: { ...PERSON, login: "acme-mira", kind: "agent", handle: "mira" } };
@@ -1134,17 +1142,20 @@ describe("the runner on the command line (ADR-0085)", () => {
   });
 
   it("uses nothing of a runner.json that does not read, and names no module it does not have", async () => {
-    const { calls, cli } = fakeConsole({ "GET /api/v1/me": { body: MIRA } });
-    for (const [written, word] of [
-      ["{", "runner.json is not readable JSON. Nothing of it is used"],
+    const calls: string[] = [];
+    for (const [written, settings, word] of [
+      ["{", {}, "runner.json is not readable JSON. Nothing of it is used"],
       [
         JSON.stringify({ secrets: { files: { "../.ssh/id": "ssh.key" } } }),
+        {},
         "runner.json: secrets.files",
       ],
-      [JSON.stringify({ driver: "another" }), "names the driver another"],
-      [JSON.stringify({ wake: ["console", "pager"] }), "names the wake source pager"],
+      // The two modules an account's settings name, which this command may not have.
+      ["{}", { driver: "another" }, "the account's settings name the driver another"],
+      ["{}", { wake: ["pager"] }, "the account's settings name the wake source pager"],
     ] as const) {
-      const refused = await cli("runner", {
+      const at = fakeConsole({ "GET /api/v1/me": { body: MIRA }, ...settingsOf(settings) });
+      const refused = await at.cli("runner", {
         runner: host({
           readText: async (path) => {
             expect(path).toBe("runner.json");
@@ -1154,9 +1165,18 @@ describe("the runner on the command line (ADR-0085)", () => {
         exit: EXIT.failed,
       });
       expect(refused.err(), written).toContain(word);
+      calls.push(...at.calls.map((call) => call.key));
     }
-    // Nothing was said to the console but who is asking.
-    expect(calls.every((call) => call.key === "GET /api/v1/me")).toBe(true);
+    // Nothing was said to the console but who is asking and, once the file read, what the
+    // account's settings are: a file that does not read is refused before that.
+    expect(calls).toEqual([
+      "GET /api/v1/me",
+      "GET /api/v1/me",
+      "GET /api/v1/me",
+      "GET /api/v1/agents/me/settings",
+      "GET /api/v1/me",
+      "GET /api/v1/agents/me/settings",
+    ]);
   });
 
   it("says it is there with what this machine is, and stops when it is told to", async () => {
@@ -1164,6 +1184,7 @@ describe("the runner on the command line (ADR-0085)", () => {
       "GET /api/v1/me": {
         body: { ...MIRA, workspace: { ...ME.workspace, timeZone: "Asia/Seoul" } },
       },
+      ...settingsOf(),
       "GET /api/v1/agents/me/secrets": { body: { items: [] } },
       "GET /api/v1/agents/me/listens": NO_LISTENS,
       "GET /api/v1/agents/me/signals/stream?after=4": MISSING,
@@ -1223,7 +1244,7 @@ describe("the runner on the command line (ADR-0085)", () => {
     });
   });
 
-  it("hands a driver whose product works elsewhere the session the desk's runner.json names, and a folder of its own for its calls (ADR-0383)", async () => {
+  it("hands a driver whose product works elsewhere the session the account's settings name, and a folder of its own for its calls (ADR-0383)", async () => {
     const world = claudeCloud();
     const there = world.session();
     const tell = {
@@ -1242,6 +1263,11 @@ describe("the runner on the command line (ADR-0085)", () => {
     const { cli } = fakeConsole(
       {
         "GET /api/v1/me": { body: MIRA },
+        // The session by its address at the product's page, as a person pastes it.
+        ...settingsOf({
+          driver: "claude-cloud",
+          cloud: { session: `https://claude.ai/code/${there.id}?from=the-page` },
+        }),
         "GET /api/v1/agents/me/secrets": { body: { items: [] } },
         "GET /api/v1/agents/me/listens": NO_LISTENS,
         "GET /api/v1/agents/me/signals/stream?after=4": {
@@ -1288,14 +1314,6 @@ describe("the runner on the command line (ADR-0085)", () => {
       runner: host({
         spawn: world.spawn,
         untilStopped: () => stop.promise,
-        // The session by its address at the product's page, as a person pastes it.
-        readText: async (path) =>
-          path === "runner.json"
-            ? JSON.stringify({
-                driver: "claude-cloud",
-                cloud: { session: `https://claude.ai/code/${there.id}?from=the-page` },
-              })
-            : undefined,
         scratch: async () => {
           folders.push("made");
           return {
@@ -1322,7 +1340,7 @@ describe("the runner on the command line (ADR-0085)", () => {
     expect(folders).toEqual(["made", "removed"]);
   });
 
-  it("hands such a driver the environment the desk's runner.json names, beside that folder (ADR-0382)", async () => {
+  it("hands such a driver the environment the account's settings name, beside that folder (ADR-0382)", async () => {
     const world = codexCloud({ environments: ["env-desk-1"], exists: () => true });
     const tell = {
       number: 5,
@@ -1340,6 +1358,7 @@ describe("the runner on the command line (ADR-0085)", () => {
     const { cli } = fakeConsole(
       {
         "GET /api/v1/me": { body: MIRA },
+        ...settingsOf({ driver: "codex-cloud", cloud: { environment: "env-desk-1" } }),
         "GET /api/v1/agents/me/secrets": { body: { items: [] } },
         "GET /api/v1/agents/me/listens": NO_LISTENS,
         "GET /api/v1/agents/me/signals/stream?after=4": {
@@ -1385,10 +1404,6 @@ describe("the runner on the command line (ADR-0085)", () => {
       runner: host({
         spawn: world.spawn,
         untilStopped: () => stop.promise,
-        readText: async (path) =>
-          path === "runner.json"
-            ? JSON.stringify({ driver: "codex-cloud", cloud: { environment: "env-desk-1" } })
-            : undefined,
         scratch: async () => {
           folders.push("made");
           return {
@@ -1413,6 +1428,108 @@ describe("the runner on the command line (ADR-0085)", () => {
     stop.resolve();
     await run;
     expect(folders).toEqual(["made", "removed"]);
+  });
+
+  it("runs by the account's settings at the console, hands its file over once and keeps what it read (ADR-0385)", async () => {
+    const { calls, cli } = fakeConsole({
+      "GET /api/v1/me": { body: MIRA },
+      // The console holds a driver of its own and was handed no desk's file yet.
+      "GET /api/v1/agents/me/settings": {
+        body: { settings: { driver: "codex" }, revision: 2, moved: false, updatedAt: WHEN },
+      },
+      "POST /api/v1/agents/me/settings/moved": {
+        body: {
+          settings: { driver: "codex", gather: { every: 30 } },
+          revision: 3,
+          moved: true,
+          updatedAt: WHEN,
+        },
+      },
+      "GET /api/v1/agents/me/secrets": { body: { items: [] } },
+      "GET /api/v1/agents/me/listens": NO_LISTENS,
+      "GET /api/v1/agents/me/signals/stream?after=4": MISSING,
+      "PUT /api/v1/agents/me/runner": {
+        body: {
+          latest: 4,
+          delivered: 4,
+          settings: { model: null, effort: null },
+          state: "running",
+          listens: 0,
+          settingsRevision: 3,
+        },
+      },
+    });
+    const kept: Record<string, string> = {};
+    const run = await cli("runner", {
+      hostname: "mac-mini",
+      version: "0.9.0",
+      runner: host({
+        readText: async (path) =>
+          path === "runner.json"
+            ? JSON.stringify({ driver: "claude", gather: { every: 30 }, autosave: false })
+            : undefined,
+        replacePrivate: async (path, text) => {
+          kept[path.replaceAll("\\", "/")] = text;
+        },
+        untilStopped: async () => undefined,
+      }),
+    });
+    // What the file's text names is handed over, once, and nothing it left to the default.
+    expect(calls.find((call) => call.key.endsWith("/settings/moved"))?.body).toEqual({
+      settings: { driver: "claude", gather: { every: 30 } },
+    });
+    expect(calls.filter((call) => call.key.endsWith("/settings/moved"))).toHaveLength(1);
+    // The console's word of the driver stands over the file's: the product is the console's.
+    const beat = calls.find((call) => call.key === "PUT /api/v1/agents/me/runner")?.body;
+    expect(beat).toMatchObject({ product: { driver: "codex", name: "Codex" } });
+    expect(run.out()).toContain(
+      "the console keeps the account's settings from now on: it took what runner.json said of driver, gather where it held no word of its own",
+    );
+    expect(run.out()).toContain(
+      "runner.json names driver, gather, which the console keeps as the account's settings since 0.9: the file's are not read",
+    );
+    // What it read is kept beside its state, for a start at which the console cannot be asked.
+    expect(JSON.parse(kept["work/runner-settings.json"] ?? "")).toEqual({
+      revision: 3,
+      settings: { driver: "codex", gather: { every: 30 } },
+    });
+  });
+
+  it("runs by the settings it last read where the console cannot be asked for them, and says so (ADR-0385)", async () => {
+    const { calls, cli } = fakeConsole({
+      "GET /api/v1/me": { body: MIRA },
+      "GET /api/v1/agents/me/settings": refusalOf(503, "unavailable", "Try again."),
+      "GET /api/v1/agents/me/secrets": { body: { items: [] } },
+      "GET /api/v1/agents/me/listens": NO_LISTENS,
+      "GET /api/v1/agents/me/signals/stream?after=4": MISSING,
+      "PUT /api/v1/agents/me/runner": {
+        body: {
+          latest: 4,
+          delivered: 4,
+          settings: { model: null, effort: null },
+          state: "running",
+          listens: 0,
+        },
+      },
+    });
+    const run = await cli("runner", {
+      version: "0.9.0",
+      runner: host({
+        readText: async (path) =>
+          path === "runner.json"
+            ? JSON.stringify({ driver: "claude" })
+            : path.replaceAll("\\", "/") === "work/runner-settings.json"
+              ? JSON.stringify({ revision: 3, settings: { driver: "codex" } })
+              : undefined,
+        untilStopped: async () => undefined,
+      }),
+    });
+    expect(run.out()).toContain(
+      "the console could not be asked for the account's settings: the runner runs with those it last read until the console answers",
+    );
+    const beat = calls.find((call) => call.key === "PUT /api/v1/agents/me/runner")?.body;
+    expect(beat).toMatchObject({ product: { driver: "codex" } });
+    expect(calls.some((call) => call.key.endsWith("/settings/moved"))).toBe(false);
   });
 
   it.each([
@@ -1445,6 +1562,7 @@ describe("the runner on the command line (ADR-0085)", () => {
       const { cli } = fakeConsole(
         {
           "GET /api/v1/me": { body: MIRA },
+          ...settingsOf(),
           "GET /api/v1/agents/me/secrets": { body: { items: [] } },
           "GET /api/v1/agents/me/listens": NO_LISTENS,
           // A stop of a supervisor's, which has the runner say at once how it stands: with that
@@ -1515,6 +1633,7 @@ describe("the runner on the command line (ADR-0085)", () => {
   it("reads what each wake source kept under the runner before, from a file of its own, whatever that file holds (ADR-0166)", async () => {
     const { cli } = fakeConsole({
       "GET /api/v1/me": { body: MIRA },
+      ...settingsOf({ wake: ["slack"] }),
       "GET /api/v1/agents/me/secrets": { body: { items: [] } },
       "GET /api/v1/agents/me/listens": NO_LISTENS,
       "GET /api/v1/agents/me/signals/stream?after=4": MISSING,
@@ -1554,13 +1673,11 @@ describe("the runner on the command line (ADR-0085)", () => {
           readText: async (path) => {
             const file = path.replaceAll("\\", "/");
             read.push(file);
-            return file === "runner.json"
-              ? JSON.stringify({ wake: ["slack"] })
-              : file === "work/runner-state.json"
-                ? state
-                : file === "work/runner-kept-slack.json"
-                  ? kept
-                  : undefined;
+            return file === "work/runner-state.json"
+              ? state
+              : file === "work/runner-kept-slack.json"
+                ? kept
+                : undefined;
           },
           untilStopped: async () => undefined,
         }),
@@ -1581,6 +1698,7 @@ describe("the runner on the command line (ADR-0085)", () => {
   it("runs the jobs the desk names with what the machine runs a command with, and reads what the runner before kept of them (ADR-0295)", async () => {
     const { calls, cli } = fakeConsole({
       "GET /api/v1/me": { body: MIRA },
+      ...settingsOf(),
       "GET /api/v1/agents/me/secrets": { body: { items: [] } },
       "GET /api/v1/agents/me/listens": NO_LISTENS,
       "GET /api/v1/agents/me/signals/stream?after=4": MISSING,

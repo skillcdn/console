@@ -143,7 +143,7 @@ At the day's end, where it has one, the key is `wrap`:
 to report on its open runs, to leave what a skill should tell the next to do the same work as a note on that skill and not in its own memory, by the command the wake names,
 while this person's ways and this machine's stay its own ([ADR-0262](../../adr/skills.md)), and to commit and push its desk.
 Each is sent once a day, and an account first heard from after its hour is told at once.
-`runner.json` begins a new conversation with `day` or `week` where its `conversation` says so.
+The runner begins a new conversation with `day` or `week` where `conversation` in the account's settings says so.
 
 **A secret's day.**
 30 days before the day a secret of an account ends on ([ADR-0087](../../adr/agent-secrets.md)), the same pass sends the account a wake from the `console` with the key `secret:<name>`: the name and the day, never the value, and the command that sets it again.

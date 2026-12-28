@@ -2,7 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_RUNNER_CONFIG, parseRunnerConfig } from "./config.js";
+import { DEFAULT_RUNNER_CONFIG, movedKeysOf, parseRunnerConfig } from "./config.js";
 import {
   awayDeskFiles,
   DESK_FOLDER,
@@ -108,17 +108,20 @@ describe("the desk's template", () => {
     // The runner's configuration reads back as what the runner runs with, and holds no secret.
     const read = parseRunnerConfig(written.get("runner.json") ?? "");
     expect(read).toEqual({ ok: true, config: DEFAULT_RUNNER_CONFIG });
-    const mapped = deskFiles({
-      ...MIRA,
-      runner: {
-        ...DEFAULT_RUNNER_CONFIG,
-        conversation: "daily",
-        secrets: { env: { GIT_TOKEN: "git.token" }, files: {} },
-      },
-    }).get("runner.json");
+    // It says what is of the machine alone: how the account runs is its settings at the
+    // console (ADR-0385), and a new desk hands its first runner nothing to move there.
+    expect(JSON.parse(written.get("runner.json") ?? "")).toEqual({
+      autosave: true,
+      browser: "headless",
+    });
+    expect(movedKeysOf(written.get("runner.json") ?? "")).toEqual([]);
+    // A setup says what it found of the machine.
+    const mapped = deskFiles({ ...MIRA, runner: { autosave: true, browser: "window" } }).get(
+      "runner.json",
+    );
     expect(parseRunnerConfig(mapped ?? "")).toMatchObject({
       ok: true,
-      config: { conversation: "daily", secrets: { env: { GIT_TOKEN: "git.token" } } },
+      config: { autosave: true, browser: "window" },
     });
   });
 
@@ -236,7 +239,7 @@ describe("the desk's template", () => {
     // it was asked of a person every time. So are the jobs the file names (ADR-0295): what a
     // runner runs with no turn is what the account runs in a turn already.
     expect(instructions).toContain(
-      "How I am set up, I change only at the asking of a supervisor or of the console under its mark: this file and `runner.json`, but for its `jobs`, and its `browser` for a sign-in, which are mine, my secrets and my accounts, what an app or a service was given for me.",
+      "How I am set up, I change only at the asking of a supervisor or of the console under its mark: this file, my settings, `runner.json` but for my `jobs` and, for a sign-in, my `browser`, my secrets and my accounts, what an app or a service was given for me.",
     );
     // Where it listens is kept with the account and said by its own command (ADR-0190), and a
     // scope its work needs is added to its own app: neither waits for a supervisor's word.
@@ -588,20 +591,15 @@ describe("the template of a desk away", () => {
       lines.filter((line) => !line.includes(".claude") && !line.includes("agent products"));
     expect(beside(ignored)).toEqual(beside((own.get(".gitignore") ?? "").split("\n")));
     expect((own.get(".gitignore") ?? "").split("\n")).toContain(".claude/");
-    // The runner's configuration names the driver of Claude Code at work on its provider's
-    // machines where setup names no other, and the one setup names where it does.
-    expect(parseRunnerConfig(written.get("runner.json") ?? "")).toMatchObject({
-      ok: true,
-      config: { driver: "claude-cloud", conversation: "continuous", wake: ["console"] },
+    // The runner's file says what is of its machine alone, with no browser there the agent's;
+    // the driver and the session are the account's settings (ADR-0385).
+    expect(JSON.parse(written.get("runner.json") ?? "")).toEqual({
+      autosave: true,
+      browser: "none",
     });
-    const named = awayDeskFiles({
-      ...MIRA,
-      runner: { ...DEFAULT_RUNNER_CONFIG, driver: "codex-cloud" },
-    });
-    expect(parseRunnerConfig(named.get("runner.json") ?? "")).toMatchObject({
-      ok: true,
-      config: { driver: "codex-cloud" },
-    });
+    expect(parseRunnerConfig(written.get("runner.json") ?? "")).toMatchObject({ ok: true });
+    const named = awayDeskFiles({ ...MIRA, runner: { autosave: false } });
+    expect(JSON.parse(named.get("runner.json") ?? "")).toEqual({ autosave: false });
   });
 
   it("says in the same eight sections, within the same bound, what a machine that may be a new one asks", () => {
@@ -628,7 +626,7 @@ describe("the template of a desk away", () => {
       "when I finish something",
       "its sign-in stays where the tool keeps it",
       "I keep my products",
-      "`browser` for a sign-in",
+      "for a sign-in, my `browser`",
     ]) {
       expect(here, gone).toContain(gone);
       expect(away, gone).not.toContain(gone);
@@ -661,7 +659,9 @@ describe("the template of a desk away", () => {
     expect(readme).toContain(
       "it is kept with the environment at the product's page, and never in this desk",
     );
-    expect(readme).toContain("as `cloud.session`");
+    expect(readme).toContain(
+      "```sh\nconsole agent settings mira --set cloud.session=<the session's address>\n```",
+    );
     // A name is written as text there too, and the desk's own README says none of it.
     expect(own).not.toContain("CONSOLE_TOKEN");
     expect(own).not.toContain(".claude/settings.json");

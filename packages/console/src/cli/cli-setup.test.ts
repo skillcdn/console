@@ -374,6 +374,13 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     ],
   };
 
+  const NO_SETTINGS = { settings: {}, revision: 0, moved: false, updatedAt: null };
+  /** What a setup said of the account's settings at the console (ADR-0385), each change it sent. */
+  const settingsSaid = (calls: readonly { readonly key: string; readonly body: unknown }[]) =>
+    calls
+      .filter((call) => call.key === "PATCH /api/v1/agents/me/settings")
+      .map((call) => call.body);
+
   /** The console as a setup meets it: the invitation's code, the connection, the account and its runner. */
   const consoleOf = (over: Record<string, Answer | Answer[]> = {}) =>
     fakeConsole({
@@ -390,6 +397,9 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       "DELETE /api/v1/me/token": { status: 204 },
       "GET /api/v1/agents/mira": [{ body: AGENT }, { body: HEARD }],
       "GET /api/v1/agents/me/secrets": { body: { items: [] } },
+      // The account's settings (ADR-0385): none said yet, and what a setup says of them is kept.
+      "GET /api/v1/agents/me/settings": { body: NO_SETTINGS },
+      "PATCH /api/v1/agents/me/settings": { body: { ...NO_SETTINGS, revision: 1 } },
       "GET /api/v1/work": NO_WORK,
       ...over,
     });
@@ -658,7 +668,8 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
 
       // Whoever runs the setup chooses the product's own browser tool: the browser is looked
       // for, the program is not, the extension is said in a line, and the desk names that one.
-      const chosen = await consoleOf().cli([...LINE, "--browser", "chrome"], {
+      const withTool = consoleOf();
+      const chosen = await withTool.cli([...LINE, "--browser", "chrome"], {
         machine: undriven.machine,
         store: memoryStore().store,
       });
@@ -668,10 +679,15 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       expect(chosen.out()).toContain(
         "Claude Code's browser tool also takes the Claude in Chrome extension in it",
       );
-      expect(JSON.parse(undriven.files.get("/Users/mira/desk/runner.json") ?? "{}")).toMatchObject({
-        driver: "claude",
+      // The browser is of the machine and stands in the desk's file; the product found is the
+      // account's setting, said at the console (ADR-0385).
+      expect(JSON.parse(undriven.files.get("/Users/mira/desk/runner.json") ?? "{}")).toEqual({
+        autosave: true,
         browser: "chrome",
       });
+      expect(settingsSaid(withTool.calls)).toEqual([
+        { settings: { driver: "claude" }, revision: 0 },
+      ]);
     });
 
     it("is one of the browsers and of the products a setup looks for, or is refused", async () => {
@@ -719,7 +735,8 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
         ran: (command) =>
           command === "claude" ? { code: 0, out: "2.1.358 (Claude Code)\n", err: "" } : undefined,
       });
-      const set = await consoleOf().cli([...LINE, "--driver", "claude-cloud"], {
+      const told = consoleOf();
+      const set = await told.cli([...LINE, "--driver", "claude-cloud"], {
         machine: cloud.machine,
         store: memoryStore().store,
       });
@@ -728,10 +745,14 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
         "A new desk is written at /Users/mira/desk (README.md, AGENTS.md, CLAUDE.md, runner.json, .gitignore, .claude/settings.json).",
       );
       expect(set.out()).toContain(
-        "Its product works on its provider's machines: push this desk to its git host, make the environment there as the desk's README.md says, and name the session in runner.json (cloud.session).\n",
+        "Its product works on its provider's machines: push this desk to its git host, make the environment there as the desk's README.md says, and name the session in the account's settings (console agent settings --set cloud.session=<its address>).\n",
       );
       const at = (name: string): string => cloud.files.get(`/Users/mira/desk/${name}`) ?? "";
-      expect(JSON.parse(at("runner.json"))).toMatchObject({ driver: "claude-cloud" });
+      // The driver is the account's setting (ADR-0385), and no browser of this machine is its.
+      expect(settingsSaid(told.calls)).toEqual([
+        { settings: { driver: "claude-cloud" }, revision: 0 },
+      ]);
+      expect(JSON.parse(at("runner.json"))).toEqual({ autosave: true, browser: "none" });
       expect(JSON.parse(at(".claude/settings.json")).hooks.Stop[0].hooks[0].command).toBe(
         "console agent record",
       );
@@ -740,6 +761,25 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       expect(at("AGENTS.md")).toContain("I commit and push before every turn ends");
       expect(at("README.md")).toContain(`CONSOLE_URL=${ORIGIN}\n`);
       expect(at("README.md")).not.toMatch(/cns_[a-z]_/);
+      // The desk is written for the driver the account's settings name, where a supervisor said
+      // one before: this machine has another product, and its browser is not the agent's.
+      const before = consoleOf({
+        "GET /api/v1/agents/me/settings": {
+          body: { ...NO_SETTINGS, settings: { driver: "claude-cloud" }, revision: 1 },
+        },
+      });
+      const found = fakeMachine();
+      const kept = await before.cli(LINE, {
+        machine: found.machine,
+        store: memoryStore().store,
+      });
+      expect(settingsSaid(before.calls)).toEqual([]);
+      expect(kept.out()).toContain("on its provider's machines");
+      expect(found.files.has("/Users/mira/desk/.claude/settings.json")).toBe(true);
+      expect(JSON.parse(found.files.get("/Users/mira/desk/runner.json") ?? "{}")).toEqual({
+        autosave: true,
+        browser: "none",
+      });
       // A driver whose product works in the desk is written the desk as it was: no hook, and
       // no word of another machine.
       const here = fakeMachine();
@@ -760,7 +800,8 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
         ran: (command) =>
           command === "codex" ? { code: 0, out: "codex-cli 0.130.0\n", err: "" } : undefined,
       });
-      const named = await consoleOf().cli([...LINE, "--driver", "codex"], {
+      const told = consoleOf();
+      const named = await told.cli([...LINE, "--driver", "codex"], {
         machine: other.machine,
         store: memoryStore().store,
       });
@@ -775,7 +816,29 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
         "The machine has what the setup needs: git, Codex (codex-cli 0.130.0), Google Chrome and chrome-devtools-mcp, which drives it with no window.",
       );
       const codexDesk = JSON.parse(other.files.get("/Users/mira/desk/runner.json") ?? "{}");
-      expect(codexDesk).toMatchObject({ driver: "codex", browser: "headless" });
+      expect(codexDesk).toEqual({ autosave: true, browser: "headless" });
+      // The product is the account's setting, said at the console and in a line (ADR-0385).
+      expect(settingsSaid(told.calls)).toEqual([{ settings: { driver: "codex" }, revision: 0 }]);
+      expect(named.out()).toContain(
+        "The account's settings at the console say what was found here, where they said nothing: driver: codex. They are read and changed with console agent settings.",
+      );
+      // A console that names a driver already keeps its word: a supervisor's, or another
+      // machine's setup. Nothing is sent, and nothing is said.
+      const kept = consoleOf({
+        "GET /api/v1/agents/me/settings": {
+          body: { ...NO_SETTINGS, settings: { driver: "claude" }, revision: 4 },
+        },
+      });
+      const second = fakeMachine({
+        ran: (command) =>
+          command === "codex" ? { code: 0, out: "codex-cli 0.130.0\n", err: "" } : undefined,
+      });
+      const quiet = await kept.cli([...LINE, "--driver", "codex"], {
+        machine: second.machine,
+        store: memoryStore().store,
+      });
+      expect(settingsSaid(kept.calls)).toEqual([]);
+      expect(quiet.out()).not.toContain("The account's settings at the console say");
       // The product has no browser tool of its own: a desk asked for one names none, since one
       // that said nothing would mean the browser with no window, and that is said.
       const tooled = fakeMachine({
@@ -786,8 +849,8 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
         machine: tooled.machine,
         store: memoryStore().store,
       });
-      expect(JSON.parse(tooled.files.get("/Users/mira/desk/runner.json") ?? "{}")).toMatchObject({
-        driver: "codex",
+      expect(JSON.parse(tooled.files.get("/Users/mira/desk/runner.json") ?? "{}")).toEqual({
+        autosave: true,
         browser: "none",
       });
       expect(asked.out()).toContain(
@@ -808,7 +871,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       },
       task: { ...TASK, number: 28, title: "Set up @mira" },
     };
-    const { cli } = consoleOf({
+    const { cli, calls } = consoleOf({
       "GET /api/v1/agents/mira": [
         { body: AGENT },
         { body: HEARD },
@@ -858,11 +921,13 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       "The machine has what the setup needs: git, Claude Code (2.1.329 (Claude Code)), Google Chrome and chrome-devtools-mcp, which drives it with no window.",
     );
     expect(out).not.toContain("the Claude in Chrome extension");
-    // What was found is what the runner starts with.
-    expect(JSON.parse(at.files.get("/Users/mira/desk/runner.json") ?? "{}")).toMatchObject({
-      driver: "claude",
+    // What was found is what the runner starts with: the browser in the desk's file, which is
+    // of the machine, and the product as the account's setting at the console (ADR-0385).
+    expect(JSON.parse(at.files.get("/Users/mira/desk/runner.json") ?? "{}")).toEqual({
+      autosave: true,
       browser: "headless",
     });
+    expect(settingsSaid(calls)).toEqual([{ settings: { driver: "claude" }, revision: 0 }]);
     // The desk is a repository whose git asks the account's store for the token, for the
     // workspace's git host alone and in place of the machine's own helpers.
     expect(at.deskGit.map((args) => args.slice(0, 4).join(" "))).toEqual([
@@ -1878,8 +1943,19 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     const env = { CONSOLE_URL: ORIGIN, CONSOLE_TOKEN: "cns_a_kept" };
 
     it("writes the unit in the account's home, runs nothing of an administrator's, says the one line and hands over", async () => {
-      // Nobody ran the line yet: the runner is not heard from.
-      const { cli } = consoleOf({ "GET /api/v1/agents/mira": { body: AGENT } });
+      // Nobody ran the line yet: the runner is not heard from. The console keeps what the
+      // setup says of the account's settings, and answers it when it is asked again.
+      const signedIn = {
+        driver: "claude",
+        secrets: { env: { CLAUDE_CODE_OAUTH_TOKEN: "claude.token" } },
+      };
+      const { cli, calls } = consoleOf({
+        "GET /api/v1/agents/mira": { body: AGENT },
+        "GET /api/v1/agents/me/settings": [
+          { body: NO_SETTINGS },
+          { body: { ...NO_SETTINGS, settings: signedIn, revision: 1 } },
+        ],
+      });
       const at = fakeMachine();
       const run = await cli([...LINE, "--service", "launchd-daemon"], {
         machine: at.machine,
@@ -1897,14 +1973,19 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       expect(out).toContain(
         `The launchd-daemon service is written (${COPY}) and not loaded yet: that takes an administrator, once. ${THEIRS}From then on the runner starts with the machine, as the OS account mira and with nobody logged in, and is started again when it ends. Its own lines are in /Users/mira/Library/Logs/ai.skillcdn.console.runner.log.\n`,
       );
-      // A new desk names the secret its product is signed in with, where no login unlocks a
-      // keychain, and the setup says who makes it and where it is put in.
-      expect(JSON.parse(at.files.get("/Users/mira/desk/runner.json") ?? "{}")).toMatchObject({
-        driver: "claude",
-        secrets: { env: { CLAUDE_CODE_OAUTH_TOKEN: "claude.token" }, files: {} },
+      // The account's settings name the secret its product is signed in with, where no login
+      // unlocks a keychain (ADR-0385): said at the console, by the account's own command, and
+      // no word of the desk's file. The setup says who makes it and where it is put in.
+      expect(JSON.parse(at.files.get("/Users/mira/desk/runner.json") ?? "{}")).toEqual({
+        autosave: true,
+        browser: "headless",
       });
+      expect(settingsSaid(calls)).toEqual([{ settings: signedIn, revision: 0 }]);
       expect(out).toContain(
-        `${WITHOUT}\nClaude Code keeps a subscription's sign-in there, and reads a token of its own from CLAUDE_CODE_OAUTH_TOKEN: the desk's runner.json hands it the account's secret claude.token. A person makes the token in a terminal of this OS account, signed in as the agent's subscription (claude setup-token), and puts what it prints in as that secret on the account's settings page: ${ORIGIN}/agents/mira/settings. Until it is kept, the product is not signed in under this service.\n`,
+        "The account's settings at the console say what was found here, where they said nothing: driver: claude, secrets.env.CLAUDE_CODE_OAUTH_TOKEN: claude.token.",
+      );
+      expect(out).toContain(
+        `${WITHOUT}\nClaude Code keeps a subscription's sign-in there, and reads a token of its own from CLAUDE_CODE_OAUTH_TOKEN: the account's settings hand it the account's secret claude.token. A person makes the token in a terminal of this OS account, signed in as the agent's subscription (claude setup-token), and puts what it prints in as that secret on the account's settings page: ${ORIGIN}/agents/mira/settings. Until it is kept, the product is not signed in under this service.\n`,
       );
       // The machine's part ends there all the same: what a setup ends with is said, and of
       // sleep what is known before a runner runs.
@@ -1926,27 +2007,31 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       // Without the name, the same machine is given the launch agent of the account's login, and
       // its desk names no secret.
       const plain = fakeMachine();
-      await consoleOf().cli(LINE, { machine: plain.machine, store: memoryStore().store });
+      const inLogin = consoleOf();
+      await inLogin.cli(LINE, { machine: plain.machine, store: memoryStore().store });
       expect(plain.files.has(UNIT)).toBe(true);
       expect(plain.files.has(COPY)).toBe(false);
-      expect(JSON.parse(plain.files.get("/Users/mira/desk/runner.json") ?? "{}").secrets).toEqual({
-        env: {},
-        files: {},
-      });
+      expect(settingsSaid(inLogin.calls)).toEqual([
+        { settings: { driver: "claude" }, revision: 0 },
+      ]);
     });
 
     it("says of a product whose way is not known only that its own documentation has one", async () => {
       const at = fakeMachine();
-      const run = await consoleOf({ "GET /api/v1/agents/mira": { body: AGENT } }).cli(
-        [...LINE, "--service", "launchd-daemon", "--driver", "codex"],
-        { machine: at.machine, store: memoryStore().store },
-      );
-      expect(JSON.parse(at.files.get("/Users/mira/desk/runner.json") ?? "{}")).toMatchObject({
-        driver: "codex",
-        secrets: { env: {}, files: {} },
+      const told = consoleOf({
+        "GET /api/v1/agents/mira": { body: AGENT },
+        "GET /api/v1/agents/me/settings": [
+          { body: NO_SETTINGS },
+          { body: { ...NO_SETTINGS, settings: { driver: "codex" }, revision: 1 } },
+        ],
       });
+      const run = await told.cli([...LINE, "--service", "launchd-daemon", "--driver", "codex"], {
+        machine: at.machine,
+        store: memoryStore().store,
+      });
+      expect(settingsSaid(told.calls)).toEqual([{ settings: { driver: "codex" }, revision: 0 }]);
       expect(run.out()).toContain(
-        `${WITHOUT} Where the agent's product keeps its sign-in there, sign it in as its own documentation says for a machine nobody is logged in at: what the desk's runner.json names under secrets.env is handed to it from the account's store.\n`,
+        `${WITHOUT} Where the agent's product keeps its sign-in there, sign it in as its own documentation says for a machine nobody is logged in at: what the account's settings name under secrets.env is handed to it from the account's store.\n`,
       );
       expect(run.out()).not.toContain("CLAUDE_CODE_OAUTH_TOKEN");
     });
@@ -2016,10 +2101,10 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       expect(moved.out()).toContain(
         `The launchd-daemon service is written (${COPY}), and what the machine reads (${DAEMON}) is not that yet. ${THEIRS}${WITHOUT}\n`,
       );
-      // The desk was written for a login and is the agent's: the words say what would name the
-      // secret there, and nothing is written into it.
+      // The account was set up for a login, and its settings are its own: the words say what
+      // names the secret there, and a refresh says none of it for the account.
       expect(moved.out()).toContain(
-        `reads a token of its own from CLAUDE_CODE_OAUTH_TOKEN: name a secret of the account for it in the desk's runner.json, "secrets": { "env": { "CLAUDE_CODE_OAUTH_TOKEN": "claude.token" } }. A person makes the token`,
+        "reads a token of its own from CLAUDE_CODE_OAUTH_TOKEN: name a secret of the account for it in its settings, by its own command: console agent settings --set secrets.env.CLAUDE_CODE_OAUTH_TOKEN=claude.token. A person makes the token",
       );
       expect(moving.files.get("/Users/mira/desk/runner.json")).toBe(
         first.files.get("/Users/mira/desk/runner.json"),

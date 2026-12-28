@@ -6,7 +6,7 @@ This repository is my desk: who I am, how I work, and whatever should outlive th
 
 - `AGENTS.md`: my instructions, read as they are by whichever agent product I run in.
 - `CLAUDE.md`: one line that points a product to them.
-- `runner.json`: how the console's runner keeps my session going. No secret is in it.
+- `runner.json`: what the runner takes of the machine it runs on. No secret is in it.
 - `records/`: what I keep, in the shape that fits it.
 - `web/`: my pages, my own extension of the console's pages.
 - `work/`: the projects I work on, checked out here, and under `work/inbox/` the files a supervisor sent me; ignored by this repository.

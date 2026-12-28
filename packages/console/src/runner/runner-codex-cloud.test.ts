@@ -464,10 +464,10 @@ describe.concurrent("a signal in doubt that a cut had been handed, under the cod
   });
 });
 
-// `cloud.session` of runner.json is where the account's conversation begins, and not what it
+// `cloud.session` of the settings is where the account's conversation begins, and not what it
 // is for ever (ADR-0382): the runner goes on with the conversation it keeps, and a reset
 // begins a new thread, as the message after it tells the agent.
-describe.concurrent("a conversation that runner.json names, under the codex-cloud driver", () => {
+describe.concurrent("a conversation that the account's settings name, under the codex-cloud driver", () => {
   it("is gone on with where the runner keeps none, and left for a new thread at a reset", async ({
     setup,
   }) => {

@@ -668,7 +668,7 @@ describe("configuring, as the person", () => {
       // does that, and what is written there to nobody by name is handed to it gathered.
       const whole = await cli("agent listen slack:C0OPS");
       expect(whole.out()).toBe(
-        "You follow slack:C0OPS: what is written there to nobody by name is handed to you gathered, where your account reads that conversation and your store keeps the token that reads it (slack.user_token), once an hour unless your runner.json names another interval (gather.every). No conversation is heard whole: no word makes every message of slack:C0OPS wake you. What is said to you there wakes you, a mention, a call of everyone, a reply in a thread you follow, and whoever wants you sooner names you. Your runner takes it with its next heartbeat, within half a minute.\nLeave it out of what is gathered: console agent listen slack:C0OPS --off\n",
+        "You follow slack:C0OPS: what is written there to nobody by name is handed to you gathered, where your account reads that conversation and your store keeps the token that reads it (slack.user_token), once an hour unless your settings name another interval (gather.every). No conversation is heard whole: no word makes every message of slack:C0OPS wake you. What is said to you there wakes you, a mention, a call of everyone, a reply in a thread you follow, and whoever wants you sooner names you. Your runner takes it with its next heartbeat, within half a minute.\nLeave it out of what is gathered: console agent listen slack:C0OPS --off\n",
       );
       expect(calls.at(-1)).toMatchObject({
         key: LISTENS,
@@ -770,7 +770,7 @@ describe("configuring, as the person", () => {
       // Where it is gathered is said for each messenger the package ships a source of: the
       // command does not ask which the workspace names, nor what the account keeps.
       expect(nowhere.out()).toContain(
-        "handed to you gathered, once an hour unless your runner.json names another (gather.every): at Slack where you are a member and keep slack.user_token, at Discord in a channel you follow.\n",
+        "handed to you gathered, once an hour unless your settings name another (gather.every): at Slack where you are a member and keep slack.user_token, at Discord in a channel you follow.\n",
       );
       expect(nowhere.out()).toContain(
         "Follow a conversation or a thread: console agent listen <source>:<conversation>[:<thread>]\n",
@@ -827,7 +827,7 @@ describe("configuring, as the person", () => {
       const { calls, cli } = asked(said, said, said, said, said);
       const now = await cli("agent hear slack:U0GUEST --now");
       expect(now.out()).toBe(
-        "What slack:U0GUEST says to you wakes you at once, within what your runner.json lets an outsider cause (gather.outsiders). Your runner takes it with its next heartbeat, within half a minute.\nBy who they are again: console agent hear slack:U0GUEST --default\n",
+        "What slack:U0GUEST says to you wakes you at once, within what your settings let an outsider cause (gather.outsiders). Your runner takes it with its next heartbeat, within half a minute.\nBy who they are again: console agent hear slack:U0GUEST --default\n",
       );
       expect(calls.at(-1)?.body).toEqual({
         writers: [{ source: "slack", writer: "U0GUEST", how: "now" }],
@@ -874,7 +874,7 @@ describe("configuring, as the person", () => {
       });
       const nothing = await older.cli("agent hear");
       expect(nothing.out()).toBe(
-        "You said nothing of any writer: who wrote decides. A member of the console wakes you at once, and so does a full member of your Slack workspace; what people outside the console say to you is handed to you gathered, every thirty minutes unless your runner.json says otherwise (gather.outsiders), and wakes you at once for an hour where you answered.\nTake a writer otherwise: console agent hear <source>:<account> --now | --gathered | --off\n",
+        "You said nothing of any writer: who wrote decides. A member of the console wakes you at once, and so does a full member of your Slack workspace; what people outside the console say to you is handed to you gathered, every thirty minutes unless your settings say otherwise (gather.outsiders), and wakes you at once for an hour where you answered.\nTake a writer otherwise: console agent hear <source>:<account> --now | --gathered | --off\n",
       );
     });
 

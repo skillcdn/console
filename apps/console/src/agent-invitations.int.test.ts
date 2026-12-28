@@ -6,6 +6,7 @@ import {
   REST_ROUTES,
   restAgentInvitationMadeSchema,
   restAgentInvitationStateSchema,
+  restAgentSettingsSchema,
   restAgentSetupSchema,
   restClaimSchema,
   restConnectionSchema,
@@ -361,12 +362,18 @@ describe("the invitation that leads a machine to an agent account (ADR-0088)", (
         (name) => `/home/mira/desk/${name}`,
       ),
     );
-    // What the look at the machine found is what the runner starts with: the product, and a
-    // browser with no window, which nobody said another than (ADR-0151).
-    expect(JSON.parse(own.files.get("/home/mira/desk/runner.json") ?? "{}")).toMatchObject({
-      driver: "claude",
-      browser: "headless",
-    });
+    // What the look at the machine found is what the runner starts with: a browser with no
+    // window, which nobody said another than (ADR-0151), in the desk's own file; and the
+    // product at the console, with the account's settings, and not in the file (ADR-0385).
+    const desk = JSON.parse(own.files.get("/home/mira/desk/runner.json") ?? "{}");
+    expect(desk).toMatchObject({ browser: "headless" });
+    expect(desk).not.toHaveProperty("driver");
+    const { settings } = await readAs(
+      restAgentSettingsSchema,
+      alice,
+      agentPath("mira", "settings"),
+    );
+    expect(settings).toEqual({ driver: "claude" });
     // The desk says the services as the workspace names them, for this account.
     expect(own.files.get("/home/mira/desk/AGENTS.md")).toContain("@mira");
     expect(own.files.get("/home/mira/desk/AGENTS.md")).toContain("acme-mira");

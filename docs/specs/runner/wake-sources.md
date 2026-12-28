@@ -3,7 +3,7 @@
 A page of [the runner's specification](../runner.md).
 
 A wake source is a module that raises wakes from outside the console: what is said to the agent at a messenger, and what else is written where it is a member, gathered.
-`runner.json` names the ones a runner keeps beside the console's own stream (`"wake": ["console", "slack"]`), which the runner listens to itself:
+The account's settings name the ones a runner keeps beside the console's own stream (`wake`, as `["console", "slack"]`, [An agent account's settings](settings.md)), which the runner listens to itself:
 
 ```ts
 interface WakeSource {
@@ -82,7 +82,7 @@ type AgentStatus =
   | { state: "working" }
   | { state: "limited"; until?: number };
 
-/** What `runner.json` says of how each is shown, under `status`. */
+/** What the account's settings say of how each is shown, under `status`. */
 interface StatusWords {
   thinking?: { emoji?: string; text?: string };
   working?: { emoji?: string; text?: string };
@@ -106,7 +106,7 @@ interface WakeHost {
   began?(): number;
   /** The runner's clock, in milliseconds since the epoch: what a source counts an interval of its own by. A host that says none has a source do nothing at an interval. */
   now?(): number;
-  /** How long a source lets what it gathers wait before it hands it over, in milliseconds, where `runner.json` says (`gather.every`); the source's own where left out. */
+  /** How long a source lets what it gathers wait before it hands it over, in milliseconds, where the account's settings say (`gather.every`); the source's own where left out. */
   gatherEvery?(): number;
   /** Says how the source's gathering stands, in counts and a moment: what the heartbeat carries as `gathering` while the source listens. */
   gathers?(said: { reads: boolean; waiting: number; refused: number; at: number | undefined }): void;
@@ -187,7 +187,7 @@ Where the console took no wake, `raise` answers so; where it could not be reache
 **What is said to the agent wakes it, and a source may gather the rest** ([ADR-0216](../../adr/messenger.md)).
 What is said to the agent a source raises at once.
 What else is written where the agent is a member wakes nobody: a source may note it and hand it over at an interval, in one wake for all of it.
-The runner gives the source its clock (`now`) and the interval the desk names (`gatherEvery`, from `gather.every` of [`runner.json`](runner-json.md)); a host with no clock gathers nothing.
+The runner gives the source its clock (`now`) and the interval the account's settings name (`gatherEvery`, from `gather.every`, [An agent account's settings](settings.md)); a host with no clock gathers nothing.
 A source says of a wake whether it waits (`waits`, [ADR-0214](../../adr/decisions-and-notifications.md)): the runner sends the word with the wake, and holds a wake that waits as [a signal that waits](how-a-signal-reaches-the-product.md).
 No wake is raised by an account's listening to a conversation whole, and the runner holds none to a share of the hour: of the wakes it raises, the console's own bound (above) is the one there is.
 `slack` and `discord` gather ([What the `slack` wake source gathers](slack-gathering.md), [What the `discord` wake source gathers](discord-gathering.md)), by one clock and within the same bounds.
@@ -322,7 +322,7 @@ The runner decides which of four it is, for each source that listens, and the so
 - `limited`: the usage limit of the product stopped the agent ([ADR-0150](../../adr/transcript-and-usage.md)), with the moment the product named for its end, where it named one.
   It comes first, whatever else goes on, until that moment, or until the agent has answered again where no moment is known; a turn that ends meanwhile with nothing handed over by the runner, sub-agents left at work in the background or not, ends neither, and the agent is not shown as at work for it.
   Past the moment the runner brings the agent back in a turn as any other.
-- `working`: the agent has been at work for longer than `status.after` of `runner.json`, thirty seconds where it says none, without a pause: a turn under way, whatever woke it, a wake of the board's, a supervisor's word, a briefing or the account's own wake as much as a message;
+- `working`: the agent has been at work for longer than `status.after` of the account's settings, thirty seconds where they say none, without a pause: a turn under way, whatever woke it, a wake of the board's, a supervisor's word, a briefing or the account's own wake as much as a message;
   sub-agents at work in the background of the session after the turn ([ADR-0162](../../adr/agent-sessions.md)); and the turn the product starts itself to hand in what they did.
   Counted from when that began, and anew after every pause: a message that arrives meanwhile leaves it as it is.
 - `thinking`: a wake this source raised is on its way to the agent, from the moment the source took the message it is raised for (`WakeHost.heard`), or raised it (`WakeHost.raise`) where the source says no such word, or the turn it was handed over in is under way, and the agent is not yet said to be at work.
@@ -332,7 +332,7 @@ The runner decides which of four it is, for each source that listens, and the so
   So after a turn's end, at a session that ended, was stopped or failed for any other reason.
 
 The source is said when that changed, looked at after everything the runner does and once a second at the least, and again every heartbeat while it stands, so that a source can keep what it shows from lapsing and try again what failed.
-With it the source is handed what `runner.json` says of the emoji and the words, the language of the workspace where the command knows it, the clock, and a moment as people read one: the hour and the minute in the workspace's zone, and with its day where the moment is twenty hours away or more (`11-30 05:40`, with `UTC` after it where the command knows no zone).
+With it the source is handed what the account's settings say of the emoji and the words, the language of the workspace where the command knows it, the clock, and a moment as people read one: the hour and the minute in the workspace's zone, and with its day where the moment is twenty hours away or more (`11-30 05:40`, with `UTC` after it where the command knows no zone).
 As the runner ends, for whichever reason, the last thing it says is `idle` with `last`, so that what was shown is taken back; it waits three seconds for that and no longer, while the session ends.
 What a source cannot show costs the agent nothing: `show` is waited for by no wake and no turn, and where it fails the runner says so once in its own lines.
 With `"status": false` no source is said anything.

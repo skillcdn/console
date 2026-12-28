@@ -395,7 +395,7 @@ describe("the agent's status at Slack (ADR-0170)", () => {
       "the slack wake source shows no status: the messenger refused it (missing_scope), the member's token lacks the scope users.profile:write; not tried again until the runner starts again or the token changes",
     ]);
     expect(slackStatusNote(at.host)).toBe(
-      'Your status at Slack is not shown while you work (missing_scope): your app lacks the user scope users.profile:write. The skill running-an-agent says how to add it (references/slack-app.md); "status": false in runner.json shows none',
+      "Your status at Slack is not shown while you work (missing_scope): your app lacks the user scope users.profile:write. The skill running-an-agent says how to add it (references/slack-app.md); status=false in your settings shows none (console agent settings)",
     );
     // Nothing of the token is in a line or in what the agent is told.
     expect(`${at.log.join(" ")} ${slackStatusNote(at.host)}`).not.toContain(at.account.token);
@@ -432,7 +432,7 @@ describe("the agent's status at Slack (ADR-0170)", () => {
         `the slack wake source shows no status: the messenger refused it (${why}); not tried again until the runner starts again or the token changes`,
       ]);
       expect(slackStatusNote(at.host), String(error)).toBe(
-        `Your status at Slack is not shown while you work (${why}); "status": false in runner.json shows none`,
+        `Your status at Slack is not shown while you work (${why}); status=false in your settings shows none (console agent settings)`,
       );
     }
   });

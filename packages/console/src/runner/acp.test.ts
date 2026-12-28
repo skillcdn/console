@@ -2011,7 +2011,7 @@ describe("the acp driver", () => {
     expect(await until(driver.start(OPTIONS), [], isType("ended"))).toEqual([
       eventOf(
         "error",
-        "The product could not be started: runner.json names the driver acp and no command for it. Say which program speaks the protocol, as product.command.",
+        "The product could not be started: the account's driver is acp, and runner.json names no command for it. Say which program speaks the protocol there, as product.command.",
         { line: "not_started", unnamed: true },
       ),
       { type: "cannot_go_on", state: "failed", reason: "start" },

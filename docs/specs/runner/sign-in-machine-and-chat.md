@@ -5,7 +5,7 @@ A page of [the runner's specification](../runner.md), beside [A session's life](
 ## When the product's sign-in ends
 
 - **The runner knows when its product's sign-in ends, and tells its agent ahead** ([ADR-0261](../../adr/runner.md)).
-  The end is the day of the secret the product is handed as its sign-in, that day's start in UTC, where `runner.json` maps the variable the product reads a token from to a secret the account's store holds; else what the product says of itself, where its driver can ask (`claude`); else nothing is known, and nothing is said.
+  The end is the day of the secret the product is handed as its sign-in, that day's start in UTC, where the account's settings map the variable the product reads a token from to a secret the account's store holds; else what the product says of itself, where its driver can ask (`claude`); else nothing is known, and nothing is said.
   A product that renews its sign-in by itself (`codex`) is not asked.
   The runner looks when it starts, every six hours, when the account's store changed, and once the turn that carried its word is over; an end that does not read is not known until a look reads one.
   The word is the runner's own, under its header, 7, 3 and 1 days before an end the product reports and 14, 7, 3 and 1 days before a secret's day, each lead once for a period of a sign-in:
@@ -87,6 +87,6 @@ A page of [the runner's specification](../runner.md), beside [A session's life](
   At a team's chat, said once in a conversation: write for whoever looks in later. A piece of work or a turn of it is a post of its own, and the talk on it goes in that post's thread; another topic gets a post of its own; a direct conversation is answered in itself, not in a thread. Leave a reaction where it says enough. A message is as long as its matter needs, not padded, and links what the board or a page holds. Show work that has a look: its pictures go with the post, several where they help. Name only whoever is needed now: a name calls at once. Yours to judge, after a supervisor's word and your organization's rules: references/at-a-teams-chat.md of the skill running-an-agent says the rest.
   ```
 
-  It keeps the moment once the message was handed over (`chat`), and says the line again only where the conversation began after that moment, as a wake source counts what it brought: after a reset, with a new day or week where `runner.json` says so, and where the product put the conversation in fewer words.
+  It keeps the moment once the message was handed over (`chat`), and says the line again only where the conversation began after that moment, as a wake source counts what it brought: after a reset, with a new day or week where the account's settings say so, and where the product put the conversation in fewer words.
   A session that hears nothing from a messenger reads none of it, a runner started after says nothing twice, no turn is begun for it, and an account set up before is told with its next wake from a messenger.
   The page the line names is `references/at-a-teams-chat.md` of the skill `running-an-agent`.

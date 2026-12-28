@@ -1173,7 +1173,7 @@ function unstarted(): DriverSession {
   async function* events(): AsyncGenerator<DriverEvent> {
     yield errorLine(
       "not_started",
-      "The product could not be started: runner.json names the driver acp and no command for it. Say which program speaks the protocol, as product.command.",
+      "The product could not be started: the account's driver is acp, and runner.json names no command for it. Say which program speaks the protocol there, as product.command.",
       { unnamed: true },
     );
     yield { type: "cannot_go_on", state: "failed", reason: "start" };

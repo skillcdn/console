@@ -1,29 +1,35 @@
 import * as z from "zod/mini";
+import {
+  type AgentSettings,
+  MAX_SETTING_ENTRIES,
+  MOVED_SETTING_KEYS,
+  type RestAgentSettingsMovedInput,
+  restAgentSettingsMovedInputSchema,
+  SETTING_WORDS,
+} from "../agent-settings.js";
 import { MAX_RUNNER_JOB_EVERY, MAX_RUNNER_JOBS, MIN_RUNNER_JOB_EVERY } from "../limits.js";
-import { isSecretName } from "../schemas.js";
 import { hasForbiddenCodePoint } from "../text.js";
 import { RUNNER_JOB_WAKES } from "../vocabulary.js";
+
+export {
+  cloudSessionOf,
+  MAX_GATHER_EVERY,
+  MAX_OUTSIDERS_A_DAY,
+  MAX_OUTSIDERS_AN_HOUR,
+  MIN_GATHER_EVERY,
+  STATUS_AFTER,
+} from "../agent-settings.js";
 
 // `runner.json` (docs/specs/runner/runner-json.md): in the desk, the working directory the runner
 // is started in; written by setup, the agent's from then on. It names things and holds no secret. A
 // file the agent wrote is read as any input is: by schema, bounded, and refused whole when it does
-// not read.
+// not read. It says what is of this machine: where the product's command is, its permission
+// mode, the browser, whether the desk is saved by itself, the jobs. What the account is on any
+// machine, its driver, its wake sources, its conversation, the secrets a session is handed, its
+// status, what is gathered and where a product works that works elsewhere, the console keeps
+// (ADR-0385, `../agent-settings.ts`): a desk written before names those too, and they are read
+// here only until the console took them.
 
-/** A module's name, as a registry spells one. */
-const moduleName = z.string().check(z.regex(/^[a-z][a-z0-9-]{0,39}$/));
-/** The name of an environment variable. */
-const variable = z.string().check(z.regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/));
-/** A file under the desk's ignored `work/`: a name or a few folders deep, never out of it. */
-const workFile = z.string().check(
-  z.minLength(1),
-  z.maxLength(200),
-  z.regex(/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/),
-  z.refine(
-    (path) => !path.split("/").some((part) => part === "." || part === ".."),
-    "stays in work/",
-  ),
-);
-const secretName = z.string().check(z.refine(isSecretName, "is the name of a secret"));
 /**
  * A channel of a messenger, by the id the messenger gives it, capital letters and digits as
  * `C0123ABCD`: never its name, which changes, and which would be listened to by nobody while
@@ -34,71 +40,6 @@ const channel = z
   .check(
     z.regex(/^[A-Z0-9]{2,24}$/, "is a channel's id at the messenger, as C0123ABCD, never its name"),
   );
-const MAX_ENTRIES = 50;
-/**
- * An emoji of a status (ADR-0170), by its name between colons as a messenger spells one: never
- * the character itself, and nothing a messenger would read as words.
- */
-const statusEmoji = z
-  .string()
-  .check(
-    z.regex(/^:[a-z0-9_+-]{1,64}:$/, "is an emoji by its name between colons, as :hourglass:"),
-  );
-/** The words of a status: one line of plain words, within what a messenger shows of one. */
-const statusText = (most: number) =>
-  z
-    .string()
-    .check(
-      z.refine(
-        (text) =>
-          text.length > 0 &&
-          text.length <= most &&
-          text.trim() === text &&
-          !hasForbiddenCodePoint(text),
-        `is one line of plain words, ${most} characters at the most`,
-      ),
-    );
-/** The most a status says: what the messenger of the one source that shows one takes. */
-const MAX_STATUS_TEXT = 100;
-/**
- * What the words of the usage limit go on with where the moment is known: `{time}` stands for
- * it. Short enough that the two together, with the longest moment, stay within a status.
- */
-const MAX_STATUS_LIMITED_TEXT = 60;
-const MAX_STATUS_BACK = 24;
-const statusBack = z
-  .string()
-  .check(
-    z.refine(
-      (text) =>
-        text.length <= MAX_STATUS_BACK &&
-        text.trim() === text &&
-        !hasForbiddenCodePoint(text) &&
-        text.split("{time}").length === 2,
-      `is a few plain words with {time} in them once, ${MAX_STATUS_BACK} characters at the most`,
-    ),
-  );
-/** The seconds a turn is given before the agent is shown as at work: where the desk says none, and the least and the most it may say. */
-export const STATUS_AFTER = 30;
-const MIN_STATUS_AFTER = 5;
-const MAX_STATUS_AFTER = 600;
-/**
- * The minutes between two times a wake source hands over what it gathered (ADR-0216): the least
- * and the most a desk may say. Where it says none, the source's own, sixty.
- */
-export const MIN_GATHER_EVERY = 15;
-export const MAX_GATHER_EVERY = 24 * 60;
-/**
- * The most wakes at once a desk may let one outsider cause within an hour, and outsiders
- * altogether within a day (ADR-0354). Where it says none, the source's own: twenty and a hundred.
- */
-export const MAX_OUTSIDERS_AN_HOUR = 600;
-export const MAX_OUTSIDERS_A_DAY = 10_000;
-/** How a status is shown: its emoji and its words, each the source's own where left out. */
-const statusLook = (most: number) =>
-  z.optional(
-    z.strictObject({ emoji: z.optional(statusEmoji), text: z.optional(statusText(most)) }),
-  );
 /**
  * The browsers a desk may name (ADR-0151): `headless`, a Google Chrome with no window and a
  * profile of its own, driven by a program the product is started with; `window`, the same
@@ -108,44 +49,6 @@ const statusLook = (most: number) =>
  */
 export const RUNNER_BROWSERS = ["headless", "window", "chrome", "none"] as const;
 export type RunnerBrowser = (typeof RUNNER_BROWSERS)[number];
-const bounded = <T extends Record<string, string>>(entries: T): boolean =>
-  Object.keys(entries).length <= MAX_ENTRIES;
-/**
- * A name a provider gives something of the account's on its own machines (ADR-0381), an
- * environment or a conversation there: one word, handed to the product's command as one, so
- * nothing a command line would read as an option or as more than a word.
- */
-const CLOUD_WORD_WORDS =
-  "is one name of letters, digits, dots, hyphens and underscores, as the provider gives it, 100 characters at the most";
-const cloudWord = z
-  .string(CLOUD_WORD_WORDS)
-  .check(z.regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/, CLOUD_WORD_WORDS));
-/**
- * A conversation there by its address at the product's page, which names it last (ADR-0383):
- * what a person copies from a browser. Its host is the product's own, written here and never
- * read from the file, and what follows the name, a query, is let go.
- */
-const CLOUD_SESSION_ADDRESS =
-  /^https:\/\/claude\.ai\/code\/([A-Za-z0-9][A-Za-z0-9._-]{0,99})(?:[?#][A-Za-z0-9._~%&=+-]{0,200})?$/;
-const CLOUD_SESSION_WORDS = `${CLOUD_WORD_WORDS}, or its address at the product's page, https://claude.ai/code/ and that name`;
-const cloudSession = z
-  .string(CLOUD_SESSION_WORDS)
-  .check(
-    z.refine(
-      (value) =>
-        /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(value) || CLOUD_SESSION_ADDRESS.test(value),
-      CLOUD_SESSION_WORDS,
-    ),
-  );
-/** The name of the conversation a `cloud.session` names: the name itself, or the one its address ends with. */
-export const cloudSessionOf = (session: string | undefined): string | undefined =>
-  session === undefined ? undefined : (CLOUD_SESSION_ADDRESS.exec(session)?.[1] ?? session);
-const CLOUD_REPOSITORY_WORDS = "is a repository as owner/name";
-const cloudRepository = z
-  .string(CLOUD_REPOSITORY_WORDS)
-  .check(
-    z.regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/[A-Za-z0-9._-]{1,100}$/, CLOUD_REPOSITORY_WORDS),
-  );
 /**
  * The seconds a run of a job is given (ADR-0295): where the entry says none, and the least and
  * the most it may say. Past them the runner ends the run with whatever it started.
@@ -235,17 +138,26 @@ const job = z.strictObject(
 export type RunnerJob = z.infer<typeof job>;
 
 export const runnerConfigSchema = z.object({
-  /** The product's driver; `claude` where the file names none. */
-  driver: z._default(moduleName, "claude"),
-  /** The wake sources beside the console's own. */
-  wake: z._default(z.array(moduleName).check(z.maxLength(10)), ["console"]),
-  /** Whether the conversation goes on from one session to the next, or begins anew when the session is idle at the day's or the week's start. */
-  conversation: z._default(z.enum(["continuous", "daily", "weekly"]), "continuous"),
-  /** Which secrets of the account's store a session is handed: as environment variables, and as files of mode 600 under `work/`. */
+  /**
+   * The product's driver; `claude` where nothing names one. The account's setting at the
+   * console (ADR-0385): read from the file only while the console holds none of the file's.
+   */
+  driver: z._default(SETTING_WORDS.driver, "claude"),
+  /** The wake sources beside the console's own. The account's setting at the console, as `driver` is. */
+  wake: z._default(SETTING_WORDS.wake, ["console"]),
+  /**
+   * Whether the conversation goes on from one session to the next, or begins anew when the
+   * session is idle at the day's or the week's start. The account's setting at the console.
+   */
+  conversation: z._default(SETTING_WORDS.conversation, "continuous"),
+  /**
+   * Which secrets of the account's store a session is handed: as environment variables, and as
+   * files of mode 600 under `work/`. The account's setting at the console.
+   */
   secrets: z._default(
     z.object({
-      env: z._default(z.record(variable, secretName).check(z.refine(bounded, "too many")), {}),
-      files: z._default(z.record(workFile, secretName).check(z.refine(bounded, "too many")), {}),
+      env: z._default(SETTING_WORDS.secretsEnv, {}),
+      files: z._default(SETTING_WORDS.secretsFiles, {}),
     }),
     { env: {}, files: {} },
   ),
@@ -279,98 +191,30 @@ export const runnerConfigSchema = z.object({
    * and no conversation is heard whole (ADR-0216): the key is read as it was, so that a file
    * that holds it is not refused, and nothing is done with what it names.
    */
-  channels: z.optional(z.array(channel).check(z.maxLength(MAX_ENTRIES))),
+  channels: z.optional(z.array(channel).check(z.maxLength(MAX_SETTING_ENTRIES))),
   /**
    * How the agent stands to whoever waits for it, shown where a wake source has a place for it
    * (ADR-0170): that it is thinking over what was said to it there, that it has been at work
    * for longer than `after` seconds, and that the usage limit of its product stopped it, until
-   * when. Each with an emoji and words of the desk's own, or the source's where it says none;
-   * `false` shows nothing at all. Left out, as in a desk written before there was such a key
-   * and in a config put together by hand, it is shown in the source's own way, and a turn is
-   * given `STATUS_AFTER` seconds.
+   * when. Each with an emoji and words of the account's own, or the source's where it says
+   * none; `false` shows nothing at all. Left out, it is shown in the source's own way, and a
+   * turn is given `STATUS_AFTER` seconds. The account's setting at the console.
    */
-  status: z.optional(
-    z.union(
-      [
-        z.literal(false),
-        z.strictObject({
-          after: z.optional(
-            z
-              .int("is a whole number of seconds")
-              .check(
-                z.gte(MIN_STATUS_AFTER, `is ${MIN_STATUS_AFTER} seconds at the least`),
-                z.lte(MAX_STATUS_AFTER, `is ${MAX_STATUS_AFTER} seconds at the most`),
-              ),
-          ),
-          thinking: statusLook(MAX_STATUS_TEXT),
-          working: statusLook(MAX_STATUS_TEXT),
-          limited: z.optional(
-            z.strictObject({
-              emoji: z.optional(statusEmoji),
-              text: z.optional(statusText(MAX_STATUS_LIMITED_TEXT)),
-              back: z.optional(statusBack),
-            }),
-          ),
-        }),
-      ],
-      "is false, or what is shown: after, thinking, working, limited",
-    ),
-  ),
+  status: z.optional(SETTING_WORDS.status),
   /**
    * How what wakes nobody is handed over (ADR-0216): `every` so many minutes, one wake of a
    * wake source carries what was written in the conversations the account is a member of and
    * said to nobody it wakes. Left out, every sixty minutes; never more often than the least,
-   * which keeps a busy conversation from waking the agent a message at a time.
+   * which keeps a busy conversation from waking the agent a message at a time. Under
+   * `outsiders`, what people outside the console write to the account (ADR-0354), which costs
+   * turns nobody of the team asked for: `every` so many minutes it is handed over in one wake,
+   * left out every thirty; `hour` is how many wakes at once one such writer causes within an
+   * hour, in a conversation the account answered in or by its own word, left out twenty; and
+   * `day` how many all of them cause within a day, left out a hundred. Past either bound what
+   * they write is handed over gathered, and with 0 it always is. The account's setting at the
+   * console, which its supervisors say, since it is cost.
    */
-  gather: z.optional(
-    z.strictObject({
-      every: z.optional(
-        z
-          .int("is a whole number of minutes")
-          .check(
-            z.gte(MIN_GATHER_EVERY, `is ${MIN_GATHER_EVERY} minutes at the least`),
-            z.lte(MAX_GATHER_EVERY, `is ${MAX_GATHER_EVERY} minutes at the most`),
-          ),
-      ),
-      /**
-       * What people outside the console write to the account (ADR-0354), which costs its
-       * manager turns nobody of the team asked for: `every` so many minutes it is handed
-       * over in one wake, left out every thirty; `hour` is how many wakes at once one such
-       * writer causes within an hour, in a conversation the account answered in or by its own
-       * word, left out twenty; and `day` how many all of them cause within a day, left out a
-       * hundred. Past either bound what they write is handed over gathered, and with 0 it
-       * always is. Whom the account takes how is its own to say, and no setting of the desk.
-       */
-      outsiders: z.optional(
-        z.strictObject({
-          every: z.optional(
-            z
-              .int("is a whole number of minutes")
-              .check(
-                z.gte(MIN_GATHER_EVERY, `is ${MIN_GATHER_EVERY} minutes at the least`),
-                z.lte(MAX_GATHER_EVERY, `is ${MAX_GATHER_EVERY} minutes at the most`),
-              ),
-          ),
-          hour: z.optional(
-            z
-              .int("is a whole number of wakes")
-              .check(
-                z.gte(0, "is 0 at the least"),
-                z.lte(MAX_OUTSIDERS_AN_HOUR, `is ${MAX_OUTSIDERS_AN_HOUR} at the most`),
-              ),
-          ),
-          day: z.optional(
-            z
-              .int("is a whole number of wakes")
-              .check(
-                z.gte(0, "is 0 at the least"),
-                z.lte(MAX_OUTSIDERS_A_DAY, `is ${MAX_OUTSIDERS_A_DAY} at the most`),
-              ),
-          ),
-        }),
-      ),
-    }),
-  ),
+  gather: z.optional(SETTING_WORDS.gather),
   /**
    * Where a product works that works on a machine the runner cannot reach (ADR-0381), for a
    * driver of such a product: the `environment` the provider keeps for the account's work, by
@@ -378,18 +222,9 @@ export const runnerConfigSchema = z.object({
    * from, by its id, gone on with while the runner keeps none of its own and let go at a
    * reset; and the `repository` the desk is checked out from there.
    * Each is a name and no secret. A driver whose product works in the desk takes nothing of
-   * it; left out, as in every desk written so far, the product's own.
+   * it; left out, the product's own. The account's setting at the console.
    */
-  cloud: z.optional(
-    z.strictObject(
-      {
-        environment: z.optional(cloudWord),
-        session: z.optional(cloudSession),
-        repository: z.optional(cloudRepository),
-      },
-      "is of the keys environment, session and repository, and no other",
-    ),
-  ),
+  cloud: z.optional(SETTING_WORDS.cloud),
   /**
    * The jobs the runner runs by itself (ADR-0295): each a command at an interval, which costs
    * no turn and wakes the agent only where what it names holds. The account's own to write, as
@@ -405,6 +240,7 @@ export const runnerConfigSchema = z.object({
     ),
   ),
 });
+
 export type RunnerConfig = z.infer<typeof runnerConfigSchema>;
 /** Where a product works that works elsewhere, as `runner.json` names it (ADR-0381). */
 export type RunnerCloud = NonNullable<RunnerConfig["cloud"]>;
@@ -467,4 +303,71 @@ function nearest(issue: z.core.$ZodIssue | undefined): Problem | undefined {
   return within === undefined
     ? issue
     : { path: [...issue.path, ...within.path], message: within.message };
+}
+
+/** The keys of `runner.json` that are of the machine, and stay the file's (ADR-0385). */
+export const MACHINE_CONFIG_KEYS = [
+  "product",
+  "permissions",
+  "browser",
+  "autosave",
+  "jobs",
+] as const satisfies readonly (keyof RunnerConfig)[];
+
+/**
+ * The keys a `runner.json` holds that are the console's to keep (ADR-0385), by name, as the
+ * file's own text says them: what a runner hands the console once, and names to the account as
+ * no longer read from the file. Nothing for a text that is no JSON object.
+ */
+export function movedKeysOf(text: string): readonly (typeof MOVED_SETTING_KEYS)[number][] {
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  if (json === null || typeof json !== "object" || Array.isArray(json)) {
+    return [];
+  }
+  return MOVED_SETTING_KEYS.filter((key) => Object.hasOwn(json, key));
+}
+
+/**
+ * What a desk's file says of the settings the console keeps: each key the file's text names,
+ * as the file read (`config`), and none it leaves out, so that a default the file never said
+ * is not handed over as its word. What the console is handed once (ADR-0385).
+ */
+export function movedSettingsOf(
+  text: string,
+  config: RunnerConfig,
+): RestAgentSettingsMovedInput["settings"] {
+  const keys = movedKeysOf(text);
+  const parsed = restAgentSettingsMovedInputSchema.safeParse({
+    settings: Object.fromEntries(keys.map((key) => [key, config[key]])),
+  });
+  return parsed.success ? parsed.data.settings : {};
+}
+
+/**
+ * What a runner runs with (ADR-0385): of the desk's file what is of the machine, and of the
+ * account's settings at the console everything else, a setting left out being the default. No
+ * key of the file that the console keeps is read.
+ */
+export function runnerConfigOf(file: RunnerConfig, settings: AgentSettings): RunnerConfig {
+  return {
+    ...DEFAULT_RUNNER_CONFIG,
+    autosave: file.autosave,
+    browser: file.browser,
+    ...(file.product === undefined ? {} : { product: file.product }),
+    ...(file.permissions === undefined ? {} : { permissions: file.permissions }),
+    ...(file.jobs === undefined ? {} : { jobs: file.jobs }),
+    ...(file.channels === undefined ? {} : { channels: file.channels }),
+    ...(settings.driver === undefined ? {} : { driver: settings.driver }),
+    ...(settings.wake === undefined ? {} : { wake: settings.wake }),
+    ...(settings.conversation === undefined ? {} : { conversation: settings.conversation }),
+    secrets: { env: settings.secrets?.env ?? {}, files: settings.secrets?.files ?? {} },
+    ...(settings.status === undefined ? {} : { status: settings.status }),
+    ...(settings.gather === undefined ? {} : { gather: settings.gather }),
+    ...(settings.cloud === undefined ? {} : { cloud: settings.cloud }),
+  };
 }

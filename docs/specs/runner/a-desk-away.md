@@ -18,7 +18,7 @@ A runner whose product works away writes nothing for the product on its own mach
 | What a runner does beside its product | Under a desk away |
 |---|---|
 | Writes the files of a signal at `work/inbox/<number>/` | Writes none: the message names each file with the command that writes it where the agent runs it |
-| Hands the secrets `runner.json` maps as variables, and writes those it maps as files | Hands and writes none, and says so once in its log: the agent reads a secret with `console secret` where it works |
+| Hands the secrets the account's settings map as variables, and writes those they map as files | Hands and writes none, and says so once in its log: the agent reads a secret with `console secret` where it works |
 | Asks the product when its sign-in ends, with those variables | Asks with none |
 | Starts the product with the permission mode and the browser `runner.json` names | Says neither: what runs unasked there, and a browser, are the environment's own |
 | Commits and pushes the desk when a session ends (`autosave`) | Asks git nothing: the agent commits and pushes where it works |

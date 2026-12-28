@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { cloudSessionOf, parseRunnerConfig } from "./config.js";
+import {
+  cloudSessionOf,
+  MACHINE_CONFIG_KEYS,
+  movedKeysOf,
+  movedSettingsOf,
+  parseRunnerConfig,
+  runnerConfigOf,
+} from "./config.js";
 
 // What a desk's runner.json says, read as data: whatever does not read is refused whole, in words.
 
@@ -424,5 +431,105 @@ describe("where a runner.json says a product works that works on a machine the r
       expect(read.ok, config.slice(0, 80)).toBe(false);
       expect(read.ok ? "" : read.problem, config.slice(0, 80)).toContain(word);
     }
+  });
+});
+
+describe("what the console keeps of a desk's file (ADR-0385)", () => {
+  const read = (json: unknown) => {
+    const text = JSON.stringify(json);
+    const parsed = parseRunnerConfig(text);
+    if (!parsed.ok) {
+      throw new Error(parsed.problem);
+    }
+    return { text, config: parsed.config };
+  };
+
+  it("names the keys of a file that are the console's to keep, as the text says them", () => {
+    expect(
+      movedKeysOf(
+        JSON.stringify({ gather: { every: 30 }, autosave: true, driver: "codex", jobs: [] }),
+      ),
+    ).toEqual(["driver", "gather"]);
+    expect(movedKeysOf("{}")).toEqual([]);
+    // What is of the machine is none of them, and a text that is no object names none.
+    expect(MACHINE_CONFIG_KEYS).toEqual(["product", "permissions", "browser", "autosave", "jobs"]);
+    expect(movedKeysOf(JSON.stringify({ product: { command: "x" }, browser: "window" }))).toEqual(
+      [],
+    );
+    for (const text of ["", "not json", "[]", "null", '"driver"']) {
+      expect(movedKeysOf(text), text).toEqual([]);
+    }
+  });
+
+  it("hands over what the file said of them, and no default the file never said", () => {
+    const { text, config } = read({
+      driver: "codex",
+      secrets: { env: { GH_TOKEN: "github.token" } },
+      status: false,
+      cloud: { environment: "env_1" },
+      browser: "window",
+    });
+    expect(movedSettingsOf(text, config)).toEqual({
+      driver: "codex",
+      // A key the file names is handed over as the file read, with what it left out under it.
+      secrets: { env: { GH_TOKEN: "github.token" }, files: {} },
+      status: false,
+      cloud: { environment: "env_1" },
+    });
+    const bare = read({ autosave: false });
+    expect(movedSettingsOf(bare.text, bare.config)).toEqual({});
+  });
+
+  it("runs with the machine's keys of the file and the console's settings for the rest", () => {
+    const { config } = read({
+      driver: "codex",
+      wake: ["console", "slack"],
+      conversation: "weekly",
+      secrets: { env: { A: "a.b" } },
+      gather: { every: 20 },
+      cloud: { session: "of-the-file" },
+      product: { command: "/opt/product", args: [] },
+      permissions: "bypass",
+      browser: "window",
+      autosave: false,
+      jobs: [],
+    });
+    // Nothing of the file's that the console keeps is read: the settings say, or the default does.
+    expect(runnerConfigOf(config, {})).toEqual({
+      driver: "claude",
+      wake: ["console"],
+      conversation: "continuous",
+      secrets: { env: {}, files: {} },
+      product: { command: "/opt/product", args: [] },
+      permissions: "bypass",
+      browser: "window",
+      autosave: false,
+      jobs: [],
+    });
+    expect(
+      runnerConfigOf(config, {
+        driver: "acp",
+        wake: ["console", "discord"],
+        conversation: "daily",
+        secrets: { files: { "k.json": "deploy.key" } },
+        status: false,
+        gather: { outsiders: { day: 5 } },
+        cloud: { environment: "env_1" },
+        runs: "hosted",
+      }),
+    ).toEqual({
+      driver: "acp",
+      wake: ["console", "discord"],
+      conversation: "daily",
+      secrets: { env: {}, files: { "k.json": "deploy.key" } },
+      status: false,
+      gather: { outsiders: { day: 5 } },
+      cloud: { environment: "env_1" },
+      product: { command: "/opt/product", args: [] },
+      permissions: "bypass",
+      browser: "window",
+      autosave: false,
+      jobs: [],
+    });
   });
 });

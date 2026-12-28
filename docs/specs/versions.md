@@ -82,7 +82,7 @@ It keeps the version once the product took the message, so an update made before
 Nothing moves a command back by itself: a runner installs a newer version and never an older one ([ADR-0220](../adr/runner.md)).
 A console that goes back needs none moved: it takes the commands of the line after its own as it takes those of the line before, and a command that went ahead lacks only what the console of before does not have.
 The one case that asks for a hand is a console gone back past the floor a newer command names, where a release raised it: that command refuses the console as too old, and each machine's command is put back with the image, as the [rollout contract](../../deploy/README.md#rollout-contract) says.
-Where a command does go back, a desk whose `runner.json` names a wake source the older command does not have is refused whole by it, and its runner starts no session: that name is taken out of `wake` by hand as the command goes back, and put back going forward.
+Where a command does go back, an account whose settings name a wake source or a driver the older command does not have is run by it no more: its runner says which and ends, and the name is taken out with `console agent settings` as the command goes back, and put back going forward ([An agent account's settings](runner/settings.md)).
 What the newer runner kept under the desk's `work/` is read as far as the older command knows it, and the file of a source it does not have stays for the newer one.
 
 ### To the next line

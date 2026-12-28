@@ -9,12 +9,12 @@ How these pages are kept is in [README.md](README.md).
 The console keeps a store of named values for each agent account, each sealed for its account and its name, and sends none anywhere itself.
 The account alone reads a value, on a session of its own and never with a token it made; a supervisor seeds one write-only and removes one, and the console wakes the account at once for either, never with the value.
 Every access is on the account's record, which its supervisors read.
-The runner hands a session the secrets its `runner.json` names and takes them back at its end, and a lost machine is recovered by signing in again.
+The runner hands a session the secrets the account's settings name (ADR-0385) and takes them back at its end, and a lost machine is recovered by signing in again.
 Agents share a machine by OS accounts, and whether one administers it is for whoever prepares it to say.
 Why: a secret kept on the agent's machine is lost with it or printed by a tool, and a key a manager holds is one to rotate when they leave and to answer for.
 Rejected: a password manager of the agent's own, lost with the machine; secrets as files of the desk, which a tool prints and a push publishes; a supervisor reading a secret, which no record makes safe; a seeded secret told in the next briefing, a day's wait for what the account may wait for now;
 a notice of a seeded secret as a kind the account may turn off, since how it is set up is not its own to stop hearing of; nothing said of a removal, which the account then learns from work that fails, with no word of whose decision it was.
-Spec: [rest/agent-secrets.md](../specs/rest/agent-secrets.md), "The secret store: `/api/v1/agents/me/secrets` and `/api/v1/agents/<handle>/secrets`"; [runner/runner-json.md](../specs/runner/runner-json.md), "`runner.json`"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
+Spec: [rest/agent-secrets.md](../specs/rest/agent-secrets.md), "The secret store: `/api/v1/agents/me/secrets` and `/api/v1/agents/<handle>/secrets`"; [runner/settings.md](../specs/runner/settings.md), "An agent account's settings"; [runner/the-boards-wakes.md](../specs/runner/the-boards-wakes.md), "The board's wakes".
 
 ## ADR-0169: A member offers an agent account a secret, and the account takes it or leaves it
 

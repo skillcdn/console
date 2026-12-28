@@ -2996,7 +2996,7 @@ export const en = {
             `The product could not be started: its command${command === undefined ? "" : ` ${command}`} was not found. Install it, or put its folder on the runner's PATH.`,
           /** The desk's file names none. */
           not_named:
-            "The product could not be started: runner.json names the driver acp and no command for it. Say which program speaks the protocol, as product.command.",
+            "The product could not be started: the account's driver is acp, and runner.json names no command for it. Say which program speaks the protocol there, as product.command.",
           /** Why, where the runner found it: the product's own reason stands under the `plain` one. */
           no_session: {
             plain: "The product did not open a session.",
@@ -3004,7 +3004,7 @@ export const en = {
             unnamed: "The product did not open a session: it answered without saying which.",
             /** Under a product whose session is made at its own page and named in the account's settings. */
             unset:
-              "The product did not open a session: the account's settings name none, and none is made from here. Make one at the product's page, and put its address in runner.json as cloud.session.",
+              "The product did not open a session: the account's settings name none, and none is made from here. Make one at the product's page, and say its address in the account's settings, as cloud.session.",
             protocol: (theirs: string, ours: string) =>
               `The product did not open a session: it speaks version ${theirs} of the Agent Client Protocol, and the runner version ${ours}.`,
             old: (version: string, oldest: string) =>

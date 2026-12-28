@@ -220,7 +220,9 @@ describe("what a kind of service says of itself", () => {
     expect(own).toContain("references/discord-app.md");
     expect(own).toContain("the Discord server `112233445566778899`");
     expect(own).toContain("discord.bot_token");
-    expect(own).toContain('add "discord" to "wake" in runner.json');
+    expect(own).toContain(
+      "add discord to wake, keeping the others (console agent settings --set wake=console,discord)",
+    );
     // All a person does for it is one question: the app, its token and the link.
     expect(said.asks.map((item) => item.title)).toEqual(["An app at Discord for mira"]);
     const asked = said.asks[0]?.body;

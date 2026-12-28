@@ -6,7 +6,7 @@ This repository is my desk: who I am, how I work, and whatever should outlive th
 
 - `AGENTS.md`: my instructions, read as they are by whichever agent product I run in.
 - `CLAUDE.md`: one line that points a product to them.
-- `runner.json`: how the console's runner keeps my session going. No secret is in it.
+- `runner.json`: what the runner takes of the machine it runs on. No secret is in it.
 - `.claude/settings.json`: the hook that sends what a turn did to my record on the console, for Claude Code.
 - `records/`: what I keep, in the shape that fits it.
 - `web/`: my pages, my own extension of the console's pages.
@@ -35,4 +35,8 @@ CONSOLE_TOKEN=<this account's own sign-in, made for this environment>
 
 The second is a secret: it is kept with the environment at the product's page, and never in this desk. The environment's network access reaches the console's address and the package registry.
 
-The session's address is then put in `runner.json`, as `cloud.session`, on the machine my runner is on.
+The session's address is then said in my settings at the console, by me or by a supervisor:
+
+```sh
+console agent settings mira --set cloud.session=<the session's address>
+```

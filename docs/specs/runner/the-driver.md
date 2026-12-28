@@ -3,7 +3,7 @@
 A page of [the runner's specification](../runner.md).
 
 The runner knows its modules by name, from four registries (`createRunnerModules`): drivers, wake sources, services and boundaries.
-The package registers `claude`, `codex`, `acp`, `codex-cloud` and `claude-cloud`, `console`, which is the console's own stream of signals, and `os-user`; what `runner.json` names is looked up there and is never a path to load.
+The package registers `claude`, `codex`, `acp`, `codex-cloud` and `claude-cloud`, `console`, which is the console's own stream of signals, and `os-user`; what the account's settings name is looked up there and is never a path to load.
 A driver is a module of the first, a product each:
 
 ```ts
@@ -74,7 +74,7 @@ and with the model it was begun with (`model`, `null` for none said) where the p
 
 A driver is a function that makes a `Driver` (`packages/console/src/runner/types.ts`), and with it come:
 
-- **Its name**, registered in `ownRunnerModules` (`packages/console/src/runner/modules.ts`), by which `driver` in `runner.json` names it, and its line in [runner.json](runner-json.md).
+- **Its name**, registered in `ownRunnerModules` (`packages/console/src/runner/modules.ts`), by which `driver` in the account's settings names it, and its line in [An agent account's settings](settings.md).
 - **Its row in `packages/console/src/runner/drivers.test.ts`**, which holds every driver to the same, whatever it runs: a command that is not there, a process that falls over, one that does not end by itself or does not answer.
   A driver that starts a process a message, and none with a session, is held to the same of a call, in a block of its own there.
   What its product says in its own words is held in a test file of its own.

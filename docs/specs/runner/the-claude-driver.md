@@ -115,10 +115,10 @@ A line of the stream that is no message of it, or of a type the driver neither r
 - **Stopping**: the standard input is closed and the process is given a moment to end; then it is ended.
   A turn alone is stopped with the same request an interrupt begins with, which leaves the process open for the next message.
   The request ends the sub-agents in the background with the turn, each with its line that it was stopped (seen with 2.1.322).
-- **Signing in** is the product's: a subscription signed in through its own flow in the agent's OS account, or the long-lived token its own command issues, which the runner provides in the environment the product reads it from when `runner.json` maps a secret to it.
+- **Signing in** is the product's: a subscription signed in through its own flow in the agent's OS account, or the long-lived token its own command issues, which the runner provides in the environment the product reads it from when the account's settings map a secret to it.
   The driver never reads or keeps either.
   On a Mac the product keeps a subscription's sign-in in the login keychain, which a runner in no login does not find ([the service](the-service.md), `launchd-daemon`): the token is the way there.
   `claude setup-token` makes it, in a terminal, signed in as the subscription; it is kept as a secret of the account, `claude.token` in a desk a setup writes under that service, which maps it to `CLAUDE_CODE_OAUTH_TOKEN` (`"secrets": { "env": { "CLAUDE_CODE_OAUTH_TOKEN": "claude.token" } }`); and a store that does not hold it yet is a line of the runner's and a product that is not signed in.
   When the sign-in ends is the runner's to know and to say ahead ([ADR-0261](../../adr/runner.md)):
-  by the day that secret carries where `runner.json` maps one, and else by what `claude auth status --json` says, run with what a session is handed and within the time a probe is given, of which the driver reads whether the product is signed in (`loggedIn`) and until when (`loginExpiresAt`), and nothing else.
+  by the day that secret carries where the account's settings map one, and else by what `claude auth status --json` says, run with what a session is handed and within the time a probe is given, of which the driver reads whether the product is signed in (`loggedIn`) and until when (`loginExpiresAt`), and nothing else.
   The longest-lived sign-in the driver names to the agent is the token of `claude setup-token`.

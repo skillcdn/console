@@ -35,7 +35,11 @@ A key, or a word under one, that the console does not know is refused whole (`re
   Whatever they name, the runner reads every value of the store, when a session starts and when the store says one changed, to take them out of what it reports.
   Fifty variables and fifty files at the most.
 - `cloud`: where a product works that works on a machine the runner cannot reach ([A desk away](a-desk-away.md)), for a driver of such a product, as `{ "environment": "...", "session": "...", "repository": "owner/name" }`, each key left out where nothing is to be said.
-  `environment` is the id the provider gives the environment the account's work begins in, `session` a conversation there to go on with in place of the one the runner keeps, and `repository` the repository the desk is checked out from there, for a driver that is told one.
+  `environment` is the id the provider gives the environment the account's work begins in, `session` a conversation there for the account's to begin from, and `repository` the repository the desk is checked out from there, for a driver that is told one.
+  Under the `codex-cloud` driver the runner goes on with the `session` named while it keeps no conversation of its own: a reset, a supervisor's or the account's own, or a new day or week under `conversation`, begins a new thread in the same environment, and the runner goes on with that one.
+  A new day or week leaves the `session` named only where a conversation was kept or had been let go: the first signal of an account may be the day's, and goes to it.
+  Where the runner goes on with another conversation than the one named, the record says so once for as long as the runner runs (`session_not_used`), with the one in use and since when; the one named is taken up only where the runner keeps no conversation and let none go, as at a first start, and a reset does not go to it.
+  An `environment` left out leaves the choice to the product, and in the one real turn that was run so the agent could write no file: an account whose agent is to work under that driver names one.
   The first two are one word each, of letters, digits, dots, hyphens and underscores, 100 characters at the most, and each is handed to the product's command as one word; a key the console does not know is refused.
   None of them is a secret, and none is a credential of the provider's.
   `session` may also be the address of a session at the product's page, `https://claude.ai/code/<id>`, as a person copies it there, of which a driver hands its command the id alone.
@@ -91,8 +95,9 @@ Who changes one is decided key by key, on every request, and no rule reads what 
 
 - **At its start** the runner asks the console for its account's settings, once it is the one runner at its desk, and runs with them and with what the desk's `runner.json` says of the machine.
 - **A change** reaches it with the heartbeat's answer, which carries how many times the settings were said anew (`settingsRevision`, [The heartbeat](the-heartbeat.md)): another count than the one it read has the runner ask again.
-  Settings that read and are another than it runs with are taken as a file that changed is ([`runner.json`](runner-json.md)): seen so twice a heartbeat apart, the runner ends between two turns, the open session ended as one restarted with a `status` event saying why (`settings_changed`), and the command begins the next runner with them, in the same process and with the conversation kept.
-  So a change is at work within about a minute of a turn's end, and never in the middle of one.
+  It asks at once, in the same heartbeat, and settings that read and are another than it runs with are taken at that first sight, since the console says them whole or not at all.
+  The runner ends between two turns, as for a file that changed ([`runner.json`](runner-json.md)), the open session ended as one restarted with a `status` event saying why (`settings_changed`), and the command begins the next runner with them, in the same process and with the conversation kept.
+  So a runner knows of a change within one heartbeat, thirty seconds at the most, and works by it once no turn is under way, never in the middle of one.
 - **Settings it cannot run with**, a driver or a wake source its command does not have, change nothing: the runner goes on with what it had, says so once in its own lines, and tells the agent what is wrong in a message of its own, once for each thing that is.
   A runner that cannot start with them at all says which and ends: `console agent settings` puts them right from the same machine.
 - **Where the console cannot be asked**, no answer or a failure of its own, the runner runs with the settings it last read, which it keeps beside its state (`work/runner-settings.json`, names and never a secret), and says so in a line; it asks again with the heartbeats.
@@ -107,9 +112,8 @@ Before 0.9 these keys, all but `runs`, were keys of the desk's `runner.json`.
   The console takes each key it holds no word of, keeps its own where it holds one, and marks the account: from then on no desk's file is taken, on this machine or another.
   A desk that names none, and an account with no file, is marked all the same.
 - **From then on the file's keys are not read.**
-  Where the console and the file disagree, the console's word stands: the runner says in one line of its own, at each start, which keys of the file no longer count, and that 0.10 reads none of them from a file.
-  They may stay in the file through 0.9: a command of before 0.9 runs by them, should the machine's command go back.
-- **At a console of before 0.9**, which keeps no settings (the route answers `not_found`), a runner of 0.9 runs by the file's keys as before, and a setup writes them into a new desk's file; nothing is said, since the file is where such a console's account says them.
-  When that console moves to 0.9, the runner's next start hands the file over.
-- **A runner of before 0.9 at a console of 0.9** goes on reading its file and knows nothing of the settings: a change made at the console is not at work until the account's command is updated, at whose first start the file is handed over once and the console's word stands.
+  Where the console and the file disagree, the console's word stands: the runner says in one line of its own, at each start, which keys of the file no longer count.
+  They may be taken out of it; left there, they are read for what they are and count for nothing.
+- **A runner of before 0.9 and a console of 0.9** do not work together, nor the other way about: neither side takes anything before 0.9.0 ([versions](../versions.md#the-line-and-the-floors)).
+  The runner is refused with the version to install, and one that installs its own updates does so and comes back as 0.9, whose first start hands the file over.
   The account's page shows the runner's version beside its settings.

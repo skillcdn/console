@@ -1,0 +1,222 @@
+import { describe, expect, it } from "vitest";
+import type { RestAgentSettings, RestAgentSettingsMovedInput } from "../agent-settings.js";
+import { ApiError } from "../client.js";
+import { runnerConfigSchema } from "../runner/config.js";
+import { readRunnerSettings } from "./runner-settings.js";
+
+// What a runner runs with of its account's settings (ADR-0385): the console's, the file's once
+// and never again, the ones it last read where the console cannot be asked.
+
+const fileOf = (json: Record<string, unknown>) => {
+  const text = JSON.stringify(json);
+  return { text, config: runnerConfigSchema.parse(json) };
+};
+
+/** A console that keeps `settings`, takes a file's once as the real one does, and counts what it was asked. */
+function consoleOf(first: Partial<RestAgentSettings> = {}) {
+  let kept: RestAgentSettings = {
+    settings: {},
+    revision: 0,
+    moved: false,
+    updatedAt: null,
+    ...first,
+  };
+  const asked: string[] = [];
+  const moves: RestAgentSettingsMovedInput[] = [];
+  return {
+    asked,
+    moves,
+    client: {
+      async agentSettings(handle: string) {
+        asked.push(`read ${handle}`);
+        return kept;
+      },
+      async moveAgentSettings(input: RestAgentSettingsMovedInput) {
+        asked.push("moved");
+        moves.push(input);
+        if (!kept.moved) {
+          const filled = { ...input.settings, ...kept.settings };
+          kept = {
+            ...kept,
+            settings: filled,
+            moved: true,
+            revision:
+              kept.revision + (JSON.stringify(filled) === JSON.stringify(kept.settings) ? 0 : 1),
+          };
+        }
+        return kept;
+      },
+    },
+  };
+}
+
+/** The file beside the runner's state. */
+function keptFile(text?: string) {
+  let held = text;
+  return {
+    text: () => held,
+    load: async () => held,
+    save: async (next: string) => {
+      held = next;
+    },
+  };
+}
+
+const refusing = (error: unknown) => ({
+  async agentSettings(): Promise<never> {
+    throw error;
+  },
+  async moveAgentSettings(): Promise<never> {
+    throw new Error("nothing is handed to a console that did not answer");
+  },
+});
+
+describe("what a runner runs with of its account's settings (ADR-0385)", () => {
+  it("reads the console's, keeps them beside its state, and says nothing where the file names none", async () => {
+    const at = consoleOf({ settings: { driver: "codex" }, revision: 2, moved: true });
+    const kept = keptFile();
+    const read = await readRunnerSettings({
+      client: at.client,
+      file: fileOf({ autosave: true }),
+      kept,
+    });
+    expect(read).toEqual({
+      from: "console",
+      settings: { driver: "codex" },
+      revision: 2,
+      said: [],
+    });
+    expect(at.asked).toEqual(["read me"]);
+    expect(JSON.parse(kept.text() ?? "")).toEqual({ revision: 2, settings: { driver: "codex" } });
+  });
+
+  it("hands a desk's file over once: what the file's text names, as the file read, and never a default", async () => {
+    const at = consoleOf({ settings: { driver: "claude" } });
+    const file = fileOf({
+      driver: "codex",
+      wake: ["slack"],
+      gather: { every: 30 },
+      autosave: false,
+      jobs: [],
+    });
+    const first = await readRunnerSettings({ client: at.client, file, kept: keptFile() });
+    // Only the keys the file names are handed over: conversation, secrets and status it never said.
+    expect(at.moves).toEqual([
+      { settings: { driver: "codex", wake: ["slack"], gather: { every: 30 } } },
+    ]);
+    // The console's own word stays, and what it held none of is the file's.
+    expect(first).toMatchObject({
+      from: "console",
+      settings: { driver: "claude", wake: ["slack"], gather: { every: 30 } },
+      revision: 1,
+    });
+    expect(first.said).toEqual([
+      "the console keeps the account's settings from now on: it took what runner.json said of driver, wake, gather where it held no word of its own, and the file's are not read any more",
+      expect.stringContaining(
+        "runner.json names driver, wake, gather, which the console keeps as the account's settings since 0.9: the file's are not read",
+      ),
+    ]);
+    // The second runner, another desk's say, hands nothing over: the console's stand.
+    const second = await readRunnerSettings({
+      client: at.client,
+      file: fileOf({ driver: "acp", conversation: "weekly" }),
+      kept: keptFile(),
+    });
+    expect(at.moves).toHaveLength(1);
+    expect(second).toMatchObject({
+      from: "console",
+      settings: { driver: "claude", wake: ["slack"], gather: { every: 30 } },
+    });
+    // It is told which of its file's keys no longer count, in one line.
+    expect(second.said).toEqual([
+      expect.stringMatching(
+        /^runner\.json names driver, conversation, which the console keeps .* They may be taken out of it$/,
+      ),
+    ]);
+  });
+
+  it("marks an account whose desk names none, or that has no file, so that no file read later counts", async () => {
+    for (const file of [fileOf({ autosave: true }), undefined]) {
+      const at = consoleOf();
+      const read = await readRunnerSettings({ client: at.client, file, kept: keptFile() });
+      expect(at.moves).toEqual([{ settings: {} }]);
+      expect(read).toEqual({ from: "console", settings: {}, revision: 0, said: [] });
+    }
+  });
+
+  it("says where the settings name the console's own runner, and goes on", async () => {
+    const at = consoleOf({ settings: { runs: "hosted" }, moved: true });
+    const read = await readRunnerSettings({ client: at.client, file: undefined, kept: keptFile() });
+    expect(read.said).toEqual([
+      "the account's settings say it runs at the console's own runner (runs: hosted): this runner goes on all the same, on this machine",
+    ]);
+  });
+
+  it.each<[name: string, error: unknown]>([
+    ["no answer", new ApiError(0, "network", "fetch failed")],
+    ["its own failure", new ApiError(503, "unavailable", "Try again.")],
+    ["an answer that is none", new ApiError(200, "invalid_response", "Not the console's.")],
+  ])("runs by what it last read where the console gives %s, and says so", async (_name, error) => {
+    const read = await readRunnerSettings({
+      client: refusing(error),
+      file: fileOf({ driver: "codex" }),
+      kept: keptFile('{"revision":3,"settings":{"driver":"acp","tone":"calm"}}'),
+    });
+    expect(read).toEqual({
+      from: "kept",
+      settings: { driver: "acp" },
+      revision: 3,
+      said: [
+        "the console could not be asked for the account's settings: the runner runs with those it last read until the console answers",
+      ],
+    });
+  });
+
+  it("runs by the file where the console cannot be asked and nothing was read before, or what was kept does not read", async () => {
+    for (const text of [undefined, "", "not json", '{"revision":"3"}', '{"settings":[]}']) {
+      const read = await readRunnerSettings({
+        client: refusing(new ApiError(0, "network", "fetch failed")),
+        file: fileOf({ driver: "codex" }),
+        kept: keptFile(text),
+      });
+      expect(read, String(text)).toEqual({
+        from: "file",
+        said: [
+          "the console could not be asked for the account's settings, and none was read before: the runner runs with what runner.json says until the console answers",
+        ],
+      });
+    }
+  });
+
+  it("does not go on where the console refuses: a refusal is no reason to run by a file", async () => {
+    for (const error of [
+      new ApiError(401, "auth.required", "Sign in."),
+      new ApiError(403, "auth.forbidden", "Not yours."),
+      new ApiError(404, "agent.not_found", "No such account."),
+      new ApiError(404, "not_found", "Nothing here."),
+    ]) {
+      await expect(
+        readRunnerSettings({
+          client: refusing(error),
+          file: fileOf({ driver: "codex" }),
+          kept: keptFile('{"revision":3,"settings":{"driver":"acp"}}'),
+        }),
+      ).rejects.toBe(error);
+    }
+  });
+
+  it("goes on where what it read cannot be kept", async () => {
+    const at = consoleOf({ settings: { driver: "codex" }, moved: true });
+    const read = await readRunnerSettings({
+      client: at.client,
+      file: undefined,
+      kept: {
+        load: async () => undefined,
+        save: async () => {
+          throw new Error("the disk is full");
+        },
+      },
+    });
+    expect(read).toMatchObject({ from: "console", settings: { driver: "codex" } });
+  });
+});

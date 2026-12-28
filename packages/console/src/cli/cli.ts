@@ -4,6 +4,14 @@ import { parseArgs } from "node:util";
 import { deflateSync } from "node:zlib";
 import type { PackRead, ReadOutput } from "@skillcdn/cli";
 import type { ToolWords } from "@skillcdn/core";
+import {
+  AGENT_SETTING_KEYS,
+  type AgentSettings,
+  changedSettings,
+  type RestAgentSettings,
+  restAgentSettingsInputSchema,
+  settingWith,
+} from "../agent-settings.js";
 import { avatarScanlines, MAX_AVATAR_PIXELS, pngFile } from "../avatar.js";
 import {
   ApiError,
@@ -90,7 +98,7 @@ import {
   DEFAULT_RUNNER_CONFIG,
   parseRunnerConfig,
   type RunnerBrowser,
-  type RunnerConfig,
+  runnerConfigOf,
 } from "../runner/config.js";
 import {
   awayDeskFiles,
@@ -311,6 +319,7 @@ import { aloneAtDesk, processOf } from "./one-runner.js";
 import type { ConsolePack, PackOwner } from "./pack.js";
 import { keptBySourceOf, keptFileOf, runnerStateOf } from "./runner-files.js";
 import { type RunnerHost, workPath } from "./runner-host.js";
+import { readRunnerSettings } from "./runner-settings.js";
 import { secretNotes } from "./secret-notes.js";
 import {
   createServeHandler,
@@ -6043,7 +6052,7 @@ export async function keepRunning<Config>(input: {
   /** The desk's file as it stands now, or what is wrong with it in a few words. */
   readonly read: () => Promise<
     | { readonly ok: true; readonly config: Config }
-    | { readonly ok: false; readonly problem: string }
+    | { readonly ok: false; readonly problem: string; readonly of?: "settings" | undefined }
   >;
   readonly start: (config: Config) => Pick<Runner, "run" | "stop">;
   /** Resolves when whoever runs the command asks it to stop. */
@@ -6066,7 +6075,9 @@ export async function keepRunning<Config>(input: {
     if (next.ok) {
       good = next.config;
     } else {
-      input.say(`${next.problem}: the runner starts again with the runner.json it last read`);
+      input.say(
+        `${next.problem}: the runner starts again with the ${next.of === "settings" ? "settings" : "runner.json"} it last read`,
+      );
     }
     running = input.start(good);
     // Asked to stop while the file was read: the runner just begun ends at once.
@@ -6291,12 +6302,18 @@ const runner: Command = async (args, io) => {
     );
   }
   const modules = ownRunnerModules({ user: host.user });
+  const settingsPath = workPath("runner-settings.json");
+  /** What the runner said once of how it read the settings: a runner begun again says none of it twice. */
+  const saidOfSettings = new Set<string>();
   /**
-   * The desk's runner.json as it stands: its text, what it says, and the driver it names; or
-   * what is wrong with it in a few words. No file is the defaults.
+   * What the runner runs with as it stands (ADR-0385): of the desk's runner.json what is of this
+   * machine, and the account's settings as the console keeps them, with the driver they name;
+   * or what is wrong in a few words, `of` the settings where it is they that this command cannot
+   * run with. No file is the defaults. Where the console could not be asked and none was read
+   * before, the file's own keys are the settings.
    */
-  const readConfig = async () => {
-    const written = await host.readText("runner.json");
+  const readConfig = async (read?: { readonly text: string | undefined }) => {
+    const written = read === undefined ? await host.readText("runner.json") : read.text;
     const parsed =
       written === undefined
         ? { ok: true as const, config: DEFAULT_RUNNER_CONFIG }
@@ -6304,21 +6321,41 @@ const runner: Command = async (args, io) => {
     if (!parsed.ok) {
       return { ok: false as const, problem: parsed.problem };
     }
-    const driverOf = modules.drivers.get(parsed.config.driver);
+    const settings = await readRunnerSettings({
+      client: session.client,
+      file: written === undefined ? undefined : { text: written, config: parsed.config },
+      kept: {
+        load: () => host.readText(settingsPath),
+        save: (text) => host.replacePrivate(settingsPath, text),
+      },
+    });
+    for (const line of settings.said) {
+      if (!saidOfSettings.has(line)) {
+        saidOfSettings.add(line);
+        io.stdout(`${new Date(io.now()).toISOString()} ${line}\n`);
+      }
+    }
+    const fromFile = settings.from === "file";
+    const config = fromFile ? parsed.config : runnerConfigOf(parsed.config, settings.settings);
+    const where = fromFile ? "runner.json names" : "the account's settings name";
+    const of = fromFile ? undefined : ("settings" as const);
+    const driverOf = modules.drivers.get(config.driver);
     if (driverOf === undefined) {
       return {
         ok: false as const,
-        problem: `runner.json names the driver ${parsed.config.driver}, which this command does not have. It has: ${modules.drivers.names().join(", ")}`,
+        of,
+        problem: `${where} the driver ${config.driver}, which this command does not have. It has: ${modules.drivers.names().join(", ")}`,
       };
     }
-    const unknown = parsed.config.wake.find((name) => modules.wakeSources.get(name) === undefined);
+    const unknown = config.wake.find((name) => modules.wakeSources.get(name) === undefined);
     if (unknown !== undefined) {
       return {
         ok: false as const,
-        problem: `runner.json names the wake source ${unknown}, which this command does not have. It has: ${modules.wakeSources.names().join(", ")}`,
+        of,
+        problem: `${where} the wake source ${unknown}, which this command does not have. It has: ${modules.wakeSources.names().join(", ")}`,
       };
     }
-    return { ok: true as const, config: parsed.config, driverOf, text: written ?? "" };
+    return { ok: true as const, config, driverOf, text: written ?? "", settings };
   };
   // A header says the hour and the minute in the workspace's zone, or the machine's where it has none.
   const zone = me.workspace.timeZone ?? undefined;
@@ -6380,9 +6417,30 @@ const runner: Command = async (args, io) => {
       config: read.config,
       account: person.id,
       own,
-      reconfigured: async () => {
+      reconfigured: async (said) => {
+        // The file is looked at with every heartbeat, as before; the console is asked again
+        // only where its last answer said the settings were said anew since this runner read
+        // them, or where this runner never read them from it and it answers of them now.
+        const sameFile = ((await host.readText("runner.json")) ?? "") === read.text;
+        const was = read.settings;
+        const sameSettings =
+          said.settings === undefined || (was.from !== "file" && was.revision === said.settings);
+        if (sameFile && sameSettings) {
+          return "same";
+        }
         const now = await readConfig();
-        return !now.ok ? { problem: now.problem } : now.text === read.text ? "same" : "changed";
+        if (!now.ok) {
+          return { problem: now.problem, of: now.of };
+        }
+        if (!sameFile) {
+          return "changed";
+        }
+        // Read anew and no other than they were: put back meanwhile, or the console could not be asked.
+        return now.settings.from !== "file" &&
+          was.from !== "file" &&
+          now.settings.revision === was.revision
+          ? "same"
+          : "settings";
       },
       cwd: host.cwd,
       machine: {
@@ -6455,10 +6513,12 @@ const runner: Command = async (args, io) => {
             },
     });
   };
-  const first = await readConfig();
-  if (!first.ok) {
+  // The desk's file is read before anything is waited for: one that does not read starts nothing.
+  const fileFirst = await host.readText("runner.json");
+  const readFirst = fileFirst === undefined ? undefined : parseRunnerConfig(fileFirst);
+  if (readFirst !== undefined && !readFirst.ok) {
     throw failed(
-      `${first.problem}. Nothing of it is used: put it right, or remove it to run with the defaults.`,
+      `${readFirst.problem}. Nothing of it is used: put it right, or remove it to run with the defaults.`,
     );
   }
   const said = (line: string): void => io.stdout(`${new Date(io.now()).toISOString()} ${line}\n`);
@@ -6477,6 +6537,16 @@ const runner: Command = async (args, io) => {
   if (alone !== "alone") {
     throw failed(
       `Another runner works at this desk${processOf(alone)}, and one alone works at a desk: nothing was started. Stop that one first.`,
+    );
+  }
+  // The account's settings are asked for once this runner is the one at its desk (ADR-0385): one
+  // that waits for another, or ends beside it, hands the console nothing of its file.
+  const first = await readConfig({ text: fileFirst });
+  if (!first.ok) {
+    throw failed(
+      first.of === "settings"
+        ? `${first.problem}. Nothing was started: put them right with console agent settings, or on the account's page.`
+        : `${first.problem}. Nothing of it is used: put it right, or remove it to run with the defaults.`,
     );
   }
   io.stdout(
@@ -6599,7 +6669,7 @@ const agents: Command = async (args, io) => {
 };
 
 const AGENT_USAGE =
-  "Say which agent account, or what to do: console agent <handle|me>, or console agent new|tell|interrupt|stop|restart|reset|wake|set|signals|record|messages|secrets|secret|invite|setup ...";
+  "Say which agent account, or what to do: console agent <handle|me>, or console agent new|tell|interrupt|stop|restart|reset|wake|set|settings|signals|record|messages|secrets|secret|invite|setup ...";
 
 // An administrator makes an agent account with flags, where the pages make one from a form
 // (ADR-0084): the member's row at once, its login let in. What is left out is proposed: the
@@ -8326,6 +8396,143 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
   throw failed(`${nothing}${whose}`);
 };
 
+const AGENT_SETTINGS_USAGE =
+  "Say whose, and what to change: console agent settings [<handle>] [--set <key>=<value>]... [--default <key>]...  A key is driver, wake, conversation, status, gather, cloud, runs or secrets, or a word under one, as gather.outsiders.day or secrets.env.<variable>.";
+
+/** A setting's value as a line prints it: a list with commas, a name as it is. */
+const settingWord = (value: unknown): string =>
+  Array.isArray(value) ? value.map(String).join(", ") : String(value);
+
+/** The settings a line a word, each under the path that changes it, and the keys left at their default in one line. */
+export function formatSettings(kept: RestAgentSettings): string {
+  const lines: string[] = [];
+  const under = (path: string, value: unknown): void => {
+    if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+      for (const [name, inner] of Object.entries(value)) {
+        under(`${path}.${name}`, inner);
+      }
+    } else if (value !== undefined) {
+      lines.push(`${path}: ${settingWord(value)}`);
+    }
+  };
+  const left: string[] = [];
+  for (const key of AGENT_SETTING_KEYS) {
+    if (kept.settings[key] === undefined) {
+      left.push(key);
+    } else {
+      under(key, kept.settings[key]);
+    }
+  }
+  return [...lines, ...(left.length === 0 ? [] : [`at the default: ${left.join(", ")}`])].join(
+    "\n",
+  );
+}
+
+/** What a word of `--set` may mean for its key, the likeliest first: a list for `wake`, what reads as JSON, and the word itself. */
+function settingValues(path: string, word: string): readonly unknown[] {
+  const values: unknown[] = [];
+  if (path === "wake") {
+    values.push(
+      word
+        .split(",")
+        .map((name) => name.trim())
+        .filter((name) => name.length > 0),
+    );
+  }
+  try {
+    values.push(JSON.parse(word));
+  } catch {
+    // No JSON: a name, taken as it is written.
+  }
+  values.push(word);
+  return values;
+}
+
+// An agent account's settings (ADR-0385): what the console keeps of how the account runs,
+// read by the account and its supervisors and changed by either, each for the keys that are
+// theirs to say, which the console decides. A change names a key, or a word under one, and
+// the command sends the key whole, as it stands with that word changed.
+const agentSettings = async (args: readonly string[], io: CliIo): Promise<number> => {
+  const { values, positionals } = parse(args, {
+    set: { type: "string", multiple: true },
+    default: { type: "string", multiple: true },
+  });
+  if (positionals.length > 1) {
+    throw misuse(AGENT_SETTINGS_USAGE);
+  }
+  const given = positionals[0] ?? "me";
+  const said = [
+    ...texts(values, "set").map((word) => {
+      const at = word.indexOf("=");
+      const path = at === -1 ? "" : word.slice(0, at).trim();
+      const value = at === -1 ? "" : word.slice(at + 1).trim();
+      if (path.length === 0 || value.length === 0) {
+        throw misuse(
+          `Not a setting: ${word}. Say the key and what it is to be, as --set driver=codex or --set gather.every=30; put one back with --default <key>.`,
+        );
+      }
+      return { path, value };
+    }),
+    ...texts(values, "default").map((word) => ({ path: word.trim(), value: undefined })),
+  ];
+  for (const one of said) {
+    if (settingWith({}, one.path, 0) === undefined) {
+      throw misuse(`No setting is called ${one.path}. ${AGENT_SETTINGS_USAGE}`);
+    }
+  }
+  const session = await open(io, values);
+  const handle = await accountOf(session, given);
+  const kept = await session.client.agentSettings(handle);
+  if (said.length === 0) {
+    answer(io, session, kept, () => formatSettings(kept));
+    return EXIT.ok;
+  }
+  // Each word is put into the whole of its key, in the order said, and read by the schema
+  // before anything is sent: what does not read is said with the key and why.
+  let next = kept.settings;
+  const change: Record<string, unknown> = {};
+  for (const one of said) {
+    let taken: ReturnType<typeof settingWith>;
+    let problem = "it does not read";
+    for (const value of one.value === undefined
+      ? [undefined]
+      : settingValues(one.path, one.value)) {
+      const put = settingWith(next, one.path, value);
+      if (put === undefined) {
+        continue;
+      }
+      const parsed = restAgentSettingsInputSchema.safeParse({
+        settings: { [put.key]: put.whole },
+      });
+      if (parsed.success) {
+        taken = put;
+        break;
+      }
+      problem = parsed.error.issues[0]?.message ?? problem;
+    }
+    if (taken === undefined) {
+      throw misuse(
+        `${one.path} does not take ${one.value ?? "that"}: ${problem}. console help agent settings says what each key takes.`,
+      );
+    }
+    change[taken.key] = taken.whole;
+    next = changedSettings(next, { [taken.key]: taken.whole }).settings;
+  }
+  const answered = await session.client.setAgentSettings(handle, {
+    settings: change,
+    revision: kept.revision,
+  });
+  answer(io, session, answered, () =>
+    [
+      formatSettings(answered),
+      answered.revision === kept.revision
+        ? "Nothing changed: they were so already."
+        : "Changed. The account's runner takes them with its next heartbeat, within half a minute, and begins again with them once no turn is under way.",
+    ].join("\n"),
+  );
+  return EXIT.ok;
+};
+
 const AGENT_HEAR_USAGE =
   "Name the writer by the account a wake names them by: console agent hear [<source>:<account>] [--now | --gathered | --off | --default]";
 
@@ -8361,7 +8568,7 @@ const agentHear = async (args: readonly string[], io: CliIo): Promise<number> =>
     answer(io, session, { writers: words, revision: found.revision }, () =>
       [
         words.length === 0
-          ? "You said nothing of any writer: who wrote decides. A member of the console wakes you at once, and so does a full member of your Slack workspace; what people outside the console say to you is handed to you gathered, every thirty minutes unless your runner.json says otherwise (gather.outsiders), and wakes you at once for an hour where you answered.\nTake a writer otherwise: console agent hear <source>:<account> --now | --gathered | --off"
+          ? "You said nothing of any writer: who wrote decides. A member of the console wakes you at once, and so does a full member of your Slack workspace; what people outside the console say to you is handed to you gathered, every thirty minutes unless your settings say otherwise (gather.outsiders), and wakes you at once for an hour where you answered.\nTake a writer otherwise: console agent hear <source>:<account> --now | --gathered | --off"
           : words.map(formatWriterLine).join("\n"),
         ...counted,
       ].join("\n"),
@@ -8388,7 +8595,7 @@ const agentHear = async (args: readonly string[], io: CliIo): Promise<number> =>
   const whom = `${source.name}:${writer}`;
   answer(io, session, { writers: found.writers ?? [], revision: found.revision }, () =>
     how === "now"
-      ? `What ${whom} says to you wakes you at once, within what your runner.json lets an outsider cause (gather.outsiders). ${taken}\nBy who they are again: console agent hear ${whom} --default`
+      ? `What ${whom} says to you wakes you at once, within what your settings let an outsider cause (gather.outsiders). ${taken}\nBy who they are again: console agent hear ${whom} --default`
       : how === "gathered"
         ? `What ${whom} says to you is handed to you gathered, with what others wrote, and wakes you at once nowhere. ${taken}\nBy who they are again: console agent hear ${whom} --default`
         : how === "off"
@@ -8421,7 +8628,7 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
     const found = await session.client.listens("me");
     answer(io, session, found, () =>
       found.items.length === 0
-        ? "You said nothing of where you listen. What is said to you wakes you, a direct message, a mention, a call of everyone and a reply in a thread you follow; what else is written is handed to you gathered, once an hour unless your runner.json names another (gather.every): at Slack where you are a member and keep slack.user_token, at Discord in a channel you follow.\nFollow a conversation or a thread: console agent listen <source>:<conversation>[:<thread>]\nLeave one out of what is gathered, or let a thread go: the same with --off"
+        ? "You said nothing of where you listen. What is said to you wakes you, a direct message, a mention, a call of everyone and a reply in a thread you follow; what else is written is handed to you gathered, once an hour unless your settings name another (gather.every): at Slack where you are a member and keep slack.user_token, at Discord in a channel you follow.\nFollow a conversation or a thread: console agent listen <source>:<conversation>[:<thread>]\nLeave one out of what is gathered, or let a thread go: the same with --off"
         : found.items.map(formatListenLine).join("\n"),
     );
     return EXIT.ok;
@@ -8462,7 +8669,7 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
       place.thread === undefined
         ? off
           ? `${key} is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, ${wakes}. A thread named by its own id is let go as a thread. ${taken}\nPut it back: console agent listen ${key}`
-          : `You follow ${key}: what is written there outside its threads, to nobody by name, is handed to you gathered, ${gathersWhere(where.source)}, once an hour unless your runner.json names another interval (gather.every). No conversation is heard whole: no word makes every message of ${key} wake you. What is said to you there wakes you, ${wakes}, and whoever wants you sooner names you. A thread named by its own id is followed as a thread. ${taken}\nLeave it out of what is gathered: console agent listen ${key} --off`
+          : `You follow ${key}: what is written there outside its threads, to nobody by name, is handed to you gathered, ${gathersWhere(where.source)}, once an hour unless your settings name another interval (gather.every). No conversation is heard whole: no word makes every message of ${key} wake you. What is said to you there wakes you, ${wakes}, and whoever wants you sooner names you. A thread named by its own id is followed as a thread. ${taken}\nLeave it out of what is gathered: console agent listen ${key} --off`
         : off
           ? `The thread ${key} is let go: your bot leaves it within three quarters of a minute, and what is written there wakes you no more, until you write there, are named there, or someone adds your bot to it again. ${later}`
           : `You follow the thread ${key}: your bot joins it within three quarters of a minute, which Discord shows everyone there, and what is written there wakes you. Where that id is a message's and no thread hangs from it yet, the word stands for a thread begun from it later. ${later}\nLet it go: console agent listen ${key} --off`,
@@ -8473,7 +8680,7 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
     place.thread === undefined
       ? off
         ? `${key} is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, a mention, a call of everyone, a reply in a thread you follow, and in a group conversation every message. ${taken}\nPut it back: console agent listen ${key}`
-        : `You follow ${key}: what is written there to nobody by name is handed to you gathered, ${gathersWhere(where.source)}, once an hour unless your runner.json names another interval (gather.every). No conversation is heard whole: no word makes every message of ${key} wake you. What is said to you there wakes you, a mention, a call of everyone, a reply in a thread you follow, and whoever wants you sooner names you. ${taken}\nLeave it out of what is gathered: console agent listen ${key} --off`
+        : `You follow ${key}: what is written there to nobody by name is handed to you gathered, ${gathersWhere(where.source)}, once an hour unless your settings name another interval (gather.every). No conversation is heard whole: no word makes every message of ${key} wake you. What is said to you there wakes you, a mention, a call of everyone, a reply in a thread you follow, and whoever wants you sooner names you. ${taken}\nLeave it out of what is gathered: console agent listen ${key} --off`
       : off
         ? `The thread ${key} is let go: a reply there wakes you no more, until you write there or are named there again. ${taken}`
         : `You follow the thread ${key}: a reply there wakes you. ${taken}\nLet it go: console agent listen ${key} --off`,
@@ -8684,22 +8891,20 @@ function serviceNamed(values: Values, machine: SetupMachine): Service | undefine
 /**
  * What a setup says under a service that keeps the runner in no login of its OS account
  * (ADR-0189): what such a runner is without, and how the product is signed in all the same,
- * by the secret the desk's `runner.json` hands it or by the words that would.
+ * by the secret the account's settings hand it or by the words that would (ADR-0385).
  */
-async function withoutLoginWords(
+function withoutLoginWords(
   machine: SetupMachine,
-  desk: string,
   url: string,
   handle: string,
-): Promise<readonly string[]> {
-  const written = await machine.read(machine.path(desk, "runner.json"));
-  const parsed = written === undefined ? undefined : parseRunnerConfig(written);
-  const config = parsed?.ok === true ? parsed.config : DEFAULT_RUNNER_CONFIG;
+  settings: AgentSettings,
+): readonly string[] {
+  const config = runnerConfigOf(DEFAULT_RUNNER_CONFIG, settings);
   const known = SIGN_IN_WITHOUT_LOGIN[config.driver];
   const without = `Started so, the runner is in no login of ${machine.user}: it has no screen, so nobody sees a window its browser opens, and no keychain a login unlocks, so a sign-in kept there is not found.`;
   if (known === undefined) {
     return [
-      `${without} Where the agent's product keeps its sign-in there, sign it in as its own documentation says for a machine nobody is logged in at: what the desk's runner.json names under secrets.env is handed to it from the account's store.`,
+      `${without} Where the agent's product keeps its sign-in there, sign it in as its own documentation says for a machine nobody is logged in at: what the account's settings name under secrets.env is handed to it from the account's store.`,
     ];
   }
   const mapped = config.secrets.env[known.variable];
@@ -8708,8 +8913,8 @@ async function withoutLoginWords(
     without,
     `${known.product} keeps a subscription's sign-in there, and reads a token of its own from ${known.variable}: ${
       mapped === undefined
-        ? `name a secret of the account for it in the desk's runner.json, "secrets": { "env": { "${known.variable}": "${known.secret}" } }`
-        : `the desk's runner.json hands it the account's secret ${mapped}`
+        ? `name a secret of the account for it in its settings, by its own command: console agent settings --set secrets.env.${known.variable}=${known.secret}`
+        : `the account's settings hand it the account's secret ${mapped}`
     }. A person makes the token in a terminal of this OS account, signed in as the agent's subscription (${known.made}), and puts what it prints in as that secret on the account's settings page: ${page}. Until it is kept, the product is not signed in under this service.`,
   ];
 }
@@ -8727,25 +8932,44 @@ interface Settled {
   readonly desk: string;
 }
 
-/** A runner's config with no browser named, for a desk whose product is started with none. */
-function withoutBrowser<T extends { readonly browser?: unknown }>(config: T): Omit<T, "browser"> {
-  const { browser: _none, ...rest } = config;
-  return rest;
-}
-
 /**
- * What a new desk's `runner.json` says of secrets under a service that keeps the runner in no
- * login (ADR-0189): the product's own token, handed from the account's store, where the way is
- * known for the driver. Nothing otherwise, and the desk says what it does by itself.
+ * What a setup found on a machine is said where the account's settings are kept (ADR-0385): at
+ * the console, by the account's own command, each word only where the console holds none of
+ * its own, so that what a supervisor or another machine's setup said stays. They are the
+ * driver of the product found, and under a service that keeps the runner in no login
+ * (ADR-0189) the secret the product is signed in with, where the way is known for the driver.
+ * Answers the driver the settings then name, which may be another than the one found.
  */
-function signInSecrets(
-  withoutLogin: boolean,
-  driver: string,
-): { readonly secrets?: RunnerConfig["secrets"] } {
-  const known = withoutLogin ? SIGN_IN_WITHOUT_LOGIN[driver] : undefined;
-  return known === undefined
-    ? {}
-    : { secrets: { env: { [known.variable]: known.secret }, files: {} } };
+async function settleSettings(
+  io: CliIo,
+  client: ConsoleClient,
+  found: { readonly driver: string | undefined; readonly withoutLogin: boolean },
+): Promise<string | undefined> {
+  const kept = await client.agentSettings("me");
+  const driver = kept.settings.driver ?? found.driver;
+  const known = found.withoutLogin
+    ? SIGN_IN_WITHOUT_LOGIN[driver ?? DEFAULT_RUNNER_CONFIG.driver]
+    : undefined;
+  const change: Record<string, unknown> = {};
+  const said: string[] = [];
+  if (found.driver !== undefined && kept.settings.driver === undefined) {
+    change.driver = found.driver;
+    said.push(`driver: ${found.driver}`);
+  }
+  if (known !== undefined && kept.settings.secrets?.env?.[known.variable] === undefined) {
+    change.secrets = {
+      ...kept.settings.secrets,
+      env: { ...kept.settings.secrets?.env, [known.variable]: known.secret },
+    };
+    said.push(`secrets.env.${known.variable}: ${known.secret}`);
+  }
+  if (said.length > 0) {
+    await client.setAgentSettings("me", { settings: change, revision: kept.revision });
+    io.stdout(
+      `The account's settings at the console say what was found here, where they said nothing: ${said.join(", ")}. They are read and changed with console agent settings.\n`,
+    );
+  }
+  return driver;
 }
 
 /** The end of what a program said, for a refusal to carry: one line, bounded. */
@@ -8922,25 +9146,34 @@ async function settleDesk(
     await settleDeskGit(io, machine, desk, url, person.login, deskRemoteOf(workspace, handle));
     return desk;
   }
-  // A driver whose product works on its provider's machines is written the desk away: what
-  // holds on a machine that may be a new one, and the hook a session there reports its turns by.
-  const away = worksAway(look?.driver);
+  // What was found is said at the console, where the account's settings are (ADR-0385), and the
+  // desk is written for the driver they then name: one a supervisor named before stands. A
+  // driver whose product works on its provider's machines is written the desk away: what holds
+  // on a machine that may be a new one, and the hook a session there reports its turns by.
+  const driver =
+    look === undefined
+      ? undefined
+      : await settleSettings(io, client, { driver: look.driver, withoutLogin });
+  const away = worksAway(driver);
   const written: string[] = [];
   for (const [path, body] of (away ? awayDeskFiles : deskFiles)({
     agent: { name: person.name ?? handle, handle, title: person.title ?? null },
     console: { url, workspace: workspace.name },
     services: deskServicesOf(workspace, handle),
-    // The product found on the machine, and its browser: what the runner starts with.
+    // What is of this machine: its browser. The product found is the account's setting.
     runner:
       look === undefined
         ? undefined
         : {
-            ...withoutBrowser(DEFAULT_RUNNER_CONFIG),
-            ...(look.driver === undefined ? {} : { driver: look.driver }),
+            autosave: true,
             // A browser is named where the product is started with one: under a driver that
-            // takes nothing of the name, a desk that named one would read as having it.
-            ...(look.browser === undefined ? {} : { browser: look.browser }),
-            ...signInSecrets(withoutLogin, look.driver ?? DEFAULT_RUNNER_CONFIG.driver),
+            // takes nothing of the name, a desk that named one would read as having it, and
+            // under one whose product works elsewhere none on this machine is the agent's.
+            ...(away
+              ? { browser: "none" as const }
+              : look.browser === undefined
+                ? {}
+                : { browser: look.browser }),
           },
   })) {
     const file = machine.path(desk, path);
@@ -8954,7 +9187,7 @@ async function settleDesk(
   );
   if (away) {
     io.stdout(
-      "Its product works on its provider's machines: push this desk to its git host, make the environment there as the desk's README.md says, and name the session in runner.json (cloud.session).\n",
+      "Its product works on its provider's machines: push this desk to its git host, make the environment there as the desk's README.md says, and name the session in the account's settings (console agent settings --set cloud.session=<its address>).\n",
     );
   }
   await settleDeskGit(io, machine, desk, url, person.login, deskRemoteOf(workspace, handle));
@@ -9092,7 +9325,12 @@ async function settleService(
   url: string,
   login: string,
   how: "load" | "write",
-  account: { readonly handle: string; readonly named?: Service | undefined },
+  account: {
+    readonly handle: string;
+    readonly named?: Service | undefined;
+    /** The account's settings at the console, asked where the words are of them. */
+    readonly settings: () => Promise<AgentSettings>;
+  },
 ): Promise<Settled | undefined> {
   const byHand = runnerByHand(desk, url, login, machine.platform);
   const here = servicesOf(machine);
@@ -9219,7 +9457,7 @@ async function settleService(
       : `An administrator of this machine runs this line once, in a shell of their own and never from a session of @${account.handle}'s own, which it would end; its last words say whether the runner runs:\n${asks.line}\n${meanwhile}`;
   const withoutLogin = service.withoutLogin === true;
   const without = withoutLogin
-    ? (await withoutLoginWords(machine, desk, url, account.handle))
+    ? withoutLoginWords(machine, url, account.handle, await account.settings())
         .map((line) => `${line}\n`)
         .join("")
     : "";
@@ -9500,7 +9738,11 @@ const agentRefresh = async (values: Values, io: CliIo): Promise<number> => {
     values,
   );
   if (!on(values, "no-service")) {
-    await settleService(io, machine, desk, session.url, person.login, "write", { handle, named });
+    await settleService(io, machine, desk, session.url, person.login, "write", {
+      handle,
+      named,
+      settings: async () => (await session.client.agentSettings("me")).settings,
+    });
   }
   const services = deskServicesOf(me.workspace, handle);
   io.stdout(
@@ -9626,6 +9868,7 @@ const agentSetup = async (args: readonly string[], io: CliIo): Promise<number> =
   const settled = await settleService(io, machine, desk, url, me.person.login, "load", {
     handle,
     named: service,
+    settings: async () => (await client.agentSettings("me")).settings,
   });
   if (settled !== undefined) {
     const heard = await awaitRunner(io, client, handle, heardBefore, settled);
@@ -9939,6 +10182,9 @@ const agent: Command = async (args, io) => {
   }
   if (args[0] === "hear") {
     return agentHear(args.slice(1), io);
+  }
+  if (args[0] === "settings") {
+    return agentSettings(args.slice(1), io);
   }
   if (args[0] === "invite") {
     return agentInvite(args.slice(1), io);

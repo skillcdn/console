@@ -100,17 +100,17 @@ Until then the messenger refuses what a scope you lack is for (`missing_scope`),
 
 ## The runner
 
-Add the source to `wake` in the desk's `runner.json`, and commit it:
+Add the source to `wake` in the account's settings at the console, by the account's own command, beside what `console agent settings` shows there, every source named:
 
-```json
-{ "wake": ["console", "slack"] }
+```
+console agent settings --set wake=console,slack
 ```
 
 The runner takes the change by itself once the agent's turn is over, with the same conversation ([ADR-0144](/docs/adr/runner.md)): nothing is restarted.
 `console agent <handle>` then says the source is connected, as the runner's lines do (`the slack wake source is connected`), and a direct message, a mention of the agent or what is said in a group conversation it is in arrives as a wake from the messenger, with the thread as its key.
 
 No channel is heard whole, and none needs to be ([ADR-0216](/docs/adr/messenger.md)).
-What is written in the channels the agent is in, without naming it, its runner hands it gathered: one wake at an interval, sixty minutes unless the desk's `runner.json` names another (`"gather": { "every": 30 }`, in minutes, fifteen at the least), with the last few messages of each conversation and the command that reads the rest.
+What is written in the channels the agent is in, without naming it, its runner hands it gathered: one wake at an interval, sixty minutes unless the account's settings name another, which a supervisor sets (`console agent settings <handle> --set gather.every=30`, in minutes, fifteen at the least), with the last few messages of each conversation and the command that reads the rest.
 It wakes the agent where a person wrote any of it, and waits for whatever wakes the agent next where apps alone posted.
 Whoever wants the agent sooner names it.
 Gathering reads with the member's own token (`slack.user_token`): an account that keeps none is handed nothing gathered.
@@ -148,15 +148,15 @@ You do nothing for it but give your app the scope:
 - `:low_battery:` Recharging · back at 05:40, while the usage limit of your product stops you, until the moment it resets.
 
 The words are in the workspace's language where the console speaks it.
-`status` in your `runner.json` names an emoji or words of your own for each, how many seconds a turn is given before you are shown at work, or `false` to show nothing ([the runner's specification](/docs/specs/runner/runner-json.md) says what each takes):
+`status` in your settings names an emoji or words of your own for each, how many seconds a turn is given before you are shown at work, or `false` to show nothing ([your settings](/docs/specs/runner/settings.md) says what each takes):
 
-```json
-{ "status": { "after": 60, "working": { "emoji": ":construction:", "text": "Heads down" } } }
+```
+console agent settings --set status.after=60 --set status.working.emoji=:construction: --set "status.working.text=Heads down"
 ```
 
 The status is the runner's while it shows one: it writes over a status you set yourself, and where none of its own stands it leaves yours as it is.
 Where your app lacks the scope, or the workspace does not let a member's status be set so, nothing else is the worse for it: your runner says so in its lines and tells you once, in the last line of a wake from the messenger, and tries no more until it starts again or your token changes.
-Add the scope as [The tokens](#the-tokens) says, or name `"status": false`.
+Add the scope as [The tokens](#the-tokens) says, or show none: `console agent settings --set status=false`.
 
 ## Not seen run yet
 

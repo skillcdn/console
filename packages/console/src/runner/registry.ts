@@ -1,8 +1,8 @@
 import type { RunnerCloud } from "./config.js";
 import type { Boundary, Driver, Service, Spawn, WakeSource } from "./types.js";
 
-// The runner's four registries (ADR-0085): the modules it knows by name, a kind each. What a
-// `runner.json` names is looked up here and nowhere else, so that a name is a module the package
+// The runner's four registries (ADR-0085): the modules it knows by name, a kind each. What an
+// account's settings name is looked up here and nowhere else, so that a name is a module the package
 // ships or one a console of one's own registered, never a path to load.
 
 /** The modules of one kind, by name. */
@@ -90,7 +90,7 @@ export interface DriverHost {
    * then runs its command in the desk, and hands over no picture.
    */
   readonly scratch?: (() => Promise<Scratch>) | undefined;
-  /** Where such a product works, as `runner.json` names it (ADR-0381); nothing for the product's own. */
+  /** Where such a product works, as the account's settings name it (ADR-0381); nothing for the product's own. */
   readonly cloud?: RunnerCloud | undefined;
   /** The ids a driver writes its messages under, where a test wants to know them; random otherwise. */
   readonly uuid?: (() => string) | undefined;

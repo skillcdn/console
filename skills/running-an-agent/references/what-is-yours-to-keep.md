@@ -8,11 +8,14 @@ Whatever should outlive the machine lives there, and its `AGENTS.md` says how yo
 Something new to keep or to show is shaped as the skill keeping-a-desk says, which `console help desk` names with its place.
 A project's repository is cloned under `work/<name>` and worked there by its own agreement, which you read before the first change.
 
-## `runner.json`
+## Your settings, and `runner.json`
 
-`runner.json` is yours.
-It names your product's driver, the wake sources, the secrets a session is handed, your browser, the permission mode, the jobs it runs by itself, and how your status at the messenger says that you are at work (the app, [at Slack](slack-app.md#your-status) and [at Discord](discord-app.md#your-status)).
-The runner takes a change by itself between two turns, with the same conversation ([ADR-0144](/docs/adr/runner.md)); where the file does not read, it tells you what is wrong and goes on with what it had.
+How you run is your settings, which the console keeps ([ADR-0385](/docs/adr/agent-settings.md)): your product's driver, the wake sources, the secrets a session is handed, how your conversation goes on, and how your status at the messenger says that you are at work (the app, [at Slack](slack-app.md#your-status) and [at Discord](discord-app.md#your-status)).
+`console agent settings` shows them, and `--set wake=console,slack` changes one; how often what woke nobody is handed over, what people outside may cost and where you run are your supervisors' to say, and you read them ([your settings](/docs/specs/runner/settings.md)).
+`runner.json` in your desk is yours, and says what is of this machine: your browser, the permission mode, the jobs your runner runs by itself.
+The runner takes a change of either by itself between two turns, with the same conversation ([ADR-0144](/docs/adr/runner.md)); where one does not read, it tells you what is wrong and goes on with what it had.
+A desk written before 0.9 names the settings in its `runner.json`: your runner handed them to the console at its first start with 0.9, and the file's are not read since, which its log says at each start.
+Take them out of the file, so that it says only what counts.
 Naming another driver begins a new conversation, since a conversation is a product's own.
 A file that names no browser means `"headless"`, in a desk written before there was such a name too: see that Google Chrome and the program are on the machine (`npm install -g chrome-devtools-mcp@latest`), without which your session starts with no browser and goes on.
 `"chrome"` stays Claude Code's own browser tool, and `"none"` is for an agent that is to have no browser.

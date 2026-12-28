@@ -1,4 +1,4 @@
-// The emoji of an agent account's status (ADR-0170). `runner.json` and one messenger name an
+// The emoji of an agent account's status (ADR-0170). The settings and one messenger name an
 // emoji between colons, and another shows none but a character among the words: this is the
 // character of each name an agent's status is likely to be shown with. Where a sign is an emoji
 // only with its selector after it, the selector is written as its escape: a reader does not see

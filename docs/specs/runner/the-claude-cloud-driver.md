@@ -8,7 +8,7 @@ A message is one call of that command, which hands its words to the session ther
 The desk's repository is checked out where the agent works, by the environment the session was made in: the runner's machine holds `runner.json` and the binary's sign-in, and nothing the agent works on.
 
 The driver ships **outside what a version of 0.9 promises to keep**.
-It was written from one build of the binary (2.1.358) and from what that build answered when it was run signed in, on Windows (2026-12-28): its name, its keys in `runner.json`, its lines on the record and what it reads may change in a patch release, with the product.
+It was written from one build of the binary (2.1.358) and from what that build answered when it was run signed in, on Windows (2026-12-28): its name, its keys in the account's settings, its lines on the record and what it reads may change in a patch release, with the product.
 **No message was taken by a real session in that run**: a session is made by a person at the product's page and by no script, so the answer of a message taken is the tests' own.
 What was seen and what was not is [at the end of this page](#what-was-seen-run-and-what-was-not).
 
@@ -19,7 +19,7 @@ What was seen and what was not is [at the end of this page](#what-was-seen-run-a
   Several messages that waited behind a call are the next call, a blank line between them.
 - **Where it runs**: in an empty folder of the driver's own, made for the OS account alone under the system's folder for what does not last and taken away with the session, and never in the desk, of which the command then reads nothing.
   The call is handed no variable beside the runner's own: no secret of the account's store is its to read ([A desk away](a-desk-away.md)), and the product finds its sign-in in the OS account's home.
-- **The session** is `cloud.session` of `runner.json` ([`runner.json`](runner-json.md)): the id the product tags a session with (`cse_…` or `session_…`), or the address of the session at the product's page, of which the driver hands the command the id alone.
+- **The session** is `cloud.session` of the account's settings ([An agent account's settings](settings.md)): the id the product tags a session with (`cse_…` or `session_…`), or the address of the session at the product's page, of which the driver hands the command the id alone.
   The driver makes none: the product begins a session from a terminal a person sits at, and from no call.
   With none named, or a name the product does not tag as a session, the driver starts nothing and says what is needed (`no_session`, `unset`), `failed` with `start`.
 - **The conversation** is that session, for every session of the runner's: the driver says its id as the conversation, and what the runner keeps beside it changes nothing.
@@ -27,8 +27,8 @@ What was seen and what was not is [at the end of this page](#what-was-seen-run-a
 - **A reset begins no new conversation** (`can.anew: false`).
   A supervisor's reset and the account's own end the runner's session and let go of what waited, as under every driver, and the next session goes on in the same session there.
   The agent's first message then says that it was reset and that this is the conversation it was in, never that the conversation is new, and the record says the same to whoever reset it (`session_kept`).
-  `conversation: daily` and `weekly` in `runner.json` begin nothing either: the day's briefing is handed to the session as any wake.
-  A new conversation is a session a person makes at the product's page, its address put in `runner.json`.
+  `conversation: daily` and `weekly` in the settings begin nothing either: the day's briefing is handed to the session as any wake.
+  A new conversation is a session a person makes at the product's page, its address said in the settings.
 - **What runs unasked** there is the session's own, chosen where it was made: `permissions` in `runner.json` is not read, and neither is `browser`.
 - **A picture** is not handed over: the command takes words.
   The message names it, as it names any file, with the command that writes it where the agent works.
@@ -56,7 +56,7 @@ An interrupt, and a message to be read now, end a call that has not answered the
 ## A message that was not sent
 
 - **The session is not there**: `Session not found: <id>`, or an id the product does not read as one (`invalid session ID: must be a cse_… or session_… tagged ID`), exit code 1.
-  Said with the product's words (`no_session`), `failed` with `start`: the runner keeps the message and tries again after its cool-down, and `runner.json` is the account's to mend.
+  Said with the product's words (`no_session`), `failed` with `start`: the runner keeps the message and tries again after its cool-down, and the setting is the account's to mend, or a supervisor's.
 - **Nobody is signed in to the product**: `Cloud sessions need a claude.ai sign-in. Run claude auth login …`, exit code 1, is `failed` with `sign_in`, said with the product's words.
   The product asks for the sign-in before it reads the session's id.
   A token in a variable is no sign-in for the provider's machines, which the product says in other words, read the same.
@@ -94,8 +94,8 @@ With no report the model, the effort, the turns' ends and their counts are not k
 The binary signs itself in on the runner's machine by a person's `claude auth login`, and the runner holds no credential of the provider's.
 The driver asks the command when that sign-in ends (`claude auth status --json`), as the `claude` driver does, with no variable.
 `console agent setup --driver claude-cloud` looks for the `claude` command, and for no browser; a setup that is told no driver never chooses this one.
-It says once, as a note, what it cannot see from the runner's machine and stops for none of it: that `runner.json` is to name the session, and that the `console` command is needed where the agent works, with the account's own sign-in in the two variables below.
-Where no desk is there it writes the desk away ([the-desk.md](the-desk.md)), and says in a line what a person does next: push the desk to its git host, make the place below, and name the session in `runner.json`.
+It says once, as a note, what it cannot see from the runner's machine and stops for none of it: that the account's settings are to name the session, and that the `console` command is needed where the agent works, with the account's own sign-in in the two variables below.
+Where no desk is there it writes the desk away ([the-desk.md](the-desk.md)), and says in a line what a person does next: push the desk to its git host, make the place below, and name the session in the account's settings (`console agent settings --set cloud.session=<its address>`).
 
 ## The place a person makes
 
@@ -138,4 +138,4 @@ Where the answer is JSON, the same words follow `Error: failed to send message t
 - **Not seen**: a message taken by a session, whose answer the tests invent; a message sent while a turn runs there, and whether the session puts it into that turn; a report of a real session there, and its hooks running there at all; the environment the desk's `README.md` describes, of which nothing was run;
   a call that hangs, and one ended by an interrupt; a reset under a real session; a usage limit, whose words there are not known; a sign-in that ran out; a call lost to the network;
   the driver through the runner with a console; the driver on a Mac or on Linux; an agent account at work on a task under it.
-  To see the first: make one session at the product's page, in an environment with the desk's repository, put its address in `runner.json` as `cloud.session`, start the runner there, and send the account a word from its page.
+  To see the first: make one session at the product's page, in an environment with the desk's repository, say its address as `cloud.session` in the account's settings, start the runner, and send the account a word from its page.

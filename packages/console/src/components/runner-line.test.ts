@@ -38,7 +38,7 @@ const WRITTEN: Readonly<Record<RunnerLine, readonly (readonly [Data, string, str
     [
       { why: "unset" },
       "cloud.session에 넣어 주세요",
-      "put its address in runner.json as cloud.session",
+      "say its address in the account's settings, as cloud.session",
     ],
     [
       { why: "protocol", theirs: "2", ours: "1" },
@@ -377,7 +377,7 @@ describe("a line of the runner's own on a session's record (ADR-0012)", () => {
         ["code 2", "codex app-server"],
       ],
       [
-        "The product could not be started: runner.json names the driver acp and no command for it. Say which program speaks the protocol, as product.command.",
+        "The product could not be started: the account's driver is acp, and runner.json names no command for it. Say which program speaks the protocol there, as product.command.",
         { line: "not_started", unnamed: true },
         ["runner.json", "acp", "product.command"],
       ],

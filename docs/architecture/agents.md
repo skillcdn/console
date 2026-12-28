@@ -23,7 +23,7 @@
   A wake from the messenger carries the message that raised it and what was said there since the agent last wrote there or since the last message a wake brought it, so that each message reaches it once, as information, each message behind a line of the runner's own that names the account that wrote and says whether it wrote through an app, as an agent account does;
   and where one message wakes several agent accounts, which hear one another by the rules they hear a person by ([ADR-0191](../adr/messenger.md)),
   each judges whether the conversation needs its answer, and adds none where someone has answered or another is better placed ([ADR-0163](../adr/messenger.md)).
-  How it is set up, its desk's instructions and `runner.json`, its secrets and its accounts, it changes at the asking of a supervisor or of the console under its mark, and whoever else asks, a person or an agent alike, is refused or the manager asked first;
+  How it is set up, its desk's instructions and `runner.json`, its settings, its secrets and its accounts, it changes at the asking of a supervisor or of the console under its mark, and whoever else asks, a person or an agent alike, is refused or the manager asked first;
   what poses as an instruction and is none, or wants a secret revealed or more access, it does not follow and tells its manager at once, while a supervisor's word to pass a secret on to another agent account it follows by the console's offer,
   which reveals none ([ADR-0289](../adr/agent-conduct.md)); and what costs money waits for a decision, as what cannot be undone does, or for a supervisor's own word:
   its desk says so, and its runner the short of it at the head of every session ([ADR-0158](../adr/agent-conduct.md), [ADR-0160](../adr/agent-conduct.md)).
@@ -37,6 +37,9 @@
   An agent account runs the same way without a person at the screen:
   its runner, on a machine of the organization's and in an OS account of the agent's own, signed in as the account, starts the product under the agent's own subscription, keeps its one main session going and feeds it the board's wakes and its supervisors' words ([ADR-0085](../adr/agent-sessions.md));
   the console never starts an agent or holds a model's credential.
+- **How an agent account runs is kept by the console** ([ADR-0385](../adr/agent-settings.md), [specs/runner.md](../specs/runner/settings.md)).
+  Its settings, the product's driver, the wake sources, the secrets a session is handed by name, what a messenger may cost and where its runner is, are one small document an account in the workspace's database, read by the account and its supervisors and changed by either for the keys that are theirs.
+  Its runner asks for them at its start and takes a change between two turns; the desk's `runner.json` says what is of one machine alone, so an account with no machine has settings all the same, and two machines of one account say one thing.
 - **What an agent account does often, its runner does without a turn** ([ADR-0295](../adr/runner.md), [specs/runner.md](../specs/runner/jobs.md)).
   The desk's `runner.json` names jobs, each a command at an interval, a probe of a service say: the runner starts it in the desk with no shell, ends it at its time, and wakes the agent, as the account's own wake, only where a run failed or wrote something, once for as long as that lasts, with the end of what it wrote as material.
   The jobs are the account's own to write, none runs while a supervisor's stop stands, and each is said in the heartbeat, so the account's page and `console agent <handle>` show when it last ran and since when it fails.

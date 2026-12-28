@@ -301,7 +301,7 @@ const slack: ServiceModule = {
     },
     {
       title: "Read at Slack, send there as yourself, and be woken by it",
-      body: `Add the messenger's own MCP server to your product, to read there. Make an app of your own from the manifest your skill carries, which wakes you and is what you send with: keep its app-level token in your store as slack.app_token and your member's own as slack.user_token, and add "slack" to "wake" in runner.json. The runner takes the change by itself once your turn is over: console agent <handle> then says the source is connected. Send a message with console agent say, your words on its standard input, and a file, a picture or a reaction with your member's token as the skill says; never through the MCP server, which puts a line that names your product under what it sends.`,
+      body: `Add the messenger's own MCP server to your product, to read there. Make an app of your own from the manifest your skill carries, which wakes you and is what you send with: keep its app-level token in your store as slack.app_token and your member's own as slack.user_token, and add slack to wake, keeping the others (console agent settings --set wake=console,slack). The runner takes the change by itself once your turn is over: console agent <handle> then says the source is connected. Send a message with console agent say, your words on its standard input, and a file, a picture or a reaction with your member's token as the skill says; never through the MCP server, which puts a line that names your product under what it sends.`,
     },
   ],
   asks: ({ service, names, address }) => [
@@ -355,7 +355,7 @@ const discord: ServiceModule = {
     },
     {
       title: "Be woken by Discord, and read and send there as yourself",
-      body: 'With the bot\'s token in your store as discord.bot_token, and in no file and no message, add "discord" to "wake" in runner.json, which the runner takes by itself once your turn is over: console agent <handle> then says the source is connected. Read there with console agent messages and send with console agent say, your words on its standard input.',
+      body: "With the bot's token in your store as discord.bot_token, and in no file and no message, add discord to wake, keeping the others (console agent settings --set wake=console,discord), which the runner takes by itself once your turn is over: console agent <handle> then says the source is connected. Read there with console agent messages and send with console agent say, your words on its standard input.",
     },
   ],
   asks: ({ service, names }) => [

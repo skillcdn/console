@@ -3214,7 +3214,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       "a mention, a reply to a message of yours, a call of everyone or of a role you hold, a message in a thread you follow";
     const whole = await run(["agent", "listen", `discord:${CHANNEL}`]);
     expect(whole.out()).toBe(
-      `You follow discord:${CHANNEL}: what is written there outside its threads, to nobody by name, is handed to you gathered, where your bot reads that channel, once an hour unless your runner.json names another interval (gather.every). No conversation is heard whole: no word makes every message of discord:${CHANNEL} wake you. What is said to you there wakes you, ${wakes}, and whoever wants you sooner names you. A thread named by its own id is followed as a thread. ${taken}\nLeave it out of what is gathered: console agent listen discord:${CHANNEL} --off\n`,
+      `You follow discord:${CHANNEL}: what is written there outside its threads, to nobody by name, is handed to you gathered, where your bot reads that channel, once an hour unless your settings name another interval (gather.every). No conversation is heard whole: no word makes every message of discord:${CHANNEL} wake you. What is said to you there wakes you, ${wakes}, and whoever wants you sooner names you. A thread named by its own id is followed as a thread. ${taken}\nLeave it out of what is gathered: console agent listen discord:${CHANNEL} --off\n`,
     );
     expect(console.at(-1)).toMatchObject({
       key: LISTENS,

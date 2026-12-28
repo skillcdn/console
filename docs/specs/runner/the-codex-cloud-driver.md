@@ -6,10 +6,10 @@ Codex at work on its provider's machines, spoken to by the product's own binary,
 A session starts no process.
 A message is one call of that command, which begins a thread there or goes on with one, prints what the agent says as JSON, a line each, and ends with the turn.
 The desk's repository is checked out where the agent works, by the environment the account keeps at the provider: the runner's machine holds `runner.json` and the binary's sign-in, and nothing the agent works on.
-That environment is the account's to make ready: `runner.json` names it, and the `console` command is installed in it and signed in as the account, since every message names commands of it and nothing on the runner's machine reaches there.
+That environment is the account's to make ready: its settings name it, and the `console` command is installed in it and signed in as the account, since every message names commands of it and nothing on the runner's machine reaches there.
 
 The driver ships **outside what a version of 0.9 promises to keep**.
-It was written from one build of the binary, an alpha of its maker's (0.180.0-alpha.5.1), and from what that build did when it was run signed in, on Windows (2026-12-28): its name, its keys in `runner.json`, its lines on the record and what it reads may change in a patch release, with the product.
+It was written from one build of the binary, an alpha of its maker's (0.180.0-alpha.5.1), and from what that build did when it was run signed in, on Windows (2026-12-28): its name, its keys among the account's settings, its lines on the record and what it reads may change in a patch release, with the product.
 What was seen and what was not is [at the end of this page](#what-was-seen-run-and-what-was-not).
 
 ## A call a turn
@@ -20,19 +20,19 @@ What was seen and what was not is [at the end of this page](#what-was-seen-run-a
 - **Where it runs**: in an empty folder of the driver's own, made for the OS account alone under the system's folder for what does not last and taken away with the session, and never in the desk, of which the command then reads nothing.
   No call that was run left anything in its folder, and the product's own configuration did not change.
   The call is handed no variable beside the runner's own: no secret of the account's store is its to read ([A desk away](a-desk-away.md)), and the product finds its sign-in in the OS account's home, as it does under the `codex` driver.
-- **`runner.json`** says where the product works, under `cloud` ([`runner.json`](runner-json.md)): `environment`, the id the provider gives the environment a thread begins in, and `session`, a thread for the account's conversation to begin from.
+- **The account's settings** say where the product works, under `cloud` ([An agent account's settings](settings.md)): `environment`, the id the provider gives the environment a thread begins in, and `session`, a thread for the account's conversation to begin from.
   The runner goes on with the thread named while it keeps no conversation of its own; once the product named that thread to it, the runner keeps it as any other.
   A reset, a supervisor's or the account's own, and a new day or week where `conversation` says so, begin a new thread in the same environment, as the message after one tells the agent: `session` says where a conversation begins, and not what it is for ever.
   Each is one word, and is handed to the command as one.
   Left out, a thread begins in the environment the product chooses by itself, which is no place to work.
   In the one real turn that was run so, its file system was read-only (`mkdir: cannot create directory 'work': Read-only file system`): the agent wrote no file, and so could not run the command its messages name for a signal's files.
-  Nothing refuses a `runner.json` that names none, since what the product chooses is its own to change: the setup says it in a note.
+  Nothing refuses settings that name none, since what the product chooses is its own to change: the setup says it in a note.
 - **The conversation** is the thread: its id is the first thing the command prints (`thread.started`), the runner keeps it, and the next session goes on with it.
   A thread keeps the environment and the model it began with, and the product refuses either beside `resume`, so the driver says neither there.
 - **A thread the provider keeps no more** is said in the transcript with the product's reason, and a new one begins with the same message, as under the `codex` driver:
   where the id is none of a thread's, or the step that opens the thread is answered with the provider's status for an argument it refuses, which is what it answered for a thread it did not know.
   Another failure of that step, a service that could not be reached say, leaves the conversation as it is, `failed` with `start`.
-  A thread that `runner.json` names is not replaced by the driver: the file is the account's to mend, and a reset begins a new thread.
+  A thread that the settings name is not replaced by the driver: they are the account's to mend, or a supervisor's, and a reset begins a new thread.
 - **What runs unasked** there is the environment's own.
   The command takes no permission mode beside `--cloud` and refuses the ones of a run on this machine, so `permissions` in `runner.json` is not read, and neither is `browser`.
 
@@ -53,7 +53,7 @@ A call that printed no thread and names the step that asks for a turn (`turn/sta
 The thread printed is a `thread.started` line of that call, and no other line: a notice of the command's own on its standard output, of which none was seen, opens nothing.
 
 What the product says of an environment or a thread it could not open reads `request outcome may be unknown`, and is the second row: it says so of the thread, no turn was asked for, and nothing was sent.
-Read as the third, every signal of a desk whose `runner.json` names an environment wrongly would be counted delivered.
+Read as the third, every signal of an account whose settings name an environment wrongly would be counted delivered.
 
 ## A message that was not sent
 
@@ -138,7 +138,7 @@ Read as the third, every signal of a desk whose `runner.json` names an environme
 
 The binary signs itself in on the runner's machine, as under the `codex` driver, and renews its sign-in by itself: the runner holds no credential of the provider's.
 `console agent setup --driver codex-cloud` looks for the `codex` command, and for no browser; a setup that is told no driver never chooses this one.
-It says once, as a note, what it cannot see from the runner's machine and stops for none of it: that `runner.json` is to name the environment, and that the `console` command is needed where the agent works, installed and signed in as the account.
+It says once, as a note, what it cannot see from the runner's machine and stops for none of it: that the account's settings are to name the environment, and that the `console` command is needed where the agent works, installed and signed in as the account.
 
 ## What the command refuses
 
@@ -152,7 +152,7 @@ What the real command answered, each with nothing printed on its standard output
 | `resume` with a thread the provider does not know | `thread/resume failed: mutation outcome unknown; do not automatically retry: ... RpcStatus { code: 3, .. }` | 1 | A new thread begins |
 | `resume` with no id of a thread | `Error: remote resume requires a thread UUID` | 1 | A new thread begins |
 | `-m` or `--env` beside `resume` | `Cloud resume uses the thread's saved environment and model` | 1 | Never said: the driver names neither there |
-| `--env` with no id | `Error: --env requires a saved environment ID` | 1 | Never said: `runner.json` takes no empty name |
+| `--env` with no id | `Error: --env requires a saved environment ID` | 1 | Never said: the settings take no empty name |
 | `--effort` with a level other than the three | `Unsupported --effort level for --cloud. Try low, medium, or high.` | 1 | Never said: left out |
 | An option of a run on this machine, `-s` say | `--cloud cannot apply local provider, profile, permission, or worktree options` | 1 | Never said |
 | `-s` beside `resume` | `error: unexpected argument '-s' found`, with the usage | 2 | Never said |

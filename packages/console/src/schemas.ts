@@ -1507,7 +1507,7 @@ export type RestWriters = z.infer<typeof restWritersSchema>;
 export const restOwnWakesSchema = z.object({ items: z.array(restOwnWakeSchema) });
 export type RestOwnWakes = z.infer<typeof restOwnWakesSchema>;
 
-/** A wake source by its name, as `runner.json` names one and a wake's key begins with it. */
+/** A wake source by its name, as an account's settings name one and a wake's key begins with it. */
 const listenSource = z.string().check(z.regex(/^[a-z][a-z0-9-]{0,39}$/));
 
 /**
@@ -1652,7 +1652,7 @@ export const restRunnerHeartbeatSchema = z.object({
   /**
    * How many times the account's settings were said anew (ADR-0385): a runner reads them
    * again when the number is another than the one it was started with. Left out by a console
-   * that keeps no settings, one of before 0.9.
+   * of before 0.9.
    */
   settingsRevision: z.optional(count),
 });

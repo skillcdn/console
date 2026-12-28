@@ -1823,3 +1823,135 @@ describe("agent record: what a hook of the product reports of a turn (ADR-0383)"
     expect(ran.err()).toBe("");
   });
 });
+
+describe("an agent account's settings (ADR-0385)", () => {
+  const KEPT = {
+    settings: {
+      driver: "codex",
+      wake: ["console", "slack"],
+      gather: { every: 30, outsiders: { day: 40 } },
+      secrets: { env: { GH_TOKEN: "github.token" } },
+    },
+    revision: 3,
+    moved: true,
+    updatedAt: WHEN,
+  };
+
+  it("reads its own, a line a word under the path that changes it, and a supervisor's by the handle", async () => {
+    const { calls, cli } = fakeConsole({
+      ...accounts("mira"),
+      "GET /api/v1/agents/me/settings": { body: KEPT },
+      "GET /api/v1/agents/mira/settings": {
+        body: { settings: {}, revision: 0, moved: false, updatedAt: null },
+      },
+    });
+    const own = await cli("agent settings");
+    expect(own.out()).toBe(
+      [
+        "driver: codex",
+        "wake: console, slack",
+        "gather.every: 30",
+        "gather.outsiders.day: 40",
+        "secrets.env.GH_TOKEN: github.token",
+        "at the default: runs, cloud, conversation, status",
+        "",
+      ].join("\n"),
+    );
+    // Its own needs no listing; a handle is found as every agent command finds one.
+    expect(calls.map((call) => call.key)).toEqual(["GET /api/v1/agents/me/settings"]);
+    const named = await cli("agent settings @mira");
+    expect(named.out()).toBe(
+      "at the default: runs, driver, cloud, wake, conversation, gather, status, secrets\n",
+    );
+    expect(calls.slice(1).map((call) => call.key)).toEqual([
+      "GET /api/v1/agents",
+      "GET /api/v1/agents/mira/settings",
+    ]);
+    const asJson = await cli("agent settings --json");
+    expect(JSON.parse(asJson.out())).toEqual(KEPT);
+  });
+
+  it("changes keys and words under them in one request, each key sent whole, with the revision it read", async () => {
+    const after = { ...KEPT, revision: 4 };
+    const { calls, cli } = fakeConsole({
+      "GET /api/v1/agents/me/settings": { body: KEPT },
+      "PATCH /api/v1/agents/me/settings": [{ body: after }, { body: KEPT }],
+    });
+    const changed = await cli([
+      "agent",
+      "settings",
+      "--set",
+      "driver=claude",
+      "--set",
+      "wake=console, discord",
+      "--set",
+      "gather.outsiders.hour=5",
+      "--set",
+      "secrets.files.keys/deploy.json=deploy.key",
+      "--set",
+      "status=false",
+      "--set",
+      'cloud={"environment":"env_1"}',
+      "--default",
+      "gather.every",
+      "--default",
+      "conversation",
+    ]);
+    expect(calls.at(-1)?.key).toBe("PATCH /api/v1/agents/me/settings");
+    expect(calls.at(-1)?.body).toEqual({
+      settings: {
+        driver: "claude",
+        wake: ["console", "discord"],
+        // A word under a key is put into the whole of it, beside what stood there.
+        gather: { outsiders: { day: 40, hour: 5 } },
+        secrets: {
+          env: { GH_TOKEN: "github.token" },
+          files: { "keys/deploy.json": "deploy.key" },
+        },
+        status: false,
+        cloud: { environment: "env_1" },
+        conversation: null,
+      },
+      revision: 3,
+    });
+    expect(changed.out()).toContain(
+      "Changed. The account's runner takes them with its next heartbeat",
+    );
+    // The same again is said so, by the count the console answers.
+    const same = await cli("agent settings --set driver=codex");
+    expect(same.out()).toContain("Nothing changed: they were so already.");
+    // The last word under a key taken away leaves the key at its default.
+    await cli("agent settings --default secrets.env.GH_TOKEN");
+    expect(calls.at(-1)?.body).toEqual({ settings: { secrets: null }, revision: 3 });
+  });
+
+  it("says what is no setting or no value of one before anything is sent, and the console's refusal as it stands", async () => {
+    const { calls, cli, refuses } = fakeConsole({
+      "GET /api/v1/agents/me/settings": { body: KEPT },
+      "PATCH /api/v1/agents/me/settings": refusalOf(
+        403,
+        "agent.setting_supervised",
+        "That is for a supervisor of the account to say.",
+      ),
+    });
+    await refuses("agent settings --set driver", "Not a setting: driver.");
+    await refuses("agent settings --set =codex", "Not a setting: =codex.");
+    await refuses("agent settings --set model=opus", "No setting is called model.");
+    await refuses("agent settings --default gather..every", "No setting is called gather..every.");
+    await refuses("agent settings mira juno", "Say whose, and what to change");
+    expect(calls).toEqual([]);
+    // What the schema does not take is said with the key, once the settings were read.
+    await refuses("agent settings --set gather.every=5", "gather.every does not take 5");
+    await refuses("agent settings --set conversation=hourly", "conversation does not take hourly");
+    await refuses("agent settings --set runs=cloud", "runs does not take cloud");
+    await refuses(
+      ["agent", "settings", "--set", "secrets.env.node options=x"],
+      "secrets.env.node options does not take x",
+    );
+    expect(calls.map((call) => call.key)).toEqual(
+      new Array(4).fill("GET /api/v1/agents/me/settings"),
+    );
+    const refused = await cli("agent settings --set runs=hosted", { exit: EXIT.failed });
+    expect(refused.err()).toContain("agent.setting_supervised");
+  });
+});

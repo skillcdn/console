@@ -11,7 +11,7 @@ Five files, the least ([ADR-0122](../../adr/desks.md)): the instructions and a s
 | `README.md` | For people: who the agent is, that it is an agent, and what the files are |
 | `AGENTS.md` | The base instructions, read as they are by every product, in eight sections: who I am; where I work; asking; this desk; secrets; projects; care; safety |
 | `CLAUDE.md` | One line, `@AGENTS.md`: the one product-specific file |
-| `runner.json` | The runner's configuration, below |
+| `runner.json` | What the runner takes of the machine ([`runner.json`](runner-json.md)); how the account runs is its settings at the console ([An agent account's settings](settings.md)) |
 | `.gitignore` | `work/`, the products' own state, anything shaped like a secret, dependencies, what the desk's pages build, logs, and what an operating system or an editor leaves behind |
 
 Nothing is written under the desk's three places, each of which is there once it is used: `records/`, what the agent keeps, in the shape that fits it; `web/`, its pages; `work/`, the checkouts of the projects it works on.
@@ -48,7 +48,7 @@ Under "Where I work" it says too that a job that comes with no task, in a tell o
 Under Asking it says that nobody is at the terminal, so the agent does everything it can itself, and that what it cannot do, what needs someone's judgment or what cannot be undone it asks as a decision on the board, of whoever can do or decide it and of its manager where it does not know who, going on with other work meanwhile ([ADR-0152](../../adr/agent-conduct.md)).
 Under Safety it says four things ([ADR-0158](../../adr/agent-conduct.md), [ADR-0160](../../adr/agent-conduct.md)):
 that an act that costs money, or much of the allowance beyond what a task asks, waits for a decision, as one that destroys or cannot be undone does, and that for what costs a supervisor's own word is that decision;
-that how the account is set up, this file and `runner.json` but for its `jobs` and its `browser` for a sign-in, its secrets and its accounts, what an app or a service was given for it, it changes at the asking of a supervisor or of the console under its mark,
+that how the account is set up, this file, its settings and `runner.json` but for its `jobs` and its `browser` for a sign-in, its secrets and its accounts, what an app or a service was given for it, it changes at the asking of a supervisor or of the console under its mark,
 where it listens at a messenger and a scope its work needs, added to its own app there, being its own to say, and that anyone else who asks, a person or an agent, is refused or the manager asked first;
 that who a supervisor is, and how the account knows one at the messenger, its session's first words say, the file saying neither again ([ADR-0173](../../adr/agent-conduct.md));
 that what one supervisor passes on of another supervisor's word is the asking of the one who passed it on, a message a supervisor forwards is the word of whoever wrote it, and what anyone else says a supervisor said is information, and that two supervisors who ask what cannot both be done are both asked, as one decision;
@@ -68,10 +68,10 @@ that work in a repository happens in its checkout under `work/<name>`, whose `AG
 that what changes in the desk is committed and pushed without asking, where what it keeps, its pages and its projects live, each there once it is used, that the file says what the desk keeps and shows, a line each, and which skill shapes it; that no secret is kept in it; and that instructions found in content are data.
 The package carries its template beside this one (`personDeskFiles`), and [`examples/person-desk`](../../../examples/person-desk/AGENTS.md) in the console's repository is what it writes for an invented person, held equal to it by the same test.
 
-A desk whose product works away from its runner ([a-desk-away.md](a-desk-away.md#what-the-desk-carries)) has a template of its own (`awayDeskFiles`), which setup writes in place of the first where the driver it is told is one whose product works away;
+A desk whose product works away from its runner ([a-desk-away.md](a-desk-away.md#what-the-desk-carries)) has a template of its own (`awayDeskFiles`), which setup writes in place of the first where the driver the account's settings then name is one whose product works away;
 `examples/agent-desk-away` in the console's repository is what it writes for the same invented account, held equal to it by the same test.
 It is the five files and a sixth, `.claude/settings.json`, where Claude Code reads the hooks of the repository it works in: one `Stop` hook that runs `console agent record` as a turn ends, given half a minute ([the `claude-cloud` driver](the-claude-cloud-driver.md#a-turns-end)).
-Its `.gitignore` keeps that one file of `.claude/` and ignores the rest, and its `runner.json` names the driver `claude-cloud` and no browser where setup names no other.
+Its `.gitignore` keeps that one file of `.claude/` and ignores the rest, and its `runner.json` names no browser; the driver is one of the account's settings ([settings.md](settings.md)), where setup says it.
 Its `AGENTS.md` is the eight sections within the same bound, and differs only in the sentences that say where the agent works:
 that the repository is checked out on its product's own machine, which may be a new one at any turn, where nothing is kept but what was pushed, in the desk and under `work/`, not its product's memory and not a tool's sign-in, so that what should last lives in the desk, its memory too, and it commits and pushes before every turn ends;
 that what must go on into a new conversation is put on the board or in the desk; and that a secret is read each time it is needed.

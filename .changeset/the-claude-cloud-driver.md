@@ -3,7 +3,7 @@
 ---
 
 A fifth driver, `claude-cloud`: Claude Code at work on its provider's machines, in a session a person made at the product's page, spoken to by the product's own command, `claude -p --cloud <session>`, a call a message.
-`runner.json` names it as `"driver": "claude-cloud"` and the session under `cloud.session`, by its id or by its address at the product's page; the driver makes none, and without one it says what is needed and starts nothing.
+The account's settings name it as `driver`, `claude-cloud`, and the session as `cloud.session`, by its id or by its address at the product's page; the driver makes none, and without one it says what is needed and starts nothing.
 A reset, the account's own or a supervisor's, goes on in the same session there, and the agent is told that it does, not that its conversation is new.
 A message of which nothing tells whether the session took it is named to the agent and never sent twice; a turn of which nothing is heard is said so on the record, and never as completed.
 `console agent setup --driver claude-cloud` looks for the `claude` command, and a setup that is told no driver never chooses it.

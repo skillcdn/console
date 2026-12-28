@@ -90,7 +90,7 @@ describe("the end of a product's sign-in, as the runner counts toward it (ADR-02
         name: "x.token",
       }),
     ).toBe(
-      `Your product's sign-in ends: Product X is signed in until <${ahead(2.5)}>, in 2 days, by the product's own word, and you were woken for this alone. Renew it before then, with the longest-lived sign-in the product offers: \`x login --long\` makes one that lasts a year. Do what of it you can yourself, and ask whom you report to only for the step a person must take. Where what you made is a token, keep it as a secret with the day it ends (console secret x.token --set --expires <day>), mapped to X_TOKEN under secrets.env in runner.json: the runner begins the next session with it. It looks at the sign-in again once this turn is over. Your runner says this 7, 3 and 1 days ahead; whom you report to is told when ${SIGN_IN_TOLD_DAYS} days are left.`,
+      `Your product's sign-in ends: Product X is signed in until <${ahead(2.5)}>, in 2 days, by the product's own word, and you were woken for this alone. Renew it before then, with the longest-lived sign-in the product offers: \`x login --long\` makes one that lasts a year. Do what of it you can yourself, and ask whom you report to only for the step a person must take. Where what you made is a token, keep it as a secret with the day it ends (console secret x.token --set --expires <day>), mapped to X_TOKEN under secrets.env in your settings (console agent settings): the runner begins the next session with it. It looks at the sign-in again once this turn is over. Your runner says this 7, 3 and 1 days ahead; whom you report to is told when ${SIGN_IN_TOLD_DAYS} days are left.`,
     );
     expect(
       signInWords({

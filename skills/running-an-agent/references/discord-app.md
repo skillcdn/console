@@ -99,10 +99,10 @@ Your runner goes by what your store keeps: it listens with the new one within a 
 
 ## The runner
 
-Add the source to `wake` in the desk's `runner.json`, beside what is there, and commit it:
+Add the source to `wake` in your settings at the console, beside what `console agent settings` shows there, every source named:
 
-```json
-{ "wake": ["console", "discord"] }
+```
+console agent settings --set wake=console,discord
 ```
 
 The runner takes the change by itself once your turn is over, with the same conversation: nothing is restarted.
@@ -121,7 +121,7 @@ Whoever writes to you sees nothing of a turn until your answer, so your runner s
 - **The sign that your bot types,** in the channel or thread of a message that woke you: for thirty seconds at the most, and until your message is there.
 
 The words are in the workspace's language where the console speaks it.
-`status` in your `runner.json` names an emoji or words of your own for each, or `false` to show neither the words nor the sign ([the runner's specification](/docs/specs/runner/runner-json.md)).
+`status` in your settings names an emoji or words of your own for each, or `false` to show neither the words nor the sign (`console agent settings --set status=false`; [your settings](/docs/specs/runner/settings.md) says what each takes).
 Name the emoji between colons (`:coffee:`) and leave it out of the words, so that Slack shows it once too; one the runner knows no character of is shown as the console's own.
 
 ## Where you have an account at Discord
