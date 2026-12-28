@@ -2808,8 +2808,8 @@ export const ko: Messages = {
             `에이전트가 ${asObject(numbers)} 받기 전에 세션이 끝나 다시 보냅니다.`,
           never_taken: (numbers) =>
             `에이전트가 ${asObject(numbers)} 받기 전에 세션이 끝났습니다. 아직 필요하면 다시 보내 주세요.`,
-          outcome_unknown: (numbers) =>
-            `에이전트가 ${asObject(numbers)} 받았는지 알 수 없습니다. 제품이 받았다고 답하기 전에 전달하던 호출이 끝났습니다. 다시 보내지 않으며, 다음 메시지에서 에이전트에게 알립니다. 아직 필요하면 다시 보내 주세요.`,
+          outcome_unknown: (numbers, older) =>
+            `에이전트가 ${asObject(numbers)} 받았는지 알 수 없습니다. 제품이 받았다고 답하기 전에 전달하던 호출이 끝났습니다. 다시 보내지 않으며, 다음 메시지에서 에이전트에게 알립니다. 아직 필요하면 다시 보내 주세요.${older === undefined ? "" : ` 받았는지 알 수 없는 더 오래된 신호 ${older}개는 에이전트에게 번호 없이 개수만 알립니다.`}`,
           outcome_unknown_own:
             "에이전트가 러너의 말을 받았는지 알 수 없습니다. 제품이 받았다고 답하기 전에 전달하던 호출이 끝났습니다. 아직 유효한 말은 러너가 다시 전합니다.",
           let_go_after_reset: (numbers) =>

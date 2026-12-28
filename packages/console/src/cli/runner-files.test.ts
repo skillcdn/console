@@ -111,7 +111,11 @@ const EVERY: Whole<RunnerState> = {
     until: 1_762_791_000_000,
     session: "0199c4d8-0000-7000-8000-0000000000ab",
   },
-  unsure: [5, 6],
+  unsure: [
+    [5, 6],
+    [9, 9],
+  ],
+  unsureMore: 3,
   fresh: true,
 };
 
@@ -187,7 +191,21 @@ describe("what the runner kept between its own restarts, as its file says it", (
       ],
       unsure: [
         ["5", undefined],
-        [["5", -1, 1.5, 6], [6]],
+        // A number alone is a range of one, as a file of a runner before this one has it.
+        [["5", -1, 1.5, 6], [[6, 6]]],
+        [
+          [[9, 12], [3, 2], [1, 2, 3], ["4", 5], [0, 4], [10, 14], 7],
+          [
+            [7, 7],
+            [9, 14],
+          ],
+        ],
+      ],
+      unsureMore: [
+        ["3", undefined],
+        [0, undefined],
+        [-1, undefined],
+        [1.5, undefined],
       ],
       fresh: [
         ["yes", undefined],

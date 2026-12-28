@@ -1,6 +1,7 @@
 import { parseVersion } from "../compat.js";
 import { MAX_RUNNER_LINE_LENGTH } from "../limits.js";
 import { type AtWork, CUT_BY, type Cut, type CutBy } from "../runner/cut.js";
+import { type NumberRange, rangesOf } from "../runner/ranges.js";
 import type { KeptBySource, RunnerState } from "../runner/runner.js";
 import { hasForbiddenCodePoint } from "../text.js";
 
@@ -41,6 +42,24 @@ const numbersOf = (value: unknown): number[] =>
   Array.isArray(value)
     ? value.filter((number): number is number => momentOf(number) !== undefined).slice(-50)
     : [];
+
+/**
+ * Signals in doubt as ranges (ADR-0384), no more than a runner writes down: each from a number
+ * to one, and a number alone, as a file of a runner before this one has it, a range of one.
+ */
+const rangesIn = (value: readonly unknown[]): NumberRange[] =>
+  rangesOf(
+    [],
+    value.flatMap((one): NumberRange[] => {
+      const alone = momentOf(one);
+      if (alone !== undefined) {
+        return [[alone, alone]];
+      }
+      const from = Array.isArray(one) && one.length === 2 ? momentOf(one[0]) : undefined;
+      const to = Array.isArray(one) && one.length === 2 ? momentOf(one[1]) : undefined;
+      return from !== undefined && to !== undefined && from <= to ? [[from, to]] : [];
+    }),
+  ).slice(-50);
 
 /** How long the line that names a tool call may be, and how the product's process ended (ADR-0321). */
 const MAX_CALL_LENGTH = 200;
@@ -150,6 +169,7 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
   const signIn: unknown = "signIn" in json ? json.signIn : undefined;
   const lasting: unknown = "lasting" in json ? json.lasting : undefined;
   const unsure: unknown = "unsure" in json ? json.unsure : undefined;
+  const unsureMore: unknown = "unsureMore" in json ? json.unsureMore : undefined;
   const fresh: unknown = "fresh" in json ? json.fresh : undefined;
   /** A moment as the runner or the console writes one, kept as it is written. */
   const instantOf = (value: unknown): string | undefined =>
@@ -233,8 +253,10 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
     ...(atWork === undefined ? {} : { atWork }),
     ...(cut === undefined ? {} : { cut }),
     // The signals of which it is not known whether the product took them (ADR-0384), which the
-    // agent is named with its next message: each a signal's number, fifty at the most.
-    ...(Array.isArray(unsure) ? { unsure: numbersOf(unsure) } : {}),
+    // agent is named with its next message: ranges of signals' numbers, fifty at the most, and
+    // how many more the runner counts and names no more.
+    ...(Array.isArray(unsure) ? { unsure: rangesIn(unsure) } : {}),
+    ...(momentOf(unsureMore) === undefined ? {} : { unsureMore: momentOf(unsureMore) }),
     // Whether the conversation before was let go and the product named none since (ADR-0382).
     ...(fresh === true ? { fresh: true as const } : {}),
     // The product as a runner kept it current (ADR-0206): the version it last started as, when

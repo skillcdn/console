@@ -247,6 +247,11 @@ const WRITTEN: Readonly<Record<RunnerLine, readonly (readonly [Data, string, str
       "#3, #4를 받았는지 알 수 없습니다",
       "Whether the agent took #3, #4 is not known",
     ],
+    [
+      { numbers: "#3-#61", older: 12 },
+      "더 오래된 신호 12개는",
+      "12 older signals in doubt are named to the agent no more",
+    ],
   ],
   let_go_after_reset: [[{ let_go: "#3" }, "전달하지 못했습니다"]],
   own_reset_stopped: [[{ let_go: "#7" }, "새 대화(#7)"]],

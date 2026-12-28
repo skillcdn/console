@@ -1,6 +1,7 @@
 import { MAX_SIGNALS_PAGE_LIMIT } from "../limits.js";
 import type { RestSignal } from "../schemas.js";
 import { inHeader, wakePartsOf } from "../wake-text.js";
+import { countIn, type NumberRange, rangesNamed } from "./ranges.js";
 import type { WakePart } from "./types.js";
 
 // How a wake's parts are written as the one text a signal carries, and read back: the
@@ -506,7 +507,7 @@ export function sleptOf(
   ].join("\n");
 }
 
-/** How many signals a word of the runner's names by their numbers before it counts the rest. */
+/** How many ranges of signals a word of the runner's names by their numbers before it counts the rest. */
 const MAX_UNSURE_NAMED = 40;
 
 /**
@@ -515,15 +516,25 @@ const MAX_UNSURE_NAMED = 40;
  * the command that reads them. One line, without a header of its own: whoever says it puts it
  * under the runner's.
  */
-export function unsureWords(numbers: readonly number[]): string {
-  const rest = numbers.length - MAX_UNSURE_NAMED;
-  const named = `${numbers
-    .slice(0, MAX_UNSURE_NAMED)
-    .map((number) => `#${number}`)
-    .join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`;
-  const it = numbers.length === 1 ? "it" : "them";
-  // The record from the newest of them back to the oldest, whole words and no more of it.
-  const newest = Math.max(...numbers);
-  const span = Math.min(newest - Math.min(...numbers) + 1, MAX_SIGNALS_PAGE_LIMIT);
-  return `Whether you took ${named} is not known: the call that handed ${it} to your product ended before the product said that a turn began with ${it}. Your runner does not send ${it} again, since you may have acted on ${it} already. Where this conversation does not hold ${it} above, read ${it} now: console agent signals me --json --before ${newest + 1} --limit ${span}`;
+export function unsureWords(ranges: readonly NumberRange[], more = 0): string {
+  // The newest are named, since the command reads the record back from them. Those before
+  // them are counted, with the ones the runner keeps no more (`more`): none is left unsaid.
+  const named = ranges.slice(-MAX_UNSURE_NAMED);
+  const rest = more + countIn(ranges.slice(0, -MAX_UNSURE_NAMED));
+  const oldest = named[0]?.[0] ?? 0;
+  const newest = named.at(-1)?.[1] ?? 0;
+  const it = countIn(named) + rest === 1 ? "it" : "them";
+  const whom = `${rangesNamed(named)}${rest === 0 ? "" : ` and ${rest} ${rest === 1 ? "signal" : "signals"} before #${oldest}`}`;
+  // The record from the newest of them back to the oldest: one command where a page of the
+  // record holds them, and else the same command a page at a time, so that none is out of reach.
+  const span = newest - oldest + 1;
+  const paged =
+    ", a page at a time, each page after the first with --before set to the lowest number the page before printed";
+  const how =
+    rest > 0
+      ? `${paged}, as far back as still matters`
+      : span > MAX_SIGNALS_PAGE_LIMIT
+        ? `${paged}, down to #${oldest}`
+        : "";
+  return `Whether you took ${whom} is not known: the call that handed ${it} to your product ended before the product said that a turn began with ${it}. Your runner does not send ${it} again, since you may have acted on ${it} already. Where this conversation does not hold ${it} above, read ${it} now${how}: console agent signals me --json --before ${newest + 1} --limit ${Math.min(span, MAX_SIGNALS_PAGE_LIMIT)}`;
 }

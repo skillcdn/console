@@ -2,6 +2,7 @@ import { describe, expect } from "vitest";
 import { runnerStateOf } from "../cli/runner-files.js";
 import { type Cut, cutWords } from "./cut.js";
 import { attachedLine, fetchCommand, sleptOf, unsureWords } from "./message.js";
+import { rangesOf } from "./ranges.js";
 import { WITHHELD } from "./redact.js";
 import type { RunnerState } from "./runner.js";
 import { type FakeConsole, it, STARTED, sessionOf, sleep, TOKEN, until } from "./testing/runner.js";
@@ -190,7 +191,7 @@ describe.concurrent("a message of which nothing says whether the product took it
     );
     // The message stands on the record as what the agent may have read.
     expect(at.console.record().some((line) => line.includes("Deploy it."))).toBe(true);
-    expect(at.saved.at(-1)?.unsure).toEqual([1]);
+    expect(at.saved.at(-1)?.unsure).toEqual([[1, 1]]);
     expect(at.console.beats.at(-1)?.state).toBe("running");
     // Nothing of the runner's own hands it over again: not a cool-down, not a heartbeat.
     await at.console.quiet();
@@ -208,7 +209,7 @@ describe.concurrent("a message of which nothing says whether the product took it
     expect(text).toContain("And the docs.");
     expect(text).not.toContain("Deploy it.");
     // Owed until the product took the message that said it.
-    expect(at.saved.at(-1)?.unsure).toEqual([1]);
+    expect(at.saved.at(-1)?.unsure).toEqual([[1, 1]]);
     session.emit({ type: "taken" });
     await until("the word to be told", () => at.saved.at(-1)?.unsure === undefined);
     session.emit({ type: "turn_completed" });
@@ -254,7 +255,7 @@ describe.concurrent("a message of which nothing says whether the product took it
     await first.done;
     // As the command reads the file back.
     const kept = runnerStateOf(JSON.stringify(first.saved.at(-1)));
-    expect(kept?.unsure).toEqual([1]);
+    expect(kept?.unsure).toEqual([[1, 1]]);
     // Said as the session ended, it is no signal the session ended before the agent took.
     expect(first.console.lines("never_taken")).toEqual([]);
     expect(first.console.lines("sent_again")).toEqual([]);
@@ -292,6 +293,55 @@ describe.concurrent("a message of which nothing says whether the product took it
     expect(at.console.lines("sent_again")).toEqual([]);
     await at.console.quiet();
     expect(at.product.sessions).toHaveLength(1);
+  });
+
+  it("says on the record and to the agent how many it names no more, where more ranges stand than it keeps", async ({
+    setup,
+  }) => {
+    // Fifty ranges from before, a signal apart: #1, #3, and so on to #99, of a hundred delivered.
+    const at = setup({
+      coolDownMs: 20,
+      state: {
+        delivered: 100,
+        conversation: undefined,
+        unsure: Array.from({ length: 50 }, (_, index) => [index * 2 + 1, index * 2 + 1] as const),
+      },
+      before: (console) => {
+        console.says.delivered = 100;
+        for (let number = 1; number <= 100; number += 1) {
+          console.signal({ text: `Signal ${number}.` });
+        }
+      },
+    });
+    at.console.signal({ text: "One more." });
+    const session = await sessionOf(at.product);
+    await until("the message", () => session.sent.length === 1);
+    // The newest forty are named, and the ten before them counted.
+    expect(session.sent[0]?.text).toContain("Whether you took #21, #23, ");
+    expect(session.sent[0]?.text).toContain("#99 and 10 signals before #21 is not known");
+    session.emit(...STARTED, { type: "outcome_unknown", what: "" });
+    await until("the signal to be counted", () => at.saved.at(-1)?.delivered === 101);
+    // A range more than the runner keeps: the oldest goes, and the record says how many with it.
+    expect(at.console.lines("outcome_unknown")).toEqual([{ numbers: "#101", older: 1 }]);
+    expect(at.console.record().at(-1)).toContain(
+      "1 older signal in doubt is named to the agent no more, and counted for it",
+    );
+    expect(at.saved.at(-1)?.unsure).toHaveLength(50);
+    expect(at.saved.at(-1)?.unsure?.[0]).toEqual([3, 3]);
+    expect(at.saved.at(-1)?.unsure?.at(-1)).toEqual([101, 101]);
+    expect(at.saved.at(-1)?.unsureMore).toBe(1);
+    expect(at.log.join("\n")).toContain("1 older signal in doubt is named to the agent no more");
+    // The next message counts it with those it does not name.
+    at.console.signal({ text: "And the docs." });
+    await until("the second message", () => session.sent.length === 2);
+    expect(session.sent[1]?.text).toContain("#101 and 11 signals before #23 is not known");
+    expect(session.sent[1]?.text).toContain("as far back as still matters: console agent signals");
+    // Told once the product took the message, the count with the ranges.
+    session.emit({ type: "taken" });
+    await until("the word to be told", () => at.saved.at(-1)?.unsure === undefined);
+    expect(at.saved.at(-1)?.unsureMore).toBeUndefined();
+    session.emit({ type: "turn_completed" });
+    await at.console.turnOver();
   });
 
   it("owes the agent again the word that it was cut, where that word was what the message carried", async ({
@@ -371,20 +421,49 @@ describe("what the runner says to an agent that works elsewhere, and of what it 
   });
 
   it("names what it is not known to have reached the agent, and the page of the record that holds it (ADR-0384)", () => {
-    expect(unsureWords([7])).toContain(
+    const one = unsureWords(rangesOf([7]));
+    expect(one).toContain(
       "Whether you took #7 is not known: the call that handed it to your product",
     );
-    expect(unsureWords([7]).endsWith("console agent signals me --json --before 8 --limit 1")).toBe(
+    expect(one.endsWith("read it now: console agent signals me --json --before 8 --limit 1")).toBe(
       true,
     );
-    const three = unsureWords([4, 9, 6]);
-    expect(three).toContain("Whether you took #4, #9, #6 is not known: the call that handed them");
+    const three = unsureWords(rangesOf([4, 9, 6]));
+    expect(three).toContain("Whether you took #4, #6, #9 is not known: the call that handed them");
     expect(three.endsWith("console agent signals me --json --before 10 --limit 6")).toBe(true);
-    // Many are counted past the first, and the page is no longer than the console answers.
-    const many = unsureWords(Array.from({ length: 50 }, (_, index) => 1 + index * 10));
-    expect(many).toContain("#391 and 10 more is not known");
-    expect(many.endsWith("--before 492 --limit 200")).toBe(true);
-    expect(many.length).toBeLessThan(800);
+    // However many came together, they are one range, and the command reads exactly them.
+    const sixty = unsureWords([[2, 61]]);
+    expect(sixty).toContain("Whether you took #2-#61 is not known");
+    expect(
+      sixty.endsWith("read them now: console agent signals me --json --before 62 --limit 60"),
+    ).toBe(true);
+    // Wider than a page of the record: read a page at a time, down to the oldest of them.
+    const wide = unsureWords([[1, 450]]);
+    expect(wide).toContain("Whether you took #1-#450 is not known");
+    expect(
+      wide.endsWith(
+        "read them now, a page at a time, each page after the first with --before set to the lowest number the page before printed, down to #1: console agent signals me --json --before 451 --limit 200",
+      ),
+    ).toBe(true);
+    // More ranges than a line names: the newest are named, and those before them counted, with
+    // what the runner keeps no more.
+    const apart = Array.from({ length: 50 }, (_, index) => 1 + index * 10);
+    const many = unsureWords(rangesOf(apart));
+    expect(many).toContain("Whether you took #101, #111, ");
+    expect(many).toContain("#491 and 10 signals before #101 is not known");
+    expect(
+      many.endsWith(
+        "as far back as still matters: console agent signals me --json --before 492 --limit 200",
+      ),
+    ).toBe(true);
+    expect(many.split("\n")).toHaveLength(1);
+    expect(many.length).toBeLessThan(900);
+    expect(unsureWords(rangesOf(apart), 3)).toContain(
+      "#491 and 13 signals before #101 is not known",
+    );
+    expect(unsureWords([[7, 7]], 1)).toContain(
+      "Whether you took #7 and 1 signal before #7 is not known: the call that handed them",
+    );
   });
 
   it("says of a cut what the runner lost and not what the agent did (ADR-0381)", () => {

@@ -128,7 +128,7 @@ describe.concurrent("a runner over the codex-cloud driver", () => {
     await until("the line", () => made.console.lines("outcome_unknown").length === 1);
     expect(made.console.lines("outcome_unknown")).toEqual([{ numbers: "#1" }]);
     expect(made.saved.at(-1)?.delivered).toBe(1);
-    expect(made.saved.at(-1)?.unsure).toEqual([1]);
+    expect(made.saved.at(-1)?.unsure).toEqual([[1, 1]]);
     made.console.signal({ text: "And the docs." });
     await until("the second signal to be counted", () => made.saved.at(-1)?.delivered === 2);
     await made.console.turnOver();
@@ -287,7 +287,7 @@ describe.concurrent("a signal in doubt that a cut had been handed, under the cod
     await one.done;
     // What that runner kept, as the command reads it from the file.
     const kept = runnerStateOf(JSON.stringify(one.saved.at(-1)));
-    expect(kept?.unsure).toEqual([1]);
+    expect(kept?.unsure).toEqual([[1, 1]]);
     const next = cloud();
     const two = setup({
       ships: next.driver,
@@ -394,5 +394,36 @@ describe.concurrent("a conversation that runner.json names, under the codex-clou
     made.console.signal({ text: "First." });
     await made.console.turnOver();
     expect(calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "resume", named.id]);
+  });
+});
+
+// The signals in doubt are kept and named as ranges (ADR-0384): those that waited together are
+// one range, however many they are, and none is counted delivered and then named to nobody.
+describe.concurrent("signals in doubt, however many, under the codex-cloud driver", () => {
+  it("are all kept, and named with the command that reads them, where sixty went in one call", async ({
+    setup,
+  }) => {
+    const { world, driver, calls, sent } = cloud();
+    const made = setup({ ships: driver, config: { driver: "codex-cloud" }, coolDownMs: 20 });
+    world.next({ holds: true }, { lost: "Error: stream closed before the turn was accepted" });
+    made.console.signal({ text: "First." });
+    await until("the first to be taken", () => made.saved.at(-1)?.delivered === 1);
+    for (let number = 2; number <= 61; number += 1) {
+      made.console.signal({ text: `Signal ${number}.` });
+    }
+    // One message of the runner's: it shows the first of them and counts the rest.
+    await until("all of them to wait with the driver", () =>
+      sent.some((message) => message.text.includes("40 more signals, not shown here")),
+    );
+    calls()[0]?.finish("Done.");
+    await until("all of them to be counted", () => made.saved.at(-1)?.delivered === 61);
+    expect(made.saved.at(-1)?.unsure).toEqual([[2, 61]]);
+    expect(made.saved.at(-1)?.unsureMore).toBeUndefined();
+    made.console.signal({ text: "And the docs." });
+    await until("the next to be taken", () => made.saved.at(-1)?.delivered === 62);
+    const text = calls().at(-1)?.input ?? "";
+    expect(text).toContain("Whether you took #2-#61 is not known");
+    expect(text).toContain("console agent signals me --json --before 62 --limit 60\n");
+    expect(text).not.toContain("Signal 2.");
   });
 });

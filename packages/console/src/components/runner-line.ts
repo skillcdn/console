@@ -245,7 +245,9 @@ const SENTENCES: Readonly<
   never_taken: (facts, words) => withAll([facts.word("numbers")], words.never_taken),
   outcome_unknown: (facts, words) => {
     const numbers = facts.word("numbers");
-    return numbers === undefined ? words.outcome_unknown_own : words.outcome_unknown(numbers);
+    return numbers === undefined
+      ? words.outcome_unknown_own
+      : words.outcome_unknown(numbers, facts.count("older"));
   },
   let_go_after_reset: (facts, words) => withAll([facts.word("let_go")], words.let_go_after_reset),
   own_reset_stopped: (facts, words) => withAll([facts.word("let_go")], words.own_reset_stopped),

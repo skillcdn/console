@@ -77,6 +77,7 @@ import {
   unsureWords,
   wakeTextOf,
 } from "./message.js";
+import { countIn, type NumberRange, rangesNamed, rangesOf, rangesWithout } from "./ranges.js";
 import { withWhy } from "./record-line.js";
 import { cutShown, cutShownEnd, type Redactor, redactorOf } from "./redact.js";
 import {
@@ -240,6 +241,13 @@ export const INSTALL_AGAIN_MS = 24 * 3_600_000;
 const PLAIN_VERSION = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/;
 /** How many signals the runner writes down as kept for the agent beside what the record sends again. */
 const MAX_KEPT = 50;
+/**
+ * How many ranges of signals in doubt the runner keeps (ADR-0384). Signals that go in one call
+ * are numbered one after another and are one range, however many: fifty ranges are fifty calls
+ * lost apart with no message taken between them. Past it the oldest range goes, and its
+ * signals are counted, for the record and for the agent.
+ */
+const MAX_UNSURE_RANGES = 50;
 /** How many kinds of output a driver has no reading for the runner keeps as said on a record already. */
 const MAX_UNKNOWN_SAID = 32;
 /** How many of them a session names where it says that the product's version may be why. */
@@ -403,8 +411,11 @@ export interface RunnerState {
    * The numbers of the signals of which it is not known whether the product took them
    * (ADR-0384), which the agent was not told of yet: delivered, handed over no second time by
    * a runner, and named to the agent with the next message it takes, whichever runner hands it.
+   * As ranges, each from a number to one, the lowest first, fifty at the most.
    */
-  readonly unsure?: readonly number[] | undefined;
+  readonly unsure?: readonly NumberRange[] | undefined;
+  /** How many more are in doubt and named no more, since more ranges stood than the runner keeps: counted to the agent with the rest. */
+  readonly unsureMore?: number | undefined;
   /**
    * Whether the conversation before was let go, at a reset or with a new day (ADR-0166), and
    * the product named none since: a driver whose settings name a conversation to begin from
@@ -742,8 +753,8 @@ interface OpenSession {
     readonly noDay?: string;
     /** Whether it carried word that the agent was cut (ADR-0321): owed again where nothing says the product took it. */
     readonly cuts?: boolean;
-    /** The signals it named as ones of which it is not known whether the agent took them (ADR-0384): told once the product took it. */
-    readonly unsure?: readonly number[];
+    /** The signals it named as ones of which it is not known whether the agent took them, and how many more it counted (ADR-0384): told once the product took it. */
+    readonly unsure?: { readonly ranges: readonly NumberRange[]; readonly more: number };
   }[];
   /**
    * Whether the product took a message of this session, or completed a turn of it. One that
@@ -1189,7 +1200,8 @@ export function createRunner(options: RunnerOptions): Runner {
    * delivered, handed over no second time by the runner, and named to the agent with the next
    * message it takes.
    */
-  let unsure: readonly number[] = [];
+  let unsure: readonly NumberRange[] = [];
+  let unsureMore = 0;
   let keptSaved = "";
   /** The next session begins a new conversation, and says who reset it, and under which header why. */
   let resetBy: { by: string; own?: boolean; number?: number; kept?: boolean } | undefined;
@@ -1426,6 +1438,7 @@ export function createRunner(options: RunnerOptions): Runner {
         ...(atWork === undefined ? {} : { atWork }),
         ...(cut === undefined ? {} : { cut }),
         ...(unsure.length === 0 ? {} : { unsure }),
+        ...(unsureMore === 0 ? {} : { unsureMore }),
         ...(fresh ? { fresh: true as const } : {}),
       });
       sayOver("state", "the runner's state is written again");
@@ -3299,7 +3312,10 @@ export function createRunner(options: RunnerOptions): Runner {
     // The signals of which it is not known whether the agent took them (ADR-0384), until the
     // product took a message that named them: not again while one that did is handed over
     // and not taken yet.
-    const doubted = target.handed.some((message) => message.unsure !== undefined) ? [] : unsure;
+    const doubted =
+      unsure.length === 0 || target.handed.some((message) => message.unsure !== undefined)
+        ? undefined
+        : { ranges: unsure, more: unsureMore };
     const text = [
       intro,
       gone === undefined
@@ -3334,7 +3350,9 @@ export function createRunner(options: RunnerOptions): Runner {
               early,
             }),
           ),
-      doubted.length === 0 ? undefined : runnerSays(target.mark, unsureWords(doubted)),
+      doubted === undefined
+        ? undefined
+        : runnerSays(target.mark, unsureWords(doubted.ranges, doubted.more)),
       told === undefined ? undefined : sleptOf(told, { mark: target.mark, moment, away }),
       asks === undefined ? undefined : runnerSays(target.mark, asks.words),
       newer === undefined ? undefined : runnerSays(target.mark, newer.words),
@@ -3506,7 +3524,7 @@ export function createRunner(options: RunnerOptions): Runner {
         : { signs: { lead: signs, end: ending.endsAt } }),
       ...(noDay === undefined ? {} : { noDay: noDay.setAt }),
       ...(gone === undefined ? {} : { cuts: true }),
-      ...(doubted.length === 0 ? {} : { unsure: doubted }),
+      ...(doubted === undefined ? {} : { unsure: doubted }),
     });
     target.turn = true;
     // Everything handed over since the agent was last done: what a product that took nothing is sent again.
@@ -3580,8 +3598,8 @@ export function createRunner(options: RunnerOptions): Runner {
     }
     if (message.unsure !== undefined) {
       // Named in a message the product took (ADR-0384): the agent reads them from here on.
-      const named = new Set(message.unsure);
-      unsure = unsure.filter((number) => !named.has(number));
+      unsure = rangesWithout(unsure, message.unsure.ranges);
+      unsureMore = Math.max(0, unsureMore - message.unsure.more);
     }
     if (
       message.signs !== undefined &&
@@ -3690,23 +3708,35 @@ export function createRunner(options: RunnerOptions): Runner {
       message.write();
     }
     const numbers = message.signals.map((signal) => signal.number);
-    const named = numbers.map((number) => `#${number}`).join(", ");
+    const named = rangesNamed(rangesOf(numbers));
+    // Kept as ranges, so that those of one call are one however many they are. Where more
+    // ranges stand than the runner keeps, the oldest go: counted from here on, and said.
+    const all = rangesOf(numbers, unsure);
+    const older = countIn(all.slice(0, -MAX_UNSURE_RANGES));
+    const olderSaid = `${older === 1 ? "1 older signal in doubt is" : `${older} older signals in doubt are`} named to the agent no more`;
     record(
       target,
       "error",
       withWhy(
         numbers.length === 0
           ? "Whether the product took what the runner said of its own is not known: the call that handed it over ended before the product said so. The runner says it again with the next message."
-          : `Whether the product took what it was sent is not known: ${named}. The call that handed it over ended before the product said so. The runner does not send it again, and tells the agent so with its next message. Whoever sent it says it again where it still matters.`,
+          : `Whether the product took what it was sent is not known: ${named}. The call that handed it over ended before the product said so. The runner does not send it again, and tells the agent so with its next message. Whoever sent it says it again where it still matters.${older === 0 ? "" : ` ${olderSaid}, and counted for it: the runner keeps ${MAX_UNSURE_RANGES} ranges of them.`}`,
         what,
       ),
-      { line: "outcome_unknown", ...(numbers.length === 0 ? {} : { numbers: named }) },
+      {
+        line: "outcome_unknown",
+        ...(numbers.length === 0 ? {} : { numbers: named }),
+        ...(older === 0 ? {} : { older }),
+      },
     );
     log(
       numbers.length === 0
         ? "whether the product took a word of the runner's own is not known: said again with the next message"
         : `whether the product took ${named} is not known: not sent again, and named to the agent with the next message`,
     );
+    if (older > 0) {
+      log(`${olderSaid}: more ranges of them stand than the runner keeps`);
+    }
     // Sent again by nothing of the runner's own: not where a product that then does not start
     // has what it was sent tried again, nor where the agent is cut and brought back.
     const gone = new Set(numbers);
@@ -3726,7 +3756,8 @@ export function createRunner(options: RunnerOptions): Runner {
       // as known, under the line that says it is not.
       cut = { ...cut, signals: cut.signals.filter((number) => !gone.has(number)) };
     }
-    unsure = [...new Set([...unsure, ...numbers])].slice(-MAX_KEPT);
+    unsure = all.slice(-MAX_UNSURE_RANGES);
+    unsureMore += older;
     if (message.cuts === true) {
       cutUnread();
     }
@@ -5873,7 +5904,8 @@ export function createRunner(options: RunnerOptions): Runner {
         unknownSaid.add(what);
       }
       toldNewer = kept?.newer;
-      unsure = (kept?.unsure ?? []).slice(-MAX_KEPT);
+      unsure = rangesOf([], kept?.unsure ?? []).slice(-MAX_UNSURE_RANGES);
+      unsureMore = kept?.unsureMore ?? 0;
       lastingTold = (kept?.lasting ?? []).slice(-MAX_LASTING_TOLD);
       // A moment after now is held to the clock, as when the conversation began is.
       chatSaid = kept?.chat === undefined ? undefined : Math.min(kept.chat, options.now());

@@ -3049,8 +3049,9 @@ export const en = {
             `The session ended before the agent took ${numbers}. It is sent again.`,
           never_taken: (numbers: string) =>
             `The session ended before the agent took ${numbers}. Say it again where it still matters.`,
-          outcome_unknown: (numbers: string) =>
-            `Whether the agent took ${numbers} is not known: the call that handed it over ended before the product said so. It is not sent again, and the agent is told with its next message. Say it again where it still matters.`,
+          /** `older`: how many signals in doubt from before are named to the agent no more, where the runner keeps no more of them. */
+          outcome_unknown: (numbers: string, older: number | undefined) =>
+            `Whether the agent took ${numbers} is not known: the call that handed it over ended before the product said so. It is not sent again, and the agent is told with its next message. Say it again where it still matters.${older === undefined ? "" : ` ${older === 1 ? "1 older signal in doubt is" : `${older} older signals in doubt are`} named to the agent no more, and counted for it.`}`,
           /** A message that held the runner's own words alone, and no signal. */
           outcome_unknown_own:
             "Whether the agent took what its runner told it is not known: the call that handed it over ended before the product said so. The runner says again what still holds.",

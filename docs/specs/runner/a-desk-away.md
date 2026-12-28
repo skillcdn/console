@@ -46,9 +46,13 @@ It says so only where nothing tells: a product that refused the message took not
 - The message is written on the session's record as what the agent may have read, with an `error` line under it (`outcome_unknown`) that names its signals and says that they are not sent again; a turn is over by that line for whoever reads the record.
 - Its signals are **delivered**: the runner hands none of them over a second time, not after a cool-down, not where the product then does not start, not where the agent is cut and brought back.
   An agent that did take them would act on them twice, and nothing on the runner's side can tell.
-- The next message the agent takes opens with one line under the runner's header that names them and the command that reads exactly them:
+- The next message the agent takes opens with one line under the runner's header that names them and the command that reads them:
   `Whether you took #41, #42 is not known: … read them now: console agent signals me --json --before 43 --limit 2`.
-  The numbers are kept in `work/runner-state.json` (`unsure`, the latest fifty) until the product took a message that named them, so a runner started after says the line too.
+  They are named as ranges, `#2-#61` for sixty that went in one call, and the command reads the record from the newest of them back to the oldest:
+  in one page where they lie within 200 numbers, and else a page at a time, which the line then says.
+  The ranges are kept in `work/runner-state.json` (`unsure`) until the product took a message that named them, so a runner started after says the line too.
+  Fifty ranges are kept, and a line names the newest forty.
+  A signal of a range the runner keeps no more (`unsureMore`), or of one the line does not name, is counted in the line, `and 11 signals before #23`, and the record's line says how many the runner names no more: none is delivered and then said to nobody.
 - A word of the runner's own that the message carried, that the agent was cut or is back from a usage limit, is owed again: said twice, it costs nothing.
 - The runner waits out a cool-down before it hands anything over by itself, as after a product that could not go on; a supervisor's word goes ahead of it.
 

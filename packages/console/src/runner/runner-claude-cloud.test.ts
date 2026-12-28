@@ -102,7 +102,7 @@ describe.concurrent("a runner over the claude-cloud driver", () => {
     await until("the line", () => made.console.lines("outcome_unknown").length === 1);
     expect(made.console.lines("outcome_unknown")).toEqual([{ numbers: "#1" }]);
     expect(made.saved.at(-1)?.delivered).toBe(1);
-    expect(made.saved.at(-1)?.unsure).toEqual([1]);
+    expect(made.saved.at(-1)?.unsure).toEqual([[1, 1]]);
     made.console.signal({ text: "And the docs." });
     await until("the second signal to be counted", () => made.saved.at(-1)?.delivered === 2);
     expect(calls()).toHaveLength(2);
