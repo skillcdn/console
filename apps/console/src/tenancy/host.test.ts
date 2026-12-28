@@ -1,8 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { normalizeHost, workspaceHostOf } from "./host.js";
+import { frontDoorHostOf, normalizeHost, workspaceHostOf } from "./host.js";
 
 // The host a request names, as the key a workspace is found by (ADR-0363): read strictly, since
 // a stranger writes it.
+
+describe("the deployment's own host", () => {
+  it("is its address's name as a workspace's is kept, whatever port it names, and nothing for an address in numbers", () => {
+    expect(frontDoorHostOf("https://console.example.com")).toBe("console.example.com");
+    expect(frontDoorHostOf("https://Console.Example.com:8443/")).toBe("console.example.com");
+    expect(frontDoorHostOf("http://localhost:11100")).toBe("localhost");
+    expect(frontDoorHostOf("http://127.0.0.1:11100")).toBeUndefined();
+    expect(frontDoorHostOf("not an address")).toBeUndefined();
+  });
+});
 
 describe("a host header", () => {
   it("is the name in lowercase, without its port and the dot it may end with", () => {

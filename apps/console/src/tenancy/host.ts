@@ -42,6 +42,20 @@ export function normalizeHost(header: string | undefined): string | undefined {
 }
 
 /**
+ * The host of the deployment's own address (`PUBLIC_URL`), as a workspace's is kept: the one its
+ * front door answers at, where people sign in and are sent on to their workspace, and so no
+ * workspace's. Nothing where the address has no name: an address in numbers is no workspace's
+ * either.
+ */
+export function frontDoorHostOf(publicUrl: string): string | undefined {
+  try {
+    return normalizeHost(new URL(publicUrl).host);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * A host as an operator names one for a workspace: a name as `normalizeHost` keeps it, written
  * as it is kept, and so without a port. Nothing for anything else.
  */

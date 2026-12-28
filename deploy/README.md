@@ -694,6 +694,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
 - **A rollout** is one console's: `migrate` with the new image first, then the roles that serve.
   From the moment `migrate` begins, its image alone makes a workspace: `admin workspace new` from another build is refused, and says to run `migrate` with its own image first, so that no workspace is made at a schema the rollout has passed.
 - **`admin workspace new <slug> <login> [--name <name>] [--host <host>]`** makes a workspace: its database and user, the schema, and `<login>` listed as its first administrator.
+  Its host is its own: `PUBLIC_URL`'s host is the deployment's front door, and no workspace's, so a workspace asked for there is refused, and `admin workspace check` names one found there after `PUBLIC_URL` was changed.
   Every right is read back from the server before the workspace is said made; one that stopped halfway is `making`, served to nobody, and the same words again finish it.
 - **`admin workspace list`** says which workspaces there are, and **`admin workspace check`** reads back, for each, what keeps it from the others, and says what does not hold; it ends with `1` then.
 - **Signing in** goes through the front door, the origin of `PUBLIC_URL` ([ADR-0362](../docs/adr/workspaces.md)): the callback address registered at each provider is `PUBLIC_URL/auth/<provider>/callback`, as one console's is ([Signing in](#signing-in)), and a workspace made later needs nothing registered.

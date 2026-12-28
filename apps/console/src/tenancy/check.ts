@@ -5,6 +5,7 @@ import { MIN_SERVER_VERSION, readControlServer, readDatabases } from "../db/cont
 import { listWorkspaceRows } from "../db/control/workspaces.js";
 import { getSchemaStatus } from "../db/migrate.js";
 import { APP_NAME } from "../version.js";
+import { frontDoorHostOf } from "./host.js";
 import { openWorkspaceKeys } from "./keys.js";
 import { databaseAmiss, saidNames, strayConnects, workspaceAmiss } from "./provision.js";
 
@@ -58,8 +59,15 @@ export async function checkWorkspaces(
     amiss.push("the control database is open to every role of the server");
   }
   const names = rows.map((row) => row.databaseName);
+  const frontDoor = frontDoorHostOf(config.auth.publicUrl);
   let behind = 0;
   for (const row of rows) {
+    if (row.host === frontDoor) {
+      // No making leaves this: the deployment's own address was moved to a workspace's host.
+      amiss.push(
+        `${row.slug}: its host is the deployment's own (PUBLIC_URL), where its front door answers`,
+      );
+    }
     if (row.state === "making") {
       behind += 1;
       notes.push(

@@ -33,6 +33,7 @@ import { listAdministratorAlone } from "../db/queries/admins.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { scramVerifier } from "../plugins/sql.js";
 import { APP_NAME } from "../version.js";
+import { frontDoorHostOf } from "./host.js";
 import {
   drawWorkspaceKeys,
   openDatabasePassword,
@@ -361,6 +362,16 @@ async function makeWorkspace(options: ProvisionOptions, asked: NewWorkspace): Pr
       target === undefined
         ? "no rollout has run over this deployment yet: run migrate with this image first"
         : `this image's schema (${building}) is not the one the deployment's workspaces are being brought to (${target}): run migrate with this image first, or make the workspace with the image migrate last ran with`,
+    );
+  }
+
+  // The deployment's own host is its front door's: a workspace there would never be reached, or
+  // would be where every workspace's people land. Refused for a new one and for one a run before
+  // left half made alike, before its row is read: an active workspace's host is changed by no word.
+  if (asked.host === frontDoorHostOf(config.auth.publicUrl)) {
+    return refused(
+      "row",
+      `${asked.host} is the deployment's own host (PUBLIC_URL), where its front door answers: a workspace answers at a host of its own`,
     );
   }
 

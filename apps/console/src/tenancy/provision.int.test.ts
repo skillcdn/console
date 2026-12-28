@@ -198,6 +198,24 @@ describe("a workspace made by a role that is no superuser", () => {
       step: "row",
       said: "acme.console.example.com is another workspace's host",
     });
+    // The deployment's own host is its front door's, whatever port its address names: no
+    // workspace is made there.
+    expect(
+      await runWorkspaceAdmin(
+        deployment.configWith({ PUBLIC_URL: "https://Console.Example.com:8443" }),
+        ["workspace", "new", "front", "ada", "--host", "console.example.com"],
+        { control: deployment.control },
+      ),
+    ).toEqual({
+      refused: true,
+      said: "console.example.com is the deployment's own host (PUBLIC_URL), where its front door answers: a workspace answers at a host of its own",
+    });
+    expect(await findWorkspaceRow(deployment.control, { slug: "front" })).toBeUndefined();
+    expect((await listOperatorActs(deployment.control))[0]).toMatchObject({
+      act: "workspace new",
+      outcome: "refused",
+      detail: { slug: "front", host: "console.example.com", step: "row" },
+    });
     expect(await listWorkspaceRows(deployment.control)).toEqual(before);
     const { rows } = await deployment.admin.query(
       "select count(*)::int as roles from pg_roles where rolname ~ '^cw_' and rolname = any($1)",
@@ -347,6 +365,18 @@ describe("a making that stops", () => {
     expect(said).toContain(
       "  hooli: its database is another role's, is open to every role of the server",
     );
+
+    // Asked again at the deployment's own host, it is refused, and keeps the host it had.
+    expect(
+      await runWorkspaceAdmin(config, [...words, "--host", "console.example.com"], { control }),
+    ).toEqual({
+      refused: true,
+      said: "console.example.com is the deployment's own host (PUBLIC_URL), where its front door answers: a workspace answers at a host of its own",
+    });
+    expect(await findWorkspaceRow(control, { slug: "hooli" })).toMatchObject({
+      state: "making",
+      host: "hooli.console.example.com",
+    });
 
     // Mended, and asked again at another host: what was drawn is kept, the rest is as asked now.
     // A role that holds more than a workspace's may, as one made by a build before did, is
@@ -548,6 +578,18 @@ describe("the operator's words", () => {
     expect(other).toMatchObject({ refused: true });
     expect("said" in other ? other.said : "").toContain(
       "  acme: what the control database keeps sealed of it does not open under the deployment's secret",
+    );
+
+    // A deployment whose own address was moved to a workspace's host: its front door and the
+    // workspace would answer at one name, and the check says so.
+    const moved = await runWorkspaceAdmin(
+      deployment.configWith({ PUBLIC_URL: "https://acme.console.example.com" }),
+      ["workspace", "check"],
+      { control },
+    );
+    expect(moved).toMatchObject({ refused: true });
+    expect(("said" in moved ? moved.said : "").split("\n")).toContain(
+      "  acme: its host is the deployment's own (PUBLIC_URL), where its front door answers",
     );
   });
 });
