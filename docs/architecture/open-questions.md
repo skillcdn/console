@@ -25,7 +25,7 @@ Decided when the work that needs them starts; a decision with lasting consequenc
    What stays open: how much of its thinking a product's streaming protocol carries, which the driver records as given.
 5. Decided: projects within a workspace ([ADR-0008](../adr/workspace.md)); what stays open is whether a second workspace is ever needed once projects exist.
 6. Decided: the REST API stays at `/api/v1`, and the console and its clients go together by the package's version ([ADR-0025](../adr/cli.md)): the command names its version on every request and the console holds it to the range it takes;
-   within a line, each side holds the other to a floor raised only by the releases that changed what passes between them ([ADR-0038](../adr/cli.md)).
+   from 0.9.0 the two go together where their lines are the same or next to each other, and each side holds the other to a floor that moves only at a line's first release ([ADR-0038](../adr/cli.md)).
    What stays open: whether a console of a person's own in the browser names itself too, and shows a banner from `me.console` when it was built on another version.
 7. Decided: the pages speak the person's language from packs that ship with the package ([ADR-0012](../adr/pages.md)): English and Korean, kept on the person, first from the browser and then as they choose; a custom console passes its own packs.
    What stays open is a third language, which is a pack somebody writes.

@@ -102,8 +102,10 @@ export function formatTriple(version: Triple): string {
 
 /**
  * The range of consoles a plugin written against `version` runs on, as `console-plugin init`
- * writes it: from that version on, within its line, since the plugin API moves with the console's
- * line before 1.0 (`>=0.4.3 <0.5.0`), and within its major from 1.0 (`>=1.2.0 <2.0.0`).
+ * writes it: from that version on, within its line before 1.0 (`>=0.4.3 <0.5.0`), since a line's
+ * first release may take away what the line before announced (docs/specs/stability.md) and a
+ * plugin is tried against it before its range is raised; within its major from 1.0
+ * (`>=1.2.0 <2.0.0`).
  */
 export function lineRangeFrom(version: Triple): string {
   const below: Triple = version[0] === 0 ? [0, version[1] + 1, 0] : [version[0] + 1, 0, 0];

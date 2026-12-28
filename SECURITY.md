@@ -29,3 +29,10 @@ Things we especially want to hear about:
 - A plugin that reaches past the capabilities an administrator consented to, or a plugin's page that reaches the console's session or another plugin.
 
 Out of scope: the hosts and services the console talks to (a git host, a SkillCDN deployment, an AI vendor), which have their own programs.
+
+## Supported versions
+
+The console is in beta.
+A security fix goes into the newest release, of the package and of the image alike, and an installation gets it by moving to that release; no older release is mended.
+Such a fix is released at once, in a patch where that is the next release.
+Moving to it breaks nothing an installation uses but what the fix itself had to close, which its changelog entry says behind `Security:` ([what a release keeps](docs/specs/stability.md)).

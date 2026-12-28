@@ -38,7 +38,7 @@ An address is `https`, or `http` on this machine alone (`localhost`), and a redi
 From then on the agent is that person on the board ([ADR-0004](../../adr/sign-in.md)): what it does is attributed to the person and shown as done by the agent, called what the person called the token unless `take --agent` says otherwise.
 
 The command names its version on every request, as the product token of its `user-agent` (`skillcdn-console/<version> (cli; node <v>; <platform>)`), and the console holds it to the versions it takes ([ADR-0025](../../adr/cli.md)):
-before 1.0, every command of the console's line, from the floor the console names where a release changed what passes between them ([ADR-0038](../../adr/cli.md)); from 1.0, the console's major and a minor within one, either way.
+from 0.9.0, every command of the console's line and of the lines next to it, within its major and never before 0.9.0, from the floor the console names ([ADR-0038](../../adr/cli.md), [versions](../versions.md#the-line-and-the-floors)).
 A command outside the range is refused with `426` (`client.outdated`, `client.too_new`), `login` included, and exits with `4` after printing the command that updates it where it is installed:
 `npm install -g @skillcdn/console@<version>` for one installed for the machine (`pnpm add -g`, `yarn global add`, `bun add -g` where those put it there),
 `pnpm add @skillcdn/console@<version>` in the project's root for one installed in the project the working directory is in (the manager its lockfile names), or `npx`, `pnpm dlx` and their kind at the version for one fetched for the run; for a checkout, pull and build.

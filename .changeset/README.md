@@ -19,7 +19,20 @@ The release workflow, added with the package's first publish, turns the pending 
 
 ## What an entry is marked with
 
-- **`Breaking:`** begins the entry of a change to what exists ([ADR-0034](../docs/adr/repository.md)).
+What a release keeps is [docs/specs/stability.md](../docs/specs/stability.md), and four marks say how a change stands to it ([ADR-0034](../docs/adr/repository.md), [ADR-0339](../docs/adr/repository.md)).
+Each begins a paragraph or a list item, and `pnpm check` reads them there.
+
+- **`Breaking:`** begins what takes away, renames or gives another meaning to something a release keeps, and says what to do.
+  It stands only in a line's first release: `pnpm check` refuses it while no `minor` changeset is pending, since a patch takes nothing away.
+  What it takes away was announced in the line before.
+- **`Deprecated:`** begins that announcement, a line ahead: what goes, what takes its place, and in which release it goes.
+  Both ways work from then until the line's end.
+- **`Security:`** begins the mend of a fault that could not wait for a line, where it changes something a release keeps: what is different for someone who relied on how it was.
+- **`Forced:`** begins what something outside the console ended, a git host, a messenger or an agent's product, where that changes something a release keeps.
+
+A change to what no release keeps, a component's props, a word of a page, a number a release tunes, carries none of the four: its entry says in plain words what is different.
+A floor of `compat.ts` raised to the version being made is one of the last two, or `pnpm check` refuses it.
+
 - **`Agent accounts:`** begins a paragraph or a list item that says what an agent account set up before the version does itself for it:
   a sentence of its desk's `AGENTS.md`, a scope of its messenger app, a key of its `runner.json`, a secret, something installed on its machine ([ADR-0187](../docs/adr/runner.md)).
   The package carries its changelog, and an account's runner hands the account those words after the update, as they are written, every item whole ([ADR-0221](../docs/adr/runner.md)).
@@ -29,6 +42,14 @@ The release workflow, added with the package's first publish, turns the pending 
   The runner says all of a release in the message after the update where it is within what a wake carries, eight thousand characters, and else writes it to a file that the message names, a read more for every account: so keep each item short, and `changelog.test.ts` holds what is to be done of every pending item to a thousand characters.
   A paragraph is taken to the next empty line, a block of code within it to its end; a list item with what is nested under it, where a nested paragraph that begins `Why:`, and what follows it, explain.
   What the command, the runner or a new account's setup does by itself is not marked, and a change that asks nothing of an account has no such item.
+
+```md
+---
+"@skillcdn/console": patch
+---
+
+Deprecated: `console work --mine` goes in 0.10.0. `console work` prints the same, and both work until then.
+```
 
 ```md
 ---

@@ -1,7 +1,7 @@
 # Contributing to the SkillCDN Console
 
 Thanks for your interest.
-The console is pre-alpha and moving quickly, so please open an issue before starting anything larger than a small fix: the design may already be changing under you.
+The console is in beta, so a change keeps what a release keeps ([docs/specs/stability.md](docs/specs/stability.md)); please open an issue before starting anything larger than a small fix: the design may already be changing under you.
 
 The rules for working in this codebase are in [`AGENTS.md`](AGENTS.md), which names the pages that say the rest ([conventions, testing and dependencies](docs/agreement/code.md), [documentation](docs/agreement/docs.md)), and those of a workspace in the `AGENTS.md` of its folder.
 They apply to people and AI agents alike.
@@ -42,7 +42,7 @@ The everyday ones, `pnpm check`, the local PostgreSQL and the tests of one works
 | The pages are built from the parts: a colour written in the tokens alone, a look in a part alone, a page's file placing its parts and no more, every class a component names in the stylesheet and every class there named, what the pages still draw themselves on a list that only gets shorter (part of `pnpm check`; [ADR-0106](docs/adr/look.md)) | `pnpm check:styles` |
 | No test of the package outside `src/runner/` replaces a module with `vi.mock`, which reaches only what its file is the first of its worker to load (part of `pnpm check`, with the check's own test) | `pnpm check:mocks` |
 | The icon pack is what its folder gives: every glyph of `packages/console/icons` on the grid and of the allowed shapes, and the generated `src/icons/glyphs.ts` equal to them (part of `pnpm check`; [ADR-0142](docs/adr/look.md)) | `pnpm check:icons`; `pnpm icons` writes the generated file again, after a glyph was added or redrawn |
-| The package's version is on SkillCDN's line, and every `@skillcdn` package is taken at that one version (part of `pnpm check`) | `pnpm check:version` |
+| The package's version is on SkillCDN's line, and every `@skillcdn` package is taken at that one version; a pending changeset says `Breaking:` only beside a `minor`, and the floors stand where the rule of the lines takes them (part of `pnpm check`, with the check's own test; [ADR-0341](docs/adr/repository.md)) | `pnpm check:version` |
 | A migration added from 0.9.0 on only adds, or answers for itself in a comment above its statement: `-- backfill: <reason>` for rows changed, `-- contract: since <release>, <reason>` for a break, which comes only with the first release of a line (part of `pnpm check`; [ADR-0344](docs/adr/deploy.md)) | `pnpm check:migrations`; what 0.9.0 holds is free, and each release's migrations are named in `scripts/migrations-baseline.json` by the step that versions it, `pnpm run version-packages` |
 | An installation of the release before, with work in it, moved up to an image built here keeps what it held (apart from `pnpm check`: it needs docker; CI runs it in its image job) | `node deploy/test-installation.mjs upgrade --image <image>`, as [`deploy/README.md`](deploy/README.md#testing-a-move-between-releases) says |
 | The REST schemas as built break nothing of the snapshot taken at the floors (part of `pnpm check`, after the build, with the comparison's own test; [ADR-0043](docs/adr/cli.md), [ADR-0130](docs/adr/cli.md)) | `pnpm check:rest`; `pnpm snapshot:rest` takes the snapshot again, in the change that moves a floor |

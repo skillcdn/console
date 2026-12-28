@@ -1,8 +1,8 @@
 # Spec: the REST API of the board
 
-- Status: **Draft.**
+- Status: **In force.**
   Version 1 serves the default UI, the `console` command ([cli.md](cli.md)), and a custom console built from `@skillcdn/console`.
-  It changes until 1.0; the package's changelog says when.
+  From 0.9.0 a release keeps it ([stability.md](stability.md#the-rest-api)): what is added stays an addition, and what goes is announced a line ahead in the package's changelog.
 - The schemas live in `packages/console` (`@skillcdn/console/api`); the handlers in `apps/console/src/http/rest.ts`.
   The integration tests parse every answer with the package's schemas, which is what the pages and the command parse with.
 
@@ -66,8 +66,8 @@ Read the conventions below, then the page of the resource at hand.
 - The command names its version on every request, as the product token of its `user-agent` (`skillcdn-console/0.1.18 (cli; node 24.11.0; linux)`), and every answer under `/api` says the console's version (`console-version`) and the range of command versions it takes (`console-client-range`, as npm spells one:
   `>=0.1.18 <0.2.0`) ([ADR-0025](../adr/cli.md)).
   The version the console says is the package's, read from its manifest when the process starts.
-  Before 1.0 the range is the console's line, every patch of its major.minor, from the floor the console names where a release raised one:
-  the oldest command whose requests and answers still fit it, raised only by a release that changed what passes between them ([ADR-0038](../adr/cli.md)); from 1.0, the console's major and a minor within one, either way.
+  From 0.9.0 the range is the console's line and the lines next to it, within its major and never before 0.9.0, from the floor the console names:
+  the oldest command whose requests and answers still fit it, which moves only at a line's first release ([ADR-0038](../adr/cli.md), [versions.md](versions.md#the-line-and-the-floors)).
   A command outside the range is refused with `426` before anything else is asked of its request, `client.outdated` or `client.too_new`, the message naming both versions and the range.
   Of a command older than the range one thing is taken: the record of a session its runner has open, the four requests to `/api/v1/agents/me/sessions/<id>` its runner makes ([rest/agent-transcript.md](rest/agent-transcript.md)).
   The command holds the console to a floor of its own the same way, and refuses a console below it itself, as `console.outdated`, in this same form.

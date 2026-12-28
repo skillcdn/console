@@ -82,7 +82,7 @@
   What an agent settles alone and what waits for a person as a decision is said by the rules of the board, below.
 - **The command and the console go together by version** ([ADR-0025](../adr/cli.md)):
   the command names its version in its `user-agent` on every request, every answer of the API says the console's version and the range of command versions it takes, and a command outside the range is refused with `426` and told the command that updates it where it is installed.
-  Before 1.0 the range is the console's line, from the floor a release raised where it changed what passes between them ([ADR-0038](../adr/cli.md)); from 1.0, the console's major and a minor within one.
+  From 0.9.0 the range is the console's line and the lines next to it, within its major, from the floor a line's first release raised ([ADR-0038](../adr/cli.md)); so a console moves a line while the commands stay where they are.
   The command holds the console to a floor of its own the same way.
   The rule lives in the package's `compat` module, which both sides read; the package may narrow it, never widen it.
   The Settings page names the console's version and the range first among the workspace's rows, from `me.console`, so that whoever keeps the agents' commands current reads there what they must match.

@@ -70,12 +70,34 @@ Spec: [docs/README.md](../README.md), "Documentation"; [docs.md](../agreement/do
 
 `@skillcdn/console` is the one package published from this repository, by the release workflow: pending changesets, written for whoever installs it, become one version pull request, and merging it publishes through the registry's trusted publishing, with provenance.
 Its major and minor are those of the one version of the main repository's packages it is built on, and its patch counts its own releases on the line.
-The lines are adopted in order, one `minor` each, and every other release is a `patch`; a change to a public surface, or its removal, is said first in its changelog entry, as `Breaking:`.
+The lines are adopted in order, one `minor` each, and every other release is a `patch`; only a line's first release takes something away, marked `Breaking:` in its changelog (ADR-0339).
 `pnpm check` holds the line.
 Why: whoever installs the package sees by the number which SkillCDN it goes with, where a console on one line may not read a deployment of another; changesets bump one minor and the lines come one at a time, so the tooling writes the number; a publish is proved by the short-lived identity of its job.
 Rejected: a version of the console's own, which says nothing of the deployment it goes with; versions derived from commit messages, which say what changed in the repository and not what a package's users need to know; a token stored as a repository secret, long-lived; a `minor` for a breaking change of the console's own, which then no longer names the line;
 the packages it is built on pinned exactly, so that each patch of SkillCDN needs a change here.
 Spec: [versions.md](../specs/versions.md), "The line and the floors" and "The changelog's marks"; [sharing-main.md](../agreement/sharing-main.md), "Releases".
+
+## ADR-0339: From 0.9.0 a release keeps what its users rely on, and takes it away only with a line's notice
+
+From 0.9.0, the first beta release, a release breaks nothing its users rely on: the REST API, the `console` command, an agent account's machine, the contract of a plugin, an installation's variables, roles and data, and a command and a console of lines next to each other.
+A patch mends and adds.
+Something covered goes in three steps: a release announces it (`Deprecated:`), both ways work to the end of that line, and a line's first release, the next at the earliest, takes it away (`Breaking:`).
+Sooner come only the mend of a fault (`Security:`) and what something outside ended (`Forced:`).
+An installation that moved up runs the release it ran before, of its line or the line before.
+The words written for a model or a person, the pages, the numbers a release tunes and what the package exports beside the API and the plugin contract are not covered.
+Why: from beta, people who were not there when a thing was built run agents and installations on it, and each pays for a break alone; a line is the one step at which an operator already reads before moving.
+Rejected: a promise from 1.0 only, which leaves those who come in beta with none; a count of releases or of days of notice, since the lines come as SkillCDN's do; covering the components, which would hold the pages still; a pre-release suffix, which says of every release that it may break.
+Spec: [stability.md](../specs/stability.md), "What is covered", "Changing something covered" and "What is not covered".
+
+## ADR-0341: `pnpm check` holds the changelog's marks and the floors to what a release keeps
+
+A pending changeset that begins a paragraph or a list item with `Breaking:` fails `pnpm check` unless a `minor` changeset, which begins a line, is pending beside it.
+Each floor of the compat module (ADR-0038) is held to a version the rule of the lines takes, no later than the version being made; raised to that very version it fails unless a changeset says `Security:` or `Forced:`, or, at 0.9.0 where the rule begins, `Breaking:`.
+The marks are four, `Breaking:`, `Deprecated:`, `Security:` and `Forced:`, read as a runner reads `Agent accounts:`; a change to what no release keeps carries none.
+Why: the promise (ADR-0339) is kept by whoever writes a change, an agent as often as a person, at the moment the changeset is written; a rule that stands in a document alone is the one a session did not read, and a break that ships as a patch reaches every installation that trusted the number.
+Rejected: comparing the floors with the last release, which needs the registry or the history, and the check reads neither, so a floor moved to an earlier version is left to review;
+reading a diff for what it removed, which cannot tell a name from a word; a mark for a change to what is not covered, which every entry about a page would carry; refusing every break in a patch, where the mend of a fault must go.
+Spec: [versions.md](../specs/versions.md), "The changelog's marks" and "The line and the floors"; [stability.md](../specs/stability.md), "How it is held".
 
 ## ADR-0294: The package leads to the documentation of its own version, in its own files first
 

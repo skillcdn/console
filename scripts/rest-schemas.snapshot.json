@@ -1,7 +1,7 @@
 {
   "floors": {
-    "client": "0.8.2",
-    "console": "0.8.1"
+    "client": "0.9.0",
+    "console": "0.9.0"
   },
   "schemas": {
     "restAgentChoiceSchema": {
@@ -434,6 +434,9 @@
                     },
                     "invited": {
                       "type": "boolean"
+                    },
+                    "erased": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -668,6 +671,9 @@
                 },
                 "invited": {
                   "type": "boolean"
+                },
+                "erased": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -892,6 +898,9 @@
                           ]
                         },
                         "invited": {
+                          "type": "boolean"
+                        },
+                        "erased": {
                           "type": "boolean"
                         }
                       },
@@ -1661,6 +1670,9 @@
               "why": {
                 "type": "string"
               },
+              "reason": {
+                "type": "string"
+              },
               "gathering": {
                 "type": "object",
                 "properties": {
@@ -1695,6 +1707,66 @@
                   "waiting",
                   "refused",
                   "at"
+                ],
+                "additionalProperties": false
+              },
+              "outside": {
+                "type": "object",
+                "properties": {
+                  "day": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  "messages": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "wakes": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "left": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "waiting": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "most": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "writer": {
+                          "type": "string"
+                        },
+                        "messages": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "writer",
+                        "messages"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "day",
+                  "messages",
+                  "wakes",
+                  "left",
+                  "waiting",
+                  "most"
                 ],
                 "additionalProperties": false
               }
@@ -1976,6 +2048,9 @@
             },
             "invited": {
               "type": "boolean"
+            },
+            "erased": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -2168,6 +2243,9 @@
                   ]
                 },
                 "invited": {
+                  "type": "boolean"
+                },
+                "erased": {
                   "type": "boolean"
                 }
               },
@@ -2819,6 +2897,9 @@
                       "why": {
                         "type": "string"
                       },
+                      "reason": {
+                        "type": "string"
+                      },
                       "gathering": {
                         "type": "object",
                         "properties": {
@@ -2853,6 +2934,66 @@
                           "waiting",
                           "refused",
                           "at"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "outside": {
+                        "type": "object",
+                        "properties": {
+                          "day": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "messages": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "wakes": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "left": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "waiting": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "most": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "writer": {
+                                  "type": "string"
+                                },
+                                "messages": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "writer",
+                                "messages"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "day",
+                          "messages",
+                          "wakes",
+                          "left",
+                          "waiting",
+                          "most"
                         ],
                         "additionalProperties": false
                       }
@@ -3258,6 +3399,9 @@
                 },
                 "invited": {
                   "type": "boolean"
+                },
+                "erased": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -3522,6 +3666,9 @@
                         ]
                       },
                       "invited": {
+                        "type": "boolean"
+                      },
+                      "erased": {
                         "type": "boolean"
                       }
                     },
@@ -3818,6 +3965,9 @@
                 },
                 "invited": {
                   "type": "boolean"
+                },
+                "erased": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -4061,6 +4211,9 @@
                         ]
                       },
                       "invited": {
+                        "type": "boolean"
+                      },
+                      "erased": {
                         "type": "boolean"
                       }
                     },
@@ -4399,6 +4552,9 @@
                 },
                 "invited": {
                   "type": "boolean"
+                },
+                "erased": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -4702,6 +4858,9 @@
                         ]
                       },
                       "invited": {
+                        "type": "boolean"
+                      },
+                      "erased": {
                         "type": "boolean"
                       }
                     },
@@ -6804,6 +6963,9 @@
                   },
                   "invited": {
                     "type": "boolean"
+                  },
+                  "erased": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -6996,6 +7158,9 @@
                         ]
                       },
                       "invited": {
+                        "type": "boolean"
+                      },
+                      "erased": {
                         "type": "boolean"
                       }
                     },
@@ -7647,6 +7812,9 @@
                             "why": {
                               "type": "string"
                             },
+                            "reason": {
+                              "type": "string"
+                            },
                             "gathering": {
                               "type": "object",
                               "properties": {
@@ -7681,6 +7849,66 @@
                                 "waiting",
                                 "refused",
                                 "at"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "outside": {
+                              "type": "object",
+                              "properties": {
+                                "day": {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                                },
+                                "messages": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "wakes": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "left": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "waiting": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "most": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "writer": {
+                                        "type": "string"
+                                      },
+                                      "messages": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "writer",
+                                      "messages"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "day",
+                                "messages",
+                                "wakes",
+                                "left",
+                                "waiting",
+                                "most"
                               ],
                               "additionalProperties": false
                             }
@@ -8938,6 +9166,9 @@
             },
             "invited": {
               "type": "boolean"
+            },
+            "erased": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -9265,6 +9496,9 @@
                     ]
                   },
                   "invited": {
+                    "type": "boolean"
+                  },
+                  "erased": {
                     "type": "boolean"
                   }
                 },
@@ -9840,6 +10074,9 @@
             },
             "invited": {
               "type": "boolean"
+            },
+            "erased": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -10030,6 +10267,9 @@
               ]
             },
             "invited": {
+              "type": "boolean"
+            },
+            "erased": {
               "type": "boolean"
             }
           },
@@ -10223,6 +10463,9 @@
                 ]
               },
               "invited": {
+                "type": "boolean"
+              },
+              "erased": {
                 "type": "boolean"
               }
             },
@@ -10461,6 +10704,9 @@
                     },
                     "invited": {
                       "type": "boolean"
+                    },
+                    "erased": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -10685,6 +10931,9 @@
                   ]
                 },
                 "invited": {
+                  "type": "boolean"
+                },
+                "erased": {
                   "type": "boolean"
                 }
               },
@@ -11222,6 +11471,9 @@
             },
             "invited": {
               "type": "boolean"
+            },
+            "erased": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -11412,6 +11664,9 @@
               ]
             },
             "invited": {
+              "type": "boolean"
+            },
+            "erased": {
               "type": "boolean"
             }
           },
@@ -11605,6 +11860,9 @@
                 ]
               },
               "invited": {
+                "type": "boolean"
+              },
+              "erased": {
                 "type": "boolean"
               }
             },
@@ -11843,6 +12101,9 @@
                     },
                     "invited": {
                       "type": "boolean"
+                    },
+                    "erased": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -12067,6 +12328,9 @@
                   ]
                 },
                 "invited": {
+                  "type": "boolean"
+                },
+                "erased": {
                   "type": "boolean"
                 }
               },
@@ -12430,6 +12694,9 @@
                   },
                   "invited": {
                     "type": "boolean"
+                  },
+                  "erased": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -12620,6 +12887,9 @@
                     ]
                   },
                   "invited": {
+                    "type": "boolean"
+                  },
+                  "erased": {
                     "type": "boolean"
                   }
                 },
@@ -12813,6 +13083,9 @@
                       ]
                     },
                     "invited": {
+                      "type": "boolean"
+                    },
+                    "erased": {
                       "type": "boolean"
                     }
                   },
@@ -13051,6 +13324,9 @@
                           },
                           "invited": {
                             "type": "boolean"
+                          },
+                          "erased": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -13275,6 +13551,9 @@
                         ]
                       },
                       "invited": {
+                        "type": "boolean"
+                      },
+                      "erased": {
                         "type": "boolean"
                       }
                     },
@@ -13631,6 +13910,9 @@
             },
             "invited": {
               "type": "boolean"
+            },
+            "erased": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -13909,6 +14191,9 @@
             },
             "invited": {
               "type": "boolean"
+            },
+            "erased": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -14136,6 +14421,9 @@
               ]
             },
             "invited": {
+              "type": "boolean"
+            },
+            "erased": {
               "type": "boolean"
             }
           },
@@ -14442,6 +14730,9 @@
                   },
                   "invited": {
                     "type": "boolean"
+                  },
+                  "erased": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -14696,6 +14987,9 @@
               ]
             },
             "invited": {
+              "type": "boolean"
+            },
+            "erased": {
               "type": "boolean"
             }
           },
@@ -14972,6 +15266,9 @@
                   },
                   "invited": {
                     "type": "boolean"
+                  },
+                  "erased": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -15107,6 +15404,235 @@
       },
       "required": [
         "avatarParts"
+      ],
+      "additionalProperties": false
+    },
+    "restErasedSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "person": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "login": {
+              "type": "string"
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "avatar": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "role": {
+              "type": "string",
+              "enum": [
+                "admin",
+                "member"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "active",
+                "deactivated"
+              ]
+            },
+            "source": {
+              "type": "string",
+              "enum": [
+                "organization",
+                "domain",
+                "listed"
+              ]
+            },
+            "deactivatedAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "managerId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "teams": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "language": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 35,
+                  "pattern": "^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "email": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "person",
+                "agent"
+              ]
+            },
+            "handle": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "avatarParts": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "set": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9999
+                    },
+                    "palette": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "ground": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "form": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "material": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "accent": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "vein": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    }
+                  },
+                  "required": [
+                    "set",
+                    "palette",
+                    "ground",
+                    "form",
+                    "material",
+                    "accent",
+                    "vein"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "invited": {
+              "type": "boolean"
+            },
+            "erased": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id",
+            "login",
+            "name",
+            "avatar",
+            "role",
+            "status",
+            "source",
+            "deactivatedAt",
+            "managerId",
+            "language",
+            "kind",
+            "handle",
+            "title",
+            "avatarParts"
+          ],
+          "additionalProperties": false
+        },
+        "erasedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        },
+        "records": {
+          "type": "string",
+          "enum": [
+            "gone",
+            "going"
+          ]
+        },
+        "monthsAway": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "feedLeft": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "person",
+        "erasedAt",
+        "records",
+        "monthsAway",
+        "feedLeft"
       ],
       "additionalProperties": false
     },
@@ -15474,6 +16000,14 @@
             "type": "string"
           }
         },
+        "deciderIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
         "decidersAdded": {
           "type": "array",
           "items": {
@@ -15534,14 +16068,29 @@
         "role": {
           "type": "string"
         },
+        "memberId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
         "manager": {
           "type": [
             "string",
             "null"
           ]
         },
+        "managerId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
         "team": {
           "type": "string"
+        },
+        "personId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
         },
         "set": {
           "type": "boolean"
@@ -15919,6 +16468,9 @@
                   ]
                 },
                 "invited": {
+                  "type": "boolean"
+                },
+                "erased": {
                   "type": "boolean"
                 }
               },
@@ -16372,6 +16924,14 @@
                 "type": "string"
               }
             },
+            "deciderIds": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
             "decidersAdded": {
               "type": "array",
               "items": {
@@ -16432,14 +16992,29 @@
             "role": {
               "type": "string"
             },
+            "memberId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
             "manager": {
               "type": [
                 "string",
                 "null"
               ]
             },
+            "managerId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
             "team": {
               "type": "string"
+            },
+            "personId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
             },
             "set": {
               "type": "boolean"
@@ -16846,6 +17421,9 @@
                         ]
                       },
                       "invited": {
+                        "type": "boolean"
+                      },
+                      "erased": {
                         "type": "boolean"
                       }
                     },
@@ -17299,6 +17877,14 @@
                       "type": "string"
                     }
                   },
+                  "deciderIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
                   "decidersAdded": {
                     "type": "array",
                     "items": {
@@ -17359,14 +17945,29 @@
                   "role": {
                     "type": "string"
                   },
+                  "memberId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
                   "manager": {
                     "type": [
                       "string",
                       "null"
                     ]
                   },
+                  "managerId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
                   "team": {
                     "type": "string"
+                  },
+                  "personId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
                   "set": {
                     "type": "boolean"
@@ -17805,6 +18406,9 @@
                   },
                   "invited": {
                     "type": "boolean"
+                  },
+                  "erased": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -18010,6 +18614,9 @@
                     },
                     "invited": {
                       "type": "boolean"
+                    },
+                    "erased": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -18203,6 +18810,9 @@
                         ]
                       },
                       "invited": {
+                        "type": "boolean"
+                      },
+                      "erased": {
                         "type": "boolean"
                       }
                     },
@@ -18796,6 +19406,9 @@
               },
               "invited": {
                 "type": "boolean"
+              },
+              "erased": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -19207,6 +19820,9 @@
             },
             "invited": {
               "type": "boolean"
+            },
+            "erased": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -19564,6 +20180,9 @@
                     ]
                   },
                   "invited": {
+                    "type": "boolean"
+                  },
+                  "erased": {
                     "type": "boolean"
                   }
                 },
@@ -19966,11 +20585,40 @@
               "place"
             ]
           }
+        },
+        "writers": {
+          "minItems": 1,
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,39}$"
+              },
+              "writer": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+              },
+              "how": {
+                "type": "string",
+                "enum": [
+                  "now",
+                  "gathered",
+                  "off",
+                  "default"
+                ]
+              }
+            },
+            "required": [
+              "source",
+              "writer",
+              "how"
+            ]
+          }
         }
-      },
-      "required": [
-        "listens"
-      ]
+      }
     },
     "restListensSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -20009,6 +20657,35 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991
+        },
+        "writers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string"
+              },
+              "writer": {
+                "type": "string"
+              },
+              "how": {
+                "type": "string"
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              }
+            },
+            "required": [
+              "source",
+              "writer",
+              "how",
+              "at"
+            ],
+            "additionalProperties": false
+          }
         }
       },
       "required": [
@@ -20249,6 +20926,9 @@
                 },
                 "invited": {
                   "type": "boolean"
+                },
+                "erased": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -20446,6 +21126,9 @@
                 ]
               },
               "invited": {
+                "type": "boolean"
+              },
+              "erased": {
                 "type": "boolean"
               }
             },
@@ -20691,6 +21374,30 @@
           "properties": {
             "name": {
               "type": "string"
+            },
+            "signInNote": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "signInLink": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "contact": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "policyLink": {
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "handle": {
               "type": [
@@ -21045,6 +21752,9 @@
                   ]
                 },
                 "invited": {
+                  "type": "boolean"
+                },
+                "erased": {
                   "type": "boolean"
                 }
               },
@@ -21823,6 +22533,9 @@
             },
             "invited": {
               "type": "boolean"
+            },
+            "erased": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -22046,6 +22759,9 @@
                     ]
                   },
                   "invited": {
+                    "type": "boolean"
+                  },
+                  "erased": {
                     "type": "boolean"
                   }
                 },
@@ -22472,6 +23188,9 @@
                       },
                       "invited": {
                         "type": "boolean"
+                      },
+                      "erased": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -22662,6 +23381,9 @@
                         ]
                       },
                       "invited": {
+                        "type": "boolean"
+                      },
+                      "erased": {
                         "type": "boolean"
                       }
                     },
@@ -22855,6 +23577,9 @@
                           ]
                         },
                         "invited": {
+                          "type": "boolean"
+                        },
+                        "erased": {
                           "type": "boolean"
                         }
                       },
@@ -23093,6 +23818,9 @@
                               },
                               "invited": {
                                 "type": "boolean"
+                              },
+                              "erased": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -23317,6 +24045,9 @@
                             ]
                           },
                           "invited": {
+                            "type": "boolean"
+                          },
+                          "erased": {
                             "type": "boolean"
                           }
                         },
@@ -23678,6 +24409,9 @@
                       ]
                     },
                     "invited": {
+                      "type": "boolean"
+                    },
+                    "erased": {
                       "type": "boolean"
                     }
                   },
@@ -24131,6 +24865,14 @@
                     "type": "string"
                   }
                 },
+                "deciderIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
                 "decidersAdded": {
                   "type": "array",
                   "items": {
@@ -24191,14 +24933,29 @@
                 "role": {
                   "type": "string"
                 },
+                "memberId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
                 "manager": {
                   "type": [
                     "string",
                     "null"
                   ]
                 },
+                "managerId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
                 "team": {
                   "type": "string"
+                },
+                "personId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 },
                 "set": {
                   "type": "boolean"
@@ -24875,6 +25632,9 @@
                           },
                           "invited": {
                             "type": "boolean"
+                          },
+                          "erased": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -25327,6 +26087,14 @@
                           "type": "string"
                         }
                       },
+                      "deciderIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        }
+                      },
                       "decidersAdded": {
                         "type": "array",
                         "items": {
@@ -25387,14 +26155,29 @@
                       "role": {
                         "type": "string"
                       },
+                      "memberId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
                       "manager": {
                         "type": [
                           "string",
                           "null"
                         ]
                       },
+                      "managerId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
                       "team": {
                         "type": "string"
+                      },
+                      "personId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                       },
                       "set": {
                         "type": "boolean"
@@ -25769,6 +26552,57 @@
         "host",
         "name",
         "syncedAt"
+      ],
+      "additionalProperties": false
+    },
+    "restOutsiderEraseInputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,39}$"
+        },
+        "writer": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        }
+      },
+      "required": [
+        "source",
+        "writer"
+      ]
+    },
+    "restOutsiderErasedSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "words": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "counts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "signals": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "events": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "words",
+        "counts",
+        "signals",
+        "events"
       ],
       "additionalProperties": false
     },
@@ -26494,6 +27328,9 @@
                     },
                     "invited": {
                       "type": "boolean"
+                    },
+                    "erased": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -26714,6 +27551,9 @@
                       ]
                     },
                     "invited": {
+                      "type": "boolean"
+                    },
+                    "erased": {
                       "type": "boolean"
                     }
                   },
@@ -26951,6 +27791,9 @@
                   ]
                 },
                 "invited": {
+                  "type": "boolean"
+                },
+                "erased": {
                   "type": "boolean"
                 }
               },
@@ -27190,6 +28033,9 @@
                 },
                 "invited": {
                   "type": "boolean"
+                },
+                "erased": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -27410,6 +28256,9 @@
                   ]
                 },
                 "invited": {
+                  "type": "boolean"
+                },
+                "erased": {
                   "type": "boolean"
                 }
               },
@@ -27682,6 +28531,9 @@
                       },
                       "invited": {
                         "type": "boolean"
+                      },
+                      "erased": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -27902,6 +28754,9 @@
                         ]
                       },
                       "invited": {
+                        "type": "boolean"
+                      },
+                      "erased": {
                         "type": "boolean"
                       }
                     },
@@ -28153,6 +29008,9 @@
                   ]
                 },
                 "invited": {
+                  "type": "boolean"
+                },
+                "erased": {
                   "type": "boolean"
                 }
               },
@@ -28663,6 +29521,9 @@
               },
               "invited": {
                 "type": "boolean"
+              },
+              "erased": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -28996,6 +29857,9 @@
         },
         "invited": {
           "type": "boolean"
+        },
+        "erased": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -29316,6 +30180,9 @@
                       },
                       "invited": {
                         "type": "boolean"
+                      },
+                      "erased": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -29521,6 +30388,9 @@
                         },
                         "invited": {
                           "type": "boolean"
+                        },
+                        "erased": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -29714,6 +30584,9 @@
                             ]
                           },
                           "invited": {
+                            "type": "boolean"
+                          },
+                          "erased": {
                             "type": "boolean"
                           }
                         },
@@ -30248,6 +31121,9 @@
                       },
                       "invited": {
                         "type": "boolean"
+                      },
+                      "erased": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -30453,6 +31329,9 @@
                         },
                         "invited": {
                           "type": "boolean"
+                        },
+                        "erased": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -30646,6 +31525,9 @@
                             ]
                           },
                           "invited": {
+                            "type": "boolean"
+                          },
+                          "erased": {
                             "type": "boolean"
                           }
                         },
@@ -31180,6 +32062,9 @@
                       },
                       "invited": {
                         "type": "boolean"
+                      },
+                      "erased": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -31385,6 +32270,9 @@
                         },
                         "invited": {
                           "type": "boolean"
+                        },
+                        "erased": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -31578,6 +32466,9 @@
                             ]
                           },
                           "invited": {
+                            "type": "boolean"
+                          },
+                          "erased": {
                             "type": "boolean"
                           }
                         },
@@ -32112,6 +33003,9 @@
                       },
                       "invited": {
                         "type": "boolean"
+                      },
+                      "erased": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -32317,6 +33211,9 @@
                         },
                         "invited": {
                           "type": "boolean"
+                        },
+                        "erased": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -32510,6 +33407,9 @@
                             ]
                           },
                           "invited": {
+                            "type": "boolean"
+                          },
+                          "erased": {
                             "type": "boolean"
                           }
                         },
@@ -33060,6 +33960,9 @@
                       },
                       "invited": {
                         "type": "boolean"
+                      },
+                      "erased": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -33265,6 +34168,9 @@
                         },
                         "invited": {
                           "type": "boolean"
+                        },
+                        "erased": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -33458,6 +34364,9 @@
                             ]
                           },
                           "invited": {
+                            "type": "boolean"
+                          },
+                          "erased": {
                             "type": "boolean"
                           }
                         },
@@ -33996,6 +34905,9 @@
                       },
                       "invited": {
                         "type": "boolean"
+                      },
+                      "erased": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -34201,6 +35113,9 @@
                         },
                         "invited": {
                           "type": "boolean"
+                        },
+                        "erased": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -34394,6 +35309,9 @@
                             ]
                           },
                           "invited": {
+                            "type": "boolean"
+                          },
+                          "erased": {
                             "type": "boolean"
                           }
                         },
@@ -34932,6 +35850,9 @@
                       },
                       "invited": {
                         "type": "boolean"
+                      },
+                      "erased": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -35137,6 +36058,9 @@
                         },
                         "invited": {
                           "type": "boolean"
+                        },
+                        "erased": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -35330,6 +36254,9 @@
                             ]
                           },
                           "invited": {
+                            "type": "boolean"
+                          },
+                          "erased": {
                             "type": "boolean"
                           }
                         },
@@ -37717,7 +38644,7 @@
       "properties": {
         "item": {
           "type": "string",
-          "maxLength": 100
+          "maxLength": 200
         },
         "occasion": {
           "type": "string",
@@ -40057,6 +40984,9 @@
                         },
                         "invited": {
                           "type": "boolean"
+                        },
+                        "erased": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -40318,6 +41248,9 @@
                           ]
                         },
                         "invited": {
+                          "type": "boolean"
+                        },
+                        "erased": {
                           "type": "boolean"
                         }
                       },
@@ -40869,6 +41802,9 @@
                         },
                         "invited": {
                           "type": "boolean"
+                        },
+                        "erased": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -41144,6 +42080,9 @@
                               ]
                             },
                             "invited": {
+                              "type": "boolean"
+                            },
+                            "erased": {
                               "type": "boolean"
                             }
                           },
@@ -41503,6 +42442,9 @@
                         },
                         "invited": {
                           "type": "boolean"
+                        },
+                        "erased": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -41778,6 +42720,9 @@
                               ]
                             },
                             "invited": {
+                              "type": "boolean"
+                            },
+                            "erased": {
                               "type": "boolean"
                             }
                           },
@@ -42727,6 +43672,9 @@
                 },
                 "invited": {
                   "type": "boolean"
+                },
+                "erased": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -42917,6 +43865,9 @@
                   ]
                 },
                 "invited": {
+                  "type": "boolean"
+                },
+                "erased": {
                   "type": "boolean"
                 }
               },
@@ -43110,6 +44061,9 @@
                     ]
                   },
                   "invited": {
+                    "type": "boolean"
+                  },
+                  "erased": {
                     "type": "boolean"
                   }
                 },
@@ -43348,6 +44302,9 @@
                         },
                         "invited": {
                           "type": "boolean"
+                        },
+                        "erased": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -43572,6 +44529,9 @@
                       ]
                     },
                     "invited": {
+                      "type": "boolean"
+                    },
+                    "erased": {
                       "type": "boolean"
                     }
                   },
@@ -44029,6 +44989,9 @@
                     },
                     "invited": {
                       "type": "boolean"
+                    },
+                    "erased": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -44304,6 +45267,9 @@
                           ]
                         },
                         "invited": {
+                          "type": "boolean"
+                        },
+                        "erased": {
                           "type": "boolean"
                         }
                       },
@@ -44642,6 +45608,9 @@
               ]
             },
             "invited": {
+              "type": "boolean"
+            },
+            "erased": {
               "type": "boolean"
             }
           },
@@ -45025,6 +45994,9 @@
                     ]
                   },
                   "invited": {
+                    "type": "boolean"
+                  },
+                  "erased": {
                     "type": "boolean"
                   }
                 },
@@ -45455,6 +46427,9 @@
             },
             "invited": {
               "type": "boolean"
+            },
+            "erased": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -45883,6 +46858,10 @@
                 "minLength": 1,
                 "maxLength": 120
               },
+              "reason": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,39}$"
+              },
               "gathering": {
                 "type": "object",
                 "properties": {
@@ -45917,6 +46896,66 @@
                   "waiting",
                   "refused",
                   "at"
+                ]
+              },
+              "outside": {
+                "type": "object",
+                "properties": {
+                  "day": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  "messages": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9999999
+                  },
+                  "wakes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9999999
+                  },
+                  "left": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9999999
+                  },
+                  "waiting": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9999999
+                  },
+                  "most": {
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "writer": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+                        },
+                        "messages": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9999999
+                        }
+                      },
+                      "required": [
+                        "writer",
+                        "messages"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "day",
+                  "messages",
+                  "wakes",
+                  "left",
+                  "waiting",
+                  "most"
                 ]
               }
             },
@@ -46656,6 +47695,9 @@
                     ]
                   },
                   "invited": {
+                    "type": "boolean"
+                  },
+                  "erased": {
                     "type": "boolean"
                   }
                 },
@@ -47874,6 +48916,9 @@
                 },
                 "invited": {
                   "type": "boolean"
+                },
+                "erased": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -48212,6 +49257,9 @@
                         ]
                       },
                       "invited": {
+                        "type": "boolean"
+                      },
+                      "erased": {
                         "type": "boolean"
                       }
                     },
@@ -51057,6 +52105,12 @@
                                 "start": {
                                   "type": "string"
                                 },
+                                "listings": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
                                 "translations": {
                                   "type": "object",
                                   "propertyNames": {
@@ -51723,6 +52777,9 @@
             },
             "invited": {
               "type": "boolean"
+            },
+            "erased": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -51928,6 +52985,9 @@
               },
               "invited": {
                 "type": "boolean"
+              },
+              "erased": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -52121,6 +53181,9 @@
                   ]
                 },
                 "invited": {
+                  "type": "boolean"
+                },
+                "erased": {
                   "type": "boolean"
                 }
               },
@@ -52564,6 +53627,9 @@
                   },
                   "invited": {
                     "type": "boolean"
+                  },
+                  "erased": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -52769,6 +53835,9 @@
                     },
                     "invited": {
                       "type": "boolean"
+                    },
+                    "erased": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -52962,6 +54031,9 @@
                         ]
                       },
                       "invited": {
+                        "type": "boolean"
+                      },
+                      "erased": {
                         "type": "boolean"
                       }
                     },
@@ -54107,6 +55179,9 @@
             },
             "invited": {
               "type": "boolean"
+            },
+            "erased": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -54312,6 +55387,9 @@
               },
               "invited": {
                 "type": "boolean"
+              },
+              "erased": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -54505,6 +55583,9 @@
                   ]
                 },
                 "invited": {
+                  "type": "boolean"
+                },
+                "erased": {
                   "type": "boolean"
                 }
               },
@@ -54952,6 +56033,9 @@
                   },
                   "invited": {
                     "type": "boolean"
+                  },
+                  "erased": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -55157,6 +56241,9 @@
                     },
                     "invited": {
                       "type": "boolean"
+                    },
+                    "erased": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -55350,6 +56437,9 @@
                         ]
                       },
                       "invited": {
+                        "type": "boolean"
+                      },
+                      "erased": {
                         "type": "boolean"
                       }
                     },
@@ -56404,6 +57494,9 @@
                         },
                         "invited": {
                           "type": "boolean"
+                        },
+                        "erased": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -56733,6 +57826,9 @@
                                 ]
                               },
                               "invited": {
+                                "type": "boolean"
+                              },
+                              "erased": {
                                 "type": "boolean"
                               }
                             },
@@ -57163,6 +58259,9 @@
                 },
                 "invited": {
                   "type": "boolean"
+                },
+                "erased": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -57368,6 +58467,9 @@
                   },
                   "invited": {
                     "type": "boolean"
+                  },
+                  "erased": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -57561,6 +58663,9 @@
                       ]
                     },
                     "invited": {
+                      "type": "boolean"
+                    },
+                    "erased": {
                       "type": "boolean"
                     }
                   },
@@ -57978,6 +59083,9 @@
                     },
                     "invited": {
                       "type": "boolean"
+                    },
+                    "erased": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -58311,6 +59419,9 @@
             },
             "invited": {
               "type": "boolean"
+            },
+            "erased": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -58538,6 +59649,9 @@
               ]
             },
             "invited": {
+              "type": "boolean"
+            },
+            "erased": {
               "type": "boolean"
             }
           },
@@ -58767,6 +59881,9 @@
                     ]
                   },
                   "invited": {
+                    "type": "boolean"
+                  },
+                  "erased": {
                     "type": "boolean"
                   }
                 },
@@ -59116,6 +60233,9 @@
                       },
                       "invited": {
                         "type": "boolean"
+                      },
+                      "erased": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -59321,6 +60441,9 @@
                         },
                         "invited": {
                           "type": "boolean"
+                        },
+                        "erased": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -59514,6 +60637,9 @@
                             ]
                           },
                           "invited": {
+                            "type": "boolean"
+                          },
+                          "erased": {
                             "type": "boolean"
                           }
                         },
@@ -60048,6 +61174,9 @@
                       },
                       "invited": {
                         "type": "boolean"
+                      },
+                      "erased": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -60253,6 +61382,9 @@
                         },
                         "invited": {
                           "type": "boolean"
+                        },
+                        "erased": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -60446,6 +61578,9 @@
                             ]
                           },
                           "invited": {
+                            "type": "boolean"
+                          },
+                          "erased": {
                             "type": "boolean"
                           }
                         },
@@ -60980,6 +62115,9 @@
                       },
                       "invited": {
                         "type": "boolean"
+                      },
+                      "erased": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -61185,6 +62323,9 @@
                         },
                         "invited": {
                           "type": "boolean"
+                        },
+                        "erased": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -61378,6 +62519,9 @@
                             ]
                           },
                           "invited": {
+                            "type": "boolean"
+                          },
+                          "erased": {
                             "type": "boolean"
                           }
                         },
@@ -61912,6 +63056,9 @@
                       },
                       "invited": {
                         "type": "boolean"
+                      },
+                      "erased": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -62117,6 +63264,9 @@
                         },
                         "invited": {
                           "type": "boolean"
+                        },
+                        "erased": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -62310,6 +63460,9 @@
                             ]
                           },
                           "invited": {
+                            "type": "boolean"
+                          },
+                          "erased": {
                             "type": "boolean"
                           }
                         },
@@ -62869,6 +64022,9 @@
                       },
                       "invited": {
                         "type": "boolean"
+                      },
+                      "erased": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -63059,6 +64215,9 @@
                         ]
                       },
                       "invited": {
+                        "type": "boolean"
+                      },
+                      "erased": {
                         "type": "boolean"
                       }
                     },
@@ -63252,6 +64411,9 @@
                           ]
                         },
                         "invited": {
+                          "type": "boolean"
+                        },
+                        "erased": {
                           "type": "boolean"
                         }
                       },
@@ -63490,6 +64652,9 @@
                               },
                               "invited": {
                                 "type": "boolean"
+                              },
+                              "erased": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -63714,6 +64879,9 @@
                             ]
                           },
                           "invited": {
+                            "type": "boolean"
+                          },
+                          "erased": {
                             "type": "boolean"
                           }
                         },
@@ -64156,6 +65324,9 @@
                       },
                       "invited": {
                         "type": "boolean"
+                      },
+                      "erased": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -64361,6 +65532,9 @@
                         },
                         "invited": {
                           "type": "boolean"
+                        },
+                        "erased": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -64554,6 +65728,9 @@
                             ]
                           },
                           "invited": {
+                            "type": "boolean"
+                          },
+                          "erased": {
                             "type": "boolean"
                           }
                         },
@@ -65092,6 +66269,9 @@
                       },
                       "invited": {
                         "type": "boolean"
+                      },
+                      "erased": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -65297,6 +66477,9 @@
                         },
                         "invited": {
                           "type": "boolean"
+                        },
+                        "erased": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -65490,6 +66673,9 @@
                             ]
                           },
                           "invited": {
+                            "type": "boolean"
+                          },
+                          "erased": {
                             "type": "boolean"
                           }
                         },
@@ -66028,6 +67214,9 @@
                       },
                       "invited": {
                         "type": "boolean"
+                      },
+                      "erased": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -66233,6 +67422,9 @@
                         },
                         "invited": {
                           "type": "boolean"
+                        },
+                        "erased": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -66426,6 +67618,9 @@
                             ]
                           },
                           "invited": {
+                            "type": "boolean"
+                          },
+                          "erased": {
                             "type": "boolean"
                           }
                         },
@@ -66989,6 +68184,9 @@
                       },
                       "invited": {
                         "type": "boolean"
+                      },
+                      "erased": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -67179,6 +68377,9 @@
                         ]
                       },
                       "invited": {
+                        "type": "boolean"
+                      },
+                      "erased": {
                         "type": "boolean"
                       }
                     },
@@ -67372,6 +68573,9 @@
                           ]
                         },
                         "invited": {
+                          "type": "boolean"
+                        },
+                        "erased": {
                           "type": "boolean"
                         }
                       },
@@ -67610,6 +68814,9 @@
                               },
                               "invited": {
                                 "type": "boolean"
+                              },
+                              "erased": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -67835,6 +69042,9 @@
                           },
                           "invited": {
                             "type": "boolean"
+                          },
+                          "erased": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -68034,6 +69244,30 @@
               "properties": {
                 "name": {
                   "type": "string"
+                },
+                "signInNote": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "signInLink": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "contact": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "policyLink": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "handle": {
                   "type": [
@@ -68328,6 +69562,54 @@
             }
           ]
         },
+        "signInNote": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "signInLink": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 2048,
+              "format": "uri"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "contact": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "policyLink": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 2048,
+              "format": "uri"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "services": {
           "type": "object",
           "properties": {
@@ -68409,6 +69691,30 @@
       "properties": {
         "name": {
           "type": "string"
+        },
+        "signInNote": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "signInLink": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "contact": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "policyLink": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "handle": {
           "type": [

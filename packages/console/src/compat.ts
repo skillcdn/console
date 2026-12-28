@@ -4,7 +4,8 @@
 // command outside the range with `426` and the words to update. One rule for both sides, kept
 // here so that the command and the console read the same one, and narrowed by the console's
 // policy below only, never widened: what the rule promises stays predictable. The command holds
-// the console to a floor of its own the same way (ADR-0038).
+// the console to a floor of its own the same way (ADR-0038). What a release keeps of all this is
+// docs/specs/stability.md, "The command and the console together".
 
 /** The product token the command names itself with: `skillcdn-console/<version>`. */
 export const CLIENT_PRODUCT = "skillcdn-console";
@@ -75,31 +76,44 @@ export function inRange(version: Version, range: VersionRange): boolean {
 }
 
 /**
- * The common rule. Before 1.0, the line: a command and a console of one major.minor go
- * together whatever the patch, since the minor is SkillCDN's line and a patch is a release of
- * the console's own (ADR-0034), and a release that changes what passes between them raises the
- * floors below instead (ADR-0038). From 1.0, the console's major and a minor within one of the
- * console's, either way, whatever the patch: a minor adds and a major breaks, as the version
- * promises from then on.
+ * The first version of the rule of two lines (ADR-0038, ADR-0339): from it on a command and a
+ * console of lines next to each other go together, and nothing older is taken by either side.
+ * A version before it went by its line alone, and is judged so.
  */
-export function commonRange(server: Version): VersionRange {
-  if (server.major === 0) {
+export const LINES_TOGETHER_FROM = "0.9.0";
+const TOGETHER_FROM: Version = { major: 0, minor: 9, patch: 0 };
+
+/**
+ * The common rule, for a console or a command of `own`: the versions of the other side it goes
+ * with. The line is the major and the minor, SkillCDN's own (ADR-0034), and a patch is a release
+ * of the console's. Two go together where their lines are the same or next to each other within
+ * one major, whatever the patch: a console takes the commands of the line before it, of its own
+ * and of the line after, and a command works with the consoles of the same three. So a console
+ * moves to the next line, and back, while the commands of its machines stay where they are.
+ * Nothing before `LINES_TOGETHER_FROM` is taken, and a version before it takes its line alone,
+ * as it did when it was released.
+ */
+export function commonRange(own: Version): VersionRange {
+  if (compareVersions(own, TOGETHER_FROM) < 0) {
     return {
-      atLeast: { major: 0, minor: server.minor, patch: 0 },
-      below: { major: 0, minor: server.minor + 1, patch: 0 },
+      atLeast: { major: own.major, minor: own.minor, patch: 0 },
+      below: { major: own.major, minor: own.minor + 1, patch: 0 },
     };
   }
+  const before: Version = { major: own.major, minor: Math.max(0, own.minor - 1), patch: 0 };
   return {
-    atLeast: { major: server.major, minor: Math.max(0, server.minor - 1), patch: 0 },
-    below: { major: server.major, minor: server.minor + 2, patch: 0 },
+    atLeast: compareVersions(before, TOGETHER_FROM) < 0 ? TOGETHER_FROM : before,
+    below: { major: own.major, minor: own.minor + 2, patch: 0 },
   };
 }
 
 /**
  * What the console narrows the common rule by, and nothing it widens it by: a floor above the
- * rule's, for a contract that moved within what the rule still allows, and versions refused
- * whatever the rule says, for a release whose command is wrong. Changed with a changeset that
- * says why.
+ * rule's, and versions refused whatever the rule says, for a release whose command is wrong.
+ * A floor stays where it is through the patches of a line, since a command that was answered
+ * is answered by the next release (docs/specs/stability.md): it moves at a line's first
+ * release, to no later than the release of the line before that announced what the line takes
+ * away, or with the mend of a fault that cannot wait, and a changeset says which.
  */
 export interface ClientPolicy {
   /** The oldest command this console answers, when the common rule's floor is too low. */
@@ -111,18 +125,19 @@ export interface ClientPolicy {
 /**
  * The console's policy: the oldest command this console answers, raised by the release that
  * last changed what the command reads or sends (ADR-0038), whose changelog entry begins with
- * `Breaking:`; `pnpm check` holds it to a version the package has, or is about to have.
+ * `Breaking:`, or with `Security:` where a fault was mended; `pnpm check` holds it to a
+ * version of the package's line or of the line before, one it has or is about to have.
  */
-export const CLIENT_POLICY: ClientPolicy = { atLeast: "0.8.2" };
+export const CLIENT_POLICY: ClientPolicy = { atLeast: "0.9.0" };
 
 /**
  * The oldest console this command works with (ADR-0038): raised by the release that last
- * changed what the command asks of the console, whose changelog entry begins with `Breaking:`.
+ * changed what the command asks of the console, as the console's floor is and no sooner.
  * The command compares it with the version every answer names and refuses a console below it
  * itself, naming the command to install instead; `pnpm check` holds it as it holds the
  * console's floor.
  */
-export const CONSOLE_AT_LEAST = "0.8.1";
+export const CONSOLE_AT_LEAST = "0.9.0";
 
 /** `common` from `atLeast` on, where that floor is within it; `common` as it is otherwise. */
 function narrowed(common: VersionRange, atLeast: string | undefined): VersionRange {

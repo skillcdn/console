@@ -12,6 +12,7 @@ import {
   inRange,
   judgeClient,
   judgeConsole,
+  LINES_TOGETHER_FROM,
   parseRange,
   parseVersion,
   userAgentOf,
@@ -71,15 +72,41 @@ describe("versions", () => {
 });
 
 describe("the common rule", () => {
-  it("before 1.0 takes the console's version on, within its minor", () => {
+  it("before 0.9.0 takes the line alone, as a version of then did", () => {
     expect(formatRange(commonRange(v("0.1.18")))).toBe(">=0.1.0 <0.2.0");
     expect(formatRange(commonRange(v("0.0.0")))).toBe(">=0.0.0 <0.1.0");
+    expect(formatRange(commonRange(v("0.8.3")))).toBe(">=0.8.0 <0.9.0");
   });
 
-  it("from 1.0 takes the console's major and a minor within one, either way", () => {
+  it("from 0.9.0 takes the line before, its own and the line after, and nothing before 0.9.0", () => {
+    expect(LINES_TOGETHER_FROM).toBe("0.9.0");
+    // The first line of the rule has no line before it that is taken.
+    expect(formatRange(commonRange(v("0.9.0")))).toBe(">=0.9.0 <0.11.0");
+    expect(formatRange(commonRange(v("0.9.7")))).toBe(">=0.9.0 <0.11.0");
+    expect(formatRange(commonRange(v("0.10.2")))).toBe(">=0.9.0 <0.12.0");
+    expect(formatRange(commonRange(v("0.11.0")))).toBe(">=0.10.0 <0.13.0");
+    expect(formatRange(commonRange(v("0.24.5")))).toBe(">=0.23.0 <0.26.0");
+  });
+
+  it("stays within a major: a line next to another is of the same one", () => {
     expect(formatRange(commonRange(v("1.4.2")))).toBe(">=1.3.0 <1.6.0");
     expect(formatRange(commonRange(v("1.0.0")))).toBe(">=1.0.0 <1.2.0");
     expect(formatRange(commonRange(v("2.0.5")))).toBe(">=2.0.0 <2.2.0");
+  });
+
+  it("is one rule for both sides: a console takes a command exactly where the command works with the console", () => {
+    const versions = ["0.8.3", "0.9.0", "0.9.4", "0.10.0", "0.10.6", "0.11.1", "0.12.0", "1.0.0"];
+    for (const server of versions) {
+      for (const command of versions) {
+        const taken = inRange(v(command), commonRange(v(server)));
+        const works = inRange(v(server), commonRange(v(command)));
+        expect(taken, `console ${server}, command ${command}`).toBe(works);
+        // A version before the rule goes with no version from the rule on, whichever side it is.
+        if ((server === "0.8.3") !== (command === "0.8.3")) {
+          expect(taken, `console ${server}, command ${command}`).toBe(false);
+        }
+      }
+    }
   });
 
   it("is narrowed by the policy's floor only where the floor is within it", () => {
@@ -98,9 +125,16 @@ describe("the common rule", () => {
     // conversation an agent account follows (ADR-0323) raised both to 0.8.1: a command of before
     // lists such a row as a conversation left out, and a console of before keeps none. The event
     // plugin.notified (ADR-0337) raised the console's to 0.8.2, the last a kind of event raises: a
-    // command from there on reads a kind as a word.
-    expect(CLIENT_POLICY).toEqual({ atLeast: "0.8.2" });
-    expect(CONSOLE_AT_LEAST).toBe("0.8.1");
+    // command from there on reads a kind as a word. The 0.9 line, the first of the beta, was
+    // adopted whole as the lines before, and it is the last adopted so: from it on a line next to
+    // another goes with it, and a floor moves at a line's first release or with the mend of a
+    // fault (docs/specs/stability.md).
+    expect(CLIENT_POLICY).toEqual({ atLeast: "0.9.0" });
+    expect(CONSOLE_AT_LEAST).toBe("0.9.0");
+    // A floor in the line before is within the rule from 0.9.0 on, and narrows it.
+    expect(formatRange(clientRange(v("0.10.1"), { atLeast: "0.9.4" }))).toBe(">=0.9.4 <0.12.0");
+    expect(formatRange(clientRange(v("0.10.1")))).toBe(">=0.9.0 <0.12.0");
+    expect(formatRange(clientRange(v("0.9.3")))).toBe(">=0.9.0 <0.11.0");
     expect(formatRange(clientRange(v("1.4.2"), { atLeast: "1.4.1" }))).toBe(">=1.4.1 <1.6.0");
     expect(formatRange(clientRange(v("1.4.2"), { atLeast: "1.2.0" }))).toBe(">=1.3.0 <1.6.0");
     expect(formatRange(clientRange(v("1.4.2"), { atLeast: "1.6.0" }))).toBe(">=1.3.0 <1.6.0");
@@ -111,7 +145,7 @@ describe("the common rule", () => {
 });
 
 describe("judging a command", () => {
-  it("before 1.0 takes the console's line, and refuses another minor (ADR-0038)", () => {
+  it("before 0.9.0 takes the console's line, and refuses another minor (ADR-0038)", () => {
     const server = v("0.1.18");
     expect(judgeClient(v("0.1.18"), server).verdict).toBe("current");
     expect(judgeClient(v("0.1.19"), server).verdict).toBe("ahead");
@@ -124,17 +158,36 @@ describe("judging a command", () => {
     // The floor of the console's policy, where it is within the line.
     expect(judgeClient(v("0.3.1"), v("0.3.4"), { atLeast: "0.3.2" }).verdict).toBe("outdated");
     expect(judgeClient(v("0.3.2"), v("0.3.4"), { atLeast: "0.3.2" }).verdict).toBe("behind");
-    // The console's own policy: a command of the line before is refused, whatever its patch,
-    // and one of the line answered from the floor on (a new kind of event raised it to 0.8.2).
-    expect(judgeClient(v("0.6.7"), v("0.8.3")).verdict).toBe("outdated");
+    // A console of before the rule, judged as it judged: a command of another line is refused.
     expect(judgeClient(v("0.7.4"), v("0.8.3")).verdict).toBe("outdated");
-    expect(judgeClient(v("0.8.1"), v("0.8.3")).verdict).toBe("outdated");
     expect(judgeClient(v("0.8.2"), v("0.8.3")).verdict).toBe("behind");
     expect(judgeClient(v("0.9.0"), v("0.8.3")).verdict).toBe("too_new");
-    expect(formatRange(judgeClient(v("0.8.2"), v("0.8.3")).range)).toBe(">=0.8.2 <0.9.0");
+    expect(formatRange(judgeClient(v("0.8.2"), v("0.8.3")).range)).toBe(">=0.8.0 <0.9.0");
   });
 
-  it("from 1.0 answers a minor within one and refuses the rest", () => {
+  it("from 0.9.0 answers a command of a line next to the console's, and none of before 0.9.0", () => {
+    // The console's own policy, at the first line of the rule: every command of 0.8 is refused.
+    expect(judgeClient(v("0.8.3"), v("0.9.0")).verdict).toBe("outdated");
+    expect(judgeClient(v("0.8.99"), v("0.9.5")).verdict).toBe("outdated");
+    expect(judgeClient(v("0.9.0"), v("0.9.0")).verdict).toBe("current");
+    expect(judgeClient(v("0.9.0"), v("0.9.5")).verdict).toBe("behind");
+    // A command of the line after is answered, and so is one of the line before.
+    expect(judgeClient(v("0.10.3"), v("0.9.5")).verdict).toBe("ahead");
+    expect(judgeClient(v("0.9.0"), v("0.10.0")).verdict).toBe("behind");
+    expect(judgeClient(v("0.9.9"), v("0.10.2")).verdict).toBe("behind");
+    expect(judgeClient(v("0.11.4"), v("0.10.2")).verdict).toBe("ahead");
+    // Two lines apart, either way, is refused.
+    expect(judgeClient(v("0.11.0"), v("0.9.5")).verdict).toBe("too_new");
+    expect(judgeClient(v("0.9.9"), v("0.11.0")).verdict).toBe("outdated");
+    expect(judgeClient(v("1.0.0"), v("0.9.5")).verdict).toBe("too_new");
+    expect(formatRange(judgeClient(v("0.9.0"), v("0.10.0")).range)).toBe(">=0.9.0 <0.12.0");
+    // A line's first release that takes something away raises the floor into the line before.
+    const raised = { atLeast: "0.9.4" };
+    expect(judgeClient(v("0.9.3"), v("0.10.0"), raised).verdict).toBe("outdated");
+    expect(judgeClient(v("0.9.4"), v("0.10.0"), raised).verdict).toBe("behind");
+  });
+
+  it("from 1.0 answers a minor within one and refuses the rest, a command of another major among it", () => {
     const server = v("1.4.2");
     expect(judgeClient(v("1.4.2"), server).verdict).toBe("current");
     expect(judgeClient(v("1.4.0"), server).verdict).toBe("behind");
@@ -170,6 +223,22 @@ describe("judging a console (ADR-0038)", () => {
     expect(judgeConsole(v("1.3.0"), v("1.4.2"), "1.0.0").verdict).toBe("behind");
     expect(judgeConsole(v("1.6.0"), v("1.4.2"), "1.0.0").verdict).toBe("too_new");
     expect(judgeConsole(v("1.2.0"), v("1.4.2"), "1.0.0").verdict).toBe("outdated");
+  });
+
+  it("from 0.9.0 works with a console of a line next to the command's, and none of before 0.9.0", () => {
+    // The command's own floor, at the first line of the rule: a console of 0.8 is refused by it.
+    expect(judgeConsole(v("0.8.3"), v("0.9.0")).verdict).toBe("outdated");
+    expect(judgeConsole(v("0.9.0"), v("0.9.2")).verdict).toBe("behind");
+    // A console that moved to the next line, and one that moved back from it.
+    expect(judgeConsole(v("0.10.0"), v("0.9.2")).verdict).toBe("ahead");
+    expect(judgeConsole(v("0.9.6"), v("0.10.1")).verdict).toBe("behind");
+    expect(judgeConsole(v("0.11.0"), v("0.9.2")).verdict).toBe("too_new");
+    expect(judgeConsole(v("0.9.6"), v("0.11.0")).verdict).toBe("outdated");
+    expect(formatRange(consoleRange(v("0.10.1")))).toBe(">=0.9.0 <0.12.0");
+    // A command whose line took something away works with the line before from the release
+    // that had what it asks for.
+    expect(judgeConsole(v("0.9.3"), v("0.10.1"), "0.9.4").verdict).toBe("outdated");
+    expect(judgeConsole(v("0.9.4"), v("0.10.1"), "0.9.4").verdict).toBe("behind");
   });
 });
 

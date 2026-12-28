@@ -32,7 +32,9 @@ A page of [the specification of plugins](../plugins.md), whose words it uses.
   It answers the packages that carry no license text, which the file says of them too.
 - The skill `skills/building-a-plugin` is the map: what to ask, how to split a feature into commands, queries, decisions, tasks and jobs so that agents work and people decide, records or SQL, running a local console with the plugin linked into `PLUGINS_DIR`, the tests, `check`, publishing or tagging, and handing the install to the deployment as a task.
   It names this document for every field and bound, and repeats none.
-- Before 1.0 the plugin API moves with the console's line; `pluginApi` is raised when the contract breaks, and the console names the majors it serves; a plugin is rebuilt against the console it runs on, and names the consoles it runs on in `console`, which carries the patch floor a feature of the console's puts under it, where `pluginApi` cannot.
+- The contract of a plugin is kept from release to release ([what a release keeps](../stability.md#plugins)): through a line a plugin that ran keeps running, and what a line's first release takes away was announced in the line before.
+  `pluginApi` is raised when the contract breaks, and the console names the majors it serves; a plugin names the consoles it runs on in `console`, which carries the patch floor a feature of the console's puts under it, where `pluginApi` cannot.
+  That range ends with a line as `init` writes it, so a plugin is tried against the next line's first release and published with the range raised, its web bundle built with that line's package.
   The generic routes and the command are in the REST snapshot, so an addition stays an addition.
 
 ## The package

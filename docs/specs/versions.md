@@ -2,20 +2,26 @@
 
 - Status: **Built** ([ADR-0034](../adr/repository.md), [ADR-0038](../adr/cli.md),
   [ADR-0220](../adr/runner.md) and the decisions they name).
-- Where things live: the floors, the headers and the judgement of a version in `packages/console/src/compat.ts`; the snapshot of the REST contract in `scripts/check-rest-compat.mjs` and `scripts/rest-schemas.snapshot.json`;
-  how a changelog entry is marked in `.changeset/README.md`; what a runner does for a newer command in `packages/console/src/runner/runner.ts`, and how it installs one in `packages/console/src/cli/install.ts`.
+  What a release keeps from one version to the next is [stability.md](stability.md); this page is how the versions go together and what moves each of them.
+- Where things live: the rule, the floors, the headers and the judgement of a version in `packages/console/src/compat.ts`; the snapshot of the REST contract in `scripts/check-rest-compat.mjs` and `scripts/rest-schemas.snapshot.json`;
+  how a changelog entry is marked in `.changeset/README.md`, and what `pnpm check` holds of the marks and the floors in `scripts/check-version-line.mjs`; what a runner does for a newer command in `packages/console/src/runner/runner.ts`, and how it installs one in `packages/console/src/cli/install.ts`.
 
 How the console and the commands that speak to it, a person's and the one each agent account's runner runs from, go together by version, and what moves each of them when a version comes out.
 
 ## The line and the floors
 
 A version is SkillCDN's line, its major and minor, with a patch of the console's own ([ADR-0034](../adr/repository.md)).
-Within a line the command and the console go together, whatever the patch;
-each side names the oldest version of the other it works with, the console's floor on the command (`CLIENT_POLICY.atLeast`) and the command's on the console (`CONSOLE_AT_LEAST`), and a release that changes what passes between them raises the floor of the side it breaks for,
-its changeset beginning `Breaking:` ([ADR-0038](../adr/cli.md)).
-A console refuses the commands of another line.
-Its policy may also refuse single versions of the command outright, for a release whose command is wrong (`CLIENT_POLICY.refused`), and a floor outside the range the console takes without one is ignored: a policy narrows that range and never widens it ([ADR-0025](../adr/cli.md)).
-From 1.0 a console takes the commands of its major and a minor within one, either way ([cli/signing-in.md](cli/signing-in.md)), and a breaking change of the console's own comes with SkillCDN's next major, as those of the main repository's packages do ([ADR-0034](../adr/repository.md)).
+From 0.9.0 a command and a console go together where their lines are the same or next to each other, whatever the patch ([ADR-0038](../adr/cli.md)): a console of 0.10 takes the commands of 0.9, 0.10 and 0.11, and a command of 0.10 works with the consoles of the same three.
+So a console moves to the next line, and back, while the commands on its machines stay where they are.
+Neither side takes anything before 0.9.0, and a major is a boundary: 1.0 goes with 1.0 and 1.1.
+A version before 0.9.0 went by its line alone, and is judged so.
+
+Each side also names the oldest version of the other it works with, the console's floor on the command (`CLIENT_POLICY.atLeast`) and the command's on the console (`CONSOLE_AT_LEAST`); both are `0.9.0`.
+A floor stays where it is through the patches of a line, since a command that was answered is answered by the next release ([stability.md](stability.md#the-command-and-the-console-together)).
+It moves at a line's first release, to a release of the line before and no later than the one that announced what the line takes away, under a changeset that begins `Breaking:`; or with a mend that cannot wait, under one that begins `Security:` or `Forced:`.
+`pnpm check` holds a floor to a version the rule takes, the package's line or the line before and never before 0.9.0, and refuses one raised to the very version being made unless a pending changeset says that it could not wait ([ADR-0341](../adr/repository.md)).
+
+The console's policy may also refuse single versions of the command outright, for a release whose command is wrong (`CLIENT_POLICY.refused`), and a floor outside the range the console takes without one is ignored: a policy narrows that range and never widens it ([ADR-0025](../adr/cli.md)).
 `console whoami` says both versions and the floor.
 
 ## What every answer says
@@ -32,13 +38,24 @@ and on a field an answer must carry now that a console at the floor leaves out (
 The change that moves a floor takes the snapshot again, with `pnpm snapshot:rest`: floors in `compat.ts` that differ from those the snapshot was taken at fail the check until it is.
 The snapshot does not catch a route or a field of a request that the command relies on the console having, an answer of an older console that the command's schema refuses for another reason than a field it requires, or a change of meaning behind an unchanged shape: for those `CONSOLE_AT_LEAST` stays the author's care.
 A snapshot taken again with no floor moved hides a break, and shows in review as a change to the generated file beside none to `compat.ts`.
+A floor moved to a version already released shows there too, as a change to both: nothing else holds it to a line's first release.
+
+Until 0.9.0 is published the snapshot is of no release yet, and a change of that release that must may take it again, under a changeset that begins `Breaking:`.
 
 ## The changelog's marks
 
-The changelog is the changesets of each release, and three marks are read in it: `Breaking:` begins the entry of a change to what exists ([ADR-0034](../adr/repository.md));
-`Agent accounts:` begins what an agent account set up before the version does itself for it ([ADR-0187](../adr/runner.md));
-and `Why:` begins what explains it, said after what is to be done ([ADR-0205](../adr/runner.md)).
-`.changeset/README.md` says how each is written.
+The changelog is the changesets of each release, and these marks are read in it, each at the beginning of a paragraph or of a list item:
+
+| Mark | What it begins |
+|---|---|
+| `Breaking:` | What takes away or changes something a release keeps. Only in a line's first release: `pnpm check` refuses it while no `minor` changeset is pending ([ADR-0034](../adr/repository.md), [ADR-0341](../adr/repository.md)). |
+| `Deprecated:` | The announcement of that, a line ahead: what goes, what takes its place, and in which release it goes. |
+| `Security:` | The mend of a fault that could not wait for a line, with what is different for someone who relied on how it was. |
+| `Forced:` | What something outside the console ended: a git host, a messenger, an agent's product. |
+| `Agent accounts:` | What an agent account set up before the version does itself for it ([ADR-0187](../adr/runner.md)). |
+| `Why:` | What explains such an item, said after what is to be done ([ADR-0205](../adr/runner.md)). |
+
+[stability.md](stability.md#changing-something-covered) says when each of the first four is due, and `.changeset/README.md` how each is written.
 The package carries its changelog, and an account's runner hands the account what its update asks after the update, as [runner/updates.md](runner/updates.md) says:
 whatever moved its command, by itself, by its agent or by a person, the runner on the new version reads the changelog from the version it kept, and hands every `Agent accounts:` item of every version after that one, whole, with the next message, or in a file under the desk's `work/` that the message names where it comes to more than a message carries.
 It keeps the version once the product took the message, so an update made before the account was told of the one before is said once, from the version it kept ([ADR-0221](../adr/runner.md)).
@@ -58,43 +75,53 @@ It keeps the version once the product took the message, so an update made before
 ## A deployment
 
 1. **The console first.**
-   Within a line it takes the commands from its floor, so nothing stops while the rest follows; a console of the next line refuses the commands of the line before at once ([below](#to-the-next-line)).
+   It takes the commands of its own line and of the line before from its floor, so nothing stops while the rest follows.
 2. **Then the agent accounts' commands,** which move by themselves: a runner that installs its own updates does so within a heartbeat of the console's first answer that names the new version, and one that does not tells its agent, which moves within a day of work.
 3. **Then a person's command,** which says once a day that a newer one exists, with the line that installs it.
 
 Nothing moves a command back by itself: a runner installs a newer version and never an older one ([ADR-0220](../adr/runner.md)).
-So where a console goes back past a release whose command works with no console before it, each machine's command is put back by hand with the image, as the [rollout contract](../../deploy/README.md#rollout-contract) says.
-A desk whose `runner.json` names a wake source the older command does not have is refused whole by it, and its runner starts no session: that name is taken out of `wake` by hand as the command goes back, and put back going forward.
+A console that goes back needs none moved: it takes the commands of the line after its own as it takes those of the line before, and a command that went ahead lacks only what the console of before does not have.
+The one case that asks for a hand is a console gone back past the floor a newer command names, where a release raised it: that command refuses the console as too old, and each machine's command is put back with the image, as the [rollout contract](../../deploy/README.md#rollout-contract) says.
+Where a command does go back, a desk whose `runner.json` names a wake source the older command does not have is refused whole by it, and its runner starts no session: that name is taken out of `wake` by hand as the command goes back, and put back going forward.
 What the newer runner kept under the desk's `work/` is read as far as the older command knows it, and the file of a source it does not have stays for the newer one.
 
 ### To the next line
 
-A console of the next line refuses every command of the line before with `426`, and leaves off every plugin whose `console` range does not admit it.
-So a move from one line to the next, from 0.7 to 0.8 say, is made in one sitting and in this order:
+From 0.9 a console moves to the next line as it moves to a patch, in the order above, and a line's first release asks four things more.
 
-1. **Each plugin is published for the new line:** its manifest's `console` range raised, its web bundle built with that line's package.
-2. **Every agent account's runner is one that installs its own updates**, as one run from an install of the command for the machine or a project does.
-   A runner the console refuses that installs nothing itself, with no session open, stays refused until someone goes to its machine.
-   Each account's runner version is on its page, under Settings, Runner (`/agents/<handle>/settings`), and `console agent <handle>` prints it as `runner: <version> on <machine>`.
-   One run from a checkout, fetched for the moment, or installed where its OS account may not write is updated by hand.
-3. **The image is built with those plugins, and its `migrate` runs to its end**, before anything of the new version starts, as the [rollout contract](../../deploy/README.md#rollout-contract) says.
-4. **The new `api` and `worker` start.**
-5. **Each machine's command is updated:** `npm install -g @skillcdn/console@<version>`, or as it was installed.
-   A runner installs it itself and its service starts it again, and its account's page then says the new version; one started by hand is started again by hand.
-6. **Every page left open in a browser is loaded again.**
-   A page opened on a version later than 0.8.0 says in its head that there is a new version, and loads it at a press.
-   A page of the line before may listen to what the new console no longer answers: a project's page of 0.7 on a console of 0.8 shows nothing that others do, and does not say so.
+1. **Its changelog is read first.**
+   Every entry that begins `Breaking:` says what the line took away and what to do; each was announced in the line before, behind `Deprecated:`.
+2. **Each plugin is published for the new line** before the image is built with it: its manifest's `console` range raised, its web bundle built with that line's package.
+   A console leaves off every plugin whose range does not admit it, and `console-plugin init` writes a range that ends with the line ([plugins/authoring.md](plugins/authoring.md)).
+3. **A command the first release no longer takes is updated.**
+   Where the release raised the console's floor, a command below it is refused with `426` and the line that installs the console's version.
+   A runner that installs its own updates does so on that answer.
+   One that installs nothing itself, with no session open, stays refused until someone goes to its machine: each account's runner version is on its page, under Settings, Runner (`/agents/<handle>/settings`), and `console agent <handle>` prints it as `runner: <version> on <machine>`.
+4. **Every page left open in a browser is loaded again.**
+   It says in its head that there is a new version, and loads it at a press.
+
+A line is not passed over lightly: a console two lines on takes no command of the line it left, so every command moves in the same sitting, and what the line between announced is gone ([stability.md](stability.md#an-installation)).
+Where one machine's command serves several consoles, the consoles move first and the command after them: it works with a console a line behind and a line ahead.
+
+### From 0.8 to 0.9
+
+A console of 0.9 takes no command of 0.8 and leaves off every plugin published for 0.8, so this move, the last of its kind, is made in one sitting.
+Each plugin is published for 0.9 and every agent account's runner is one that installs its own updates, or is updated by hand; then the image is built with those plugins, its `migrate` runs to its end and the new `api` and `worker` start;
+then each machine's command is updated (`npm install -g @skillcdn/console@<version>`, or as it was installed), which a runner does itself, and every page left open is loaded again.
+Going back to 0.8 takes the commands and the plugins back with the image, and no release promises that a console of 0.8 runs on the database a console of 0.9 migrated.
 
 ## What was kept for a version before
 
-What the console or the command keeps only for a version of before, a column, a route or a field read where an older side sends it, is taken out once that version is no longer taken: by a migration, for what the database holds, in the release that raises the floor past it.
-What the move itself passes through is kept for one line more, with a comment where it stands that says which path needs it and when it goes:
+What the console or the command keeps only for a version of before, a column, a route or a field read where an older side sends it, stays for as long as an installation may move back to a release that uses it or the console takes a command that does ([stability.md](stability.md#an-installation)).
+So a migration takes away only what no release of its line and of the line before uses, and a route or a field goes in the three steps of [stability.md](stability.md#changing-something-covered).
+A comment where such a thing stands says which path needs it and when it goes.
 
-- **A runner or a command of the line before** is refused with `426` before what it sent is read, so nothing of a request or an answer is kept for it but the record of a session.
-  A session its runner has open is written to its end by that runner: `restTranscriptBatchInputSchema`, `restAgentSessionEndInputSchema`, the form of a picture and the session's answer are read and spoken as the line before does, for one line more.
+- **A command or a runner the console takes**, of its line or of a line next to it, reads and sends what the REST API keeps, held by the snapshot above.
+- **A runner the console no longer takes**, one of 0.8 at a console of 0.9 say, is refused with `426` before what it sent is read, so nothing of a request or an answer is kept for it but the record of a session.
+  A session it has open is written to its end by that runner: `restTranscriptBatchInputSchema`, `restAgentSessionEndInputSchema`, the form of a picture and the session's answer are read and spoken as the line before does.
   Where a line cannot, that runner's part of the record is refused and missing, and nothing else breaks.
-  A runner reads the version to install off the refusal, installs it and starts again on what the line before wrote to its machine: the credentials, its state, the desk's `runner.json`, and what it had not sent.
-  Each of those files is read as that line wrote it; the credentials file, which nothing rewrites until something new is kept, in its first shape too ([cli/signing-in.md](cli/signing-in.md)).
+  A runner reads the version to install off the refusal, installs it and starts again on what the release before wrote to its machine: the credentials, its state, the desk's `runner.json`, and what it had not sent.
+  Each of those files is read as that release wrote it; the credentials file, which nothing rewrites until something new is kept, in its first shape too ([cli/signing-in.md](cli/signing-in.md)).
 - **A page left open in a browser** names no version and is not refused: it goes on with the script it was loaded with until someone loads it again, which one opened on a version later than 0.8.0 asks for in its head.
   So an answer keeps every field that page's schemas ask for (`size` of a plugin's widget), and a request takes what it sends (`deciderId` of a decision asked).
   A page or a custom console of a version before 0.8.2 reads no list that holds an event of a kind it does not know, the notifications of a plugin's notice among them ([ADR-0337](../adr/decisions-and-notifications.md)): from that version on a kind is read as a word.

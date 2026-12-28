@@ -1,0 +1,154 @@
+# Spec: what a release keeps
+
+- Status: **In force from 0.9.0**, the first beta release, for every release whose major is 0.
+- Decided in [ADR-0339](../adr/repository.md), on the version of [ADR-0034](../adr/repository.md) and the rule of [ADR-0038](../adr/cli.md).
+  Held by the tests and the checks named under [how it is held](#how-it-is-held).
+
+The console is in beta.
+To whoever works a board with the command, runs an agent account, writes a plugin, calls the API or runs an installation, that means three things:
+
+1. Moving to the next release breaks nothing they use.
+2. What is going to change is said a release ahead, and the way it was keeps working meanwhile.
+3. An installation that moved to a release can move back to the one it ran before.
+
+This page says what that covers, how something covered is changed, and what stays free to change.
+Version 1.0.0 comes when the console adopts SkillCDN's, since the line of a version is SkillCDN's; this page then says what holds across a major.
+
+## What a version number says
+
+A version is SkillCDN's line, its major and minor, with a patch of the console's own ([ADR-0034](../adr/repository.md)): `0.9.4` is the fifth release of the console on SkillCDN 0.9.
+The package on npm and the image are released together, at that one version.
+There is no pre-release suffix: `0.9.0` is a beta release, and `latest`, on npm and on the image, names the newest one.
+
+| Step | Example | What it may do to something covered |
+|---|---|---|
+| A patch | `0.9.1` to `0.9.2` | Nothing. It mends and it adds. |
+| A line's first release | `0.9.6` to `0.10.0` | It may take away what a release of the line before announced ([changing something covered](#changing-something-covered)), and nothing else. |
+
+A line begins when the console adopts SkillCDN's next one, and what SkillCDN itself keeps from one release to the next is [its own promise](https://github.com/skillcdn/skillcdn/blob/main/docs/specs/stability.md).
+
+An addition is never a change in this sense, and each part below says what counts as one.
+So a program is written to pass over what it does not know: a field of an answer, a key of a file, a line printed for a reader.
+
+## What is covered
+
+### The REST API
+
+Under `/api/v1`, of [the REST API](rest.md): the routes and their methods, the parameters and what they mean, the fields of a request and of an answer with their types, and the status and the `code` of a refusal.
+A new route, a new field of a request that may be left out, a new field of an answer and a code for a condition that did not exist are additions.
+A field of an answer that takes one of a few words keeps to those words, and a field of a request keeps taking what it took: a word more in the first and a narrower bound on the second are changes, since the other side reads and writes by the schemas of its own release.
+
+### The `console` command
+
+Of [the command](cli.md): its commands and their forms, the options and what they mean, the exit codes, the variables it reads (`CONSOLE_URL`, `CONSOLE_TOKEN`, `CONSOLE_PROJECT`), and what `--json` prints, which is the console's answer and is kept as the REST answer is.
+The files it keeps are read by every later release as an earlier one wrote them: the logins in `skillcdn-console/credentials.json` under the configuration directory, and a directory's `.skillcdn-console.json` ([signing in](cli/signing-in.md)).
+A new command, a new form and a new option are additions.
+
+What is printed for a reader is not covered: the words of a listing, of a page of help and of a refusal, and every line on standard error.
+A program reads `--json` and the exit code, never the words.
+
+### An agent account's machine
+
+Of [the runner](runner.md), so that an account set up on a release is run by the next ([ADR-0220](../adr/runner.md)):
+
+- The keys of a desk's `runner.json` and the words each takes ([runner.json](runner/runner-json.md)), and the modules those keys name: the drivers, the wake sources and the services the package ships.
+  A new key that may be left out and a new module are additions.
+- What a runner left on its machine is where the next release goes on from: the sign-in, the desk with its files, its state and what it had not sent yet.
+- The service a setup wrote keeps starting the runner across an update ([ADR-0101](../adr/runner.md)).
+- The names of the console's own skills, which a desk's instructions and the help name.
+
+What a session is handed in words is not covered: its first words, the text of a wake, the instructions a new desk is written with, what a skill says.
+What a release asks an account set up before to do itself stands in the changelog behind `Agent accounts:`, and its runner hands it those words after the update ([versions](versions.md#the-changelogs-marks)).
+
+### Plugins
+
+Of [the contract of a plugin](plugins.md): the keys of the manifest `console-plugin.json`, the capabilities, the `pluginApi` a console serves, what `definePlugin` takes and the `ctx` a call is handed, what a frame may ask of the page over the bridge, the codes a call is refused with, and the `console-plugin` command.
+A new key that may be left out, a new capability, a new member of `ctx` and a new method of the bridge are additions.
+
+A plugin runs on the consoles its manifest's `console` range admits, and a console leaves off a plugin whose range does not admit it.
+`console-plugin init` writes that range to the end of the line the plugin is written on.
+So within a line a plugin that ran keeps running, and for the next line its author tries it against what that line's first release took away and publishes it with the range raised ([authoring](plugins/authoring.md)).
+
+How a plugin's page looks is not covered: its frame is handed the console's stylesheet as the console has it, whose parts change with the pages.
+So a plugin built on an earlier release keeps working, and may lose some of its look until it is built again on the release it runs on.
+
+### An installation
+
+Of [the contract for its operator](../../deploy/README.md):
+
+- The names and the meanings of the environment variables.
+  A new variable has a default under which the installation behaves as it did.
+- The roles of the image (`api`, `worker`, `migrate`, `verify`, `admin`), what each exits with, and the routes `GET /healthz` and `GET /readyz`.
+- **Moving up.**
+  An installation at any release since 0.9.0 moves to a later one by running `migrate` of the new release and then its roles.
+  One that passes over a line reads the changelog of the line it passed over: what that line announced is gone in the next.
+- **Moving back.**
+  An installation that moved up runs the release it ran before, 0.9.0 or later and of the same line or of the line before, on the database as it now is: a migration adds, and never takes away what such a release uses.
+  What the later release wrote and the earlier one does not know is left as it is.
+  Nothing is promised of going back to a release before 0.9.0.
+- What an installation holds stays, for as long as its settings keep it: its people with their tokens and sessions, the projects and what is on their boards, the documents and the files, the agent accounts with their secrets and their transcripts, and what its plugins keep.
+
+[Upgrading an installation](../../deploy/upgrading.md) is the procedure, with the backup that comes first.
+A plugin in the image is its author's: whether the plugin of before reads what a later one wrote is the plugin's to say.
+
+### The command and the console together
+
+From 0.9.0 a command and a console go together where their lines are the same or next to each other ([versions](versions.md#the-line-and-the-floors)).
+So the console of an installation moves to the next line, and back, while the commands on its people's and its agent accounts' machines stay where they are, and each of those follows when it does.
+Through the patches of a line a command that the console answered is answered by the next release, and a command goes on working with the consoles it worked with.
+A line's first release may ask for a newer command of the line before, no newer than the release that announced what the line takes away; a command older than that is refused with the line that updates it, and a runner that installs its own updates does.
+
+## Changing something covered
+
+Something covered is taken away, renamed or given another meaning in three steps.
+
+1. **A release announces it.**
+   Its changelog entry begins with `Deprecated:` and says what goes, what takes its place and in which release it goes; the page that describes the thing says the same where it describes it.
+   Where the thing can say so itself it does: the command on standard error, a role in its log at start.
+2. **Both ways work** in that release and in every later release of its line.
+3. **A line's first release takes it away**, the next one at the earliest.
+   Its changelog entry begins with `Breaking:` and says what to do.
+
+Three things come sooner than that.
+
+- **The mend of a fault** through which someone could read or do what was not theirs to, or could keep an installation from serving, is released at once, in a patch where that is the next release.
+  Its changelog entry begins with `Security:` and says what is different for someone who relied on how it was.
+- **What is forced from outside**: a git host, a messenger or an agent's product that ends what the console used of it.
+  It is announced as soon as it is known, and the entry of the release that follows it begins with `Forced:`.
+- **What a page marks as experimental** is not covered until the mark is gone.
+
+## What is not covered
+
+- The words written for a model or for a person, as said above: what the command prints for a reader, what a session is handed, what a skill says, the text of a notification.
+- The pages of the default UI: how they look, what they say, and their addresses.
+  A page that a specification or a skill sends a person to by its address keeps that address, or the address of before leads on to it.
+- The numbers a deployment sets or that are tuned from release to release: how many a page lists, how long something is kept, how large a file may be, how often a client may ask.
+  A bound that a schema puts on a field of a request is part of the REST API: it is widened, never narrowed.
+- What the package exports to a program that imports it.
+  Two parts are kept as the things they are the code of: the schemas, the routes and the client of `@skillcdn/console/api`, kept as the REST API is, and `@skillcdn/console/plugin` with the entry points under it, kept as the contract of a plugin is.
+  Everything else changes with the pages and the runner in any release: the components and `createConsole`, the language packs, the charts and the icons, the classes of the stylesheet, what `runCli` is handed, and the runner's modules.
+  A console of one's own names the version it is built on exactly, and moves to the next with the changelog open.
+- The tables of the database, the layout of the bucket and whatever else an installation keeps for itself: they are reached through the API and the roles.
+- How a deployment is run.
+  This page is about the software; whoever operates a console says what they promise of theirs.
+
+## How it is held
+
+- **What passes over the REST API** is every schema of the package, held to a snapshot both ways: what a side of an earlier release could no longer read or send fails `pnpm check` ([versions](versions.md#the-contract-held-to-a-snapshot)).
+  It is taken again where a floor moves, and until 0.9.0 is published another change of that release may take it again, under a changeset that begins `Breaking:`.
+- **The changelog's marks and the floors** are held by `pnpm check` ([ADR-0341](../adr/repository.md)): a changeset that begins `Breaking:` is refused unless a `minor` one, which begins a line, is pending beside it;
+  and a floor of the two sides is held to a version the rule of the lines takes, and refused where it is raised to the very version being made with no changeset that says it could not wait.
+- **A migration only adds.**
+  `pnpm check` passes the statements it knows to only add and refuses every other one, unless a comment above the statement answers for it; what takes something away comes only with the first release of a line ([ADR-0344](../adr/deploy.md)).
+- **A move between releases is tried on every change.**
+  CI moves an installation of the release before, with work in it, up to the image of the change, and where that release is 0.9.0 or later runs it again on the migrated database, which is the way back.
+- **A release is published** only from a commit whose checks passed: the release workflow waits for them before it packs ([ADR-0343](../adr/deploy.md)).
+
+## Where it is said, and where to ask
+
+- **What changed** in a release, for the package and the image alike, is in [the changelog](https://github.com/skillcdn/console/blob/main/packages/console/CHANGELOG.md), which the package carries, newest first: every entry that takes something away begins with `Breaking:`, and every announcement of one with `Deprecated:`.
+- **Fixes** go into the newest release, and an installation gets them by moving to it.
+  No older release is mended.
+- **A question** about using the console is asked in the help channels of [the community's chat](https://discord.gg/uJ5BQ89pqD) or by mail to [hi@skillcdn.ai](mailto:hi@skillcdn.ai), in English or in Korean.
+- **A defect** is reported as [an issue](https://github.com/skillcdn/console/issues), and anything that touches security privately, as [SECURITY.md](../../SECURITY.md) says.
+  [SUPPORT.md](https://github.com/skillcdn/console/blob/main/SUPPORT.md), at the repository's root, says what to bring.

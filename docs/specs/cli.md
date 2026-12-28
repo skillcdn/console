@@ -1,7 +1,8 @@
 # Spec: the command line
 
-- Status: **Draft.**
+- Status: **In force.**
   Version 1 is what an agent works the board with (Claude Code, Codex, any agent with a shell), what a person's own scripts and hooks use, and what serves a console of a person's own ([ADR-0014](../adr/cli.md)).
+  From 0.9.0 a release keeps its commands, options and exit codes, and not the words it prints for a reader ([stability.md](stability.md#the-console-command)).
 - The command is `console`, the `bin` of `@skillcdn/console` (`packages/console/src/cli/`): a thin client of the [REST API](rest.md) with no logic of its own ([ADR-0006](../adr/cli.md)).
   `@skillcdn/console/cli` exports `runCli(argv, io)`, the command as a function; the integration tests run it against the app with no socket.
 

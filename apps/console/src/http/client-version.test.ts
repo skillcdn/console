@@ -24,7 +24,11 @@ describe("the gate on the command's version", () => {
       version: "0.1.18",
       clientRange: ">=0.1.0 <0.2.0",
     });
-    expect(versionFactsOf("0.8.2").clientRange).toBe(">=0.8.2 <0.9.0");
+    // From 0.9.0 the line before and the line after are taken, and nothing before 0.9.0.
+    expect(versionFactsOf("0.8.3").clientRange).toBe(">=0.8.0 <0.9.0");
+    expect(versionFactsOf("0.9.3").clientRange).toBe(">=0.9.0 <0.11.0");
+    expect(versionFactsOf("0.10.1").clientRange).toBe(">=0.9.0 <0.12.0");
+    expect(versionFactsOf("0.10.1", { atLeast: "0.9.4" }).clientRange).toBe(">=0.9.4 <0.12.0");
     expect(versionFactsOf("1.4.2").clientRange).toBe(">=1.3.0 <1.6.0");
     expect(versionFactsOf("1.4.2", { atLeast: "1.4.1" }).clientRange).toBe(">=1.4.1 <1.6.0");
     expect(() => versionFactsOf("0.0.0-dev")).toThrow("not one");
@@ -72,6 +76,19 @@ describe("the gate on the command's version", () => {
     const newer = await request("/api/v1/me", "skillcdn-console/0.2.0");
     expect(newer.status).toBe(426);
     expect(((await newer.json()) as { error: { code: string } }).error.code).toBe("client.too_new");
+    // From 0.9.0 a command of the line before or after the console's is answered, and one two
+    // lines away, or of before 0.9.0, is not (ADR-0038).
+    const first = gated("0.9.2");
+    expect((await first("/api/v1/me", "skillcdn-console/0.10.4")).status).toBe(200);
+    expect((await first("/api/v1/me", "skillcdn-console/0.11.0")).status).toBe(426);
+    const gone = await first("/api/v1/me", "skillcdn-console/0.8.3");
+    expect(gone.status).toBe(426);
+    expect(gone.headers.get("console-client-range")).toBe(">=0.9.0 <0.11.0");
+    const next = gated("0.10.0");
+    expect((await next("/api/v1/me", "skillcdn-console/0.9.0")).status).toBe(200);
+    expect((await next("/api/v1/me", "skillcdn-console/0.11.9")).status).toBe(200);
+    expect((await next("/api/v1/me", "skillcdn-console/0.8.3")).status).toBe(426);
+    expect((await next("/api/v1/me", "skillcdn-console/0.12.0")).status).toBe(426);
     const later = gated("1.4.2");
     expect((await later("/api/v1/me", "skillcdn-console/1.3.0")).status).toBe(200);
     expect((await later("/api/v1/me", "skillcdn-console/1.5.9")).status).toBe(200);
@@ -94,8 +111,8 @@ describe("the gate on the command's version", () => {
       expect(taken.status, path).toBe(200);
       // It still says which version the console is, which the runner installs.
       expect(taken.headers.get("console-version"), path).toBe("0.9.0");
-      // A command newer than the console sends what the console may not know.
-      expect((await request(path, "skillcdn-console/0.10.0", method)).status, path).toBe(426);
+      // A command newer than the console takes sends what the console may not know.
+      expect((await request(path, "skillcdn-console/0.11.0", method)).status, path).toBe(426);
     }
     for (const [method, path] of [
       // What the four are asked by is theirs alone: no reading of the events, nothing else done

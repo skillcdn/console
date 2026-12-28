@@ -95,7 +95,7 @@ For a change to a plugin that is there, read the pages of the phases it touches;
 - A page reaches the console through the bridge alone: a frame has no network and no WebRTC, and the console serves each script of the bundle with a line before it, so that a source map is a line out.
   A page that needs WebRTC asks for `outbound:webrtc`, optional where the plugin can go without it, whose reach an administrator reads before consenting: any address, from each person's browser, and no camera or microphone with it ([ADR-0066](/docs/adr/plugin-frames.md)).
 - Nothing is published, tagged for an install or installed without the person's word; the install is the deployment's release, planned and started by its people, never by this skill.
-- The specification wins: a field, a bound or a refusal is as [docs/specs/plugins.md](/docs/specs/plugins.md) says; the plugin is rebuilt against the console it runs on, since before 1.0 the plugin API moves with the console's line.
+- The specification wins: a field, a bound or a refusal is as [docs/specs/plugins.md](/docs/specs/plugins.md) says; through a line of the console a plugin that ran keeps running, and for the next line it is tried against that line's first release and published again, since its `console` range ends with a line ([docs/specs/stability.md](/docs/specs/stability.md)).
 
 ## Terms
 

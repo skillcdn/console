@@ -5,7 +5,9 @@ Read this page before you write a changeset, work beside another agent, land a p
 
 ## Changesets
 
-A changeset is `patch` within a line of SkillCDN, its entry starting with `Breaking:` where it changes what exists; `minor` only to adopt the next line of SkillCDN; never `major` while the major is 0 ([ADR-0034](../adr/repository.md)).
+A changeset is `patch` within a line of SkillCDN; `minor` only to adopt the next line of SkillCDN; never `major` while the major is 0 ([ADR-0034](../adr/repository.md)).
+A patch takes away nothing a release keeps ([stability.md](../specs/stability.md)): what goes is announced with an entry that begins `Deprecated:` and taken away in a line's first release with one that begins `Breaking:`, which `pnpm check` refuses while no `minor` is pending;
+`Security:` and `Forced:` begin what could not wait.
 What an agent account set up before must do itself for the version is a paragraph or a list item there that begins `Agent accounts:`, written to the account, what is to be done first and whole and what explains it after,
 in a paragraph that begins `Why:` ([ADR-0205](../adr/runner.md)),
 which its runner hands it after the update ([ADR-0187](../adr/runner.md)).

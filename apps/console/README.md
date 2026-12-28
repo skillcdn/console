@@ -366,7 +366,7 @@ pnpm --filter @skillcdn/console-app run generate --name <what-changed>
 # review the SQL in migrations/, run the tests, commit schema and migration together
 ```
 
-Migrations follow expand, then contract, across separate releases: a release never removes what the previous one reads.
+Migrations follow expand, then contract, a line apart: a migration takes away nothing that a release of its own line or of the line before reads or writes, so that an installation runs the release it ran before on the database as it now is ([what a release keeps](../../docs/specs/stability.md#an-installation)).
 From 0.9.0 on `pnpm check` holds each new one to it ([ADR-0344](../../docs/adr/deploy.md)): within a line of versions a migration only adds, and a statement that changes rows says above itself why the release before runs on them, `-- backfill: <reason>`.
 What takes something away, or binds what a release before writes, waits for the first release of the next line, and names the release that stopped needing it: `-- contract: since <release>, <reason>`.
 A constraint over nothing but the columns a release adds is an addition; what the check refuses and passes is said at the head of `scripts/check-migrations.mjs`.

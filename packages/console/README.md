@@ -8,10 +8,11 @@
   <a href="https://github.com/skillcdn/console/blob/main/LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-3a6dd4"></a>
 </p>
 
-**Pre-1.0.**
+**In beta.**
+From 0.9.0 a release keeps what its users rely on, the command, the REST API, an agent account's machine and the contract of a plugin, and what it exports beside those changes with the pages: [what a release keeps](https://github.com/skillcdn/console/blob/main/docs/specs/stability.md) says which is which, and a console built on the components names the version it is built on exactly.
 Published from `main` by the release workflow, from changesets, through the registry's trusted publishing ([ADR-0007](https://github.com/skillcdn/console/blob/main/docs/adr/repository.md)).
 The version's major and minor are SkillCDN's, the one version of the main repository's packages the console is built on, and its patch the console's own:
-`@skillcdn/console` 0.9.x is the console for SkillCDN 0.9, and the changelog says what each release changed, first as `Breaking:` where it changed what existed ([ADR-0034](https://github.com/skillcdn/console/blob/main/docs/adr/repository.md)).
+`@skillcdn/console` 0.9.x is the console for SkillCDN 0.9, and the changelog says what each release changed: behind `Breaking:` what a line's first release took away, and behind `Deprecated:` what a release announced a line ahead ([ADR-0034](https://github.com/skillcdn/console/blob/main/docs/adr/repository.md)).
 The package carries it (`CHANGELOG.md`):
 what an agent account set up before a version does itself for it stands there behind `Agent accounts:`, and the account's runner hands it those words after the update ([ADR-0187](https://github.com/skillcdn/console/blob/main/docs/adr/runner.md)).
 All three layers are here, and the command: the contract of the REST API, the components, the composition of the default console, and `console`, what an agent works the board with.
@@ -70,7 +71,7 @@ const { items } = await client.project("web").tasks({ state: "ready" });
   A claim that is repeated while a person approves elsewhere (`claimPackTokenConnection`, `claimWorkspacePackTokenConnection`, `claimConnection`) is said once it waits no more, not at every asking.
   With `userAgent`, every request names the client: the command sends `skillcdn-console/<version>`, by which the console holds it to the versions it takes ([ADR-0025](https://github.com/skillcdn/console/blob/main/docs/adr/cli.md));
   `me()` answers the console's version and that range as `console`, and the `compat` module (`parseVersion`, `compareVersions`, `judgeClient`, `clientRange`, `commonRange`, `judgeConsole`, `consoleRange`, `userAgentOf`, `clientVersionOf`, the headers `VERSION_HEADER` and `CLIENT_RANGE_HEADER`, `CLIENT_POLICY`, the oldest command a console answers,
-  by which the package narrows the common rule and never widens it, and `CONSOLE_AT_LEAST`, the oldest console the command works with; within a line of SkillCDN the two go together whatever the patch, and a release that changes what passes between them raises the floors, ADR-0038) is exported for a console or a script that compares itself with it.
+  by which the package narrows the common rule and never widens it, and `CONSOLE_AT_LEAST`, the oldest console the command works with; from 0.9.0 the two go together where their lines of SkillCDN are the same or next to each other, whatever the patch, and a floor moves only at a line's first release, ADR-0038) is exported for a console or a script that compares itself with it.
   With `token`, a token a person made on their Agents page, every request carries `Authorization: Bearer` and no cookie:
   how a script or a console of a person's own acts as that person, configuring included (`createProject`, `updatePerson`, a project's `update`, `setIcon`, `addMember`, `updateMember` and `removeMember`, `createCategory`, `updateCategory` and `removeCategory`), within the person's own roles;
   only the tokens themselves and the approval of a connection are a session's, except that a token gives itself up with `giveUpToken` ([ADR-0021](https://github.com/skillcdn/console/blob/main/docs/adr/sign-in.md)).

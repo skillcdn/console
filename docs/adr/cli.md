@@ -28,14 +28,16 @@ Rejected: a floor with no common rule, which drifts from the contract; asking th
 Rejected for the record: a file on the runner's machine, sent by the runner started next, which leaves an agent's transcript on a disk and is lost with it.
 Spec: [rest.md](../specs/rest.md), "Conventions"; [versions.md](../specs/versions.md), "What every answer says".
 
-## ADR-0038: Within a line the command and the console go together, and a release that breaks raises a floor
+## ADR-0038: A command and a console of lines next to each other go together, and a floor moves at a line's first release
 
-Before 1.0 the common rule is the line: a command and a console of one major and minor, SkillCDN's line (ADR-0034), go together whatever the patch; from 1.0, the console's major and a minor within one, either way.
-Each side names the oldest version of the other it works with (`CLIENT_POLICY`, `CONSOLE_AT_LEAST`) and judges the other on every request: the console refuses a command below its floor or of another line (ADR-0025), and the command a console below its own, before acting on what it answered.
-A release that changes what passes between them raises the floor of the side it breaks for in the same change, under a changeset that begins `Breaking:`; any other release within the line leaves both floors alone.
-`pnpm check` holds each floor to the line.
-Why: most releases change the pages, the server or the skills and nothing the command reads or sends, so holding the command to the console's patch makes every agent's machine update at every deployment, though only the release that breaks needs it.
-Rejected: a number of patches of grace, wrong on exactly the release that breaks; features negotiated per request, too much for a contract one command reads; a command that reads a missing field as nothing, which hides the break; a breaking change as a minor, since the minor is SkillCDN's line.
+From 0.9.0 the common rule is two lines: a command and a console go together where their lines, SkillCDN's (ADR-0034), are the same or next to each other within one major, whatever the patch.
+Neither takes anything before 0.9.0, and a version before it goes by its line alone, as it did.
+Each side names the oldest version of the other it works with (`CLIENT_POLICY`, `CONSOLE_AT_LEAST`) and judges the other on every request: the console refuses a command below its floor or outside those lines (ADR-0025), and the command a console below its own.
+A floor stays through the patches of a line and moves at a line's first release, to a release of the line before, under a changeset that begins `Breaking:`; sooner only with a mend that cannot wait (ADR-0339).
+`pnpm check` holds each floor to the rule (ADR-0341).
+Why: a console and the commands on its machines never move in one moment, so a console that refuses the line before makes every move of a line a sitting at every machine, and the way back another;
+most releases change nothing the command reads or sends.
+Rejected: the line alone, which held through alpha; every older command taken, which keeps what was taken away for ever; a number of patches of grace, wrong on exactly the release that breaks; features negotiated per request, too much for one command; a command that reads a missing field as nothing, which hides the break.
 Spec: [versions.md](../specs/versions.md), "The line and the floors".
 
 ## ADR-0043, ADR-0130: The REST contract is held to a snapshot taken at the floors
@@ -45,7 +47,7 @@ The contract between the command and the console is every REST schema of the pac
 An addition the other side can ignore passes.
 The change that moves a floor takes the snapshot again, and floors that differ from the snapshot's fail the check until it does.
 What the check does not catch stays the author's care: a route or a field of a request the command relies on, an older console's answer the command now refuses for its value, a change of meaning behind an unchanged shape.
-Why: nothing else holds the contract to the floors, so a floor forgotten ships as a patch and fails an agent's command after the deploy, on an answer it can report and cannot mend; and within a line a command meets older consoles as a matter of course.
+Why: nothing else holds the contract to the floors, so a floor forgotten ships as a patch and fails an agent's command after the deploy, on an answer it can report and cannot mend; and a command meets older consoles as a matter of course.
 Rejected: comparing TypeScript types, since what passes is JSON and the schemas are what both sides parse; a snapshot of example answers, one shape where a schema shows every one; failing on every change, additions included, which would be noise; a mark of the version each field came with, since the floors say the versions.
 Spec: [versions.md](../specs/versions.md), "The contract, held to a snapshot".
 
