@@ -34,7 +34,13 @@ import process from "node:process";
 import { type Awake, holdAwake } from "../runner/awake.js";
 import type { HomeFiles } from "../runner/browser-home.js";
 import { type AskFraming, createFramingAsk } from "../runner/framing.js";
-import { LOAD_LOOK_MS, type LoadLook, MAX_LISTING_BYTES } from "../runner/load.js";
+import {
+  type CoreTimes,
+  LOAD_LOOK_MS,
+  type LoadLook,
+  linuxCores,
+  MAX_LISTING_BYTES,
+} from "../runner/load.js";
 import { createLoadLook } from "../runner/load-look.js";
 import { createRun, createSpawn } from "../runner/process.js";
 import type { Scratch } from "../runner/registry.js";
@@ -373,20 +379,7 @@ export function createRunnerHost(
         everyUnheld(ms, run);
       },
       cores: () => availableParallelism(),
-      // Every core's time since the machine started, as the runtime reads it from the system.
-      times: () => {
-        const all = cpus();
-        if (all.length === 0) {
-          return undefined;
-        }
-        let busy = 0;
-        let idle = 0;
-        for (const { times } of all) {
-          busy += times.user + times.nice + times.sys + times.irq;
-          idle += times.idle;
-        }
-        return { busy, idle };
-      },
+      times: () => coreTimes(process.platform, readNow),
       load: () => loadavg()[0] ?? Number.NaN,
       memory: () => totalmem(),
       free: () => freemem(),
@@ -570,6 +563,32 @@ export function readNow(path: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Every core's time since the machine started, all of them together: on Linux as the system's
+ * own count says it, whole, and elsewhere, or where that file is not there, as the runtime
+ * does, which leaves out what a Linux kernel did for the network.
+ */
+export function coreTimes(
+  platform: string,
+  read: (path: string) => string | undefined,
+): CoreTimes | undefined {
+  const said = platform === "linux" ? linuxCores(read("/proc/stat") ?? "") : undefined;
+  if (said !== undefined) {
+    return said;
+  }
+  const all = cpus();
+  if (all.length === 0) {
+    return undefined;
+  }
+  let busy = 0;
+  let idle = 0;
+  for (const { times } of all) {
+    busy += times.user + times.nice + times.sys + times.irq;
+    idle += times.idle;
+  }
+  return { busy, idle };
 }
 
 /**

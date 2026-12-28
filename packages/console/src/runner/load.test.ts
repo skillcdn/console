@@ -7,6 +7,7 @@ import {
   type Listing,
   lastingOf,
   lastingWords,
+  linuxCores,
   linuxMemory,
   linuxTimes,
   listedOfAccount,
@@ -476,9 +477,41 @@ describe("the work a machine's cores did between two looks", () => {
     expect(busyBetween(undefined, now, 8)).toBeNull();
     expect(busyBetween(now, undefined, 8)).toBeNull();
     expect(busyBetween(now, now, 8)).toBeNull();
-    expect(busyBetween({ busy: 900, idle: 100 }, now, 8)).toBeNull();
+    // Either part by itself, where the other went on for longer.
+    expect(busyBetween({ busy: 600, idle: 100 }, now, 8)).toBeNull();
+    expect(busyBetween({ busy: 100, idle: 600 }, now, 8)).toBeNull();
     expect(busyBetween({ busy: 100, idle: 100 }, now, null)).toBeNull();
     expect(busyBetween({ busy: Number.NaN, idle: 100 }, now, 8)).toBeNull();
+  });
+});
+
+describe("what a Linux machine's cores did, by the system's own count (ADR-0349)", () => {
+  /** The file as Linux writes it: all cores on its first line, in hundredths of a second, then each. */
+  const said = (line: string): string =>
+    `${line}\ncpu0 9 9 9 9 9 9 9 9 0 0\nintr 5 0 0\nctxt 7\nbtime 1700000000\n`;
+
+  it("is at work all that was not idle and waited for no disk, the kernel's work for the network among it", () => {
+    // Its own programs, those that give way, the kernel, idle, a disk waited for, what the
+    // devices asked for, the network and its like, and what another machine on the same
+    // hardware took. What it did for machines it runs itself is in the first two already.
+    expect(linuxCores(said("cpu  3000 200 1000 50000 700 30 3170 40 900 100"))).toEqual({
+      busy: 74_400,
+      idle: 507_000,
+    });
+    // An older system names fewer, and what it names is all there is.
+    expect(linuxCores(said("cpu  3000 200 1000 50000"))).toEqual({ busy: 42_000, idle: 500_000 });
+  });
+
+  it("is nothing where the file does not say it", () => {
+    for (const line of [
+      "",
+      "cpu",
+      "cpu  3000 200 1000",
+      "cpu  3000 x 1000 50000 0",
+      "cpu0 1 2 3 4 5 6 7 8",
+    ]) {
+      expect(linuxCores(said(line))).toBeUndefined();
+    }
   });
 });
 
@@ -923,6 +956,40 @@ describe("a look at the machine, by its system", () => {
     // Ten cores did eight seconds of work in the two since the listing before, of the twenty
     // they could: three hundredths of a core over the five minutes.
     expect((await look()).load.account.cpu).toBe(3);
+  });
+
+  it("holds a Mac's stretch to what the cores did in it as well (ADR-0349)", async () => {
+    // A process that began since, whose line says more work than all ten cores did.
+    const said: Record<string, string> = { "/bin/ps": MAC };
+    const mac = machineOf("darwin", said);
+    const look = createLoadLook(mac.machine);
+    await look();
+    mac.tick(300_000, 1);
+    said["/bin/ps"] = `${MAC}  900   710  10240       00:01   0:40.00 /usr/local/bin/node\n`;
+    // The ten cores did thirty seconds of work in the five minutes.
+    expect((await look()).load.account.cpu).toBe(10);
+  });
+
+  it("begins a look's own stretch with the look, and not with the timer's last turn (ADR-0349)", async () => {
+    const files: Record<string, string> = {
+      "/proc/meminfo": "MemAvailable: 1024 kB\n",
+      "/proc/700/stat": stat(700, 1, 1200, 0, 5000),
+    };
+    const linux = machineOf("linux", { ps: "502 700 1 61440 02:10:05 00:00:12 node\n" }, files);
+    const look = createLoadLook(linux.machine);
+    await look();
+    const between = linux.timers[0]?.run ?? (() => undefined);
+    // A turn of the timer, and another account's nine seconds of work before the next look.
+    linux.tick(WORK_EVERY_MS, 0);
+    between();
+    await settled();
+    linux.tick(900, 100);
+    await look();
+    // The runner is handed forty seconds that no listing saw. The cores did three since the
+    // look, and twelve since the timer's turn: one hundredth of a core over the five minutes.
+    linux.tick(300_000, 0.1);
+    files["/proc/700/stat"] = stat(700, 1, 1200, 4000, 5000);
+    expect((await look()).load.account.cpu).toBe(1);
   });
 
   it("holds root's figure to what the cores did as well: another account's login is handed to it whole at its end (ADR-0349)", async () => {

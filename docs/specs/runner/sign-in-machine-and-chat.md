@@ -27,7 +27,8 @@ A page of [the runner's specification](../runner.md), beside [A session's life](
   On a Mac and on Linux the account's processes are read from the system's own listing, `ps -U <uid> -o pid=,ppid=,rss=,etime=,time=,comm=` (`/bin/ps` on a Mac), and the machine's memory from `/usr/bin/vm_stat` and `/usr/sbin/sysctl -n vm.swapusage` on a Mac, where free to use is the free pages, the pages that hold files and the purgeable ones,
   which the system gives up without swapping ([ADR-0298](../../adr/runner-service.md)), or the free, the inactive and the speculative pages where the listing names no file-backed pages, and from `/proc/meminfo` on Linux, where it is `MemAvailable`;
   the cores, the load and the memory there is are the runtime's.
-  The work of all the cores is read from the times the runtime keeps for each core, what it spent at work against what it spent idle between two looks, with no program run; it is `null` on the first look and where the times do not read.
+  The work of all the cores is what they spent at work against what they spent idle between two looks, read with no program run; it is `null` on the first look and where the times do not read.
+  On Linux the first line of `/proc/stat` says it, all but idle and waiting for a disk being work; elsewhere, or where that file does not say it, the times the runtime keeps for each core, which leave out what a Linux kernel does for the network.
   Each program is run with no shell, with `LC_ALL=C`, within five seconds and a megabyte, and what it prints is read as text someone else wrote, 5,000 lines at the most, a line that does not read let go.
   On Windows nothing is run: the system's listing of one account's processes takes the better part of a minute there, so the account's figures are `null`, with the load and the swap, and the cores and the memory are the runtime's.
   An administrator reads the machines on the Agents page, under the accounts, where there is more than one or agent accounts share one, by one account of its system or by several:
@@ -47,11 +48,12 @@ A page of [the runner's specification](../runner.md), beside [A session's life](
   A look that fails says nothing but a line of the runner's log, and one whose figures are outside what the console takes is not said on, since a heartbeat is refused whole.
   The work done is the processor time the account's processes used since the look before, in hundredths of one core and no more than the machine has cores, so the first look says none ([ADR-0349](../../adr/runner-service.md)).
   It is counted from each listing to the next: what a process in both used since, all of what one that began since has used, and nothing of one listed for the first time that began before the listing before, which is counted from then on.
-  No stretch between two listings counts for more than the machine's cores did from the beginning of the one listing to the end of the other, whoever's work that was, as the runtime says it;
-  nor for more than they could do, which alone holds it where the runtime says nothing of what they did.
+  No stretch between two listings counts for more than the machine's cores did from the beginning of the one listing to the end of the other, whoever's work that was, by the count the machine's own figure goes by;
+  nor for more than they could do, which alone holds it where nothing says what they did.
+  A Linux kernel counts its cores by its ticks, and one in a virtual machine misses some, so an account that does nearly all of its machine's work may read a little low there, by about a twentieth as measured.
   A process is the one that held its number before where it has run for longer than the time between, or says the same start in the system's own count.
   Between two looks the runner lists the account's processes again every two seconds, for that count alone and with nothing else read, one listing at a time;
-  it takes none while all the cores together did less than a quarter of one core's work since its timer last fired, which the runtime says with no program run,
+  it takes none while all the cores together did less than a quarter of one core's work since its timer last fired, which is read with no program run,
   and after a listing for which the system read more than 250 processes it lets its timer pass once for every 250 more, since a listing costs the machine by the processes read for it:
   measured on Linux, about 10 ms of one core where the machine has some fifty processes and 35 ms where it has five hundred and fifty, so about a hundredth of one core while the cores are at work and nothing while they rest.
   A listing that does not read at all, as where the system's `ps` knows neither form or does not answer in its time, is taken for the longest that is read: the next is tried twenty turns of the timer later, and not at every turn.

@@ -22,7 +22,7 @@ import type { Duplex } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prepareBrowserHome } from "../runner/browser-home.js";
 import { restRunnerHeartbeatInputSchema } from "../schemas.js";
-import { createRunnerHost, everyUnheld, readNow } from "./runner-host.js";
+import { coreTimes, createRunnerHost, everyUnheld, readNow } from "./runner-host.js";
 
 // The word to stop, as the runner's host hears it: a signal, or the end of the process that
 // keeps the runner running, where the runner was told which that is.
@@ -327,6 +327,26 @@ describe("the runner's host", () => {
     } finally {
       await rm(desk, { recursive: true, force: true });
     }
+  });
+
+  it("says what the cores did by Linux's own count, and by the runtime's where there is none (ADR-0349)", () => {
+    const asked: string[] = [];
+    const file = (path: string): string => {
+      asked.push(path);
+      return "cpu  3000 200 1000 50000 700 30 3170 40 0 0\n";
+    };
+    expect(coreTimes("linux", file)).toEqual({ busy: 74_400, idle: 507_000 });
+    expect(asked).toEqual(["/proc/stat"]);
+    // A system that shows no such file, or one that says nothing of its cores: the runtime's.
+    for (const said of [undefined, "intr 5\n"]) {
+      const times = coreTimes("linux", () => said);
+      expect(times?.busy).toBeGreaterThan(0);
+      expect(times?.idle).toBeGreaterThan(0);
+    }
+    // No other system has the file, and none is asked for it.
+    asked.length = 0;
+    expect(coreTimes("darwin", file)?.idle).toBeGreaterThan(0);
+    expect(asked).toEqual([]);
   });
 
   // A link to a folder takes an administrator, or a mode for developers, on Windows, whose

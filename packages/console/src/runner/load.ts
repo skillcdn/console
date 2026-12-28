@@ -461,6 +461,25 @@ export interface CoreTimes {
 }
 
 /**
+ * The time the cores of a Linux machine spent, by the system's own count of it: the first line
+ * of `/proc/stat`, all of them together. Idle is what they were idle or waited for a disk, and
+ * at work is everything else, so that nothing the system names is left out: the runtime does
+ * not say what the kernel did for the network, which many a system counts as the work of the
+ * process it was done under. Nothing where the file does not say it.
+ */
+export function linuxCores(text: string): CoreTimes | undefined {
+  const line = /^cpu +(\d{1,15}(?: +\d{1,15}){3,9})\s*\n/.exec(text.slice(0, 4096))?.[1];
+  if (line === undefined) {
+    return undefined;
+  }
+  // Its programs, those that give way, the kernel, idle, waiting for a disk, and four more; what
+  // follows is the time of machines it runs itself, which is in the first two already.
+  const spent = line.split(/ +/, 8).map((field) => Number(field) * LINUX_TICK_MS);
+  const idle = (spent[3] ?? 0) + (spent[4] ?? 0);
+  return { busy: spent.reduce((sum, part) => sum + part, 0) - idle, idle };
+}
+
+/**
  * The time a machine's cores spent between two moments, at work and idle. Nothing where either
  * moment gave none, where no time passed, or where a count ran backwards: a count that stands
  * still is of a system that shows none of it.

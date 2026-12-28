@@ -25,7 +25,7 @@ import {
 // A look at the machine (ADR-0293, ADR-0298), by the system the runner is on: the account's
 // processes from the system's own listing on a Mac and on Linux, the machine's memory from the
 // system's own files and tools, and what the runtime knows everywhere, the work of the cores
-// among it. On Windows the listing of one
+// among it but on Linux, whose own file counts it whole. On Windows the listing of one
 // account's processes takes the system the better part of a minute, so nothing is said of the
 // account there, and of the machine what the runtime knows. Each program is given a few
 // seconds and is run with no shell; one that does not answer leaves its figures unsaid.
@@ -62,7 +62,11 @@ export interface LoadMachine {
    */
   every?(ms: number, run: () => void): void;
   cores(): number;
-  /** The time the machine's cores spent since it started, at work and idle; nothing where the runtime says none. */
+  /**
+   * The time the machine's cores spent since it started, at work and idle; nothing where
+   * nothing says it. At work is all that is not idle, the kernel's own work for the network
+   * among it, since each process's own time has that in it: no work is said beyond this.
+   */
   times(): CoreTimes | undefined;
   /** The load of the last minute, as the system averages it. */
   load(): number;
