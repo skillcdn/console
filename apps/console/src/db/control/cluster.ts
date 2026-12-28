@@ -252,6 +252,11 @@ export interface DatabaseRights {
    * on it: with one held so, or as the owner, it could let in whom it likes.
    */
   readonly ownRoleGrants: boolean;
+  /**
+   * Whether a drop of it was cut short: the server lets nobody in and changes nothing of it any
+   * more, and only drops it again.
+   */
+  readonly halfDropped: boolean;
 }
 
 /** Every database of the server, as the catalogue has it: any role reads their names, and what `PUBLIC` holds on each. */
@@ -265,8 +270,9 @@ export async function readDatabases(
     template: boolean;
     public_connects: boolean;
     own_role_grants: boolean;
+    half_dropped: boolean;
   }>(
-    sql`select d.datname as name, pg_get_userbyid(d.datdba) as owner, d.datallowconn as allows_connections, d.datistemplate as template, exists (select 1 from aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a where a.grantee = 0 and a.privilege_type = 'CONNECT') as public_connects, exists (select 1 from aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a join pg_roles r on r.oid = a.grantee where r.rolname = d.datname and a.is_grantable) as own_role_grants from pg_database d order by 1`,
+    sql`select d.datname as name, pg_get_userbyid(d.datdba) as owner, d.datallowconn as allows_connections, d.datistemplate as template, exists (select 1 from aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a where a.grantee = 0 and a.privilege_type = 'CONNECT') as public_connects, exists (select 1 from aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a join pg_roles r on r.oid = a.grantee where r.rolname = d.datname and a.is_grantable) as own_role_grants, d.datconnlimit = -2 as half_dropped from pg_database d order by 1`,
   );
   return new Map(
     rows.map((row) => [
@@ -278,6 +284,7 @@ export async function readDatabases(
         template: row.template,
         publicConnects: row.public_connects,
         ownRoleGrants: row.own_role_grants,
+        halfDropped: row.half_dropped,
       },
     ]),
   );
@@ -519,16 +526,19 @@ async function holdWorkspaceRoles(
 }
 
 /**
- * Whether the database of a workspace's name is there. One that is neither the control
+ * The database of a workspace's name, where it is there. One that is neither the control
  * database's role's nor the workspace's own is nobody's the console made, and is left as it is.
  */
-async function ownDatabase(control: ControlDatabase, name: string): Promise<boolean> {
+async function ownDatabase(
+  control: ControlDatabase,
+  name: string,
+): Promise<DatabaseRights | undefined> {
   const there = (await readDatabases(control)).get(name);
   const { user } = await readControlServer(control);
   if (there !== undefined && there.owner !== name && there.owner !== user) {
     throw new ClusterRefusal("the workspace's database is another role's", undefined, undefined);
   }
-  return there !== undefined;
+  return there;
 }
 
 /**
@@ -544,7 +554,9 @@ export async function shutWorkspaceDatabase(control: ControlDatabase, name: stri
       db.execute(sql`alter role ${roleNamed(role)} with nologin`),
     );
   }
-  if (await ownDatabase(control, name)) {
+  const database = await ownDatabase(control, name);
+  // One whose drop was cut short is shut for good, and the server refuses to change it.
+  if (database !== undefined && !database.halfDropped) {
     await holdWorkspaceRoles(control, roles);
     await made("the workspace's database could not be shut", () =>
       db.execute(sql`alter database ${named(name)} allow_connections false`),
@@ -555,9 +567,10 @@ export async function shutWorkspaceDatabase(control: ControlDatabase, name: stri
 /**
  * Drops a workspace's database, ending every session that is open in it. One that is a
  * superuser's is not the control database's role's to end, and the server's refusal says so.
+ * Safe to run again after one that was cut short.
  */
 export async function dropWorkspaceDatabase(control: ControlDatabase, name: string): Promise<void> {
-  if (await ownDatabase(control, name)) {
+  if ((await ownDatabase(control, name)) !== undefined) {
     await holdWorkspaceRoles(control, await readWorkspaceRoles(control, name));
     await made("the workspace's database could not be dropped", () =>
       controlDrizzleOf(control).execute(sql`drop database ${named(name)} with (force)`),

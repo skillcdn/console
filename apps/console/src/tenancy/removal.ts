@@ -5,6 +5,7 @@ import type { WorkspacesConfig } from "../config/config.js";
 import { recordOperatorAct } from "../db/control/audit.js";
 import { type ControlDatabase, createControlDatabase } from "../db/control/client.js";
 import {
+  ClusterRefusal,
   dropWorkspaceDatabase,
   dropWorkspaceRoles,
   readDatabases,
@@ -32,8 +33,21 @@ import { REGISTRY_REFRESH_EVERY_MS } from "./registry.js";
 // run that stopped anywhere is finished by running it again, and a workspace is said deleted
 // only once nothing of it is found. Nothing it holds is read.
 
-/** How long one statement of it may take: a large database is dropped file by file. */
+/**
+ * How long one statement of it may take: a large database is dropped file by file, and a drop
+ * waits for whoever is signing in (`HELD_UP`), which the server bounds by itself.
+ */
 const STATEMENT_MS = 600_000;
+
+/** How long the server may take to let its session in: an operator waits for it, and no request does. */
+const CONNECT_MS = 15_000;
+
+/** How long the server may take to drop the database before it is said what it may be waiting for. */
+const DROP_SAID_AFTER_MS = 5_000;
+
+/** What keeps every drop at a server waiting, whichever database it is of and forced or not. */
+const HELD_UP =
+  "one connection anywhere at the server that has begun to sign in and not ended it holds up every drop there, until the server ends it (authentication_timeout, a minute unless it is set)";
 
 export type RemovalStep = "state" | "sessions" | "database" | "roles" | "files" | "row";
 
@@ -96,6 +110,7 @@ export async function removeWorkspace(
     ca: config.database.ca,
     maxConnections: 1,
     statementTimeoutMs: STATEMENT_MS,
+    connectTimeoutMs: CONNECT_MS,
     applicationName: `${APP_NAME}-admin`,
   });
   try {
@@ -192,7 +207,15 @@ async function takeAway(
     const shutAt = Date.now();
     await after("sessions");
     step = "database";
-    await dropWorkspaceDatabase(server, name);
+    const saying = setTimeout(
+      () => logger.info({ slug }, `waiting for the server to drop the database: ${HELD_UP}`),
+      DROP_SAID_AFTER_MS,
+    );
+    try {
+      await dropWorkspaceDatabase(server, name);
+    } finally {
+      clearTimeout(saying);
+    }
     await after("database");
     step = "roles";
     roles = await dropWorkspaceRoles(server, name);
@@ -259,7 +282,8 @@ async function takeAway(
       refused: false,
     };
   } catch (error) {
-    const why = wordsOf(error);
+    const canceled = error instanceof ClusterRefusal && error.sqlState === "57014";
+    const why = `${wordsOf(error)}${canceled && step === "database" ? `: ${HELD_UP}` : ""}`;
     await recordOperatorAct(control, {
       act: "workspace delete",
       workspaceId: row.id,
@@ -267,13 +291,10 @@ async function takeAway(
       detail: { slug, step, said: why },
       now,
     });
-    const still = await leftAtServer(server, name).catch(() => []);
+    // A server that does not answer now says nothing of what is left there, and neither does this.
+    const still = await leftAtServer(server, name).catch(() => ["what the server has of it"]);
     return {
-      said: `${slug} is being deleted, and served to nobody: it stopped at its ${step}: ${why}. ${
-        still.length === 0
-          ? "Its files and its row are"
-          : `${still.join(", ")}, its files and its row are`
-      } still to go. Run the same words again once that is mended`,
+      said: `${slug} is being deleted, and served to nobody: it stopped at its ${step}: ${why}. Still to go: ${[...still, "its files and its row"].join(", ")}. Run the same words again once that is mended`,
       refused: true,
     };
   }

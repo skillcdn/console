@@ -259,6 +259,18 @@ describe("an export that is refused", () => {
       refused: true,
       said: "no workspace is called nobody: admin workspace list says which there are",
     });
+    // A secret that was written out and that no record tells of is taken back.
+    const server = new Client({ connectionString: inRows.adminUrlOf(inRows.controlDatabase) });
+    await server.connect();
+    try {
+      await server.query("alter table operator_audit rename to operator_audit_away");
+      await expect(say(inRows, "export", "kept", "--to", join(out, "kept.env"))).rejects.toThrow(
+        /operator_audit/,
+      );
+    } finally {
+      await server.query("alter table operator_audit_away rename to operator_audit");
+      await server.end();
+    }
     // Two secrets open it while a rotation lasts, and one line carries one.
     expect(await say(inRows, "rotate", "kept")).toMatchObject({ refused: false });
     expect(await say(inRows, "export", "kept", "--to", join(out, "kept.env"))).toEqual({

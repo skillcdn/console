@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { connect, type Socket } from "node:net";
 import process from "node:process";
 import { Client } from "pg";
 import { pino } from "pino";
@@ -6,6 +8,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { createBucketStore } from "../adapters/bucket.js";
 import { listOperatorActs } from "../db/control/audit.js";
 import { createControlDatabase } from "../db/control/client.js";
+import { readDatabases } from "../db/control/cluster.js";
 import { findWorkspaceRow, type WorkspaceRow } from "../db/control/workspaces.js";
 import { bucketEnvironment, ensureBucket, keysUnder, testBucket } from "../testing/bucket.js";
 import { deploymentOf } from "../testing/workspaces.js";
@@ -114,6 +117,30 @@ async function found(row: WorkspaceRow): Promise<string[]> {
   }
   places.push(...(await keysUnder(at, `${files}${row.blobPrefix}`)));
   return places;
+}
+
+/**
+ * A connection that stands in the middle of its sign-in: the server asked for its password, and
+ * waits. Every drop at the server waits with it, the other test files' too: a few seconds at most.
+ */
+async function signingInAt(address: string): Promise<Socket> {
+  const url = new URL(address);
+  const words = Buffer.from(
+    `user\0${decodeURIComponent(url.username)}\0database\0${url.pathname.slice(1)}\0\0`,
+  );
+  const packet = Buffer.alloc(8 + words.length);
+  packet.writeInt32BE(packet.length, 0);
+  packet.writeInt32BE(3 << 16, 4);
+  words.copy(packet, 8);
+  const socket = connect(Number(url.port || 5432), url.hostname);
+  socket.on("error", () => {});
+  socket.write(packet);
+  const [answered] = (await once(socket, "data")) as [Buffer];
+  // "R" is about signing in, and any number but 0 after its length asks for something.
+  if (answered[0] !== "R".charCodeAt(0) || answered.readInt32BE(5) === 0) {
+    throw new Error("the server asked for no password");
+  }
+  return socket;
 }
 
 /** The lines of the operator's record are the one thing that names a workspace once it is gone. */
@@ -320,6 +347,48 @@ describe("taking a workspace away", () => {
     expect(beyondTheRecord(await found(row))).toEqual([]);
   }, 180_000);
 
+  it("goes on with a database whose drop was cut short, and says what holds one up while it waits", async () => {
+    const { databaseName } = await deployment.make("held-up");
+    const lines: string[] = [];
+    const telling = pino({ level: "info" }, { write: (line: string) => lines.push(line) });
+    const { admin } = deployment;
+    // Somebody who began to sign in, at another database, and never answers for the password.
+    const signingIn = await signingInAt(deployment.adminUrlOf("postgres"));
+    try {
+      const cut = remove("held-up");
+      await expect
+        .poll(async () => {
+          const { rows } = await admin.query<{ canceled: boolean }>(
+            "select pg_cancel_backend(pid) as canceled from pg_stat_activity where query ilike $1 and wait_event = 'ProcSignalBarrier'",
+            [`drop database "${databaseName}"%`],
+          );
+          return rows;
+        })
+        .toEqual([{ canceled: true }]);
+      expect(await cut).toEqual({
+        refused: true,
+        said: "held-up is being deleted, and served to nobody: it stopped at its database: the workspace's database could not be dropped: the database answered 57014, canceling statement due to user request: one connection anywhere at the server that has begun to sign in and not ended it holds up every drop there, until the server ends it (authentication_timeout, a minute unless it is set). Still to go: its database, 1 role, its files and its row. Run the same words again once that is mended",
+      });
+      // The server lets nobody into it any more, and refuses every change of it but its drop.
+      expect((await readDatabases(deployment.control)).get(databaseName)?.halfDropped).toBe(true);
+      expect(await say("check")).toMatchObject({
+        refused: false,
+        said: expect.stringContaining(
+          "held-up is being taken away, and served to nobody: its database and 1 role, its files and its row are left: admin workspace delete held-up --confirm held-up goes on with it",
+        ),
+      });
+      const again = remove("held-up", { logger: telling });
+      await expect
+        .poll(() => lines.join(""), { timeout: 20_000 })
+        .toContain("waiting for the server to drop the database: one connection anywhere");
+      signingIn.destroy();
+      expect(await again).toMatchObject({ refused: false });
+    } finally {
+      signingIn.destroy();
+    }
+    expect((await readDatabases(deployment.control)).has(databaseName)).toBe(false);
+  }, 120_000);
+
   it("says what it could not take away and ends as a rollout that left one behind, then goes on", async () => {
     const row = await deployment.make("stuck");
     await furnish(row);
@@ -334,7 +403,7 @@ describe("taking a workspace away", () => {
       const stopped = await remove("stuck");
       expect(stopped.refused).toBe(true);
       expect(stopped.said).toMatch(
-        /^stuck is being deleted, and served to nobody: it stopped at its roles: the workspace's role could not be dropped: the database answered 2BP01, .*\. 1 role, its files and its row are still to go\. Run the same words again once that is mended$/,
+        /^stuck is being deleted, and served to nobody: it stopped at its roles: the workspace's role could not be dropped: the database answered 2BP01, .*\. Still to go: 1 role, its files and its row\. Run the same words again once that is mended$/,
       );
       expect((await listOperatorActs(deployment.control, 1))[0]).toMatchObject({
         act: "workspace delete",
@@ -350,7 +419,7 @@ describe("taking a workspace away", () => {
       config: deployment.configWith({ S3_BUCKET: `${at.bucket}-nowhere` }),
     });
     expect(lost.said).toContain(
-      "it stopped at its files: blob_store.bucket_not_found, there is no such bucket at the endpoint. Its files and its row are still to go",
+      "it stopped at its files: blob_store.bucket_not_found, there is no such bucket at the endpoint. Still to go: its files and its row.",
     );
     expect(lost.refused).toBe(true);
     expect(await remove("stuck")).toMatchObject({ refused: false });

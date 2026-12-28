@@ -763,6 +763,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   It is served to nobody from the first step on; then its sessions end, and its database, its roles, its files in the bucket and its row go, in that order.
   With a bucket it takes about two minutes: a file a request was still writing when the workspace was shut is looked for once the last such request must have ended.
   What it cannot take away it says, and ends with `1`: mend what it names and run the same words again, as after a run that was stopped, until it says the workspace deleted.
+  One connection anywhere at the server that has begun to sign in and not ended it holds up every drop of a database there, until the server ends it (`authentication_timeout`, a minute unless you set it): the step waits longer than that, and its log says what for.
   Until then `admin workspace list` and `check` say it is being taken away, and what is left of it.
   - **What is left** is the operator's record, which nothing rewrites: one line of the deletion with the workspace's id and the moment, and the lines before it, which hold its short name and its host.
     The console reaches nothing else: the backups you keep of the server and of the bucket, a bucket's older versions of an object where it keeps versions, and a log you send elsewhere hold what they held until you let them go.
