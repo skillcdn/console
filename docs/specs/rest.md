@@ -72,6 +72,9 @@ Read the conventions below, then the page of the resource at hand.
   Of a command older than the range one thing is taken: the record of a session its runner has open, the four requests to `/api/v1/agents/me/sessions/<id>` its runner makes ([rest/agent-transcript.md](rest/agent-transcript.md)).
   The command holds the console to a floor of its own the same way, and refuses a console below it itself, as `console.outdated`, in this same form.
   A request that names no command, a browser's, a script's, is held to nothing.
+- Where the deployment bounds how much of a process a workspace takes ([ADR-0366](../adr/workspaces.md)), any request may be answered `429` with `request.limited`, before anything is done for it, and `retry-after`: the seconds, 1 to 3600, until one like it is let in.
+  Asked sooner it is refused again; asked then, it is the request it was, since nothing of it was done.
+  A read costs one point, a write five and the few heavy routes twenty, of what [the deployment sets](../../deploy/README.md#how-much-of-a-process-a-workspace-may-take).
 - Request bodies are JSON, at most 256 KiB, and parsed once with the package's input schema.
   Text is trimmed where it is a line, bounded everywhere (`MAX_TITLE_LENGTH` and the rest of `@skillcdn/console/api`), and refused where it holds a character the console takes in no text ([ADR-0358](../adr/documents-and-files.md)):
   a control character, half of a character, or one that is not shown, a space of no width, a mark of direction or a tag among them.

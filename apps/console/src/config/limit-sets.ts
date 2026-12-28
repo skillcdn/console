@@ -25,11 +25,34 @@ const SET_NAME = /^[a-z][a-z0-9-]{0,39}$/;
  * points a minute and how many more may come at once after a pause, the requests in flight
  * together, and the milliseconds of answering in a minute.
  */
-export interface Protect {
+export interface ProtectFigures {
   readonly pointsPerMinute: number;
   readonly burst: number;
   readonly atOnce: number;
   readonly busyMsPerMinute: number;
+}
+
+/**
+ * What a set says under `protect` (ADR-0366): the workspace's figures, and under `credential`
+ * those of each credential of it, and of each address that presents none the console knows.
+ */
+export interface Protect extends ProtectFigures {
+  /** Left out: half of the workspace's, as `eachOf` says. */
+  readonly credential?: ProtectFigures | undefined;
+}
+
+/** What each credential is held to: what the set says, or half of the workspace's, never under 1. */
+export function eachOf(protect: Protect): ProtectFigures {
+  if (protect.credential !== undefined) {
+    return protect.credential;
+  }
+  const half = (whole: number): number => Math.max(1, Math.ceil(whole / 2));
+  return {
+    pointsPerMinute: half(protect.pointsPerMinute),
+    burst: half(protect.burst),
+    atOnce: half(protect.atOnce),
+    busyMsPerMinute: half(protect.busyMsPerMinute),
+  };
 }
 
 /** One named set: the bounds it says, and what it lets a workspace take of a process, where it says. */
@@ -46,12 +69,20 @@ export const BOUND_NAMES = Object.keys(DEFAULT_QUOTAS) as readonly (keyof Quotas
 
 const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 
-const protectSchema = z.strictObject({
+const figuresSaid = {
   pointsPerMinute: z.number().int().min(1).max(10_000_000),
   /** Left out: as many as a minute's points. */
   burst: z.number().int().min(1).max(10_000_000).optional(),
   atOnce: z.number().int().min(1).max(100_000),
   busyMsPerMinute: z.number().int().min(1).max(600_000_000),
+};
+const credentialSchema = z.strictObject(figuresSaid);
+const protectSchema = z.strictObject({ ...figuresSaid, credential: credentialSchema.optional() });
+
+/** The figures as they hold: a burst left out is a minute's points. */
+const whole = ({ burst, ...said }: z.infer<typeof credentialSchema>): ProtectFigures => ({
+  ...said,
+  burst: burst ?? said.pointsPerMinute,
 });
 
 /** A name a refusal may repeat: a key somebody typed, short and of letters, never a value. */
@@ -142,11 +173,15 @@ export function parseLimitSets(
       const guarded = protectSchema.safeParse(protectSaid);
       if (!guarded.success) {
         problems.push(
-          `${name}: protect must say pointsPerMinute, atOnce and busyMsPerMinute as whole numbers of 1 or more, and may say burst`,
+          `${name}: protect must say pointsPerMinute, atOnce and busyMsPerMinute as whole numbers of 1 or more, and may say burst, and the same under credential`,
         );
         continue;
       }
-      protect = { ...guarded.data, burst: guarded.data.burst ?? guarded.data.pointsPerMinute };
+      const { credential, ...workspace } = guarded.data;
+      protect = {
+        ...whole(workspace),
+        ...(credential === undefined ? {} : { credential: whole(credential) }),
+      };
     }
     sets.set(name, { quotas: parsed.quotas, protect });
   }

@@ -28,6 +28,7 @@ export interface Answer {
   readonly body?: unknown;
   /** A file in place of a body, and what its headers say of it. */
   readonly file?: Uint8Array;
+  /** The headers of a file, or what an answer says in its headers beside the console's own. */
   readonly headers?: Readonly<Record<string, string>>;
 }
 
@@ -77,7 +78,7 @@ export function fakeConsole(table: Record<string, Answer | Answer[]>, says: Says
     }
     return new Response(answer.body === undefined ? null : JSON.stringify(counted(answer.body)), {
       status: answer.status ?? 200,
-      headers,
+      headers: { ...headers, ...answer.headers },
     });
   };
   return {

@@ -1,5 +1,12 @@
 import type { WorkspacesConfig } from "../config/config.js";
-import { BOUND_NAMES, DEFAULT_LIMIT_SET, limitsOf, ownBoundsOf } from "../config/limit-sets.js";
+import {
+  BOUND_NAMES,
+  DEFAULT_LIMIT_SET,
+  eachOf,
+  limitsOf,
+  ownBoundsOf,
+  type ProtectFigures,
+} from "../config/limit-sets.js";
 import { recordOperatorAct } from "../db/control/audit.js";
 import type { ControlDatabase } from "../db/control/client.js";
 import {
@@ -65,8 +72,11 @@ export function limitsSaid(config: WorkspacesConfig, row: WorkspaceRow, now: Dat
     ...boundLines(held.quotas, "  "),
   ];
   if (held.protect !== undefined) {
+    const said = (of: ProtectFigures): string =>
+      `${of.pointsPerMinute} points (${of.burst} at once after a pause), ${of.atOnce} requests in flight, ${of.busyMsPerMinute} ms of answering`;
     lines.push(
-      `  of one process in a minute: ${held.protect.pointsPerMinute} points (${held.protect.burst} at once after a pause), ${held.protect.atOnce} requests in flight, ${held.protect.busyMsPerMinute} ms of answering`,
+      `  of one process in a minute: ${said(held.protect)}`,
+      `  and each credential of it: ${said(eachOf(held.protect))}`,
     );
   }
   if (held.own !== undefined) {

@@ -13,6 +13,16 @@ import {
 import { beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
 import { formDeclaredBy } from "./http/form.js";
+import {
+  BEFORE_SIGN_IN,
+  BY_THE_METHOD_ASKED,
+  FILES,
+  HEAVY,
+  placed,
+  routeName,
+  PROBES as UNCOUNTED,
+  WAITING,
+} from "./http/points.js";
 import { declaredBy } from "./http/query.js";
 import { eventsDeclaredBy } from "./http/stream.js";
 import { apiOf, errorOf, fromPages } from "./testing/api.js";
@@ -203,6 +213,34 @@ describe("the surface of the API", () => {
       ],
       [...routes, ...parameters].sort(),
     );
+  });
+});
+
+describe("what a request costs of what a workspace's limits let through (ADR-0366)", () => {
+  it("is said of every route: a read or a write by its method, or a place in the one file that names the rest", () => {
+    // A route that takes every method, or one that stands before the routes, is in no class by
+    // its method: it is named in `http/points.ts`, or this fails.
+    expect(h.app.routes.length).toBeGreaterThan(200);
+    expect(h.app.routes.filter((route) => !placed(route)).map(routeName)).toEqual([]);
+  });
+
+  it("names only routes there are, in the lists of that file", () => {
+    const registered = new Set(h.app.routes.map(routeName));
+    const named = [
+      ...UNCOUNTED,
+      ...BY_THE_METHOD_ASKED,
+      ...HEAVY,
+      ...FILES,
+      ...WAITING,
+      ...BEFORE_SIGN_IN,
+    ];
+    expect(named.length).toBeGreaterThan(20);
+    // The ticket's route stands only behind a front door (ADR-0362), and the files of the pages
+    // only where a build of them is served: this console has neither.
+    const elsewhere = ["GET /*", `GET ${AUTH_ROUTES.ticket}`];
+    expect(named.filter((name) => !registered.has(name))).toEqual(elsewhere);
+    // No name twice: a route is counted one way.
+    expect(new Set(named).size).toBe(named.length);
   });
 });
 

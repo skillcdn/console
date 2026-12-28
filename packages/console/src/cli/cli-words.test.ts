@@ -9,6 +9,23 @@ import { cliAt, fakeConsole, IN, memoryNotices, ORIGIN, pageOf, refusalOf } from
 // The command's own words: its help, what it does not understand, and the versions it goes with.
 
 describe("the console command", () => {
+  it("says when to try again, where the console refused a request as one too many (ADR-0366)", async () => {
+    const limited = (retryAfter: string | undefined) => {
+      const { refuses } = fakeConsole({
+        [`GET ${IN}/tasks/1`]: {
+          ...refusalOf(429, "request.limited", "Too many requests in a short time."),
+          ...(retryAfter === undefined ? {} : { headers: { "retry-after": retryAfter } }),
+        },
+      });
+      return refuses;
+    };
+    const said = (hint: string) =>
+      new RegExp(`^request\\.limited: Too many requests in a short time\\.\n.*${hint}\n$`);
+    await limited("12")("task 1", said("Try again in 12 seconds\\."), { exit: EXIT.failed });
+    await limited("1")("task 1", said("Try again in 1 second\\."), { exit: EXIT.failed });
+    await limited(undefined)("task 1", said("Try again in a moment\\."), { exit: EXIT.failed });
+  });
+
   it("says how it is used, and refuses what it does not understand", async () => {
     const { cli } = fakeConsole({});
     const whole = await cli("", { env: {} });

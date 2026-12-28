@@ -13,6 +13,7 @@ import type { RunnerHost } from "./runner-host.js";
 import { ME, PERSON, WHEN } from "./testing/board.js";
 import {
   type Answer,
+  cliAt,
   fakeConsole,
   harness,
   MISSING,
@@ -1206,6 +1207,53 @@ describe("the runner on the command line (ADR-0085)", () => {
       product: { driver: "claude", name: "Claude Code", version: null, tried: false },
       offers: { models: ["opus", "sonnet", "haiku", "fable"], steer: true, resume: true },
     });
+  });
+
+  it("asks the console nothing until the seconds it named are over, where it refused a request as one too many (ADR-0366)", async () => {
+    const beat = "PUT /api/v1/agents/me/runner";
+    const { fetch } = fakeConsole(
+      {
+        "GET /api/v1/me": { body: MIRA },
+        "GET /api/v1/agents/me/secrets": { body: { items: [] } },
+        "GET /api/v1/agents/me/listens": NO_LISTENS,
+        ...settingsOf(),
+        [beat]: {
+          ...refusalOf(429, "request.limited", "Too many requests in a short time."),
+          headers: { "retry-after": "120", "console-version": "0.9.0" },
+        },
+      },
+      // What else a runner asks as it goes on is not this test's.
+      { unlisted: true },
+    );
+    // A clock of the test's: every pause of the runner's passes at once, and moves it.
+    let at = Date.UTC(2031, 0, 1);
+    const asked: { readonly key: string; readonly at: number }[] = [];
+    const stop = Promise.withResolvers<void>();
+    const run = await cliAt(
+      async (url, init) => {
+        asked.push({ key: `${init?.method ?? "GET"} ${url.replace(ORIGIN, "")}`, at });
+        if (asked.some((one) => one.key.startsWith("GET /api/v1/agents/me/signals/stream"))) {
+          stop.resolve();
+        }
+        return fetch(url, init);
+      },
+      "runner",
+      {
+        now: () => at,
+        sleep: async (ms) => {
+          at += ms;
+        },
+        runner: host({ untilStopped: () => stop.promise }),
+      },
+    );
+    expect(run.out()).toContain(
+      "the console did not take the first heartbeat (request.limited); the runner goes on",
+    );
+    const refused = asked.findIndex((one) => one.key === beat);
+    const after = asked.slice(refused + 1);
+    // It went on: the stream of its signals was asked for, and no sooner than the console said.
+    expect(after.map((one) => one.key)).toContain("GET /api/v1/agents/me/signals/stream?after=0");
+    expect(Math.min(...after.map((one) => one.at)) - (asked[refused]?.at ?? 0)).toBe(120_000);
   });
 
   it("hands a driver whose product works elsewhere the session the account's settings name, and a folder of its own for its calls (ADR-0383)", async () => {

@@ -114,6 +114,7 @@ project.pack_token_refused 400
 project.too_many 409
 project.too_many_bytes 409
 request.invalid 400
+request.limited 429
 request.too_large 413
 run.not_found 404
 run.not_yours 403

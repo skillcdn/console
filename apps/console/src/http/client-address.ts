@@ -40,6 +40,29 @@ export function normalizeAddress(address: string): string {
   return mapped?.[1] !== undefined && isIP(mapped[1]) === 4 ? mapped[1] : address;
 }
 
+/**
+ * What an address is counted as, where requests are counted by it (ADR-0366): an IPv4 address
+ * as itself, and an IPv6 one as its network of 64 bits, since that much is handed to one client,
+ * which asks from as many addresses of it as it likes. Anything else is given back as it is.
+ */
+export function networkOf(address: string): string {
+  if (isIP(address) !== 6) {
+    return address;
+  }
+  const groupsOf = (part: string | undefined): string[] =>
+    part === undefined || part === "" ? [] : part.split(":");
+  const [front, back] = (address.split("%")[0] ?? "").split("::");
+  const before = groupsOf(front);
+  const after = groupsOf(back);
+  // An IPv4 address written at the end stands for two groups.
+  const written = before.length + after.length + (address.includes(".") ? 1 : 0);
+  const all = [...before, ...Array<string>(Math.max(0, 8 - written)).fill("0"), ...after];
+  return `${all
+    .slice(0, 4)
+    .map((group) => Number.parseInt(group, 16).toString(16))
+    .join(":")}::/64`;
+}
+
 /** One entry of a forwarding header: an address, optionally in brackets or with a port. */
 function parseForwardedEntry(entry: string): string | undefined {
   const text = entry.trim();

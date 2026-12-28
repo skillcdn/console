@@ -13,6 +13,7 @@ export const REFUSALS = {
   not_found: 404,
   "request.invalid": 400,
   "request.too_large": 413,
+  "request.limited": 429,
   "client.outdated": 426,
   "client.too_new": 426,
   "auth.required": 401,

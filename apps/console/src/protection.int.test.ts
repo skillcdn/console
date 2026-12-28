@@ -1,0 +1,276 @@
+import { AUTH_ROUTES, REST_ROUTES, VERSION_HEADER } from "@skillcdn/console/api";
+import { beforeAll, describe, expect, it } from "vitest";
+import type { Protect } from "./config/limit-sets.js";
+import { apiOf, bearer, boardOf, errorOf, fromPages } from "./testing/api.js";
+import { createFixtureProvider } from "./testing/fixture-provider.js";
+import { createHarness, type Harness, type HarnessOptions } from "./testing/harness.js";
+
+// What a workspace's set lets through of one process where it names `protect` (ADR-0366), asked
+// of the app as a request reaches it: the refusal and what it carries, the probes that are never
+// counted, a credential and the workspace held apart, what is asked before sign-in counted by
+// its address, and what a flood of refusals leaves in the log. The arithmetic of the three
+// figures is held by `http/protection.test.ts`. One database, a console with no `protect` and
+// one with, whose clock the test moves; the describes run in order. Needs PostgreSQL.
+
+const OPTIONS: HarnessOptions = {
+  providers: [createFixtureProvider("gh")],
+  listed: ["alice", "bob"],
+  admins: ["alice"],
+};
+/** A console whose set names no `protect`: where everybody signs in, uncounted. */
+const h = boardOf(process.env.TEST_DATABASE_URL, OPTIONS);
+
+/** Ten points at once for the workspace and six for each credential, one more of each a second. */
+const PROTECT = {
+  pointsPerMinute: 60,
+  burst: 10,
+  atOnce: 8,
+  busyMsPerMinute: 600_000,
+  credential: { pointsPerMinute: 60, burst: 6, atOnce: 8, busyMsPerMinute: 600_000 },
+};
+let at = Date.now();
+/** Long enough for every meter to stand as new, and for nobody to be remembered. */
+const rest = () => {
+  at += 600_000;
+};
+/** The same board behind a set that names `protect`. */
+let guarded: Harness;
+/** The same, where one request at once is let through and the pages are served. */
+let single: Harness;
+
+let alice: string;
+let bob: string;
+let token: string;
+const ALICE_AT = "203.0.113.1";
+const BOB_AT = "203.0.113.2";
+
+beforeAll(async () => {
+  const held = (protect: Protect, more?: HarnessOptions) =>
+    createHarness(h.testDatabase, {
+      ...OPTIONS,
+      ...more,
+      clock: { now: () => new Date(at) },
+      limits: { protect },
+    });
+  guarded = held(PROTECT);
+  const one = { pointsPerMinute: 600, burst: 600, atOnce: 1, busyMsPerMinute: 600_000 };
+  single = held(
+    { ...one, credential: one },
+    {
+      web: {
+        files: 1,
+        respond: async (request) =>
+          new URL(request.url).pathname.startsWith("/api/") ? undefined : new Response("a file"),
+      },
+    },
+  );
+  alice = await h.signIn("alice");
+  bob = await h.signIn("bob");
+  token = await apiOf(h).tokenOf(alice, "ci");
+});
+
+const read = (headers: Record<string, string>, peer: string, path: string = REST_ROUTES.me) =>
+  guarded.request(path, { headers }, { peer });
+
+/** Asks until one is refused: how many were let through, and the refusal. */
+const untilRefused = async (once: () => Promise<Response>) => {
+  for (let through = 0; through < 40; through += 1) {
+    const answer = await once();
+    if (answer.status === 429) {
+      return { through, refused: answer };
+    }
+  }
+  throw new Error("nothing was refused in forty requests");
+};
+
+describe("a console whose set names no protect", () => {
+  it("counts nothing", async () => {
+    for (let n = 0; n < 40; n += 1) {
+      expect((await h.request(REST_ROUTES.me, { headers: { cookie: alice } })).status).toBe(200);
+    }
+  });
+});
+
+describe("a request over what the workspace's set lets through", () => {
+  it("is refused with 429 request.limited and the seconds to ask again in", async () => {
+    rest();
+    const { through, refused } = await untilRefused(() => read({ cookie: alice }, ALICE_AT));
+    expect(through).toBe(6);
+    expect(await errorOf(refused)).toBe("request.limited");
+    expect(refused.headers.get("retry-after")).toBe("1");
+    expect(refused.headers.get("cache-control")).toBe("no-store");
+    // An answer of the API as any other: it says the console's version.
+    expect(refused.headers.get(VERSION_HEADER)).not.toBeNull();
+    // A second later one more is let in, and no more.
+    at += 1000;
+    expect((await read({ cookie: alice }, ALICE_AT)).status).toBe(200);
+    expect((await read({ cookie: alice }, ALICE_AT)).status).toBe(429);
+  });
+
+  it("says how long a write is away, which costs five", async () => {
+    rest();
+    const write = () =>
+      guarded.request(
+        `${REST_ROUTES.notifications}/read`,
+        {
+          method: "POST",
+          headers: { ...fromPages(alice), "content-type": "application/json" },
+          body: "{}",
+        },
+        { peer: ALICE_AT },
+      );
+    expect((await write()).status).not.toBe(429);
+    const refused = await write();
+    expect(refused.status).toBe(429);
+    // One point is left of six, and four more are four seconds away.
+    expect(refused.headers.get("retry-after")).toBe("4");
+  });
+
+  it("never counts a probe", async () => {
+    rest();
+    await untilRefused(() => read({ cookie: alice }, ALICE_AT));
+    for (let n = 0; n < 30; n += 1) {
+      expect((await guarded.request("/healthz", {}, { peer: ALICE_AT })).status).toBe(200);
+      expect((await guarded.request("/readyz", {}, { peer: ALICE_AT })).status).toBe(200);
+    }
+  });
+});
+
+describe("the requests at once", () => {
+  const together = (path: string, method = "GET") =>
+    Promise.all(
+      Array.from({ length: 5 }, () =>
+        single.request(path, { method, headers: { cookie: alice } }, { peer: ALICE_AT }),
+      ),
+    ).then((answers) => answers.map((answer) => answer.status).sort());
+
+  it("are held for the API, and not for the files a page is made of, which it asks for together", async () => {
+    rest();
+    // One is let through, and it ends; the others come while it is being answered.
+    expect(await together(REST_ROUTES.me)).toEqual([200, 429, 429, 429, 429]);
+    expect(await together("/assets/page.js")).toEqual([200, 200, 200, 200, 200]);
+    expect(await together("/assets/page.js", "HEAD")).toEqual([200, 200, 200, 200, 200]);
+  });
+});
+
+describe("a credential and its workspace", () => {
+  it("are held apart: a person's own bound, then everybody's", async () => {
+    rest();
+    expect((await untilRefused(() => read({ cookie: alice }, ALICE_AT))).through).toBe(6);
+    // Bob has six of his own, and the workspace four left of its ten.
+    expect((await untilRefused(() => read({ cookie: bob }, BOB_AT))).through).toBe(4);
+  });
+
+  it("count a person's token as another credential than their session", async () => {
+    rest();
+    expect((await untilRefused(() => read({ cookie: alice }, ALICE_AT))).through).toBe(6);
+    expect((await untilRefused(() => read(bearer(token), ALICE_AT))).through).toBe(4);
+  });
+});
+
+describe("what presents no credential the console knows", () => {
+  it("is counted by its address, and takes nothing from the workspace", async () => {
+    rest();
+    let made = 0;
+    const { through } = await untilRefused(() => {
+      made += 1;
+      return read(bearer(`made-up-${made}`), "198.51.100.40");
+    });
+    expect(through).toBe(6);
+    // Another address has its own six, and a member all of theirs.
+    expect((await read(bearer("made-up"), "198.51.100.41")).status).toBe(200);
+    expect((await untilRefused(() => read({ cookie: alice }, ALICE_AT))).through).toBe(6);
+    expect((await untilRefused(() => read({ cookie: bob }, BOB_AT))).through).toBe(4);
+  });
+
+  it("is held by its address at every route asked before sign-in, a member's session with it or not", async () => {
+    rest();
+    const json = { "content-type": "application/json" };
+    const before: readonly [string, number, (peer: string, more?: object) => Promise<Response>][] =
+      [
+        [
+          "a sign-in's start",
+          6,
+          (peer, more) =>
+            guarded.request(AUTH_ROUTES.login("gh"), { headers: { ...more } }, { peer }),
+        ],
+        [
+          "a sign-in's return",
+          6,
+          (peer, more) =>
+            guarded.request(AUTH_ROUTES.callback("gh"), { headers: { ...more } }, { peer }),
+        ],
+        [
+          "a setup's or an invitation's code",
+          6,
+          (peer, more) =>
+            guarded.request(`${REST_ROUTES.setup}/ABCD-EFGH`, { headers: { ...more } }, { peer }),
+        ],
+        [
+          "a connection begun",
+          1,
+          (peer, more) =>
+            guarded.request(
+              REST_ROUTES.connect,
+              { method: "POST", headers: { ...json, ...more }, body: "{}" },
+              { peer },
+            ),
+        ],
+        [
+          "a connection claimed",
+          1,
+          (peer, more) =>
+            guarded.request(
+              `${REST_ROUTES.connect}/claim`,
+              { method: "POST", headers: { ...json, ...more }, body: '{"secret":"none"}' },
+              { peer },
+            ),
+        ],
+      ];
+    let n = 0;
+    for (const [what, letThrough, ask] of before) {
+      n += 1;
+      const peer = `198.51.100.${n}`;
+      expect((await untilRefused(() => ask(peer))).through, what).toBe(letThrough);
+      // A member's session presented with it is counted no other way.
+      expect((await ask(peer, { cookie: alice })).status, what).toBe(429);
+      // Another address has its own.
+      expect((await ask(`198.51.100.${n + 100}`)).status, what).not.toBe(429);
+    }
+    // And nothing of all that was the workspace's.
+    expect((await untilRefused(() => read({ cookie: alice }, ALICE_AT))).through).toBe(6);
+    expect((await untilRefused(() => read({ cookie: bob }, BOB_AT))).through).toBe(4);
+  });
+});
+
+describe("a flood of refusals", () => {
+  it("is one line of the log a minute, with a count, and no line of the access log each", async () => {
+    rest();
+    const from = guarded.logs.length;
+    for (let n = 0; n < 60; n += 1) {
+      await read({ cookie: alice }, ALICE_AT);
+      await read(bearer(token), ALICE_AT);
+    }
+    const written = guarded.logs.slice(from);
+    const said = written.filter((line) => String(line.msg).includes("request.limited"));
+    expect(said).toHaveLength(1);
+    // What was let through is in the access log as ever; what was refused is not.
+    expect(written.filter((line) => line.msg === "request" && line.status === 200)).toHaveLength(
+      10,
+    );
+    expect(written.filter((line) => line.status === 429)).toEqual([]);
+    // A minute later the next refusal says how many there were.
+    at += 60_000;
+    await untilRefused(() => read({ cookie: alice }, ALICE_AT));
+    const later = guarded.logs
+      .slice(from)
+      .filter((line) => String(line.msg).includes("request.limited"));
+    expect(later).toHaveLength(2);
+    // All of the minute before were the workspace's: each credential had a point left.
+    expect(later[1]?.refused).toEqual({ workspace: 109, credential: 1, address: 0 });
+    // Nothing of a credential is in any line.
+    const all = JSON.stringify(guarded.logs);
+    expect(all).not.toContain(token);
+    expect(all).not.toContain(alice.slice(alice.indexOf("=") + 1));
+  });
+});

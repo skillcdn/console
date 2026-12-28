@@ -98,7 +98,9 @@ src/
                  request), client-address.ts (trusted proxies and forwarding headers),
                  client-version.ts (the command held to the versions the console takes, ADR-0025),
                  workspace.ts (the workspace as the API answers it), quotas.ts (how much of the
-                 board a workspace, a project, a task or a person holds at once), pictures.ts and
+                 board a workspace, a project, a task or a person holds at once), points.ts and
+                 protection.ts (what a request costs by its route, and how much of the process a
+                 workspace, a credential or an address may take, ADR-0366), pictures.ts and
                  kept-pictures.ts (a picture from elsewhere read through the console and kept a
                  while, ADR-0048, and the pictures the console keeps itself); the agent accounts'
                  routes: agents-rest.ts (the accounts and what their supervisors send them,
@@ -281,8 +283,9 @@ Whom a request is made as is part of what a test of a permission says, so it is 
 
 - Unit tests next to the code: the config module, the client address, the listener and its shutdown, the skills of the board, the deployment's side of the packs, and the packs served from this machine, read from an invented pack in a directory of the run's own.
 - `src/http/app.int.test.ts` runs the app of the `api` role against real PostgreSQL: the probes in every state, the id and the address every request gets, the access log and what it leaves out.
-- `src/every-route.int.test.ts` asks what holds on every route, of the routes as they are registered: where it changes something, a body larger than the route can hold is refused before it is read, and a request that carries a session comes from the console's own pages; and on all of them, a read as well, a request made for another person than the session's is refused.
-  A new route is held to all three without a line there, or is named there with why it is not.
+- `src/every-route.int.test.ts` asks what holds on every route, of the routes as they are registered: where it changes something, a body larger than the route can hold is refused before it is read, and a request that carries a session comes from the console's own pages;
+  and on all of them, a read as well, a request made for another person than the session's is refused, and `src/http/points.ts` says what a request costs.
+  A new route is held to all four without a line there, or is named there with why it is not; one that takes every method is named in `points.ts`, and so is one that costs far more than a row read or written.
 - `src/kept.int.test.ts` holds the page of what the console keeps to the database ([ADR-0347](../../docs/adr/pages.md)): every table of the console's schemas, read from the catalog, stands under the rows of `/kept` that say what it holds of a member, or under why it holds nothing of one, so that a new table fails until it is placed.
 - `src/erasure.int.test.ts` covers erasing a member ([ADR-0352](../../docs/adr/workspace.md)): it fills every table for a person and an agent account, erases, and searches every column of the database for what named them, so that a column that refers to a member is said to go or to stay before the test passes.
   `src/erasure-net.int.test.ts` holds that fixture to the writers: every route that changes something, of the routes as they are registered, and every job is acted out by a person and by an agent account, through an agent whose name is searched for too, or is named there with why it is not, so that a route or a job added later fails until it is placed.

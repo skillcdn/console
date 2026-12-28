@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   acceptRequestId,
   createClientAddressResolver,
+  networkOf,
   normalizeAddress,
   parseCidr,
 } from "./client-address.js";
@@ -89,6 +90,24 @@ describe("the client address", () => {
     expect(
       cloudfront.resolve("203.0.113.5", headers({ "cloudfront-viewer-address": "1.2.3.4:5" })),
     ).toBe("203.0.113.5");
+  });
+
+  it("names the network an address is counted by: the address itself, or the 64 bits one client is handed (ADR-0366)", () => {
+    expect(networkOf("203.0.113.5")).toBe("203.0.113.5");
+    for (const address of [
+      "2001:db8:1:2::1",
+      "2001:0db8:0001:0002:0:0:0:1",
+      "2001:DB8:1:2:aaaa:bbbb:cccc:dddd",
+      "2001:db8:1:2::203.0.113.5",
+      "2001:db8:1:2:3:4:203.0.113.5",
+    ]) {
+      expect(networkOf(address), address).toBe("2001:db8:1:2::/64");
+    }
+    expect(networkOf("2001:db8::1")).toBe("2001:db8:0:0::/64");
+    expect(networkOf("2001:db8:1:3::1")).toBe("2001:db8:1:3::/64");
+    expect(networkOf("fe80::1%eth0")).toBe("fe80:0:0:0::/64");
+    expect(networkOf("::1")).toBe("0:0:0:0::/64");
+    expect(networkOf("no address")).toBe("no address");
   });
 
   it("normalizes mapped addresses and accepts only ids that look like one", () => {

@@ -77,6 +77,17 @@ Why: numbers under a name the code never reads keep what a set is sold as out of
 Rejected: a table of plans the code names; a counter beside the rows, which drifts from them; refusing a workspace whose set is gone, where one typing mistake puts an organization out; taking someone out to fit a narrowed bound.
 Spec: [deploy/README.md](../../deploy/README.md), "What a workspace may hold"; [workspace.md](../specs/rest/workspace.md).
 
+## ADR-0366: What a workspace may take of a process is counted in points, in flight and in time, where its set says so
+
+Where a set names `protect`, each `api` process counts a workspace's requests, and each credential's beside them: points a minute with a burst, requests in flight, and milliseconds of answering; a set that names none builds no counter.
+A read costs 1, a write 5 and a heavy route 20; the heavy ones are named in one file, which a test holds against every route there is.
+Whoever presents no credential the console knows, and everybody before sign-in, is counted by address and never against the workspace: a stranger takes nothing from its members.
+One too many is refused before its route runs, `429 request.limited` with the seconds to wait, which a runner keeps to; the refusals of a minute are one line of the log.
+The bounds on a body, on one kind of thing an hour, on connections waiting and on streams stay as they were, on every console: they say how much of one thing there may be. The points say how much of everything together, and only where a deployment asks.
+Why: a database of its own keeps a workspace out of another's rows, not out of its process's time; a count in memory costs no query.
+Rejected: a counter the processes share, a service more to run; a bound on requests alone, by which an upload is a read; counting strangers against the workspace.
+Spec: [deploy/README.md](../../deploy/README.md), "How much of a process a workspace may take"; [rest.md](../specs/rest.md), "Conventions".
+
 ## ADR-0369: The image's roles work over every workspace of a deployment: one rollout, and jobs for the workspaces in use
 
 `migrate` brings the control database to its build's schema, writes its newest migration as the deployment's target, never over a later build's, and migrates every made workspace, a few at a time, each under its own lock.

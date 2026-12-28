@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_QUOTAS } from "../quotas.js";
 import {
   boundTyped,
+  eachOf,
   LIMIT_SETS_AT_MOST,
   LIMIT_SETS_CHARACTERS_AT_MOST,
   limitsOf,
@@ -59,6 +60,42 @@ describe("parseLimitSets", () => {
         small: { protect: { pointsPerMinute: 60, burst: 10, atOnce: 2, busyMsPerMinute: 5000 } },
       }).get("small")?.protect?.burst,
     ).toBe(10);
+  });
+
+  it("reads what each credential may take beside the workspace's, or halves the workspace's", () => {
+    const said = setsOf({
+      small: {
+        protect: {
+          pointsPerMinute: 60,
+          atOnce: 3,
+          busyMsPerMinute: 5001,
+          credential: { pointsPerMinute: 20, atOnce: 1, busyMsPerMinute: 900 },
+        },
+      },
+      large: { protect: { pointsPerMinute: 1, burst: 9, atOnce: 1, busyMsPerMinute: 30_000 } },
+    });
+    const small = said.get("small")?.protect;
+    const large = said.get("large")?.protect;
+    if (small === undefined || large === undefined) {
+      throw new Error("a set lost its protect");
+    }
+    expect(small).toEqual({
+      pointsPerMinute: 60,
+      burst: 60,
+      atOnce: 3,
+      busyMsPerMinute: 5001,
+      // Its burst left out is its own minute's points, not the workspace's.
+      credential: { pointsPerMinute: 20, burst: 20, atOnce: 1, busyMsPerMinute: 900 },
+    });
+    expect(eachOf(small)).toEqual(small.credential);
+    // Half, rounded up, and never nothing.
+    expect(large.credential).toBeUndefined();
+    expect(eachOf(large)).toEqual({
+      pointsPerMinute: 1,
+      burst: 5,
+      atOnce: 1,
+      busyMsPerMinute: 15_000,
+    });
   });
 
   it("takes a name that an object would answer of itself as a name and nothing else", () => {
@@ -139,8 +176,16 @@ describe("parseLimitSets", () => {
 
   it("refuses a protect that does not say all it must, or says more", () => {
     const told =
-      "small: protect must say pointsPerMinute, atOnce and busyMsPerMinute as whole numbers of 1 or more, and may say burst";
+      "small: protect must say pointsPerMinute, atOnce and busyMsPerMinute as whole numbers of 1 or more, and may say burst, and the same under credential";
     for (const protect of [
+      { pointsPerMinute: 60, atOnce: 2, busyMsPerMinute: 1000, credential: {} },
+      { pointsPerMinute: 60, atOnce: 2, busyMsPerMinute: 1000, credential: { pointsPerMinute: 6 } },
+      {
+        pointsPerMinute: 60,
+        atOnce: 2,
+        busyMsPerMinute: 1000,
+        credential: { pointsPerMinute: 6, atOnce: 1, busyMsPerMinute: 100, credential: {} },
+      },
       {},
       3,
       null,

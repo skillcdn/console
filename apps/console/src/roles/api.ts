@@ -29,6 +29,7 @@ import { type AppAuth, createAccess } from "../http/auth.js";
 import { createClientAddressResolver } from "../http/client-address.js";
 import { LiveFeed } from "../http/live-feed.js";
 import { PictureCache } from "../http/pictures.js";
+import { Protection } from "../http/protection.js";
 import type { AppEnv } from "../http/request-context.js";
 import { startServer } from "../http/server.js";
 import { Archivist } from "../jobs/archivist.js";
@@ -415,6 +416,11 @@ export function createApi(
     plugins,
     quotas,
     erasingMs: () => config.erasingMs?.() ?? ERASING_MS,
+    // A counter only where the workspace's set names `protect` (ADR-0366): none otherwise.
+    protection:
+      config.limits?.protect === undefined
+        ? undefined
+        : new Protection({ protect: config.limits.protect, clock, logger }),
     pictures: new PictureCache({
       source:
         ports.pictures ??

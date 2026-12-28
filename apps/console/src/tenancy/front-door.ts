@@ -19,6 +19,7 @@ import type { WorkspacesConfig } from "../config/config.js";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
 import { errorBody } from "../http/app.js";
 import { createClientAddressResolver } from "../http/client-address.js";
+import { Protection, protecting } from "../http/protection.js";
 import { type AppEnv, requestContext } from "../http/request-context.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
@@ -125,6 +126,13 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
       now: () => performance.now(),
     }),
   );
+  // Everybody here is still a stranger, and counted by the address they ask from where the
+  // deployment's `default` set names `protect` (ADR-0366): the front door is no workspace's, so
+  // no workspace's own set says what is let through at it.
+  const { protect } = config.limits;
+  if (protect !== undefined) {
+    app.use(protecting(new Protection({ protect, clock, logger }), undefined));
+  }
 
   const providerOf = (c: Context<AppEnv>): IdentityProvider | undefined => {
     const key = c.req.param("provider");

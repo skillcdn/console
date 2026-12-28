@@ -329,6 +329,7 @@ import { nameGiven, nearLine, nearNames } from "./named.js";
 import type { NoticeStore } from "./notices.js";
 import { aloneAtDesk, processOf } from "./one-runner.js";
 import type { ConsolePack, PackOwner } from "./pack.js";
+import { keepingRetryAfter } from "./retry-after.js";
 import { keptBySourceOf, keptFileOf, runnerStateOf } from "./runner-files.js";
 import { type RunnerHost, workPath } from "./runner-host.js";
 import { readRunnerSettings } from "./runner-settings.js";
@@ -12085,6 +12086,11 @@ function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
       return "Nobody signs in through that provider here. console whoami --json names the ways in.\n";
     case "connect.too_many":
       return "The console holds as many connections as it may at once. Try again in a few minutes.\n";
+    case "request.limited":
+      // One too many in a short time (ADR-0366): the console said when, where it named a time.
+      return error.retryAfter === undefined
+        ? "The console lets only so many requests through in a minute. Try again in a moment.\n"
+        : `The console lets only so many requests through in a minute. Try again in ${error.retryAfter} ${error.retryAfter === 1 ? "second" : "seconds"}.\n`;
     case "network":
       return "Is the console's address right? console whoami --url <origin> says what the command uses.\n";
     default:
@@ -12098,11 +12104,23 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
   // Every answer of the console says its version and the range it takes; the command reads
   // them off the answers it gets anyway, and asks nothing more (ADR-0025).
   const seen: ConsoleSeen = {};
+  // A console that refused a request as one too many said when to ask again (ADR-0366): this
+  // run asks it nothing sooner, so that a runner, which goes on after a refusal, waits that long
+  // and no shorter. `serve` carries the pages' own requests, which are answered as they come.
+  const kept = keepingRetryAfter({ now: io.now, sleep: io.sleep });
   const watched: CliIo = {
     ...io,
     consoleVersion: () => seen.version,
     fetch: async (input, init) => {
+      const held = name === "serve" ? undefined : kept.before(input, init?.signal);
+      if (held !== undefined) {
+        await held;
+      }
       const response = await io.fetch(input, init);
+      const noting = kept.after(input, response);
+      if (noting !== undefined) {
+        await noting;
+      }
       seen.version = response.headers.get(VERSION_HEADER) ?? seen.version;
       seen.range = response.headers.get(CLIENT_RANGE_HEADER) ?? seen.range;
       if (!response.ok) {

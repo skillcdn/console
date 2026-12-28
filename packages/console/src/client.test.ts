@@ -184,6 +184,43 @@ describe("createClient", () => {
     });
   });
 
+  it("carries when to ask again, where the console refused a request as one too many (ADR-0366)", async () => {
+    const limited = (retryAfter: string | undefined, status = 429): FetchLike => {
+      return async () =>
+        new Response(
+          JSON.stringify({ error: { code: "request.limited", message: "Too many requests." } }),
+          {
+            status,
+            headers: {
+              "content-type": "application/json",
+              ...(retryAfter === undefined ? {} : { "retry-after": retryAfter }),
+            },
+          },
+        );
+    };
+    const asked = (send: FetchLike) =>
+      createClient({ baseUrl: "https://console.test", fetch: send }).me();
+    await expect(asked(limited("7"))).rejects.toMatchObject({
+      status: 429,
+      code: "request.limited",
+      retryAfter: 7,
+    });
+    // An hour at most, digits and nothing else, and of no other answer than this refusal.
+    await expect(asked(limited("86400"))).rejects.toMatchObject({ retryAfter: 3600 });
+    for (const said of [undefined, "soon", "-1", "1.5", "Wed, 21 Oct 2026 07:28:00 GMT"]) {
+      await expect(asked(limited(said)), String(said)).rejects.toMatchObject({
+        status: 429,
+        retryAfter: undefined,
+      });
+    }
+    await expect(asked(limited("7", 503))).rejects.toMatchObject({ retryAfter: undefined });
+    // A file read and a stream of names say it as any other request does.
+    const web = createClient({ baseUrl: "https://console.test", fetch: limited("9") }).project(
+      "web",
+    );
+    await expect(web.readFile("f1")).rejects.toMatchObject({ status: 429, retryAfter: 9 });
+  });
+
   it("says when the server could not be reached, and when it answered nonsense", async () => {
     const down = createClient({
       fetch: async () => {

@@ -30,6 +30,7 @@ import { registerPackNotesRest } from "./pack-notes-rest.js";
 import type { PictureCache } from "./pictures.js";
 import { registerPluginsRest } from "./plugins-rest.js";
 import type { Problem } from "./problem.js";
+import { notingCredential, type Protection, protecting } from "./protection.js";
 import { type AppEnv, requestContext } from "./request-context.js";
 import { registerRest } from "./rest.js";
 
@@ -51,6 +52,8 @@ export interface AppDependencies {
   readonly quotas: Quotas;
   /** How long the request that erases a member goes on with it before the worker does (ADR-0352). */
   readonly erasingMs: () => number;
+  /** How much of this process the workspace may take (ADR-0366), where its set names `protect`. Left out, nothing is counted. */
+  readonly protection?: Protection | undefined;
   /** The pictures from elsewhere the pages show, fetched by the console and kept a while (ADR-0048). */
   readonly pictures: PictureCache;
   /** Where the bytes of files handed in are kept. */
@@ -142,7 +145,20 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
     }
   });
 
-  const access = createAccess(auth);
+  // Where the workspace's set names `protect`, every request but a probe is counted before its
+  // route does anything (ADR-0366), and one too many is answered `429 request.limited`: by the
+  // credential it presents, which the access leaves on the request once a route found whose it is.
+  const { protection } = dependencies;
+  if (protection !== undefined) {
+    app.use(
+      protecting(
+        protection,
+        auth === undefined ? undefined : (cookie) => auth.sessions.presented(cookie),
+      ),
+    );
+  }
+  const access =
+    protection === undefined ? createAccess(auth) : notingCredential(createAccess(auth));
   // Before the sign-in's routes: connecting the Workspace's directory comes back to the address
   // registered for signing in (ADR-0242).
   if (auth !== undefined && dependencies.readings !== undefined) {

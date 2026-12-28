@@ -463,6 +463,14 @@ export class Sessions {
     });
   }
 
+  /**
+   * What the request's cookie is told apart by where requests are counted (ADR-0366): the hash
+   * the table knows a session by, whether or not one stands for it. Never the token.
+   */
+  presented(cookieHeader: string | null | undefined): string | undefined {
+    return this.#hashOf(cookieHeader);
+  }
+
   /** The hash of the token the request's cookie carries, which is what the table knows a session by. */
   #hashOf(cookieHeader: string | null | undefined): string | undefined {
     const token = readCookie(cookieHeader, this.#cookie);

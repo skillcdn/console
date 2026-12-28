@@ -394,14 +394,37 @@ export class ApiError extends Error {
   readonly code: string;
   /** Where a text was refused for a character that does not show (ADR-0358): which, and where it stands. */
   readonly character: TextProblem | undefined;
+  /**
+   * In how many seconds the console says to ask again, where it refused the request as one too
+   * many (`429`, its `retry-after`); nothing where it named no time.
+   */
+  readonly retryAfter: number | undefined;
 
-  constructor(status: number, code: string, message: string, character?: TextProblem) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    character?: TextProblem | undefined,
+    retryAfter?: number | undefined,
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.character = character;
+    this.retryAfter = retryAfter;
   }
+}
+
+/** The longest wait a `retry-after` is read as, in seconds: what the console names at most. */
+const RETRY_AFTER_SECONDS_AT_MOST = 3600;
+
+/** The seconds a `retry-after` header names: digits and nothing else, and an hour at most. */
+export function retryAfterOf(headers: Pick<Headers, "get"> | null | undefined): number | undefined {
+  const said = headers?.get("retry-after") ?? "";
+  return /^[0-9]{1,9}$/.test(said)
+    ? Math.min(Number(said), RETRY_AFTER_SECONDS_AT_MOST)
+    : undefined;
 }
 
 interface Schema<T> {
@@ -1437,16 +1460,19 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
    * in: refused, by something in front of the console, it is the answer to that, and heard of
    * as a reason to ask it, it would be asked again without end.
    */
-  const failure = (status: number, answer: unknown, ofWho = false): ApiError => {
+  const failure = (response: Response, answer: unknown, ofWho = false): ApiError => {
+    const { status } = response;
     const parsed = restErrorSchema.safeParse(answer);
     if (status === 401 && !ofWho) {
       tell(signedOut, undefined);
     }
+    // One too many (ADR-0366): when to ask again is in a header, and goes with the error.
+    const after = status === 429 ? retryAfterOf(response.headers) : undefined;
     if (!parsed.success) {
-      return new ApiError(status, "invalid_response", INVALID);
+      return new ApiError(status, "invalid_response", INVALID, undefined, after);
     }
     const { code, message, character } = parsed.data.error;
-    return new ApiError(status, code, message, character);
+    return new ApiError(status, code, message, character, after);
   };
   /** What a response holds as JSON; nothing where that is not what it holds. */
   const bodyOf = (response: Response): Promise<unknown> => response.json().catch(() => undefined);
@@ -1510,7 +1536,7 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
     const answer = await bodyOf(response);
     refuseLate(whom);
     if (!response.ok) {
-      throw failure(response.status, answer, asksWho(method, url));
+      throw failure(response, answer, asksWho(method, url));
     }
     if (schema === undefined) {
       return undefined as T;
@@ -1560,7 +1586,7 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
       throw new ApiError(0, "network", "The server could not be reached.");
     }
     if (!response.ok) {
-      throw failure(response.status, await bodyOf(response));
+      throw failure(response, await bodyOf(response));
     }
     const type = response.headers.get("content-type") ?? "application/octet-stream";
     const bytes = new Uint8Array(await response.arrayBuffer());
@@ -2498,7 +2524,7 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
           : new ApiError(0, "network", "The server could not be reached.");
       }
       if (!response.ok) {
-        throw failure(response.status, await bodyOf(response));
+        throw failure(response, await bodyOf(response));
       }
       if (response.body === null) {
         return;

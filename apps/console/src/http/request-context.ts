@@ -2,6 +2,7 @@ import { createMiddleware } from "hono/factory";
 import type { ZodObject } from "zod";
 import type { AccessRefusal } from "../auth/membership.js";
 import type { Logger } from "../logger.js";
+import type { Credential } from "./auth.js";
 import { acceptRequestId, type ClientAddressResolver } from "./client-address.js";
 import { type ClientPlace, type PlaceHeaders, readPlace } from "./client-place.js";
 import type { FormParts } from "./form.js";
@@ -26,6 +27,13 @@ export interface AppEnv {
     form: FormParts | undefined;
     /** The events the route declares its stream tells (`stream.ts`); nothing where it opens none. */
     tells: readonly string[] | undefined;
+    /**
+     * Whose credential the request presents, once a route found that out, where the workspace's
+     * set names `protect` (ADR-0366): what the request is counted by. Never set elsewhere.
+     */
+    credential: Credential | undefined;
+    /** Refused as one too many (`request.limited`): the refusals of a minute are logged in one line, not each. */
+    limited: boolean | undefined;
   };
 }
 
@@ -107,7 +115,7 @@ export function requestContext(options: RequestContextOptions) {
 
     c.header("x-request-id", requestId);
     const path = c.req.path;
-    if (accessLog && !UNLOGGED_PATHS.has(path)) {
+    if (accessLog && !UNLOGGED_PATHS.has(path) && c.get("limited") !== true) {
       logger.info(
         {
           requestId,

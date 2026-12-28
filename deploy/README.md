@@ -79,7 +79,7 @@ A variable that is set to an empty value counts as unset; a value that does not 
 | `RUN_ENDED_AFTER_HOURS` | `worker` (`api` with `WORKER_IN_PROCESS`) | no | no | Default `12`. How many hours a run goes unheard, and not waiting for an answer, before the console ends it as abandoned ([ADR-0041](../docs/adr/runs-and-reviews.md)), so that an agent closed with its terminal leaves no run open for ever. `0` never ends a run. |
 | `TRANSCRIPT_PUT_AWAY_AFTER_DAYS` | `worker` (`api` with `WORKER_IN_PROCESS`) | no | no | Default `30`. How many days after the last session of a month of the transcript ended, and the month itself, the console puts the month away ([ADR-0230](../docs/adr/transcript-and-usage.md); [The transcript of a month that is past](#the-transcript-of-a-month-that-is-past)): its partitions detached and kept in the database. |
 | `PROJECT_FILE_BYTES_AT_MOST` | `api` | no | no | The most bytes the files of one project may hold together, handed in by runs, put in comments and on decisions and attached to pages, each counted by its size: one more is refused (`project.too_many_bytes`) before any byte is kept, and nothing is deleted on its own. Unset: no bound. For [a shared console](#a-shared-console). |
-| `WORKSPACE_LIMIT_SETS` | all | no | no | Named sets of bounds on what a workspace holds as a whole, as a JSON object: [What a workspace may hold](#what-a-workspace-may-hold). One that does not read stops the process at boot. Unset: no set, and nothing bounded that was not before. |
+| `WORKSPACE_LIMIT_SETS` | all | no | no | Named sets of bounds on what a workspace holds as a whole and on how much of a process it takes, as a JSON object: [What a workspace may hold](#what-a-workspace-may-hold). One that does not read stops the process at boot. Unset: no set, and nothing bounded that was not before. |
 | `PUBLIC_URL` | `api`, `worker` | no | no | The origin people use, such as `https://console.example.com`, without a path. Required for signing in: it is where a provider sends people back, what the session cookie is bound to, and what requests that change something must come from. See [Signing in](#signing-in). |
 | `GITHUB_CLIENT_ID` | `api`, `worker` | no | no | The client id of the GitHub OAuth app (or GitHub App) people sign in through. With `GITHUB_CLIENT_SECRET`: both or neither. |
 | `GITHUB_CLIENT_SECRET` | `api`, `worker` | no | **yes** | Its client secret. |
@@ -718,6 +718,44 @@ It is optional: unset, nothing is bounded that was not before.
 - **What is counted** is counted in the workspace's own database by the request that would add.
   The bytes are counted once a minute in each `api` process and added to between two counts: several processes may pass the bound by what the others kept within that minute.
   A plugin is counted before it is turned on and under no lock: two administrators turning one on at the same moment may pass the bound by one.
+
+## How much of a process a workspace may take
+
+A set of `WORKSPACE_LIMIT_SETS` may also say how much of one `api` process a workspace takes in a minute, under `protect` ([ADR-0366](../docs/adr/workspaces.md)), so that one workspace, one credential or one stranger does not keep the others waiting.
+It is optional: a set that says no `protect` counts nothing, and a console with no sets counts as it did before, which is not at all.
+
+```json
+{
+  "default": {
+    "people": 25,
+    "protect": {
+      "pointsPerMinute": 6000,
+      "burst": 6000,
+      "atOnce": 60,
+      "busyMsPerMinute": 120000,
+      "credential": { "pointsPerMinute": 2000, "atOnce": 30, "busyMsPerMinute": 40000 }
+    }
+  }
+}
+```
+
+- **The figures**, each a whole number from 1, hold for the workspace as a whole:
+  `pointsPerMinute`, what its requests cost together, a read 1, a write 5 and the few routes that cost a process far more 20 (a file handed in, a plugin's records read out, everything of one kind at once); `burst`, how many points may come at once after a pause, a minute's where it is left out;
+  `atOnce`, the requests being answered at the same moment; `busyMsPerMinute`, the milliseconds its answers take together, waiting for the database among them.
+- **Each credential** of the workspace, a session, a token or the command's own session, is held to figures of its own beside the workspace's, under `credential`: the same names, or half of the workspace's where nothing is said.
+- **Whoever presents no credential the console knows** is held to a credential's figures by the address they ask from, and so is everybody at what is asked before sign-in: the start and the return of a sign-in, a front door's ticket, a connection begun or claimed, and a setup's or an invitation's code.
+  Nothing of that is counted against the workspace, so a stranger takes nothing from its members.
+  The address is the client's as [Behind a reverse proxy](#behind-a-reverse-proxy) decides it: behind a proxy that `TRUSTED_PROXIES` does not name, everybody is that proxy, and shares its figures.
+  An IPv6 address is counted by its network of 64 bits, which is what one client is handed.
+- **A request over a figure** is refused before anything is done for it, `429` with `request.limited` and `retry-after`, the seconds until one like it is let in; the command says them, and a runner asks nothing sooner.
+  The probes are never counted; a file of the pages and a read that waits for an answer cost their points and are not counted as being answered; a stream that stays open is held by the bound on streams as before.
+  The refusals of a minute are one line of the log with their number, `requests were refused: more than the workspace's limits let through`, which names no credential and no address, and none of them is in the access log.
+- **With several workspaces** ([Several workspaces](#several-workspaces)) each is counted by itself, by the set its row names.
+  The front door is no workspace's: whoever signs in there is counted by address, by the set `default`.
+- **It counts in each process**, in its memory: behind several replicas a bound is that many times looser, and a process started again begins from nothing.
+  Set the figures for one process.
+- **Choosing them.** A person who opens the pages asks for some dozens of files and reads in a moment, several at once, and an agent account's runner and its agent share one credential: figures that a credential of the workspace meets in ordinary work are felt as a page that does not open.
+  The numbers above are an example and no advice; begin wide, read the log's line, and narrow.
 
 ## Several workspaces
 

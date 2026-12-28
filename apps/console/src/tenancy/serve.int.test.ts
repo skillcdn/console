@@ -10,6 +10,7 @@ import {
   insertWorkspaceRow,
   newWorkspaceId,
   noteWorkspaceActive,
+  setWorkspaceLimits,
   setWorkspaceState,
   WORKSPACE_AWAKE_CHANNEL,
   type WorkspaceRow,
@@ -743,6 +744,48 @@ describe("the api of a deployment that holds several workspaces", () => {
     expect(serving.lines.at(-1)).toMatchObject({ msg: "shutdown complete" });
     // Stopped twice is stopped once.
     await serving.stop();
+  });
+});
+
+describe("a workspace held to what it may take of the process (ADR-0366)", () => {
+  it("is refused by its own set's figures and keeps no other waiting, until its set changes", async () => {
+    // Five points at once, and one more a minute: what is refused stays refused while the test runs.
+    const five = { pointsPerMinute: 1, burst: 5, atOnce: 50, busyMsPerMinute: 600_000 };
+    const held = await serveWorkspaces(
+      deployment.configWith({
+        ...here,
+        WORKSPACE_LIMIT_SETS: JSON.stringify({ small: { protect: { ...five, credential: five } } }),
+      }),
+      { registry: { refreshEveryMs: 200 } },
+    );
+    const asked = async (slug: string, times: number): Promise<number[]> => {
+      const statuses: number[] = [];
+      for (let n = 0; n < times; n += 1) {
+        const answered = await held.ask(hostOf(slug), REST_ROUTES.me, { headers: bearer(ada) });
+        statuses.push(answered.status);
+      }
+      return statuses;
+    };
+    try {
+      await setWorkspaceLimits(deployment.control, acme.id, { limitSet: "small" });
+      await vi.waitFor(
+        async () => expect((await held.ask("probe", "/readyz")).status).toBe(200),
+        WAIT,
+      );
+      expect(await asked("acme", 7)).toEqual([200, 200, 200, 200, 200, 429, 429]);
+      const refused = await held.ask(hostOf("acme"), REST_ROUTES.me, { headers: bearer(ada) });
+      expect(refused.json()).toMatchObject({ error: { code: "request.limited" } });
+      expect(refused.headers["retry-after"]).toMatch(/^[0-9]+$/);
+      // Globex is in no set, and the deployment names no `default`: nothing of it is counted.
+      expect(await asked("globex", 20)).toEqual(Array(20).fill(200));
+      // Taken out of the set, it is served by a unit built from the row as it now is.
+      await setWorkspaceLimits(deployment.control, acme.id, { limitSet: null });
+      await vi.waitFor(async () => expect(await asked("acme", 1)).toEqual([200]), WAIT);
+      expect(await asked("acme", 20)).toEqual(Array(20).fill(200));
+    } finally {
+      await setWorkspaceLimits(deployment.control, acme.id, { limitSet: null });
+      await held.stop();
+    }
   });
 });
 

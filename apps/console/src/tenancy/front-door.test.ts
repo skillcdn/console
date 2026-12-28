@@ -131,10 +131,11 @@ function door(rows: readonly WorkspaceRow[], options: DoorOptions = {}) {
       { write: (line: string) => void lines.push(JSON.parse(line) as Record<string, unknown>) },
     ),
   });
-  const get = (path: string, cookie?: string): Promise<Response> =>
+  const get = (path: string, cookie?: string, peer?: string): Promise<Response> =>
     Promise.resolve(
       front.fetch(
         new Request(`${publicUrl}${path}`, { headers: cookie === undefined ? {} : { cookie } }),
+        peer === undefined ? undefined : { incoming: { socket: { remoteAddress: peer } } },
       ),
     );
   return { config, provider, looked, inside, issued, lines, get, front };
@@ -155,6 +156,46 @@ const ticketOf = (handed: Response): string | null =>
 
 const login = (workspace: string): string =>
   `/auth/gh/login?${new URLSearchParams({ workspace, challenge })}`;
+
+describe("the front door, where the deployment's default set names protect (ADR-0366)", () => {
+  const figures = { pointsPerMinute: 1, burst: 3, atOnce: 9, busyMsPerMinute: 60_000 };
+  const setsOf = (sets: object) => ({ WORKSPACE_LIMIT_SETS: JSON.stringify(sets) });
+  const statuses = async (get: ReturnType<typeof door>["get"], path: string, peer: string) => {
+    const found: number[] = [];
+    for (let n = 0; n < 5; n += 1) {
+      found.push((await get(path, undefined, peer)).status);
+    }
+    return found;
+  };
+
+  it("counts whoever comes by the address they ask from, at the start of a sign-in and at its return", async () => {
+    const one = rowOf({});
+    const { get, looked, lines } = door([one], {
+      environment: setsOf({ default: { protect: { ...figures, credential: figures } } }),
+    });
+    expect(await statuses(get, login(one.id), "203.0.113.1")).toEqual([302, 302, 302, 429, 429]);
+    // Refused before anything is done for it: no look in memory.
+    expect(looked.times).toBe(3);
+    const refused = await get("/auth/gh/callback?code=made-up", undefined, "203.0.113.1");
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("retry-after")).toBe("60");
+    expect(await refused.json()).toMatchObject({ error: { code: "request.limited" } });
+    // Another address has its own, and an address is not made another by a header it sends.
+    expect((await get(login(one.id), undefined, "203.0.113.2")).status).toBe(302);
+    // The refusals are one line, which names nobody.
+    const said = lines.filter((line) => String(line.msg).includes("request.limited"));
+    expect(said).toHaveLength(1);
+    expect(JSON.stringify(said)).not.toContain("203.0.113.1");
+  });
+
+  it("counts nobody where that set names none, whatever another set says", async () => {
+    const one = rowOf({});
+    for (const sets of [{}, { default: { people: 5 }, small: { protect: figures } }]) {
+      const { get } = door([one], { environment: setsOf(sets) });
+      expect(await statuses(get, login(one.id), "203.0.113.1")).toEqual(Array(5).fill(302));
+    }
+  });
+});
 
 describe("the front door, of a stranger's request", () => {
   it("asks no database anything, and its memory once at most", async () => {

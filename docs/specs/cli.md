@@ -57,6 +57,8 @@ What stays a login: one let in (`person add`, `person remove`), the one an accou
 Plain text on standard output: one line per thing in a list, a few lines for one thing in full, with ids given, since the commands take them, and the vocabulary's own words (`in_progress`, `waiting`), since the options take them.
 A line that names a member, the owner and the workers of a task, whom a decision is for, who wrote a comment, calls a person by their login and an agent account by its handle (`workers alice, @mira`), which the commands take wherever they take a login ([ADR-0084](../adr/agent-accounts.md)): a line tells the two apart.
 What went wrong goes to standard error as the console's stable code and its words (`run.task_closed: the task is done or dropped`), with a hint when there is something to do about it.
+A request the console refuses as one too many in a short time (`request.limited`, [ADR-0366](../adr/workspaces.md)) ends the command with the seconds to wait in the hint: nothing of it was done, and the same command is right again then.
+A command that goes on, a runner or one that waits for an answer, asks that console nothing until those seconds are over, whatever its own pauses are.
 A thing named `.` or `..` is refused by the command itself, as `request.invalid` and with nothing asked: an address reads such a name as a step along its path, and it would be another thing's.
 
 At a terminal, a control character in what is printed is shown as U+FFFD and not obeyed: much of what the command prints was written by whoever may write a pack, a task, a comment or a message, and a terminal takes such a character as a command of its own, which can retitle the window, erase a line or move back over a line printed to be run.
