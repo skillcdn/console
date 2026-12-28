@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import process from "node:process";
 import { Client } from "pg";
 import { pino } from "pino";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   findWorkspaceRow,
   setWorkspaceState,
@@ -34,6 +34,12 @@ let workers: WorkspacesWorker[] = [];
 beforeAll(async () => {
   registry = new Client({ connectionString: deployment.adminUrlOf(deployment.controlDatabase) });
   await registry.connect();
+});
+
+beforeEach(async () => {
+  // Each test begins from the same registry, whatever the one before it left there, a test
+  // that failed halfway among them: every workspace served, and used by nobody.
+  await registry.query("update workspaces set state = 'active', last_active_at = null");
 });
 
 afterEach(async () => {
@@ -92,6 +98,20 @@ async function sessions(): Promise<string[]> {
   );
   return found.map((row) => row.name);
 }
+
+/**
+ * Waits until the worker listens for workspaces that wake. It connects for that behind its
+ * start, and what is told on the channel before it listens is told to nobody: the session is
+ * there, and the statement that made it listen has ended.
+ */
+const listening = (): Promise<void> =>
+  vi.waitFor(async () => {
+    const { rows } = await deployment.admin.query(
+      "select 1 from pg_stat_activity where datname = $1 and application_name = 'console-awake' and state = 'idle' and query <> ''",
+      [deployment.controlDatabase],
+    );
+    expect(rows).toHaveLength(1);
+  }, within);
 
 /** Says when each workspace was last used, as a process that serves it does; never, where no time is given. */
 const used = (slug: string, when: "now" | "never"): Promise<unknown> =>
@@ -152,13 +172,15 @@ describe("the worker, over the workspaces of a deployment", () => {
     await Promise.all([awake, quiet, held].map(plant));
 
     const { worker, lines, built, stopped } = await working();
+    // The awake one keeps its jobs, once they are built: its first passes are run while they
+    // are, so what they took away is gone a moment before. The quiet one had its pass, and its
+    // pool is closed.
     await vi.waitFor(async () => {
       expect(await planted(awake)).toBe(0);
       expect(await planted(quiet)).toBe(0);
       expect(stopped).toEqual([quiet.databaseName]);
+      expect(worker.awake()).toEqual([awake.id]);
     }, within);
-    // The awake one keeps its jobs; the quiet one had its pass, and its pool is closed.
-    expect(worker.awake()).toEqual([awake.id]);
     expect(built.sort()).toEqual([awake.databaseName, quiet.databaseName].sort());
     expect(lines.filter((line) => line.msg === "worker running").map((line) => line.slug)).toEqual(
       expect.arrayContaining(["awake", "quiet"]),
@@ -169,8 +191,11 @@ describe("the worker, over the workspaces of a deployment", () => {
 
     // Suspended, an awake workspace loses its jobs at once; taken back in, it has them again.
     await setWorkspaceState(deployment.control, awake.id, "suspended");
-    await vi.waitFor(() => expect(worker.awake()).toEqual([]), within);
-    expect(stopped).toEqual([quiet.databaseName, awake.databaseName]);
+    // Its jobs are no longer the worker's at once, and stopped once they have ended.
+    await vi.waitFor(() => {
+      expect(worker.awake()).toEqual([]);
+      expect(stopped).toEqual([quiet.databaseName, awake.databaseName]);
+    }, within);
     await setWorkspaceState(deployment.control, awake.id, "active");
     await vi.waitFor(() => expect(worker.awake()).toEqual([awake.id]), within);
 
@@ -182,24 +207,21 @@ describe("the worker, over the workspaces of a deployment", () => {
         "awake",
       ]),
     ).toMatchObject({ refused: false });
-    await vi.waitFor(
-      () => expect(built.filter((name) => name === awake.databaseName)).toHaveLength(3),
-      within,
-    );
-    expect(worker.awake()).toEqual([awake.id]);
+    await vi.waitFor(() => {
+      expect(built.filter((name) => name === awake.databaseName)).toHaveLength(3);
+      expect(stopped.filter((name) => name === awake.databaseName)).toHaveLength(2);
+      expect(worker.awake()).toEqual([awake.id]);
+    }, within);
 
     // Closed, it leaves no session at any database of the deployment.
     await worker.close();
     await vi.waitFor(async () => expect(await sessions()).toEqual([]), within);
-    await setWorkspaceState(deployment.control, held.id, "active");
-    await used("held", "never");
   });
 
   it("starts the jobs of a workspace it is told awake at once, and stops them when it falls quiet", {
     timeout: WORKING_MS,
   }, async () => {
     const quiet = await rowOf("quiet");
-    await used("awake", "never");
     let ahead = 0;
     let asked = 0;
     const { worker, built, stopped } = await working({
@@ -215,7 +237,9 @@ describe("the worker, over the workspaces of a deployment", () => {
     await vi.waitFor(() => expect(stopped).toHaveLength(3), within);
     expect(worker.awake()).toEqual([]);
 
-    // Told on the channel alone: the registry's row still says it was never used.
+    // Told on the channel alone, once the worker listens: the registry's row still says it was
+    // never used.
+    await listening();
     await registry.query("select pg_notify($1, $2)", [WORKSPACE_AWAKE_CHANNEL, quiet.id]);
     await vi.waitFor(() => expect(worker.awake()).toEqual([quiet.id]), within);
     expect(built.filter((name) => name === quiet.databaseName)).toHaveLength(2);
@@ -229,8 +253,10 @@ describe("the worker, over the workspaces of a deployment", () => {
     await vi.waitFor(() => expect(asked).toBeGreaterThan(before + 3), within);
     expect(worker.awake()).toEqual([quiet.id]);
     ahead = 11 * 60_000;
-    await vi.waitFor(() => expect(worker.awake()).toEqual([]), within);
-    expect(stopped.filter((name) => name === quiet.databaseName)).toHaveLength(2);
+    await vi.waitFor(() => {
+      expect(worker.awake()).toEqual([]);
+      expect(stopped.filter((name) => name === quiet.databaseName)).toHaveLength(2);
+    }, within);
     await worker.close();
     await vi.waitFor(async () => expect(await sessions()).toEqual([]), within);
   });
@@ -242,7 +268,6 @@ describe("the worker, over the workspaces of a deployment", () => {
     if (awake === undefined || quiet === undefined) {
       throw new Error("the workspaces are not there");
     }
-    await used("awake", "never");
     await Promise.all([awake, quiet].map(plant));
     const name = deployment.admin.escapeIdentifier(quiet.databaseName);
     await deployment.admin.query(`alter database ${name} allow_connections false`);
@@ -258,6 +283,7 @@ describe("the worker, over the workspaces of a deployment", () => {
         expect(await planted(awake)).toBe(0);
       }, within);
       // And a workspace told awake has its jobs, the other still away.
+      await listening();
       await registry.query("select pg_notify($1, $2)", [WORKSPACE_AWAKE_CHANNEL, awake.id]);
       await vi.waitFor(() => expect(worker.awake()).toEqual([awake.id]), within);
     } finally {
