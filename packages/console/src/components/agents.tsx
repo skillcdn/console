@@ -485,6 +485,7 @@ export function AgentMachineList(props: {
                                     : percentWords(use, own)
                                 }
                                 tone={accountUseTone(
+                                  "work",
                                   busy,
                                   own,
                                   partOf(newer?.cpu, cores === null ? null : cores * 100),
@@ -496,6 +497,7 @@ export function AgentMachineList(props: {
                                 label={use.memory}
                                 figure={formatBytes(holds)}
                                 tone={accountUseTone(
+                                  "memory",
                                   held,
                                   partOf(holds, memory),
                                   partOf(newer?.memory, memory),

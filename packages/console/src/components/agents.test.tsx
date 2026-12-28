@@ -808,9 +808,24 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         "CPU · 75% near",
         "Memory · 2.0 GB",
       ]);
-      // The memory by the same rule: fifteen of sixteen in use by the machine's own look,
-      // eleven of them found in the other account by it, and nine held at a look minutes
-      // before: four are left, which is not half of nine.
+      // Nor where what is left is more than half of the older figure, and not of the machine:
+      // 95% at work, 60% the older figure, 50% the newer look's. The account that did 60%
+      // stopped, and the rest is nobody's here.
+      const rest = drawn(
+        listOf(
+          on("ada", { cpu: 720, memory: 3 * GIB, at: "2026-11-10T14:02:00.000Z" }, twelve(1100)),
+          on("bo", { cpu: 600, memory: 2 * GIB, at: "2026-11-10T14:06:00.000Z" }, twelve(1140)),
+        ),
+      );
+      expect(metersOf(rest).filter((meter) => meter.startsWith("CPU"))).toEqual([
+        "CPU · 95% [95%] full",
+        "CPU · 60%",
+        "CPU · 50%",
+      ]);
+      // The memory asks less, since what an account's processes share is in its figure once for
+      // each: fifteen of sixteen in use by the machine's own look, eleven of them found in the
+      // other account by it, and nine held at a look minutes before: four are left, which is
+      // not half of nine.
       const memoryOf = (newer: number) =>
         metersOf(
           drawn(

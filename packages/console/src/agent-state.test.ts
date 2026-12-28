@@ -297,32 +297,43 @@ describe("the tone of a meter of a machine's cores or memory (ADR-0301)", () => 
   });
 
   it("gives an account's figure the machine's tone only where it uses more than half of the machine (ADR-0350)", () => {
-    // The machine near its end, and most of it one account's: that account is the one to look at.
-    expect(accountUseTone(0.85, 0.75, 0)).toBe("warning");
-    expect(accountUseTone(0.95, 0.51, 0)).toBe("danger");
-    // Half is not more than half, and an account among several that fill a machine is not it.
-    expect(accountUseTone(0.95, 0.5, 0)).toBeUndefined();
-    expect(accountUseTone(0.85, 0.3, 0)).toBeUndefined();
-    // A machine with room colours nobody, whatever one account's part of it.
-    expect(accountUseTone(0.79, 0.78, 0)).toBeUndefined();
-    // Nothing known of either is no colour.
-    expect(accountUseTone(undefined, 0.9, 0)).toBeUndefined();
-    expect(accountUseTone(0.95, undefined, 0)).toBeUndefined();
+    for (const of of ["work", "memory"] as const) {
+      // The machine near its end, and most of it one account's: that account is the one to look at.
+      expect(accountUseTone(of, 0.85, 0.75, 0)).toBe("warning");
+      expect(accountUseTone(of, 0.95, 0.51, 0)).toBe("danger");
+      // Half is not more than half, and an account among several that fill a machine is not it.
+      expect(accountUseTone(of, 0.95, 0.5, 0)).toBeUndefined();
+      expect(accountUseTone(of, 0.85, 0.3, 0)).toBeUndefined();
+      // A machine with room colours nobody, whatever one account's part of it.
+      expect(accountUseTone(of, 0.79, 0.78, 0)).toBeUndefined();
+      // Nothing known of either is no colour.
+      expect(accountUseTone(of, undefined, 0.9, 0)).toBeUndefined();
+      expect(accountUseTone(of, 0.95, undefined, 0)).toBeUndefined();
+    }
   });
 
   it("keeps the tone of a figure from an older look only where the machine's own figure has room for it (ADR-0350)", () => {
-    // 83% of the machine in use, 75% of it found by a newer look in another account: what is
-    // left of the machine's figure for this one is 8%, whatever its own look said before.
-    expect(accountUseTone(0.83, 0.75, 0.75)).toBeUndefined();
-    // Newer looks that found little leave the figure its room: the tone stands.
-    expect(accountUseTone(0.95, 0.875, 0.075)).toBe("danger");
-    expect(accountUseTone(0.875, 0.75, 0.25)).toBe("warning");
-    // Room for more than half of the figure is enough: memory that an account's processes
-    // share is in its figure once for each of them, and in the machine's once at the most.
-    expect(accountUseTone(0.875, 0.75, 0.375)).toBe("warning");
+    for (const of of ["work", "memory"] as const) {
+      // 83% of the machine in use, 75% of it found by a newer look in another account: what is
+      // left of the machine's figure for this one is 8%, whatever its own look said before.
+      expect(accountUseTone(of, 0.83, 0.75, 0.75)).toBeUndefined();
+      // Newer looks that found little leave the figure its room: the tone stands.
+      expect(accountUseTone(of, 0.95, 0.875, 0.075)).toBe("danger");
+      expect(accountUseTone(of, 0.875, 0.75, 0.25)).toBe("warning");
+      // An account whose look has no time to go by is not coloured.
+      expect(accountUseTone(of, 0.95, 0.9, undefined)).toBeUndefined();
+    }
+  });
+
+  it("asks room for more than half of the machine for an older figure of work, and for half of the figure alone for memory, which is listed for each that shares it (ADR-0350)", () => {
+    // 95% of the cores at work. One account did 60% by its look and stopped, another does 50%
+    // since: the 45% that is left is no account's more than half, and the first is at rest.
+    expect(accountUseTone("work", 0.95, 0.6, 0.5)).toBeUndefined();
+    expect(accountUseTone("work", 0.875, 0.75, 0.375)).toBeUndefined();
+    // Memory that an account's processes share is in its figure once for each of them, and in
+    // the machine's once at the most: room for more than half of the figure is enough.
+    expect(accountUseTone("memory", 0.875, 0.75, 0.375)).toBe("warning");
     // Room for half of it is not.
-    expect(accountUseTone(0.875, 0.75, 0.5)).toBeUndefined();
-    // An account whose look has no time to go by is not coloured.
-    expect(accountUseTone(0.95, 0.9, undefined)).toBeUndefined();
+    expect(accountUseTone("memory", 0.875, 0.75, 0.5)).toBeUndefined();
   });
 });

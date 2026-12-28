@@ -76,8 +76,8 @@ Spec: [runner/sign-in-machine-and-chat.md](../specs/runner/sign-in-machine-and-c
 On the Agents page a machine is a pane: its name with its system in the word people call it by and its cores, when it was measured, and its CPU beside its memory as meters, the swap under the memory only while any is in use.
 Its accounts are cells under them, the one that holds the most memory first: who it is, leading to its page, and its work and its memory as figures, the work as a share of the machine's cores.
 A cell's figures are of its own runner's last look, up to a look older than the one the machine's meters are of, since each runner looks at its own times.
-A figure takes the tone of the machine's meter only where its account uses more than half of what the machine has, and, of a look older than the machine's, only where what the machine uses, less what the accounts with newer looks use, is more than half of the figure: an account at rest is not marked for what another does now, and one that holds the machine stays marked.
-Half, since the memory an account's processes share is listed for each of them and costs the machine once.
+A figure takes the tone of the machine's meter only where its account uses more than half of what the machine has, and, of a look older than the machine's, only where what the machine uses, less what the accounts with newer looks use, is more than half of what it has too: an account at rest is not marked for the work another does now, and one that holds the machine stays marked.
+Of memory, more than half of the figure is enough, since what an account's processes share is listed for each of them and costs the machine once.
 The figures stand beside the name while its longest word has room there and under it where it has not, and no name, a machine's or an account's, widens the page.
 An unknown figure is left out, never said as none.
 Why: an administrator asks of a machine whether it nears its end and then whose use that is; a bar an account, of memory alone, answered neither at a glance, and said nothing of the cores.
