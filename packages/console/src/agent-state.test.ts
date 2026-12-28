@@ -317,8 +317,11 @@ describe("the tone of a meter of a machine's cores or memory (ADR-0301)", () => 
     // Newer looks that found little leave the figure its room: the tone stands.
     expect(accountUseTone(0.95, 0.875, 0.075)).toBe("danger");
     expect(accountUseTone(0.875, 0.75, 0.25)).toBe("warning");
-    // Half left is not more than half.
-    expect(accountUseTone(0.875, 0.75, 0.375)).toBeUndefined();
+    // Room for more than half of the figure is enough: memory that an account's processes
+    // share is in its figure once for each of them, and in the machine's once at the most.
+    expect(accountUseTone(0.875, 0.75, 0.375)).toBe("warning");
+    // Room for half of it is not.
+    expect(accountUseTone(0.875, 0.75, 0.5)).toBeUndefined();
     // An account whose look has no time to go by is not coloured.
     expect(accountUseTone(0.95, 0.9, undefined)).toBeUndefined();
   });

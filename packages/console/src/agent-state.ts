@@ -240,11 +240,12 @@ export function standingCounts(
  * none while the machine has room or no one account is most of its use.
  *
  * An account's figure may be of an older look than the machine's. It keeps the tone where the
- * machine's own figure still has room for it: what the machine uses, less what the accounts
- * with newer looks use (`newer`, a share of the machine like the two others), is more than
- * half too. So an account that stopped is not marked for what another does now, and one that
- * holds a machine stays marked while the others' runners look. No tone where `newer` is not
- * known.
+ * machine's own figure still has room for more than half of it: what the machine uses, less
+ * what the accounts with newer looks use (`newer`, a share of the machine like the two
+ * others). So an account that stopped is not marked for what another does now, and one that
+ * holds a machine stays marked while the others' runners look. For half and not for all of
+ * it, since accounts' memory adds up to more than the machine lost for them: what an account's
+ * processes share is listed for each of them. No tone where `newer` is not known.
  */
 export function accountUseTone(
   machine: number | undefined,
@@ -254,7 +255,7 @@ export function accountUseTone(
   if (machine === undefined || account === undefined || newer === undefined) {
     return undefined;
   }
-  return account > 0.5 && machine - newer > 0.5 ? machineUseTone(machine) : undefined;
+  return account > 0.5 && machine - newer > account / 2 ? machineUseTone(machine) : undefined;
 }
 
 /**

@@ -808,8 +808,9 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         "CPU · 75% near",
         "Memory · 2.0 GB",
       ]);
-      // The memory by the same rule: fifteen of sixteen in use by the machine's own look, nine
-      // of them found in the other account by it, and nine held at a look minutes before.
+      // The memory by the same rule: fifteen of sixteen in use by the machine's own look,
+      // eleven of them found in the other account by it, and nine held at a look minutes
+      // before: four are left, which is not half of nine.
       const memoryOf = (newer: number) =>
         metersOf(
           drawn(
@@ -823,10 +824,10 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
             ),
           ),
         ).filter((meter) => meter.startsWith("Memory"));
-      expect(memoryOf(9)).toEqual([
+      expect(memoryOf(11)).toEqual([
         "Memory · 15 GB of 16 GB [93.75%] full",
+        "Memory · 11 GB full",
         "Memory · 9.0 GB",
-        "Memory · 9.0 GB full",
       ]);
       // Where the newer look found two, thirteen of the fifteen are left for the older figure:
       // the account that holds the machine keeps its tone, minutes old as its look is.
@@ -835,6 +836,42 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         "Memory · 9.0 GB full",
         "Memory · 2.0 GB",
       ]);
+    });
+
+    it("keep the tone of the memory's holder where every account lists more than the machine lost for it (ADR-0350)", () => {
+      // Memory that an account's processes share is listed for each of them. Thirteen and a
+      // half of the sixteen gigabytes are in use: nine of them one account's, 0.8 each of five
+      // others', and every account lists so much more than its own.
+      const handles = ["mira", "ada", "bo", "cy", "dee", "eli"];
+      for (const shared of [0.3, 0.7]) {
+        for (const newer of handles.keys()) {
+          const html = drawn(
+            listOf(
+              ...handles.map((handle, place) =>
+                on(
+                  handle,
+                  {
+                    memory: ((place === 0 ? 9 : 0.8) + shared) * GIB,
+                    // So many of the others looked after the holder, and the rest before it.
+                    at: new Date(
+                      Date.parse("2026-11-10T14:12:00.000Z") +
+                        (place === 0 ? 0 : place <= newer ? place : place - 10) * 25_000,
+                    ).toISOString(),
+                  },
+                  whole({ free: 2.5 * GIB }),
+                ),
+              ),
+            ),
+          );
+          const memory = metersOf(html).filter((meter) => meter.startsWith("Memory"));
+          expect([shared, newer, ...memory.slice(0, 2)]).toEqual([
+            shared,
+            newer,
+            "Memory · 14 GB of 16 GB [84.375%] near",
+            `Memory · ${(9 + shared).toFixed(1)} GB near`,
+          ]);
+        }
+      }
     });
 
     it("keep the tone of the account that holds a machine through every other account's look (ADR-0350)", () => {

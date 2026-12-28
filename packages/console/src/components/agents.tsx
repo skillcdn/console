@@ -375,9 +375,9 @@ export function AgentAccountList(props: AgentAccountListProps) {
  * uses more than half of what the machine has (`accountUseTone`), so that a colour among the
  * cells is on the account to look at. A cell's figures are of its own runner's last look, up
  * to a look older than the machine's: such a figure keeps the tone only where the machine's
- * own figure has room for it, less what the accounts with newer looks use. An account whose
- * runner is not heard from says that in the place of figures of before, and a figure nothing
- * measured is left out: never a nought.
+ * own figure, less what the accounts with newer looks use, has room for more than half of it.
+ * An account whose runner is not heard from says that in the place of figures of before, and
+ * a figure nothing measured is left out: never a nought.
  */
 export function AgentMachineList(props: {
   readonly machines: readonly AgentMachine[];
