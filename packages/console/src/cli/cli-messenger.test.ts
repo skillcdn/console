@@ -694,6 +694,10 @@ describe("configuring, as the person", () => {
       });
       const gone = await cli("agent listen slack:C0OPS:1762800000.000100 --off");
       expect(gone.out()).toContain("The thread slack:C0OPS:1762800000.000100 is let go");
+      // Whoever leaves a place to hear somebody less is told where that is said.
+      expect(gone.out()).toContain(
+        "\nTo hear one writer less, wherever they write: console agent hear <source>:<account> --gathered | --off\n",
+      );
       expect(calls.at(-1)?.body).toEqual({
         listens: [{ source: "slack", place: "C0OPS:1762800000.000100", off: true }],
       });
@@ -711,7 +715,7 @@ describe("configuring, as the person", () => {
       // The conversation, left out of what is gathered: the line that puts it back is whole.
       const out = await cli("agent listen slack:C0OPS --off");
       expect(out.out()).toBe(
-        "slack:C0OPS is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, a mention, a call of everyone, a reply in a thread you follow, and in a group conversation every message. Your runner takes it with its next heartbeat, within half a minute.\nPut it back: console agent listen slack:C0OPS\n",
+        "slack:C0OPS is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, a mention, a call of everyone, a reply in a thread you follow, and in a group conversation every message. Your runner takes it with its next heartbeat, within half a minute.\nPut it back: console agent listen slack:C0OPS\nTo hear one writer less, wherever they write: console agent hear <source>:<account> --gathered | --off\n",
       );
       expect(calls.at(-1)?.body).toEqual({
         listens: [{ source: "slack", place: "C0OPS", off: true }],
@@ -771,6 +775,11 @@ describe("configuring, as the person", () => {
         expect(unsaid.err(), args.join(" ")).toContain("console agent listen");
       }
       await refuses("agent listen slack:ops", "never by its name");
+      // Whom to hear is another command's to say, and it is named with the account given.
+      await refuses(
+        "agent listen slack:U0GUEST99 --off",
+        "U0GUEST99 is an account's at slack, not a conversation's: how what someone says reaches you is said with console agent hear slack:U0GUEST99 --now | --gathered | --off.",
+      );
       expect(calls).toEqual([]);
     });
 
@@ -790,7 +799,7 @@ describe("configuring, as the person", () => {
         "Follow a conversation or a thread: console agent listen <source>:<conversation>[:<thread>]\n",
       );
       expect(nowhere.out()).toContain(
-        "Leave one out of what is gathered, or let a thread go: the same with --off\n",
+        "Leave one out of what is gathered, or let a thread go: the same with --off\nHear someone less, or not at all, wherever they write: console agent hear <source>:<account> --gathered | --off\n",
       );
     });
   });

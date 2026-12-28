@@ -3212,6 +3212,8 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       "An archived thread is taken once it is written in again; where Discord does not take the word, your runner's lines say why.";
     const wakes =
       "a mention, a reply to a message of yours, a call of everyone or of a role you hold, a message in a thread you follow";
+    const less =
+      "To hear one writer less, wherever they write: console agent hear <source>:<account> --gathered | --off";
     const whole = await run(["agent", "listen", `discord:${CHANNEL}`]);
     expect(whole.out()).toBe(
       `You follow discord:${CHANNEL}: what is written there outside its threads, to nobody by name, is handed to you gathered, where your bot reads that channel, once an hour unless your settings name another interval (gather.every). No conversation is heard whole: no word makes every message of discord:${CHANNEL} wake you. What is said to you there wakes you, ${wakes}, and whoever wants you sooner names you. A thread named by its own id is followed as a thread. ${taken}\nLeave it out of what is gathered: console agent listen discord:${CHANNEL} --off\n`,
@@ -3222,7 +3224,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     });
     const left = await run(["agent", "listen", `discord:${CHANNEL}`, "--off"]);
     expect(left.out()).toBe(
-      `discord:${CHANNEL} is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, ${wakes}. A thread named by its own id is let go as a thread. ${taken}\nPut it back: console agent listen discord:${CHANNEL}\n`,
+      `discord:${CHANNEL} is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, ${wakes}. A thread named by its own id is let go as a thread. ${taken}\nPut it back: console agent listen discord:${CHANNEL}\n${less}\n`,
     );
     expect(console.at(-1)).toMatchObject({
       key: LISTENS,
@@ -3235,7 +3237,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     );
     const gone = await run(["agent", "listen", `discord:${CHANNEL}:${THREAD}`, "--off"]);
     expect(gone.out()).toBe(
-      `The thread discord:${CHANNEL}:${THREAD} is let go: your bot leaves it within three quarters of a minute, and what is written there wakes you no more, until you write there, are named there, or someone adds your bot to it again. ${later}\n`,
+      `The thread discord:${CHANNEL}:${THREAD} is let go: your bot leaves it within three quarters of a minute, and what is written there wakes you no more, until you write there, are named there, or someone adds your bot to it again. ${later}\n${less}\n`,
     );
     // A bot at Discord reads with the token it listens with: no answer names one to keep,
     // and none names another messenger's.

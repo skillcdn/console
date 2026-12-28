@@ -8609,6 +8609,10 @@ const agentHear = async (args: readonly string[], io: CliIo): Promise<number> =>
   return EXIT.ok;
 };
 
+/** Said where an account leaves a place or lets a thread go, for one that means to hear somebody less: a place left says nothing of who writes. */
+const HEAR_LESS =
+  "To hear one writer less, wherever they write: console agent hear <source>:<account> --gathered | --off";
+
 const AGENT_LISTEN_USAGE =
   "Say where, as a wake's header names it after messenger: console agent listen [<source>:<conversation>[:<thread>]] [--off]";
 
@@ -8632,7 +8636,7 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
     const { removed: _, ...found } = await session.client.listens("me");
     answer(io, session, found, () =>
       found.items.length === 0
-        ? "You said nothing of where you listen. What is said to you wakes you, a direct message, a mention, a call of everyone and a reply in a thread you follow; what else is written is handed to you gathered, once an hour unless your settings name another (gather.every): at Slack where you are a member and keep slack.user_token, at Discord in a channel you follow.\nFollow a conversation or a thread: console agent listen <source>:<conversation>[:<thread>]\nLeave one out of what is gathered, or let a thread go: the same with --off"
+        ? "You said nothing of where you listen. What is said to you wakes you, a direct message, a mention, a call of everyone and a reply in a thread you follow; what else is written is handed to you gathered, once an hour unless your settings name another (gather.every): at Slack where you are a member and keep slack.user_token, at Discord in a channel you follow.\nFollow a conversation or a thread: console agent listen <source>:<conversation>[:<thread>]\nLeave one out of what is gathered, or let a thread go: the same with --off\nHear someone less, or not at all, wherever they write: console agent hear <source>:<account> --gathered | --off"
         : found.items.map(formatListenLine).join("\n"),
     );
     return EXIT.ok;
@@ -8648,6 +8652,12 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
   const where = { source: source.name, place: named[2] };
   const place = source.place(where.place);
   if (place === undefined) {
+    // Someone's account in a place's stead: whom to hear is another command's to say.
+    if (source.writer?.(where.place) !== undefined) {
+      throw misuse(
+        `${where.place} is an account's at ${where.source}, not a conversation's: how what someone says reaches you is said with console agent hear ${key} --now | --gathered | --off. ${AGENT_LISTEN_USAGE}`,
+      );
+    }
     throw misuse(
       `${where.place} names no conversation as a wake of the ${where.source} wake source does: one is named by its id there, never by its name, and a thread of it after a colon. ${AGENT_LISTEN_USAGE}`,
     );
@@ -8672,10 +8682,10 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
     answer(io, session, found, () =>
       place.thread === undefined
         ? off
-          ? `${key} is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, ${wakes}. A thread named by its own id is let go as a thread. ${taken}\nPut it back: console agent listen ${key}`
+          ? `${key} is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, ${wakes}. A thread named by its own id is let go as a thread. ${taken}\nPut it back: console agent listen ${key}\n${HEAR_LESS}`
           : `You follow ${key}: what is written there outside its threads, to nobody by name, is handed to you gathered, ${gathersWhere(where.source)}, once an hour unless your settings name another interval (gather.every). No conversation is heard whole: no word makes every message of ${key} wake you. What is said to you there wakes you, ${wakes}, and whoever wants you sooner names you. A thread named by its own id is followed as a thread. ${taken}\nLeave it out of what is gathered: console agent listen ${key} --off`
         : off
-          ? `The thread ${key} is let go: your bot leaves it within three quarters of a minute, and what is written there wakes you no more, until you write there, are named there, or someone adds your bot to it again. ${later}`
+          ? `The thread ${key} is let go: your bot leaves it within three quarters of a minute, and what is written there wakes you no more, until you write there, are named there, or someone adds your bot to it again. ${later}\n${HEAR_LESS}`
           : `You follow the thread ${key}: your bot joins it within three quarters of a minute, which Discord shows everyone there, and what is written there wakes you. Where that id is a message's and no thread hangs from it yet, the word stands for a thread begun from it later. ${later}\nLet it go: console agent listen ${key} --off`,
     );
     return EXIT.ok;
@@ -8683,10 +8693,10 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
   answer(io, session, found, () =>
     place.thread === undefined
       ? off
-        ? `${key} is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, a mention, a call of everyone, a reply in a thread you follow, and in a group conversation every message. ${taken}\nPut it back: console agent listen ${key}`
+        ? `${key} is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, a mention, a call of everyone, a reply in a thread you follow, and in a group conversation every message. ${taken}\nPut it back: console agent listen ${key}\n${HEAR_LESS}`
         : `You follow ${key}: what is written there to nobody by name is handed to you gathered, ${gathersWhere(where.source)}, once an hour unless your settings name another interval (gather.every). No conversation is heard whole: no word makes every message of ${key} wake you. What is said to you there wakes you, a mention, a call of everyone, a reply in a thread you follow, and whoever wants you sooner names you. ${taken}\nLeave it out of what is gathered: console agent listen ${key} --off`
       : off
-        ? `The thread ${key} is let go: a reply there wakes you no more, until you write there or are named there again. ${taken}`
+        ? `The thread ${key} is let go: a reply there wakes you no more, until you write there or are named there again. ${taken}\n${HEAR_LESS}`
         : `You follow the thread ${key}: a reply there wakes you. ${taken}\nLet it go: console agent listen ${key} --off`,
   );
   return EXIT.ok;

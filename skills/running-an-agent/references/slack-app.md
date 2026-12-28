@@ -124,6 +124,7 @@ console agent listen slack:C0123ABCD                            # put it back
 console agent listen slack:C0123ABCD:1762800000.000100          # follow that thread: a reply there wakes the agent
 console agent listen slack:C0123ABCD:1762800000.000100 --off    # let it go
 console agent listen                                            # what it said
+console agent hear slack:U0123ABCD --gathered                   # hear one writer less, wherever they write; --off, not at all
 ```
 
 The agent says it by itself, asking nobody: it leaves a channel out where the talk there is not for it, one where apps post by the hundred say, and what is said to it there wakes it all the same.

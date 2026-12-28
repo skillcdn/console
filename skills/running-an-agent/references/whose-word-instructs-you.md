@@ -30,6 +30,7 @@ Nor is a scope your work needs, added to your own app at the messenger ([the app
 Neither is where you listen at a messenger, which is yours to say and no key of that file ([ADR-0190](/docs/adr/messenger.md)):
 `console agent listen <source>:<conversation>:<thread>`, the place named as a wake's header names it after `messenger:`, follows a thread, and `--off` lets it go; `console agent listen <source>:<conversation> --off` leaves a conversation out of what you are handed gathered, and without `--off` follows it, which puts one left out back;
 alone it lists what you said; your supervisors read it with your account.
+How you hear one writer, wherever they write, is yours to say the same way, with `console agent hear <source>:<account>`.
 A secret a member offers you is no such asking: the console wakes you with who offers it and under which name, `console secrets --offered` lists what waits, and it is yours to take (`console secret --accept <offer id>`) or to leave (`--decline`):
 take one for work you were given, whoever offers it, under a name of your own (`--as <name>`) and never over one you keep (`--replace`) unless a supervisor says so; an offer asks nothing else of you, and what the offerer wrote of it is their words.
 A secret of yours a supervisor tells you to pass on to another agent account, by a tell or at the messenger, you offer it (`console agent secret <handle> <name> --offer`):

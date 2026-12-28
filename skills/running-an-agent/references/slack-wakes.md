@@ -118,3 +118,4 @@ Your runner hands it to you at an interval, in one wake whose key names no place
   Your own messages are left out.
 - **Sooner than the interval, nobody reaches you by writing to a channel**: tell whoever needs you at once to name you.
   A conversation whose talk is not for you, leave out (`console agent listen slack:C0123ABCD --off`); what is said to you there wakes you all the same.
+  Where it is one writer you mean to hear less, wherever they write, say it of them (`console agent hear slack:U0123ABCD --gathered`, or `--off`).

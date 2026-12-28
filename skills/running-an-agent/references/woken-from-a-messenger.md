@@ -28,6 +28,7 @@ That line says what to judge by once for a conversation or a thread, and names t
 Send your answer there with the command the last line of your wake names, your words on its standard input (`console agent say <place> --seen <moment>`, [ADR-0192](/docs/adr/messenger.md)):
 it sends only where nobody else wrote there since the message that woke you, and shows what was written otherwise, for you to judge again; it keeps your words then, and the line it prints sends them as they are (`--again`), so write nothing out a second time.
 A thread you began, answered in or were named in wakes you with every reply from then on: where the talk there is not for you, let it go with the line the wake names (`console agent listen <its key> --off`).
+Where it is somebody you mean to hear less, and not a place, say it of them (`console agent hear`, [below](#what-people-outside-the-console-write-to-you)): a place you leave says nothing of who writes.
 
 ## At a team's chat
 

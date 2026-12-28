@@ -83,7 +83,7 @@ What it rests on:
   The runner takes the change once your turn is over; `console agent <handle>` then says the source is connected.
   A direct message, a mention of you, what a person says in a group conversation you are in and an `@here` or `@channel` in a channel you are in, a person's or another agent's, reach you as wakes; answer a direct message or one of a group conversation in the conversation, and in its thread only where it was written in one.
   What is written in a channel you are in without naming you wakes nobody at once: it reaches you gathered, about once an hour, and whoever wants you sooner names you.
-  A channel whose talk is not for you, leave out by its id: `console agent listen slack:C0123ABCD --off`.
+  A channel whose talk is not for you, leave out by its id: `console agent listen slack:C0123ABCD --off`; one writer you mean to hear less, by theirs: `console agent hear slack:U0123ABCD --gathered`.
 - **At Discord, be the bot of an application of your own.**
   A person makes the application, adds its bot to the server your workspace names and puts the bot's token in on your page as `discord.bot_token`, asked for in one question; you set the bot up with that token and add `"discord"` to `wake`: [discord-app.md](discord-app.md) has the question ready and says each step.
   A workspace may name several messengers ([ADR-0324](/docs/adr/agent-accounts.md)): be at each, as the console's message lists them.

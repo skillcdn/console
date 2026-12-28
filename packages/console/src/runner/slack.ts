@@ -5825,7 +5825,12 @@ export const slack: WakeSource = {
       await queue.end();
     }
   },
-  place: placeOf,
+  // Where an account listens is a conversation, and an account's id is none: whom to hear is
+  // said of the writer (`writer`).
+  place: (where) => {
+    const named = placeOf(where);
+    return named === undefined || isWriter(named.conversation) ? undefined : named;
+  },
   writer: (named) => (isWriter(named) ? named : undefined),
   read: (host, where, options) => readOf(host, where, options),
   say: (host, where, options) => sayOf(host, where, options),
