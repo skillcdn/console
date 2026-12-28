@@ -14,7 +14,8 @@ import { openWorkspaceKeys } from "./keys.js";
 
 /**
  * The configuration of one workspace: nothing where what its row keeps sealed does not open under
- * the deployment's secret. The secrets it carries are held in memory only, as a console's are.
+ * the deployment's secret. The secrets it carries are the workspace's own, held in memory only as
+ * a console's are: none of the deployment's, and none that opens the control database.
  */
 export function workspaceConfigOf(
   config: WorkspacesConfig,
@@ -42,6 +43,10 @@ export function workspaceConfigOf(
     workspace: { name: row.name },
     auth: {
       ...config.auth,
+      // People sign in at the front door, which is the process's: a workspace signs in nobody by
+      // itself, and what is made of this configuration is handed no provider's credential.
+      github: undefined,
+      google: undefined,
       // Its own origin: the deployment's, at the host the workspace answers at.
       publicUrl: workspaceOriginOf(config.auth.publicUrl, row.host),
       secret: keys.secret,
