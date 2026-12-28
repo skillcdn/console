@@ -275,6 +275,45 @@ describe("the codex-cloud driver", () => {
     expect(calls().map((call) => call.input)).toEqual(["One.", "Two."]);
   });
 
+  it("ends a call that stays once the product said that its turn failed, and goes on with what waits", async () => {
+    const world = codexCloud({ environments: [ENVIRONMENT] });
+    const stays: ReturnType<typeof fakeChild>[] = [];
+    let turn = 0;
+    const { session, calls, count, events } = started({
+      on: world,
+      host: {
+        timing: { holdMs: [1], holdAtMostMs: 600_000, overMs: 5 },
+        // The first call says that its turn failed, and does not end by itself.
+        spawn: (command, args, options) => {
+          turn += args[0] === "exec" ? 1 : 0;
+          if (args[0] !== "exec" || turn > 1) {
+            return world.spawn(command, args, options);
+          }
+          const child = fakeChild({
+            written: () => undefined,
+            closed: () => {
+              child.says(
+                { type: "thread.started", thread_id: THREAD },
+                { type: "turn.started" },
+                { type: "turn.failed", error: { message: "The model is overloaded." } },
+              );
+            },
+            signalled: (signal) => child.exits(null, signal),
+          });
+          stays.push(child);
+          return child.child;
+        },
+      },
+    });
+    world.thread({ id: THREAD });
+    await session.send(message("One."));
+    await session.send(message("Two."));
+    await until("the second turn's end", () => count("turn_completed") === 1);
+    expect(stays[0]?.killed).toEqual(["SIGTERM"]);
+    expect(events.some((event) => event.type === "event" && event.kind === "error")).toBe(true);
+    expect(calls().map((call) => call.input)).toEqual(["Two."]);
+  });
+
   it("asks a call that stays to end, which a script in front of the program passes on, before it ends it by force", async () => {
     const world = codexCloud({ environments: [ENVIRONMENT] });
     const forced: string[] = [];

@@ -551,6 +551,26 @@ describe.concurrent("a conversation that runner.json names, under the codex-clou
     expect(calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "resume", named.id]);
   });
 
+  it("is gone on with where another driver's conversation was let go and none was named since", async ({
+    setup,
+  }) => {
+    const world = codexCloud({ environments: [ENVIRONMENT] });
+    const named = world.thread({ environment: ENVIRONMENT });
+    const { driver, calls } = cloud(
+      { cloud: { environment: ENVIRONMENT, session: named.id } },
+      world,
+    );
+    // The reset was of a conversation under `claude`: nothing was let go under this driver.
+    const made = setup({
+      ships: driver,
+      config: { driver: "codex-cloud" },
+      state: { delivered: 0, conversation: undefined, driver: "claude", fresh: true },
+    });
+    made.console.signal({ text: "First." });
+    await made.console.turnOver();
+    expect(calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "resume", named.id]);
+  });
+
   for (const [when, conversation, key] of [
     ["day", "daily", "day"],
     ["week", "weekly", "week"],

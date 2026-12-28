@@ -386,6 +386,20 @@ describe.concurrent("a message of which nothing says whether the product took it
     expect(at.saved.at(-1)?.unsure?.[0]).toEqual([3, 3]);
     expect(at.saved.at(-1)?.unsure?.at(-1)).toEqual([101, 101]);
     expect(at.saved.at(-1)?.unsureMore).toBe(1);
+    // A runner started now would count it to the agent too: what the state holds of it is read.
+    const after = setup({
+      state: runnerStateOf(JSON.stringify(at.saved.at(-1))),
+      before: (console) => {
+        console.says.delivered = 101;
+        for (let number = 1; number <= 101; number += 1) {
+          console.signal({ text: `Signal ${number}.` });
+        }
+      },
+    });
+    after.console.signal({ text: "Anything new?" });
+    const next = await sessionOf(after.product);
+    await until("the message of the runner after", () => next.sent.length === 1);
+    expect(next.sent[0]?.text).toContain("#101 and 11 signals before #23 is not known");
     expect(at.log.join("\n")).toContain("1 older signal in doubt is named to the agent no more");
     // The next message counts it with those it does not name.
     at.console.signal({ text: "And the docs." });
