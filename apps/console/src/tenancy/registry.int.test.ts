@@ -3,6 +3,7 @@ import process from "node:process";
 import { Client } from "pg";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createControlDatabase } from "../db/control/client.js";
 import { writeSchemaTarget } from "../db/control/meta.js";
 import {
   findWorkspaceRow,
@@ -96,7 +97,7 @@ describe("the registry of workspaces", () => {
       "acme.console.example.com:443",
       "acme.console.example.com.",
     ]) {
-      expect(await registry.byHost(header), header).toEqual(acme);
+      expect(registry.byHost(header), header).toEqual(acme);
     }
     expect(registry.byId(acme.id)).toEqual(acme);
     expect(registry.all()).toEqual([acme]);
@@ -104,7 +105,7 @@ describe("the registry of workspaces", () => {
     expect(acme.databasePasswordSealed).toBe("v1.sealed-password-of-acme");
     // What is not one name is nobody's, and the control database is not asked for it.
     for (const header of [undefined, "", "127.0.0.1", "[::1]:443", "acme.console.example.com, x"]) {
-      expect(await registry.byHost(header)).toBeUndefined();
+      expect(registry.byHost(header)).toBeUndefined();
     }
     expect(registry.status()).toMatchObject({ reachable: true });
   });
@@ -118,13 +119,29 @@ describe("the registry of workspaces", () => {
     await setWorkspaceState(deployment.control, acme.id, "suspended");
     await vi.waitFor(() => expect(registry.byId(acme.id)?.state).toBe("suspended"));
     expect(heard).toEqual([{ id: acme.id, before: acme, after: { ...acme, state: "suspended" } }]);
-    expect((await registry.byHost("acme.console.example.com"))?.state).toBe("suspended");
+    expect(registry.byHost("acme.console.example.com")?.state).toBe("suspended");
 
     // One made after it was opened is found by its host as soon as it is told.
     const globex = await rowOf("globex");
     await vi.waitFor(() => expect(registry.byId(globex.id)).toEqual(globex));
-    expect(await registry.byHost("globex.console.example.com")).toEqual(globex);
+    expect(registry.byHost("globex.console.example.com")).toEqual(globex);
     expect(heard.at(-1)).toMatchObject({ id: globex.id, after: globex });
+
+    // A listener that throws keeps neither the others from hearing nor the registry from reading.
+    const failing = registry.onChange(() => {
+      throw new Error("a listener of the test's that fails");
+    });
+    const after: RegistryChange[] = [];
+    const later = registry.onChange((changes) => {
+      after.push(...changes);
+    });
+    await setWorkspaceState(deployment.control, globex.id, "suspended");
+    await vi.waitFor(() => expect(registry.byId(globex.id)?.state).toBe("suspended"));
+    expect(after).toMatchObject([{ id: globex.id, after: { state: "suspended" } }]);
+    await setWorkspaceState(deployment.control, globex.id, "active");
+    await vi.waitFor(() => expect(registry.byId(globex.id)?.state).toBe("active"));
+    failing();
+    later();
 
     // And nobody is told once they stopped listening.
     stop();
@@ -142,21 +159,42 @@ describe("the registry of workspaces", () => {
     await vi.waitFor(() => expect(registry.byId(acme.id)?.name).toBe("acme"));
   });
 
-  it("remembers for a while that a host names no workspace, and asks again after it", async () => {
-    let at = now.getTime();
-    const registry = await registryOf({ clock: { now: () => new Date(at) }, unknownForMs: 10_000 });
-    expect(await registry.byHost("initech.console.example.com")).toBeUndefined();
-    // Made meanwhile, and nobody told: the belief stands until it is old.
+  it("asks the control database nothing for a host it does not know, however many a stranger sends", async () => {
+    // A control database of the registry's own, closed once the registry is read: whatever
+    // asked it anything from here on would fail, and say so.
+    const own = createControlDatabase({
+      connectionString: deployment.config.control.url,
+      applicationName: "console-test-registry",
+    });
+    const said: unknown[][] = [];
+    const logger = pino({ level: "silent" });
+    for (const level of ["warn", "error"] as const) {
+      vi.spyOn(logger, level).mockImplementation((...line: unknown[]) => {
+        said.push(line);
+      });
+    }
+    const registry = await registryOf({ control: own, logger });
+    await own.close();
+    const before = registry.status();
+    for (let host = 0; host < 5_000; host += 1) {
+      expect(registry.byHost(`stranger-${host}.console.example.com`)).toBeUndefined();
+    }
+    expect(registry.byHost("acme.console.example.com")).toMatchObject({ id: acme.id });
+    // No query, so none that failed: nothing was logged, and the registry is as it was read.
+    expect(said).toEqual([]);
+    expect(registry.status()).toEqual(before);
+  });
+
+  it("finds a workspace nobody told it of once it has read again, and not before", async () => {
+    const registry = await registryOf();
     await untold.query(
       "insert into workspaces (slug, name, host, database_name, database_password_sealed, secret_sealed, blob_prefix, state, created_at) values ('initech', 'Initech', 'initech.console.example.com', $1, 'v1.x', 'v1.y', 'w/initech/', 'active', $2)",
       [`cw_${randomBytes(8).toString("hex")}`, now],
     );
-    at += 9_999;
-    expect(await registry.byHost("initech.console.example.com")).toBeUndefined();
-    at += 2;
-    const found = await registry.byHost("initech.console.example.com");
+    expect(registry.byHost("initech.console.example.com")).toBeUndefined();
+    await registry.refresh();
+    const found = registry.byHost("initech.console.example.com");
     expect(found).toMatchObject({ slug: "initech", state: "active" });
-    // Found once, it is in memory as every other.
     expect(registry.byId(found?.id ?? "")).toEqual(found);
     expect(registry.all().map((row) => row.slug)).toContain("initech");
   });
@@ -181,10 +219,10 @@ describe("the registry of workspaces", () => {
       );
       await expect(registry.refresh()).rejects.toBeDefined();
       expect(registry.status().reachable).toBe(false);
-      expect(await registry.byHost("acme.console.example.com")).toMatchObject({ id: acme.id });
+      expect(registry.byHost("acme.console.example.com")).toMatchObject({ id: acme.id });
       expect(registry.all()).toEqual(before);
-      // A name it does not know is nobody's for now, and nothing is thrown at a request.
-      expect(await registry.byHost("nobody.console.example.com")).toBeUndefined();
+      // A name it does not know is nobody's, and nothing is thrown at a request.
+      expect(registry.byHost("nobody.console.example.com")).toBeUndefined();
     } finally {
       await admin.query(`alter database "${controlDatabase}" allow_connections true`);
     }
@@ -214,7 +252,7 @@ describe("the registry of workspaces", () => {
       await one.close();
     }
     await vi.waitFor(async () => expect(await sessions()).toBe(0));
-    expect(await registry.byHost("acme.console.example.com")).toMatchObject({ id: acme.id });
-    expect(await registry.byHost("never.console.example.com")).toBeUndefined();
+    expect(registry.byHost("acme.console.example.com")).toMatchObject({ id: acme.id });
+    expect(registry.byHost("never.console.example.com")).toBeUndefined();
   });
 });

@@ -14,15 +14,13 @@ import { normalizeHost } from "./host.js";
 // The workspaces of a deployment as a process holds them (ADR-0363): read from the control
 // database once, kept in memory with every sealed value still sealed, and read again when the
 // control database tells of a change and on a timer, in case a telling was missed. A request is
-// never answered from the control database itself: while that one is away, the workspaces in
-// memory go on being found, and what changed meanwhile is read when it is back.
+// never answered from the control database itself, and asks it nothing: a host is whatever a
+// stranger sends, and one that names no workspace in memory names none, at no cost. While the
+// control database is away, the workspaces in memory go on being found, and what changed
+// meanwhile is read when it is back.
 
 /** How often the registry is read whole, whatever was told. */
 const REFRESH_EVERY_MS = 30_000;
-/** How long a host that names no workspace is remembered as such, before the control database is asked again. */
-const UNKNOWN_FOR_MS = 10_000;
-/** How many such hosts are remembered: a header is whatever a stranger sends. */
-const UNKNOWN_HOSTS_MAX = 10_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** A workspace that is in the registry now and was not, was and is not, or stands otherwise than it did. */
@@ -40,7 +38,6 @@ export interface RegistryOptions {
   readonly logger: Logger;
   readonly clock?: Clock | undefined;
   readonly refreshEveryMs?: number | undefined;
-  readonly unknownForMs?: number | undefined;
   /** The listening connection's waits, which a test makes short. */
   readonly reconnectDelayMs?: number | undefined;
   readonly askEveryMs?: number | undefined;
@@ -50,10 +47,11 @@ export interface RegistryOptions {
 export interface WorkspaceRegistry {
   /**
    * The workspace a request's `Host` header names, in whatever state it is, or nothing: for a
-   * header that is not one name (`normalizeHost`), and for a name no workspace has. A name not in
-   * memory is asked of the control database once, and a miss remembered for a while.
+   * header that is not one name (`normalizeHost`), and for a name no workspace in memory has.
+   * Answered from memory alone: one made since the last reading is found once the registry was
+   * told of it, or read again.
    */
-  byHost(header: string | undefined): Promise<WorkspaceRow | undefined>;
+  byHost(header: string | undefined): WorkspaceRow | undefined;
   /** A workspace in memory by its id. */
   byId(id: string): WorkspaceRow | undefined;
   /** Every workspace in memory. */
@@ -76,13 +74,8 @@ const same = (a: WorkspaceRow, b: WorkspaceRow): boolean => JSON.stringify(a) ==
 export async function openRegistry(options: RegistryOptions): Promise<WorkspaceRegistry> {
   const { control, logger } = options;
   const clock = options.clock ?? systemClock;
-  const unknownForMs = options.unknownForMs ?? UNKNOWN_FOR_MS;
   let byId = new Map<string, WorkspaceRow>();
   let byHost = new Map<string, WorkspaceRow>();
-  /** Hosts that name no workspace, and until when that is believed. */
-  const unknown = new Map<string, number>();
-  /** Hosts being asked of the control database, so that one is asked once at a time. */
-  const asking = new Map<string, Promise<WorkspaceRow | undefined>>();
   const listeners = new Set<(changes: readonly RegistryChange[]) => void>();
   let reachable = true;
   let readAt = clock.now();
@@ -91,11 +84,6 @@ export async function openRegistry(options: RegistryOptions): Promise<WorkspaceR
   const tell = (changes: readonly RegistryChange[]): void => {
     if (changes.length === 0) {
       return;
-    }
-    for (const change of changes) {
-      if (change.after !== undefined) {
-        unknown.delete(change.after.host);
-      }
     }
     for (const listener of listeners) {
       try {
@@ -219,54 +207,10 @@ export async function openRegistry(options: RegistryOptions): Promise<WorkspaceR
   const timer = setInterval(refreshLater, options.refreshEveryMs ?? REFRESH_EVERY_MS);
   timer.unref();
 
-  const ask = async (host: string): Promise<WorkspaceRow | undefined> => {
-    let row: WorkspaceRow | undefined;
-    try {
-      row = await findWorkspaceRow(control, { host });
-    } catch (error) {
-      // Away: the name is no workspace's for now, and asked again once that was believed long enough.
-      logger.warn({ err: error }, "the registry could not be asked for a host");
-      row = undefined;
-    }
-    if (row === undefined) {
-      if (unknown.size >= UNKNOWN_HOSTS_MAX) {
-        // The oldest belief goes: a map keeps the order its keys came in.
-        const [oldest] = unknown.keys();
-        if (oldest !== undefined) {
-          unknown.delete(oldest);
-        }
-      }
-      unknown.set(host, clock.now().getTime() + unknownForMs);
-      return undefined;
-    }
-    const change = put(row.id, row);
-    tell(change === undefined ? [] : [change]);
-    return row;
-  };
-
   return {
-    async byHost(header) {
+    byHost(header) {
       const host = normalizeHost(header);
-      if (host === undefined) {
-        return undefined;
-      }
-      const known = byHost.get(host);
-      if (known !== undefined || closed) {
-        return known;
-      }
-      const until = unknown.get(host);
-      if (until !== undefined) {
-        if (until > clock.now().getTime()) {
-          return undefined;
-        }
-        unknown.delete(host);
-      }
-      let pending = asking.get(host);
-      if (pending === undefined) {
-        pending = ask(host).finally(() => asking.delete(host));
-        asking.set(host, pending);
-      }
-      return pending;
+      return host === undefined ? undefined : byHost.get(host);
     },
     byId: (id) => byId.get(id),
     all: () => [...byId.values()],

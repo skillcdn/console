@@ -321,7 +321,7 @@ Whom a request is made as is part of what a test of a permission says, so it is 
 - `src/tenancy/provision.int.test.ts` makes workspaces at a real server as a control database's role that is no superuser ([ADR-0364](../../docs/adr/workspaces.md)):
   the role and the database under one name drawn at random, every right read by the server's superuser, the role of one workspace refused at another's database and at the control database, which makes no role of its own;
   a making that stops, left `making` and finished by the same words; a server it is refused at; and the words `admin workspace list` and `check`, the check finding each thing undone.
-  `src/tenancy/registry.int.test.ts` covers the registry a process holds: by host, on a change told, on its timer, the host that names nobody, and the control database away and back;
+  `src/tenancy/registry.int.test.ts` covers the registry a process holds: by host, on a change told, on its timer, thousands of hosts that name nobody answered with no query, and the control database away and back;
   `src/tenancy/host.test.ts` the host a request names, and `src/tenancy/admin.test.ts` the operator's words, each with what a stranger could write; `src/tenancy/roles.int.test.ts` the image's roles over a control database.
   `src/tenancy/rollout.int.test.ts` runs `migrate` over workspaces at a real server ([ADR-0369](../../docs/adr/workspaces.md)): one whose database takes no connection is left behind and named while the others are migrated,
   the run after it, by two at once, migrates it whole; and a making is refused by a build that is not the rollout's, or stays half made where a rollout began meanwhile.
