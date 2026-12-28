@@ -321,7 +321,8 @@ describe("a removal in pieces (ADR-0357)", () => {
   });
 
   it("goes on where the wake or the event it stood at is gone", async () => {
-    const past = `events.2026-10.${account("mira").id}.7`;
+    // A place late in a month that is no longer there: the next is read from its beginning.
+    const past = "events.2026-10.ffffffff-ffff-4fff-bfff-ffffffffffff.7";
     expect(sumOf(await eraseAll(LEAST, past))).toEqual({ ...NOTHING, events: 8 });
     const first = "wakes.00000000-0000-4000-8000-000000000000.1";
     expect(sumOf(await eraseAll(LEAST, first))).toEqual({ ...NOTHING, signals: 6 });
