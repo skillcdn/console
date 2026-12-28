@@ -358,6 +358,12 @@ async function lockRun(
 const asAgent = (actor: Actor, agent: string): Actor => ({ id: actor.id, agent });
 
 /**
+ * What a run says of itself once another took its task over. It names nobody: who took it is
+ * said by the feed's line, by id, and read as they are called now (ADR-0352).
+ */
+export const TAKEN_OVER = "Taken over.";
+
+/**
  * Where the end of a run leaves its task (ADR-0114), so that no run leaves a task at work
  * behind it with nobody at it: a finished or a failed run puts it up for review, where a person
  * looks at what the run ended with; a run given up puts it back as the take found it, ready
@@ -490,7 +496,7 @@ export async function startRun(
         .update(runs)
         .set({
           status: "abandoned",
-          summary: `Taken over by ${agent}.`,
+          summary: TAKEN_OVER,
           endedAt: now,
           updatedAt: now,
         })

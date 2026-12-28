@@ -8,7 +8,7 @@ How these pages are kept is in [README.md](README.md).
 ## ADR-0020, ADR-0222: A run does not say that its agent is at work, and a take ends no run unasked
 
 A run is the record of what an agent did on a task for a person, and it says when it was last heard from: an open run is one that has not ended, and no page and no count of open runs says that its agent is at work.
-A run created on a task takes over the one open on it, which ends as abandoned and says who took over: an open run refuses nobody at the console's route.
+A run created on a task takes over the one open on it, which ends as abandoned, and the feed says who took over: an open run refuses nobody at the console's route.
 The command asks before it creates one: a take goes on with the run its own sign-in left open, and is refused on a run begun otherwise until it is told to take the task over.
 Why: the console learns of a run's agent only from what it sends, so whether it is still at work is a claim nobody can check, and the open run of an agent that is gone would refuse the next one; a take prints the task with nothing read before it, so a run it ended would be found only once it was ended.
 Rejected: heartbeats from the command, since a process that is killed sends none and one that hangs sends them anyway; the refusal in the console's route, since a run created by other means has its own reasons and the takeover is how a stale run gives way; refusing a take of the sign-in's own run, since a conversation that lost its context would have to find its run's id first.

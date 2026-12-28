@@ -1600,7 +1600,7 @@ describe("runs", () => {
     );
     expect(first).toMatchObject({
       status: "abandoned",
-      summary: "Taken over by another.",
+      summary: "Taken over.",
       endedAt: minutes(102),
     });
     expect((await getTask(database, scope, task.id))?.openRuns).toBe(1);

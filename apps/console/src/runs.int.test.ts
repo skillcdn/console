@@ -640,7 +640,7 @@ describe("a run open on a task", () => {
     expect(second).toMatchObject({ status: "running", agent: "another" });
     expect(await readRun(first.id)).toMatchObject({
       status: "abandoned",
-      summary: "Taken over by another.",
+      summary: "Taken over.",
     });
     expect(await readTask(task.id)).toMatchObject({ state: "in_progress", openRuns: 1 });
     const history = await readAs(

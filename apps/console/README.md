@@ -717,7 +717,7 @@ How it behaves:
   the row is taken for update, a decision answered already (`decision.answered`) or raised by a plugin (`decision.plugin_addressed`) is refused, everyone named must pass `mayWorkIn`, and `decider_id` and `decider_ids` are written with a `decision.addressed` event that carries the logins it is for now and the ids named anew, which is what the board's wakes read.
   The plugin that raised a decision is read by a query of its own there: inside a query nested in a select of one table, a column of that table is written without the table's name and would be read as the inner one's.
 - **A run** begins when an agent takes a task (`startRun`): the task is locked and must not be done or dropped (`run.task_closed`);
-  a run open on it is taken over, ended as `abandoned` with a summary saying who took over and a `run.taken_over` event naming the agent that was at it ([ADR-0020](../../docs/adr/runs-and-reviews.md));
+  a run open on it is taken over, ended as `abandoned` with a summary that names nobody and a `run.taken_over` event by who took over, naming the agent that was at it ([ADR-0020](../../docs/adr/runs-and-reviews.md));
   and the task becomes the person's and `in_progress` through `updateTaskIn`, in the same transaction, with the task's own events.
   Reports and artifacts are bounded per run; only the run's person adds them, and only while the run is open (`run.not_yours`, `run.over`); each, and a decision raised through the run, sets `last_heard_at`.
   The listings of tasks, decisions and runs take a `limit` and an `offset` and say whether there is `more`, by reading one row past the page.

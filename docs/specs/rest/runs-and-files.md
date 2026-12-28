@@ -7,7 +7,7 @@ A page of [the REST API's specification](../rest.md), whose conventions hold for
 Takes `taskId` (a task of the project; `run.task_not_found` otherwise), and optionally `agent` (what people see on the run, `MAX_AGENT_LENGTH`; left out, the name of the token presented, or the person's login on a session).
 The run begins: the task becomes the asker's and `in_progress`, and the board is told (`run.started`).
 A run open on the task is taken over ([ADR-0020](../../adr/runs-and-reviews.md)):
-it ends as `abandoned`, with a summary that says who took over, and the board is told (`run.taken_over`, by the one who took over, with the `agent` that was at it), since the console cannot tell a run still at work from one whose agent is gone.
+it ends as `abandoned`, with the summary `Taken over.`, and the board is told by whom (`run.taken_over`, by the one who took over, with the `agent` that was at it), since the console cannot tell a run still at work from one whose agent is gone.
 A task that is `done` or `dropped` cannot be taken (`run.task_closed`).
 Answers `201` with the run, whose `id` the rest take.
 
