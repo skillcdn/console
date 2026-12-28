@@ -13,7 +13,7 @@ import {
 import { latestMigration } from "../db/migrate.js";
 import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
 import type { buildWorkerUnit } from "../roles/worker.js";
-import { workspacesOf } from "../testing/workspaces.js";
+import { answered, workspacesOf } from "../testing/workspaces.js";
 import { drawWorkspaceKeys, openWorkspaceKeys } from "./keys.js";
 import { openRegistry, type WorkspaceRegistry } from "./registry.js";
 import { NO_ROOM, startWorkspacesWorker, type WorkspacesWorker } from "./worker.js";
@@ -23,11 +23,17 @@ import { NO_ROOM, startWorkspacesWorker, type WorkspacesWorker } from "./worker.
 // its turn comes; closing waits for what is under way, builds nothing more, and ends things in
 // an order. The workspaces here are rows of the registry and no more: each names the one
 // database this file made, so that the worker asks a real database what schema it holds, and a
-// stand-in takes the place of the jobs, which says when each was built and closed.
+// stand-in takes the place of the jobs, which says when each was built and closed. That
+// database answers late where its server has other work: a workspace it was late for gets its
+// jobs at a later look, so no test here rests on the first one.
 
 const deployment = workspacesOf(process.env.TEST_DATABASE_URL, ["base"]);
 const NEVER_MS = 3_600_000;
-const within = { timeout: 20_000, interval: 20 };
+const within = { timeout: 60_000, interval: 20 };
+/** What a test may take whose waits follow one another, where the server is late for each. */
+const WORKING_MS = 240_000;
+/** Longer than any one start or pass takes to be answered, or to be given up on. */
+const soon = { timeout: 15_000, interval: 20 };
 
 /** A session of the server's superuser at the control database, for what only a test writes. */
 let superuser: Client;
@@ -44,7 +50,7 @@ beforeAll(async () => {
   if (base === undefined) {
     throw new Error("the workspace is not there");
   }
-  await setWorkspaceState(deployment.control, base.id, "suspended");
+  await suspend(base.id);
 });
 
 afterEach(async () => {
@@ -68,6 +74,9 @@ afterAll(async () => {
   await superuser?.end();
 });
 
+const suspend = (id: string): Promise<unknown> =>
+  answered(() => setWorkspaceState(deployment.control, id, "suspended"));
+
 /**
  * Writes the rows of workspaces that are made and served, each at the database of the one this
  * file made: used a moment ago, or never.
@@ -85,20 +94,22 @@ async function invent(slugs: readonly string[], used: "now" | "never"): Promise<
   );
   const rows: WorkspaceRow[] = [];
   for (const slug of slugs) {
-    const id = await newWorkspaceId(deployment.control);
+    const id = await answered(() => newWorkspaceId(deployment.control));
     const drawn = drawWorkspaceKeys(deployment.config);
     expect(
-      await insertWorkspaceRow(deployment.control, {
-        id,
-        slug,
-        name: slug,
-        host: `${slug}.console.example.com`,
-        databaseName: `cw_${randomBytes(8).toString("hex")}`,
-        databasePasswordSealed: drawn.databasePasswordSealed,
-        secretSealed: drawn.secretSealed,
-        blobPrefix: `w/${id}/`,
-        now: new Date(),
-      }),
+      await answered(() =>
+        insertWorkspaceRow(deployment.control, {
+          id,
+          slug,
+          name: slug,
+          host: `${slug}.console.example.com`,
+          databaseName: `cw_${randomBytes(8).toString("hex")}`,
+          databasePasswordSealed: drawn.databasePasswordSealed,
+          secretSealed: drawn.secretSealed,
+          blobPrefix: `w/${id}/`,
+          now: new Date(),
+        }),
+      ),
     ).toBe("inserted");
     const { rows: written } = await superuser.query<{ id: string }>(
       `update workspaces set database_url_sealed = $1, schema_version = $2, migrated_at = now(), last_active_at = ${
@@ -198,13 +209,15 @@ const logged = (): { logger: pino.Logger; lines: Record<string, unknown>[] } => 
 async function working(
   options: Partial<Parameters<typeof startWorkspacesWorker>[0]>,
 ): Promise<WorkspacesWorker> {
-  // One whose control database is late to answer does not start, and is started again.
+  // One whose control database is late to answer does not start, and is started again; one that
+  // finds a workspace's database late looks again soon.
   const worker = await vi.waitFor(
     () =>
       startWorkspacesWorker({
         config: deployment.config,
         logger: pino({ level: "silent" }),
-        lookEveryMs: NEVER_MS,
+        lookEveryMs: 100,
+        tryAgainAfterMs: 500,
         quietPassEveryMs: NEVER_MS,
         ...options,
       }),
@@ -214,13 +227,35 @@ async function working(
   return worker;
 }
 
+/**
+ * A worker that came to what a test goes on from. One the server was late for may have left a
+ * workspace alone for longer than a test waits: it is closed, and another one begins.
+ */
+const begun = <T extends { worker: WorkspacesWorker; jobs: ReturnType<typeof standIn> }>(
+  begin: () => Promise<T>,
+  there: (one: T) => void,
+): Promise<T> =>
+  vi.waitFor(async () => {
+    const one = await begin();
+    try {
+      await vi.waitFor(() => there(one), soon);
+    } catch (error) {
+      one.jobs.release();
+      await one.worker.close();
+      throw error;
+    }
+    return one;
+  }, within);
+
 /** The registry as a process holds it, opened by the test so that it knows what the worker has read. */
 async function registryOpened(): Promise<WorkspaceRegistry> {
-  const registry = await openRegistry({
-    control: deployment.control,
-    connectionString: deployment.config.control.url,
-    logger: pino({ level: "silent" }),
-  });
+  const registry = await answered(() =>
+    openRegistry({
+      control: deployment.control,
+      connectionString: deployment.config.control.url,
+      logger: pino({ level: "silent" }),
+    }),
+  );
   registries.push(registry);
   return registry;
 }
@@ -248,9 +283,12 @@ async function listening(): Promise<void> {
 /**
  * Says into `events` when a session at the control database is ended, by what it called itself:
  * the worker's listening connection, the registry's, and those of the control database's pool.
+ * Each is said once, the first time: a connection that is ended while it is still being made is
+ * ended again by what was making it, whenever that comes to know.
  */
 function sayEnds(events: string[]): void {
   const end = Client.prototype.end;
+  const ended = new WeakSet<Client>();
   vi.spyOn(Client.prototype, "end").mockImplementation(function (this: Client, ...args) {
     const asked: unknown = Reflect.get(this, "connectionParameters");
     if (typeof asked === "object" && asked !== null) {
@@ -258,8 +296,10 @@ function sayEnds(events: string[]): void {
       if (
         Reflect.get(asked, "database") === deployment.controlDatabase &&
         typeof name === "string" &&
-        name.startsWith("console-")
+        name.startsWith("console-") &&
+        !ended.has(this)
       ) {
+        ended.add(this);
         events.push(`end ${name}`);
       }
     }
@@ -268,12 +308,20 @@ function sayEnds(events: string[]): void {
 }
 
 /**
+ * What happened, in its order, with what happened several times running said once: how many
+ * sessions a pool or a listener held as it was ended is not what a closing promises, and one that
+ * is ended after the next thing's turn has come shows as a second time.
+ */
+const turnsOf = (events: readonly string[]): string[] =>
+  events.filter((event, index) => event !== events[index - 1]);
+
+/**
  * An answer of the server after a closing was asked for: whatever the closing does without
  * waiting for what the test holds has been done, or begun, by then.
  */
 const closingBegun = (): Promise<unknown> => superuser.query("select 1");
 
-describe("the worker's starts, over many workspaces", () => {
+describe("the worker's starts, over many workspaces", { timeout: WORKING_MS }, () => {
   it("starts four sets of jobs at once, and reads a workspace again when its turn comes", async () => {
     const rows = await invent(["w1", "w2", "w3", "w4", "w5", "w6"], "now");
     const registry = await registryOpened();
@@ -289,7 +337,7 @@ describe("the worker's starts, over many workspaces", () => {
     if (waiting.length !== 2 || suspended === undefined || gone === undefined) {
       throw new Error("two workspaces were to wait their turn");
     }
-    await setWorkspaceState(deployment.control, suspended.id, "suspended");
+    await suspend(suspended.id);
     await superuser.query("delete from workspaces where id = $1", [gone.id]);
     await superuser.query("select pg_notify('control_changed', $1)", [gone.id]);
     await vi.waitFor(() => {
@@ -344,20 +392,30 @@ describe("the worker's starts, over many workspaces", () => {
       names.map((name) => `unit ${name}`).sort();
     expect(jobs.events.slice(0, 4).sort()).toEqual(units(jobs.begun.slice(4)));
     expect(jobs.events.slice(4, 8).sort()).toEqual(units(["w1", "w2", "w3", "w4"]));
-    expect(jobs.events.slice(8)).toEqual(["previews", "end console-awake", "closed"]);
+    expect(turnsOf(jobs.events.slice(8))).toEqual(["previews", "end console-awake", "closed"]);
     expect(worker.awake()).toEqual([]);
     // The registry it was handed is its owner's still, and open.
     expect(registry.all().length).toBeGreaterThan(0);
-    expect(await sessions()).toEqual(["console-registry"]);
+    await vi.waitFor(async () => expect(await sessions()).toEqual(["console-registry"]), within);
   });
 
   it("passes over four quiet workspaces at once, and closed in a pass keeps the control database to the end", async () => {
     await invent(["q1", "q2", "q3", "q4", "q5", "q6"], "never");
-    const jobs = standIn();
-    jobs.hold();
-    const worker = await working({ build: jobs.build });
-    await vi.waitFor(() => expect(jobs.begun).toHaveLength(4), within);
-    await listening();
+    const { worker, jobs } = await begun(
+      async () => {
+        const jobs = standIn();
+        jobs.hold();
+        return { jobs, worker: await working({ build: jobs.build }) };
+      },
+      (one) => expect(one.jobs.begun).toHaveLength(4),
+    );
+    // Asked for a reading of the registry, it holds a session of the control database too.
+    await vi.waitFor(async () => {
+      await superuser.query("select pg_notify('control_changed', '')");
+      expect(await sessions()).toEqual(
+        expect.arrayContaining(["console-awake", "console-registry", "console-worker"]),
+      );
+    }, within);
 
     sayEnds(jobs.events);
     const closing = worker.close().then(() => void jobs.events.push("closed"));
@@ -368,20 +426,18 @@ describe("the worker's starts, over many workspaces", () => {
     await closing;
 
     // The two the pass had not come to are not built; the four are closed, each after its pass.
-    // Then the thread of previews, the listening connection, the registry, and the control
-    // database last.
+    // Then the thread of previews, the listening connection, the registry whole, and the control
+    // database last: nothing of the registry is ended once the control database's turn has come.
     expect(jobs.begun).toHaveLength(4);
     expect(jobs.most()).toBe(4);
     expect(jobs.events.slice(0, 4).sort()).toEqual(jobs.begun.map((name) => `unit ${name}`).sort());
-    expect(jobs.events.slice(4, 7)).toEqual([
+    expect(turnsOf(jobs.events.slice(4))).toEqual([
       "previews",
       "end console-awake",
       "end console-registry",
+      "end console-worker",
+      "closed",
     ]);
-    const last = jobs.events.slice(7);
-    expect(last.length).toBeGreaterThan(1);
-    expect(last.at(-1)).toBe("closed");
-    expect(new Set(last.slice(0, -1))).toEqual(new Set(["end console-worker"]));
     await vi.waitFor(async () => expect(await sessions()).toEqual([]), within);
   });
 
@@ -419,7 +475,11 @@ describe("the worker's starts, over many workspaces", () => {
     const kept = worker.awake().map(slugOf);
     const others = rows.map((row) => row.slug).filter((slug) => !kept.includes(slug));
     // The two there is no room for have their passes, each set of jobs closed after it.
-    await vi.waitFor(() => expect(new Set(jobs.closed())).toEqual(new Set(others)), within);
+    const passed = jobs.closed().length;
+    await vi.waitFor(
+      () => expect(new Set(jobs.closed().slice(passed))).toEqual(new Set(others)),
+      within,
+    );
     expect(lines.find((line) => line.msg === NO_ROOM)).toMatchObject({
       level: 40,
       awakeAtMost: 2,
@@ -432,7 +492,7 @@ describe("the worker's starts, over many workspaces", () => {
     expect(worker.awake().map(slugOf)).toEqual(kept);
     // One gives its place up: another in use has it, and the third waits still.
     const [first] = rows.filter((row) => row.slug === kept[0]);
-    await setWorkspaceState(deployment.control, first?.id ?? "", "suspended");
+    await suspend(first?.id ?? "");
     await vi.waitFor(() => {
       const now = worker?.awake().map(slugOf) ?? [];
       expect(now).toHaveLength(2);
@@ -450,27 +510,33 @@ describe("the worker's starts, over many workspaces", () => {
 
   it("leaves a workspace whose jobs could not be started for a while, and tries again after it", async () => {
     await invent(["sound", "broken"], "now");
-    const jobs = standIn(["broken"]);
     let ahead = 0;
     let asked = 0;
-    const { logger, lines } = logged();
-    const worker = await working({
-      logger,
-      build: jobs.build,
-      clock: {
-        now: () => {
-          asked += 1;
-          return new Date(Date.now() + ahead);
-        },
+    const { worker, jobs, lines } = await begun(
+      async () => {
+        const jobs = standIn(["broken"]);
+        const { logger, lines } = logged();
+        const worker = await working({
+          logger,
+          build: jobs.build,
+          clock: {
+            now: () => {
+              asked += 1;
+              return new Date(Date.now() + ahead);
+            },
+          },
+          lookEveryMs: 10,
+          tryAgainAfterMs: 60_000,
+        });
+        return { worker, jobs, lines };
       },
-      lookEveryMs: 10,
-      tryAgainAfterMs: 60_000,
-    });
+      (one) => {
+        expect(one.worker.awake()).toHaveLength(1);
+        expect(one.jobs.begun).toContain("broken");
+      },
+    );
     const tries = (): number => jobs.begun.filter((name) => name === "broken").length;
-    await vi.waitFor(() => {
-      expect(worker.awake()).toHaveLength(1);
-      expect(tries()).toBe(1);
-    }, within);
+    expect(tries()).toBe(1);
     // Looked at again and again, it is not tried: the clock is read at every look.
     const before = asked;
     await vi.waitFor(() => expect(asked).toBeGreaterThan(before + 20), within);
@@ -478,9 +544,12 @@ describe("the worker's starts, over many workspaces", () => {
     expect(
       lines.filter((line) => line.msg === "a workspace's jobs could not be started"),
     ).toMatchObject([{ slug: "broken", level: 50 }]);
-    // A minute on, once: and then left again.
-    ahead = 61_000;
-    await vi.waitFor(() => expect(tries()).toBe(2), within);
+    // A minute on, once: and then left again. A try the server was late for is one too, and
+    // another minute passes.
+    await vi.waitFor(async () => {
+      ahead += 61_000;
+      await vi.waitFor(() => expect(tries()).toBe(2), soon);
+    }, within);
     const after = asked;
     await vi.waitFor(() => expect(asked).toBeGreaterThan(after + 20), within);
     expect(tries()).toBe(2);

@@ -74,9 +74,10 @@ export function deploymentOf(url: string | undefined, options: DeploymentOptions
 /**
  * Runs a step again where the server took longer to answer than a connection waits, which one
  * that has other work does now and then. Each step given here may be run twice: a migration, a
- * value written over itself, and a making, which the same words finish as an operator's do.
+ * value written over itself, and a making, which the same words finish as an operator's do. A
+ * connection that was not made in time has carried nothing, so one statement of its own may be too.
  */
-async function answered<T>(step: () => Promise<T>): Promise<T> {
+export async function answered<T>(step: () => Promise<T>): Promise<T> {
   for (let tries = 1; ; tries += 1) {
     try {
       return await step();
