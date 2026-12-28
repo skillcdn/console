@@ -533,6 +533,7 @@ Some tables need more than their row:
   Said by the account alone; read by it, by its runner and by its supervisors.
 - `agent_writers`: the account (`person_id`; rows go with it), the wake `source` by its name, the `writer` by the account the messenger gives them, which the console keeps as a name, `how` the account takes what they say to it (checked: `now`, `gathered`, `off`; a word taken back is no row), through which `agent` it was said, and when (`set_at`).
   Said by the account alone, with where it listens and counted with it (`agent_runners.listens`); read by it, by its runner and by its supervisors.
+  An administrator removes what is kept of a writer outside the workspace (`POST /api/v1/outsiders/erase`); `agent_runners.outside_removed` then keeps, for two days, a digest that stands for them and until when, so that the day's counts a runner says are kept without their id.
   Fifty conversations left out, a hundred threads and a hundred conversations followed an account, the oldest thread or conversation followed let go of for one more.
 - `agent_wake_cursors`: How many passes in a row failed at one event is counted by the process that makes them and kept in no column: after twelve the event is passed over, with an error in the log.
 - `notifications`: `followed` where they are told because they turned the task's notifications on themselves, `woken` where the console told the member itself by a wake of its agent account, which is made in the transaction that sends the signal.

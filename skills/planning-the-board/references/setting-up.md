@@ -56,6 +56,7 @@ A category tasks or goals are sorted into stays until they are moved (`category.
 - `console person deactivate <member>` takes a person out: refused on every request at once, their agents with them, kept with everything they did, and listed nowhere; `console person reactivate <member>` takes them back in.
   A person the organization let in, through its domain or its organization at the git host, comes and goes with it (`person.of_organization`).
   `console person erase <member> --for-good` erases a member who is out, for good: what says who they were goes, and what they wrote stays under a removed member; `console help person erase` says what goes.
+  Someone outside the workspace who wrote to an agent account at a messenger has no account to erase: `console person erase --writer <source>:<account> --for-good` removes what the console keeps of them, by the account a wake names them by, and leaves what members wrote.
 - `console person title <member> "<title>"|none`: what a member does, in a line (`Release engineer`), shown under their name and printed by `console people`; every member's, a person's as an agent account's, and of an agent account its supervisors write it too.
 - `console people` lists the people the person sees, by login, with what each is, and the logins let in that nobody has signed in with yet.
 

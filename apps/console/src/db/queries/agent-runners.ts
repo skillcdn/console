@@ -31,6 +31,7 @@ import type { RunnerLoadKept } from "../schema.js";
 import { agentRunners, agentSignalFiles, agentSignals, events, people } from "../schema.js";
 import { tellAgent } from "./changes.js";
 import { type Actor, recordEvent } from "./events.js";
+import { withoutRemoved } from "./outsiders-removed.js";
 import { type PersonRecord, personColumns, toPerson } from "./people.js";
 
 // What the console knows of an agent account's runner, and what it sends it (ADR-0085): the
@@ -525,7 +526,12 @@ export async function recordHeartbeat(
         running: heartbeat.running,
         // As the runner says them now: where it says none, none stand. So with the jobs it runs
         // by itself (ADR-0295).
-        sources: heartbeat.sources.length === 0 ? null : heartbeat.sources,
+        // Without a writer outside who was removed since (ADR-0354): the machine counts by
+        // their id until the day turns, and the console does not take it back.
+        sources:
+          heartbeat.sources.length === 0
+            ? null
+            : withoutRemoved(heartbeat.sources, before.outsideRemoved, now),
         jobs: heartbeat.jobs === undefined || heartbeat.jobs.length === 0 ? null : heartbeat.jobs,
         // What was said of one product's allowance says nothing of another's: a desk whose
         // driver changed begins with none, as it does with the model chosen.

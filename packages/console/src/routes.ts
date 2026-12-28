@@ -66,6 +66,8 @@ export const REST_ROUTES = {
   plugins: "/api/v1/plugins",
   /** The agent accounts (ADR-0084): members of their own, made by an administrator; each under its handle. */
   agents: "/api/v1/agents",
+  /** What the console keeps of someone outside the workspace who wrote to its agent accounts at a messenger (ADR-0354): `/erase` removes it, for an administrator. */
+  outsiders: "/api/v1/outsiders",
   /** What an invitation's code opens, for whoever holds it (ADR-0088): `/api/v1/setup/<code>`. */
   setup: "/api/v1/setup",
 } as const;

@@ -223,6 +223,7 @@ import {
   formatNotifications,
   formatOptions,
   formatOutside,
+  formatOutsiderErased,
   formatOwnWakeLine,
   formatPackNoteClosed,
   formatPackNoteLeft,
@@ -10417,7 +10418,30 @@ const person: Command = async (args, io) => {
     return EXIT.ok;
   }
   if (what === "erase") {
-    const { values, positionals } = parse(args.slice(1), { "for-good": { type: "boolean" } });
+    const { values, positionals } = parse(args.slice(1), {
+      "for-good": { type: "boolean" },
+      writer: { type: "string" },
+    });
+    const outside = text(values, "writer");
+    if (outside !== undefined) {
+      // Someone outside the workspace has no account here (ADR-0354): what the console keeps
+      // of them is found by the account their messenger gives them, as a wake names who wrote.
+      const named = /^([a-z][a-z0-9-]{0,39}):([A-Za-z0-9][A-Za-z0-9._-]{0,63})$/.exec(outside);
+      if (positionals.length > 0 || named?.[1] === undefined || named[2] === undefined) {
+        throw misuse(
+          "Name the writer by the account a wake names them by: console person erase --writer <source>:<account> --for-good",
+        );
+      }
+      if (!on(values, "for-good")) {
+        throw misuse(
+          "Removing is for good: what the console keeps of what that account wrote to the agent accounts goes, and what members wrote stays. Say so: console person erase --writer <source>:<account> --for-good",
+        );
+      }
+      const session = await open(io, values);
+      const removed = await session.client.eraseOutsider({ source: named[1], writer: named[2] });
+      answer(io, session, removed, () => formatOutsiderErased(removed));
+      return EXIT.ok;
+    }
     const word = theOne(positionals, "Say whom: console person erase <member> --for-good");
     // Nothing brings an erased member back (ADR-0352): the flag is asked for every time.
     if (!on(values, "for-good")) {
@@ -11229,6 +11253,8 @@ function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
       return "The board keeps at least one administrator in who is a person. Make another person one first.\n";
     case "person.still_in":
       return "The member is in, and only one taken out is erased: console person deactivate <member>, then erase.\n";
+    case "outsider.is_member":
+      return "That account is a member's at the messenger, and a member is erased as a member: console person deactivate <member>, then console person erase <member> --for-good.\n";
     case "person.of_organization":
       return "The organization says who is in: a person it let in comes and goes with it, and is listed by login to stay.\n";
     case "agent.login_is_member":

@@ -1,0 +1,1 @@
+ALTER TABLE "agent_runners" ADD COLUMN "outside_removed" jsonb;

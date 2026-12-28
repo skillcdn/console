@@ -542,6 +542,12 @@ export interface RunnerLoadKept {
  * and its product, and what its supervisors chose for it to run with. A row from the first
  * heartbeat, or the first signal, on.
  */
+/** A writer outside the workspace who was removed (ADR-0354): the digest that stands for them, and until when. */
+export interface OutsiderRemoved {
+  readonly digest: string;
+  readonly until: string;
+}
+
 export const agentRunners = pgTable(
   "agent_runners",
   {
@@ -670,6 +676,13 @@ export const agentRunners = pgTable(
      * only when they changed.
      */
     listens: integer().notNull().default(0),
+    /**
+     * Whom its runner is not heard of (ADR-0354): a writer outside the workspace whose words an
+     * administrator removed, by a digest of the wake source and their id, which is not the id,
+     * each until a moment two days on. The day's counts the runner says meanwhile are kept
+     * without them, since the machine still counts by the id. Null where nobody was removed.
+     */
+    outsideRemoved: jsonb().$type<readonly OutsiderRemoved[]>(),
     /** The day its last briefing of a day's start was sent on, and its last wrap. */
     briefedOn: date({ mode: "string" }),
     wrappedOn: date({ mode: "string" }),

@@ -21,6 +21,7 @@ A page of [the command line's specification](../cli.md), which says what holds f
 | `person add <login> [--host gh\|google]`, `person remove <login>` | `POST /api/v1/listings`; `GET /api/v1/people` for the id, then `DELETE /api/v1/listings/<id>` | the login let in (the host read off the login unless `--host` says: an address is Google's, anything else the git host's), or that it is no longer; for an administrator ([ADR-0022](../../adr/workspace.md)) |
 | `person deactivate <member>`, `person reactivate <member>` | `GET /api/v1/people?login=` for the id, then `PATCH /api/v1/people/<id>` with `status` | the person as they are now: out, refused on every request with their agents, or back in; for an administrator; never a person the organization let in |
 | `person erase <member> --for-good` | `GET /api/v1/people?login=` for the id, unless an id is given, then `POST /api/v1/people/<id>/erase` | the id what the member wrote stays under and when they were erased, never who they were; for an administrator, of a member taken out already; refused without `--for-good` ([Erasing a member](../rest/erasing-a-member.md)) |
+| `person erase --writer <source>:<account> --for-good` | `POST /api/v1/outsiders/erase` | in counts, never the account: what the console kept of someone outside the workspace who wrote to its agent accounts at a messenger, removed by the account a wake names them by; for an administrator; refused without `--for-good` ([Erasing a member](../rest/erasing-a-member.md)) |
 
 Some commands need more than their row:
 

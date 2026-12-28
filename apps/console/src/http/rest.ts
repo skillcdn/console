@@ -51,6 +51,7 @@ import {
   type RestNotificationSettings,
   type RestNotifications,
   type RestNotificationsRead,
+  type RestOutsiderErased,
   type RestPackConnect,
   type RestPackConnectStarted,
   type RestPeople,
@@ -103,6 +104,7 @@ import {
   restMemberPatchSchema,
   restNotificationSettingsInputSchema,
   restNotificationsReadInputSchema,
+  restOutsiderEraseInputSchema,
   restPackTokenInputSchema,
   restPersonPatchSchema,
   restProjectInputSchema,
@@ -220,6 +222,7 @@ import {
   markNotificationsRead,
   setFollow,
 } from "../db/queries/notifications.js";
+import { eraseOutsider } from "../db/queries/outsiders.js";
 import {
   endPackConnect,
   type PackConnectRecord,
@@ -1576,6 +1579,61 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         erasedAt: erased.erasedAt.toISOString(),
         monthsAway: records.monthsAway,
       };
+      return c.json(body);
+    } catch (error) {
+      return failure(c, error);
+    }
+  });
+
+  // Removes what the console keeps of someone outside the workspace who wrote to its agent
+  // accounts at a messenger (ADR-0354), by the account that messenger gives them: an
+  // administrator's, since nobody outside has an account here to be erased as. What members
+  // wrote stays; an account the console knows a member by is refused, and so is an asker whose
+  // own record it would take from. The account is in the body, never in a path, and is logged
+  // nowhere: the answer and the line are counts.
+  app.post(`${REST_ROUTES.outsiders}/erase`, tooLarge, async (c) => {
+    const caller = await changingCaller(c);
+    if (caller instanceof Response) {
+      return caller;
+    }
+    const { person } = caller;
+    if (!configuresWorkspace(person)) {
+      return administratorRequired(c);
+    }
+    const input = await bodyOf(c, restOutsiderEraseInputSchema);
+    if (input instanceof Response) {
+      return input;
+    }
+    try {
+      const erased = await eraseOutsider(database, blobs, {
+        workspaceId: person.workspaceId,
+        source: input.source,
+        writer: input.writer,
+        by: person,
+        now: clock.now(),
+      });
+      if ("refused" in erased) {
+        return erased.refused === "member"
+          ? c.json(
+              errorBody(
+                "outsider.is_member",
+                "That account is one a member holds at a messenger. A member is erased as a member: console person erase <member> --for-good",
+              ),
+              409,
+            )
+          : c.json(
+              errorBody(
+                "auth.forbidden",
+                "What was written to you is removed by another administrator: your record stays for whoever supervises you.",
+              ),
+              403,
+            );
+      }
+      logger.info(
+        { person: person.id, ...erased, requestId: c.get("requestId") },
+        "what someone outside the workspace wrote was removed",
+      );
+      const body: RestOutsiderErased = erased;
       return c.json(body);
     } catch (error) {
       return failure(c, error);

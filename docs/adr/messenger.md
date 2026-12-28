@@ -68,9 +68,10 @@ A member of the console does, and a full member of the messenger's own workspace
 Where the account wrote within the hour, what is written there wakes it at once, within a bound an hour for each writer and one a day for all of them.
 A supervisor of the account always wakes it, and so does a writer the console can say nothing of.
 The interval and the bounds are the desk's, since they are cost.
+What the console keeps of such a writer an administrator removes by the id the messenger gives them: they have no row to be erased as (ADR-0352), and such an id is found whole in a text where a name is not.
 Why: a turn reads the account's whole conversation again (ADR-0213), so an account anyone may write to costs what anyone chooses; a person at a messenger answers colleagues at once and reads the rest when they look.
 Rejected: an answer sent by itself, which speaks for the account unasked; a model that reads each message for urgency, a second reader of a stranger's words at a turn's cost; a conversation kept live by the writer's own messages, which one writer holds open alone.
-Spec: [runner/messenger-outsiders.md](../specs/runner/messenger-outsiders.md), "Who wrote decides when" and "The hand-over".
+Spec: [runner/messenger-outsiders.md](../specs/runner/messenger-outsiders.md), "Who wrote decides when" and "The hand-over"; [rest/erasing-a-member.md](../specs/rest/erasing-a-member.md), "`POST /api/v1/outsiders/erase`".
 
 ## ADR-0355: How an agent account takes a writer at a messenger is its own to say, kept with the account
 

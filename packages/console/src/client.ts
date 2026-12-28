@@ -91,6 +91,8 @@ import {
   type RestNotifications,
   type RestNotificationsRead,
   type RestNotificationsReadInput,
+  type RestOutsiderErased,
+  type RestOutsiderEraseInput,
   type RestOwnResetInput,
   type RestOwnWakeInput,
   type RestOwnWakeRaised,
@@ -232,6 +234,7 @@ import {
   restNotificationSettingsSchema,
   restNotificationsReadSchema,
   restNotificationsSchema,
+  restOutsiderErasedSchema,
   restOwnWakeRaisedSchema,
   restOwnWakesSchema,
   restPackConnectSchema,
@@ -940,6 +943,13 @@ export interface ConsoleClient {
    * cannot be undone.
    */
   erasePerson(id: string): Promise<RestErased>;
+  /**
+   * Removes what the console keeps of someone outside the workspace who wrote to its agent
+   * accounts at a messenger (ADR-0354), by the account that messenger gives them, for an
+   * administrator: the accounts' words of the writer, what the wakes that name them carried,
+   * and the events of a transcript that name them, sealed. It cannot be undone.
+   */
+  eraseOutsider(input: RestOutsiderEraseInput): Promise<RestOutsiderErased>;
   /** Whom whoever asks reports to, and the administrators, who stand in where there is nobody (ADR-0084). */
   manager(signal?: AbortSignal): Promise<RestManager>;
   /**
@@ -2154,6 +2164,8 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
       request("PATCH", `${base}${restPath("people", id)}`, patch, restPersonSchema),
     erasePerson: (id) =>
       request("POST", `${base}${restPath("people", id)}/erase`, undefined, restErasedSchema),
+    eraseOutsider: (input) =>
+      request("POST", `${base}${REST_ROUTES.outsiders}/erase`, input, restOutsiderErasedSchema),
     manager: (signal) =>
       request("GET", `${base}${REST_ROUTES.meManager}`, undefined, restManagerSchema, signal),
     secrets: (signal) =>

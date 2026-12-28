@@ -77,6 +77,12 @@ It holds for `slack` and `discord` alike, through one module (`messenger-outside
   No word of a message is kept: the beginnings a hand-over carries are held in memory, so a runner started again hands over the counts and where to read.
   A message a messenger sends twice is counted once.
 
+## What is kept of a writer, and its removal
+
+Of someone outside, the console keeps what a wake carries, in the account's record of signals and in its transcript: the id their messenger gives them, the conversation, when each message came, and the beginning of what they wrote, with the names of files and no file.
+Beside it are the account's word of the writer and, for a day, their id among the three who wrote most.
+An administrator removes all of it by that id, `console person erase --writer <source>:<account> --for-good` ([Erasing a member](../rest/erasing-a-member.md), "`POST /api/v1/outsiders/erase`"), which says what goes, what stays and what the console does not reach.
+
 ## What it saved
 
 - **The day's counts are said with the heartbeat** ([The heartbeat](the-heartbeat.md), `outside`): how many messages outsiders wrote, how many wakes they caused, a hand-over that woke counted as one, how many were left by the account's word, how many wait, and the three accounts that wrote most.

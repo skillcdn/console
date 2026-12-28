@@ -1535,6 +1535,38 @@ export const restListensSchema = z.object({
 export type RestListens = z.infer<typeof restListensSchema>;
 
 /**
+ * What `POST /api/v1/outsiders/erase` is sent (ADR-0354): the wake source someone outside the
+ * workspace wrote through, by its name, and the account that source's messenger gives them. The
+ * console finds what it keeps of them by that id in a text, so it takes one as a messenger
+ * makes them, eight characters or more with a digit among them: a shorter one, or a word, would
+ * be found in what others wrote.
+ */
+export const restOutsiderEraseInputSchema = z.object({
+  source: listenSource,
+  writer: writerAccount.check(
+    z.refine(
+      (value) => value.length >= 8 && /[0-9]/.test(value),
+      "is an id a messenger gives an account: eight characters or more, a digit among them",
+    ),
+  ),
+});
+export type RestOutsiderEraseInput = z.infer<typeof restOutsiderEraseInputSchema>;
+
+/**
+ * What it answers, in counts and never the account: how many agent accounts' words of the writer
+ * went, in how many accounts' counts of a day they were named, how many wakes lost what they
+ * carried, and how many events of a transcript were sealed. All zero where nothing is kept of
+ * them, as on a second call.
+ */
+export const restOutsiderErasedSchema = z.object({
+  words: z.int().check(z.gte(0)),
+  counts: z.int().check(z.gte(0)),
+  signals: z.int().check(z.gte(0)),
+  events: z.int().check(z.gte(0)),
+});
+export type RestOutsiderErased = z.infer<typeof restOutsiderErasedSchema>;
+
+/**
  * What `POST /api/v1/agents/me/reset` is sent (ADR-0154): an agent account begins a new
  * conversation for itself, when the turn it asks in is over. Its words say why, which its
  * record keeps, and are what the new conversation reads first: they are needed.

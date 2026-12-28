@@ -49,6 +49,7 @@ import type {
   RestNotification,
   RestNotificationSettings,
   RestNotifications,
+  RestOutsiderErased,
   RestOwnWake,
   RestPackNote,
   RestPackNoteLeft,
@@ -199,6 +200,15 @@ export function formatProject(project: RestProject): string {
  */
 export const formatProjectChanged = (project: RestProject, fields: readonly string[]): string =>
   `Changed on project ${project.key}: ${fields.join(", ")}.\n${formatProjectHead(project)}`;
+
+/** What the console kept of someone outside the workspace, removed (ADR-0354): counts alone, never the account. */
+export function formatOutsiderErased(erased: RestOutsiderErased): string {
+  if (erased.words + erased.counts + erased.signals + erased.events === 0) {
+    return "Nothing is kept of that account: no word of a writer, no wake and no event of a transcript names it.";
+  }
+  const of = (count: number, what: string): string => `${count} ${what}${count === 1 ? "" : "s"}`;
+  return `Removed for good: what ${of(erased.signals, "wake")} carried, ${of(erased.events, "event")} of a transcript sealed, a word of the writer in ${of(erased.words, "account")}, their id in the day's counts of ${of(erased.counts, "account")}. What members wrote stays. An agent's machine and the messenger keep their own: the console reaches neither.`;
+}
 
 /** A member erased (ADR-0352): the id what they wrote stays under and when, never who they were; and the months of records the erasure did not reach. */
 export function formatErased(erased: RestErased): string {

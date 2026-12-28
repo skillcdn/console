@@ -74,6 +74,7 @@ The body:
   Counts and a moment, never a conversation's name or a word said in one; it is said with the next heartbeat, none of its own, and `console agent <handle>` says it to the account and its supervisors, so that whether gathering runs for an account is read with no look at its machine.
   A source that counts what people outside the console wrote ([ADR-0354](../../adr/messenger.md), [What people outside the console write](messenger-outsiders.md)) says the day's counts too, while it listens, as `outside`:
   `{ "day", "messages", "wakes", "left", "waiting", "most" }`, when the day began, how many messages outsiders wrote, how many wakes they caused, how many were left by the account's word and how many wait to be handed over, each said as 9,999,999 at most, and up to three `{ "writer", "messages" }` of who wrote most, a writer by the id the messenger gives.
+  A writer an administrator removed is left out of what is kept for two days ([Erasing a member](../rest/erasing-a-member.md)).
   Counts, a moment and ids, never a name or a word of a message.
   The console keeps what was last said with the runner's row and answers it to the account's supervisors and the account; where the runner says none, none stand.
 - `jobs` says the jobs the runner runs by itself ([Jobs](jobs.md), [ADR-0295](../../adr/runner.md)), ten at the most, each as `{ "name", "every", "command", "wake", "ranAt", "ended", "code"?, "since", "skipped" }`: its name; the minutes between two runs;

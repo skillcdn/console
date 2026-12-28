@@ -192,6 +192,46 @@ describe("configuring, as the person", () => {
     expect(refused.out()).toBe("");
   });
 
+  it("removes what someone outside the workspace wrote, by the account a wake names, only when told so (ADR-0354)", async () => {
+    const erase = "POST /api/v1/outsiders/erase";
+    const { calls, cli, refuses } = fakeConsole({
+      [erase]: [
+        { body: { words: 2, counts: 1, signals: 3, events: 1 } },
+        { body: { words: 0, counts: 0, signals: 0, events: 0 } },
+        refusalOf(409, "outsider.is_member", "That account is one a member holds."),
+      ],
+    });
+    // Without the flag, or with a name that is no account of a source, nothing is asked of the
+    // console, and the refusal says what to type.
+    const form = "console person erase --writer <source>:<account> --for-good";
+    await refuses("person erase --writer slack:U0GUEST99", form);
+    await refuses("person erase --writer U0GUEST99 --for-good", form);
+    await refuses("person erase --writer slack:U0 --for-good extra", form);
+    await refuses("person erase bob --writer slack:U0GUEST99 --for-good", form);
+    expect(calls.filter((call) => call.key === erase)).toHaveLength(0);
+    const removed = await cli("person erase --writer slack:U0GUEST99 --for-good");
+    expect(calls.filter((call) => call.key === erase).at(-1)?.body).toEqual({
+      source: "slack",
+      writer: "U0GUEST99",
+    });
+    // In counts, and never the account.
+    expect(removed.out()).toBe(
+      "Removed for good: what 3 wakes carried, 1 event of a transcript sealed, a word of the writer in 2 accounts, their id in the day's counts of 1 account. What members wrote stays. An agent's machine and the messenger keep their own: the console reaches neither.\n",
+    );
+    expect(removed.out()).not.toContain("U0GUEST99");
+    const again = await cli("person erase --writer slack:U0GUEST99 --for-good");
+    expect(again.out()).toBe(
+      "Nothing is kept of that account: no word of a writer, no wake and no event of a transcript names it.\n",
+    );
+    // An account the console knows a member by is refused there, and the command says what to do.
+    const refused = await cli("person erase --writer slack:U0MEMBER5 --for-good", {
+      exit: EXIT.failed,
+    });
+    expect(refused.err()).toContain("outsider.is_member");
+    expect(refused.err()).toContain("console person erase <member> --for-good");
+    expect(refused.out()).toBe("");
+  });
+
   it("makes a project, reads it, changes it, and gives it an image or takes it away", async () => {
     const { calls, cli, refuses } = fakeConsole({
       "POST /api/v1/projects": { status: 201, body: OPS },
