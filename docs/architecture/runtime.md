@@ -87,6 +87,7 @@ Whoever operates the deployment signs in at the front door too, to a session of 
 and what they see of a workspace is its registry's row and the numbers `src/tenancy/figures.ts` reads over one short connection, which wakes nothing.
 Somebody who is signed in to nothing is answered under `/front/v1` (`src/tenancy/front-routes.ts`, [ADR-0368](../adr/workspaces.md)): the workspaces their account signs in to, and the one an invitation makes for them.
 Which those are is kept in the control database, written by the `api` after a sign-in and brought by the `worker` to what each workspace says of its own members (`src/jobs/identity-report.ts`), through a function the workspace's unit is handed.
+A browser that asks for a page where no workspace answers it is shown the front door's page in the refusal's place, with the refusal's status (`shown` in `src/tenancy/front.ts`).
 A making begun from those pages goes on in the `api` process that was asked (`src/tenancy/makings.ts`), each step written to the workspace's row, so that any process answers how far it is.
 The origin of `PUBLIC_URL` is the front door, where people sign in; a workspace's host is answered by its unit; any other name, and a workspace being made or taken away, is answered `404` with nothing of a workspace in it.
 A suspended workspace is read: a request that asks for a change, other than signing out, is answered `403 workspace.suspended`, and so are the stream a runner reads its signals from and an agent account's reading of a secret of its own.

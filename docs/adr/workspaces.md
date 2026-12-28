@@ -107,6 +107,7 @@ Spec: [deploy/README.md](../../deploy/README.md), "The operator's pages"; [secur
 
 A sign-in that ends at the front door ends on one of its pages, with what to do next: one that is over, a workspace nobody serves, a provider the deployment has not, a failure on the way.
 A browser holds a cookie for each sign-in it is in, named after its state and five at most, the oldest let go: two tabs that sign in to two workspaces each arrive at their own.
+A browser at a host no workspace answers is shown the same pages, with the refusal's own status; a program gets the refusal.
 Somebody there who asks for their workspaces, or follows an invitation, signs in to nothing: the provider says which account theirs is, and their browser keeps that, sealed, for half an hour.
 The list is `workspace_identities`, a provider and its own id for an account beside a workspace, written after an admission and brought every few minutes to what the workspace says of its members; it opens nothing.
 An invitation is a code kept as its hash, on a set of limits an operator names, spent in the transaction that writes the row of the workspace it makes; whoever spent it alone goes on with a making that stopped.

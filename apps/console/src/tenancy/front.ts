@@ -1,6 +1,7 @@
 import { AUTH_ROUTES, REST_ROUTES } from "@skillcdn/console/api";
+import type { WebRoot } from "@skillcdn/console/web";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
-import { errorBody } from "../http/app.js";
+import { errorBody } from "../http/error-body.js";
 import { type RefusalCode, statusOf } from "../refusals.js";
 import { normalizeHost } from "./host.js";
 import { type Entered, type Units, WorkspaceUnserved } from "./units.js";
@@ -130,6 +131,43 @@ export function answerInPlace(why: InPlace): Response {
 }
 
 /**
+ * What a browser is shown where no workspace answers it: the front door's page in place of the
+ * answer, which reads that answer itself and says it in the reader's language (ADR-0368), with
+ * the answer's own status and headers; and the files that page is made of. Whoever asks for
+ * anything but a page, a command, a runner, a script of a page, is given the answer.
+ */
+async function shown(
+  request: Request,
+  refusal: Response,
+  pages: Pick<WebRoot, "respond"> | undefined,
+): Promise<Response> {
+  if (pages === undefined || (request.method !== "GET" && request.method !== "HEAD")) {
+    return refusal;
+  }
+  if (request.headers.get("accept")?.includes("text/html") !== true) {
+    const file = await pages.respond(request);
+    return file?.headers.get("content-type")?.startsWith("text/html") === false ? file : refusal;
+  }
+  // The one page whatever the address asked for, a step of a sign-in among them.
+  const page = await pages.respond(
+    new Request(new URL("/", request.url), { method: request.method }),
+  );
+  if (page === undefined) {
+    return refusal;
+  }
+  const headers = new Headers(page.headers);
+  // Never kept: the same address has a workspace's own page once it is served.
+  headers.delete("etag");
+  headers.delete("content-length");
+  headers.set("cache-control", "no-store");
+  const again = refusal.headers.get("retry-after");
+  if (again !== null) {
+    headers.set("retry-after", again);
+  }
+  return new Response(page.body, { status: refusal.status, headers });
+}
+
+/**
  * How long nothing may go over a request's connection, neither way, before the request no longer
  * keeps its workspace's place from another. Bytes taken a few at a time are bytes taken: a slow
  * reader of a large file is none of these.
@@ -194,6 +232,8 @@ export interface FrontOptions {
     | undefined;
   /** {@link STILL_AFTER_MS}, for tests. */
   readonly stillAfterMs?: number | undefined;
+  /** The front door's own pages, shown to a browser at a host no workspace answers at; left out, it is answered as a program is. */
+  readonly pages?: Pick<WebRoot, "respond"> | undefined;
 }
 
 export interface Front {
@@ -210,7 +250,7 @@ export interface Front {
  * served for now, as unavailable, with when to ask again and nothing of why.
  */
 export function createFront(options: FrontOptions): Front {
-  const { units, stillAfterMs = STILL_AFTER_MS } = options;
+  const { units, pages, stillAfterMs = STILL_AFTER_MS } = options;
   let draining = false;
 
   /** Lets a request into the unit of the workspace its host names, or says why it is not. */
@@ -240,7 +280,10 @@ export function createFront(options: FrontOptions): Front {
   const serve = async (request: Request, env: unknown, host: string, path: string) => {
     const admittance = await admitted(request.method, host, path);
     if ("why" in admittance) {
-      return answerInPlace(admittance.why);
+      const { why } = admittance;
+      const answered = answerInPlace(why);
+      // One that is suspended has pages of its own, which say what they are refused.
+      return why.is === "suspended" ? answered : shown(request, answered, pages);
     }
     const { entered } = admittance;
     // The request is the unit's until its answer has been sent whole or its connection is gone,

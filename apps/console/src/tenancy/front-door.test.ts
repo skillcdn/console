@@ -660,7 +660,7 @@ describe("the front door, for somebody signed in to nothing (ADR-0368)", () => {
   };
 
   it("asks the provider who they are, and brings them back to the page they came from", async () => {
-    const { front, get, provider, visitors, issued } = door([], { visited: true });
+    const { front, get, provider, visitors, issued } = door([], { visited: true, web });
     for (const [begin, page] of [
       [frontLoginPath("gh", "workspaces"), "/workspaces"],
       [frontLoginPath("gh", "invitation", code), `/new?code=${code}`],

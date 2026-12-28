@@ -958,6 +958,7 @@ They are served from the image's own build (`front.html` in `WEB_ROOT`); an imag
 `PUBLIC_URL` itself says what the address is, and leads whoever is in a workspace to `/workspaces`: they sign in, and find each workspace their account signs in to, with its address.
 A workspace is listed once somebody has signed in to it, and is off their list within minutes of their removal from it, or at the next pass of the `worker` where nobody uses the workspace; the menu of every workspace's pages leads there too.
 It lists and opens nothing: who is let in is each workspace's to say, at its own address.
+A browser that opens the address of a workspace that is not there, or is not served now, is shown a page that says so in its own language, with the status the answer has, `404` or `503`; one that is not served now opens there by itself once it is.
 Serve the front door's host and every workspace's from the same image, as those pages are its files.
 
 ## Agent accounts at the console

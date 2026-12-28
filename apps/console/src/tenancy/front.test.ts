@@ -164,6 +164,7 @@ function frontOf(
     readonly frontDoor?: (request: Request) => Response;
     readonly unread?: boolean;
     readonly unit?: ApiUnit["fetch"];
+    readonly pages?: Parameters<typeof createFront>[0]["pages"];
   } = {},
 ) {
   const entered: string[] = [];
@@ -206,9 +207,19 @@ function frontOf(
     ready: async () =>
       over.ready === false ? { ready: false, status: "control_unreachable" } : { ready: true },
     frontDoor: over.frontDoor,
+    pages: over.pages,
   });
-  const ask = (host: string, path = "/api/v1/me", init: RequestInit = {}) =>
-    front.fetch(new Request(`https://sent.example.com${path}`, { ...init, headers: { host } }));
+  const ask = (
+    host: string,
+    path = "/api/v1/me",
+    { accept, ...init }: RequestInit & { accept?: string } = {},
+  ) =>
+    front.fetch(
+      new Request(`https://sent.example.com${path}`, {
+        ...init,
+        headers: { host, ...(accept === undefined ? {} : { accept }) },
+      }),
+    );
   return { front, ask, entered, left, streams };
 }
 
@@ -377,6 +388,73 @@ describe("routing by host", () => {
     });
     await expect(ask("acme.console.example.com")).rejects.toThrow("the unit failed");
     expect(left.length).toBeGreaterThan(0);
+  });
+});
+
+describe("a browser where no workspace answers it (ADR-0368)", () => {
+  /** A build of one page and one file of it, as a console's is answered. */
+  const pages = {
+    respond: (asked: Request) => {
+      const { pathname } = new URL(asked.url);
+      return Promise.resolve(
+        pathname === "/assets/front.js"
+          ? new Response("the page's own", { headers: { "content-type": "text/javascript" } })
+          : pathname.startsWith("/auth/")
+            ? undefined
+            : new Response("<!doctype html>", {
+                headers: { "content-type": "text/html; charset=utf-8", etag: '"one"' },
+              }),
+      );
+    },
+  };
+  const browser = "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8";
+  const unserved = async () => {
+    throw new WorkspaceUnserved("unreachable", 7);
+  };
+
+  it("is shown the front door's page, with the answer's own status and never kept", async () => {
+    const { ask } = frontOf([row({})], { pages, enter: unserved });
+    for (const [host, status] of [
+      ["acme.console.example.com", 503],
+      ["nobody.console.example.com", 404],
+    ] as const) {
+      // A step of a sign-in that comes back while the workspace is away is a page too.
+      for (const path of ["/", "/p/web/tasks/7", "/auth/ticket?ticket=v1.made-up"]) {
+        const answered = await ask(host, path, { accept: browser });
+        expect(answered.status, `${host}${path}`).toBe(status);
+        expect(answered.headers.get("content-type")).toMatch(/^text\/html/);
+        expect(answered.headers.get("cache-control")).toBe("no-store");
+        expect(answered.headers.get("etag")).toBeNull();
+        expect(answered.headers.get("retry-after")).toBe(status === 503 ? "7" : null);
+        expect(await answered.text()).toBe("<!doctype html>");
+      }
+      // The files the page is made of, and no page in place of one that is none of them.
+      expect(await (await ask(host, "/assets/front.js", { accept: "*/*" })).text()).toBe(
+        "the page's own",
+      );
+      expect((await ask(host, "/assets/none.js", { accept: "*/*" })).status).toBe(status);
+    }
+  });
+
+  it("alone is shown one: whoever asks for anything else is answered as before", async () => {
+    const plain = frontOf([row({})], { enter: unserved });
+    const { ask } = frontOf([row({})], { pages, enter: unserved });
+    for (const host of ["acme.console.example.com", "nobody.console.example.com"]) {
+      for (const init of [
+        {},
+        { accept: "*/*" },
+        { accept: "application/json" },
+        { accept: browser, method: "POST" },
+      ]) {
+        const [answered, before] = [
+          await ask(host, "/api/v1/me", init),
+          await plain.ask(host, "/api/v1/me", init),
+        ];
+        expect(answered.status).toBe(before.status);
+        expect([...answered.headers]).toEqual([...before.headers]);
+        expect(await answered.text()).toBe(await before.text());
+      }
+    }
   });
 });
 
