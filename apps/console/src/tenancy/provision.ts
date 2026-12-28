@@ -141,9 +141,14 @@ export function saidNames(names: readonly string[]): string {
 /**
  * What must hold of a workspace's role, or what does not. It makes no role and is a member of
  * none: a role it is a member of is one it made itself while it could, or one somebody gave it,
- * and either is named.
+ * and either is named. How many connections it may hold is compared where a number is given: the
+ * making, which has just set it, gives one; the check gives none, since a limit keeps nothing
+ * apart and the setting it comes from reaches a workspace when it is made.
  */
-function roleAmiss(role: RoleRights | undefined, connections: number): string | undefined {
+function roleAmiss(
+  role: RoleRights | undefined,
+  connections: number | undefined,
+): string | undefined {
   if (role === undefined) {
     return "its role is not there";
   }
@@ -154,7 +159,7 @@ function roleAmiss(role: RoleRights | undefined, connections: number): string | 
     role.createrole ? "may make roles" : undefined,
     role.replication ? "may replicate" : undefined,
     role.bypassrls ? "passes row security" : undefined,
-    role.connectionLimit === connections
+    connections === undefined || role.connectionLimit === connections
       ? undefined
       : `is held to ${role.connectionLimit} connections, not ${connections}`,
     role.reaches.length > 0
@@ -197,7 +202,7 @@ export function databaseAmiss(
 export async function workspaceAmiss(
   control: ControlDatabase,
   name: string,
-  connections: number,
+  connections?: number,
 ): Promise<string[]> {
   const role = (await readRoles(control, [name])).get(name);
   const database = (await readDatabases(control)).get(name);

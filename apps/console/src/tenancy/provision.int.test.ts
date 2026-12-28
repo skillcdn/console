@@ -551,11 +551,6 @@ describe("the operator's words", () => {
         `revoke pg_read_all_data from "${acme.databaseName}"`,
         "  acme: its role is a member of 1 roles that hold more than it may",
       ],
-      [
-        `alter role "${acme.databaseName}" with connection limit -1`,
-        `alter role "${acme.databaseName}" with connection limit ${config.control.connectionLimit}`,
-        `  acme: its role is held to -1 connections, not ${config.control.connectionLimit}`,
-      ],
     ];
     for (const [undo, mend, line] of undone) {
       await admin.query(undo);
@@ -568,6 +563,35 @@ describe("the operator's words", () => {
       }
     }
     expect((await check()).refused).toBe(false);
+
+    // How many connections a role may hold keeps nothing apart, and the setting reaches a
+    // workspace when it is made: a deployment whose setting was changed since, or a role whose
+    // limit somebody changed, is said to whoever reads the check, and nothing is amiss.
+    const raised = await runWorkspaceAdmin(
+      deployment.configWith({ WORKSPACE_CONNECTION_LIMIT: "40" }),
+      ["workspace", "check"],
+      { control },
+    );
+    expect(raised).toMatchObject({ refused: false });
+    const raisedLines = ("said" in raised ? raised.said : "").split("\n");
+    for (const slug of ["acme", "globex", "hooli"]) {
+      expect(raisedLines).toContain(
+        `  ${slug}'s role is held to ${config.control.connectionLimit} connections, where WORKSPACE_CONNECTION_LIMIT says 40: the setting reaches a workspace when it is made`,
+      );
+    }
+    await admin.query(`alter role "${acme.databaseName}" with connection limit -1`);
+    try {
+      const unbound = await check();
+      expect(unbound.refused).toBe(false);
+      expect(unbound.lines).toContain(
+        `  acme's role is held to no limit of connections, where WORKSPACE_CONNECTION_LIMIT says ${config.control.connectionLimit}: the setting reaches a workspace when it is made`,
+      );
+    } finally {
+      await admin.query(
+        `alter role "${acme.databaseName}" with connection limit ${config.control.connectionLimit}`,
+      );
+    }
+    expect((await check()).lines.join("\n")).not.toContain("WORKSPACE_CONNECTION_LIMIT");
 
     // Under another secret than the one its values were sealed with, nothing of it opens.
     const other = await runWorkspaceAdmin(

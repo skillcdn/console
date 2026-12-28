@@ -1,7 +1,12 @@
 import type { WorkspacesConfig } from "../config/config.js";
 import { createDatabase } from "../db/client.js";
 import type { ControlDatabase } from "../db/control/client.js";
-import { MIN_SERVER_VERSION, readControlServer, readDatabases } from "../db/control/cluster.js";
+import {
+  MIN_SERVER_VERSION,
+  readControlServer,
+  readDatabases,
+  readRoles,
+} from "../db/control/cluster.js";
 import { listWorkspaceRows } from "../db/control/workspaces.js";
 import { getSchemaStatus } from "../db/migrate.js";
 import { APP_NAME } from "../version.js";
@@ -60,6 +65,7 @@ export async function checkWorkspaces(
   }
   const names = rows.map((row) => row.databaseName);
   const frontDoor = frontDoorHostOf(config.auth.publicUrl);
+  const roles = await readRoles(control, names);
   let behind = 0;
   for (const row of rows) {
     if (row.host === frontDoor) {
@@ -84,12 +90,16 @@ export async function checkWorkspaces(
       // Kept at another server, whose catalogue this role does not read.
       notes.push(`${row.slug} keeps its database elsewhere: its rights are not read from here`);
     } else {
-      for (const one of await workspaceAmiss(
-        control,
-        row.databaseName,
-        config.control.connectionLimit,
-      )) {
+      for (const one of await workspaceAmiss(control, row.databaseName)) {
         amiss.push(`${row.slug}: ${one}`);
+      }
+      // No part of what keeps one workspace from another, and so a thing to know: the setting
+      // reaches a workspace when it is made, and may have been changed since.
+      const held = roles.get(row.databaseName)?.connectionLimit;
+      if (held !== undefined && held !== config.control.connectionLimit) {
+        notes.push(
+          `${row.slug}'s role is held to ${held === -1 ? "no limit of connections" : `${held} connections`}, where WORKSPACE_CONNECTION_LIMIT says ${config.control.connectionLimit}: the setting reaches a workspace when it is made`,
+        );
       }
     }
     if (row.state === "deleting") {
