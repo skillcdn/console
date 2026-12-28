@@ -159,7 +159,9 @@ describe("the registry of workspaces", () => {
     await vi.waitFor(() => expect(registry.byId(acme.id)?.name).toBe("acme"));
   });
 
-  it("asks the control database nothing for a host it does not know, however many a stranger sends", async () => {
+  it("asks the control database nothing for a host it does not know, however many a stranger sends", {
+    timeout: 90_000,
+  }, async () => {
     // A control database of the registry's own, under a name of its own at the server: what
     // its sessions last ran, and when, is the server's to say, and a question asked over it
     // would change that, whether it was answered, failed or said nothing.
@@ -182,18 +184,17 @@ describe("the registry of workspaces", () => {
     }
     try {
       const registry = await registryOf({ control: own, logger });
-      // Its first readings went over this handle, the one it takes once it listens among them:
-      // once they are over, what the server remembers of the handle stays as it is.
+      // It reads as it opens, and once more the moment its listener is connected, which on a
+      // busy machine is seconds later: the registry says when it last read, and the count
+      // begins once that second reading is over. From there, what the server remembers of the
+      // handle stays as it is.
+      const opened = registry.status().readAt.getTime();
+      await vi.waitFor(() => expect(registry.status().readAt.getTime()).toBeGreaterThan(opened), {
+        timeout: 60_000,
+        interval: 20,
+      });
       const pause = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 300));
-      let asked = await sessions();
-      for (let tries = 0; tries < 30; tries += 1) {
-        await pause();
-        const again = await sessions();
-        if (JSON.stringify(again) === JSON.stringify(asked)) {
-          break;
-        }
-        asked = again;
-      }
+      const asked = await sessions();
       expect(asked.length).toBeGreaterThan(0);
       const before = registry.status();
       for (let host = 0; host < 5_000; host += 1) {
