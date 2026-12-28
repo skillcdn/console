@@ -316,14 +316,21 @@ export function lastingOf(
 }
 
 /**
- * What Linux says of a process's time (`/proc/<pid>/stat`), in milliseconds: what it used
- * itself, what the children it waited for had used by their end, and when it started, in the
- * system's own ticks since it booted. The program's name stands between brackets and may hold
- * anything, a bracket among it, so the figures are read from after the last one.
+ * What Linux says of a process in its own file (`/proc/<pid>/stat`): who started it, or took
+ * it over since, which is who is handed its time when it ends; and its time in milliseconds,
+ * what it used itself, what the children it waited for had used by their end, and when it
+ * started, in the system's own ticks since it booted. The program's name stands between
+ * brackets and may hold anything, a bracket among it, so the figures are read from after the
+ * last one. A file that does not say every one of them is let go whole.
  */
-export function linuxTimes(
-  text: string,
-): { readonly worked: number; readonly ended: number; readonly started: number } | undefined {
+export function linuxTimes(text: string):
+  | {
+      readonly parent: number;
+      readonly worked: number;
+      readonly ended: number;
+      readonly started: number;
+    }
+  | undefined {
   const head = text.slice(0, 4096);
   const fields = head.slice(head.lastIndexOf(") ") + 2).split(" ");
   // After the state: the parent, four of its group and its terminal, the flags, four counts of
@@ -332,10 +339,14 @@ export function linuxTimes(
     .slice(11, 15)
     .map((field) => (/^\d{1,15}$/.test(field) ? Number(field) : Number.NaN));
   const started = /^\d{1,15}$/.test(fields[19] ?? "") ? Number(fields[19]) : Number.NaN;
+  const parent = /^\d{1,10}$/.test(fields[1] ?? "") ? Number(fields[1]) : Number.NaN;
   const worked = ((user ?? Number.NaN) + (system ?? Number.NaN)) * LINUX_TICK_MS;
   const ended = ((endedUser ?? Number.NaN) + (endedSystem ?? Number.NaN)) * LINUX_TICK_MS;
-  return Number.isSafeInteger(worked) && Number.isSafeInteger(ended) && !Number.isNaN(started)
-    ? { worked, ended, started }
+  return Number.isSafeInteger(worked) &&
+    Number.isSafeInteger(ended) &&
+    !Number.isNaN(started) &&
+    !Number.isNaN(parent)
+    ? { parent, worked, ended, started }
     : undefined;
 }
 

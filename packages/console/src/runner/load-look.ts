@@ -78,7 +78,7 @@ interface Taken extends Listing {
   readonly read: number;
 }
 
-/** How many files a listing reads again, over one for each process, to know who was handed what. */
+/** How many files a listing reads over one for each process, to know who was handed what and what is still there. */
 const SPARE_READS = 64;
 
 /** A count that is said on: a whole number that is not below nought, or nothing. */
@@ -106,14 +106,26 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
   const unix = machine.platform === "darwin" || machine.platform === "linux";
   const linux = machine.platform === "linux";
   /**
-   * The listed processes that are still there, each with what its own file says (Linux), read
-   * one after another and a process before what it started. A process is handed its child's
-   * whole time as it waits for it, and the child's file is gone from then on: so a child whose
-   * file is read after its parent's was not in what the parent had been handed. One whose file
-   * is gone was waited for, before its parent's file was read or after: the parent's is read
-   * again, which then holds it, the parent's other children after that, and the one that ended
-   * is left out, as one that ended since the listing before. Read at once, a child that ended
-   * as the listing was taken stood in it with its whole life handed on beside it.
+   * The listed processes that are still there, each with what its own file says (Linux): its
+   * times, and who started it or took it over since, which the listing said of a moment before.
+   * The files are read one after another and a process's before those of what it started: a
+   * process is handed a child's whole time as it waits for it, and the child's file is gone
+   * from then on, so one whose file is read after those of all above it was in nothing they
+   * had been handed.
+   *
+   * One whose file is gone was waited for, and is left out as one that ended since the listing
+   * before. Who waited is its parent, or, where that had ended first, a process further up
+   * that takes over what is left without one, as an account's own first process does. So once
+   * every file was read, each listed process above one that ended is read again, from the top:
+   * its file then holds that time. One of those that was handed something since it was last
+   * read may hold the time of anything under it that was read as there before, so all of that
+   * is looked for again, and what is gone by then is settled the same way, until nothing more
+   * is, or `SPARE_READS` files were read over the first of each. One that was handed nothing
+   * says what it said, and nothing under it needs a second look: the listing program itself is
+   * gone at every listing, and costs the files above it and no more.
+   *
+   * Read at once, a child that ended as the listing was taken stood in it with its whole life
+   * handed on beside it, and so did one whose parent had ended first.
    */
   const exact = async (listed: readonly ListedProcess[]): Promise<ListedProcess[]> => {
     const numbers = new Set(listed.map((one) => one.pid));
@@ -135,38 +147,76 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
       order.push(...listed.filter((one) => !placed.has(one)));
     }
     const there = new Map<number, ListedProcess>();
-    let spare = SPARE_READS;
-    /** One that ended: what it started is looked for again, and what waited for it read again. */
-    const settle = async (ended: ListedProcess): Promise<void> => {
-      const todo: (readonly [again: boolean, pid: number])[] = [];
-      const gone = (one: ListedProcess): void => {
+    /**
+     * Who each was under as the listing said it. A process that is handed on goes to one
+     * further up the same line, so the line holds whoever waited for what ended on it.
+     */
+    const above = new Map(listed.map((one) => [one.pid, one.parent]));
+    /** Those whose file was gone, which nothing above them has been read after yet. */
+    let ended: number[] = [];
+    /** A process's file; nothing where it is gone, and the process is then one that ended. */
+    const fileOf = async (one: ListedProcess): Promise<string | undefined> => {
+      const said = await machine.read(`/proc/${one.pid}/stat`);
+      if (said === undefined) {
         there.delete(one.pid);
-        todo.push(...(started.get(one.pid) ?? []).map((child) => [false, child.pid] as const));
-        todo.push([true, one.parent]);
-      };
-      gone(ended);
-      for (let next = todo.shift(); next !== undefined && spare > 0; next = todo.shift()) {
-        const [again, pid] = next;
-        const one = there.get(pid);
-        if (one === undefined) {
+        ended.push(one.pid);
+      }
+      return said;
+    };
+    /** A process as its own file says it now, its parent among it: what the next count goes by. */
+    const keep = (one: ListedProcess, said: string): ListedProcess => {
+      const now = { ...one, ...linuxTimes(said) };
+      there.set(one.pid, now);
+      return now;
+    };
+    for (const one of order) {
+      const said = await fileOf(one);
+      if (said !== undefined) {
+        keep(one, said);
+      }
+    }
+    for (let spare = SPARE_READS; ended.length > 0 && spare > 0; ) {
+      // Every listed process above one that ended, up the line the listing said.
+      const again = new Set<number>();
+      for (const pid of ended) {
+        const walked = new Set([pid]);
+        for (let at = above.get(pid); at !== undefined && !walked.has(at); at = above.get(at)) {
+          walked.add(at);
+          again.add(at);
+        }
+      }
+      ended = [];
+      // From the top, so that each is read after all above it; and which of them were handed
+      // something since their files were last read.
+      const handed: number[] = [];
+      for (const { pid } of order) {
+        const was = there.get(pid);
+        if (was === undefined || !again.has(pid) || spare <= 0) {
           continue;
         }
         spare -= 1;
-        const said = await machine.read(`/proc/${pid}/stat`);
-        if (said === undefined) {
-          gone(one);
-        } else if (again) {
-          there.set(pid, { ...one, ...linuxTimes(said) });
-          todo.push(...(started.get(pid) ?? []).map((child) => [false, child.pid] as const));
+        const said = await fileOf(was);
+        const now = said === undefined ? undefined : keep(was, said);
+        if (now !== undefined && (was.ended === undefined || (now.ended ?? 0) > was.ended)) {
+          handed.push(pid);
         }
       }
-    };
-    for (const one of order) {
-      const said = await machine.read(`/proc/${one.pid}/stat`);
-      if (said === undefined) {
-        await settle(one);
-      } else {
-        there.set(one.pid, { ...one, ...linuxTimes(said) });
+      // All that is under one of those, the nearest first: looked for, and left as it was
+      // read. What was just read again was read after whatever is above it.
+      const under = handed.flatMap((pid) => started.get(pid) ?? []);
+      const seen = new Set<number>();
+      for (let at = 0; at < under.length; at += 1) {
+        const one = under[at];
+        if (one === undefined || seen.has(one.pid)) {
+          continue;
+        }
+        seen.add(one.pid);
+        under.push(...(started.get(one.pid) ?? []));
+        const was = there.get(one.pid);
+        if (was !== undefined && !again.has(one.pid) && spare > 0) {
+          spare -= 1;
+          await fileOf(was);
+        }
       }
     }
     return [...there.values()];

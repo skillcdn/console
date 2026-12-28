@@ -361,12 +361,15 @@ describe("the work an account's processes did between two listings (ADR-0349)", 
     // and the system's part, its ended children's in each, and when it started, the twentieth.
     const said =
       "15363 (bash) S 15358 15363 15363 34820 15363 4194560 453 1835 0 32 12 6 3400 512 20 0 1 0 27078405 4866048 864";
-    expect(linuxTimes(said)).toEqual({ worked: 180, ended: 39_120, started: 27_078_405 });
+    const read = { parent: 15_358, worked: 180, ended: 39_120, started: 27_078_405 };
+    expect(linuxTimes(said)).toEqual(read);
     // A name holds anything, a bracket and what looks like the figures among it.
     const named = said.replace("(bash)", "(a) S 1 1 1 1 1 1 1 1 1 1 9 9 9 9 (b)");
-    expect(linuxTimes(named)).toEqual({ worked: 180, ended: 39_120, started: 27_078_405 });
+    expect(linuxTimes(named)).toEqual(read);
     expect(linuxTimes("15363 (bash) S 15358")).toBeUndefined();
     expect(linuxTimes(said.replace(" 3400 ", " -3400 "))).toBeUndefined();
+    // Who started it is read as the times are: a file that does not say is let go whole.
+    expect(linuxTimes(said.replace(" S 15358 ", " S -1 "))).toBeUndefined();
     expect(linuxTimes("")).toBeUndefined();
   });
 
@@ -624,9 +627,15 @@ describe("a look at the machine, by its system", () => {
   /** Linux lists the whole machine, each process with the account it runs under, and its own alone where that is too long. */
   const WHOLE = "ps -e -o ruid=,pid=,ppid=,rss=,etime=,time=,comm=";
   const OWN = "ps -U 502 -o pid=,ppid=,rss=,etime=,time=,comm=";
-  /** A process's file on Linux: the time it used and its ended children's, in hundredths of a second, and when it started. */
-  const stat = (pid: number, used: number, ended: number, started: number): string =>
-    `${pid} (node) S 1 ${pid} ${pid} 0 -1 4194560 0 0 0 0 ${used} 0 ${ended} 0 20 0 1 0 ${started} 1 1\n`;
+  /** A process's file on Linux: who started it, the time it used and its ended children's, in hundredths of a second, and when it started. */
+  const stat = (
+    pid: number,
+    parent: number,
+    used: number,
+    ended: number,
+    started: number,
+  ): string =>
+    `${pid} (node) S ${parent} ${pid} ${pid} 0 -1 4194560 0 0 0 0 ${used} 0 ${ended} 0 20 0 1 0 ${started} 1 1\n`;
 
   it("lists a Mac account's processes between two looks while the cores are at work, and counts what began and ended there (ADR-0349)", async () => {
     const said: Record<string, string> = { "/bin/ps": MAC };
@@ -822,8 +831,8 @@ describe("a look at the machine, by its system", () => {
     // A shell of the account's that waits for a build it ran under another account, which this
     // listing does not show: a machine that hides every account's processes from the others.
     const files: Record<string, string> = {
-      "/proc/700/stat": stat(700, 1200, 0, 5000),
-      "/proc/710/stat": stat(710, 100, 0, 6000),
+      "/proc/700/stat": stat(700, 1, 1200, 0, 5000),
+      "/proc/710/stat": stat(710, 700, 100, 0, 6000),
     };
     const linux = machineOf(
       "linux",
@@ -838,7 +847,7 @@ describe("a look at the machine, by its system", () => {
     await settled();
     // The build ends, half an hour of four cores, and the shell is handed all of it at once.
     linux.tick(WORK_EVERY_MS, 40);
-    files["/proc/710/stat"] = stat(710, 100, 720_000, 6000);
+    files["/proc/710/stat"] = stat(710, 700, 100, 720_000, 6000);
     between();
     await settled();
     linux.tick(300_000 - 2 * WORK_EVERY_MS, 0);
@@ -854,10 +863,10 @@ describe("a look at the machine, by its system", () => {
       "502 700 1 61440 02:10:05 00:00:12 node\n502 720 700 4096 00:20:00 00:16:40 make\n";
     const begun = () => ({
       "/proc/meminfo": "MemAvailable: 1024 kB\n",
-      "/proc/700/stat": stat(700, 1200, 0, 5000),
-      "/proc/720/stat": stat(720, 100_000, 0, 7000),
+      "/proc/700/stat": stat(700, 1, 1200, 0, 5000),
+      "/proc/720/stat": stat(720, 700, 100_000, 0, 7000),
     });
-    const WAITED = stat(700, 1200, 100_200, 5000);
+    const WAITED = stat(700, 1, 1200, 100_200, 5000);
 
     it("is counted once where it ended before its parent's file was read", async () => {
       const files: Record<string, string> = begun();
@@ -913,7 +922,7 @@ describe("a look at the machine, by its system", () => {
       // runner's is read again, and by then the build has ended too.
       const files: Record<string, string> = {
         ...begun(),
-        "/proc/730/stat": stat(730, 50_000, 0, 7100),
+        "/proc/730/stat": stat(730, 700, 50_000, 0, 7100),
       };
       const linux = machineOf(
         "linux",
@@ -928,11 +937,11 @@ describe("a look at the machine, by its system", () => {
           if (second && linux.reads.length === 1) {
             // The other child ends once the runner's file is read.
             delete files["/proc/730/stat"];
-            files["/proc/700/stat"] = stat(700, 1200, 51_500, 5000);
+            files["/proc/700/stat"] = stat(700, 1, 1200, 51_500, 5000);
           } else if (second && linux.reads.length === 3) {
             // The build ends once the other's file was found gone.
             delete files["/proc/720/stat"];
-            files["/proc/700/stat"] = stat(700, 1200, 51_500 + 103_000, 5000);
+            files["/proc/700/stat"] = stat(700, 1, 1200, 51_500 + 103_000, 5000);
           }
           return said;
         },
@@ -956,6 +965,321 @@ describe("a look at the machine, by its system", () => {
     });
   });
 
+  describe("a child whose parent ended while a listing was taken (ADR-0349)", () => {
+    // The account's own first process, which is handed whatever is left without a parent; the
+    // runner under it; a shell the runner ran, and a build under the shell, which had used a
+    // thousand seconds at the first look. The command is stopped: its shell ends at once and
+    // the runner waits for it, the build a moment later, as the first process's child.
+    const FIRST =
+      "502 600 1 20480 10-00:00:00 00:00:30 systemd\n502 700 600 61440 02:10:05 00:00:12 node\n";
+    const COMMAND =
+      "502 710 700 4096 00:20:00 00:00:00 bash\n502 720 710 40000 00:20:00 00:16:40 make\n";
+    const begun = (): Record<string, string> => ({
+      "/proc/meminfo": "MemAvailable: 1024 kB\n",
+      "/proc/600/stat": stat(600, 1, 3000, 0, 100),
+      "/proc/700/stat": stat(700, 600, 1200, 0, 5000),
+      "/proc/710/stat": stat(710, 700, 10, 0, 7000),
+      "/proc/720/stat": stat(720, 710, 100_000, 0, 7001),
+    });
+    /** The runner once it waited for the shell: a tenth of a second, all the shell ever used. */
+    const SHELL_WAITED = stat(700, 600, 1200, 10, 5000);
+    /** The first process once it waited for the build, which used two seconds more. */
+    const BUILD_WAITED = stat(600, 1, 3000, 100_200, 100);
+
+    it("is counted once where its parent's file was gone and its own still there", async () => {
+      const said: Record<string, string> = { ps: FIRST + COMMAND };
+      const files = begun();
+      const linux = machineOf("linux", said, files);
+      const look = createLoadLook(linux.machine);
+      await look();
+      // The listing names both. By the time the files are read the shell is gone, and the
+      // build, two seconds on, says in its own file that the first process is its parent.
+      linux.tick(300_000, 20);
+      delete files["/proc/710/stat"];
+      files["/proc/700/stat"] = SHELL_WAITED;
+      files["/proc/720/stat"] = stat(720, 600, 100_200, 0, 7001);
+      linux.reads.length = 0;
+      expect((await look()).load.account).toMatchObject({ processes: 4, cpu: 1 });
+      // Every listed process above the one that ended is read again, from the top.
+      expect(linux.reads).toEqual([
+        "/proc/600/stat",
+        "/proc/700/stat",
+        "/proc/710/stat",
+        "/proc/720/stat",
+        "/proc/600/stat",
+        "/proc/700/stat",
+        "/proc/meminfo",
+      ]);
+      // The build ends three seconds on and the first process is handed its whole life: what
+      // was counted of it while it ran is taken off, by who its own file said had started it.
+      linux.tick(300_000, 20);
+      said.ps = FIRST;
+      delete files["/proc/720/stat"];
+      files["/proc/600/stat"] = stat(600, 1, 3000, 100_500, 100);
+      expect((await look()).load.account).toMatchObject({ processes: 2, cpu: 1 });
+    });
+
+    it("is counted once where both ended after the first process's file was read", async () => {
+      const said: Record<string, string> = { ps: FIRST + COMMAND };
+      const files = begun();
+      const linux = machineOf("linux", said, files);
+      let second = false;
+      const look = createLoadLook({
+        ...linux.machine,
+        read: async (path) => {
+          const read = await linux.machine.read(path);
+          if (second && linux.reads.length === 1) {
+            // Both end once the first process's file is read.
+            delete files["/proc/710/stat"];
+            delete files["/proc/720/stat"];
+            files["/proc/700/stat"] = SHELL_WAITED;
+            files["/proc/600/stat"] = BUILD_WAITED;
+          }
+          return read;
+        },
+      });
+      await look();
+      linux.tick(300_000, 20);
+      second = true;
+      linux.reads.length = 0;
+      // Two seconds of work in five minutes: the first process's file is read again, though
+      // the build's parent, whose file is gone too, is not there to lead to it.
+      expect((await look()).load.account.cpu).toBe(1);
+      expect(linux.reads).toEqual([
+        "/proc/600/stat",
+        "/proc/700/stat",
+        "/proc/710/stat",
+        "/proc/720/stat",
+        "/proc/600/stat",
+        "/proc/700/stat",
+        "/proc/meminfo",
+      ]);
+      // Nothing of the build is left for the stretch after: it was handed on in this one.
+      linux.tick(300_000, 20);
+      second = false;
+      said.ps = FIRST;
+      expect((await look()).load.account.cpu).toBe(0);
+    });
+
+    it("is counted once where it ended after its own file was read, far under the process that waited for it", async () => {
+      // Another command beside the first, whose child's file is the last one read.
+      const OTHER =
+        "502 730 700 4096 00:10:00 00:00:00 bash\n502 731 730 4096 00:00:05 00:00:01 git\n";
+      const files: Record<string, string> = {
+        ...begun(),
+        "/proc/730/stat": stat(730, 700, 10, 0, 7100),
+        "/proc/731/stat": stat(731, 730, 100, 0, 9000),
+      };
+      const linux = machineOf("linux", { ps: FIRST + COMMAND + OTHER }, files);
+      let second = false;
+      const look = createLoadLook({
+        ...linux.machine,
+        read: async (path) => {
+          const read = await linux.machine.read(path);
+          if (second && linux.reads.length === 5) {
+            // The first command is stopped once the build's file was read as there, and the
+            // other command's child ends, which used half a second more.
+            delete files["/proc/710/stat"];
+            delete files["/proc/720/stat"];
+            delete files["/proc/731/stat"];
+            files["/proc/700/stat"] = SHELL_WAITED;
+            files["/proc/600/stat"] = BUILD_WAITED;
+            files["/proc/730/stat"] = stat(730, 700, 10, 150, 7100);
+          }
+          return read;
+        },
+      });
+      await look();
+      linux.tick(300_000, 20);
+      second = true;
+      linux.reads.length = 0;
+      // Two and a half seconds of work in five minutes, where the build's thousand were said
+      // again: the runner and its other command stand between the build and who waited for it.
+      expect((await look()).load.account.cpu).toBe(1);
+      expect(linux.reads).toEqual([
+        "/proc/600/stat",
+        "/proc/700/stat",
+        "/proc/710/stat",
+        "/proc/730/stat",
+        "/proc/720/stat",
+        "/proc/731/stat",
+        // All above the one whose file was gone, from the top: each was handed something.
+        "/proc/600/stat",
+        "/proc/700/stat",
+        "/proc/730/stat",
+        // So everything under them that was read as there is looked for again.
+        "/proc/710/stat",
+        "/proc/720/stat",
+        // And all above those two, which were handed nothing more.
+        "/proc/600/stat",
+        "/proc/700/stat",
+        "/proc/meminfo",
+      ]);
+    });
+
+    it("looks again for all that is under a process that was handed something: a build and its compiler that both ended after they were read are counted once", async () => {
+      // The runner; a build with its compiler, which had used a thousand seconds and five
+      // hundred; and another command, whose child's file is the last one read.
+      const tree = [
+        "502 700 1 61440 02:10:05 00:00:12 node",
+        "502 720 700 4096 00:20:00 00:16:40 make",
+        "502 721 720 30000 00:10:00 00:08:20 cc1",
+        "502 730 700 4096 00:10:00 00:00:00 bash",
+        "502 731 730 4096 00:00:05 00:00:01 git",
+      ];
+      const files: Record<string, string> = {
+        "/proc/meminfo": "MemAvailable: 1024 kB\n",
+        "/proc/700/stat": stat(700, 1, 1200, 0, 5000),
+        "/proc/720/stat": stat(720, 700, 100_000, 0, 7000),
+        "/proc/721/stat": stat(721, 720, 50_000, 0, 7500),
+        "/proc/730/stat": stat(730, 700, 10, 0, 7100),
+        "/proc/731/stat": stat(731, 730, 100, 0, 9000),
+      };
+      const linux = machineOf("linux", { ps: `${tree.join("\n")}\n` }, files);
+      let second = false;
+      const look = createLoadLook({
+        ...linux.machine,
+        read: async (path) => {
+          const read = await linux.machine.read(path);
+          if (second && linux.reads.length === 4) {
+            // Once the compiler's file was read as there: it ends, fifteen seconds on, then
+            // the build, thirty on, and the runner is handed both; the other's child ends too.
+            delete files["/proc/720/stat"];
+            delete files["/proc/721/stat"];
+            delete files["/proc/731/stat"];
+            files["/proc/700/stat"] = stat(700, 1, 1200, 103_000 + 51_500, 5000);
+            files["/proc/730/stat"] = stat(730, 700, 10, 150, 7100);
+          }
+          return read;
+        },
+      });
+      await look();
+      linux.tick(300_000, 20);
+      second = true;
+      linux.reads.length = 0;
+      // Forty-five and a half seconds of work in five minutes.
+      expect((await look()).load.account.cpu).toBe(15);
+      expect(linux.reads).toEqual([
+        "/proc/700/stat",
+        "/proc/720/stat",
+        "/proc/730/stat",
+        "/proc/721/stat",
+        "/proc/731/stat",
+        "/proc/700/stat",
+        "/proc/730/stat",
+        // The build, and the compiler under it, which no file that was gone led to.
+        "/proc/720/stat",
+        "/proc/721/stat",
+        "/proc/700/stat",
+        "/proc/meminfo",
+      ]);
+    });
+
+    it("looks for nothing again under a process that was handed nothing since it was read", async () => {
+      // The runner's own listing program is always gone when the files are read, and was
+      // waited for before the first of them: the runner's file says what it said.
+      const files: Record<string, string> = {
+        ...begun(),
+        "/proc/730/stat": stat(730, 700, 10, 0, 7100),
+      };
+      const linux = machineOf(
+        "linux",
+        {
+          ps: `${FIRST}${COMMAND}502 730 700 4096 00:10:00 00:00:00 bash\n502 740 700 1024 00:00 00:00:00 ps\n`,
+        },
+        files,
+      );
+      await createLoadLook(linux.machine)();
+      expect(linux.reads).toEqual([
+        "/proc/600/stat",
+        "/proc/700/stat",
+        "/proc/710/stat",
+        "/proc/730/stat",
+        "/proc/740/stat",
+        "/proc/720/stat",
+        // The two above the listing program, and none of what else they started.
+        "/proc/600/stat",
+        "/proc/700/stat",
+        "/proc/meminfo",
+      ]);
+    });
+
+    it("reads at most 64 files more in a listing, however many it would look for again", async () => {
+      // The runner and a hundred commands; one ends once the runner's file is read, and
+      // the runner is handed its four seconds, three more than were counted of it.
+      const many = Array.from({ length: 100 }, (_, at) => 1000 + at);
+      const files: Record<string, string> = {
+        "/proc/meminfo": "MemAvailable: 1024 kB\n",
+        "/proc/700/stat": stat(700, 1, 1200, 0, 5000),
+        ...Object.fromEntries(
+          many.map((pid) => [`/proc/${pid}/stat`, stat(pid, 700, 100, 0, 8000 + pid)]),
+        ),
+      };
+      const listed = many.map((pid) => `502 ${pid} 700 4096 00:10:00 00:00:01 sh`).join("\n");
+      const linux = machineOf(
+        "linux",
+        { ps: `502 700 1 61440 02:10:05 00:00:12 node\n${listed}\n` },
+        files,
+      );
+      let second = false;
+      const look = createLoadLook({
+        ...linux.machine,
+        read: async (path) => {
+          const read = await linux.machine.read(path);
+          if (second && linux.reads.length === 1) {
+            delete files["/proc/1000/stat"];
+            files["/proc/700/stat"] = stat(700, 1, 1200, 400, 5000);
+          }
+          return read;
+        },
+      });
+      await look();
+      linux.tick(300_000, 20);
+      second = true;
+      linux.reads.length = 0;
+      expect((await look()).load.account.cpu).toBe(1);
+      // Each once; then the runner's again, and of the ninety-nine still there as many as
+      // the rest of the sixty-four allows.
+      const read = linux.reads.filter((path) => path.endsWith("/stat"));
+      expect(read).toHaveLength(101 + 64);
+      expect(read.slice(101, 103)).toEqual(["/proc/700/stat", "/proc/1001/stat"]);
+    });
+  });
+
+  it("reads every listed process's file where a listing names parents in a ring, and ends (ADR-0349)", async () => {
+    // No system makes a ring, and a listing is text all the same: two that name each other.
+    const files: Record<string, string> = {
+      "/proc/meminfo": "MemAvailable: 1024 kB\n",
+      "/proc/700/stat": stat(700, 1, 1200, 0, 5000),
+      "/proc/710/stat": stat(710, 720, 100, 0, 6000),
+      "/proc/720/stat": stat(720, 710, 100, 0, 6001),
+    };
+    const ring =
+      "502 700 1 61440 02:10:05 00:00:12 node\n502 710 720 4096 01:00:00 00:00:01 bash\n502 720 710 4096 01:00:00 00:00:01 bash\n";
+    const linux = machineOf("linux", { ps: ring }, files);
+    const look = createLoadLook(linux.machine);
+    await look();
+    expect(linux.reads).toEqual([
+      "/proc/700/stat",
+      "/proc/710/stat",
+      "/proc/720/stat",
+      "/proc/meminfo",
+    ]);
+    // One of the two is gone: the other, above it and under it at once, is read again once.
+    linux.tick(300_000, 20);
+    delete files["/proc/720/stat"];
+    files["/proc/710/stat"] = stat(710, 720, 400, 0, 6000);
+    linux.reads.length = 0;
+    expect((await look()).load.account).toMatchObject({ processes: 3, cpu: 1 });
+    expect(linux.reads).toEqual([
+      "/proc/700/stat",
+      "/proc/710/stat",
+      "/proc/720/stat",
+      "/proc/710/stat",
+      "/proc/meminfo",
+    ]);
+  });
+
   it("follows on Linux what the account's processes started under another account, for its work alone (ADR-0349)", async () => {
     // The system's own, the runner with its product, and a build the product runs through
     // `sudo`, which had used a hundred seconds at the first look.
@@ -967,10 +1291,10 @@ describe("a look at the machine, by its system", () => {
     const said: Record<string, string> = { ps: system + own + build };
     const files: Record<string, string> = {
       "/proc/meminfo": "MemAvailable: 1024 kB\n",
-      "/proc/700/stat": stat(700, 1200, 0, 5000),
-      "/proc/710/stat": stat(710, 24_100, 0, 5100),
-      "/proc/800/stat": stat(800, 0, 0, 9000),
-      "/proc/801/stat": stat(801, 10_000, 0, 9001),
+      "/proc/700/stat": stat(700, 1, 1200, 0, 5000),
+      "/proc/710/stat": stat(710, 700, 24_100, 0, 5100),
+      "/proc/800/stat": stat(800, 710, 0, 0, 9000),
+      "/proc/801/stat": stat(801, 800, 10_000, 0, 9001),
     };
     const linux = machineOf("linux", said, files);
     const look = createLoadLook(linux.machine);
@@ -980,13 +1304,13 @@ describe("a look at the machine, by its system", () => {
     expect(first).toMatchObject({ processes: 2, memory: (61_440 + 512_000) * 1024, cpu: null });
     // Five minutes on the build has used ten minutes more, two cores' work, while it runs.
     linux.tick(300_000, 30);
-    files["/proc/801/stat"] = stat(801, 70_000, 0, 9001);
+    files["/proc/801/stat"] = stat(801, 800, 70_000, 0, 9001);
     expect((await look()).load.account).toMatchObject({ processes: 2, cpu: 200 });
     // It uses fifty seconds more and ends: the product is handed its whole life through
     // `sudo`, and what was counted of it while it ran is not counted again.
     linux.tick(300_000, 30);
     said.ps = system + own;
-    files["/proc/710/stat"] = stat(710, 24_100, 75_000, 5100);
+    files["/proc/710/stat"] = stat(710, 700, 24_100, 75_000, 5100);
     expect((await look()).load.account).toMatchObject({ processes: 2, cpu: 17 });
     // Nothing is read of a process the account did not start.
     expect(linux.reads.filter((path) => /\/(1|300)\/stat$/.test(path))).toEqual([]);
@@ -1006,7 +1330,7 @@ describe("a look at the machine, by its system", () => {
   it("reads on Linux each process's own file for its time and its ended children's, and counts what ended between two looks", async () => {
     const files: Record<string, string> = {
       "/proc/meminfo": "MemAvailable: 1024 kB\n",
-      "/proc/700/stat": stat(700, 1200, 0, 5000),
+      "/proc/700/stat": stat(700, 1, 1200, 0, 5000),
     };
     const linux = machineOf(
       "linux",
@@ -1020,7 +1344,7 @@ describe("a look at the machine, by its system", () => {
     // Five minutes on the listing says what it said, to the second; the runner's own file
     // says that it used three seconds more, and was handed forty-five by children that ended.
     linux.tick(300_000, 20);
-    files["/proc/700/stat"] = stat(700, 1500, 4500, 5000);
+    files["/proc/700/stat"] = stat(700, 1, 1500, 4500, 5000);
     expect((await look()).load.account.cpu).toBe(16);
     // A process whose file is gone by the time it is read is said as the listing had it, and
     // is one that ended for the count.
