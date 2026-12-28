@@ -373,7 +373,9 @@ export function AgentAccountList(props: AgentAccountListProps) {
  * lead to the account's page, and at the end what it uses of the machine's cores and holds of
  * its memory, as figures. A figure takes the tone of the machine's meter only where its account
  * uses more than half of what the machine has (`accountUseTone`), so that a colour among the
- * cells is on the account to look at. An account whose runner is not heard from says that in
+ * cells is on the account to look at, and only where its runner's look is the one the meter is
+ * of or one within moments of it: a cell's figures are of its own runner's last look, up to a
+ * look older than the machine's. An account whose runner is not heard from says that in
  * the place of figures of before, and a figure nothing measured is left out: never a nought.
  */
 export function AgentMachineList(props: {
@@ -445,7 +447,7 @@ export function AgentMachineList(props: {
               className="sc-task-rows sc-agent-machine-cells"
               aria-label={`${machine.name}: ${machines.byAccount}`}
             >
-              {machine.users.map(({ user, agents, memory: holds, cpu }) => {
+              {machine.users.map(({ user, agents, memory: holds, cpu, together }) => {
                 const [first] = agents;
                 const quiet = agents.every((agent) => agent.state?.state === "unheard");
                 const own = partOf(cpu, cores === null ? null : cores * 100);
@@ -481,14 +483,16 @@ export function AgentMachineList(props: {
                                     ? use.coresUsed(coresWords(cpu))
                                     : percentWords(use, own)
                                 }
-                                tone={accountUseTone(busy, own)}
+                                tone={together ? accountUseTone(busy, own) : undefined}
                               />
                             )}
                             {holds !== undefined && (
                               <Meter
                                 label={use.memory}
                                 figure={formatBytes(holds)}
-                                tone={accountUseTone(held, partOf(holds, memory))}
+                                tone={
+                                  together ? accountUseTone(held, partOf(holds, memory)) : undefined
+                                }
                               />
                             )}
                           </>

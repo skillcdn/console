@@ -36,11 +36,16 @@ A page of [the runner's specification](../runner.md), beside [A session's life](
   Under it the machine as a whole stands in one row, the work of its cores beside its memory as meters, one over the other on a phone, with the swap in a line under the memory only while any is in use; the load of the last minute is said on an account's page alone.
   Then its accounts of the system, a cell each, three in a row on a wide page and one on a phone, the one that holds the most memory first:
   the picture and the name of each agent account in it, which lead to that account's page, and at the cell's end its work as a share of the machine's cores and the memory it holds, as figures with no bar.
-  A cell's figure takes the tone of the machine's meter, the warning or the danger, only where its account uses more than half of what the machine has: of the cores for the work, of the memory for what it holds.
+  The figures stand beside the name while its longest word has room there, and under it, at the end of their line still, where it has not, as on a narrow phone; a name breaks between its words, and inside one only where a line of its own is too short for it.
+  A machine's name, and its system where people have no word for it, break where a line ends: a pane is never wider than the page.
+  A cell's figures are of its own runner's last look, which is up to a look older than the one the machine's meters are of, since each runner looks at its own times.
+  A cell's figure takes the tone of the machine's meter, the warning or the danger, only where its account uses more than half of what the machine has, of the cores for the work, of the memory for what it holds,
+  and only where its look is the machine's or no more than ten seconds before it: an account at rest is not marked for what it did before the machine's look.
   A figure a look gave none of, a first look's work or anything of an account on Windows, is left out and never said as none; an account whose runner is not heard from says that in the place of its figures.
   A look that fails says nothing but a line of the runner's log, and one whose figures are outside what the console takes is not said on, since a heartbeat is refused whole.
   The work done is the processor time the account's processes used since the look before, in hundredths of one core and no more than the machine has cores, so the first look says none ([ADR-0349](../../adr/runner-service.md)).
   It is counted from each listing to the next: what a process in both used since, all of what one that began since has used, and nothing of one listed for the first time that began before the listing before, which is counted from then on.
+  No stretch between two listings counts for more than the machine's cores could do from the beginning of the one listing to the end of the other.
   A process is the one that held its number before where it has run for longer than the time between, or says the same start in the system's own count.
   Between two looks the runner lists the account's processes again every two seconds, for that count alone and with nothing else read, one listing at a time;
   it takes none while all the cores together did less than a quarter of one core's work since its timer last fired, which the runtime says with no program run,
@@ -53,7 +58,6 @@ A page of [the runner's specification](../runner.md), beside [A session's life](
   On Linux `/proc/<pid>/stat` of each of those processes is read too, one after another and a process's before those of what it started, for its own time to the hundredth of a second, the time of the children it waited for after they ended, and when it started.
   A process whose file is gone by then was waited for: it is said as the listing had it and counted as one that ended, its parent's file is read again, which then holds its time, and the parent's other children are looked for again after that, at most 64 files more in a listing.
   So a child that ends while a listing is taken is never counted as there beside a parent that was handed its whole time.
-  No stretch between two listings counts for more than the machine's cores could do from the beginning of the one listing to the end of the other.
   What ended between two listings is counted there through whoever waited for it: what the processes still there were handed since, less what the ended ones had used at the listing before, and one that nothing listed waited for is left out of both.
   Work under another account on a machine that shows an account its own processes alone is counted when it ends, up to what the cores could do in that stretch.
   On a Mac nothing says what ended children used: the time a process used after it was last listed is not counted, that of its last two seconds as a rule and of more where the listing before was longer ago; nor is anything of one that began and ended between two listings, or of what runs under another account.

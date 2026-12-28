@@ -1294,9 +1294,10 @@
 /* The machines under the accounts, a pane each (ADR-0350): its name with what it is, and at the
    end of that line when it was measured; the whole machine in one row, its CPU beside its
    memory; then its accounts as cells, three in a row where the page is wide, two where it is
-   not, and one on a phone. */
+   not, and one on a phone. A pane is as wide as the page and no wider, whatever stands in it. */
 .sc-agent-machines {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sc-space-4);
   margin: 0;
   padding: 0;
@@ -1305,6 +1306,7 @@
 
 .sc-agent-machine {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sc-space-4);
   margin: 0;
 }
@@ -1314,6 +1316,15 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--sc-space-1) var(--sc-space-3);
+  min-width: 0;
+}
+
+/* A machine is called what its runner says, and its system too where people have no word for
+   it: a name of one long word breaks where the line ends. */
+.sc-agent-machine-head .sc-subtitle,
+.sc-agent-machine-head .sc-fine {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* When it was measured stands at the end of the head's line, and of a line of its own where
@@ -1348,29 +1359,46 @@
 }
 
 /* A cell keeps its figures beside its name at every width, a phone's too, where a row of a
-   list would put them under it: they are two short columns, and the name gives way. */
+   list would put them under it: they are two short columns, and the name gives way, down to
+   its longest word. Where that word has no room beside them, the figures go under the name. */
 .sc-agent-machine-cells .sc-task-row {
-  grid-template-columns: minmax(0, 1fr) max-content;
+  display: flex;
+  flex-wrap: wrap;
   min-width: 0;
 }
 
+/* The names of a cell one under another, the cell as narrow at the least as the longest word
+   among them: a column and no grid, whose narrowest is none where its row's title gives way. */
 .sc-agent-machine-who {
-  display: grid;
-  grid-column: 1;
+  display: flex;
+  flex: 1 1 min-content;
+  flex-direction: column;
   gap: var(--sc-space-2);
   min-width: 0;
 }
 
-.sc-agent-machine-who .sc-person {
+/* A name breaks between its words, and inside one only where a line of its own is too short
+   for it, in whatever letters it is written and whatever language the page is in. Breaking
+   anywhere, as a row's title does and a language's own rule may, would count a word for the
+   width of a letter, and the figures would stay beside a name in pieces. */
+.sc-agent-machine-who .sc-task-row-title,
+.sc-agent-machine-who .sc-person,
+.sc-agent-machine-who .sc-person > span {
   min-width: 0;
+  overflow-wrap: break-word;
+  word-break: keep-all;
 }
 
-/* The figures of a cell, each under its name and at the end of its column, so that the cells
-   of a machine read down as a table does. */
+/* The picture and the name are no wider than their cell: a word longer than a line breaks. */
+.sc-agent-machine-who .sc-person {
+  max-width: 100%;
+}
+
+/* The figures of a cell, each under its name and at the end of the cell's line, beside the
+   account's name or under it, so that the cells of a machine read down as a table does. */
 .sc-agent-machine-cells .sc-agent-machine-figures {
+  flex: none;
   flex-wrap: nowrap;
-  grid-row: 1;
-  grid-column: 2;
   align-items: flex-start;
   justify-content: flex-end;
   gap: var(--sc-space-4);

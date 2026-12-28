@@ -656,7 +656,13 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     /** An account on a machine, in an account of its system, with what its runner measured. */
     const on = (
       handle: string,
-      uses: { user?: string; memory?: number | null; cpu?: number | null; os?: string },
+      uses: {
+        user?: string;
+        memory?: number | null;
+        cpu?: number | null;
+        os?: string;
+        at?: string;
+      },
       machine: ReturnType<typeof whole> | null = whole(),
       over: Partial<RestAgent> = {},
     ): RestAgent => ({
@@ -670,7 +676,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
           ? {}
           : {
               load: {
-                at: "2026-11-10T14:12:00.000Z",
+                at: uses.at ?? "2026-11-10T14:12:00.000Z",
                 account: {
                   processes: 4,
                   memory: uses.memory === undefined ? GIB : uses.memory,
@@ -780,6 +786,49 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         "CPU · 1%",
         "Memory · 5.0 GB",
       ]);
+    });
+
+    it("colour no figure of a look older than the machine's: an account at rest is not marked for what it did (ADR-0350)", () => {
+      // Twelve cores. One account did nine cores' work by its look at 14:02 and stopped; the
+      // other does nine by its look at 14:06, which is the look the machine's meter is of.
+      const twelve = (cpu: number) => whole({ cores: 12, cpu, free: 8 * GIB });
+      const seen = drawn(
+        listOf(
+          on("ada", { cpu: 900, memory: 3 * GIB, at: "2026-11-10T14:02:00.000Z" }, twelve(1100)),
+          on("bo", { cpu: 900, memory: 2 * GIB, at: "2026-11-10T14:06:00.000Z" }, twelve(1000)),
+        ),
+      );
+      expect(metersOf(seen)).toEqual([
+        "CPU · 83% [83.33333333333334%] near",
+        "Memory · 8.0 GB of 16 GB [50%]",
+        // Each cell says what its own runner's last look said; the tone is on the one that is
+        // most of what the machine does now.
+        "CPU · 75%",
+        "Memory · 3.0 GB",
+        "CPU · 75% near",
+        "Memory · 2.0 GB",
+      ]);
+      // The memory by the same rule: nine of sixteen held at a look minutes before the
+      // machine's, fifteen in use by the machine's own.
+      const held = drawn(
+        listOf(
+          on("ada", { memory: 9 * GIB, at: "2026-11-10T14:02:00.000Z" }, whole({ free: GIB })),
+          on("bo", { memory: 2 * GIB, at: "2026-11-10T14:06:00.000Z" }, whole({ free: GIB })),
+        ),
+      );
+      expect(metersOf(held).filter((meter) => meter.startsWith("Memory"))).toEqual([
+        "Memory · 15 GB of 16 GB [93.75%] full",
+        "Memory · 9.0 GB",
+        "Memory · 2.0 GB",
+      ]);
+      // Looks moments apart are of one stretch: the tone stands.
+      const together = drawn(
+        listOf(
+          on("ada", { cpu: 900, memory: 3 * GIB, at: "2026-11-10T14:05:55.000Z" }, twelve(1000)),
+          on("bo", { cpu: 100, memory: 2 * GIB, at: "2026-11-10T14:06:00.000Z" }, twelve(1000)),
+        ),
+      );
+      expect(metersOf(together)[2]).toBe("CPU · 75% near");
     });
 
     it("say nothing of a figure nothing measured, and never a nought in its place", () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   agentMachines,
+  LOOKS_TOGETHER_MS,
   machineInUse,
   machineSystem,
   machinesWorthShowing,
@@ -114,6 +115,31 @@ describe("the machines the agent accounts run on (ADR-0293)", () => {
       ["ivo", 0, GIB],
       ["nell", undefined, undefined],
       ["pax", undefined, undefined],
+    ]);
+  });
+
+  it("say whether an account's look is the one its machine's figures are of (ADR-0350)", () => {
+    const at = (seconds: number) => new Date(Date.parse(LATER) - seconds * 1000).toISOString();
+    const [machine] = agentMachines([
+      on("mira", {}, measured(5 * GIB, 9 * GIB, LATER)),
+      // A look moments before the machine's is of the same stretch; one minutes before is not.
+      on("nell", {}, measured(4 * GIB, 9 * GIB, at(LOOKS_TOGETHER_MS / 1000))),
+      on("ivo", {}, measured(3 * GIB, 9 * GIB, at(LOOKS_TOGETHER_MS / 1000 + 1))),
+      on("otis", {}, measured(2 * GIB, 9 * GIB, AT)),
+      // A time that does not read is none to go by, and no look is none either.
+      on("wren", {}, measured(GIB, 9 * GIB, "not a time")),
+      on("pax", {}, measured(6 * GIB, 2 * GIB, LATER), {
+        state: aStanding("unheard", "no_heartbeat"),
+      }),
+    ]);
+    expect(machine?.at).toBe(LATER);
+    expect(machine?.users.map(({ user, together }) => [user, together])).toEqual([
+      ["mira", true],
+      ["nell", true],
+      ["ivo", false],
+      ["otis", false],
+      ["wren", false],
+      ["pax", false],
     ]);
   });
 

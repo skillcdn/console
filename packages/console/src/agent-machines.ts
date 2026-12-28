@@ -66,7 +66,20 @@ export interface MachineUser {
   readonly memory: number | undefined;
   /** The work its processes did, in hundredths of one core, by the same look; nothing likewise. */
   readonly cpu: number | undefined;
+  /**
+   * Whether that look is the one the machine's figures are of, or one within moments of it
+   * (`LOOKS_TOGETHER_MS`): each runner looks at its own times, so an account's figures are up
+   * to a look older than its machine's, and say nothing of what the machine does now.
+   */
+  readonly together: boolean;
 }
+
+/**
+ * How far before the machine's look an account's own may be and still be of the stretch the
+ * machine's figures are of (ADR-0350): runners that began together look within moments of each
+ * other, and a look takes its seconds.
+ */
+export const LOOKS_TOGETHER_MS = 10_000;
 
 export interface AgentMachine {
   readonly name: string;
@@ -108,7 +121,7 @@ export function agentMachines(agents: readonly RestAgent[]): readonly AgentMachi
         load: newest?.machine,
         at: newest?.at,
         users: [...users]
-          .map(([user, its]) => ({ user, agents: its, ...usedBy(its) }))
+          .map(([user, its]) => ({ user, agents: its, ...usedBy(its, newest?.at) }))
           .sort((one, other) => (other.memory ?? -1) - (one.memory ?? -1)),
       };
     })
@@ -125,9 +138,20 @@ const newestOf = (agents: readonly RestAgent[]): RunnerLoad | undefined =>
  * What the OS account of some agent accounts uses, as a runner of theirs that is heard from
  * measured it last: a figure of none where that look gave none, never a nought in its place.
  */
-function usedBy(agents: readonly RestAgent[]): Pick<MachineUser, "memory" | "cpu"> {
-  const account = newestOf(agents.filter((agent) => agent.state?.state !== "unheard"))?.account;
-  return { memory: account?.memory ?? undefined, cpu: account?.cpu ?? undefined };
+function usedBy(
+  agents: readonly RestAgent[],
+  machineAt: string | undefined,
+): Pick<MachineUser, "memory" | "cpu" | "together"> {
+  const look = newestOf(agents.filter((agent) => agent.state?.state !== "unheard"));
+  const before =
+    look === undefined || machineAt === undefined
+      ? Number.NaN
+      : Date.parse(machineAt) - Date.parse(look.at);
+  return {
+    memory: look?.account?.memory ?? undefined,
+    cpu: look?.account?.cpu ?? undefined,
+    together: before <= LOOKS_TOGETHER_MS,
+  };
 }
 
 /**
