@@ -273,12 +273,24 @@ describe("the registry of workspaces", () => {
     },
     () =>
       gatewayOf(deployment.config.control.url, async ({ connectionString, forget }) => {
-        const said: string[] = [];
+        // What the registry said of itself as it wrote that it could not be read. Asked then, and
+        // not again and again: the reading behind that one is of another connection, and is done
+        // within milliseconds.
+        const unread: boolean[] = [];
         const control = createControlDatabase({ connectionString, statementTimeoutMs: 500 });
-        const registry = await openRegistry({
+        const registry: WorkspaceRegistry = await openRegistry({
           control,
           connectionString,
-          logger: pino({ level: "warn" }, { write: (line: string) => said.push(line) }),
+          logger: pino(
+            { level: "warn" },
+            {
+              write: (line: string) => {
+                if (line.includes("the registry could not be read")) {
+                  unread.push(registry.status().reachable);
+                }
+              },
+            },
+          ),
           refreshEveryMs: 100,
           reconnectDelayMs: 20,
         });
@@ -289,11 +301,10 @@ describe("the registry of workspaces", () => {
           // reading after it waits its turn behind that one.
           forget();
           await untold.query("update workspaces set state = 'suspended' where id = $1", [acme.id]);
-          await vi.waitFor(() => expect(registry.status().reachable).toBe(false), {
+          await vi.waitFor(() => expect(unread).toContain(false), {
             timeout: 30_000,
             interval: 20,
           });
-          expect(said.join("")).toContain("the registry could not be read");
           await vi.waitFor(() => expect(registry.byId(acme.id)?.state).toBe("suspended"), {
             timeout: 30_000,
             interval: 20,
