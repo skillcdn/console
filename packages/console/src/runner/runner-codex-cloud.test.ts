@@ -1,4 +1,5 @@
 import { describe, expect } from "vitest";
+import { runnerStateOf } from "../cli/runner-files.js";
 import { createCodexCloudDriver } from "./codex-cloud.js";
 import type { DriverHost } from "./registry.js";
 import { CLOUD_REFUSALS, type CloudTurn, codexCloud } from "./testing/codex-cloud.js";
@@ -220,5 +221,88 @@ describe.concurrent("a message whose turn began, under the codex-cloud driver", 
     await until("a second call", () => calls().length >= 2);
     expect(calls()[1]?.input).toContain("ASK-B");
     expect(calls()[1]?.input).not.toContain("DEPLOY-A");
+  });
+});
+
+// What a cut had been handed is kept so that the agent is told it stands above, or is handed
+// it again (ADR-0321). A signal of which nothing tells is neither's (ADR-0384): it is named
+// as in doubt, and no word of the runner's says more of it.
+describe.concurrent("a signal in doubt that a cut had been handed, under the codex-cloud driver", () => {
+  /** A runner died with #1 handed over, a minute ago: the next one brings the agent back with it. */
+  const cutAt = (conversation: string | undefined) => {
+    const at = Date.now() - 60_000;
+    return {
+      delivered: 0,
+      conversation,
+      driver: "codex-cloud",
+      atWork: { since: at, seen: at, session: "s", turn: true, signals: [1] },
+    };
+  };
+
+  it("is not said to stand above in the conversation", async ({ setup }) => {
+    const { world, driver, calls } = cloud();
+    const kept = world.thread();
+    world.next({ lost: "Error: stream closed before the turn was accepted" });
+    const made = setup({
+      ships: driver,
+      config: { driver: "codex-cloud" },
+      coolDownMs: 20,
+      state: cutAt(kept.id),
+      before: (at: FakeConsole) => {
+        at.signal({ text: "DEPLOY-A" });
+      },
+    });
+    await until("the line", () => made.console.lines("outcome_unknown").length === 1);
+    // Owed the word of the cut still, the agent is brought back after the cool-down.
+    await until("a second call", () => calls().length >= 2);
+    expect(kept.turns.some((turn) => turn.text.includes("DEPLOY-A"))).toBe(false);
+    const text = calls()[1]?.input ?? "";
+    expect(text).toContain("Whether you took #1 is not known");
+    expect(text).not.toContain("stands above in this conversation");
+    expect(text).not.toContain("DEPLOY-A");
+  });
+
+  it("is not handed over by a runner started after, where the product named no conversation", async ({
+    setup,
+  }) => {
+    const first = cloud();
+    // The call names the step that asks for a turn, and printed no thread: nothing tells.
+    first.world.next({
+      refuses: "Error: turn/start failed: gRPC failed; request outcome may be unknown",
+    });
+    const one = setup({
+      ships: first.driver,
+      config: { driver: "codex-cloud" },
+      coolDownMs: 60_000,
+      state: cutAt(undefined),
+      before: (at: FakeConsole) => {
+        at.signal({ text: "DEPLOY-A" });
+      },
+    });
+    await until("the line", () => one.console.lines("outcome_unknown").length === 1);
+    await until("the signal to be counted", () => one.saved.at(-1)?.delivered === 1);
+    one.runner.stop();
+    await one.done;
+    // What that runner kept, as the command reads it from the file.
+    const kept = runnerStateOf(JSON.stringify(one.saved.at(-1)));
+    expect(kept?.unsure).toEqual([1]);
+    const next = cloud();
+    const two = setup({
+      ships: next.driver,
+      config: { driver: "codex-cloud" },
+      coolDownMs: 20,
+      state: kept,
+      before: (at: FakeConsole) => {
+        at.says.delivered = 1;
+        at.signal({ text: "DEPLOY-A" });
+      },
+    });
+    // The agent is brought back with word of the cut, and of the signal in doubt by its number.
+    await until("a call of the second runner", () => next.calls().length >= 1);
+    const text = next.calls()[0]?.input ?? "";
+    expect(text).toContain("Whether you took #1 is not known");
+    expect(text).not.toContain("DEPLOY-A");
+    expect(first.calls()).toHaveLength(1);
+    await until("the turn", () => two.console.record().includes("status: The turn completed."));
   });
 });

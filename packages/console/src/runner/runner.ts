@@ -3703,6 +3703,12 @@ export function createRunner(options: RunnerOptions): Runner {
     if (atWork !== undefined) {
       atWork = { ...atWork, signals: atWork.signals.filter((number) => !gone.has(number)) };
     }
+    if (cut !== undefined) {
+      // Nor is it what a cut before this had been handed (ADR-0321): said to stand above in
+      // the conversation, or handed over again by a runner started after, it would be told of
+      // as known, under the line that says it is not.
+      cut = { ...cut, signals: cut.signals.filter((number) => !gone.has(number)) };
+    }
     unsure = [...new Set([...unsure, ...numbers])].slice(-MAX_KEPT);
     if (message.cuts === true) {
       cutUnread();
