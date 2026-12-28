@@ -3,7 +3,7 @@
 - Status: **Built** ([ADR-0034](../adr/repository.md), [ADR-0038](../adr/cli.md),
   [ADR-0220](../adr/runner.md) and the decisions they name).
   What a release keeps from one version to the next is [stability.md](stability.md); this page is how the versions go together and what moves each of them.
-- Where things live: the rule, the floors, the headers and the judgement of a version in `packages/console/src/compat.ts`; the snapshot of the REST contract in `scripts/check-rest-compat.mjs` and `scripts/rest-schemas.snapshot.json`;
+- Where things live: the rule, the floors, the headers and the judgement of a version in `packages/console/src/compat.ts`; the snapshot of the REST contract in `scripts/check-rest-compat.mjs` and `scripts/rest-schemas.snapshot.json`, with `scripts/rest-gains.json`;
   how a changelog entry is marked in `.changeset/README.md`, and what `pnpm check` holds of the marks, the lines, the floors and the names of the last release in `scripts/check-version-line.mjs`, with `scripts/surface-baseline.json`; what a runner does for a newer command in `packages/console/src/runner/runner.ts`, and how it installs one in `packages/console/src/cli/install.ts`.
 
 How the console and the commands that speak to it, a person's and the one each agent account's runner runs from, go together by version, and what moves each of them when a version comes out.
@@ -35,13 +35,16 @@ A runner reads the console's version off the answers it gets anyway, and asks no
 
 ## The contract, held to a snapshot
 
-`pnpm check` compares the REST schemas as built with a snapshot taken at the floors, and fails on what an older command could not read or send,
-and on a field an answer must carry now that a console at the floor leaves out ([ADR-0043](../adr/cli.md), [ADR-0130](../adr/cli.md)).
-The change that moves a floor takes the snapshot again, with `pnpm snapshot:rest`: floors in `compat.ts` that differ from those the snapshot was taken at fail the check until it is.
+`pnpm check` compares the REST schemas as built with the snapshot the last release took of its own, and fails on what an older command could not read or send,
+and on a field an answer must carry now that a console of before leaves out ([ADR-0043](../adr/cli.md), [ADR-0130](../adr/cli.md)).
+It fails as well on what a request gained that a console of before refuses: a word in a closed list, a `null`, a wider bound, a field that may be left out now.
+That waits for a line's first release; or it is sent only to a console that takes it, and `scripts/rest-gains.json` says so, with one sentence of who sends it and when, which a person reads.
+The step that versions a release takes the snapshot and empties that list.
+By hand it is taken, with `pnpm snapshot:rest`, only in a change that takes something away or moves a floor, under a changeset that begins `Breaking:`, `Security:` or `Forced:`; without one the script refuses, and so does the check of a snapshot that is not the last release's.
 The snapshot does not catch a route or a field of a request that the command relies on the console having, an answer of an older console that the command's schema refuses for another reason than a field it requires, or a change of meaning behind an unchanged shape: for those `CONSOLE_AT_LEAST` stays the author's care.
-A snapshot taken again with no floor moved hides a break, and shows in review as a change to the generated file beside none to `compat.ts`.
+Nor does it see a word a command puts in a query that an older console does not know: what each route reads of its query is recorded, and held against narrowing alone.
 
-Until 0.9.0 is published the snapshot is of no release yet, and a change of that release that must may take it again, under a changeset that begins `Breaking:`.
+Until 0.9.0 is versioned the snapshot is of no release: what a request gains is not asked about.
 
 ## The changelog's marks
 

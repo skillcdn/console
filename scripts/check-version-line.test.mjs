@@ -14,6 +14,7 @@ const {
   beginProblems,
   changelogOf,
   changesetOf,
+  digestOf,
   floorProblems,
   floorsOf,
   highestBump,
@@ -23,6 +24,7 @@ const {
   narrows,
   nextVersion,
   skippedProblems,
+  snapshotProblems,
   surfaceProblems,
   widened,
 } = check;
@@ -822,5 +824,37 @@ describe("what was released is the baseline", () => {
       changesets: [],
     });
     assert.match(none[0], /holds the records of no release/);
+  });
+});
+
+describe("the snapshot of the REST schemas", () => {
+  const taken = digestOf('{"floors":{"client":"0.9.0"},"schemas":{"restTaskSchema":{}}}');
+  const baseline = { from: "0.9.0", version: "0.9.4", rest: taken, records: {} };
+  const held = (digest, changesets = [], version = "0.9.4") =>
+    snapshotProblems({ baseline, digest, version, changesets });
+
+  it("is the one the last release took, however its lines are set", () => {
+    const same =
+      '{\r\n  "floors": { "client": "0.9.0" },\r\n  "schemas": { "restTaskSchema": {} }\r\n}';
+    assert.deepEqual(held(digestOf(same)), []);
+  });
+
+  it("is refused where it was taken again beside a change that says nothing goes", () => {
+    const again = digestOf('{"floors":{"client":"0.9.0"},"schemas":{}}');
+    const patch = changesetOf("a.md", '---\n"@skillcdn/console": patch\n---\n\nA mend.\n');
+    assert.match(held(again, [patch])[0], /is not the one 0\.9\.4 was released with/);
+    for (const mark of ["Breaking:", "Security:", "Forced:"]) {
+      const said = changesetOf(
+        "b.md",
+        `---\n"@skillcdn/console": patch\n---\n\n${mark} what goes.\n`,
+      );
+      assert.deepEqual(held(again, [said]), [], mark);
+    }
+  });
+
+  it("is of no release before the first that is written down", () => {
+    const again = digestOf('{"schemas":{}}');
+    const none = { baseline: undefined, digest: again, version: "0.8.3", changesets: [] };
+    assert.deepEqual(snapshotProblems(none), []);
   });
 });

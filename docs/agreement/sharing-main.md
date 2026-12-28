@@ -39,7 +39,7 @@ A line is adopted in one change: every `@skillcdn` package moves to it together,
 From 0.9.0 a line is never skipped: where SkillCDN made two meanwhile, a release of the console on the line between is published first, however short its life.
 A console takes the commands of the line before, so a line nobody released would leave every command in use refused; `pnpm check` refuses a version, a line before and a floor that the changelog does not name ([ADR-0341](../adr/repository.md)).
 The version is written by `pnpm version-packages` alone, never by hand.
-The same step writes what the release holds, its migrations, its names and its floors, into the baselines under `scripts/`, and nobody else writes those ([ADR-0344](../adr/deploy.md), [ADR-0342](../adr/repository.md)).
+The same step writes what the release holds, its migrations, its REST schemas, its names and its floors, into the baselines under `scripts/`, and nobody else writes those ([ADR-0344](../adr/deploy.md), [ADR-0342](../adr/repository.md)).
 The first version is published by a maintainer by hand ([deploy/README.md](../../deploy/README.md#repository-settings-checklist)).
 The image of a release follows its package: the same workflow builds it from the same commit and pushes it to the repository's own container registry, at the package's version, with the token of its job ([ADR-0092](../adr/deploy.md)).
 A deployment's own images are built and pushed outside this repository.

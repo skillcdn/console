@@ -152,7 +152,8 @@ Three things come sooner than that.
   A bound that is wider passes, and what takes all it took in another form is said so in `scripts/surface-widened.json`, with a sentence of why that a person reads.
   0.9.0 is the first release so written down: before it there is none to hold anything to, and nothing is refused.
 - **What passes over the REST API** is every schema of the package, held to a snapshot both ways: what a side of an earlier release could no longer read or send fails `pnpm check` ([versions](versions.md#the-contract-held-to-a-snapshot)).
-  It is taken again where a floor moves, and until 0.9.0 is published another change of that release may take it again, under a changeset that begins `Breaking:`.
+  So does what a request may say now and a console of an earlier release refuses, unless it is written down that only a console that takes it is sent it.
+  The step that versions a release takes the snapshot, and it is taken by hand only beside a changeset that begins `Breaking:`, `Security:` or `Forced:`.
 - **The steps above** are held by `pnpm check` ([ADR-0341](../adr/repository.md)): a changeset that begins `Breaking:` is refused in a patch, and a line begins only in the change that adopts SkillCDN's next one, none skipped.
   From the release after 0.9.0 on such an entry names the release that announced it (`Announced in 0.9.4.`), one of the line before under which the changelog holds an entry that begins `Deprecated:`.
 - **The floors** of the command and the console stand where the last release had them, unless a pending changeset says why one is raised;

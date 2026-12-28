@@ -12,7 +12,8 @@
 // - the floors of the compat module stay within what the rule of two lines takes, and where the
 //   last release had them, unless a pending changeset says why one is raised;
 // - a line that the surface records held at the last release (scripts/surface-baseline.json)
-//   is still in them, unless a pending changeset says why it is gone.
+//   is still in them, and the snapshot of the REST schemas is the one that release took, unless
+//   a pending changeset says why it is gone, or why the snapshot is another.
 //
 // Part of `pnpm check`. Reads the manifests, the lockfile, the pending changesets, the changelog,
 // the records and their baseline; no network, no history. With --record, which the step that
@@ -20,6 +21,7 @@
 // and the floors as they stand into the baseline, once a version. Before 0.9.0 is versioned there is no release to compare
 // with, and nothing of the records is refused. The rules are exported for their test,
 // scripts/check-version-line.test.mjs.
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import process from "node:process";
 // The runner's own reader of a changelog's form, as it is written: where a block of code ends,
@@ -56,6 +58,8 @@ const WIDENED = "scripts/surface-widened.json";
 /** The records as the last release left them, written by the step that versions a release. */
 const BASELINE = "scripts/surface-baseline.json";
 const RECORD = "node scripts/check-version-line.mjs --record";
+/** The REST schemas as the last release left them, compared with the code by scripts/check-rest-compat.mjs. */
+const SNAPSHOT = "scripts/rest-schemas.snapshot.json";
 /** The first version of the rule of two lines, as the compat module has it (`LINES_TOGETHER_FROM`). */
 export const TOGETHER_FROM = "0.9.0";
 
@@ -524,6 +528,35 @@ export function narrows(line, kept) {
   return ![...kept].some((one) => one.startsWith(form));
 }
 
+/** Whether a version is one whose release keeps what the page says: 0.9.0, and every one after it. */
+export const keeps = (version) => compareVersions(version, TOGETHER_FROM) >= 0;
+
+/** Whether a pending changeset says that something a release keeps goes, by a mark that lets it. */
+export const takesAway = (changesets) =>
+  changesets.some(({ marks }) => marks.some((mark) => TAKES_AWAY.includes(mark)));
+
+/** What a file of JSON says, in one word, however its lines end and are set. */
+export const digestOf = (text) =>
+  createHash("sha256")
+    .update(JSON.stringify(JSON.parse(text)))
+    .digest("hex");
+
+/**
+ * Whether the snapshot of the REST schemas is the one the last release took: taken again beside
+ * a change that breaks something, it would hold the break for what was released. Another one
+ * passes where a pending changeset takes something away.
+ */
+export function snapshotProblems({ baseline, digest, version, changesets }) {
+  return baseline?.version !== version ||
+    baseline.rest === undefined ||
+    baseline.rest === digest ||
+    takesAway(changesets)
+    ? []
+    : [
+        `${SNAPSHOT} is not the one ${version} was released with, and no pending changeset begins \`Breaking:\`, \`Security:\` or \`Forced:\`: put it back as it was; the step that versions a release takes it, and nobody by hand but in a change that takes something away`,
+      ];
+}
+
 /** A few lines as a sentence shows them. */
 function shownOf(lines) {
   const more = lines.length > 5 ? `, and ${lines.length - 5} more` : "";
@@ -558,7 +591,7 @@ export function surfaceProblems({ baseline, records, version, changesets, noted 
       `${BASELINE} holds the records of ${baseline?.version ?? "no release"}, and ${PACKAGE} is ${version}: the step that versions a release writes them (${RECORD}), and nobody by hand`,
     ];
   }
-  const said = changesets.some(({ marks }) => marks.some((mark) => TAKES_AWAY.includes(mark)));
+  const said = takesAway(changesets);
   const how = `What a release keeps is taken away, named anew or narrowed at a line's first release under \`Breaking:\`, announced a line ahead with \`Deprecated:\`, or at once under \`Security:\` or \`Forced:\` where it could not wait (${PROMISE}); no pending changeset says any of the three. \`pnpm surface:write\` writes a record again and does not make this pass`;
   const problems = [];
   const unused = new Set(Object.keys(noted));
@@ -623,11 +656,12 @@ function record() {
     floorsOf(readFileSync(COMPAT, "utf8")).map(({ name, value }) => [name, value]),
   );
   const records = Object.fromEntries(recordsNow());
-  const text = `${JSON.stringify({ from, version, floors, records }, null, 2)}\n`;
+  const rest = digestOf(readFileSync(SNAPSHOT, "utf8"));
+  const text = `${JSON.stringify({ from, version, floors, rest, records }, null, 2)}\n`;
   // Written once a version: a second writing would take what changed since for what was released.
   if (last.version === version && readFileSync(BASELINE, "utf8") !== text) {
     process.stderr.write(
-      `version line: ${BASELINE} holds what ${version} was released with, and the records or the floors changed since: it is written once a version, by the step that makes it\n`,
+      `version line: ${BASELINE} holds what ${version} was released with, and the records, the floors or ${SNAPSHOT} changed since: it is written once a version, by the step that makes it\n`,
     );
     process.exitCode = 1;
     return;
@@ -733,6 +767,8 @@ function main() {
   problems.push(
     ...surfaceProblems({ baseline, records: recordsNow(), version, changesets, noted }),
   );
+  const digest = digestOf(readFileSync(SNAPSHOT, "utf8"));
+  problems.push(...snapshotProblems({ baseline, digest, version, changesets }));
 
   if (problems.length > 0) {
     process.stderr.write(

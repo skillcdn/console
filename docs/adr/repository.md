@@ -102,7 +102,7 @@ Spec: [versions.md](../specs/versions.md), "The changelog's marks" and "The line
 
 ## ADR-0342: What was released is the baseline, and a name gone from it needs a mark
 
-The step that versions a release writes the surface records (ADR-0340) and the two floors as they stand into `scripts/surface-baseline.json`, once a version.
+The step that versions a release writes the surface records (ADR-0340) and the two floors as they stand into `scripts/surface-baseline.json`, once a version, with a digest of the snapshot of the REST schemas it takes (ADR-0043).
 From 0.9.0 on `pnpm check` refuses a line of the baseline that a record no longer holds, and a floor above the baseline's, unless a pending changeset begins `Breaking:`, `Security:` or `Forced:`; a baseline that is not of the package's version is refused too.
 So is a new line that asks for more, a key that must be there or a bound where there was none; a wider bound passes, and a line that takes all it took in another form is named with a sentence of why in `scripts/surface-widened.json`.
 What is added is written down at the next release, and kept from then on.
