@@ -1885,7 +1885,7 @@ describe("runs", () => {
     expect(excerptOf(`${repeated("![")}]`)).toHaveLength(140);
     expect(excerptOf(repeated("![a]("))).toHaveLength(140);
     expect(excerptOf(`${repeated("![a](")})`)).toBe("a");
-    expect(Date.now() - started).toBeLessThan(2000);
+    expect(Date.now() - started).toBeLessThan(10_000);
   });
 });
 

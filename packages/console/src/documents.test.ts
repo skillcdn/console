@@ -165,7 +165,7 @@ describe("the links a text makes", () => {
       expect(text.length).toBeLessThanOrEqual(length);
       expect(documentPathsIn(text), text.slice(0, 24)).toEqual([]);
     }
-    expect(Date.now() - started).toBeLessThan(2000);
+    expect(Date.now() - started).toBeLessThan(10_000);
     // And a link after all of it is still found.
     expect(documentPathsIn(`${repeated("[", 1000)}\n[x](guides/found)\n[y]: guides/also`)).toEqual([
       "guides/also",

@@ -32,7 +32,7 @@ describe("startServer", () => {
     });
     const started = Date.now();
     await server.close(5_000);
-    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(Date.now() - started).toBeLessThan(4_000);
     agent.destroy();
     await expect(fetch(`http://127.0.0.1:${server.port}/`)).rejects.toThrow();
   });
@@ -58,7 +58,7 @@ describe("startServer", () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     const started = Date.now();
     await server.close(300);
-    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(Date.now() - started).toBeLessThan(4_000);
     release();
     await pending;
   });

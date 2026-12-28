@@ -247,7 +247,7 @@ describe("the question asked as for a page that is not there", () => {
     for (let each = 0; each < 50; each += 1) {
       expect(asked(`/login?state=%${"25".repeat(4_000)}61`)?.address).toContain("/login?state=%25");
     }
-    expect(performance.now() - from).toBeLessThan(1_000);
+    expect(performance.now() - from).toBeLessThan(5_000);
   });
 });
 

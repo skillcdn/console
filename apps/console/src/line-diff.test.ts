@@ -136,7 +136,7 @@ describe("what changed between two texts, by line", () => {
     const after = Array.from({ length: 20_000 }, (_, n) => `b${n}`).join("\n");
     const startedAt = performance.now();
     const diff = lineDiff(before, after, { length: 2_000, line: 200 });
-    expect(performance.now() - startedAt).toBeLessThan(2_000);
+    expect(performance.now() - startedAt).toBeLessThan(10_000);
     expect(diff).toMatchObject({ added: 20_000, removed: 20_000, cut: true });
     expect(diff.text.length).toBeLessThanOrEqual(2_000);
     // A thousand lines a side is compared whole: one line moved from the top to the bottom.

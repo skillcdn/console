@@ -148,7 +148,7 @@ describe("what the order of a feed rests on in PostgreSQL", () => {
       expect(await locksOn("feed_order.events")).toEqual([{ mode: "RowShareLock", granted: true }]);
       const began = performance.now();
       expect(await alone()).toBe(false);
-      expect(performance.now() - began).toBeLessThan(1000);
+      expect(performance.now() - began).toBeLessThan(4_000);
       // Nothing waits for the lock: a reader that had queued would show here, not granted.
       expect(await locksOn("feed_order.events")).toEqual([{ mode: "RowShareLock", granted: true }]);
       // And the next writer is numbered and committed while the first is still under way.

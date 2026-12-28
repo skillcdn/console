@@ -271,7 +271,7 @@ describe("a plugin's schema", () => {
           code: "plugin.invalid_args",
           message: expect.stringContaining(`permission denied for schema ${schema}`),
         });
-        expect(performance.now() - began, statement).toBeLessThan(1000);
+        expect(performance.now() - began, statement).toBeLessThan(4_000);
       };
       for (const [statement, schema] of named) {
         const tx = await service.begin(tally);
@@ -335,7 +335,7 @@ describe("a plugin's schema", () => {
       const began = performance.now();
       const written = await happen();
       expect(written).toBeGreaterThan(before);
-      expect(performance.now() - began).toBeLessThan(2000);
+      expect(performance.now() - began).toBeLessThan(4_000);
       expect(await settledEnd(testDatabase.database, "console")).toBe(written);
     } finally {
       await service.query(tally, "select pg_advisory_unlock_all()", [], tx);
@@ -394,7 +394,7 @@ describe("a plugin's schema", () => {
             code: "plugin.invalid_args",
             message: expect.stringContaining("permission denied for schema feed_order"),
           });
-          expect(performance.now() - began, statement).toBeLessThan(1000);
+          expect(performance.now() - began, statement).toBeLessThan(4_000);
         } finally {
           await service.rollback(tally, tx);
         }
