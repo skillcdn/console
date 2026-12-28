@@ -16,6 +16,15 @@ import { lazily } from "./api.js";
 // managed database's is none. Roles are the server's: every one made here is named for this run
 // or drawn at random, and taken away at the end with its database. Not compiled.
 
+/**
+ * How long the hook that makes a deployment may take: its control database, and each workspace
+ * it is asked for. A making runs every migration of the board, seconds each alone and several
+ * times that at a server every other test file is loading, so the hook is given a minute a
+ * workspace beside its own, and never the one bound every hook has.
+ */
+const SETUP_MS = 60_000;
+const MAKING_MS = 60_000;
+
 export interface DeploymentOptions {
   /** Whether the control database's role may make databases and roles: both, unless said. */
   readonly createdb?: boolean | undefined;
@@ -90,7 +99,7 @@ export function workspacesOf(
     return address.href;
   };
 
-  beforeAll(async () => {
+  const setUp = async (): Promise<void> => {
     const session = new Client({ connectionString: adminUrl });
     try {
       await session.connect();
@@ -193,7 +202,8 @@ export function workspacesOf(
     for (const slug of slugs) {
       made.push(await make(slug));
     }
-  });
+  };
+  beforeAll(setUp, SETUP_MS + slugs.length * MAKING_MS);
 
   afterAll(async () => {
     if (admin === undefined) {
