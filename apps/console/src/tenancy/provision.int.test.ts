@@ -375,8 +375,10 @@ describe("the operator's words", () => {
       "3 workspaces: each one's database is its own role's alone, and the control database is closed to them",
     );
     // What every role may still connect to is said, and is no breach: nothing of a workspace is there.
+    // A server that other test files make their databases on has more of them than the line
+    // names, and the line then says how many more in place of the last ones.
     expect(holding.lines.join("\n")).toMatch(
-      /every role of the server, a workspace's among them, may connect to .*\bpostgres\b/,
+      /every role of the server, a workspace's among them, may connect to .*(\bpostgres\b| and [0-9]+ more\b)/,
     );
     expect((await listOperatorActs(control))[0]).toMatchObject({
       act: "workspace check",
