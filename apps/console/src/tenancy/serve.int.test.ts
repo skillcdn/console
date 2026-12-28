@@ -55,6 +55,15 @@ async function sessionsAt(database: string): Promise<{ role: string; name: strin
   return rows;
 }
 
+/** The process's own sessions at the control database, by what each called itself. */
+async function controlSessions(): Promise<string[]> {
+  const { rows } = await deployment.admin.query<{ name: string }>(
+    "select application_name as name from pg_stat_activity where datname = $1 and application_name in ('console-api', 'console-registry') order by 1",
+    [deployment.controlDatabase],
+  );
+  return rows.map((row) => row.name);
+}
+
 /** What `/api/v1/me` answered, or the answer itself where it is no such thing: a failure then says what came. */
 const meOf = (answered: Answered) => {
   if (answered.status !== 200) {
@@ -561,14 +570,13 @@ describe("the api of a deployment that holds several workspaces", () => {
     });
     await serving.stop();
     await stream.ended;
-    for (const row of [acme, globex, initech]) {
-      expect(await sessionsAt(row.databaseName), row.slug).toEqual([]);
-    }
-    const { rows } = await deployment.admin.query<{ name: string }>(
-      "select application_name as name from pg_stat_activity where datname = $1 and application_name in ('console-api', 'console-registry') order by 1",
-      [deployment.controlDatabase],
-    );
-    expect(rows).toEqual([]);
+    // The process has closed them all; the server takes each off its list a moment later.
+    await vi.waitFor(async () => {
+      for (const row of [acme, globex, initech]) {
+        expect(await sessionsAt(row.databaseName), row.slug).toEqual([]);
+      }
+      expect(await controlSessions()).toEqual([]);
+    }, WAIT);
     expect(serving.lines.at(-1)).toMatchObject({ msg: "shutdown complete" });
     // Stopped twice is stopped once.
     await serving.stop();
@@ -677,12 +685,9 @@ describe("a process whose port is taken", () => {
       await expect(
         serveWorkspaces(deployment.configWith(here), { port: address.port }),
       ).rejects.toMatchObject({ code: "EADDRINUSE" });
-      // What it had opened before it found the port taken is closed: the process can end.
-      const { rows } = await deployment.admin.query<{ name: string }>(
-        "select application_name as name from pg_stat_activity where datname = $1 and application_name in ('console-api', 'console-registry') order by 1",
-        [deployment.controlDatabase],
-      );
-      expect(rows).toEqual([]);
+      // What it had opened before it found the port taken is closed: the process can end. The
+      // server takes a session off its list a moment after that.
+      await vi.waitFor(async () => expect(await controlSessions()).toEqual([]), WAIT);
     } finally {
       await new Promise((resolve) => taken.close(resolve));
     }
