@@ -585,6 +585,58 @@ describe("a look at the machine, by its system", () => {
     // And none since.
     mac.tick(300_000, 0);
     expect((await look()).load.account.cpu).toBe(0);
+    // One timer for as long as the runner lives, however many looks there were.
+    expect(mac.timers).toHaveLength(1);
+  });
+
+  it("says nothing of the work of a stretch a look could not close, nor of the one after it", async () => {
+    const said: Record<string, string> = { "/bin/ps": MAC };
+    const mac = machineOf("darwin", said);
+    const look = createLoadLook({ ...mac.machine, every: undefined });
+    await look();
+    // The listing fails: nothing of the account, and no work.
+    mac.tick(300_000, 10);
+    delete said["/bin/ps"];
+    expect((await look()).load.account).toEqual({
+      processes: null,
+      memory: null,
+      cpu: null,
+      lasting: null,
+    });
+    // It reads again, with a process that used a minute since the first look: the count begins
+    // with this listing, and is not of the ten minutes since the last one that read.
+    mac.tick(300_000, 10);
+    said["/bin/ps"] = MAC.replace("4:01.07", "5:01.07");
+    expect((await look()).load.account).toMatchObject({ processes: 7, cpu: null });
+    mac.tick(300_000, 10);
+    said["/bin/ps"] = MAC.replace("4:01.07", "5:31.07");
+    expect((await look()).load.account.cpu).toBe(10);
+  });
+
+  it("waits with a look for the listing under way, and begins its own after it", async () => {
+    let answer: (out: string) => void = () => undefined;
+    const mac = machineOf("darwin", { "/bin/ps": MAC });
+    const slow = { ...mac.machine };
+    const look = createLoadLook(slow);
+    await look();
+    const between = mac.timers[0]?.run ?? (() => undefined);
+    mac.ran.length = 0;
+    slow.run = (command, args) => {
+      mac.ran.push([command, ...args].join(" "));
+      return new Promise((done) => {
+        answer = done;
+      });
+    };
+    mac.tick(WORK_EVERY_MS, 50);
+    between();
+    // The look is due while the timer's listing has not answered: it runs nothing yet.
+    const due = look();
+    await settled();
+    expect(mac.ran).toEqual([LISTING]);
+    slow.run = mac.machine.run;
+    answer(MAC);
+    await due;
+    expect(mac.ran.slice(0, 2)).toEqual([LISTING, LISTING]);
   });
 
   it("counts from look to look alone for a host that runs nothing between, and what began since from nothing", async () => {
@@ -715,6 +767,8 @@ describe("a look at the machine, by its system", () => {
     const look = createLoadLook(windows.machine);
     const found = await look();
     expect(windows.ran).toEqual([]);
+    // No timer either: there is no listing to take between two looks.
+    expect(windows.timers).toEqual([]);
     expect(found.load.account).toEqual({ processes: null, memory: null, cpu: null, lasting: null });
     expect(found.load.machine).toEqual({
       cores: 10,

@@ -22,7 +22,7 @@ import type { Duplex } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prepareBrowserHome } from "../runner/browser-home.js";
 import { restRunnerHeartbeatInputSchema } from "../schemas.js";
-import { createRunnerHost } from "./runner-host.js";
+import { createRunnerHost, everyUnheld } from "./runner-host.js";
 
 // The word to stop, as the runner's host hears it: a signal, or the end of the process that
 // keeps the runner running, where the runner was told which that is.
@@ -297,6 +297,20 @@ describe("the runner's host", () => {
       expect(first?.load.account.memory).toBeGreaterThan(0);
       expect(first?.load.account.lasting).not.toBeNull();
       expect(first?.load.account.cpu).toBeNull();
+    }
+  });
+
+  it("runs what a look asks for again and again, and holds the process open for none of it (ADR-0349)", async () => {
+    let ran = 0;
+    const timer = everyUnheld(5, () => {
+      ran += 1;
+    });
+    try {
+      // A runner told to stop ends with the timer still set: it is not what keeps it.
+      expect(timer.hasRef()).toBe(false);
+      await vi.waitFor(() => expect(ran).toBeGreaterThan(1));
+    } finally {
+      clearInterval(timer);
     }
   });
 

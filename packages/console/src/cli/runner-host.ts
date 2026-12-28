@@ -372,9 +372,8 @@ export function createRunnerHost(
           (text) => text,
           () => undefined,
         ),
-      // A timer of the look's own, which no turn waits for and which holds the process open for nothing.
       every: (ms, run) => {
-        setInterval(run, ms).unref();
+        everyUnheld(ms, run);
       },
       cores: () => availableParallelism(),
       // Every core's time since the machine started, as the runtime reads it from the system.
@@ -559,6 +558,15 @@ export function createRunnerHost(
     // A session's mark is made of these: not to be guessed from outside the machine.
     random: () => randomInt(0, 2 ** 31) / 2 ** 31,
   };
+}
+
+/**
+ * Runs something again and again, so long apart, for as long as the process lives and without
+ * holding it open: a timer of the look's own, which no turn waits for, and a runner that is
+ * told to stop ends with it still set.
+ */
+export function everyUnheld(ms: number, run: () => void): NodeJS.Timeout {
+  return setInterval(run, ms).unref();
 }
 
 /** Where a session's files and the runner's own are kept under the desk: ignored by its repository. */
