@@ -12,12 +12,12 @@
 //   under `Breaking:`, with the floor at the release that announced it; under `Security:` or
 //   `Forced:` at once, where it could not wait.
 // - What a request gains and an older console refuses: a word in a closed list, a `null`, a
-//   wider bound, a field that may be left out now. It waits for a line's first release, or it is
-//   sent only to a console that takes it, and scripts/rest-gains.json says so with one sentence
-//   of who sends it and when.
+//   wider bound, a field that may be left out now, a key of an object that refuses the ones it
+//   does not know. The console takes it from its next release on, and scripts/rest-gains.json
+//   says with one sentence who sends it, and to which console.
 //
 // What only adds passes: a new field of an answer, and one of a request that may be left out,
-// which a console of before passes over. Before 0.9.0 is versioned no console is out that a
+// where a console of before passes over what it does not know. Before 0.9.0 is versioned no console is out that a
 // command of now works with, and what a request gains is not asked about.
 //
 // The step that versions a release (`pnpm version-packages`) takes the snapshot, with --record,
@@ -53,9 +53,15 @@ const INPUT = /(Input|Patch)Schema$/;
  * keys themselves are kept, so one that goes, or must be there now, is found as any other is.
  */
 const YOUNG =
-  /^restAgentSettings(?:Input|MovedInput)?Schema\.settings\.cloud\.[a-z]+: (?!removed|added as required|required now|no longer always there|may be left out)/;
+  /^restAgentSettings(?:Input|MovedInput)?Schema\.settings\.cloud\.[a-z]+: (?!removed|added as required|required now|no longer always there|may be left out|a key more)/;
 /** The findings of a comparison that are of something a release keeps. */
 export const ofThePromise = (lines) => lines.filter((line) => !YOUNG.test(line));
+/** The words of JSON Schema that the comparison reads, and those that hold a value to nothing. Any other one that comes, goes or changes is said, since what it does is not known here. */
+const READ = new Set(
+  "$schema $id $comment title description examples deprecated readOnly writeOnly $defs $ref type const enum anyOf oneOf properties required additionalProperties propertyNames items minItems maxItems minLength maxLength pattern format minimum maximum exclusiveMinimum exclusiveMaximum default".split(
+    " ",
+  ),
+);
 /** The bounds a schema narrows or widens by: the lower ones and the upper ones. */
 const LOWER = ["minLength", "minimum", "exclusiveMinimum", "minItems"];
 const UPPER = ["maxLength", "maximum", "exclusiveMaximum", "maxItems"];
@@ -70,14 +76,41 @@ function unnull(schema) {
     const types = schema.type.filter((type) => type !== "null");
     return { schema: { ...schema, type: types.length === 1 ? types[0] : types }, nullable: true };
   }
-  if (Array.isArray(schema.anyOf)) {
-    const rest = schema.anyOf.filter((member) => !same(member, { type: "null" }));
-    if (rest.length < schema.anyOf.length) {
-      const inner = rest.length === 1 ? rest[0] : { ...schema, anyOf: rest };
-      return { schema: inner, nullable: true };
+  const members = schema.anyOf ?? schema.oneOf;
+  if (Array.isArray(members)) {
+    const rest = members.filter((member) => !same(member, { type: "null" }));
+    if (rest.length < members.length) {
+      return { schema: rest.length === 1 ? rest[0] : { anyOf: rest }, nullable: true };
     }
   }
   return { schema, nullable: false };
+}
+
+/**
+ * A schema with what it says once and names (`$defs`) put where it is named, so that the names,
+ * which are the writer's, are not compared. One named within itself is said there by how many
+ * steps out it stands, and is compared where it began.
+ */
+function unrolled({ $defs = {}, ...schema }) {
+  const put = (at, open) => {
+    if (Array.isArray(at)) {
+      return at.map((one) => put(one, open));
+    }
+    if (typeof at !== "object" || at === null) {
+      return at;
+    }
+    if (typeof at.$ref !== "string") {
+      return Object.fromEntries(Object.entries(at).map(([key, value]) => [key, put(value, open)]));
+    }
+    const { $ref, ...beside } = at;
+    const name = $ref.replace("#/$defs/", "");
+    const within = open.indexOf(name);
+    if (within >= 0 || !Object.hasOwn($defs, name)) {
+      return { $ref: within >= 0 ? `${within} out` : $ref };
+    }
+    return { ...put($defs[name], [name, ...open]), ...beside };
+  };
+  return put(schema, []);
 }
 
 /** What kind of value a schema is, as far as the comparison tells kinds apart. */
@@ -85,19 +118,36 @@ function kindOf(schema) {
   if (schema.$ref !== undefined) {
     return `ref ${schema.$ref}`;
   }
-  if (schema.const !== undefined) {
-    return "const";
-  }
-  if (Array.isArray(schema.enum)) {
+  if (schema.const !== undefined || Array.isArray(schema.enum)) {
     return "enum";
   }
-  if (Array.isArray(schema.anyOf)) {
+  if (Array.isArray(schema.anyOf) || Array.isArray(schema.oneOf)) {
     return "union";
   }
   if (typeof schema.type === "string") {
     return schema.type;
   }
   return "any";
+}
+
+/** The words of a closed list, or the one of a value that is always the same. */
+const wordsOf = (schema) => schema.enum ?? [schema.const];
+/** The schemas a value may be of, one or several: a choice told apart by a word (`oneOf`) is one as any other. */
+const membersOf = (schema) => schema.anyOf ?? schema.oneOf ?? [schema];
+
+/** Whether what may be sent now holds all a schema of another kind held: anything at all, a number where it was a whole one, a text where it was one of a few that it takes. */
+function takesAll(now, before) {
+  const [is, was] = [kindOf(now), kindOf(before)];
+  if (is === "string" && was === "enum") {
+    return wordsOf(before).every(
+      (word) =>
+        typeof word === "string" &&
+        word.length >= (now.minLength ?? 0) &&
+        word.length <= (now.maxLength ?? Number.POSITIVE_INFINITY) &&
+        (now.pattern === undefined || new RegExp(now.pattern, "u").test(word)),
+    );
+  }
+  return is === "any" || (is === "number" && was === "integer");
 }
 
 /**
@@ -107,8 +157,10 @@ function kindOf(schema) {
  * member of a union, or admits what the older reader's bounds refuse. An input (`input`) is
  * sent by an older command as its schema allows: it breaks when a field goes or becomes
  * required, stops taking null, changes its kind, loses a value or a member, or narrows its
- * bounds. A field more passes, since the other side passes it over. With `both`, an answer is held
- * the other way too, as this command reads it of a console of before: it breaks where a field is
+ * bounds, or refuses keys it passed over. A field more passes where the other side passes over
+ * what it does not know. With `both`, an answer is held
+ * the other way too, as this command reads it of a console of before: it breaks where a value, a
+ * member, null or a bound that console may send is read no longer, and where a field is
  * required now, one with no default, that was not there at the snapshot or not always. A union's
  * members are matched without it: a member with a field more is still the member it was.
  *
@@ -116,10 +168,27 @@ function kindOf(schema) {
  * nobody by itself: whoever sends it to such a console is refused.
  */
 export function breaksOf(before, after, io, path, found, both = true, gained = []) {
+  if (before.$defs !== undefined || after.$defs !== undefined) {
+    breaksOf(unrolled(before), unrolled(after), io, path, found, both, gained);
+    return;
+  }
+  for (const word of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (!READ.has(word) && !same(before[word], after[word])) {
+      found.push(`${path}: ${word} changed, which this check does not read further`);
+    }
+  }
+  if (io === "input" && before.default !== undefined && !same(before.default, after.default)) {
+    found.push(
+      `${path}: left out it was ${JSON.stringify(before.default)} and is ${JSON.stringify(after.default) ?? "nothing"}, which a sender of before does not know`,
+    );
+  }
   const b = unnull(before);
   const a = unnull(after);
   if (io === "output" && !b.nullable && a.nullable) {
     found.push(`${path}: may be null now, which a reader of before refuses`);
+  }
+  if (io === "output" && both && b.nullable && !a.nullable) {
+    found.push(`${path}: read as null no longer, which a console of before may send`);
   }
   if (io === "input" && b.nullable && !a.nullable) {
     found.push(`${path}: takes no null any more, which a sender of before may send`);
@@ -128,11 +197,26 @@ export function breaksOf(before, after, io, path, found, both = true, gained = [
     gained.push(`${path}: null taken`);
   }
   const kind = kindOf(b.schema);
+  const now = kindOf(a.schema);
   if (kind === "any") {
+    if (now !== "any" && (io === "input" || both)) {
+      found.push(`${path}: held to ${now} now, where it was anything`);
+    }
     return;
   }
-  if (kind !== kindOf(a.schema)) {
-    found.push(`${path}: ${kind} became ${kindOf(a.schema)}`);
+  if (now !== "any" && (kind === "union" || now === "union")) {
+    compareMembers(membersOf(b.schema), membersOf(a.schema), io, path, found, both, gained);
+    return;
+  }
+  if (kind !== now) {
+    if (io === "input" && takesAll(a.schema, b.schema)) {
+      gained.push(`${path}: ${now} taken where it was ${kind}`);
+      if (now === "number") {
+        compareBounds(b.schema, a.schema, io, path, found, both, []);
+      }
+    } else {
+      found.push(`${path}: ${kind} became ${now}`);
+    }
     return;
   }
   switch (kind) {
@@ -143,35 +227,30 @@ export function breaksOf(before, after, io, path, found, both = true, gained = [
       if (b.schema.items !== undefined && a.schema.items !== undefined) {
         breaksOf(b.schema.items, a.schema.items, io, `${path}[]`, found, both, gained);
       }
-      compareBounds(b.schema, a.schema, io, path, found, gained);
+      compareBounds(b.schema, a.schema, io, path, found, both, gained);
       break;
     case "enum":
-      compareValues(b.schema.enum, a.schema.enum, io, path, found, gained);
-      break;
-    case "const":
-      if (!same(b.schema.const, a.schema.const)) {
-        found.push(
-          `${path}: ${JSON.stringify(b.schema.const)} became ${JSON.stringify(a.schema.const)}`,
-        );
-      }
-      break;
-    case "union":
-      compareMembers(b.schema.anyOf, a.schema.anyOf, io, path, found, both, gained);
+      compareValues(wordsOf(b.schema), wordsOf(a.schema), io, path, found, both, gained);
       break;
     case "string":
-      compareBounds(b.schema, a.schema, io, path, found, gained);
+      compareBounds(b.schema, a.schema, io, path, found, both, gained);
       for (const key of ["pattern", "format"]) {
         if (b.schema[key] !== undefined && b.schema[key] !== a.schema[key]) {
           found.push(`${path}: ${key} changed`);
         }
-        if (io === "input" && b.schema[key] === undefined && a.schema[key] !== undefined) {
-          found.push(`${path}: ${key} asked for now, which a sender of before may not meet`);
+        if (
+          (io === "input" || both) &&
+          b.schema[key] === undefined &&
+          a.schema[key] !== undefined
+        ) {
+          const who = io === "input" ? "a sender" : "a console";
+          found.push(`${path}: ${key} asked for now, which ${who} of before may not meet`);
         }
       }
       break;
     case "number":
     case "integer":
-      compareBounds(b.schema, a.schema, io, path, found, gained);
+      compareBounds(b.schema, a.schema, io, path, found, both, gained);
       break;
     default:
       break;
@@ -211,26 +290,47 @@ function compareObjects(before, after, io, path, found, both, gained) {
     }
     if (io === "input" && ar.has(key)) {
       found.push(`${path}.${key}: added as required, which a sender of before leaves out`);
+    } else if (io === "input" && before.additionalProperties === false) {
+      gained.push(
+        `${path}.${key}: a key more, where a console of before refuses the keys it does not know`,
+      );
     }
     if (io === "output" && both && needed(key)) {
       found.push(`${path}.${key}: added as required, which a console of before does not send`);
     }
   }
-  const bAdditional = before.additionalProperties;
-  const aAdditional = after.additionalProperties;
-  if (typeof bAdditional === "object" && typeof aAdditional === "object") {
-    breaksOf(bAdditional, aAdditional, io, `${path}[*]`, found, both, gained);
+  // What it does with the keys it has no name for: each held to one schema, as a map's are,
+  // refused, or passed over.
+  const was = before.additionalProperties;
+  const is = after.additionalProperties;
+  if (typeof was === "object" && typeof is === "object") {
+    breaksOf(was, is, io, `${path}[*]`, found, both, gained);
+  } else if (typeof was === "object") {
+    found.push(`${path}[*]: removed`);
+  } else if (io === "input" && was !== false && is === false) {
+    found.push(`${path}: refuses the keys it does not know, which a sender of before may send`);
+  } else if (io === "input" && was === false && is !== false) {
+    gained.push(`${path}: keys it does not know passed over, which a console of before refuses`);
+  }
+  if (before.propertyNames !== undefined || after.propertyNames !== undefined) {
+    const names = (schema) => schema.propertyNames ?? { type: "string" };
+    breaksOf(names(before), names(after), io, `${path}.<name>`, found, both, gained);
   }
 }
 
-/** Enum values: a reader has a fixed set, so an answer may not gain one; a sender may not lose one, and what it gains is noted. */
-function compareValues(before, after, io, path, found, gained) {
+/** Enum values: a reader has a fixed set, so an answer may not gain one, nor lose one that a console of before sends; a sender may not lose one, and what it gains is noted. */
+function compareValues(before, after, io, path, found, both, gained) {
   const was = new Set(before.map((value) => JSON.stringify(value)));
   const is = new Set(after.map((value) => JSON.stringify(value)));
   if (io === "output") {
     for (const value of is) {
       if (!was.has(value)) {
         found.push(`${path}: value ${value} added, which a reader of before refuses`);
+      }
+    }
+    for (const value of both ? was : []) {
+      if (!is.has(value)) {
+        found.push(`${path}: value ${value} read no longer, which a console of before may send`);
       }
     }
   } else {
@@ -260,6 +360,15 @@ function compareMembers(before, after, io, path, found, both, gained) {
     breaksOf(older, newer, io, path, broken, false);
     return broken.length === 0;
   };
+  const gone = before.filter((older) => !after.some((newer) => fits(older, newer)));
+  const come = after.filter((newer) => !before.some((older) => fits(older, newer)));
+  if (gone.length === 1 && come.length === 1) {
+    // One left over on either side is one member that changed: what changed of it is said.
+    breaksOf(gone[0], come[0], io, path, found, both, gained);
+    const others = (members, one) => members.filter((member) => member !== one);
+    compareMembers(others(before, gone[0]), others(after, come[0]), io, path, found, both, gained);
+    return;
+  }
   if (io === "output") {
     for (const member of after) {
       const older = before.find((candidate) => fits(candidate, member));
@@ -268,6 +377,9 @@ function compareMembers(before, after, io, path, found, both, gained) {
       } else if (both) {
         breaksOf(older, member, io, path, found, both);
       }
+    }
+    if (both && gone.length > 0) {
+      found.push(`${path}: a member of the union was removed, which a console of before may send`);
     }
   } else {
     const known = new Set();
@@ -306,8 +418,8 @@ function wholeBounds(schema) {
   };
 }
 
-/** Bounds: a sender may not be narrowed, a reader may not be widened past what it refuses; what a sender is widened by is noted. */
-function compareBounds(older, newer, io, path, found, gained) {
+/** Bounds: a sender may not be narrowed, a reader may not be widened past what it refuses, nor narrowed below what a console of before sends; what a sender is widened by is noted. */
+function compareBounds(older, newer, io, path, found, both, gained) {
   const before = wholeBounds(older);
   const after = wholeBounds(newer);
   const moved = (key, was, is, narrowed, widened) => {
@@ -316,6 +428,8 @@ function compareBounds(older, newer, io, path, found, gained) {
       found.push(line);
     } else if (io === "input" && widened) {
       gained.push(line);
+    } else if (io === "output" && both && narrowed) {
+      found.push(`${line}, which a console of before may not meet`);
     }
   };
   for (const key of LOWER) {
@@ -435,7 +549,7 @@ async function main() {
   const unsaid = released ? gainProblems(gained, noted) : [];
   if (unsaid.length > 0) {
     process.stderr.write(
-      `rest contract: ${unsaid.length} thing(s) a request may say now that a console of before refuses:\n${shown(unsaid)}\nA command works with the consoles of its own line and of the lines next to it (ADR-0038), those that do not know this change among them. There are two ways on. It waits for a line's first release, whose command may ask for the console that takes it (CONSOLE_AT_LEAST in ${COMPAT}). Or it is sent only to a console that takes it, by the version every answer names (\`console-version\`), and ${GAINS} says so: the line above as the key, and one sentence of who sends it, and when.\n`,
+      `rest contract: ${unsaid.length} thing(s) a request may say now that a console of before refuses:\n${shown(unsaid)}\nA command works with the consoles of its own line and of the lines next to it (ADR-0038), those that do not know this change among them. So the console takes it from its next release on, and nothing sends it to one of before: ${GAINS} says so, the line above as the key and one sentence of who sends it, and to which console. A command sends it by the version every answer names (\`console-version\`), or to every console once each it works with takes it, which is where CONSOLE_AT_LEAST in ${COMPAT} is a release that did.\n`,
     );
   }
   if (found.length > 0 || unsaid.length > 0) {

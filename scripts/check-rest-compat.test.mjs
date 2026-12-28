@@ -39,6 +39,29 @@ describe("an answer as this command reads it of a console of before", () => {
     ]);
   });
 
+  it("fails on what a console of before may send and this command reads no longer", () => {
+    const of = (value) => object({ value });
+    const words = (...values) => of({ type: "string", enum: values });
+    assert.deepEqual(breaks(words("a", "b"), words("a")), [
+      'restRunSchema.value: value "b" read no longer, which a console of before may send',
+    ]);
+    const maybe = of({ anyOf: [text, { type: "null" }] });
+    assert.deepEqual(breaks(maybe, of(text)), [
+      "restRunSchema.value: read as null no longer, which a console of before may send",
+    ]);
+    assert.deepEqual(breaks(of(text), of({ ...text, maxLength: 9 })), [
+      "restRunSchema.value: maxLength none became 9, which a console of before may not meet",
+    ]);
+    assert.deepEqual(breaks(of(text), of({ ...text, pattern: "^a$" })), [
+      "restRunSchema.value: pattern asked for now, which a console of before may not meet",
+    ]);
+    const kind = (name) => object({ kind: { type: "string", const: name } });
+    const choice = (...names) => of({ anyOf: names.map(kind) });
+    assert.deepEqual(breaks(choice("a", "b"), choice("a")), [
+      "restRunSchema.value: a member of the union was removed, which a console of before may send",
+    ]);
+  });
+
   it("passes a field added as optional, or with a default that fills it where it is not sent", () => {
     assert.deepEqual(
       breaks(RUN, object({ ...RUN.properties, summary: text }, ["id", "status"])),
@@ -196,10 +219,45 @@ describe("what a request gains that a console of before refuses", () => {
     ]);
   });
 
+  it("is a key more in an object that refuses the keys it does not know, however far in", () => {
+    const strict = (properties) => object(properties, []);
+    const settings = (more = {}, status = {}) =>
+      object({ settings: strict({ status: strict({ after: text, ...status }), ...more }) });
+    assert.deepEqual(gains(settings(), settings({ quietHours: text })), [
+      "restRunnerHeartbeatInputSchema.settings.quietHours: a key more, where a console of before refuses the keys it does not know",
+    ]);
+    assert.deepEqual(gains(settings(), settings({}, { quiet: { type: "boolean" } })), [
+      "restRunnerHeartbeatInputSchema.settings.status.quiet: a key more, where a console of before refuses the keys it does not know",
+    ]);
+    const list = (item) => object({ jobs: { type: "array", items: item } });
+    assert.equal(gains(list(strict({ a: text })), list(strict({ a: text, b: text }))).length, 1);
+    // One that passes over what it does not know now, where it refused it.
+    const { additionalProperties: _, ...loose } = strict({ a: text });
+    assert.deepEqual(gains(strict({ a: text }), loose), [
+      "restRunnerHeartbeatInputSchema: keys it does not know passed over, which a console of before refuses",
+    ]);
+  });
+
+  it("is a kind that takes all the one of before took, and more", () => {
+    const of = (value) => object({ value });
+    for (const [before, after] of [
+      [{ type: "integer" }, { type: "number" }],
+      [words("a", "b"), text],
+      [text, {}],
+      [{ type: "string", const: "a" }, words("a", "b")],
+      [text, { anyOf: [text, { type: "number" }] }],
+    ]) {
+      assert.equal(gains(of(before), of(after)).length, 1, JSON.stringify(after));
+    }
+  });
+
   it("is no new field that may be left out, which a console of before passes over", () => {
-    const before = object({ state: words("idle") });
-    const after = object({ state: words("idle"), mood: text }, ["state"]);
-    assert.deepEqual(gains(before, after), []);
+    const loose = (properties) => {
+      const { additionalProperties: _, ...rest } = object(properties, ["state"]);
+      return rest;
+    };
+    const before = loose({ state: words("idle") });
+    assert.deepEqual(gains(before, loose({ state: words("idle"), mood: text })), []);
   });
 
   it("is written down with who sends it, and taken out again where it is none", () => {
@@ -209,6 +267,104 @@ describe("what a request gains that a console of before refuses", () => {
     assert.deepEqual(gainProblems([line, line], { [line]: why }), []);
     assert.match(gainProblems([line], { [line]: "" })[0], /does not say who sends it/);
     assert.match(gainProblems([], { [line]: why })[0], /no request gained it: take the entry out/);
+  });
+});
+
+describe("what the comparison reads", () => {
+  const one = (...members) => ({ oneOf: members });
+  const kind = (name, more = {}) => object({ kind: { type: "string", const: name }, ...more });
+
+  it("is a choice between objects told apart by a word, as any other choice", () => {
+    const before = one(kind("file", { text }), kind("folder"));
+    assert.deepEqual(breaks(before, one(kind("file"), kind("folder"))), [
+      "restRunSchema.text: removed",
+    ]);
+    assert.deepEqual(breaks(before, one(kind("folder"))), [
+      "restRunSchema: a member of the union was removed, which a console of before may send",
+    ]);
+    assert.deepEqual(breaks(before, one(kind("file", { text })), "input"), [
+      "restRunSchema: a member of the union was removed, which a sender of before may send",
+    ]);
+    assert.deepEqual(breaks(before, before), []);
+    const status = (...values) => ({ type: "string", enum: values });
+    assert.deepEqual(
+      breaks(one(kind("a", { s: status("x") })), one(kind("a", { s: status("x", "y") }))),
+      ['restRunSchema.s: value "y" added, which a reader of before refuses'],
+    );
+    // Written the other way, it is the same choice; and one that may be null is held without it.
+    assert.deepEqual(breaks(before, { anyOf: before.oneOf }), []);
+    assert.deepEqual(
+      breaks(one(kind("a", { text }), { type: "null" }), one(kind("a"), { type: "null" })),
+      ["restRunSchema.text: removed"],
+    );
+  });
+
+  it("is the names of a map, by their bounds, their pattern and their words", () => {
+    const map = (names) => ({ type: "object", propertyNames: names, additionalProperties: text });
+    const names = (bound) => ({ type: "string", ...bound });
+    assert.deepEqual(breaks(map(names({ maxLength: 40 })), map(names({ maxLength: 4 })), "input"), [
+      "restRunSchema.<name>: maxLength 40 became 4",
+    ]);
+    assert.deepEqual(
+      breaks(map(names({ pattern: "^a$" })), map(names({ pattern: "^b$" })), "input"),
+      ["restRunSchema.<name>: pattern changed"],
+    );
+    // Bounded where they were not, in a request; and in an answer no longer bounded.
+    assert.equal(breaks(map(undefined), map(names({ maxLength: 4 })), "input").length, 1);
+    assert.equal(breaks(map(names({ maxLength: 4 })), map(undefined)).length, 1);
+    assert.deepEqual(breaks(map(names({})), map(undefined), "input"), []);
+  });
+
+  it("is a map that became something else, and an object that was one", () => {
+    const map = { type: "object", additionalProperties: text };
+    const { additionalProperties: _, ...loose } = object({ id: text }, []);
+    assert.equal(breaks(map, loose, "input").length, 1);
+    assert.equal(breaks(map, object({}, [])).length, 1);
+    // What a request passed over and refuses now.
+    assert.deepEqual(breaks(loose, object({ id: text }, []), "input"), [
+      "restRunSchema: refuses the keys it does not know, which a sender of before may send",
+    ]);
+  });
+
+  it("is what a schema names and says once, itself within itself as well", () => {
+    const tree = (more, name = "__schema0") => ({
+      type: "object",
+      properties: { root: { $ref: `#/$defs/${name}` } },
+      required: ["root"],
+      $defs: {
+        [name]: object({
+          id: text,
+          ...more,
+          of: { type: "array", items: { $ref: `#/$defs/${name}` } },
+        }),
+      },
+    });
+    assert.deepEqual(breaks(tree({ title: text }), tree({})), [
+      "restRunSchema.root.title: removed",
+    ]);
+    // The name is the writer's, and says nothing.
+    assert.deepEqual(breaks(tree({}), tree({}, "__schema1")), []);
+  });
+
+  it("is no word it does not know, which is said where it comes or changes", () => {
+    const step = (multipleOf) => object({ value: { type: "number", multipleOf } });
+    assert.deepEqual(breaks(step(1), step(5), "input"), [
+      "restRunSchema.value: multipleOf changed, which this check does not read further",
+    ]);
+    assert.deepEqual(breaks(step(5), step(5), "input"), []);
+    const said = (description) => object({ value: { type: "string", description } });
+    assert.deepEqual(breaks(said("a"), said("b")), []);
+  });
+
+  it("is anything at all that is held to a kind now, and what stands where a field is left out", () => {
+    const of = (value) => object({ value });
+    assert.equal(breaks(of({}), of(text), "input").length, 1);
+    assert.equal(breaks(of({}), of(text)).length, 1);
+    assert.deepEqual(breaks(of(text), of(text), "input"), []);
+    const left = (value) => object({ value: { type: "string", default: value } }, []);
+    assert.deepEqual(breaks(left("a"), left("b"), "input"), [
+      'restRunSchema.value: left out it was "a" and is "b", which a sender of before does not know',
+    ]);
   });
 });
 

@@ -38,12 +38,14 @@ A runner reads the console's version off the answers it gets anyway, and asks no
 ## The contract, held to a snapshot
 
 `pnpm check` compares the REST schemas as built with the snapshot the last release took of its own, and fails on what an older command could not read or send,
-and on a field an answer must carry now that a console of before leaves out ([ADR-0043](../adr/cli.md), [ADR-0130](../adr/cli.md)).
-It fails as well on what a request gained that a console of before refuses: a word in a closed list, a `null`, a wider bound, a field that may be left out now.
-That waits for a line's first release; or it is sent only to a console that takes it, and `scripts/rest-gains.json` says so, with one sentence of who sends it and when, which a person reads.
+and on what a console of before answers that this command reads no longer: a field that must be there now, a word, a `null` or a member of a choice that went, a narrower bound ([ADR-0043](../adr/cli.md), [ADR-0130](../adr/cli.md)).
+It fails as well on what a request gained that a console of before refuses: a word in a closed list, a `null`, a wider bound, a field that may be left out now,
+and a key of an object that refuses the ones it does not know, as an agent account's settings do however far in.
+The console takes such a gain from its next release on, whichever that is, and nothing sends it to a console of before: `scripts/rest-gains.json` says so, with one sentence of who sends it and to which console, which a person reads.
+A command sends it by the version every answer names (`console-version`), or to every console once each it works with takes it.
 The step that versions a release takes the snapshot and empties that list.
 By hand it is taken, with `pnpm snapshot:rest`, only in a change that takes something away or moves a floor, under a changeset that begins `Breaking:`, `Security:` or `Forced:`; without one the script refuses, and so does the check of a snapshot that is not the last release's.
-The snapshot does not catch a route or a field of a request that the command relies on the console having, an answer of an older console that the command's schema refuses for another reason than a field it requires, or a change of meaning behind an unchanged shape: for those `CONSOLE_AT_LEAST` stays the author's care.
+The snapshot does not catch a route, or a field of a request or of an answer, that the command relies on the console having, what a schema refuses by a function of its own, or a change of meaning behind an unchanged shape: for those `CONSOLE_AT_LEAST` stays the author's care.
 Nor does it see a word a command puts in a query that an older console does not know: what each route reads of its query is recorded, and held against narrowing alone.
 
 Until 0.9.0 is versioned the snapshot is of no release: what a request gains is not asked about.

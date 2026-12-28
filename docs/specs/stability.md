@@ -155,7 +155,7 @@ Two things come sooner than that.
   A bound that is wider passes, and what takes all it took in another form is said so in `scripts/surface-widened.json`, with a sentence of why that a person reads.
   0.9.0 is the first release so written down: before it there is none to hold anything to, and nothing is refused.
 - **What passes over the REST API** is every schema of the package, held to a snapshot both ways: what a side of an earlier release could no longer read or send fails `pnpm check` ([versions](versions.md#the-contract-held-to-a-snapshot)).
-  So does what a request may say now and a console of an earlier release refuses, unless it is written down that only a console that takes it is sent it.
+  So does what a request may say now and a console of an earlier release refuses, a key of an object that refuses the ones it does not know among it, unless it is written down that only a console that takes it is sent it.
   What `cloud` takes, of the two new drivers, is left out of both.
   The step that versions a release takes the snapshot, and it is taken by hand only beside a changeset that begins `Breaking:`, `Security:` or `Forced:`.
 - **The steps above** are held by `pnpm check` ([ADR-0341](../adr/repository.md)): a changeset that begins `Breaking:` is refused in a patch, and a line begins only in the change that adopts SkillCDN's next one, none skipped.
@@ -181,7 +181,8 @@ What no check reads, whoever reviews the change does:
   That a `Breaking:` entry is about the line that went, and that its announcement was about the same thing, no check can tell.
 - **What a schema refuses by a function of its own**, two fields that exclude each other say: no record and no snapshot holds it, only the tests of that schema.
 - **What a newer command says to an older console.**
-  That it sends a new word of a request only to a console that takes it is a sentence somebody wrote; of a new word in a query there is not even that.
+  That it sends a new word of a request only to a console that takes it is a sentence somebody wrote; of a new word in a query there is not even that,
+  nor of a new route or a new field that it relies on, which a console of before does not know or passes over.
 - **What an earlier release left on a machine**: the command's files, a runner's state, the service a setup wrote.
   The tests write them as the code does now, and in the older forms somebody wrote down; no file that a release wrote is kept to be read again.
 - **A page's address** that a specification or a skill sends a person to: nothing fails where a page moves and its old address leads nowhere.
