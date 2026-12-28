@@ -129,10 +129,11 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
    * every file was read, each listed process above one that ended is read again, from the top:
    * its file then holds that time. One of those that was handed something since it was last
    * read may hold the time of anything under it that was read as there before, so all of that
-   * is looked for again, and what is gone by then is settled the same way, until nothing more
-   * is, or `SPARE_READS` files were read over the first of each. One that was handed nothing
-   * says what it said, and nothing under it needs a second look: the listing program itself is
-   * gone at every listing, and costs the files above it and no more.
+   * is looked for again, and so is all under one that is gone itself by then, which may have
+   * handed on too little for a file to say. What is found gone is settled the same way, until
+   * nothing more is, or `SPARE_READS` files were read over the first of each. One that is there
+   * and was handed nothing says what it said, and nothing under it needs a second look: the
+   * listing program itself is gone at every listing, and costs the files above it and no more.
    *
    * Read at once, a child that ended as the listing was taken stood in it with its whole life
    * handed on beside it, and so did one whose parent had ended first.
@@ -213,11 +214,12 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
           handed.push(pid);
         }
       }
-      // All that is under one of those, the nearest first: looked for, and its times left as
-      // they were read, before those of the one above that was handed something. Who it is
-      // under is taken as its file says it now, which the next count goes by: its parent may
-      // be what ended. What was just read again was read after whatever is above it.
-      const under = handed.flatMap((pid) => started.get(pid) ?? []);
+      // All that is under one of those, or under one gone by now, the nearest first: looked
+      // for, and its times left as they were read, before those of the one above that was
+      // handed something. Who it is under is taken as its file says it now, which the next
+      // count goes by: its parent may be what ended. What was just read again was read after
+      // whatever is above it.
+      const under = [...handed, ...ended].flatMap((pid) => started.get(pid) ?? []);
       const seen = new Set<number>();
       for (let at = 0; at < under.length; at += 1) {
         const one = under[at];

@@ -151,15 +151,22 @@ export function listedTime(text: string): number | undefined {
 const ROOT = 0;
 /** The number of a system's first process, which takes over what is left without a parent. */
 const FIRST = 1;
+/** A Linux kernel's own process, which nobody started and all of its threads hang under. */
+const KERNEL = { pid: 2, program: "kthreadd" };
 
 /**
  * The number of the process above one, which what it leaves behind goes on to: its parent, and
  * the system's first process for one whose parent is none there. That is a process let into a
  * container from outside it, as a command run in one that is up: whoever started it is no
  * process of the container's, and its own children are the first process's once it ended.
+ * The kernel's own process has no parent either, and is under nothing.
  */
-export const aboveOf = (one: Pick<ListedProcess, "pid" | "parent">): number =>
-  one.parent === 0 && one.pid !== FIRST ? FIRST : one.parent;
+export const aboveOf = (one: Pick<ListedProcess, "pid" | "parent" | "program">): number =>
+  one.parent === 0 &&
+  one.pid !== FIRST &&
+  !(one.pid === KERNEL.pid && one.program === KERNEL.program)
+    ? FIRST
+    : one.parent;
 
 /** What a listing says of each process, the program last, since a path holds spaces. */
 export const LISTED = "pid=,ppid=,rss=,etime=,time=,comm=";

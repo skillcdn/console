@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  aboveOf,
   busyBetween,
   LASTING_AFTER_MS,
   LASTING_FLOOR_BYTES,
@@ -364,6 +365,18 @@ describe("the work an account's processes did between two listings (ADR-0349)", 
       // handed the build: nothing of it is held against what the runner was.
       const alone = { at: MINUTE, listed: [one(700, 1, 960, 2, 8)] };
       expect(workedBetween({ at: 0, listed: [runner, ...session] }, alone)).toBe(8000);
+    });
+
+    it("takes the first process for the one above whatever has no parent there, but for itself and the kernel's own", () => {
+      const above = (pid: number, parent: number, program: string) =>
+        aboveOf({ ...one(pid, parent, 900, 1, 0), program });
+      expect(above(900, 0, "bash")).toBe(1);
+      expect(above(910, 900, "make")).toBe(900);
+      expect(above(1, 0, "systemd")).toBe(0);
+      // Every thread of a Linux kernel hangs under its second process, which nobody started; in
+      // a container that number is a process like any other.
+      expect(above(2, 0, "kthreadd")).toBe(0);
+      expect(above(2, 0, "bash")).toBe(1);
     });
 
     it("counts one that began since with what it was handed, and its ended children once", () => {
@@ -1494,6 +1507,55 @@ describe("a look at the machine, by its system", () => {
       expect((await look()).load.account.cpu).toBe(1);
     });
 
+    it("looks under one a second look finds gone as well, which may have handed on too little to be seen", async () => {
+      // As above, where the shell and its other child used less than the hundredth of a second
+      // a file counts by: nothing above them says that it was handed anything.
+      const said: Record<string, string> = {
+        ps: `${FIRST}${COMMAND}502 730 710 4096 00:20:00 00:00:00 sleep\n`,
+      };
+      const files: Record<string, string> = {
+        ...begun(),
+        "/proc/710/stat": stat(710, 700, 0, 0, 7000),
+        "/proc/730/stat": stat(730, 710, 0, 0, 7002),
+      };
+      const linux = machineOf("linux", said, files);
+      let second = false;
+      const look = createLoadLook({
+        ...linux.machine,
+        read: async (path) => {
+          const read = await linux.machine.read(path);
+          if (second && linux.reads.length === 4) {
+            delete files["/proc/710/stat"];
+            delete files["/proc/730/stat"];
+            files["/proc/720/stat"] = stat(720, 600, 100_200, 0, 7001);
+          }
+          return read;
+        },
+      });
+      await look();
+      linux.tick(300_000, 20);
+      second = true;
+      linux.reads.length = 0;
+      expect((await look()).load.account.cpu).toBe(0);
+      expect(linux.reads.slice(5)).toEqual([
+        // Above the one whose file was gone, where its shell is gone too; then what was under
+        // that, and what is above it.
+        "/proc/600/stat",
+        "/proc/700/stat",
+        "/proc/710/stat",
+        "/proc/720/stat",
+        "/proc/600/stat",
+        "/proc/700/stat",
+        "/proc/meminfo",
+      ]);
+      second = false;
+      linux.tick(300_000, 20);
+      said.ps = FIRST;
+      delete files["/proc/720/stat"];
+      files["/proc/600/stat"] = stat(600, 1, 3000, 100_300, 100);
+      expect((await look()).load.account.cpu).toBe(1);
+    });
+
     it("looks under the first process for what a session let into a container from outside left behind", async () => {
       // The container's first process runs under the account, the runner under it. The session
       // has no parent there: its shell, a build that had used a thousand seconds, and another.
@@ -1546,6 +1608,95 @@ describe("a look at the machine, by its system", () => {
       ]);
       linux.tick(300_000, 20);
       expect((await look()).load.account.cpu).toBe(0);
+    });
+
+    it("leaves one let into a container from outside without a parent when it looks at its file again", async () => {
+      // The container's first process runs under the account, and so does a session let in,
+      // with a thousand seconds behind it. A child of the first process ends once that one's
+      // file was read, so all that is under it is looked for again, the session among it.
+      const said = {
+        ps: "502 1 0 4096 03:00:00 00:00:01 tini\n502 700 1 61440 02:10:05 00:00:12 node\n502 730 1 4096 00:20:00 00:00:01 git\n502 900 0 4096 00:20:00 00:16:40 bash\n",
+      };
+      const files: Record<string, string> = {
+        "/proc/meminfo": "MemAvailable: 1024 kB\n",
+        "/proc/1/stat": stat(1, 0, 100, 0, 1),
+        "/proc/700/stat": stat(700, 1, 1200, 0, 5000),
+        "/proc/730/stat": stat(730, 1, 100, 0, 7002),
+        "/proc/900/stat": stat(900, 0, 100_000, 0, 7000),
+      };
+      const linux = machineOf("linux", said, files);
+      let second = false;
+      const look = createLoadLook({
+        ...linux.machine,
+        read: async (path) => {
+          const read = await linux.machine.read(path);
+          if (second && linux.reads.length === 1) {
+            delete files["/proc/730/stat"];
+            files["/proc/1/stat"] = stat(1, 0, 100, 100, 1);
+          }
+          return read;
+        },
+      });
+      await look();
+      linux.tick(300_000, 20);
+      second = true;
+      linux.reads.length = 0;
+      expect((await look()).load.account.cpu).toBe(0);
+      expect(linux.reads.filter((path) => path === "/proc/900/stat")).toHaveLength(2);
+      // The session ends, which nobody here waits for, and the runner is handed thirty seconds
+      // of its own commands: nothing of the session's is held against them.
+      linux.tick(300_000, 20);
+      delete files["/proc/900/stat"];
+      files["/proc/700/stat"] = stat(700, 1, 1200, 3000, 5000);
+      expect((await look()).load.account.cpu).toBe(10);
+    });
+
+    it("looks for none of the kernel's own threads again under root's first process", async () => {
+      // A runner of root's, whose listing holds the kernel's threads: they have no parent there,
+      // as one let in from outside has none. A command left to the first process ends once that
+      // one's file was read.
+      const ps =
+        "0 1 0 12000 10-00:00:00 00:10:00 systemd\n0 2 0 0 10-00:00:00 00:00:00 kthreadd\n0 10 2 0 10-00:00:00 00:00:00 kworker/0:0\n0 11 2 0 10-00:00:00 00:00:00 ksoftirqd/0\n0 700 1 61440 02:10:05 00:00:12 node\n0 730 1 4096 00:20:00 00:00:01 git\n";
+      const files: Record<string, string> = {
+        "/proc/meminfo": "MemAvailable: 1024 kB\n",
+        "/proc/1/stat": stat(1, 0, 60_000, 0, 1),
+        "/proc/2/stat": stat(2, 0, 0, 0, 1),
+        "/proc/10/stat": stat(10, 2, 0, 0, 1),
+        "/proc/11/stat": stat(11, 2, 0, 0, 1),
+        "/proc/700/stat": stat(700, 1, 1200, 0, 5000),
+        "/proc/730/stat": stat(730, 1, 100, 0, 7002),
+      };
+      const linux = machineOf("linux", { ps }, files);
+      let second = false;
+      const look = createLoadLook({
+        ...linux.machine,
+        uid: 0,
+        read: async (path) => {
+          const read = await linux.machine.read(path);
+          if (second && linux.reads.length === 1) {
+            delete files["/proc/730/stat"];
+            files["/proc/1/stat"] = stat(1, 0, 60_000, 100, 1);
+          }
+          return read;
+        },
+      });
+      await look();
+      linux.tick(300_000, 20);
+      second = true;
+      linux.reads.length = 0;
+      await look();
+      expect(linux.reads).toEqual([
+        "/proc/1/stat",
+        "/proc/2/stat",
+        "/proc/700/stat",
+        "/proc/730/stat",
+        "/proc/10/stat",
+        "/proc/11/stat",
+        // Above the one that is gone, and what else is under it: no thread of the kernel's.
+        "/proc/1/stat",
+        "/proc/700/stat",
+        "/proc/meminfo",
+      ]);
     });
 
     it("looks for nothing again under a process that was handed nothing since it was read", async () => {
