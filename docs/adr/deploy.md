@@ -119,3 +119,12 @@ Why: every push to `main` may ship, and the two workflows started side by side, 
 Rejected: the checks as jobs of the release workflow, which runs them twice on every push from two lists to keep equal;
 starting the release when the checks end (`workflow_run`), which runs as the head of the default branch and not as the commit that was checked; a required check on `main`, which ends the direct pushes the agreement has for now; cancelling the checks of an older commit of `main`, which leaves the commit a release is made from without a verdict.
 Spec: [deploy/README.md](../../deploy/README.md), "Building a release".
+
+## ADR-0344: Moving up is tested from the release before, the way back is promised from 0.9.0, and migrations only add
+
+Every change is tried on the image it builds: an installation of the release before, with work in it, is moved to that image by its `migrate` and its roles and held to everything it kept, and where the release before is 0.9.0 or later that release is run again on the migrated database, which is the way back an operator is promised.
+A migration added from 0.9.0 on only adds, in either database: `pnpm check` refuses one that drops, renames, retypes or newly requires something, unless the statement says in a comment why no release that may run on the database reads it; the migrations of before are named in a record that the versioning of 0.9.0 writes, once.
+Why: what an installation holds is lost by one migration nobody tried against data, and a way back is kept only where the release before is really run on the new schema.
+Rejected: a test on an empty database, which finds a migration that fails and not one that loses; a dump of an old database as a fixture, which ages and holds what nothing writes any more;
+the way back promised before 0.9.0, whose migrations were written under no such rule; down migrations, which lose what the later release wrote and are run by nobody until the day they must work; refusing every contraction, since what a line of before read goes at some time.
+Spec: [deploy/README.md](../../deploy/README.md), "Testing a move between releases" and "Rollout contract".

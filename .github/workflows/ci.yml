@@ -202,6 +202,16 @@ jobs:
           test "$(docker inspect --format '{{.State.ExitCode}}' api)" -eq 0
           docker logs api 2>&1 | grep -q 'shutdown complete'
           docker logs api
+      # What a release keeps for whoever runs an installation (ADR-0344), held on the image just
+      # built by a script that drives docker from Node.js, in a database, a network and containers
+      # of its own (deploy/README.md, "Testing a move between releases"). The release before is
+      # the newest one the registry of the releases has an image of, which is public: nothing
+      # signs in, so a pull request from a fork runs this too.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Move an installation up from the release before, and back where that is promised
+        run: node deploy/test-installation.mjs upgrade --image skillcdn-console:ci
       # The two scripts of an installation (ADR-0092), on the image just built: a bundle made of
       # what this host has, and an installation made from it with nothing fetched.
       - name: A bundle is made, and the smallest install comes up from it offline

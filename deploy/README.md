@@ -12,12 +12,14 @@ A deployment's own registry, pipeline, infrastructure definitions, DNS, TLS and 
 | [`compose.yaml`](compose.yaml) | The smallest install: the image next to PostgreSQL on one machine, the worker inside the api, the files in the database, the packs read from a directory. For a trial, one machine, or a closed network ([below](#the-smallest-install-and-a-closed-network)). |
 | [`install.sh`](install.sh) | Makes the smallest install on one host: the settings file with a database password of its own making, the image of the release, written there by its digest, `compose.yaml` brought up and waited for ([Installing with the script](#installing-with-the-script)). With `--offline`, from a bundle and nothing else; with `--verify`, only on an image the release workflow built ([Verifying a release](#verifying-a-release)). |
 | [`bundle.sh`](bundle.sh) | Makes the bundle an installation without internet is made from: the images, these files, the command for the agents' machines, and the digest of every file ([An installation without internet](#an-installation-without-internet)). With `--verify`, only of an image the release workflow built. |
-| [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Lint, build, typecheck, tests (integration tests run against a PostgreSQL service container), a secret scan, and an image build that is then exercised |
+| [`test-installation.mjs`](test-installation.mjs) | Moves an installation with work in it from the release before to an image, and back where that is promised, and holds it to what it kept ([Testing a move between releases](#testing-a-move-between-releases)). |
+| [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Lint, build, typecheck, tests (integration tests run against a PostgreSQL service container), a secret scan, and an image build that is then exercised, an installation of the release before moved up to it |
 | [`../.github/workflows/release.yml`](../.github/workflows/release.yml) | Versions and publishes `@skillcdn/console` from the pending changesets: a pull request that bumps the version and the changelog, and, once it is merged and the checks of that commit passed, a publish through the registry's trusted publishing, with provenance and no stored secret ([ADR-0007](../docs/adr/repository.md)); the version's major and minor are SkillCDN's ([ADR-0034](../docs/adr/repository.md)). |
 
 Two files need more than their rows:
 
 - [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml): exit codes, `migrate`, readiness, the page, the license and the console's own pack in the image, non-root user, clean shutdown, and then a bundle made of that image and the smallest install brought up from it with nothing fetched, and refused where the bundle's digests are missing, a file differs or a verified image is asked for.
+  Before the bundle, an installation of the release before, with work in it, is moved up to the image ([Testing a move between releases](#testing-a-move-between-releases)).
   It needs no secrets.
   On `main` every commit has a run of its own, which no later push cancels, since a release waits for the run of its commit; on any other ref a newer push cancels the run before it ([ADR-0343](../docs/adr/deploy.md)).
 - [`../.github/workflows/release.yml`](../.github/workflows/release.yml): It publishes only from a commit whose checks passed, which it waits for ([Building a release](#building-a-release)).
@@ -733,6 +735,8 @@ which refuses every published command ([the gotchas](../docs/agreement/gotchas.m
 1. Build the image from the commit, and run its `migrate` role once against the database, before anything else of the new version starts.
    Where it ends with anything but `0`, start nothing of the new version: read why, and run it again, which goes on from where it stopped.
    Migrations only add (expand); what the previous version reads is removed in a later release (contract), so the old `api` and `worker` keep working while the new ones roll out.
+   From 0.9.0 on `pnpm check` holds every new migration to it ([ADR-0344](../docs/adr/deploy.md)): one that drops or renames a table or a column, changes a column's type, makes a column one that must be filled, takes its default away or adds one that must be filled with no default is refused,
+   unless the statement carries a comment `-- contract: <why no release that may run on this database reads it>`, which whoever reviews the change reads.
    After the migrations it builds, concurrently, the indexes made beside a running console, which hold no write of the board: the first time, about a second for a million events on a development machine.
 2. Start the new `api` replicas; the platform sends traffic once `GET /readyz` answers `200`, which it does only with the schema of this build applied and the workspace found.
 3. Stop the old replicas with `SIGTERM` and a stop timeout above `SHUTDOWN_GRACE_SECONDS`: readiness fails at once, requests in flight finish, the streams end (the pages open them again on the new replicas, a few seconds later and each after a wait of its own, and are told first what changed meanwhile), and the process exits `0`.
@@ -744,7 +748,9 @@ A command from 0.8.1 works with no console before it, since none before it keeps
 A move to a console of the next line begins before this contract, with the plugins and the agent accounts' runners, and ends after it, with each machine's command and the pages left open: [versions](../docs/specs/versions.md#to-the-next-line) gives the order.
 Where one machine's command serves several consoles, they move in one sitting and the command after them; a console still on the line before is reached meanwhile with that line's command (`npm exec --package=@skillcdn/console@<its version> -- console ...`).
 
-Going back to the image before is safe while the new one has written nothing the old one cannot read; from then on, roll forward.
+Going back to the image before is promised from 0.9.0 on: an installation that moved up runs the release it ran before on the database as it now is, and what the later release wrote that the earlier does not know is left as it is.
+CI tries it on every change, from the release before to the image of the change and back ([Testing a move between releases](#testing-a-move-between-releases)).
+To a release before 0.9.0 it is safe only while the new one has written nothing the old one cannot read; from then on, roll forward.
 Where a command of the release gone back from works with no console before it, as one of 0.8.1 does, the commands go back with the image: such a command refuses the console of before as too old, and an agent account's runner installs a newer command by itself and never an older one.
 So no agent account's runner works with that console until the command on its machine is put back by hand, `npm install -g @skillcdn/console@<the version gone back to>` or as it was installed; a runner its service keeps then starts again on it by itself, unless its desk names what the older command does not have.
 A desk whose `runner.json` names a wake source the older command does not have, as `discord` is to a command of 0.8.0, is refused whole by that command at its first read: the runner ends before any session begins, its service starts it again and it ends again, and the agent has no session to mend its own file in.
@@ -755,6 +761,25 @@ Going back from 0.8.1 thus costs each machine a command put back by hand and eac
 Across a line of versions the plugins go back as well: a console of the 0.7 line refuses a command of 0.8 as too new and leaves off a plugin published for the 0.8 line, so the commands on the agents' machines and the plugins in the image go back with it, and a plugin goes forward before the console does: publish it for the new line first, then build the image with both.
 
 The definitions of a particular deployment (accounts, networks, hostnames, sizes) are not in this repository and must not be added to it.
+
+## Testing a move between releases
+
+What a release keeps for whoever runs an installation is tried on the image itself ([ADR-0344](../docs/adr/deploy.md)).
+[`test-installation.mjs`](test-installation.mjs) starts the release before as an installation of its own, a database, a network and the roles `api` and `worker`, and puts work into it:
+a person with a token, a project, a task, a comment with a file, an agent account, a secret sealed for it and a session of its own.
+It then runs the `migrate` of the image under test beside the running roles, starts that image on the same database, and holds it to all of it: every read answers what was written, the file byte for byte, the secret opened by the account, the events of before in the feed, and the release that answers is the one of the checkout.
+Where the way back is promised, from a release before that is 0.9.0 or later, it also holds the release before on the migrated database, before the new image starts and again after it wrote.
+
+```sh
+docker build -f deploy/Dockerfile -t skillcdn-console .
+node deploy/test-installation.mjs upgrade --image skillcdn-console            # from the release before
+node deploy/test-installation.mjs upgrade --image skillcdn-console --back     # and back, promised or not
+node deploy/test-installation.mjs upgrade --image skillcdn-console --from ghcr.io/skillcdn/console:0.9.0
+```
+
+The release before is the newest version of the changelog that the registry of the releases has an image of, which is public: the test signs in nowhere, and needs docker, Node.js 24 and nothing else.
+What it starts carries the name of its run and is removed however it ends; it publishes no port but on the loopback, and touches no installation of the host.
+CI runs it in the image job on every change, so a change that would lose what an installation holds, or that the release before cannot run beside, fails before it is merged or released.
 
 ## Repository settings checklist
 
