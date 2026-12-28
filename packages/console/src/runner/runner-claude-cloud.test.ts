@@ -10,7 +10,12 @@ import { type FakeConsole, it, MIRA, TOKEN, until } from "./testing/runner.js";
 const FILE = "0199c4d8-0000-7000-8000-0000000000a1";
 const PICTURE = "0199c4d8-0000-7000-8000-0000000000a2";
 
-function cloud(over: Parameters<typeof claudeCloud>[0] = {}, named = true) {
+function cloud(
+  over: Parameters<typeof claudeCloud>[0] = {},
+  named = true,
+  /** How long a turn nothing reports the end of is waited for: its first word, and what follows. */
+  reportMs: readonly [number, number] = [30, 30],
+) {
   const world = claudeCloud(over);
   const kept = world.session();
   const driver = createClaudeCloudDriver({
@@ -18,7 +23,7 @@ function cloud(over: Parameters<typeof claudeCloud>[0] = {}, named = true) {
     cwd: "/home/mira/desk",
     ...(named ? { cloud: { session: kept.id } } : {}),
     // A turn nothing reports the end of is waited for this long, and no longer.
-    timing: { reportMs: [30, 30] },
+    timing: { reportMs },
   });
   return {
     world,
@@ -232,6 +237,31 @@ describe.concurrent("a runner over the claude-cloud driver", () => {
     await until("the signal to be counted", () => made.saved.at(-1)?.delivered === 1);
     expect(kept.messages).toHaveLength(1);
     expect(kept.messages[0]).toContain("Deploy it.");
+  });
+
+  it("sends a message the session took no second time, where the next one is refused and handed over again", async ({
+    setup,
+  }) => {
+    // The first message's turn runs on where the product works, and nothing ends it here.
+    const { world, kept, driver, config, calls } = cloud({}, true, [60_000, 60_000]);
+    const made = setup({ ships: driver, config, coolDownMs: 20 });
+    made.console.signal({ text: "Deploy it." });
+    await until("the first to be counted", () => made.saved.at(-1)?.delivered === 1);
+    // Nobody is signed in by the time the second is called.
+    world.state.signedIn = false;
+    made.console.signal({ text: "And tag it." });
+    await until("the refusal", () => made.console.lines("not_signed_in").length >= 1);
+    expect(made.saved.at(-1)?.delivered).toBe(1);
+    world.state.signedIn = true;
+    await until("the second to be counted", () => made.saved.at(-1)?.delivered === 2);
+    // The first is in the one call that took it, and in none after: the runner hands over
+    // again what is still in the driver's hands, and the driver said `taken` of the first.
+    expect(calls().filter((call) => call.input.includes("Deploy it."))).toHaveLength(1);
+    expect(calls().filter((call) => call.input.includes("And tag it.")).length).toBeGreaterThan(1);
+    expect(kept.messages).toHaveLength(2);
+    expect(kept.messages[1]).toContain("And tag it.");
+    expect(kept.messages[1]).not.toContain("Deploy it.");
+    expect(made.console.lines("outcome_unknown")).toEqual([]);
   });
 
   it("goes on in the same session after a reset, and tells the agent and the record so, never that the conversation is new", async ({
