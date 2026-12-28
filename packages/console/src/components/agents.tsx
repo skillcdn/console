@@ -373,10 +373,11 @@ export function AgentAccountList(props: AgentAccountListProps) {
  * lead to the account's page, and at the end what it uses of the machine's cores and holds of
  * its memory, as figures. A figure takes the tone of the machine's meter only where its account
  * uses more than half of what the machine has (`accountUseTone`), so that a colour among the
- * cells is on the account to look at, and only where its runner's look is the one the meter is
- * of or one within moments of it: a cell's figures are of its own runner's last look, up to a
- * look older than the machine's. An account whose runner is not heard from says that in
- * the place of figures of before, and a figure nothing measured is left out: never a nought.
+ * cells is on the account to look at. A cell's figures are of its own runner's last look, up
+ * to a look older than the machine's: such a figure keeps the tone only where the machine's
+ * own figure has room for it, less what the accounts with newer looks use. An account whose
+ * runner is not heard from says that in the place of figures of before, and a figure nothing
+ * measured is left out: never a nought.
  */
 export function AgentMachineList(props: {
   readonly machines: readonly AgentMachine[];
@@ -447,7 +448,7 @@ export function AgentMachineList(props: {
               className="sc-task-rows sc-agent-machine-cells"
               aria-label={`${machine.name}: ${machines.byAccount}`}
             >
-              {machine.users.map(({ user, agents, memory: holds, cpu, together }) => {
+              {machine.users.map(({ user, agents, memory: holds, cpu, newer }) => {
                 const [first] = agents;
                 const quiet = agents.every((agent) => agent.state?.state === "unheard");
                 const own = partOf(cpu, cores === null ? null : cores * 100);
@@ -483,16 +484,22 @@ export function AgentMachineList(props: {
                                     ? use.coresUsed(coresWords(cpu))
                                     : percentWords(use, own)
                                 }
-                                tone={together ? accountUseTone(busy, own) : undefined}
+                                tone={accountUseTone(
+                                  busy,
+                                  own,
+                                  partOf(newer?.cpu, cores === null ? null : cores * 100),
+                                )}
                               />
                             )}
                             {holds !== undefined && (
                               <Meter
                                 label={use.memory}
                                 figure={formatBytes(holds)}
-                                tone={
-                                  together ? accountUseTone(held, partOf(holds, memory)) : undefined
-                                }
+                                tone={accountUseTone(
+                                  held,
+                                  partOf(holds, memory),
+                                  partOf(newer?.memory, memory),
+                                )}
                               />
                             )}
                           </>

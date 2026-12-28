@@ -40,7 +40,8 @@ A page of [the runner's specification](../runner.md), beside [A session's life](
   A machine's name, and its system where people have no word for it, break where a line ends: a pane is never wider than the page.
   A cell's figures are of its own runner's last look, which is up to a look older than the one the machine's meters are of, since each runner looks at its own times.
   A cell's figure takes the tone of the machine's meter, the warning or the danger, only where its account uses more than half of what the machine has, of the cores for the work, of the memory for what it holds,
-  and only where its look is the machine's or no more than ten seconds before it: an account at rest is not marked for what it did before the machine's look.
+  and, where its look is older than the machine's, only where the machine's own figure still has room for it: what the machine uses, less what the accounts with newer looks use, is more than half of what it has too.
+  So an account at rest is not marked for what another does now, and one that holds a machine keeps its tone while the other accounts' runners look.
   A figure a look gave none of, a first look's work or anything of an account on Windows, is left out and never said as none; an account whose runner is not heard from says that in the place of its figures.
   A look that fails says nothing but a line of the runner's log, and one whose figures are outside what the console takes is not said on, since a heartbeat is refused whole.
   The work done is the processor time the account's processes used since the look before, in hundredths of one core and no more than the machine has cores, so the first look says none ([ADR-0349](../../adr/runner-service.md)).

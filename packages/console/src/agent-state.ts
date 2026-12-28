@@ -238,12 +238,23 @@ export function standingCounts(
  * the meter's tone where the account uses more than half of what the machine has, and none
  * otherwise. So a colour in a list of a machine's accounts is on the one to look at, and on
  * none while the machine has room or no one account is most of its use.
+ *
+ * An account's figure may be of an older look than the machine's. It keeps the tone where the
+ * machine's own figure still has room for it: what the machine uses, less what the accounts
+ * with newer looks use (`newer`, a share of the machine like the two others), is more than
+ * half too. So an account that stopped is not marked for what another does now, and one that
+ * holds a machine stays marked while the others' runners look. No tone where `newer` is not
+ * known.
  */
 export function accountUseTone(
   machine: number | undefined,
   account: number | undefined,
+  newer: number | undefined,
 ): "warning" | "danger" | undefined {
-  return account !== undefined && account > 0.5 ? machineUseTone(machine) : undefined;
+  if (machine === undefined || account === undefined || newer === undefined) {
+    return undefined;
+  }
+  return account > 0.5 && machine - newer > 0.5 ? machineUseTone(machine) : undefined;
 }
 
 /**

@@ -298,15 +298,28 @@ describe("the tone of a meter of a machine's cores or memory (ADR-0301)", () => 
 
   it("gives an account's figure the machine's tone only where it uses more than half of the machine (ADR-0350)", () => {
     // The machine near its end, and most of it one account's: that account is the one to look at.
-    expect(accountUseTone(0.85, 0.75)).toBe("warning");
-    expect(accountUseTone(0.95, 0.51)).toBe("danger");
+    expect(accountUseTone(0.85, 0.75, 0)).toBe("warning");
+    expect(accountUseTone(0.95, 0.51, 0)).toBe("danger");
     // Half is not more than half, and an account among several that fill a machine is not it.
-    expect(accountUseTone(0.95, 0.5)).toBeUndefined();
-    expect(accountUseTone(0.85, 0.3)).toBeUndefined();
+    expect(accountUseTone(0.95, 0.5, 0)).toBeUndefined();
+    expect(accountUseTone(0.85, 0.3, 0)).toBeUndefined();
     // A machine with room colours nobody, whatever one account's part of it.
-    expect(accountUseTone(0.79, 0.78)).toBeUndefined();
+    expect(accountUseTone(0.79, 0.78, 0)).toBeUndefined();
     // Nothing known of either is no colour.
-    expect(accountUseTone(undefined, 0.9)).toBeUndefined();
-    expect(accountUseTone(0.95, undefined)).toBeUndefined();
+    expect(accountUseTone(undefined, 0.9, 0)).toBeUndefined();
+    expect(accountUseTone(0.95, undefined, 0)).toBeUndefined();
+  });
+
+  it("keeps the tone of a figure from an older look only where the machine's own figure has room for it (ADR-0350)", () => {
+    // 83% of the machine in use, 75% of it found by a newer look in another account: what is
+    // left of the machine's figure for this one is 8%, whatever its own look said before.
+    expect(accountUseTone(0.83, 0.75, 0.75)).toBeUndefined();
+    // Newer looks that found little leave the figure its room: the tone stands.
+    expect(accountUseTone(0.95, 0.875, 0.075)).toBe("danger");
+    expect(accountUseTone(0.875, 0.75, 0.25)).toBe("warning");
+    // Half left is not more than half.
+    expect(accountUseTone(0.875, 0.75, 0.375)).toBeUndefined();
+    // An account whose look has no time to go by is not coloured.
+    expect(accountUseTone(0.95, 0.9, undefined)).toBeUndefined();
   });
 });

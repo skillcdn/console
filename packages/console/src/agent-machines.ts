@@ -67,19 +67,14 @@ export interface MachineUser {
   /** The work its processes did, in hundredths of one core, by the same look; nothing likewise. */
   readonly cpu: number | undefined;
   /**
-   * Whether that look is the one the machine's figures are of, or one within moments of it
-   * (`LOOKS_TOGETHER_MS`): each runner looks at its own times, so an account's figures are up
-   * to a look older than its machine's, and say nothing of what the machine does now.
+   * What the accounts whose looks are newer than that one use together, in the same units
+   * (ADR-0350). Each runner looks at its own times, so an account's figures are up to a look
+   * older than its machine's: what a newer look found in another account is that much of what
+   * the machine does now which the older figure cannot be. Nothing where the account has no
+   * look, or its time does not read.
    */
-  readonly together: boolean;
+  readonly newer: { readonly cpu: number; readonly memory: number } | undefined;
 }
-
-/**
- * How far before the machine's look an account's own may be and still be of the stretch the
- * machine's figures are of (ADR-0350): runners that began together look within moments of each
- * other, and a look takes its seconds.
- */
-export const LOOKS_TOGETHER_MS = 10_000;
 
 export interface AgentMachine {
   readonly name: string;
@@ -121,7 +116,19 @@ export function agentMachines(agents: readonly RestAgent[]): readonly AgentMachi
         load: newest?.machine,
         at: newest?.at,
         users: [...users]
-          .map(([user, its]) => ({ user, agents: its, ...usedBy(its, newest?.at) }))
+          .map(([user, its]) => ({ user, agents: its, look: lookOf(its) }))
+          .map(({ look, ...one }, _, all) => ({
+            ...one,
+            memory: look?.account?.memory ?? undefined,
+            cpu: look?.account?.cpu ?? undefined,
+            newer:
+              look === undefined
+                ? undefined
+                : newerThan(
+                    look,
+                    all.flatMap((it) => it.look ?? []),
+                  ),
+          }))
           .sort((one, other) => (other.memory ?? -1) - (one.memory ?? -1)),
       };
     })
@@ -135,23 +142,31 @@ const newestOf = (agents: readonly RestAgent[]): RunnerLoad | undefined =>
     .sort((one, other) => Date.parse(other.at) - Date.parse(one.at))[0];
 
 /**
- * What the OS account of some agent accounts uses, as a runner of theirs that is heard from
- * measured it last: a figure of none where that look gave none, never a nought in its place.
+ * The look an OS account's figures are of: what a runner of its agent accounts that is heard
+ * from measured last. A figure that look gave none of is none, never a nought in its place.
  */
-function usedBy(
-  agents: readonly RestAgent[],
-  machineAt: string | undefined,
-): Pick<MachineUser, "memory" | "cpu" | "together"> {
-  const look = newestOf(agents.filter((agent) => agent.state?.state !== "unheard"));
-  const before =
-    look === undefined || machineAt === undefined
-      ? Number.NaN
-      : Date.parse(machineAt) - Date.parse(look.at);
-  return {
-    memory: look?.account?.memory ?? undefined,
-    cpu: look?.account?.cpu ?? undefined,
-    together: before <= LOOKS_TOGETHER_MS,
-  };
+const lookOf = (agents: readonly RestAgent[]): RunnerLoad | undefined =>
+  newestOf(agents.filter((agent) => agent.state?.state !== "unheard"));
+
+/**
+ * What the looks newer than one found in their accounts, together; nothing where that look's
+ * time does not read. A look of the same moment is not newer, and one that gave no figure
+ * adds none.
+ */
+function newerThan(look: RunnerLoad, looks: readonly RunnerLoad[]): MachineUser["newer"] {
+  const at = Date.parse(look.at);
+  if (Number.isNaN(at)) {
+    return undefined;
+  }
+  let cpu = 0;
+  let memory = 0;
+  for (const other of looks) {
+    if (Date.parse(other.at) > at) {
+      cpu += other.account?.cpu ?? 0;
+      memory += other.account?.memory ?? 0;
+    }
+  }
+  return { cpu, memory };
 }
 
 /**

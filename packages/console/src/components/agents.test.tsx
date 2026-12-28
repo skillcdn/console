@@ -788,7 +788,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       ]);
     });
 
-    it("colour no figure of a look older than the machine's: an account at rest is not marked for what it did (ADR-0350)", () => {
+    it("colour a figure of an older look only where the machine's own figure has room for it: an account at rest is not marked for what it did (ADR-0350)", () => {
       // Twelve cores. One account did nine cores' work by its look at 14:02 and stopped; the
       // other does nine by its look at 14:06, which is the look the machine's meter is of.
       const twelve = (cpu: number) => whole({ cores: 12, cpu, free: 8 * GIB });
@@ -801,34 +801,74 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
       expect(metersOf(seen)).toEqual([
         "CPU · 83% [83.33333333333334%] near",
         "Memory · 8.0 GB of 16 GB [50%]",
-        // Each cell says what its own runner's last look said; the tone is on the one that is
-        // most of what the machine does now.
+        // Each cell says what its own runner's last look said. Of the machine's 83%, the newer
+        // look found 75% in the other account: 8% is left for the older figure, and no tone.
         "CPU · 75%",
         "Memory · 3.0 GB",
         "CPU · 75% near",
         "Memory · 2.0 GB",
       ]);
-      // The memory by the same rule: nine of sixteen held at a look minutes before the
-      // machine's, fifteen in use by the machine's own.
-      const held = drawn(
-        listOf(
-          on("ada", { memory: 9 * GIB, at: "2026-11-10T14:02:00.000Z" }, whole({ free: GIB })),
-          on("bo", { memory: 2 * GIB, at: "2026-11-10T14:06:00.000Z" }, whole({ free: GIB })),
-        ),
-      );
-      expect(metersOf(held).filter((meter) => meter.startsWith("Memory"))).toEqual([
+      // The memory by the same rule: fifteen of sixteen in use by the machine's own look, nine
+      // of them found in the other account by it, and nine held at a look minutes before.
+      const memoryOf = (newer: number) =>
+        metersOf(
+          drawn(
+            listOf(
+              on("ada", { memory: 9 * GIB, at: "2026-11-10T14:02:00.000Z" }, whole({ free: GIB })),
+              on(
+                "bo",
+                { memory: newer * GIB, at: "2026-11-10T14:06:00.000Z" },
+                whole({ free: GIB }),
+              ),
+            ),
+          ),
+        ).filter((meter) => meter.startsWith("Memory"));
+      expect(memoryOf(9)).toEqual([
         "Memory · 15 GB of 16 GB [93.75%] full",
         "Memory · 9.0 GB",
+        "Memory · 9.0 GB full",
+      ]);
+      // Where the newer look found two, thirteen of the fifteen are left for the older figure:
+      // the account that holds the machine keeps its tone, minutes old as its look is.
+      expect(memoryOf(2)).toEqual([
+        "Memory · 15 GB of 16 GB [93.75%] full",
+        "Memory · 9.0 GB full",
         "Memory · 2.0 GB",
       ]);
-      // Looks moments apart are of one stretch: the tone stands.
-      const together = drawn(
-        listOf(
-          on("ada", { cpu: 900, memory: 3 * GIB, at: "2026-11-10T14:05:55.000Z" }, twelve(1000)),
-          on("bo", { cpu: 100, memory: 2 * GIB, at: "2026-11-10T14:06:00.000Z" }, twelve(1000)),
-        ),
-      );
-      expect(metersOf(together)[2]).toBe("CPU · 75% near");
+    });
+
+    it("keep the tone of the account that holds a machine through every other account's look (ADR-0350)", () => {
+      // Six accounts whose runners look every five minutes, fifty seconds apart: at each of the
+      // six moments another account's look is the machine's, and the one that does seven of the
+      // eight cores' work and holds twelve of the sixteen gigabytes is up to 250 seconds behind.
+      const handles = ["mira", "ada", "bo", "cy", "dee", "eli"];
+      const cellsAt = (moment: number) => {
+        const html = drawn(
+          listOf(
+            ...handles.map((handle, place) => {
+              const behind = ((moment - place + handles.length) % handles.length) * 50;
+              const at = new Date(Date.parse("2026-11-10T14:12:00.000Z") - behind * 1000);
+              return on(
+                handle,
+                place === 0
+                  ? { cpu: 700, memory: 12 * GIB, at: at.toISOString() }
+                  : { cpu: 12, memory: 0.4 * GIB, at: at.toISOString() },
+                whole({ cpu: 760, free: 2 * GIB }),
+              );
+            }),
+          ),
+        );
+        return metersOf(html).slice(0, 4);
+      };
+      for (const moment of handles.keys()) {
+        expect([moment, ...cellsAt(moment)]).toEqual([
+          moment,
+          "CPU · 95% [95%] full",
+          "Memory · 14 GB of 16 GB [87.5%] near",
+          "CPU · 88% full",
+          "Memory · 12 GB near",
+        ]);
+      }
     });
 
     it("say nothing of a figure nothing measured, and never a nought in its place", () => {
