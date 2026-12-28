@@ -191,4 +191,4 @@ A change is `person.updated` in the workspace's feed, by whoever made it and thr
 
 `POST /api/v1/agents/me/settings/moved` is the runner's, on the command signed in as the account (`agent.own_command` otherwise, `agent.not_found` for a person): `{ "settings": { ... } }`, what a desk's `runner.json` names of them, every key but `runs`.
 Once an account: each key fills what the console holds no word of, the account is marked (`moved`), and it answers the settings as they are then.
-Asked again, by this runner or another desk's, it takes nothing and answers the same.
+Asked again, by this runner or another desk's, it takes nothing and answers the same; and so it does for an account made since 0.9, which is marked from its making.

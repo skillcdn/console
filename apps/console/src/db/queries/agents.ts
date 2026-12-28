@@ -5,6 +5,7 @@ import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { agentAccounts, listings, people, workspaces } from "../schema.js";
 import { writeSignal } from "./agent-runners.js";
+import { beginSettings } from "./agent-settings.js";
 import { tellAgent } from "./changes.js";
 import { handleDigest } from "./erasure.js";
 import { type Actor, recordEvent } from "./events.js";
@@ -323,6 +324,7 @@ export async function createAgentAccount(
       throw new Error("agent account write returned no row");
     }
     const person = toPerson(row);
+    await beginSettings(tx, person.id, now);
     // The console's own words, by nobody: whoever made the account is on the feed, and a
     // message under their name would read as a supervisor's.
     const first = input.firstMessage(person);

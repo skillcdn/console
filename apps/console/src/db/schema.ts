@@ -917,7 +917,8 @@ export const agentWriters = pgTable(
  * is, and where it has none. One small document an account, of names and never a secret, as
  * the package's schema reads it; how many times it was said anew, which the runner's heartbeat
  * is answered; and when a desk's `runner.json` was taken into it, after which no desk's file
- * counts for these keys. No row is every setting at its default, and no file taken yet.
+ * counts for these keys: from the start for an account made since the console keeps them. No
+ * row is one made before, every setting at its default and no file taken yet.
  */
 export const agentSettings = pgTable("agent_settings", {
   personId: uuid()

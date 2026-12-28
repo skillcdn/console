@@ -721,8 +721,8 @@ async function seedAgents(
     }
     const machine = { name: agent.machine, os: MACHINE_OS[agent.machine], user: agent.handle };
     const product = PRODUCTS[agent.product];
-    // How each runs, as its first runner handed the console what its desk said (ADR-0385).
-    await runner.moveAgentSettings({
+    // How each runs, as the account said it of itself (ADR-0385).
+    await runner.setAgentSettings("me", {
       settings: {
         driver: product.driver,
         ...(agent.handle === "mira"

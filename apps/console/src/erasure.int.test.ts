@@ -957,7 +957,11 @@ describe("an agent account erased", () => {
         .values({ personId: quillId, source: "slack", writer: "U0GUEST", how: "off", setAt: now });
       await db()
         .insert(agentSettings)
-        .values({ personId: quillId, settings: { driver: "codex" }, revision: 1, updatedAt: now });
+        .values({ personId: quillId, settings: { driver: "codex" }, revision: 1, updatedAt: now })
+        .onConflictDoUpdate({
+          target: agentSettings.personId,
+          set: { settings: { driver: "codex" } },
+        });
       await db()
         .insert(agentInvitations)
         .values({

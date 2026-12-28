@@ -83,6 +83,19 @@ export async function settingsRevisionOf(database: Database, personId: string): 
   return row?.revision ?? 0;
 }
 
+/**
+ * Marks an account that is made as one with no desk's file to hand over (ADR-0385): only a desk
+ * written before the console kept the settings names any, and an account made since has none.
+ * What its first desk's file says of them is then never taken, so that no file is a way round
+ * whose word a setting is.
+ */
+export async function beginSettings(tx: Transaction, personId: string, now: Date): Promise<void> {
+  await tx
+    .insert(agentSettings)
+    .values({ personId, settings: {}, movedAt: now })
+    .onConflictDoNothing();
+}
+
 /** The account's row, made when there was none, and held for the change that follows. */
 async function locked(tx: Transaction, personId: string): Promise<Row> {
   await tx.insert(agentSettings).values({ personId, settings: {} }).onConflictDoNothing();

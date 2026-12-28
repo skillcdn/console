@@ -111,6 +111,9 @@ Before 0.9 these keys, all but `runs`, were keys of the desk's `runner.json`.
 - **Once an account**, the first runner of 0.9 hands the console what its file's text names of them (`POST /api/v1/agents/me/settings/moved`), each as the file read and none the file left to its default.
   The console takes each key it holds no word of, keeps its own where it holds one, and marks the account: from then on no desk's file is taken, on this machine or another.
   A desk that names none, and an account with no file, is marked all the same.
+- **An account made since 0.9** is marked from its making: no desk of its was written before, and what a file says of these keys is never taken.
+- **What is handed over may hold `gather`**, which is a supervisor's to say otherwise: it is what the account ran with already.
+  A supervisor's word given before it stays, and one given after it counts as any does.
 - **From then on the file's keys are not read.**
   Where the console and the file disagree, the console's word stands: the runner says in one line of its own, at each start, which keys of the file no longer count.
   They may be taken out of it; left there, they are read for what they are and count for nothing.

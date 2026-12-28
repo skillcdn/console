@@ -13,7 +13,6 @@ import { Client } from "pg";
 import { beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { EVENTS_CHANNEL } from "./db/queries/events.js";
-import { agentSettings } from "./db/schema.js";
 import { type As, apiOf, bearer, boardOf, errorOf, fromPages } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { SIGN_IN_URL } from "./testing/harness.js";
@@ -26,7 +25,7 @@ import { SIGN_IN_URL } from "./testing/harness.js";
 const h = boardOf(process.env.TEST_DATABASE_URL, {
   providers: [createFixtureProvider("gh")],
   admins: ["alice", "dana"],
-  listed: ["alice", "bob", "dana"],
+  listed: ["alice", "bob", "dana", "acme-pax"],
 });
 const { get, send, readAs, sendAs, commandOf } = apiOf(h);
 
@@ -61,11 +60,11 @@ const heartbeat = async (secret = command) =>
     reasonAt: new Date().toISOString(),
     signIn: null,
   });
-const rowsOf = async (): Promise<number> => {
-  const rows = await drizzleOf(h.database)
-    .select({ id: agentSettings.personId })
-    .from(agentSettings);
-  return rows.length;
+/** An account as one made before the console kept settings: with no row, and a file to hand over. */
+const madeBefore = async (handle: string): Promise<void> => {
+  await drizzleOf(h.database).execute(
+    sql`delete from agent_settings where person_id = (select id from people where handle = ${handle})`,
+  );
 };
 
 beforeAll(async () => {
@@ -87,12 +86,38 @@ beforeAll(async () => {
 });
 
 describe("an agent account's settings are the console's (ADR-0385)", () => {
-  it("are every default until somebody says one, with no row kept and nothing counted", async () => {
-    const none = { settings: {}, revision: 0, moved: false, updatedAt: null };
+  it("are every default until somebody says one, with nothing counted", async () => {
+    const none = { settings: {}, revision: 0, moved: true, updatedAt: null };
     expect(await kept(bearer(command))).toEqual(none);
     expect(await kept(alice, "mira")).toEqual(none);
     expect((await heartbeat()).settingsRevision).toBe(0);
-    expect(await rowsOf()).toBe(0);
+    // One made before the console kept any has a desk's file to hand over still.
+    await madeBefore("mira");
+    expect(await kept(alice, "mira")).toEqual({ ...none, moved: false });
+    expect((await heartbeat()).settingsRevision).toBe(0);
+  });
+
+  it("take nothing from a desk's file for an account made since the console keeps them", async () => {
+    // Its file is no way round a supervisor's word: what outsiders may cost is not the
+    // account's to say, by its page, its command or the file of its first desk. Made anew,
+    // or of a member who was here before, alike.
+    await h.signIn("acme-pax");
+    for (const made of [
+      { login: "acme-wren", handle: "wren", name: "Wren" },
+      { login: "acme-pax", handle: "pax", name: "Pax", convert: true },
+    ]) {
+      expect((await send(alice, "POST", REST_ROUTES.agents, { host: "gh", ...made })).status).toBe(
+        201,
+      );
+      const runner = await commandOf(await h.signIn(made.login));
+      const answer = await send(bearer(runner), "POST", MOVED, {
+        settings: { driver: "codex", gather: { outsiders: { day: 10000 } } },
+      });
+      expect(answer.status).toBe(200);
+      const none = { settings: {}, revision: 0, moved: true, updatedAt: null };
+      expect(restAgentSettingsSchema.parse(await answer.json())).toEqual(none);
+      expect(await kept(alice, made.handle)).toEqual(none);
+    }
   });
 
   it("are read by the account, as me or by its handle, and by its supervisors, and by nobody else", async () => {
@@ -364,7 +389,9 @@ describe("an agent account's settings are the console's (ADR-0385)", () => {
   });
 
   it("takes a desk's file once: it fills what the console holds no word of, and no desk's file counts after it", async () => {
-    // Otis has no settings yet but one a supervisor said before any runner started.
+    // Otis is of before, and has no settings yet but what a supervisor said before any runner
+    // of his started.
+    await madeBefore("otis");
     await changed(fromPages(alice), "otis", { gather: { every: 20 } });
     await changed(fromPages(alice), "otis", { driver: "codex" });
     const runner = await commandOf(otis);
