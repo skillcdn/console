@@ -38,6 +38,7 @@ describe("the marks of a changeset", () => {
     assert.deepEqual(changeset("a.md", "patch", "Breaking: `console foo` is gone."), {
       name: "a.md",
       bump: "patch",
+      unread: undefined,
       marks: ["Breaking:"],
       announced: [null],
       miswritten: [],
@@ -94,6 +95,7 @@ describe("the marks of a changeset", () => {
     assert.deepEqual(changesetOf("e.md", "Breaking: all of it.\n"), {
       name: "e.md",
       bump: undefined,
+      unread: undefined,
       marks: ["Breaking:"],
       announced: [null],
       miswritten: [],
@@ -292,6 +294,10 @@ describe("a mark written another way", () => {
       "BREAKING: `console foo` is gone.",
       "BREAKING CHANGE: `console foo` is gone.",
       "breaking: `console foo` is gone.",
+      "- [x] Breaking: `console foo` is gone.",
+      "2. - Breaking: `console foo` is gone.",
+      "[Breaking:](docs/specs/cli.md) `console foo` is gone.",
+      "\u26a0 Breaking: `console foo` is gone.",
     ];
     for (const form of forms) {
       const read = changeset("m.md", "patch", `Words first.\n\n${form}`);
@@ -352,6 +358,24 @@ describe("a mark written another way", () => {
 
     const span = [`${fence}console foo${fence} is how it was run.`, "", "Breaking: gone."];
     assert.deepEqual(changeset("s.md", "patch", span.join("\n")).marks, ["Breaking:"]);
+  });
+
+  it("reads a bump however YAML writes it, and refuses one it cannot read", () => {
+    const front = (line) => changesetOf("y.md", `---\n${line}\n---\n\nWords.\n`);
+    for (const line of [
+      '"@skillcdn/console": minor # the next line',
+      '"@skillcdn/console": "minor"',
+      "'@skillcdn/console' : minor",
+    ]) {
+      assert.equal(front(line).bump, "minor", line);
+      assert.deepEqual(markProblems([front(line)]), [], line);
+    }
+    for (const line of ['"@skillcdn/console": Minor', '{ "@skillcdn/console": minor }']) {
+      assert.equal(front(line).bump, undefined, line);
+      assert.match(markProblems([front(line)])[0], /with a bump this check cannot read/, line);
+    }
+    // One that asks nothing of the package is no mistake.
+    assert.deepEqual(markProblems([changesetOf("n.md", "---\n---\n\nWords.\n")]), []);
   });
 
   it("reads a bump whose package is in single quotes", () => {

@@ -109,28 +109,31 @@ const ITEM = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+/;
 const AHEAD = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\*\*)?([A-Z][a-z]+:)/;
 const HEADING = /^[ \t]{0,3}#{1,6}(?:[ \t]|$)/;
 /**
- * A line that begins, past its Markdown, with the word in any casing: a quotation, a heading,
- * a list item, a box to tick, emphasis. Where such a line is not the mark itself it was meant
- * as one, or reads as one, and is refused instead of being passed over.
+ * A line whose first word is this one in any casing, whatever stands before it that is no word:
+ * a quotation, a heading, a number or a box of a list, emphasis, a link, a picture character.
+ * Where such a line is not the mark itself it was meant as one, or reads as one, and is refused
+ * instead of being passed over.
  */
-const LOOKS_BREAKING =
-  /^(?:[ \t]|>|#{1,6}[ \t]|(?:[-*+]|\d{1,9}[.)])[ \t]|\[[ xX]\][ \t]|[*_~`])*breaking(?![a-z])/i;
+const LOOKS_BREAKING = /^(?:\d{1,9}[.)]|\[[xX]\]|[^\p{L}\p{N}])*breaking(?!\p{L})/iu;
+/** The line of a changeset's front matter that says the bump of the package, as YAML lets it be written. */
+const BUMP = /^(["'])@skillcdn\/console\1\s*:\s*(["']?)(major|minor|patch)\2\s*(?:#.*)?$/;
 const ANNOUNCED = /\bAnnounced in (\d+\.\d+\.\d+)(?!\d)/;
 
 /**
  * A changeset as its file says it: the bump it asks of the package, the marks its words begin
  * a paragraph or a list item with, for each `Breaking:` the release its paragraph names as the
  * one that announced it (`Announced in 0.9.4.`), and every line that begins with the word and
- * is not the mark. A paragraph begins the words, or follows an empty line, a heading or a block
- * of code; what stands in a block of code is an example, and marks nothing.
+ * is not the mark. `unread` is a line that names the package with a bump this check cannot read.
+ * A paragraph begins the words, or follows an empty line, a heading or a block of code; what
+ * stands in a block of code is an example, and marks nothing.
  */
 export function changesetOf(name, text) {
   const lines = linesOf(text);
   const end = lines[0] === "---" ? lines.indexOf("---", 1) : -1;
   const front = end < 0 ? [] : lines.slice(1, end);
-  const bump = front
-    .map((line) => /^(["'])@skillcdn\/console\1:\s*(major|minor|patch)\s*$/.exec(line)?.[2])
-    .find((found) => found !== undefined);
+  const bump = front.map((line) => BUMP.exec(line)?.[3]).find((found) => found !== undefined);
+  const unread =
+    bump === undefined ? front.find((line) => line.includes("@skillcdn/console")) : undefined;
   const body = lines.slice(end + 1);
   const marks = new Set();
   const announced = [];
@@ -156,7 +159,7 @@ export function changesetOf(name, text) {
     begins = line.trim() === "" || HEADING.test(line);
     at += 1;
   }
-  return { name, bump, marks: [...marks], announced, miswritten };
+  return { name, bump, unread, marks: [...marks], announced, miswritten };
 }
 
 /** The words of the paragraph or the list item that begins at a line: to the next empty line, heading, block of code or item. */
@@ -229,12 +232,19 @@ export function highestBump(changesets) {
  * refused in any release, since it is read as none.
  */
 export function markProblems(changesets) {
-  const problems = changesets.flatMap(({ name, miswritten }) =>
-    miswritten.map(
+  const unread = changesets
+    .filter((one) => one.unread !== undefined)
+    .map(
+      ({ name, unread: line }) =>
+        `${CHANGESETS}/${name} names the package with a bump this check cannot read: \`${line.slice(0, 80)}\`. Write it \`"${SELF}": patch\``,
+    );
+  const miswritten = changesets.flatMap(({ name, miswritten: lines }) =>
+    lines.map(
       (line) =>
         `${CHANGESETS}/${name} has a line that begins with "breaking" and is not the mark: \`${line.slice(0, 80)}\`. The mark is written \`Breaking:\`, plain or in bold (\`**Breaking:**\`), as the first word of a paragraph or of a list item (${GUIDE}); written another way it is read as no mark. Write it so, or begin the line with another word where it marks nothing`,
     ),
   );
+  const problems = [...unread, ...miswritten];
   const bump = highestBump(changesets);
   if (bump === "minor" || bump === "major") {
     return problems;
