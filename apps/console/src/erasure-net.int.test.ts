@@ -673,6 +673,12 @@ async function runsItself(who: Member): Promise<void> {
     });
     await wakesOf(h, clock).sweep();
   }
+  // What a session of its product says of a turn, in its own words.
+  await act("POST", mine("reports"), {
+    key: "a-turn",
+    over: true,
+    events: [{ kind: "assistant", text: `I am ${ACCOUNT.handle}.` }],
+  });
   const wake = { kind: "wake", source: "messenger", key: "C1", text: "Words.", waits: false };
   await act("POST", mine("signals"), wake);
   await act("POST", mine("wakes"), { key: "daily", at: tomorrow(), text: "Look." });

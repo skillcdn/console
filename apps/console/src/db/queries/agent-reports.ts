@@ -2,6 +2,7 @@ import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { type Database, drizzleOf } from "../client.js";
 import { agentReports } from "../schema.js";
 import { AGENTS_CHANNEL } from "./agent-runners.js";
+import { stillIn } from "./people.js";
 
 // What a session of an agent account's product reported of its turns (ADR-0383), kept until
 // the account's runner read it: a report is the account's own word of its own work, sent from
@@ -34,6 +35,7 @@ export async function keepReport(
 ): Promise<ReportKept> {
   const { account, key, text, now } = input;
   return await drizzleOf(database).transaction(async (tx) => {
+    await stillIn(tx, account);
     const [known] = await tx
       .select({ key: agentReports.key })
       .from(agentReports)

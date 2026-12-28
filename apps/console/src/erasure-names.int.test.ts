@@ -14,6 +14,7 @@ import { createPgBlobStore } from "./adapters/pg-blob-store.js";
 import { createSecrets } from "./auth/secrets.js";
 import { drizzleOf } from "./db/client.js";
 import { makeInvitation } from "./db/queries/agent-invitations.js";
+import { keepReport } from "./db/queries/agent-reports.js";
 import { sendSignal } from "./db/queries/agent-runners.js";
 import { setSecret } from "./db/queries/agent-secrets.js";
 import { keepOwnWake } from "./db/queries/agent-wakes.js";
@@ -523,6 +524,14 @@ describe("a request under way while its member is erased", () => {
             text: "Look again.",
             agent: actor.agent,
             most: 10,
+            now,
+          }),
+        report: () =>
+          keepReport(h.database, {
+            account: id,
+            key: "late",
+            text: "{}",
+            perHour: 10,
             now,
           }),
         session: () =>
