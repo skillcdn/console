@@ -3,7 +3,7 @@
 // and, for an organization, the app's private key, goes where the installation keeps it without
 // passing through a command line, a chat or a terminal.
 //
-//   node github-app.mjs --url <the console's origin> [--org <login>] [--name <name>]
+//   node github-app.mjs --url <the console's origin> [--org <login>] [--public] [--name <name>]
 //                       [--port <port>] [--host <address>] [--wait <seconds>]
 //                       [--web-url <origin>] [--api-url <url>] [--secrets <file>]
 //
@@ -15,8 +15,11 @@
 //   - with --secrets <file>, the secrets merged into that JSON file (the secrets file of the
 //     skill deploying-a-console, readable by its owner alone) and only what is no secret printed.
 // Everything said to a person is on standard error. --org registers the app under an
-// organization, with the one permission that lets the console read who is a member. --web-url
-// and --api-url name a GitHub Enterprise Server. Exit: 0 registered, 1 not, 2 not understood.
+// organization, with the one permission that lets the console read who is a member, and private:
+// GitHub then lets the organization's members alone sign in with it, and --public says that the
+// console takes in people from outside it too. A person's own app is public always, since GitHub
+// lets nobody but its owner sign in with a private one. --web-url and --api-url name a GitHub
+// Enterprise Server. Exit: 0 registered, 1 not, 2 not understood.
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -108,7 +111,7 @@ function integerOf(value, name, min, max) {
 }
 
 const USAGE =
-  "usage: node github-app.mjs --url <the console's origin> [--org <login>] [--name <name>] [--port <port>] [--host <address>] [--wait <seconds>] [--web-url <origin>] [--api-url <url>] [--secrets <file>]";
+  "usage: node github-app.mjs --url <the console's origin> [--org <login>] [--public] [--name <name>] [--port <port>] [--host <address>] [--wait <seconds>] [--web-url <origin>] [--api-url <url>] [--secrets <file>]";
 
 /**
  * The arguments as options, each held to its form. No secret is among them, and none is ever
@@ -119,6 +122,7 @@ export function parseArguments(argv) {
   const names = new Set([
     "url",
     "org",
+    "public",
     "name",
     "port",
     "host",
@@ -132,6 +136,14 @@ export function parseArguments(argv) {
     const name = word.startsWith("--") ? word.slice(2) : undefined;
     if (name === undefined || !names.has(name)) {
       throw new RegistrarError(`not an option: ${word}\n${USAGE}`, true);
+    }
+    if (name === "public") {
+      // The one option that takes no value: it is said, or it is not.
+      if (name in given) {
+        throw new RegistrarError("--public is said once", true);
+      }
+      given.public = "said";
+      continue;
     }
     const value = argv[index + 1];
     if (value === undefined || value.startsWith("--")) {
@@ -166,6 +178,7 @@ export function parseArguments(argv) {
   return {
     url: originOf(given.url, "--url"),
     org,
+    open: given.public !== undefined,
     name,
     port: given.port === undefined ? DEFAULT_PORT : integerOf(given.port, "--port", 0, 65_535),
     host,
@@ -181,16 +194,18 @@ export function parseArguments(argv) {
  * The app's settings as GitHub reads a manifest: a homepage, where GitHub sends the browser
  * back with the code, the console's callback for signing in, no webhook and no event, and no
  * permission but, for an organization, reading who is a member. `redirect` is this script's own
- * address for the code.
+ * address for the code. A person's own app is public, since GitHub lets nobody but its owner sign
+ * in with a private one; an organization's is private, its members' alone to sign in with, unless
+ * `open` says that the console takes in people from outside it.
  */
-export function manifestOf({ url, org, name, redirect }) {
+export function manifestOf({ url, org, open, name, redirect }) {
   return {
     name,
     url,
     description: `Signs people in to the SkillCDN Console at ${url}.`,
     redirect_url: redirect,
     callback_urls: [`${url}/auth/gh/callback`],
-    public: false,
+    public: org === undefined || open === true,
     default_permissions: org === undefined ? {} : { members: "read" },
     default_events: [],
     request_oauth_on_install: false,
@@ -416,6 +431,7 @@ export function register(options, { fetch: send = fetch, started = () => {} } = 
       const manifest = manifestOf({
         url: options.url,
         org: options.org,
+        open: options.open,
         name,
         redirect: `http://localhost:${port}/callback`,
       });

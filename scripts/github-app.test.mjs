@@ -124,6 +124,8 @@ test("reads its arguments, and refuses what is not one", () => {
   ]);
   assert.equal(own.apiUrl, "https://git.acme.test/api/v3");
   assert.equal(own.org, "acme");
+  assert.equal(own.open, false);
+  assert.equal(parseArguments(["--url", "https://c.test", "--org", "acme", "--public"]).open, true);
   for (const wrong of [
     [],
     ["--url"],
@@ -140,6 +142,8 @@ test("reads its arguments, and refuses what is not one", () => {
     ["--url", "https://c.test", "--wait", "0"],
     ["--url", "https://c.test", "--host", "example.com"],
     ["--url", "https://c.test", "--url", "https://d.test"],
+    ["--url", "https://c.test", "--public", "--public"],
+    ["--url", "https://c.test", "--public", "yes"],
     ["--url", "https://c.test", "--client-secret", "x"],
     ["--url", "https://c.test", "stray"],
   ]) {
@@ -160,7 +164,7 @@ test("writes a manifest with no webhook, no event and no permission but an organ
   });
   assert.deepEqual(own.callback_urls, ["http://127.0.0.1:11199/auth/gh/callback"]);
   assert.equal(own.redirect_url, "http://localhost:11196/callback");
-  assert.equal(own.public, false);
+  assert.equal(own.public, true);
   assert.deepEqual(own.default_permissions, {});
   assert.deepEqual(own.default_events, []);
   assert.equal(own.request_oauth_on_install, false);
@@ -176,6 +180,18 @@ test("writes a manifest with no webhook, no event and no permission but an organ
     redirect: "http://localhost:11196/callback",
   });
   assert.deepEqual(organization.default_permissions, { members: "read" });
+  // An organization's app is its members' alone to sign in with, unless it is said to be open.
+  assert.equal(organization.public, false);
+  assert.equal(
+    manifestOf({
+      url: "https://console.example.com",
+      org: "acme",
+      open: true,
+      name: "Acme Console",
+      redirect: "http://localhost:11196/callback",
+    }).public,
+    true,
+  );
   assert.equal(
     registrationUrl({ webUrl: WEB, org: "acme", state: "abc" }),
     `${WEB}/organizations/acme/settings/apps/new?state=abc`,

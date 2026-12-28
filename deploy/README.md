@@ -286,7 +286,9 @@ There are two ways on.
 
 **The script registers the console at GitHub, with one press** ([ADR-0171](../docs/adr/deploy.md)).
 `deploy/install.sh --github-app` serves one page on the host, `http://127.0.0.1:11196/`, which sends a browser to GitHub with the settings of a GitHub App; a person signed in there presses "Create GitHub App" once; GitHub sends the browser back with a code, which the script exchanges for the app's client id and secret.
-The app has the console's origin as its homepage and `<origin>/auth/gh/callback` as its one callback, is not public, and has no webhook, no event and, but for `--org` below, no permission.
+The app has the console's origin as its homepage and `<origin>/auth/gh/callback` as its one callback, and has no webhook, no event and, but for `--org` below, no permission.
+It is public where it is a person's own, since GitHub lets nobody but its owner sign in with a private app of a person's own, and private with `--org`, where the organization's members alone sign in with it; a public app lets nobody in, the console taking only whom its settings and its administrators name.
+Where an administrator also lists people from outside the organization, the app is made public on its page at GitHub (Advanced, Make public), and so is a person's own that a release before 0.9.0 registered.
 It writes them into `deploy/.env` with `PUBLIC_URL` (`--url`, else `http://127.0.0.1:<port>`, which is what a trial on one machine is) and `AUTH_SECRET`, brings the console up with signing in on, and makes the first administrator with the role `admin` ([The first administrator](#the-first-administrator)): whoever registered the app, unless `--admins <logins>` names others.
 Nothing GitHub hands back is printed, typed or passed as an argument.
 The page is served by a script the console's image carries (`skills/deploying-a-console/scripts/github-app.mjs`), run in a container of that image with port 11196 published on the loopback alone, so the host needs docker and nothing more, and the port free for the ten minutes the press is waited for.

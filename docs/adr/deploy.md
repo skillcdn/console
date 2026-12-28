@@ -104,6 +104,7 @@ Spec: [deploy/README.md](../../deploy/README.md), "Verifying a release", "Instal
 A script of the skill `deploying-a-console` registers the GitHub App people sign in through: its page on the loopback posts a manifest to GitHub, a person signed in there confirms with one press, and the script exchanges the code GitHub sends back.
 A skill's folder is carried by the pack, the package and the image, so one file serves the install script, which runs it in a container of the image, and the deploying skill.
 The manifest asks for the least; what GitHub hands back is untrusted, and never printed, an argument or a chat message.
+A person's own app is registered public, since GitHub lets nobody but its owner sign in with a private one, and an organization's private unless the console is said to take in people from outside it.
 The install script turns signing in on and makes the first administrator with the image's role `admin` (ADR-0244).
 A skill, `trying-a-console`, takes a trial on one machine to a first task worked to its end.
 Why: nobody can sign in to a console just installed until a person fills a form at the provider and carries two secrets into a file.

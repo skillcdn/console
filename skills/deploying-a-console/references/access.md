@@ -123,6 +123,11 @@ It is made once the console's address is known, by the script first and by hand 
 node scratch/github-app.mjs --url https://<hostname> --org <the organization's login> --secrets "$SECRETS" --wait 100
 ```
 
+- Before the command, ask the person whether the console also takes in people from outside the organization, each listed by an administrator, as a console that recruits in public does.
+  If it does, add `--public` to the command: without it an organization's app is private, and at a private app GitHub answers `404` to whoever is not of the account that owns it, before the console is asked anything, so that a listed person never reaches the sign-in.
+  A public app lets nobody in: the console still takes only whom the organization or an administrator's listing names, and the app still reads nothing but who is a member.
+  The other way is to sign those people in with Google, below, and to leave the app private.
+  An app that is registered already is made public on its page at GitHub: Advanced, Make public (as GitHub's documentation says it, 2026-12; say in the record whether it was pressed).
 - Tell the person first, in a message of its own, since the command prints its words when it ends: "Open `http://127.0.0.1:11196/` in the browser where you are signed in to GitHub as an owner of `<organization>`, and press **Create GitHub App** once.
   The app reads who is a member of the organization, and nothing of your repositories."
   Then run the command.
@@ -132,12 +137,8 @@ node scratch/github-app.mjs --url https://<hostname> --org <the organization's l
 - Then the person installs the app on the organization, from the address the command's last line names: Install, and confirm.
   No repository access is asked for.
   Everyone of the organization is in from then on; the plan's `GITHUB_ORG` is the organization's login.
-- Ask the person whether the console also takes in people from outside the organization, each listed by an administrator, as a console that recruits in public does.
-  If it does, the app is made public: on the app's page, Advanced, Make public (as GitHub's documentation says it, 2026-12; say in the record whether it was pressed).
-  The script registers a private app, and at a private app GitHub answers `404` to whoever is not of the account that owns it, before the console is asked anything: a listed person never reaches the sign-in.
-  A public app lets nobody in: the console still takes only whom the organization or an administrator's listing names, and the app still reads nothing but who is a member.
-  The other way is to sign those people in with Google, below, and to leave the app private.
 - Without an organization, leave `--org` out: the app signs people in, the key is not kept, and an administrator lets each person in on the People page.
+  Such an app is a person's own, and the script registers it public: GitHub lets nobody but its owner sign in with a private app of a person's own.
 - Where GitHub refuses the settings, its page says why: go on by hand, below; and so where the person's browser is on another device than this machine, since the page is this machine's own.
   The script was run at GitHub itself for a personal account, and with `--org` against a stand-in for GitHub alone ([ADR-0171](/docs/adr/deploy.md)): say in the record which way the app was made.
 
