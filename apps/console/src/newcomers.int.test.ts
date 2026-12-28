@@ -172,6 +172,23 @@ describe("what a workspace says to whoever is not in (ADR-0346, ADR-0347)", () =
       await refused({ signInNote: unseen }, "signInNote");
       await refused({ contact: unseen }, "contact");
     }
+    // Nor a line with a character that hides beside what a reader sees: the one that joins an
+    // emoji from several, tag characters, which spell words no person sees and an agent reads,
+    // a filler, a soft hyphen, a mark that turns the writing. The words say what is wrong.
+    for (const hidden of [
+      "Ask \u{1F469}\u200D\u{1F4BB}",
+      "Ask Dana.\u{E0073}\u{E0061}\u{E0079}",
+      "Ask\u3164Dana",
+      "Ask Da\u00ADna",
+      "Ask \u061CDana",
+      "Ask \u202EanaD",
+    ]) {
+      const refusal = await refusalOf(await patch(alice, { contact: hidden }));
+      expect(refusal, JSON.stringify(hidden)).toMatchObject({ status: 400 });
+      expect(refusal.says).toContain("contact: one line");
+      expect(refusal.says).toContain("no character that hides");
+      await refused({ signInNote: hidden }, "signInNote");
+    }
     // An address: over https, and nothing that runs.
     for (const address of [
       "http://chat.example/join",
@@ -187,6 +204,10 @@ describe("what a workspace says to whoever is not in (ADR-0346, ADR-0347)", () =
       "https://github.com@evil.example/",
       "https://chat.example\\@evil.example/",
       "https://chat.example/\u3164",
+      // A host that is not written plainly: a look-alike of a slash, a third slash, a `%`.
+      "https://github.com\u2044login.evil.example/",
+      "https:///chat.example/join",
+      "https://%67ithub.com/",
     ]) {
       await refused({ signInLink: address }, "signInLink");
       await refused({ policyLink: address }, "policyLink");
@@ -200,6 +221,11 @@ describe("what a workspace says to whoever is not in (ADR-0346, ADR-0347)", () =
     expect(marked).toHaveLength(MAX_WORKSPACE_LINE_LENGTH);
     expect((await patch(alice, { signInNote: marked })).status).toBe(200);
     expect((await workspaceOf(NOBODY)).signInNote).toBe(marked);
+    // A plain emoji is something a reader sees, with the selector that says how it is drawn.
+    const plain = "Ask Dana \u2764\uFE0F \u{1F44B}";
+    expect((await patch(alice, { contact: plain })).status).toBe(200);
+    expect((await workspaceOf(NOBODY)).contact).toBe(plain);
+    expect((await patch(alice, { contact: before.contact ?? null })).status).toBe(200);
   });
 });
 

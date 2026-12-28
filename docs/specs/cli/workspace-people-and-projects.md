@@ -32,7 +32,8 @@ Some commands need more than their row:
   Needs no project.
 - `workspace public [--sign-in-note <line|none>] [--sign-in-link <https address|none>] [--contact <line|none>] [--policy-link <https address|none>]`:
   what the workspace says to whoever is not in ([The workspace](../rest/workspace.md#patch-apiv1workspace)), changed only in what the flags say, `none` taking one away, and printed as its two lines, `none` for what is not said; a form of its own, since anyone reads what it sets.
-  An address no page would show, or a line with nothing in it a reader sees, is a misuse said before anything is sent, by the rule the console refuses it with, and the address is not printed back.
+  An address the rule does not take, or a line with nothing in it a reader sees or with a character that hides, as the one that joins an emoji from several does, is a misuse said before anything is sent, by the rule the console refuses it with.
+  Nothing the command was given is printed back, in a flag or as a stray word beside the flags, since an address may hold a password.
 - `workspace edit [--people-visibility <everyone|shared-projects>] [--week-start <auto|monday|sunday>] [--time-zone <zone|none>] [--language <en|ko|none>] [--handle <name|none>] [--domain <domain|none>] [--service <role>=<kind|none>[,<parameter>=<value>]...]...`:
   The time zone is an IANA name the console knows (`request.invalid` otherwise), and `none` takes it away; the command keeps the zone on its login and prints moments in it from then on.
   The language is one the console speaks, and `none` takes it away, English then.

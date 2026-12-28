@@ -1,4 +1,9 @@
-import { hasForbiddenCodePoint, hasUnseenCharacter, hasVisibleCharacter } from "./text.js";
+import {
+  hasForbiddenCodePoint,
+  hasHiddenCharacter,
+  hasUnseenCharacter,
+  hasVisibleCharacter,
+} from "./text.js";
 
 // What a workspace says to whoever is not in (ADR-0346, ADR-0347): the line of the sign-in page
 // and the address it leads to, whom to ask about what the console keeps, and the address of a
@@ -14,16 +19,30 @@ export type WorkspaceLine = (typeof WORKSPACE_LINES)[number];
 export const WORKSPACE_ADDRESSES: readonly WorkspaceLine[] = ["signInLink", "policyLink"];
 
 /**
+ * An address as it is written: `https:`, two slashes and no third, what stands where the host
+ * does, and the rest. No space and no backslash anywhere, which a browser reads as a slash and
+ * other readers as part of a name.
+ */
+const WRITTEN = /^https:\/\/([^/?#\s\\]+)(?:[/?#][^\s\\]*)?$/i;
+/**
+ * A host written plainly, with a port or none: letters, digits and the marks that join them,
+ * hyphens and dots. So no `%`, which a browser reads as another character; no `@`, which makes
+ * what stands before it a user; and nothing that only looks like a slash or a dot.
+ */
+const HOST = /^[\p{L}\p{N}\p{M}.-]+(?::\d{1,5})?$/u;
+
+/**
  * The address as a link's, where it is one the console takes and its pages show; nothing for
- * anything else. One over `https` that a browser reads as it is written: `https://` and a host,
- * no space and no character a reader does not see, no backslash, which a browser reads as a
- * slash and other readers as part of a name, and no user or password before the host, which
- * would be shown to anyone and makes an address read as another host's.
+ * anything else. What is refused: any scheme but `https`; more or fewer than two slashes after
+ * it; a host with a character that is no letter, digit, joining mark, hyphen or dot, a `%` and
+ * a look-alike of a slash or a dot among them; a user or a password before the host, which
+ * would be shown to anyone; a space, a backslash, and a character a reader does not see. It
+ * does not tell a name written in another script that looks like a known one.
  */
 export function outsideHref(address: string | null | undefined): string | undefined {
   if (
     typeof address !== "string" ||
-    !/^https:\/\/[^\s\\]+$/i.test(address) ||
+    !HOST.test(WRITTEN.exec(address)?.[1] ?? "") ||
     hasForbiddenCodePoint(address) ||
     hasUnseenCharacter(address)
   ) {
@@ -43,12 +62,29 @@ export function outsideHref(address: string | null | undefined): string | undefi
     : undefined;
 }
 
-/** What is wrong with a line: an address the pages would not show, or words with nothing in them a reader sees. */
-export type WorkspaceLineProblem = "address" | "unseen";
+/**
+ * What is wrong with a line: an address the pages would not show; words with nothing in them a
+ * reader sees; or words with a character in them that hides.
+ */
+export type WorkspaceLineProblem = "address" | "unseen" | "hidden";
+
+/**
+ * What is wrong with words anyone is shown, as they are kept: nothing where they hold something
+ * a reader sees and no character that hides (`hasHiddenCharacter`), nor one the console takes
+ * nowhere. The schema of the API asks this, and so do the form and the command through
+ * `workspaceLineProblem`: what one takes the others take.
+ */
+export function publicWordsProblem(words: string): "unseen" | "hidden" | undefined {
+  if (!hasVisibleCharacter(words)) {
+    return "unseen";
+  }
+  return hasForbiddenCodePoint(words) || hasHiddenCharacter(words) ? "hidden" : undefined;
+}
 
 /**
  * What is wrong with a line as someone wrote it, before it is sent: nothing for one the console
  * takes, and nothing for an empty one, which takes the line away. Read trimmed, as it is kept.
+ * How long a line may be is the schema's to say.
  */
 export function workspaceLineProblem(
   line: WorkspaceLine,
@@ -61,5 +97,5 @@ export function workspaceLineProblem(
   if (WORKSPACE_ADDRESSES.includes(line)) {
     return outsideHref(written) === undefined ? "address" : undefined;
   }
-  return hasVisibleCharacter(written) ? undefined : "unseen";
+  return publicWordsProblem(written);
 }

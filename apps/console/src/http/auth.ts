@@ -478,12 +478,12 @@ export function registerAuth(app: Hono<AppEnv>, dependencies: AuthDependencies):
     const sent = typeof json === "object" && json !== null ? (json as Record<string, unknown>) : {};
     for (const field of ["signInNote", "contact"] as const) {
       if (!restWorkspacePatchSchema.shape[field].safeParse(sent[field]).success) {
-        return `${field}: one line of at most ${MAX_WORKSPACE_LINE_LENGTH} characters, or null for none.`;
+        return `${field}: one line of at most ${MAX_WORKSPACE_LINE_LENGTH} characters, with something in it a reader sees and no character that hides (an emoji joined from several holds one), or null for none.`;
       }
     }
     for (const field of ["signInLink", "policyLink"] as const) {
       if (!restWorkspacePatchSchema.shape[field].safeParse(sent[field]).success) {
-        return `${field}: an address over https, or null for none.`;
+        return `${field}: an address over https with its host in letters, digits, hyphens and dots, no space and no user or password, or null for none.`;
       }
     }
     return "The patch names nothing to change, or no setting.";

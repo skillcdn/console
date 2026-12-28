@@ -971,8 +971,8 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ].join("\n\n"),
         limits: [
           `a line: at most ${MAX_WORKSPACE_LINE_LENGTH} characters`,
-          "an address: over https, with no space and no user or password in it",
-          "a line: something in it a reader sees",
+          "an address: over https, its host in letters, digits, hyphens and dots, with no space and no user or password in it",
+          "a line: something in it a reader sees, and no character that hides, as the one that joins an emoji from several does",
         ],
         refusals: [
           "auth.forbidden: only an administrator changes the workspace's settings",

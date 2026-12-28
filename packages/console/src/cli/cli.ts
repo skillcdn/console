@@ -10344,16 +10344,19 @@ const workspace: Command = async (args, io) => {
   if (verb === "public") {
     // What the workspace says to whoever is not in (ADR-0346, ADR-0347): an administrator's to
     // write, as its other settings are, and read by anyone.
-    const { values } = parse(
-      rest,
-      {
-        "sign-in-note": { type: "string" },
-        "sign-in-link": { type: "string" },
-        contact: { type: "string" },
-        "policy-link": { type: "string" },
-      },
-      false,
-    );
+    const { values, positionals } = parse(rest, {
+      "sign-in-note": { type: "string" },
+      "sign-in-link": { type: "string" },
+      contact: { type: "string" },
+      "policy-link": { type: "string" },
+    });
+    // A word with no flag before it is refused here and not by the parser, which says the word
+    // back: an address typed bare may hold a password.
+    if (positionals.length > 0) {
+      throw misuse(
+        `This command takes no word beside its options. Say what to change: ${WORKSPACE_PUBLIC_FLAGS}`,
+      );
+    }
     const said = Object.entries(WORKSPACE_PUBLIC).flatMap(([flag, field]) => {
       const value = text(values, flag);
       return value === undefined ? [] : [[field, value === "none" ? null : value] as const];
@@ -10369,11 +10372,16 @@ const workspace: Command = async (args, io) => {
         value === undefined || value === "none" ? undefined : workspaceLineProblem(field, value);
       if (problem === "address") {
         throw misuse(
-          `Not an address the pages show: say --${flag} <https address>, with no space and no user or password in it, or none.`,
+          `Not an address the pages show: say --${flag} <https address>, its host in letters, digits, hyphens and dots, with no space and no user or password in it, or none.`,
         );
       }
       if (problem === "unseen") {
         throw misuse(`Nothing a reader sees in --${flag}: say a line, or none.`);
+      }
+      if (problem === "hidden") {
+        throw misuse(
+          `A character in --${flag} does not show, as the one that joins an emoji from several does not: say a line of characters a reader sees, or none.`,
+        );
       }
     }
     const session = await open(io, values);

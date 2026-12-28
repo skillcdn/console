@@ -20,6 +20,7 @@ import {
   WorkspaceSettingsForm,
   WorkspaceSettingsView,
   workspaceLinesPatch,
+  workspaceLineWords,
   workspaceServicesHeld,
   workspaceServicesPatch,
   workspaceServicesProblems,
@@ -1015,7 +1016,37 @@ describe("the workspace's settings", () => {
     // The words said at the field, in both languages.
     expect(ENGLISH.messages.settings.workspace.addressProblem).toContain("https://");
     expect(KOREAN.messages.settings.workspace.addressProblem).toContain("https://");
-    expect(KOREAN.messages.settings.workspace.lineProblem).not.toBe("");
+    expect(KOREAN.messages.settings.workspace.lineProblem.unseen).not.toBe("");
+  });
+
+  it("says at the field, in words one reads, why a line with a joined emoji is not taken", () => {
+    const joined = "Ask \u{1F469}\u200d\u{1F4BB}";
+    for (const pack of [ENGLISH, KOREAN]) {
+      const settings = pack.messages.settings.workspace;
+      const html = drawnIn(
+        pack,
+        <WorkspaceSettingsForm workspace={{ ...workspace, contact: joined }} onSubmit={nothing} />,
+      );
+      // The word under the field, tied to it, and the word of this problem and no other.
+      const said = /<span id="([^"]+)" class="sc-form-error" role="alert">([^<]*)<\/span>/.exec(
+        html,
+      );
+      expect(said?.[2]).toBe(settings.lineProblem.hidden);
+      expect(html).toContain(`aria-describedby="${said?.[1]} `);
+      expect(html).not.toContain(settings.lineProblem.unseen);
+      expect(workspaceLineWords(settings, "unseen")).toBe(settings.lineProblem.unseen);
+      expect(workspaceLineWords(settings, "address")).toBe(settings.addressProblem);
+    }
+    expect(ENGLISH.messages.settings.workspace.lineProblem.hidden).toContain("emoji");
+    // A line the console takes has no word under its field.
+    expect(
+      drawn(
+        <WorkspaceSettingsForm
+          workspace={{ ...workspace, contact: "Ask Dana." }}
+          onSubmit={nothing}
+        />,
+      ),
+    ).not.toContain("sc-form-error");
   });
 
   it("names the console's version first, with the commands it takes, where the page knows it", () => {

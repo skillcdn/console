@@ -82,7 +82,7 @@ Spec: [rest/projects.md](../specs/rest/projects.md), "`GET /api/v1/projects/<key
 An administrator writes a line and an address on the workspace's settings, and the sign-in page shows them under its ways in, or inside the refusal of an account that is in no listing: where someone asks to be let in.
 Nothing written shows nothing, and the page is as it was.
 They are answered to anyone with the workspace's name, so they are text and an address over `https` and nothing else: parsed and bounded at the edge, drawn as text, the link opened apart with `noopener noreferrer`.
-One rule says what the console takes and what its pages show, asked by the API, the form, the command and the pages: an address has a host and no user or password, and a line something a reader sees.
+One rule says what the console takes and what its pages show, asked by the API, the form, the command and the pages: an address has two slashes and a host written in letters, digits, hyphens and dots, with no user or password, and a line has something a reader sees and no character that hides.
 The sentence under a way in names the listing too: the organization's members or a domain's accounts, and the people an administrator added.
 Why: someone who came by a public invitation and is no member yet met a page that said who may sign in and ended there, and a refusal that named nobody to ask.
 Rejected: a paragraph in Markdown, which is markup read without a session; a setting of the deployment's environment, which an administrator cannot change; an address of any scheme, where the page vouches for what it cannot see; a form to ask from on the sign-in page, which nobody is signed in to answer.

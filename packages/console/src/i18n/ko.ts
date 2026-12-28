@@ -1606,8 +1606,13 @@ export const ko: Messages = {
       policyLink: "정책",
       policyLinkHint: "직접 정한 정책의 https 주소입니다. 같은 페이지에 보입니다.",
       lineNone: "없음",
-      addressProblem: "https://로 시작하고 공백, 사용자 이름, 비밀번호가 없는 주소를 입력하세요",
-      lineProblem: "눈에 보이는 글자를 입력하세요",
+      addressProblem:
+        "https://로 시작하고, 호스트는 글자, 숫자, 하이픈, 점으로만 쓰고, 공백, 사용자 이름, 비밀번호가 없는 주소를 입력하세요",
+      lineProblem: {
+        unseen: "눈에 보이는 글자를 입력하세요",
+        hidden:
+          "눈에 보이는 글자만 입력하세요. 여러 개를 이어 만든 이모지에는 보이지 않는 글자가 들어 있으니 단순한 이모지를 쓰세요",
+      },
       save: "설정 저장",
     },
   },

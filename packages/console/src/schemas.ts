@@ -100,7 +100,7 @@ import {
 import { MAX_NOTIFICATION_PROJECTS_OFF, MAX_NOTIFICATIONS_READ } from "./notifications.js";
 import { PLUGIN_WIDGET_SIZE_NAMES } from "./plugin/manifest.js";
 import { isSecretHost } from "./secret-host.js";
-import { hasForbiddenCodePoint, hasVisibleCharacter } from "./text.js";
+import { hasForbiddenCodePoint } from "./text.js";
 import {
   AGENT_STATE_REASONS,
   AGENT_STATES,
@@ -150,7 +150,7 @@ import {
   WEEK_STARTS,
   WRITER_HOWS,
 } from "./vocabulary.js";
-import { outsideHref } from "./workspace-lines.js";
+import { outsideHref, publicWordsProblem } from "./workspace-lines.js";
 
 /** A line of text a person wrote: trimmed, bounded, and free of characters that hide. */
 const line = (maxLength: number) =>
@@ -190,10 +190,15 @@ const url = link(/^https$/);
 
 /**
  * A line a workspace says to anyone (ADR-0346, ADR-0347): a line, with something in it a reader
- * sees, since nobody signed in is shown it under the console's name.
+ * sees and no character that hides, since nobody signed in is shown it under the console's
+ * name. Asked of the function the form and the command ask before they send
+ * (`publicWordsProblem`), so that the three cannot differ.
  */
 const publicLine = line(MAX_WORKSPACE_LINE_LENGTH).check(
-  z.refine(hasVisibleCharacter, "must hold something a reader sees"),
+  z.refine(
+    (value) => publicWordsProblem(value) === undefined,
+    "must hold something a reader sees and no character that hides",
+  ),
 );
 
 /**
@@ -204,7 +209,7 @@ const publicLine = line(MAX_WORKSPACE_LINE_LENGTH).check(
 const publicAddress = url.check(
   z.refine(
     (value) => outsideHref(value) !== undefined,
-    "must be an https address with no space and no user or password in it",
+    "must be an https address with a host written plainly, no space and no user or password in it",
   ),
 );
 

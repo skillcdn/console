@@ -60,6 +60,40 @@ export function hasUnseenCharacter(value: string): boolean {
   return UNSEEN_BUT_SPACE.test(value);
 }
 
+/** A variation selector: it says how the character before it is drawn, and is none of its own. */
+const VARIATION = /^[\uFE00-\uFE0F\u{E0100}-\u{E01EF}]$/u;
+
+/** A space of any width: it stands between words, and is drawn as the gap it is. */
+const SPACE = /^\p{Zs}$/u;
+
+/**
+ * Whether a text holds a character that hides: one a reader does not see, a space between words
+ * aside, of whatever width, and a variation selector aside where it stands directly after a
+ * character one sees, whose drawing it chooses. For words shown to anyone under the console's name, which an agent reads
+ * whole and a person as drawn: tag characters, a filler, a soft hyphen or a mark of direction
+ * inside them say to the one what the other never sees. A joiner is one of them, so an emoji
+ * joined from several is not taken where this is asked.
+ */
+export function hasHiddenCharacter(value: string): boolean {
+  let seen = false;
+  for (const character of value) {
+    if (VARIATION.test(character)) {
+      if (!seen) {
+        return true;
+      }
+      // One selector to a character: a second stands after none.
+      seen = false;
+    } else if (SPACE.test(character)) {
+      seen = false;
+    } else if (UNSEEN.test(character)) {
+      return true;
+    } else {
+      seen = true;
+    }
+  }
+  return false;
+}
+
 /**
  * The string with what the console accepts of it and nothing else: well-formed, and without its
  * forbidden code points. For words that came from elsewhere and are carried on as someone's,

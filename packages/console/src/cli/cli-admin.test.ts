@@ -508,7 +508,7 @@ describe("configuring, as the person", () => {
         await refuses(
           ["workspace", "public", flag, address],
           new RegExp(
-            `^(?![\\s\\S]*chat\\.example)[\\s\\S]*Not an address the pages show: say ${flag} <https address>, with no space and no user or password in it, or none\\.`,
+            `^(?![\\s\\S]*chat\\.example)[\\s\\S]*Not an address the pages show: say ${flag} <https address>, its host in letters, digits, hyphens and dots, with no space and no user or password in it, or none\\.`,
           ),
         );
       }
@@ -520,6 +520,38 @@ describe("configuring, as the person", () => {
           `Nothing a reader sees in ${flag}: say a line, or none.`,
         );
       }
+    }
+    // A character that hides is said as that, and not as a line too long: a joined emoji, tags.
+    for (const line of ["Ask \u{1F469}\u200d\u{1F4BB}", "Ask Dana.\u{E0073}\u{E0061}"]) {
+      for (const flag of ["--sign-in-note", "--contact"]) {
+        await refuses(
+          ["workspace", "public", flag, line],
+          new RegExp(
+            `^(?![\\s\\S]*Ask)[\\s\\S]*A character in ${flag} does not show, as the one that joins an emoji from several does not: say a line of characters a reader sees, or none\\.`,
+          ),
+        );
+      }
+    }
+    // A word with no flag before it is never said back: an address typed bare may hold a
+    // password. Alone, or beside a flag that reads.
+    for (const typed of [
+      ["https://dana:hunter2@chat.example/join"],
+      ["--contact", "Ask Dana.", "https://dana:hunter2@chat.example/join"],
+    ]) {
+      await refuses(
+        ["workspace", "public", ...typed],
+        /^(?![\s\S]*(?:hunter2|dana|chat\.example))[\s\S]*This command takes no word beside its options\. Say what to change: --sign-in-note/,
+      );
+    }
+    // Nor is the word after a flag the command does not have: the flag is named, as typed.
+    for (const typed of [
+      ["--signin-link", "https://dana:hunter2@chat.example/join"],
+      ["--signin-link=https://dana:hunter2@chat.example/join"],
+    ]) {
+      await refuses(
+        ["workspace", "public", ...typed],
+        /^(?![\s\S]*(?:hunter2|dana|chat\.example))[\s\S]*Not an option of this command: --signin-link\./,
+      );
     }
     // The settings print the lines where the workspace says any.
     const shown = await fakeConsole({

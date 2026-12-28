@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { hasForbiddenCodePoint, hasUnseenCharacter, hasVisibleCharacter } from "./text.js";
+import {
+  hasForbiddenCodePoint,
+  hasHiddenCharacter,
+  hasUnseenCharacter,
+  hasVisibleCharacter,
+} from "./text.js";
 
 describe("hasForbiddenCodePoint", () => {
   it("lets ordinary text through, in any script", () => {
@@ -52,6 +57,34 @@ describe("what a reader sees of a text", () => {
     }
     for (const text of ["", "a b", "https://chat.example/join", "배포하기 🚀"]) {
       expect(hasUnseenCharacter(text), text).toBe(false);
+    }
+  });
+
+  it("names a character that hides among words, but for a variation selector right after a character one sees", () => {
+    // Tag characters, a filler, a soft hyphen, a mark of direction, a joiner, a tab: each says
+    // to an agent what a person is not shown.
+    const selector = "\ufe0f";
+    for (const one of [
+      ...unseen.filter((one) => one !== selector),
+      "\u{E0073}",
+      "\u061c",
+      "\u200d",
+      "\t",
+    ]) {
+      expect(hasHiddenCharacter(`a${one}b`), JSON.stringify(one)).toBe(true);
+    }
+    // A selector chooses how the character before it is drawn: a heart, a keycap, an ideograph.
+    for (const text of ["", "a b", "\u2764\ufe0f", "1\ufe0f\u20e3 first", "\u845b\u{E0100}"]) {
+      expect(hasHiddenCharacter(text), JSON.stringify(text)).toBe(false);
+    }
+    // A space of another width is a space between words, as it is drawn: one that does not
+    // break, one as wide as an ideograph.
+    for (const text of ["a\u00a0b", "a\u3000b", "a\u2009b"]) {
+      expect(hasHiddenCharacter(text), JSON.stringify(text)).toBe(false);
+    }
+    // After nothing, after a space, or after another selector, it stands by itself and hides.
+    for (const text of ["\ufe0fa", "a \ufe0f", "a\u3000\ufe0f", "a\ufe0f\ufe0f"]) {
+      expect(hasHiddenCharacter(text), JSON.stringify(text)).toBe(true);
     }
   });
 });

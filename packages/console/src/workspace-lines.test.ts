@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { restWorkspacePatchSchema } from "./schemas.js";
 import {
   outsideHref,
+  publicWordsProblem,
   WORKSPACE_ADDRESSES,
   WORKSPACE_LINES,
   workspaceLineProblem,
@@ -11,12 +12,15 @@ import {
 // takes of a line and what its pages show, asked by the schema, the form, the command and the
 // pages. Characters a reader does not see are written as escapes here, as everywhere.
 
-/** Addresses the console takes: a browser reads each as it is written. */
+/** Addresses the console takes: over https, with a host written plainly. */
 const TAKEN = [
   "https://chat.example/join",
   "HTTPS://Chat.Example/Join?room=1#top",
   "https://chat.example:8443/a%20b",
   "https://chat.example",
+  "https://chat.example?room=1",
+  "https://sub-domain.chat.example/#top",
+  "https://192.0.2.7/join",
   "https://한국.example/가입",
 ];
 
@@ -29,6 +33,21 @@ const REFUSED: readonly (readonly [string, string])[] = [
   ["https://user@chat.example/", "a user"],
   ["https://chat.example\\@evil.example/", "a backslash, read two ways"],
   ["https://", "no host"],
+  [
+    "https://github.com\u2044login.evil.example/",
+    "a look-alike of a slash, which reads as a path and is a host",
+  ],
+  ["https:///chat.example/join", "a third slash, which a browser drops"],
+  ["https:////chat.example/join", "a fourth"],
+  ["https:/chat.example/join", "one slash"],
+  ["https://%67ithub.com/", "a % in the host, which a browser reads as another letter"],
+  ["https://chat%2eexample/", "a % for a dot"],
+  ["https://chat\uff0eexample/", "a look-alike of a dot"],
+  ["https://chat\u3002example/", "another"],
+  ["https://chat_room.example/", "an underscore, no character of a host"],
+  ["https://[2001:db8::1]/", "a host that is no name"],
+  ["https://chat.example:port/", "a port that is no number"],
+  ["https://?room=1", "no host before the question"],
   ["https://chat.example/\u3164", "a filler nobody sees"],
   ["https://chat.example/\u2800", "the blank of braille"],
   ["https://exam\u00adple.com/", "a soft hyphen"],
@@ -40,6 +59,39 @@ const REFUSED: readonly (readonly [string, string])[] = [
   ["javascript:alert(1)", "what runs"],
   ["data:text/html,<p>", "what runs"],
   [" https://chat.example/join", "a space before it"],
+];
+
+/** Words the console takes: something a reader sees, and nothing that hides. */
+const WORDS = [
+  "Ask Dana.",
+  "문의: 다나",
+  "Ask Dana at privacy@acme.example, or in #help!",
+  "\u2764\ufe0f",
+  "Ask \u2764\ufe0f Dana",
+  "1\ufe0f\u20e3 first, then ask",
+  "Ask Dana \u{1F44B}\u{1F3FD}",
+  "cafe\u0301",
+  // A space of another width is a space: one that does not break, one as wide as an ideograph.
+  "Ask\u00a0Dana",
+  "Ask\u3000Dana",
+];
+
+/** Words with a character in them that hides, each with why. */
+const HIDDEN: readonly (readonly [string, string])[] = [
+  ["Ask \u{1F469}\u200d\u{1F4BB}", "an emoji joined from two: the joiner hides"],
+  [
+    "Ask Dana.\u{E0073}\u{E0061}\u{E0079}",
+    "tag characters, which an agent reads and a person does not",
+  ],
+  ["Ask\u3164Dana", "a filler inside"],
+  ["Ask\u2800Dana", "the blank of braille inside"],
+  ["Ask\u00adDana", "a soft hyphen"],
+  ["Ask\u061cDana", "a mark of direction"],
+  ["Ask\u202eDana", "a direction override"],
+  ["Ask\u200bDana", "a zero-width space"],
+  ["Ask\tDana", "a tab"],
+  ["Ask \ufe0f Dana", "a variation selector after a space"],
+  ["Ask\ufe0f\ufe0f", "a second variation selector"],
 ];
 
 /** Words with nothing in them a reader sees. */
@@ -92,19 +144,43 @@ describe("an address a workspace says to anyone", () => {
 describe("a line a workspace says to anyone", () => {
   const words = WORKSPACE_LINES.filter((line) => !WORKSPACE_ADDRESSES.includes(line));
 
-  it("is refused by the API where it holds nothing a reader sees", () => {
+  it("is refused by the API where it holds nothing a reader sees, or a character that hides", () => {
     expect(words).toEqual(["signInNote", "contact"]);
     for (const field of words) {
-      for (const line of UNSEEN) {
+      for (const line of [...UNSEEN, ...HIDDEN.map(([line]) => line)]) {
         expect(
           restWorkspacePatchSchema.safeParse({ [field]: line }).success,
           `${field} ${JSON.stringify(line)}`,
         ).toBe(false);
       }
-      // Words in any script are taken, with a filler among them or not.
-      for (const line of ["Ask Dana.", "문의: 다나", "Ask\u3164Dana", "\u2764\ufe0f"]) {
+      // Words in any script are taken, an emoji that is one character and its selector too.
+      for (const line of WORDS) {
         expect(restWorkspacePatchSchema.safeParse({ [field]: line }).success, line).toBe(true);
       }
+    }
+  });
+
+  it("is taken by the API exactly where the form and the command find nothing wrong with it", () => {
+    const lines = [...WORDS, ...UNSEEN, ...HIDDEN.map(([line]) => line)];
+    expect(lines.length).toBeGreaterThan(20);
+    for (const field of words) {
+      for (const line of lines) {
+        expect(
+          restWorkspacePatchSchema.safeParse({ [field]: line }).success,
+          `${field} ${JSON.stringify(line)}`,
+        ).toBe(workspaceLineProblem(field, line) === undefined);
+      }
+    }
+    // Each is said by its own word: nothing to see, or something that hides.
+    for (const line of UNSEEN) {
+      expect(publicWordsProblem(line), JSON.stringify(line)).toBe("unseen");
+    }
+    for (const [line, why] of HIDDEN) {
+      expect(publicWordsProblem(line), `${JSON.stringify(line)}: ${why}`).toBe("hidden");
+      expect(workspaceLineProblem("contact", `  ${line}  `), JSON.stringify(line)).toBe("hidden");
+    }
+    for (const line of WORDS) {
+      expect(publicWordsProblem(line), JSON.stringify(line)).toBeUndefined();
     }
   });
 

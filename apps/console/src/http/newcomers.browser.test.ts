@@ -7,7 +7,7 @@ import { BROWSER_ADMIN } from "../testing/browser-console.js";
 // workspace's line read by a browser nobody is signed in on, the page of what the console keeps
 // opened in place from the sign-in page, by its address and from the menu of whoever is signed
 // in, the view the agents' page opens on once the lists it reads are there, the way from the
-// bell to a project someone was put in, and an address the settings' form does not send.
+// bell to a project someone was put in, and an address or a line the settings' form does not send.
 
 const { console_, newPage, signedIn } = browserOn(process.env);
 
@@ -193,7 +193,7 @@ describe("what someone new meets", () => {
     await admin.context().close();
   });
 
-  it("sends no address the pages would not show from the settings' form, and says so at its field", async () => {
+  it("sends no address the pages would not show and no line that hides a character from the settings' form, and says so at its field", async () => {
     const admin = await signedIn(BROWSER_ADMIN);
     const before = (await sent(admin, "GET", "/api/v1/workspace")) as {
       readonly signInLink: string | null;
@@ -216,10 +216,25 @@ describe("what someone new meets", () => {
         `document.querySelector('form.sc-settings-form input[id$="-signInLink"]').validationMessage`,
       ),
     ).toBe(
-      "An address that begins with https://, with no space and no user name or password in it",
+      "An address that begins with https://, its host in letters, digits, hyphens and dots, with no space and no user name or password in it",
     );
     await admin.locator('form.sc-settings-form button[type="submit"]').click();
     await field.press("Enter");
+    // A line with an emoji joined from several: the words under the field say what is wrong
+    // with it, and the form holds.
+    const contact = admin.locator('form.sc-settings-form input[id$="-contact"]');
+    const was = await contact.inputValue();
+    await contact.fill("Ask \u{1F469}\u200D\u{1F4BB}");
+    expect(await contact.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      await admin.locator('form.sc-settings-form [id$="-contact-problem"]').textContent(),
+    ).toBe(
+      "Only characters that show. An emoji joined from several holds one that does not: use a plain one",
+    );
+    await admin.locator('form.sc-settings-form button[type="submit"]').click();
+    await contact.press("Enter");
+    await contact.fill(was);
+    expect(await contact.getAttribute("aria-invalid")).toBe("false");
     // An address the pages show is sent, and only that one: nothing went before it.
     await field.fill("https://chat.example/ask");
     expect(await field.getAttribute("aria-invalid")).toBe("false");

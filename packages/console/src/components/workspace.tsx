@@ -39,6 +39,7 @@ import {
   WORKSPACE_ADDRESSES,
   WORKSPACE_LINES,
   type WorkspaceLine,
+  type WorkspaceLineProblem,
   workspaceLineProblem,
 } from "../workspace-lines.js";
 import { changedOf } from "./changed.js";
@@ -281,6 +282,17 @@ export interface WorkspaceSettingsFormProps {
   readonly onCancel?: (() => void) | undefined;
 }
 
+/** What the form says at a line's field of what is wrong with it, in the pack's words. */
+export function workspaceLineWords(
+  settings: {
+    readonly addressProblem: string;
+    readonly lineProblem: { readonly unseen: string; readonly hidden: string };
+  },
+  problem: WorkspaceLineProblem,
+): string {
+  return problem === "address" ? settings.addressProblem : settings.lineProblem[problem];
+}
+
 /** Where an administrator changes the workspace's settings (ADR-0035). */
 export function WorkspaceSettingsForm(props: WorkspaceSettingsFormProps) {
   const words = useWords();
@@ -305,9 +317,7 @@ export function WorkspaceSettingsForm(props: WorkspaceSettingsFormProps) {
   // its pages would not show, or words with nothing in them a reader sees (`workspaceLineProblem`).
   const problemOf = (line: WorkspaceLine): string | undefined => {
     const problem = workspaceLineProblem(line, lines[line]);
-    return problem === undefined
-      ? undefined
-      : settings[problem === "address" ? "addressProblem" : "lineProblem"];
+    return problem === undefined ? undefined : workspaceLineWords(settings, problem);
   };
   const [peopleVisibility, setPeopleVisibility] = useState<PeopleVisibility>(
     current.peopleVisibility,
@@ -474,9 +484,18 @@ export function WorkspaceSettingsForm(props: WorkspaceSettingsFormProps) {
                 placeholder={address ? "https://" : undefined}
                 autoComplete="off"
                 aria-invalid={problem !== undefined}
-                aria-describedby={`${lineId}-${line}-hint`}
+                aria-describedby={
+                  problem === undefined
+                    ? `${lineId}-${line}-hint`
+                    : `${lineId}-${line}-problem ${lineId}-${line}-hint`
+                }
                 onChange={(event) => setLines({ ...lines, [line]: event.target.value })}
               />
+              {problem !== undefined && (
+                <span id={`${lineId}-${line}-problem`} className="sc-form-error" role="alert">
+                  {problem}
+                </span>
+              )}
             </div>
           </div>
         );

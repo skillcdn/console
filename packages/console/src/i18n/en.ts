@@ -1748,8 +1748,12 @@ export const en = {
       policyLinkHint: "The https address of your own policy, shown on the same page.",
       lineNone: "None",
       addressProblem:
-        "An address that begins with https://, with no space and no user name or password in it",
-      lineProblem: "Words a reader can see",
+        "An address that begins with https://, its host in letters, digits, hyphens and dots, with no space and no user name or password in it",
+      lineProblem: {
+        unseen: "Words a reader can see",
+        hidden:
+          "Only characters that show. An emoji joined from several holds one that does not: use a plain one",
+      },
       save: "Save the settings",
     },
   },
