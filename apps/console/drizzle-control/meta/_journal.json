@@ -15,6 +15,13 @@
       "when": 1798481726222,
       "tag": "0001_workspace_adopted",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798503695088,
+      "tag": "0002_workspace_limits",
+      "breakpoints": true
     }
   ]
 }

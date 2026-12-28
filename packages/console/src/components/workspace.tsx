@@ -12,6 +12,7 @@ import {
   type RestProvider,
   type RestWorkspace,
   type RestWorkspacePatch,
+  type RestWorkspaceUsage,
   SERVICE_ROLES,
   type ServiceProblem,
   type ServiceRole,
@@ -22,7 +23,7 @@ import {
   type WeekStart,
 } from "../api.js";
 import type { Messages } from "../i18n/en.js";
-import { DEFAULT_LANGUAGES, packFor, useWords } from "../i18n/index.js";
+import { DEFAULT_LANGUAGES, packFor, useLanguage, useWords } from "../i18n/index.js";
 import {
   messengersOf,
   namedServicesOf,
@@ -48,7 +49,7 @@ import { Icon } from "./icon.js";
 import { Picker } from "./picker.js";
 import { POPOVERS, useListPopover } from "./popover.js";
 import { peopleSearch } from "./searches.js";
-import { Button, PersonChip, PersonOption, personName } from "./ui.js";
+import { Button, formatBytes, Meter, PersonChip, PersonOption, personName } from "./ui.js";
 
 // The workspace's own settings (ADR-0035), as an administrator keeps them on the Settings page:
 // read by everyone, so that a member knows what the board shows them; changed on a form of
@@ -271,6 +272,49 @@ export function WorkspaceSettingsView(props: WorkspaceSettingsViewProps) {
         <dd>{said("contact", "policyLink")}</dd>
       </div>
     </dl>
+  );
+}
+
+/** What a count of one of the workspace's bounds reads as: bytes as a size, the rest as a number of the page's language. */
+function usageFigure(bound: string, value: number, tag: string): string {
+  return bound === "storedBytes" ? formatBytes(value) : new Intl.NumberFormat(tag).format(value);
+}
+
+/**
+ * What the workspace holds against what it may (ADR-0365), for an administrator: a row a thing
+ * counted, with its bound and how near it stands where the deployment set one, and what there
+ * is alone where it set none. Nothing here says what a bound costs or how one is raised: that is
+ * between the workspace and whoever runs the console.
+ */
+export function WorkspaceUsageView(props: { readonly usage: RestWorkspaceUsage }) {
+  const words = useWords().settings.usage;
+  const { tag } = useLanguage();
+  const names: Readonly<Record<string, string>> = words.bounds;
+  // A thing a later console counts is shown by the name it was sent under.
+  const nameOf = (bound: string): string =>
+    Object.hasOwn(names, bound) ? (names[bound] ?? bound) : bound;
+  const full = props.usage.items.some((item) => item.limit !== null && item.used >= item.limit);
+  return (
+    <div className="sc-usage">
+      {props.usage.items.map((item) => {
+        const used = usageFigure(item.bound, item.used, tag);
+        if (item.limit === null) {
+          return <Meter key={item.bound} label={nameOf(item.bound)} figure={used} />;
+        }
+        const at = item.used >= item.limit;
+        return (
+          <Meter
+            key={item.bound}
+            label={nameOf(item.bound)}
+            share={item.limit === 0 ? 1 : item.used / item.limit}
+            figure={words.of(used, usageFigure(item.bound, item.limit, tag))}
+            note={at ? words.full : item.near ? words.near : undefined}
+            tone={at ? "danger" : item.near ? "warning" : undefined}
+          />
+        );
+      })}
+      {full && <p className="sc-settings-hint">{words.fullNote}</p>}
+    </div>
   );
 }
 

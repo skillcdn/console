@@ -59,6 +59,9 @@ function rowOf(slug: string, over: Partial<WorkspaceRow> = {}): WorkspaceRow {
     migratedAt: null,
     createdAt: new Date(0),
     lastActiveAt: null,
+    limitSet: null,
+    limits: null,
+    limitsUntil: null,
     ...over,
   };
 }
@@ -774,6 +777,9 @@ describe("a change of the registry", () => {
       { name: "Acme, renamed" },
       { blobPrefix: "w/elsewhere/" },
       { databaseName: `cw_${randomBytes(8).toString("hex")}` },
+      { limitSet: "small" },
+      { limits: { people: 5 } },
+      { limitsUntil: new Date(9) },
     ] satisfies Partial<WorkspaceRow>[]) {
       const { units, builds } = unitsOf();
       const acme = rowOf("acme");

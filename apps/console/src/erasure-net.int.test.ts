@@ -17,6 +17,7 @@ import { createPgBlobStore } from "./adapters/pg-blob-store.js";
 import { drizzleOf } from "./db/client.js";
 import { people } from "./db/schema.js";
 import { Archivist } from "./jobs/archivist.js";
+import { BoundsWatch } from "./jobs/bounds-watch.js";
 import { Eraser } from "./jobs/eraser.js";
 import { OrganizationSync } from "./jobs/organization-sync.js";
 import { RunCloser } from "./jobs/run-closer.js";
@@ -24,6 +25,7 @@ import { RunnerWatch } from "./jobs/runner-watch.js";
 import { PluginDispatcher } from "./plugins/dispatcher.js";
 import { PluginScheduler } from "./plugins/scheduler.js";
 import { PackError } from "./ports/skill-source.js";
+import { quotasOf } from "./quotas.js";
 import { type As, apiOf, bearer, wakesOf } from "./testing/api.js";
 import { columnsSaying, occurrences } from "./testing/everything.js";
 import { createFixtureDirectory } from "./testing/fixture-directory.js";
@@ -364,6 +366,10 @@ async function runJobs(): Promise<string[]> {
   await job("jobs/archivist.ts", () => new Archivist({ ...common, afterDays: 1 }).sweep());
   await job("jobs/eraser.ts", () =>
     new Eraser({ ...common, blobs: async () => createPgBlobStore(h.database) }).sweep(),
+  );
+  // One bound is at what the workspace holds already, so that this pass has something to tell.
+  await job("jobs/bounds-watch.ts", () =>
+    new BoundsWatch({ ...common, workspaceId, quotas: quotasOf({ people: 1 }) }).sweep(),
   );
   await job("jobs/organization-sync.ts", () =>
     new OrganizationSync({ ...common, organization, workspaceId }).sync(),

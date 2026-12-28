@@ -146,6 +146,9 @@ const row = (over: Partial<WorkspaceRow>): WorkspaceRow => ({
   migratedAt: null,
   createdAt: new Date(0),
   lastActiveAt: null,
+  limitSet: null,
+  limits: null,
+  limitsUntil: null,
   ...over,
 });
 

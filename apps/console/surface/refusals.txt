@@ -176,4 +176,8 @@ workspace.keeper_not_found 400
 workspace.pack_connect_refused 400
 workspace.pack_token_refused 400
 workspace.suspended 403
+workspace.too_many_agents 409
+workspace.too_many_bytes 409
+workspace.too_many_people 409
+workspace.too_many_plugins 409
 workspace.unavailable 503

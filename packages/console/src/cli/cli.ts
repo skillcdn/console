@@ -289,6 +289,7 @@ import {
   formatWork,
   formatWorkspace,
   formatWorkspacePublic,
+  formatWorkspaceUsage,
   formatWriterLine,
   gathersWhere,
   type KeeperCalled,
@@ -10855,6 +10856,17 @@ const workspace: Command = async (args, io) => {
     await rememberZone(io, session, me.workspace.timeZone ?? undefined);
     const keeper = session.json ? undefined : await keeperOf(session, me.workspace);
     answer(io, session, me.workspace, () => formatWorkspace(me.workspace, keeper));
+    return EXIT.ok;
+  }
+  if (verb === "usage") {
+    // What the workspace holds against what it may (ADR-0365): an administrator's to read.
+    const { values, positionals } = parse(rest, {});
+    if (positionals.length > 0) {
+      throw misuse("What the workspace holds takes no name: console workspace usage");
+    }
+    const session = await open(io, values);
+    const usage = await session.client.workspaceUsage();
+    answer(io, session, usage, () => formatWorkspaceUsage(usage));
     return EXIT.ok;
   }
   if (verb === "pack-keeper") {

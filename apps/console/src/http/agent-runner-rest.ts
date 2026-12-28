@@ -95,11 +95,13 @@ import type { Plugins } from "../plugins/registry.js";
 import type { BlobStore } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
 import type { Previews } from "../previews/previews.js";
+import type { Quotas } from "../quotas.js";
 import { statusOf } from "../refusals.js";
 import { createAgentGuards } from "./agent-guards.js";
 import { reportWithheld } from "./agent-report.js";
 import { errorBody } from "./app.js";
 import { type Access, type AccessCaller, foreignOrigin, signInRequired } from "./auth.js";
+import { tooManyStreams } from "./feed-refusals.js";
 import { type SentForm, takesForm } from "./form.js";
 import {
   downloadResponse,
@@ -111,7 +113,6 @@ import type { LiveFeed } from "./live-feed.js";
 import { previewAsked, previewQuery, previewResponse, readOnce } from "./preview-response.js";
 import { type Problem, problemOf } from "./problem.js";
 import { askedOf, takes } from "./query.js";
-import { type Quotas, tooManyStreams } from "./quotas.js";
 import type { AppEnv } from "./request-context.js";
 import { restPerson } from "./rest-shapes.js";
 import { tells } from "./stream.js";

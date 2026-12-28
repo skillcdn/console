@@ -306,6 +306,7 @@ entry ./api
 ./api WAKE_SOURCE_REASONS
 ./api WAKE_SOURCE_STATES
 ./api WEEK_STARTS
+./api WORKSPACE_BOUNDS
 ./api WRITER_HOWS
 ./api addedRulesOf
 ./api agentAddressOf
@@ -663,6 +664,7 @@ entry ./api
 ./api restWorkspaceSchema
 ./api restWorkspaceServiceSchema
 ./api restWorkspaceServicesSchema
+./api restWorkspaceUsageSchema
 ./api restWriterSchema
 ./api restWritersInputSchema
 ./api restWritersSchema
@@ -1030,6 +1032,7 @@ entry ./api
 ./api type RestWorkspacePatch
 ./api type RestWorkspaceService
 ./api type RestWorkspaceServices
+./api type RestWorkspaceUsage
 ./api type RestWriter
 ./api type RestWriters
 ./api type RestWritersInput
@@ -1080,6 +1083,7 @@ entry ./api
 ./api type WakeSourceReason
 ./api type WakeSourceState
 ./api type WeekStart
+./api type WorkspaceBound
 ./api unseenSince
 ./api usageDrawnOn
 ./api usageLimitWindow

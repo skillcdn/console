@@ -52,6 +52,9 @@ function rowOf(config: WorkspacesConfig, slug: string) {
     databaseUrlSealed: null,
     secretSealed: keys.secretSealed,
     secretPreviousSealed: null,
+    limitSet: null,
+    limits: null,
+    limitsUntil: null,
     password: keys.databasePassword,
   };
 }

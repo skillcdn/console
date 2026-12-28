@@ -667,6 +667,7 @@ export {
   type RestWorkspacePatch,
   type RestWorkspaceService,
   type RestWorkspaceServices,
+  type RestWorkspaceUsage,
   type RestWriter,
   type RestWriters,
   type RestWritersInput,
@@ -885,6 +886,7 @@ export {
   restWorkspaceSchema,
   restWorkspaceServiceSchema,
   restWorkspaceServicesSchema,
+  restWorkspaceUsageSchema,
   restWriterSchema,
   restWritersInputSchema,
   restWritersSchema,
@@ -1058,6 +1060,8 @@ export {
   type WakeSourceState,
   WEEK_STARTS,
   type WeekStart,
+  WORKSPACE_BOUNDS,
+  type WorkspaceBound,
   WRITER_HOWS,
 } from "./vocabulary.js";
 export { type WakePart, wakePartsOf, wakeTextOf } from "./wake-text.js";

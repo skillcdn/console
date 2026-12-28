@@ -286,6 +286,7 @@ GET /api/v1/plugins/:key/events ?kind = "team.member_added"
 GET /api/v1/plugins/:key/events ?kind = "team.member_removed"
 GET /api/v1/plugins/:key/events ?kind = "team.removed"
 GET /api/v1/plugins/:key/events ?kind = "team.renamed"
+GET /api/v1/plugins/:key/events ?kind = "workspace.bound_near"
 GET /api/v1/plugins/:key/events ?kind = "workspace.directory_changed"
 GET /api/v1/plugins/:key/events ?kind = "workspace.updated"
 GET /api/v1/plugins/:key/events ?limit
@@ -687,6 +688,7 @@ GET /api/v1/workspace/skills/rows ?limit at least 1
 GET /api/v1/workspace/skills/rows ?limit at most 5000
 GET /api/v1/workspace/skills/rows ?path
 GET /api/v1/workspace/skills/rows ?path at most 500 characters
+GET /api/v1/workspace/usage
 GET /auth/gh/callback
 GET /auth/google/callback
 GET /healthz

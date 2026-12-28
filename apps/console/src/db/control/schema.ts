@@ -68,6 +68,15 @@ export const controlWorkspaces = pgTable(
      */
     adoptedFrom: text(),
     state: text({ enum: WORKSPACE_STATES }).notNull(),
+    /**
+     * What it is held to (ADR-0365): the set of the deployment's `WORKSPACE_LIMIT_SETS` it is in,
+     * by the name the operator gave that set, null for the one called `default`; bounds of its
+     * own beyond that set, by the names a set says them with, null for none; and until when those
+     * hold, null for without end. Numbers and a name: nothing of what a set costs or who pays.
+     */
+    limitSet: text(),
+    limits: jsonb().$type<Record<string, number>>(),
+    limitsUntil: instant(),
     /** The last migration of the board's schema applied to its database, and when; null until the first. */
     schemaVersion: text(),
     migratedAt: instant(),

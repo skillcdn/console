@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { type RestWorkspace, SERVICE_KINDS, serviceShapeOf } from "../api.js";
 import { DEFAULT_LANGUAGES, ENGLISH, KOREAN } from "../i18n/index.js";
 import { servicesAnswerOf } from "../services.js";
-import { drawn, drawnIn, nothing } from "../testing/drawing.js";
+import { drawn, drawnIn, metersOf, nothing, textOf } from "../testing/drawing.js";
 import {
   deviceTimeZone,
   type MessengerSlot,
@@ -19,6 +19,7 @@ import {
   WorkspaceServicesView,
   WorkspaceSettingsForm,
   WorkspaceSettingsView,
+  WorkspaceUsageView,
   workspaceLinesPatch,
   workspaceLineWords,
   workspaceServicesHeld,
@@ -52,6 +53,71 @@ describe("the workspace's settings", () => {
       { name: "Asia/Tokyo", offset: "UTC+09:00" },
     ]);
     expect(offsetOf("Nowhere/Nothing", at)).toBeUndefined();
+  });
+
+  describe("what the workspace holds (ADR-0365)", () => {
+    const usage = {
+      items: [
+        { bound: "projects", used: 12, limit: 500, near: false },
+        { bound: "people", used: 4, limit: 5, near: true },
+        { bound: "agentAccounts", used: 3, limit: 3, near: true },
+        { bound: "storedBytes", used: 5 * 1024 * 1024, limit: null, near: false },
+        { bound: "plugins", used: 1200, limit: null, near: false },
+      ],
+    };
+
+    it("draws a row a thing: its bound and how near it stands where one is set, what there is alone where none", () => {
+      const html = drawn(<WorkspaceUsageView usage={usage} />);
+      expect(metersOf(html)).toEqual([
+        "Projects · 12 of 500 [3%]",
+        "People · Nearly full · 4 of 5 [80%] near",
+        "Agent accounts · Full · 3 of 3 [100%] full",
+        "Files · 5.0 MB",
+        "Plugins that are on · 1,200",
+      ]);
+      expect(textOf(html)).toContain(
+        "Where one is full, nothing more of it is added until some is removed.",
+      );
+    });
+
+    it("says nothing of a bound that is full where none is, and nothing of what a bound costs", () => {
+      const roomy = drawn(
+        <WorkspaceUsageView usage={{ items: usage.items.filter((item) => item.used !== 3) }} />,
+      );
+      expect(textOf(roomy)).not.toContain("Where one is full");
+      for (const pack of [ENGLISH, KOREAN]) {
+        const said = textOf(drawnIn(pack, <WorkspaceUsageView usage={usage} />)).toLowerCase();
+        for (const word of ["plan", "price", "upgrade", "pay", "요금", "결제", "업그레이드"]) {
+          expect(said, word).not.toContain(word);
+        }
+      }
+      expect(drawn(<WorkspaceUsageView usage={usage} />)).not.toContain("<a ");
+    });
+
+    it("draws it in Korean, the bound before what there is", () => {
+      expect(metersOf(drawnIn(KOREAN, <WorkspaceUsageView usage={usage} />)).slice(0, 3)).toEqual([
+        "프로젝트 · 500 중 12 [3%]",
+        "사람 · 거의 참 · 5 중 4 [80%] near",
+        "에이전트 계정 · 가득 참 · 3 중 3 [100%] full",
+      ]);
+    });
+
+    it("shows what a later console counts by the name it was sent under, and a bound of nothing as full", () => {
+      const html = drawn(
+        <WorkspaceUsageView
+          usage={{
+            items: [
+              { bound: "constructor", used: 2, limit: null, near: false },
+              { bound: "plugins", used: 0, limit: 0, near: true },
+            ],
+          }}
+        />,
+      );
+      expect(metersOf(html)).toEqual([
+        "constructor · 2",
+        "Plugins that are on · Full · 0 of 0 [100%] full",
+      ]);
+    });
   });
 
   describe("the services its agents work with (ADR-0089)", () => {

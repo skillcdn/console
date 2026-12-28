@@ -54,6 +54,7 @@ import {
   type RestToken,
   type RestTokenCreated,
   type RestWorkBrief,
+  type RestWorkspaceUsage,
   RULES_PATH,
   RULES_TITLE,
   type TaskState,
@@ -166,6 +167,7 @@ import {
   WorkspaceSettingsForm,
   WorkspaceSettingsView,
   WorkspaceSkillsForm,
+  WorkspaceUsageView,
   weekStartOf,
 } from "./components/workspace.js";
 import { ConnectPage } from "./connect-page.js";
@@ -3189,6 +3191,29 @@ function WorkspaceSettingsPage(props: {
       });
     return () => controller.abort();
   }, [data.actions, administrator, form]);
+  // What the workspace holds against what it may (ADR-0365): an administrator's to read.
+  const [usage, setUsage] = useState<RestWorkspaceUsage | undefined>(undefined);
+  const [usageUnread, setUsageUnread] = useState<Unread>();
+  useEffect(() => {
+    if (!administrator || form !== undefined) {
+      return;
+    }
+    const controller = new AbortController();
+    data.actions
+      .workspaceUsage(controller.signal)
+      .then((found) => {
+        if (!controller.signal.aborted) {
+          setUsage(found);
+          setUsageUnread(undefined);
+        }
+      })
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted) {
+          setUsageUnread({ failure });
+        }
+      });
+    return () => controller.abort();
+  }, [data.actions, administrator, form]);
   const workspace = data.me?.workspace;
   const skills = workspace?.skills;
   const [rules, setRules] = useState<RestRules | undefined>(undefined);
@@ -3519,6 +3544,23 @@ function WorkspaceSettingsPage(props: {
             }
           />
         )}
+      {administrator && (
+        <section className="sc-panel" aria-label={words.settings.usage.title}>
+          <h2 className="sc-section-title">{words.settings.usage.title}</h2>
+          <p className="sc-settings-hint">{words.settings.usage.intro}</p>
+          <ReadPart
+            value={usage}
+            problem={
+              usageUnread === undefined
+                ? undefined
+                : errorWords(usageUnread.failure, words.settings.usage.notLoaded, words)
+            }
+            loading={words.settings.usage.loading}
+          >
+            {(read) => <WorkspaceUsageView usage={read} />}
+          </ReadPart>
+        </section>
+      )}
       <section className="sc-panel" aria-label={words.rules.title}>
         <h2 className="sc-section-title">{words.rules.title}</h2>
         <ReadPart value={rules} problem={rulesProblem} loading={words.rules.loading}>
@@ -4355,8 +4397,8 @@ function NotificationsBell(props: {
   /** Where what a notification is of is read: the task, the decision, the agent account, the settings. */
   const hrefOf = (notification: RestNotification): string | undefined => {
     const { event, project } = notification;
-    if (event.kind === "workspace.directory_changed") {
-      // How who is in is read is on the workspace's settings (ADR-0243).
+    if (event.kind === "workspace.directory_changed" || event.kind === "workspace.bound_near") {
+      // How who is in is read (ADR-0243) and what the workspace holds (ADR-0365) are on its settings.
       return PATHS.settings;
     }
     if (event.kind === "plugin.notified") {

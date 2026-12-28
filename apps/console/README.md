@@ -534,6 +534,7 @@ Some tables need more than their row:
 - `workspaces`: `next_task_number` is what tasks were numbered by before projects: unused since, and still there until a migration of its own drops it (expand, then contract).
   `admins_listed_at`: when the logins of `ADMINS`, a setting given up, that nobody had signed in with were listed as administrators, once, or null ([ADR-0244](../../docs/adr/workspace.md)).
   `members_synced_at`: when the organization at the git host was last read whole ([ADR-0022](../../docs/adr/workspace.md)), or null.
+  `bounds_near`: which of what the workspace holds stood at four fifths of its bound, or over, when the worker last counted, by name, so that each crossing is told once whichever worker counts ([ADR-0365](../../docs/adr/workspaces.md)).
   `people_visibility`: who sees whom on the People page ([ADR-0035](../../docs/adr/workspace.md)), `everyone` or `shared_projects` (checked); `week_start`, the day the calendars begin a week on, `auto`, `monday` or `sunday` (checked); `time_zone`, an IANA name the command prints moments in, or null.
   `handle` and `domain`: the organization's short name and its mail and web domain, or null, and `services`: what its agents work with, each a kind and a few short parameters as JSON read by schema on the way in, no secret among them: `identity`, `git`, and `messengers`, a list ([ADR-0089, ADR-0324](../../docs/adr/agent-accounts.md)).
   A row written before the list holds one `messenger` in its place, which is read as the list of that one and written as a list at the next change of a service; no migration rewrites it.
@@ -797,5 +798,6 @@ Where a deployment holds several workspaces ([ADR-0363](../../docs/adr/workspace
   `adopted_from` is what the database of such a console was called before it had the workspace's name; null for a workspace made here ([ADR-0370](../../docs/adr/workspaces.md)).
   `state` is `making` until everything of it was made, or taken in, and read back, then `active`; `suspended` while it is kept and changed by nobody, and `deleting` while it is taken away.
   `schema_version` and `migrated_at` are the board's migration last applied to its database, written at its making and by each rollout that brought it further ([ADR-0369](../../docs/adr/workspaces.md)).
+  `limit_set` names the set of bounds the workspace is held to, null for the deployment's `default`; `limits` holds bounds of its own over that set's, by the names of the console's quotas, and `limits_until` the moment they end, null for without end ([ADR-0365](../../docs/adr/workspaces.md)); written by `admin workspace limits` alone, and read by a schema: what does not read gives nothing.
 - `operator_audit`: a trigger refuses every update, delete and truncate, its owner's and a superuser's alike.
   `workspace_id` references nothing, since the record outlives its workspace; `operator_id` is null for an act run from the image's `admin` role; `detail` never holds a secret or a login.

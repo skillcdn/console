@@ -16,6 +16,11 @@ export interface AdmissionOptions {
   readonly membership: Membership;
   readonly clock: Clock;
   readonly logger: Logger;
+  /**
+   * How many people, and how many agent accounts, the workspace holds at most (ADR-0365), read
+   * as each sign-in is decided; unbounded where left out.
+   */
+  readonly atMost?: (() => { readonly people: number; readonly agentAccounts: number }) | undefined;
 }
 
 /**
@@ -53,8 +58,17 @@ export async function admitAccount(
     // where the organization read here vouched for that login at this very sign-in, and
     // where no organization is read at this provider, since then nothing can vouch.
     bindsByLogin: !membership.readsOrganizationAt(provider) || admission.source === "organization",
+    atMost: options.atMost?.(),
     now: clock.now(),
   });
+  if (saved === "full") {
+    // Said in the log and on the usage page; the person is told what anyone not let in is.
+    logger.info(
+      { provider },
+      "a sign-in was refused: the workspace holds as many members as it may",
+    );
+    return "refused";
+  }
   if (saved === "deactivated") {
     logger.info({ login: account.login, provider }, "a sign-in was refused: deactivated");
     return "refused";

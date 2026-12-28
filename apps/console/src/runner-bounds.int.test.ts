@@ -14,8 +14,8 @@ import { pino } from "pino";
 import { beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { workspaces } from "./db/schema.js";
-import { DEFAULT_QUOTAS } from "./http/quotas.js";
 import { BoardWakes } from "./jobs/board-wakes.js";
+import { DEFAULT_QUOTAS } from "./quotas.js";
 import { apiOf, bearer, boardOf, errorOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 

@@ -79,6 +79,7 @@ A variable that is set to an empty value counts as unset; a value that does not 
 | `RUN_ENDED_AFTER_HOURS` | `worker` (`api` with `WORKER_IN_PROCESS`) | no | no | Default `12`. How many hours a run goes unheard, and not waiting for an answer, before the console ends it as abandoned ([ADR-0041](../docs/adr/runs-and-reviews.md)), so that an agent closed with its terminal leaves no run open for ever. `0` never ends a run. |
 | `TRANSCRIPT_PUT_AWAY_AFTER_DAYS` | `worker` (`api` with `WORKER_IN_PROCESS`) | no | no | Default `30`. How many days after the last session of a month of the transcript ended, and the month itself, the console puts the month away ([ADR-0230](../docs/adr/transcript-and-usage.md); [The transcript of a month that is past](#the-transcript-of-a-month-that-is-past)): its partitions detached and kept in the database. |
 | `PROJECT_FILE_BYTES_AT_MOST` | `api` | no | no | The most bytes the files of one project may hold together, handed in by runs, put in comments and on decisions and attached to pages, each counted by its size: one more is refused (`project.too_many_bytes`) before any byte is kept, and nothing is deleted on its own. Unset: no bound. For [a shared console](#a-shared-console). |
+| `WORKSPACE_LIMIT_SETS` | all | no | no | Named sets of bounds on what a workspace holds as a whole, as a JSON object: [What a workspace may hold](#what-a-workspace-may-hold). One that does not read stops the process at boot. Unset: no set, and nothing bounded that was not before. |
 | `PUBLIC_URL` | `api`, `worker` | no | no | The origin people use, such as `https://console.example.com`, without a path. Required for signing in: it is where a provider sends people back, what the session cookie is bound to, and what requests that change something must come from. See [Signing in](#signing-in). |
 | `GITHUB_CLIENT_ID` | `api`, `worker` | no | no | The client id of the GitHub OAuth app (or GitHub App) people sign in through. With `GITHUB_CLIENT_SECRET`: both or neither. |
 | `GITHUB_CLIENT_SECRET` | `api`, `worker` | no | **yes** | Its client secret. |
@@ -685,6 +686,39 @@ None is on by default: a console of one organization needs none of them.
   Say so in the privacy policy.
 - **Pictures from elsewhere** are fetched by the console ([ADR-0048](../docs/adr/documents-and-files.md)), so that a page shows no reader's address to an origin outside; nothing to set, but outbound HTTPS to public addresses must be open where the pictures are wanted, and closed, a page shows the picture's words instead.
 
+## What a workspace may hold
+
+A deployment may bound what a workspace holds as a whole, beside the bounds the package holds every console to ([ADR-0365](../docs/adr/workspaces.md)).
+It is optional: unset, nothing is bounded that was not before.
+
+`WORKSPACE_LIMIT_SETS` is a JSON object of named sets, each an object of bounds:
+
+```json
+{
+  "default": { "people": 25, "agentAccounts": 10 },
+  "small": { "people": 5, "agentAccounts": 2, "storedBytes": 1073741824, "plugins": 2 },
+  "large": { "people": 200, "storedBytes": 107374182400 }
+}
+```
+
+- **The names** are the deployment's own: lowercase letters, digits and hyphens, a letter first, forty characters and fifty sets at most.
+  The console knows one, `default`: it holds for a console over its one database, and for a workspace that names no set.
+  No other name means anything to the console but the numbers under it, and a set is whole: what `default` says is not laid under another set.
+- **The bounds** a set may say are whole numbers from 0, and a bound left out is none:
+  `people`, the people who are in; `agentAccounts`, the agent accounts that are in; `storedBytes`, the bytes the files of every project hold together, each file counted as `PROJECT_FILE_BYTES_AT_MOST` counts it; `plugins`, the plugins that are on.
+  A set may also narrow a bound the package publishes, by its name among the console's quotas (`projectsPerWorkspace`, `tasksPerProject` and the others), and `fileBytesPerProject`, which then stands in place of `PROJECT_FILE_BYTES_AT_MOST`.
+  It never widens one: a number above the package's own stops the process at boot, as does a name that is no bound, with the set and the rule and never a value.
+- **At a bound** only the request that would add one more is refused, `409` with a code that says which ([the refusals](../docs/specs/rest/refusals.md)): a new member's sign-in, taking someone back in, a new agent account, a file, a plugin turned on.
+  A sign-in refused so is logged as `a sign-in was refused: the workspace holds as many members as it may`.
+  Nothing that exists is taken away where a bound is narrowed under what a workspace holds, and no read, export or removal is ever refused by one.
+  Where an organization at the git host is read for who is in, a member it takes back in is taken back whatever the bound: the reading repeats what the organization says.
+- **At four fifths** of a bound the workspace's administrators are told, once each time it is crossed, and again only after it fell back under.
+  The `worker` counts every five minutes, so the word comes within that; the package's own bound on projects is counted the same on every console.
+  An administrator reads what the workspace holds against what it may on its Settings page, with `console workspace usage` and at `GET /api/v1/workspace/usage`.
+- **What is counted** is counted in the workspace's own database by the request that would add.
+  The bytes are counted once a minute in each `api` process and added to between two counts: several processes may pass the bound by what the others kept within that minute.
+  A plugin is counted before it is turned on and under no lock: two administrators turning one on at the same moment may pass the bound by one.
+
 ## Several workspaces
 
 One deployment may hold several workspaces, each a console of its own with its own people, board and files, where an operator serves more than one organization from one installation ([ADR-0363](../docs/adr/workspaces.md), [ADR-0364](../docs/adr/workspaces.md)).
@@ -773,6 +807,13 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   A line of what does not hold names the workspace and its database, and ends with the statements that mend it, where any do.
   Run them as the user the line says, connected to the database it says; where it says neither, as the control database's user, or as a superuser where the server refuses that one.
   A role given to another is taken back with the statement as it stands: it names who gave it, and without that name the server only warns, and takes nothing back.
+- **`admin workspace limits <slug>`** says what a workspace is held to ([What a workspace may hold](#what-a-workspace-may-hold)), and with flags changes it.
+  `--set <name>` puts it in a set the setting names, `none` for `default`; a name the setting does not hold is refused, with the names it holds.
+  `--limit <bound>=<number>`, once for each bound, gives it bounds of its own over its set's, and adds to those it has; `--clear` takes them away first.
+  `--until <day>` ends them at the end of that day by the universal clock, as `2027-03-31`, or at a moment as ISO 8601 writes one; `none` holds them without end, which is how they are held unless said.
+  A process reads a change within a minute, as it reads every change of the registry; bounds of its own that end, end by the clock in a process that never reads the row again.
+  A workspace whose row names a set the setting holds no more is held to `default` and never refused: `admin workspace check` says it under `to know:`, and `admin workspace list` names the set of a workspace that is in one.
+  Each change is written to the operator's record with the names of what changed, and no number.
 - **`admin workspace suspend <slug>`** keeps a workspace as it is: whoever is in it reads it, nothing in it is changed, no agent is woken and no job runs, once every process has read the registry again, within a minute.
   **`admin workspace resume <slug>`** serves it again.
   Said of one that stands so already, either changes nothing and ends with `0`.

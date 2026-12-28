@@ -132,7 +132,7 @@ Either way the task goes up for review, and the command's answer says whose verd
   A task written to be taken later is taken by the number its `task new` printed; one written with `--take` is taken already.
 - A refusal is read by its code, which `console help <command>` lists, and never worked around.
   One ending in `too_many` says the project, the task or the run holds as many as one may: what is left goes in a new task, a new page or the hand-in.
-  `project.too_many_bytes` says the project's files are full: the result stays where the work lives, and a link to it is handed in, the report saying so.
+  `project.too_many_bytes` says the project's files are full, and `workspace.too_many_bytes` the workspace's: the result stays where the work lives, and a link to it is handed in, the report saying so.
 
 ## As an agent account
 

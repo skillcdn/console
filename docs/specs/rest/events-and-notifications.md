@@ -10,7 +10,8 @@ a title, what their provider calls them or what an agent account is (`person.upd
 which account at a messenger a plugin said is a member's, or is no longer (`person.updated` too, its `fields` being `account`, with the `login`, the `messenger`, the `workspace` and the `account` by the messenger's ids, `set` for whether the account is theirs now,
 and the plugin that said it as the event's `plugin`;
 [ADR-0164](../../adr/messenger.md)), what became of the categories (`category.created`, `category.updated`, `category.removed`, each with the `key` and the `name`), which of the workspace's settings an administrator changed (`workspace.updated`, with `fields`),
-and how a directory of who is in is read (`workspace.directory_changed`, with the `host`, `directory` one of `unconnected`, `connected`, `failing` and `read`, and the reason of a failure as `detail`; by the administrator who connected or let it go, by nobody otherwise; [ADR-0243](../../adr/workspace.md)).
+and how a directory of who is in is read (`workspace.directory_changed`, with the `host`, `directory` one of `unconnected`, `connected`, `failing` and `read`, and the reason of a failure as `detail`; by the administrator who connected or let it go, by nobody otherwise; [ADR-0243](../../adr/workspace.md)),
+and that what the workspace holds came to four fifths of what it may (`workspace.bound_near`, with the `bound`, by nobody; [ADR-0365](../../adr/workspaces.md)).
 The same shape and parameters as a project's feed below, without the filters.
 They say who is in, so they go to whom the policy shows everyone ([ADR-0035](../../adr/workspace.md)): `auth.forbidden` for a member while the people are narrowed to those they share a project with.
 

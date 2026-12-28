@@ -101,6 +101,27 @@ const SENTENCES: [EventKind, Data, string, string?][] = [
     { directory: "failing", detail: "revoked", host: "gh" },
     "lost the grant to read the organization at GitHub, which is to be connected again",
   ],
+  [
+    "workspace.bound_near",
+    { bound: "people" },
+    "found that the workspace holds nearly as many people as it may",
+  ],
+  [
+    "workspace.bound_near",
+    { bound: "storedBytes" },
+    "found that the workspace holds nearly as many bytes of files as it may",
+  ],
+  // A bound a later console names is said by its name, whatever the name.
+  [
+    "workspace.bound_near",
+    { bound: "seats" },
+    "found that the workspace holds nearly as many seats as it may",
+  ],
+  [
+    "workspace.bound_near",
+    { bound: "constructor" },
+    "found that the workspace holds nearly as many constructor as it may",
+  ],
   ["category.created", { name: "Design" }, "made the category Design"],
   [
     "category.updated",

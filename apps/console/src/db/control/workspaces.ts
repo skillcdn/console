@@ -332,6 +332,38 @@ export async function forgetWorkspaceSecretBefore(
 }
 
 /**
+ * What a workspace is held to, changed only in what is said (ADR-0365): the set it is in, `null`
+ * for the deployment's `default`; the bounds of its own, `null` for none; and until when those
+ * hold, `null` for without end. Told with its commit, so that whoever serves the workspace reads
+ * its row again.
+ */
+export async function setWorkspaceLimits(
+  control: ControlDatabase,
+  id: string,
+  said: {
+    readonly limitSet?: string | null;
+    readonly limits?: Readonly<Record<string, number>> | null;
+    readonly limitsUntil?: Date | null;
+  },
+): Promise<WorkspaceRow | undefined> {
+  return controlDrizzleOf(control).transaction(async (tx) => {
+    const [row] = await tx
+      .update(controlWorkspaces)
+      .set({
+        ...(said.limitSet === undefined ? {} : { limitSet: said.limitSet }),
+        ...(said.limits === undefined ? {} : { limits: said.limits }),
+        ...(said.limitsUntil === undefined ? {} : { limitsUntil: said.limitsUntil }),
+      })
+      .where(eq(controlWorkspaces.id, id))
+      .returning();
+    if (row !== undefined) {
+      await told(tx, id);
+    }
+    return row;
+  });
+}
+
+/**
  * Moves a workspace from one of the states named to another, and writes what the operator's
  * record says of it with the row or not at all. Answers whether it moved: one that stands
  * otherwise by now is left as it is, and nothing is written.

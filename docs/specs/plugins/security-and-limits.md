@@ -94,6 +94,7 @@ An `api` call between plugins is a line there too, with the plugin called, the n
 | 409 | `plugin.conflict` | the record moved on since `baseVersion`, or since the update read it |
 | 409 | `plugin.secret_unset` | a call that uses a secret with no value to use: never set, forgotten, past its expiry, or sealed under a key this deployment no longer has; `data.secret` is the setting's name |
 | 409 | `plugin.needs_consent` | enabling, or a call, before the capabilities are consented to |
+| 409 | `workspace.too_many_plugins` | enabling one plugin more than the deployment lets the workspace have on ([deploy/README.md](../../../deploy/README.md#what-a-workspace-may-hold)); a plugin that is on is enabled again whatever the bound |
 | 409 | `plugin.requires` | a required plugin is not enabled or not in range |
 | 409 | `plugin.required_by` | another enabled plugin requires this one |
 | 429 | `plugin.rate_limited` | more webhook or outbound requests than the bound |

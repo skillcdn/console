@@ -351,6 +351,7 @@ export const en = {
     "project.too_many": "The workspace has as many projects as it can hold.",
     "project.too_many_bytes": "The project's files have used up the room it has.",
     "request.invalid": "Check what you entered and try again.",
+    "request.limited": "Too many requests in a short time. Try again in a moment.",
     "request.too_large": "That is too large to send.",
     "run.not_found": "The run was not found.",
     "run.not_yours": "This run is another person's.",
@@ -382,6 +383,10 @@ export const en = {
     "workspace.pack_token_refused": "SkillCDN doesn't serve the pack to this token.",
     "workspace.suspended":
       "This workspace is suspended: it can be read, and nothing in it can be changed.",
+    "workspace.too_many_agents": "The workspace has as many agent accounts as it can hold.",
+    "workspace.too_many_bytes": "The workspace's files have used up the room it has.",
+    "workspace.too_many_people": "The workspace has as many people as it can hold.",
+    "workspace.too_many_plugins": "The workspace has as many plugins on as it can hold.",
     "workspace.unavailable": "This workspace cannot be reached for now. Try again shortly.",
   },
   nav: {
@@ -1587,6 +1592,24 @@ export const en = {
     noSkillsAddress: "No address: each project names its own, or has none.",
     skillsFromConfiguration:
       "Set by whoever runs the console, in its configuration: the deployment the skills are read through, and the organization's address.",
+    usage: {
+      title: "What the workspace holds",
+      intro:
+        "What is in this workspace now, and how much of each it may hold where whoever runs the console set a bound.",
+      loading: "Reading what the workspace holds",
+      notLoaded: "What the workspace holds could not be read.",
+      bounds: {
+        projects: "Projects",
+        people: "People",
+        agentAccounts: "Agent accounts",
+        storedBytes: "Files",
+        plugins: "Plugins that are on",
+      },
+      of: (used: string, limit: string) => `${used} of ${limit}`,
+      near: "Nearly full",
+      full: "Full",
+      fullNote: "Where one is full, nothing more of it is added until some is removed.",
+    },
     directory: {
       title: "Who is in",
       intro:
@@ -1950,6 +1973,16 @@ export const en = {
       directoryRead: (directory: string) => `read ${directory} again`,
       theOrganization: "the organization at GitHub",
       theWorkspace: "the Google Workspace directory",
+      /** What the workspace holds came near what it may (ADR-0365): which, by its name here. */
+      boundNear: (bound: string) =>
+        `found that the workspace holds nearly as many ${bound} as it may`,
+      bounds: {
+        projects: "projects",
+        people: "people",
+        agentAccounts: "agent accounts",
+        storedBytes: "bytes of files",
+        plugins: "plugins turned on",
+      },
       teamCreated: (team: string) => `made the team ${team}`,
       teamRenamed: (from: string, team: string) => `renamed the team ${from} to ${team}`,
       teamRemoved: (team: string) => `deleted the team ${team}`,

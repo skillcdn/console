@@ -14,10 +14,9 @@ import {
   MAX_STREAMS_PER_PERSON,
   MAX_TASKS_PER_PROJECT,
   MAX_TRANSCRIPT_EVENTS_PER_HOUR,
+  WORKSPACE_BOUNDS,
+  type WorkspaceBound,
 } from "@skillcdn/console/api";
-import type { Context } from "hono";
-import { errorBody } from "./app.js";
-import type { LiveFeed } from "./live-feed.js";
 
 // How much of the board a workspace, a project, a task or a person holds at once: the bounds
 // the package publishes, which the server holds and the command's help says. Each count is of
@@ -57,7 +56,45 @@ export interface Quotas {
    * deployment set no bound, which is the default.
    */
   readonly fileBytesPerProject: number;
+  /**
+   * What the workspace holds as a whole, where its deployment set a bound (ADR-0365), each
+   * `Infinity` where it set none, which is the default: the people who are in; the agent
+   * accounts that are in; the bytes of every project's files together; and the plugins that are
+   * on. Each is counted in the workspace's own database by the request that would add one more,
+   * which alone is refused: nothing that exists, and no read, is ever refused by a bound.
+   */
+  readonly people: number;
+  readonly agentAccounts: number;
+  readonly storedBytes: number;
+  readonly plugins: number;
 }
+
+/**
+ * The share of a bound at which a workspace's administrators are told, once a crossing, and from
+ * which the usage page says it is nearly full (ADR-0365).
+ */
+export const NEAR_SHARE = 0.8;
+
+/** Whether what there is stands at that share of the bound, or over; never where no bound is set. */
+export const nearBound = (used: number, limit: number): boolean =>
+  Number.isFinite(limit) && used >= limit * NEAR_SHARE;
+
+/** The bound on one thing the workspace holds as a whole, by the name the usage page calls it. */
+export const boundOf = (quotas: Quotas, bound: WorkspaceBound): number =>
+  bound === "projects" ? quotas.projectsPerWorkspace : quotas[bound];
+
+/**
+ * Which of what the workspace holds stands near its bound, or over, by name: what its
+ * administrators are told of. What it holds nothing of is none of them, whatever its bound:
+ * where a deployment allows none, nobody is told that there are nearly as many as there may be.
+ */
+export const boundsNear = (
+  quotas: Quotas,
+  used: Readonly<Record<WorkspaceBound, number>>,
+): WorkspaceBound[] =>
+  WORKSPACE_BOUNDS.filter(
+    (bound) => used[bound] > 0 && nearBound(used[bound], boundOf(quotas, bound)),
+  );
 
 export const DEFAULT_QUOTAS: Quotas = {
   projectsPerWorkspace: MAX_PROJECTS_PER_WORKSPACE,
@@ -76,52 +113,50 @@ export const DEFAULT_QUOTAS: Quotas = {
   agentReportsPerHour: MAX_AGENT_REPORTS_PER_HOUR,
   agentStateChangesPerHour: MAX_AGENT_STATE_CHANGES_PER_HOUR,
   fileBytesPerProject: Number.POSITIVE_INFINITY,
+  people: Number.POSITIVE_INFINITY,
+  agentAccounts: Number.POSITIVE_INFINITY,
+  storedBytes: Number.POSITIVE_INFINITY,
+  plugins: Number.POSITIVE_INFINITY,
 };
 
-/**
- * The refusal of one stream more than `owner` may hold, or than the process holds for the workspace:
- * a browser with a tab too many, or a script that opens streams and never closes them, is told
- * to close one or try again later. Nothing where there is room. Asked of every stream there is,
- * the feed's and an agent account's alike, so that all of them count against the one bound.
- */
-export function tooManyStreams(
-  c: Context,
-  feed: Pick<LiveFeed, "streams" | "streamsOf">,
-  quotas: Pick<Quotas, "streams" | "streamsPerPerson">,
-  owner: string,
-): Response | undefined {
-  if (feed.streamsOf(owner) < quotas.streamsPerPerson && feed.streams < quotas.streams) {
-    return undefined;
-  }
-  c.header("retry-after", "30");
-  return c.json(
-    errorBody(
-      "feed.too_many",
-      "As many streams of the feed are open as one may hold at once. Close one, or try again later.",
-    ),
-    429,
-  );
-}
+/** What is said of some bounds: each a number, or left out or undefined for none said. */
+export type QuotasSaid = { readonly [Bound in keyof Quotas]?: number | undefined };
 
-/**
- * The refusal of a read of a feed in a process that never saw the feed settle while a writer is
- * under way (ADR-0125): it cannot say where the feed stands, and an empty page would be taken
- * for a feed with nothing in it, whose reader then goes on from the beginning and is sent the
- * whole history. The reader asks again in a second, by when the writer has ended or another
- * process answers.
- */
-export function feedUnsettled(c: Context): Response {
-  c.header("retry-after", "1");
-  return c.json(
-    errorBody("feed.unsettled", "The feed cannot be read yet. Try again in a moment."),
-    503,
-  );
-}
-
-/** The quotas with what a deployment, or a test, set; a bound left out, or left undefined, keeps its default. */
-export function quotasOf(given: Partial<Quotas> | undefined): Quotas {
-  const set = Object.fromEntries(
+/** The bounds that were said, those left undefined dropped. */
+const said = (given: QuotasSaid | undefined): Partial<Quotas> =>
+  Object.fromEntries(
     Object.entries(given ?? {}).filter(([, value]) => value !== undefined),
   ) as Partial<Quotas>;
-  return { ...DEFAULT_QUOTAS, ...set };
+
+/**
+ * The quotas with what a deployment, or a test, set; a bound left out, or left undefined, keeps
+ * its default. `own` is what one workspace's row says beyond its set (ADR-0365), which holds
+ * until its moment and without end where it names none: each bound is then read by the clock as
+ * it is asked, so that what a row gave for a time ends by itself, in a process that never reads
+ * the row again.
+ */
+export function quotasOf(
+  given: QuotasSaid | undefined,
+  own?: { readonly quotas: QuotasSaid; readonly until: Date | undefined } | undefined,
+  clock?: { now(): Date } | undefined,
+): Quotas {
+  const base: Quotas = { ...DEFAULT_QUOTAS, ...said(given) };
+  const over = said(own?.quotas);
+  if (own === undefined || Object.keys(over).length === 0) {
+    return base;
+  }
+  const until = own.until;
+  if (until === undefined) {
+    return { ...base, ...over };
+  }
+  const now = clock ?? { now: () => new Date() };
+  const holds = () => now.now().getTime() < until.getTime();
+  const read = {} as Record<keyof Quotas, number>;
+  for (const bound of Object.keys(base) as (keyof Quotas)[]) {
+    Object.defineProperty(read, bound, {
+      enumerable: true,
+      get: () => (holds() ? (over[bound] ?? base[bound]) : base[bound]),
+    });
+  }
+  return read;
 }

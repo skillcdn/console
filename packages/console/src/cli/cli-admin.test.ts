@@ -558,6 +558,42 @@ describe("configuring, as the person", () => {
     }
   });
 
+  it("prints what the workspace holds against what it may, a line each (ADR-0365)", async () => {
+    const { cli, refuses } = fakeConsole({
+      "GET /api/v1/workspace/usage": [
+        {
+          body: {
+            items: [
+              { bound: "projects", used: 12, limit: 500, near: false },
+              { bound: "people", used: 4, limit: 5, near: true },
+              { bound: "agentAccounts", used: 3, limit: 3, near: true },
+              { bound: "storedBytes", used: 5 * 1024 * 1024, limit: null, near: false },
+              { bound: "plugins", used: 0, limit: null, near: false },
+              // What a later console counts stands under the name it was sent with.
+              { bound: "constructor", used: 1, limit: 0, near: true },
+            ],
+          },
+        },
+        refusalOf(403, "auth.forbidden", "Only an administrator may do this."),
+      ],
+    });
+    expect((await cli("workspace usage")).out()).toBe(
+      [
+        "what the workspace holds:",
+        "  projects: 12 of 500",
+        "  people: 4 of 5  nearly full",
+        "  agent accounts: 3 of 3  full",
+        "  files: 5242880 bytes (5.0 MiB)",
+        "  plugins on: 0",
+        "  constructor: 1 of 0  full",
+        "",
+      ].join("\n"),
+    );
+    // A member is told what the console answers: this is an administrator's to read.
+    await refuses("workspace usage", "Only an administrator may do this.", { exit: EXIT.failed });
+    await refuses("workspace usage acme", "What the workspace holds takes no name");
+  });
+
   it("shows the workspace's settings, and changes who sees whom for an administrator", async () => {
     const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/me": {

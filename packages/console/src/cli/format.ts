@@ -87,6 +87,7 @@ import type {
   RestVersionSummary,
   RestWork,
   RestWorkspace,
+  RestWorkspaceUsage,
 } from "../schemas.js";
 import { namedServicesOf } from "../services.js";
 import { firstOf } from "../text.js";
@@ -1087,6 +1088,54 @@ export function formatWorkspacePublic(workspace: RestWorkspace): string[] {
     `sign-in note: ${workspace.signInNote ?? "none"}  link: ${workspace.signInLink ?? "none"}  (shown on the sign-in page, and to an account that was refused)`,
     `contact: ${workspace.contact ?? "none"}  policy: ${workspace.policyLink ?? "none"}  (shown on the page of what the console keeps, /kept, which anyone reads)`,
   ];
+}
+
+/** A count of bytes as the command prints one: the bytes, and in a unit a person reads where they are many. */
+function bytesSaid(bytes: number): string {
+  const units = ["KiB", "MiB", "GiB", "TiB"];
+  let value = bytes;
+  let unit = "";
+  for (const next of units) {
+    if (value < 1024) {
+      break;
+    }
+    value /= 1024;
+    unit = next;
+  }
+  return unit === ""
+    ? `${bytes} bytes`
+    : `${bytes} bytes (${value < 10 ? value.toFixed(1) : Math.round(value)} ${unit})`;
+}
+
+/** What the workspace's bounds are called, where the command prints them; a name it does not know stands as it is. */
+const BOUND_SAID: Readonly<Record<string, string>> = {
+  projects: "projects",
+  people: "people",
+  agentAccounts: "agent accounts",
+  storedBytes: "files",
+  plugins: "plugins on",
+};
+
+/**
+ * What the workspace holds against what it may (ADR-0365), a line each: how much there is, the
+ * bound where the deployment set one, and a word where what there is came near it or to it.
+ */
+export function formatWorkspaceUsage(usage: RestWorkspaceUsage): string {
+  const said = (bound: string, value: number) =>
+    bound === "storedBytes" ? bytesSaid(value) : String(value);
+  return [
+    "what the workspace holds:",
+    ...usage.items.map((item) => {
+      const name = Object.hasOwn(BOUND_SAID, item.bound)
+        ? (BOUND_SAID[item.bound] ?? item.bound)
+        : item.bound;
+      if (item.limit === null) {
+        return `  ${name}: ${said(item.bound, item.used)}`;
+      }
+      const stands = item.used >= item.limit ? "  full" : item.near ? "  nearly full" : "";
+      return `  ${name}: ${said(item.bound, item.used)} of ${said(item.bound, item.limit)}${stands}`;
+    }),
+  ].join("\n");
 }
 
 /** Whether the workspace says anything to whoever is not in. */

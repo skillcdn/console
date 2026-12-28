@@ -100,6 +100,22 @@ export const DIRECTORY_STATES = ["unconnected", "connected", "failing", "read"] 
 export type DirectoryState = (typeof DIRECTORY_STATES)[number];
 
 /**
+ * What a workspace holds that its deployment may bound (ADR-0365), each counted over the whole
+ * workspace: its projects, those put away included; the people who are in; the agent accounts
+ * that are in; the bytes of every project's files together; and the plugins that are on. A
+ * console of a later version may name more: a reader takes a name it does not know as a name.
+ */
+export const WORKSPACE_BOUNDS = [
+  "projects",
+  "people",
+  "agentAccounts",
+  "storedBytes",
+  "plugins",
+] as const;
+
+export type WorkspaceBound = (typeof WORKSPACE_BOUNDS)[number];
+
+/**
  * Why a directory was not read, or could not be connected (ADR-0242), which the settings say
  * what to do about. What each word means is a table of `docs/specs/rest.md`, under
  * `GET /api/v1/workspace/directory`.
@@ -658,6 +674,7 @@ export const EVENT_KINDS = [
   "team.member_removed",
   "workspace.updated",
   "workspace.directory_changed",
+  "workspace.bound_near",
   "category.created",
   "category.updated",
   "category.removed",

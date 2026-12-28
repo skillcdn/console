@@ -4,6 +4,8 @@ import { type Address, MAX_ADDRESS_LENGTH, parseAddress } from "@skillcdn/core";
 import * as z from "zod";
 import { type Cidr, parseCidr } from "../http/client-address.js";
 import { type PlaceHeaders, PROXY_HEADER_PRESETS } from "../http/client-place.js";
+import type { QuotasSaid } from "../quotas.js";
+import { DEFAULT_LIMIT_SET, type LimitSets, type Protect, parseLimitSets } from "./limit-sets.js";
 
 // The only module that reads the environment. Contract: .env.example and deploy/README.md.
 
@@ -315,6 +317,8 @@ const environmentSchema = z.object({
     .min(1)
     .max(Number.MAX_SAFE_INTEGER)
     .optional(),
+  /** The named sets of bounds (ADR-0365), a JSON document read by `parseLimitSets`. */
+  WORKSPACE_LIMIT_SETS: z.string().optional(),
 
   PUBLIC_URL: origin.optional(),
   GITHUB_WEB_URL: origin.default("https://github.com"),
@@ -556,9 +560,21 @@ export interface Config {
     readonly sessionHistoryDays: number;
   };
   /** The bounds the deployment sets beyond the package's own; each nothing where it set none. */
-  readonly quotas: {
+  readonly quotas: QuotasSaid & {
     /** How many bytes the files of one project may hold together: handed in, put in comments and on decisions, and attached to pages. */
     readonly fileBytesPerProject: number | undefined;
+  };
+  /**
+   * The named sets of bounds the deployment wrote (ADR-0365), none where it wrote none;
+   * what one workspace's row says of its own beyond its set, until a moment or without end, which
+   * a console over its one database never has; and what the set in force lets the console take of
+   * one process in a minute, nothing where it says nothing. `quotas` above already carries the
+   * bounds of the set in force: `default` for a console over its one database.
+   */
+  readonly limits: {
+    readonly sets: LimitSets;
+    readonly own: { readonly quotas: QuotasSaid; readonly until: Date | undefined } | undefined;
+    readonly protect: Protect | undefined;
   };
   /** Signing in through identity providers. Unset: nobody signs in, and the board is nobody's. */
   readonly auth: AuthConfig | undefined;
@@ -1100,9 +1116,16 @@ export function loadDeployment(
   const bucket = bucketOf(env, problems);
   const ca = databaseCaOf(env, problems);
   const control = controlOf(env, present, auth !== undefined || signInAmiss, problems);
-  if (problems.length > 0) {
+  const limitSets = parseLimitSets(env.WORKSPACE_LIMIT_SETS);
+  if ("problems" in limitSets) {
+    problems.push(...limitSets.problems.map((problem) => `WORKSPACE_LIMIT_SETS: ${problem}`));
+  }
+  if (problems.length > 0 || "problems" in limitSets) {
     throw new ConfigError(problems);
   }
+  // A console over its one database is held to the set called `default`, as a workspace that
+  // names no set is; what a set says of a project's files wins over the older setting of it.
+  const standing = limitSets.sets.get(DEFAULT_LIMIT_SET);
   const preset =
     env.PROXY_HEADERS === undefined ? undefined : PROXY_HEADER_PRESETS[env.PROXY_HEADERS];
   const said = {
@@ -1133,7 +1156,8 @@ export function loadDeployment(
       transcriptAwayAfterDays: env.TRANSCRIPT_PUT_AWAY_AFTER_DAYS,
       sessionHistoryDays: env.SESSION_HISTORY_DAYS,
     },
-    quotas: { fileBytesPerProject: env.PROJECT_FILE_BYTES_AT_MOST },
+    quotas: { fileBytesPerProject: env.PROJECT_FILE_BYTES_AT_MOST, ...standing?.quotas },
+    limits: { sets: limitSets.sets, own: undefined, protect: standing?.protect },
     auth,
     web: { root: env.WEB_ROOT },
     skills: { source: env.SKILLCDN_URL, address, directory: env.SKILLS_DIR },

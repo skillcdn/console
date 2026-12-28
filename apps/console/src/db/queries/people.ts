@@ -28,6 +28,7 @@ import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { listings, people, workspaces } from "../schema.js";
 import { tellPeople } from "./changes.js";
 import { type Actor, recordEvent } from "./events.js";
+import { BoundError, roomForMember } from "./usage.js";
 
 // The people of the workspace: everyone who signed in through an identity provider and was let
 // in, and the logins an administrator let in that nobody has signed in with yet (ADR-0022).
@@ -482,6 +483,14 @@ export async function savePerson(
      * this sign-in (ADR-0126); it may where left out.
      */
     readonly bindsByLogin?: boolean | undefined;
+    /**
+     * How many people, and how many agent accounts, the workspace holds at most (ADR-0365);
+     * unbounded where left out. Asked only where this sign-in would add one: someone new, or
+     * someone taken out who comes back in.
+     */
+    readonly atMost?:
+      | { readonly people?: number | undefined; readonly agentAccounts?: number | undefined }
+      | undefined;
     readonly now: Date;
   },
 ): Promise<
@@ -489,6 +498,7 @@ export async function savePerson(
   | "deactivated"
   | "another_account"
   | "unconfirmed"
+  | "full"
 > {
   const { workspaceId, host, account, role, source, listing, now } = login;
   const { email } = account;
@@ -579,6 +589,23 @@ export async function savePerson(
     const reactivated = before?.status === "deactivated";
     if (reactivated && source === "domain") {
       return "deactivated";
+    }
+    // One more who is in, where the workspace holds as many as it may (ADR-0365): refused before
+    // anything is written. Whoever is in already signs in as ever.
+    if (before === undefined || reactivated) {
+      try {
+        await roomForMember(
+          tx,
+          workspaceId,
+          agent ? "agent" : "person",
+          agent ? login.atMost?.agentAccounts : login.atMost?.people,
+        );
+      } catch (error) {
+        if (error instanceof BoundError) {
+          return "full";
+        }
+        throw error;
+      }
     }
     // The operator's grant of an administrator's role to this login (ADR-0244), given here and
     // once: bound to the person where it is what let them in, and otherwise given up, since what
@@ -1199,11 +1226,24 @@ export async function updatePersonStatus(
     readonly status: PersonStatus;
     /** The organization the deployment reads who is in from, where it names one. */
     readonly organization?: { readonly host: ProviderKey } | undefined;
+    /** How many people, and how many agent accounts, the workspace holds at most (ADR-0365); unbounded where left out. */
+    readonly atMost?:
+      | { readonly people?: number | undefined; readonly agentAccounts?: number | undefined }
+      | undefined;
     readonly now: Date;
   },
 ): Promise<PersonRecord> {
   const { workspaceId, actor, personId, status, now } = input;
   return drizzleOf(database).transaction(async (tx) => {
+    // The workspace's row before the person's, as a sign-in takes them: where a bound is set,
+    // taking someone back in is counted against it, one such request after another.
+    if (status === "active" && input.atMost !== undefined) {
+      await tx
+        .select({ id: workspaces.id })
+        .from(workspaces)
+        .where(eq(workspaces.id, workspaceId))
+        .for("no key update");
+    }
     const person = await lockedPerson(tx, workspaceId, personId);
     if (person.source === "organization" && input.organization?.host === person.host) {
       throw new PersonError("person.of_organization");
@@ -1212,6 +1252,14 @@ export async function updatePersonStatus(
       return person;
     }
     await stillIn(tx, actor.id);
+    if (status === "active") {
+      await roomForMember(
+        tx,
+        workspaceId,
+        person.kind,
+        person.kind === "agent" ? input.atMost?.agentAccounts : input.atMost?.people,
+      );
+    }
     if (status === "deactivated") {
       if (await lastAdministrator(tx, workspaceId, person)) {
         throw new PersonError("person.last_admin");

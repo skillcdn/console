@@ -385,6 +385,7 @@ export {
   type WorkspaceSettingsViewProps,
   WorkspaceSkillsForm,
   type WorkspaceSkillsFormProps,
+  WorkspaceUsageView,
   weekStartOf,
 } from "./components/workspace.js";
 export { ConnectPage, type ConnectPageProps } from "./connect-page.js";

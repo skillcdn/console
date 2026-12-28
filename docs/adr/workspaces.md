@@ -67,6 +67,16 @@ Why: what keeps one workspace's rows from another's is the database's own refusa
 Rejected: the workspace's role as its database's owner, which lets in whom it likes and so stopped every other's making; a schema a workspace with row security, where one missed policy shows another's rows; one role for every database.
 Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deployment"; [deploy/README.md](../../deploy/README.md), "Several workspaces".
 
+## ADR-0365: What a workspace may hold is a named set of numbers the deployment writes
+
+`WORKSPACE_LIMIT_SETS` names sets of bounds: the people, the agent accounts, the bytes of the files and the plugins turned on that a workspace holds as a whole, beside the package's own bounds, which a set narrows and never widens.
+The code knows one name, `default`, for a workspace that names no set and for a console over its one database; any other name is the operator's and means its numbers alone.
+A workspace is held to the package's bounds, then its set's, then what its own row says beyond them, until a moment or without end; a row naming a set the setting holds no more is served by `default`, and the operator's check says so.
+At a bound only the request that would add one more is refused, counted in the workspace's database by that request; at four fifths its administrators are told, once a crossing.
+Why: numbers under a name the code never reads keep what a set is sold as out of the code; refusing only the one more keeps a narrowed bound from being an outage.
+Rejected: a table of plans the code names; a counter beside the rows, which drifts from them; refusing a workspace whose set is gone, where one typing mistake puts an organization out; taking someone out to fit a narrowed bound.
+Spec: [deploy/README.md](../../deploy/README.md), "What a workspace may hold"; [workspace.md](../specs/rest/workspace.md).
+
 ## ADR-0369: The image's roles work over every workspace of a deployment: one rollout, and jobs for the workspaces in use
 
 `migrate` brings the control database to its build's schema, writes its newest migration as the deployment's target, never over a later build's, and migrates every made workspace, a few at a time, each under its own lock.

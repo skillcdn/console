@@ -172,6 +172,13 @@ function sentenceOf(event: RestEvent, words: Messages): string {
             : feed.event.directoryFailing(directory);
       }
     }
+    case "workspace.bound_near": {
+      // What the workspace holds came near what it may (ADR-0365): which, in the reader's words,
+      // or by its name where a later console counts something this version does not know.
+      const names: Readonly<Record<string, string>> = feed.event.bounds;
+      const bound = data.bound ?? "";
+      return feed.event.boundNear(Object.hasOwn(names, bound) ? (names[bound] ?? bound) : bound);
+    }
     case "project.created":
       return feed.event.projectCreated(project);
     case "project.updated":

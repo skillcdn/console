@@ -1,4 +1,5 @@
 import type { Config, WorkspacesConfig } from "../config/config.js";
+import { limitsOf } from "../config/limit-sets.js";
 import { createDatabase } from "../db/client.js";
 import type { ControlDatabase } from "../db/control/client.js";
 import { getControlSchemaStatus } from "../db/control/migrate.js";
@@ -30,6 +31,9 @@ export function workspaceConfigOf(
     | "databaseUrlSealed"
     | "secretSealed"
     | "secretPreviousSealed"
+    | "limitSet"
+    | "limits"
+    | "limitsUntil"
   >,
 ): Config | undefined {
   const keys = openWorkspaceKeys(config, row);
@@ -38,10 +42,15 @@ export function workspaceConfigOf(
   }
   const { control: _control, ...deployment } = config;
   const bucket = config.blobs.bucket;
+  // What it is held to (ADR-0365): its set's bounds over the deployment's own setting of a
+  // project's files, and what its row says beyond them for as long as the row says.
+  const held = limitsOf(config.limits.sets, row);
   return {
     ...deployment,
     database: { ...config.database, url: keys.databaseUrl },
     workspace: { name: row.name },
+    quotas: { fileBytesPerProject: config.quotas.fileBytesPerProject, ...held.quotas },
+    limits: { sets: config.limits.sets, own: held.own, protect: held.protect },
     auth: {
       ...config.auth,
       // People sign in at the front door, which is the process's: a workspace signs in nobody by

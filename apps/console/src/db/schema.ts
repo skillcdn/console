@@ -161,6 +161,12 @@ export const workspaces = pgTable(
     signInLink: text(),
     contact: text(),
     policyLink: text(),
+    /**
+     * Which of what the workspace holds stood at four fifths of its bound, or over, when the
+     * worker last looked (ADR-0365), by the names of `WORKSPACE_BOUNDS`: what the next look is
+     * compared with, so that its administrators are told once a crossing.
+     */
+    boundsNear: jsonb().$type<string[]>().notNull().default([]),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

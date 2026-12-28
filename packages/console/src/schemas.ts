@@ -1057,6 +1057,24 @@ export const restMemberDirectoriesSchema = z.object({
 export type RestMemberDirectories = z.infer<typeof restMemberDirectoriesSchema>;
 
 /**
+ * What the workspace holds against what it may (ADR-0365), for an administrator: one item a
+ * thing counted, each with how much there is, the bound where the deployment set one and `null`
+ * where it set none, and whether what there is stands at four fifths of the bound or over. The
+ * names are `WORKSPACE_BOUNDS`; one this version does not know is shown by its name.
+ */
+export const restWorkspaceUsageSchema = z.object({
+  items: z.array(
+    z.object({
+      bound: z.string(),
+      used: z.number().check(z.nonnegative()),
+      limit: z.nullable(z.number().check(z.nonnegative())),
+      near: z.boolean(),
+    }),
+  ),
+});
+export type RestWorkspaceUsage = z.infer<typeof restWorkspaceUsageSchema>;
+
+/**
  * `GET /api/v1/me`: the workspace, who the session cookie says is signed in (or `null`), the
  * language they chose (or `null`), and the identity providers people sign in through, none
  * where nobody can. Nobody signed in is told the workspace's name and its language alone: the
@@ -3759,6 +3777,11 @@ export const restEventDataSchema = z.object({
    */
   host: z.optional(z.enum(PROVIDER_KEYS)),
   directory: z.optional(z.enum(DIRECTORY_STATES)),
+  /**
+   * For `workspace.bound_near` (ADR-0365): which of what the workspace holds came to four fifths
+   * of what it may, by its name, one of `WORKSPACE_BOUNDS`.
+   */
+  bound: z.optional(z.string()),
   /** For `agent.state_changed`: until when the account stands so, where its runner said, as when a usage limit resets (ADR-0150). */
   until: z.optional(instant),
   /**

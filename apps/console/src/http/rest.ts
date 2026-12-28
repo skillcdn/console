@@ -81,6 +81,7 @@ import {
   type RestWorkBrief,
   type RestWorkspace,
   type RestWorkspacePackConnect,
+  type RestWorkspaceUsage,
   RULES_PATH,
   RULES_TITLE,
   restAnswerInputSchema,
@@ -127,6 +128,7 @@ import {
   taskFollowToKeep,
   taskTold,
   taskToldByDefault,
+  WORKSPACE_BOUNDS,
 } from "@skillcdn/console/api";
 import {
   CONNECT_AGENT_MAX_LENGTH,
@@ -307,6 +309,7 @@ import {
 } from "../db/queries/teams.js";
 import { TokenError } from "../db/queries/tokens.js";
 import { openSessionOf } from "../db/queries/transcript.js";
+import { BoundError, storedBytesOf, workspaceUsageOf } from "../db/queries/usage.js";
 import { giveVerdict } from "../db/queries/verdicts.js";
 import {
   membersSyncedAt,
@@ -325,6 +328,7 @@ import type { Clock } from "../ports/clock.js";
 import { pictureUrlOf } from "../ports/picture-source.js";
 import { type PackConnector, PackError } from "../ports/skill-source.js";
 import type { Previews } from "../previews/previews.js";
+import { boundOf, nearBound, type Quotas } from "../quotas.js";
 import { type RefusalCode, statusOf } from "../refusals.js";
 import type { Skills } from "../skills.js";
 import { errorBody } from "./app.js";
@@ -337,6 +341,7 @@ import {
   sessionRequired,
   signInRequired,
 } from "./auth.js";
+import { feedUnsettled, tooManyStreams } from "./feed-refusals.js";
 import { type SentForm, takesForm } from "./form.js";
 import { filenameParameters, imageTypeOf } from "./kept-pictures.js";
 import type { LiveFeed } from "./live-feed.js";
@@ -344,7 +349,6 @@ import type { PictureCache } from "./pictures.js";
 import { previewAsked, previewQuery, previewResponse, readOnce } from "./preview-response.js";
 import { type Issue, type Problem, problemOf } from "./problem.js";
 import { askedOf, takes } from "./query.js";
-import { feedUnsettled, type Quotas, tooManyStreams } from "./quotas.js";
 import type { AppEnv } from "./request-context.js";
 import {
   restCategory,
@@ -950,6 +954,42 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     Number.isFinite(quotas.fileBytesPerProject) &&
     (await fileBytesOf(database, scope)) + bytes > quotas.fileBytesPerProject;
 
+  /**
+   * How many bytes every project's files hold together (ADR-0365), counted at most once a
+   * minute where a bound on them is set: what is kept between two counts is added by hand, so
+   * that a run of files meets the bound within the minute and not after it.
+   */
+  const stored = { bytes: 0, at: Number.NEGATIVE_INFINITY };
+  const STORED_FRESH_MS = 60_000;
+  /** The refusal of some bytes more where a bound of the project's or the workspace's files would be passed; nothing where there is room. */
+  const overBytes = async (
+    c: Context<AppEnv>,
+    scope: Scope,
+    bytes: number,
+  ): Promise<Response | undefined> => {
+    if (await overFileBytes(scope, bytes)) {
+      return failure(c, new ProjectError("project.too_many_bytes"));
+    }
+    if (!Number.isFinite(quotas.storedBytes)) {
+      return undefined;
+    }
+    const now = clock.now().getTime();
+    if (now - stored.at >= STORED_FRESH_MS) {
+      stored.bytes = await storedBytesOf(database, scope.workspaceId);
+      stored.at = now;
+    }
+    if (stored.bytes + bytes > quotas.storedBytes) {
+      // Counted again before the refusal: what was removed since the last count makes room.
+      stored.bytes = await storedBytesOf(database, scope.workspaceId);
+      stored.at = now;
+      if (stored.bytes + bytes > quotas.storedBytes) {
+        return failure(c, new BoundError("workspace.too_many_bytes"));
+      }
+    }
+    stored.bytes += bytes;
+    return undefined;
+  };
+
   /** What a task, a decision, a run, a person or a project that could not be worked on answers with. */
   const failure = (c: Context<AppEnv>, error: unknown): Response => {
     if (error instanceof ProjectArchivedError) {
@@ -969,7 +1009,10 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       error instanceof CommentError ||
       error instanceof GoalError ||
       error instanceof CategoryError ||
-      error instanceof UnreadablePictureError
+      error instanceof UnreadablePictureError ||
+      // What the workspace holds stands at a bound its deployment set (ADR-0365): only what
+      // would add to it is refused, as a project too many is.
+      error instanceof BoundError
     ) {
       return c.json(errorBody(error.code, error.message), statusOf(error.code));
     }
@@ -1440,6 +1483,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
           personId: id,
           status: patch.status,
           organization,
+          atMost: { people: quotas.people, agentAccounts: quotas.agentAccounts },
           now: clock.now(),
         });
       }
@@ -1920,6 +1964,31 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     } catch (error) {
       return failure(c, error);
     }
+  });
+
+  // What the workspace holds against what it may (ADR-0365): read by an administrator, a person
+  // or an agent account alike, and by nobody else. A bound nobody set is answered as none.
+  app.get(REST_ROUTES.workspaceUsage, async (c) => {
+    const person = await asking(c);
+    if (person instanceof Response) {
+      return person;
+    }
+    if (person.role !== "admin") {
+      return administratorRequired(c);
+    }
+    const used = await workspaceUsageOf(database, person.workspaceId);
+    const body: RestWorkspaceUsage = {
+      items: WORKSPACE_BOUNDS.map((bound) => {
+        const limit = boundOf(quotas, bound);
+        return {
+          bound,
+          used: used[bound],
+          limit: Number.isFinite(limit) ? limit : null,
+          near: nearBound(used[bound], limit),
+        };
+      }),
+    };
+    return c.json(body);
   });
 
   // The categories tasks are sorted into (ADR-0019): read by anyone, kept by an administrator,
@@ -3564,14 +3633,15 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       body = input.body;
       sent = [];
     }
-    if (
-      sent.length > 0 &&
-      (await overFileBytes(
+    if (sent.length > 0) {
+      const overBound = await overBytes(
+        c,
         found.scope,
         sent.reduce((total, file) => total + file.part.size, 0),
-      ))
-    ) {
-      return failure(c, new ProjectError("project.too_many_bytes"));
+      );
+      if (overBound !== undefined) {
+        return overBound;
+      }
     }
     try {
       const files = await keepFiles(sent);
@@ -3643,14 +3713,15 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       input = parsed;
       sent = [];
     }
-    if (
-      sent.length > 0 &&
-      (await overFileBytes(
+    if (sent.length > 0) {
+      const overBound = await overBytes(
+        c,
         found.scope,
         sent.reduce((total, file) => total + file.part.size, 0),
-      ))
-    ) {
-      return failure(c, new ProjectError("project.too_many_bytes"));
+      );
+      if (overBound !== undefined) {
+        return overBound;
+      }
     }
     const fromRun = input.runId !== undefined && input.runId !== null;
     try {
@@ -3986,8 +4057,9 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (!OPEN_RUN_STATUSES.includes(run.status)) {
       return failure(c, new RunError("run.over"));
     }
-    if (await overFileBytes(found.scope, sent.part.size)) {
-      return failure(c, new ProjectError("project.too_many_bytes"));
+    const overBound = await overBytes(c, found.scope, sent.part.size);
+    if (overBound !== undefined) {
+      return overBound;
     }
     try {
       const kept = await keepHandedIn(
@@ -5182,8 +5254,9 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (document.files.length >= MAX_FILES_PER_DOCUMENT) {
       return failure(c, new DocumentError("document.too_many_files"));
     }
-    if (await overFileBytes(found.scope, sent.part.size)) {
-      return failure(c, new ProjectError("project.too_many_bytes"));
+    const overBound = await overBytes(c, found.scope, sent.part.size);
+    if (overBound !== undefined) {
+      return overBound;
     }
     try {
       const kept = await keepHandedIn(

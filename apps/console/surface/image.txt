@@ -29,6 +29,7 @@ role admin workspace export <slug> --to <file>
 role admin workspace adopt <slug> --host <host> [--name <name>] [--files <prefix>]
 role admin workspace delete <slug> --confirm <slug>
 role admin workspace rotate <slug> [--forget]
+role admin workspace limits <slug> [--set <name|none>] [--limit <bound>=<number>]... [--until <day|none>] [--clear]
 role admin list --workspace <slug>
 role admin grant <login> --workspace <slug>
 role admin revoke <login> --workspace <slug>
@@ -228,6 +229,7 @@ WORKSPACE_HOST_PATTERN matches ^(?=.{1,200}$)\{label\}(?:\.[a-z0-9](?:[a-z0-9-]*
 WORKSPACE_IDLE_SECONDS
 WORKSPACE_IDLE_SECONDS at least 1
 WORKSPACE_IDLE_SECONDS at most 86400
+WORKSPACE_LIMIT_SETS
 WORKSPACE_NAME
 WORKSPACE_NAME at least 1 characters
 WORKSPACE_NAME at most 100 characters

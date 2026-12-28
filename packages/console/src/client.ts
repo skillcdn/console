@@ -191,6 +191,7 @@ import {
   type RestWorkspace,
   type RestWorkspacePackConnect,
   type RestWorkspacePatch,
+  type RestWorkspaceUsage,
   type RestWriters,
   type RestWritersInput,
   restAgentInvitationMadeSchema,
@@ -304,6 +305,7 @@ import {
   restWorkSchema,
   restWorkspacePackConnectSchema,
   restWorkspaceSchema,
+  restWorkspaceUsageSchema,
   restWritersSchema,
 } from "./schemas.js";
 import { readSse } from "./sse.js";
@@ -931,6 +933,7 @@ export interface ConsoleClient {
    * the Workspace's let go of, with a session from the console's own pages. Connecting it is a
    * navigation to `AUTH_ROUTES.directory`, through Google's own page.
    */
+  workspaceUsage(signal?: AbortSignal): Promise<RestWorkspaceUsage>;
   memberDirectories(signal?: AbortSignal): Promise<RestMemberDirectories>;
   readMemberDirectories(): Promise<RestMemberDirectories>;
   disconnectWorkspaceDirectory(): Promise<RestMemberDirectories>;
@@ -2189,6 +2192,14 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
       ),
     cancelWorkspacePackTokenConnection: () =>
       request("DELETE", `${base}${REST_ROUTES.workspacePackToken}/connect`, undefined, undefined),
+    workspaceUsage: (signal) =>
+      request(
+        "GET",
+        `${base}${REST_ROUTES.workspaceUsage}`,
+        undefined,
+        restWorkspaceUsageSchema,
+        signal,
+      ),
     memberDirectories: (signal) =>
       request(
         "GET",

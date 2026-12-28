@@ -143,7 +143,10 @@ export function wordsOf(change: ChangeRecord): readonly Word[] {
       words.push(
         ...(kind === "workspace.updated"
           ? say("everyone", "me", "people")
-          : say("whole", "people")),
+          : kind === "workspace.bound_near"
+            ? // What the workspace holds came near a bound (ADR-0365): its administrators are told.
+              say("administrators", "me")
+            : say("whole", "people")),
       );
       break;
     case "agent":

@@ -38,6 +38,7 @@ Only the run's person adds to it (`run.not_yours`), only while it is open (`run.
 A file handed in, as the parts of a form (`multipart/form-data`): the part `file` carries the bytes, with the file's name and its media type; the part `label` is optional.
 The name is one line without a path (`MAX_FILE_NAME_LENGTH`), the file is not empty and at most `MAX_FILE_BYTES` (`request.too_large`), and a media type that is not one, or none, is `application/octet-stream`.
 Where the deployment bounds what one project's files hold together (`PROJECT_FILE_BYTES_AT_MOST`), a file that would take the project over it, counted with every file handed in, put in a comment or on a decision, or attached to a page, is `project.too_many_bytes` (`409`) and nothing of it is kept; a comment's files, a decision's files and a page's file are held to the same bound.
+Where it bounds what the files of every project hold together ([deploy/README.md](../../../deploy/README.md#what-a-workspace-may-hold)), a file that would take the workspace over it is `workspace.too_many_bytes` (`409`) the same way.
 The bytes are kept under their SHA-256, so the same file handed in twice is kept once; the artifact on the run is `kind: "file"` with `file` filled in and `url` null.
 Answers `201` with the run and tells the board (`run.handed_in`, with the label or the file's name).
 The same rules as for a link: the run's person only, while the run is open, and only so many.

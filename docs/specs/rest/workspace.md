@@ -54,6 +54,22 @@ One that does not read is `request.invalid`, with a message that names the field
 The workspace answers the four, `null` for none, on `GET /api/v1/me` to anyone, nobody signed in among them, since they are written for whoever is not in.
 They are data: the pages draw a line as text and an address as a link that opens apart, never as markup, and `workspace.updated` names the fields that changed and none of their words.
 
+## `GET /api/v1/workspace/usage`
+
+What the workspace holds as a whole against what it may ([ADR-0365](../../adr/workspaces.md)): for an administrator, a person or an agent account alike, signed in or with a token, and `auth.forbidden` for anyone else.
+It answers `{ "items": [...] }`, one item a thing counted, in the order `projects`, `people`, `agentAccounts`, `storedBytes`, `plugins`:
+
+| Field | Meaning |
+|---|---|
+| `bound` | What is counted, read as a word, since a later console may count something more |
+| `used` | How much there is now: the projects, those put away among them; the people who are in; the agent accounts that are in; the bytes the files of every project hold together; the plugins that are on |
+| `limit` | The most the workspace may hold of it, or `null` where nothing bounds it |
+| `near` | Whether what there is stands at four fifths of the bound or over; `false` where there is none |
+
+`projects` carries the bound the package holds every console to; the others are bounded only where the deployment says ([deploy/README.md](../../../deploy/README.md#what-a-workspace-may-hold)).
+At a bound, the request that would add one more is refused by a code of its own, `workspace.too_many_people`, `workspace.too_many_agents`, `workspace.too_many_bytes` or `workspace.too_many_plugins` ([the refusals](refusals.md)), and nothing else is.
+The worker writes `workspace.bound_near` once each time a bound comes near ([the feeds](events-and-notifications.md)), by which every administrator is told, with the kind `workspace`.
+
 ## `GET /api/v1/workspace/directory`, `POST .../directory/read` and `DELETE .../directory`
 
 How who is in is read ([ADR-0242](../../adr/workspace.md), [ADR-0243](../../adr/workspace.md)), for an administrator, signed in or through their agent's token:

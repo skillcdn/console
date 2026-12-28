@@ -55,6 +55,7 @@ import { configuresPlugins } from "../auth/policy.js";
 import { FeedUnsettledError } from "../db/queries/event-order.js";
 import { PluginStoreError } from "../db/queries/plugins.js";
 import { ProjectError } from "../db/queries/projects.js";
+import { BoundError } from "../db/queries/usage.js";
 import type { Logger } from "../logger.js";
 import { UnreadablePictureError } from "../picture-bytes.js";
 import { frameFile } from "../plugins/frame-holds.js";
@@ -64,11 +65,11 @@ import type { Clock } from "../ports/clock.js";
 import { statusOf } from "../refusals.js";
 import { errorBody } from "./app.js";
 import { type Access, administratorRequired, foreignOrigin, signInRequired } from "./auth.js";
+import { feedUnsettled } from "./feed-refusals.js";
 import { takesForm } from "./form.js";
 import type { PictureCache } from "./pictures.js";
 import { type Issue, type Problem, problemOf } from "./problem.js";
 import { askedOf, takes } from "./query.js";
-import { feedUnsettled } from "./quotas.js";
 import type { AppEnv } from "./request-context.js";
 import { restEvent } from "./rest-shapes.js";
 
@@ -371,7 +372,9 @@ export function registerPluginsRest(
     if (
       error instanceof PluginStoreError ||
       error instanceof ProjectError ||
-      error instanceof UnreadablePictureError
+      error instanceof UnreadablePictureError ||
+      // One plugin on more than the workspace may have (ADR-0365).
+      error instanceof BoundError
     ) {
       return c.json(errorBody(error.code, error.message), statusOf(error.code));
     }

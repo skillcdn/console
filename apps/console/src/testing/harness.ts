@@ -25,7 +25,6 @@ import type { TestDatabase } from "../db/testing.js";
 import type { Cidr } from "../http/client-address.js";
 import type { PlaceHeaders } from "../http/client-place.js";
 import type { LiveFeed } from "../http/live-feed.js";
-import type { Quotas } from "../http/quotas.js";
 import type { AppEnv } from "../http/request-context.js";
 import { restProject } from "../http/rest-shapes.js";
 import type { Plugins } from "../plugins/registry.js";
@@ -36,7 +35,8 @@ import type { PictureSource } from "../ports/picture-source.js";
 import type { PackConnector, PackSource } from "../ports/skill-source.js";
 import type { WorkspaceDirectory } from "../ports/workspace-directory.js";
 import { Previews } from "../previews/previews.js";
-import { createApi, type FeedTiming } from "../roles/api.js";
+import type { Quotas } from "../quotas.js";
+import { type ApiConfig, createApi, type FeedTiming } from "../roles/api.js";
 import type { FixtureProvider } from "./fixture-provider.js";
 
 // Test support: the `api` role wired to a test database, and to fixture providers when people
@@ -133,6 +133,8 @@ export interface HarnessOptions {
   readonly agents?: { readonly waitMs?: number };
   /** How much of the board a workspace, a project, a task or a person holds at once; the package's bounds where left out. */
   readonly quotas?: Partial<Quotas> | undefined;
+  /** What the workspace's own row says beyond its set, and what its set lets it take of the process (ADR-0365); none where left out. */
+  readonly limits?: ApiConfig["limits"];
   /** How long the request that erases a member goes on with it, asked at each; a minute when left out, a deployment's own where it says none. */
   readonly erasingMs?: (() => number | undefined) | undefined;
   /** The organization's skills: their address, and the deployment's side of reading them. None when left out. */
@@ -217,6 +219,7 @@ export function createHarness(testDatabase: TestDatabase, options: HarnessOption
       feed: options.feed,
       agents: options.agents,
       quotas: options.quotas,
+      limits: options.limits,
       // Long enough that an erasure is through at once however busy the machine is: a case about
       // one that is not says its own.
       erasingMs: options.erasingMs ?? (() => 60_000),

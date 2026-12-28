@@ -30,6 +30,8 @@ export const REST_ROUTES = {
    * `DELETE` lets the Workspace's go.
    */
   workspaceDirectory: "/api/v1/workspace/directory",
+  /** What the workspace holds against what it may (ADR-0365), read by an administrator. */
+  workspaceUsage: "/api/v1/workspace/usage",
   /** The organization's pack, read where no project is named (ADR-0113): the reads of a project's pack, under it. */
   workspaceSkills: "/api/v1/workspace/skills",
   /** The notes members leave on the pack's skills (ADR-0178): left by anyone, read and closed by whoever keeps the pack and by an administrator; `/<id>/close` under it closes one. */

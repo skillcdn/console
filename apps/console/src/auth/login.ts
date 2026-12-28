@@ -6,7 +6,7 @@ import type { PersonRecord } from "../db/queries/people.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import { type IdentityProvider, ProviderError } from "../ports/identity-provider.js";
-import { admitAccount } from "./admission.js";
+import { type AdmissionOptions, admitAccount } from "./admission.js";
 import type { Membership } from "./membership.js";
 import { openJson, pkceChallenge, type Secrets, sameSecret, sealJson } from "./secrets.js";
 import { readCookie, type SessionClient, type Sessions, writeCookie } from "./sessions.js";
@@ -88,6 +88,8 @@ export interface LoginOptions {
   readonly origin: string;
   /** Whether that origin is served over TLS. */
   readonly secure: boolean;
+  /** How many members the workspace holds at most: what `admitAccount` reads (ADR-0365). */
+  readonly atMost?: AdmissionOptions["atMost"];
 }
 
 export interface LoginStep {

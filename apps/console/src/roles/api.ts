@@ -29,7 +29,6 @@ import { type AppAuth, createAccess } from "../http/auth.js";
 import { createClientAddressResolver } from "../http/client-address.js";
 import { LiveFeed } from "../http/live-feed.js";
 import { PictureCache } from "../http/pictures.js";
-import { type Quotas, quotasOf } from "../http/quotas.js";
 import type { AppEnv } from "../http/request-context.js";
 import { startServer } from "../http/server.js";
 import { Archivist } from "../jobs/archivist.js";
@@ -61,6 +60,7 @@ import type { PackConnector, PackSource } from "../ports/skill-source.js";
 import type { WorkspaceDirectory } from "../ports/workspace-directory.js";
 import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
 import type { PreviewThread } from "../previews/thread.js";
+import { type QuotasSaid, quotasOf } from "../quotas.js";
 import { organizationPackOf, Skills, type SkillsConfig } from "../skills.js";
 import { type Stop, shutdownSignal, untilStopped, withinGrace } from "../stop.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
@@ -180,7 +180,9 @@ export type ApiConfig = Pick<Config, "workspace"> & {
   /** How long a read of a decision may wait for its answer; the built-in value when left out. For tests. */
   readonly agents?: { readonly waitMs?: number } | undefined;
   /** How much of the board a workspace, a project, a task or a person holds at once; the package's bounds where left out. For tests. */
-  readonly quotas?: Partial<Quotas> | undefined;
+  readonly quotas?: QuotasSaid | undefined;
+  /** What one workspace's row says beyond its set, and what its set lets it take of a process (ADR-0365); nothing where left out. */
+  readonly limits?: Partial<Pick<Config["limits"], "own" | "protect">> | undefined;
   /** How long the request that erases a member goes on with it, asked at each; the built-in value when left out or where it says none. For tests. */
   readonly erasingMs?: (() => number | undefined) | undefined;
   /** The organization's skills, and the directory packs served from this machine are read from. Left out: no address, the public deployment, no directory. */
@@ -226,6 +228,9 @@ export function createApi(
   // One that is suspended is read as it stands, and is not called by another name meanwhile.
   const suspended = ports.suspended === true;
   const workspace = workspaceResolver(database, clock, config.workspace.name, !suspended);
+  // What the workspace may hold (ADR-0365): the package's bounds, the set in force, and what a
+  // workspace's own row says for as long as it says, read by the clock as each is asked.
+  const quotas = quotasOf(config.quotas, config.limits?.own, clock);
 
   // People sign in only where the deployment is configured for it and a provider can be asked
   // who they are. Everything that follows from it hangs off this one value: without it there
@@ -310,6 +315,7 @@ export function createApi(
             logger,
             origin,
             secure,
+            atMost: () => ({ people: quotas.people, agentAccounts: quotas.agentAccounts }),
           }),
         ]),
       ),
@@ -328,6 +334,7 @@ export function createApi(
               origin,
               secure,
               suspended,
+              atMost: () => ({ people: quotas.people, agentAccounts: quotas.agentAccounts }),
             }),
       // The sign-in page says under each button who gets in through it: the organization at the
       // git host, the Workspace domains, or only the logins an administrator listed.
@@ -406,7 +413,7 @@ export function createApi(
     readings,
     feed,
     plugins,
-    quotas: quotasOf(config.quotas),
+    quotas,
     erasingMs: () => config.erasingMs?.() ?? ERASING_MS,
     pictures: new PictureCache({
       source:
@@ -1075,6 +1082,8 @@ export async function buildPlugins(
       clock: systemClock,
       fileBytesAtMost: config.plugins.fileBytesAtMost,
     }),
+    // How many plugins the workspace has on at most (ADR-0365), read as one is turned on.
+    pluginsAtMost: () => quotasOf(config.quotas, config.limits.own, systemClock).plugins,
     blobs,
     previews,
     sql: new PluginSqlService({

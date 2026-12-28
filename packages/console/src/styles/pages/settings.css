@@ -1,5 +1,13 @@
 /* Sources: components/workspace.tsx, components/categories.tsx, components/skills.tsx, components/pack-connect.tsx, components/pack-token.tsx, components/member-directory.tsx */
 
+/* What the workspace holds: a meter a thing counted, one under another. */
+
+.sc-usage {
+  display: grid;
+  gap: var(--sc-space-3);
+  margin-top: var(--sc-space-3);
+}
+
 /* Skills: the project's, or the organization's, as SkillCDN serves them at the address. */
 
 .sc-skills {

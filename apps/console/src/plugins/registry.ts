@@ -170,6 +170,7 @@ import {
 } from "../db/queries/projects.js";
 import { listRuns } from "../db/queries/runs.js";
 import { findTeam } from "../db/queries/teams.js";
+import { roomForPlugin } from "../db/queries/usage.js";
 import { readWorkspaceSettings, type WorkspaceRecord } from "../db/queries/workspaces.js";
 import { ProjectArchivedError } from "../errors.js";
 import type { Logger } from "../logger.js";
@@ -313,6 +314,8 @@ export interface PluginsOptions {
   readonly logger: Logger;
   /** Whether a plugin may have a schema of its own (`storage:sql`); not yet. */
   readonly sqlAvailable?: boolean | undefined;
+  /** How many plugins the workspace has on at most (ADR-0365), read as one is turned on; unbounded where left out. */
+  readonly pluginsAtMost?: (() => number) | undefined;
   /** Where the plugins' records live; none, and every record is unavailable, where left out. */
   readonly records?: RecordStore | undefined;
   /** Where the board's files are kept, for a plugin that reads a file put on a decision; none, and such a read is unavailable, where left out. */
@@ -1819,6 +1822,8 @@ export class Plugins {
     const database = this.options.database;
     const now = this.options.clock.now();
     this.checkConsent(manifest, input.consent);
+    // One plugin more turned on, where the workspace has as many on as it may (ADR-0365).
+    await roomForPlugin(database, workspace.id, key, this.options.pluginsAtMost?.());
     if (manifest.capabilities.includes("storage:sql") && !this.sqlAvailable) {
       throw new PluginRefusal(
         "plugin.unavailable",

@@ -194,7 +194,11 @@ function sameUnit(before: WorkspaceRow, after: WorkspaceRow): boolean {
     before.databaseUrlSealed === after.databaseUrlSealed &&
     before.secretSealed === after.secretSealed &&
     before.secretPreviousSealed === after.secretPreviousSealed &&
-    before.blobPrefix === after.blobPrefix
+    before.blobPrefix === after.blobPrefix &&
+    // What it is held to (ADR-0365): read from the row as the unit is built.
+    before.limitSet === after.limitSet &&
+    JSON.stringify(before.limits) === JSON.stringify(after.limits) &&
+    before.limitsUntil?.getTime() === after.limitsUntil?.getTime()
   );
 }
 

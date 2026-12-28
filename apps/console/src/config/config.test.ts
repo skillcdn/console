@@ -45,12 +45,70 @@ describe("loadConfig", () => {
         sessionHistoryDays: 90,
       },
       quotas: { fileBytesPerProject: undefined },
+      limits: { sets: new Map(), own: undefined, protect: undefined },
       auth: undefined,
       web: { root: undefined },
       skills: { source: "https://skillcdn.ai", address: undefined, directory: undefined },
       plugins: { dir: undefined, memoryMb: 256, fileBytesAtMost: undefined, hostEnv: {} },
       blobs: { bucket: undefined },
     });
+  });
+
+  it("holds a console over its one database to the set called default, and to no other", () => {
+    const config = loadConfig(
+      {
+        DATABASE_URL,
+        PROJECT_FILE_BYTES_AT_MOST: "4096",
+        WORKSPACE_LIMIT_SETS: JSON.stringify({
+          default: {
+            people: 5,
+            protect: { pointsPerMinute: 600, atOnce: 8, busyMsPerMinute: 30000 },
+          },
+          large: { people: 50, fileBytesPerProject: 1024 },
+        }),
+      },
+      noFiles,
+    );
+    // A bound the set does not say keeps what the deployment's other setting says.
+    expect(config.quotas).toEqual({ fileBytesPerProject: 4096, people: 5 });
+    expect(config.limits.own).toBeUndefined();
+    expect(config.limits.protect).toEqual({
+      pointsPerMinute: 600,
+      burst: 600,
+      atOnce: 8,
+      busyMsPerMinute: 30_000,
+    });
+    expect([...config.limits.sets.keys()]).toEqual(["default", "large"]);
+    // A set's own bound on a project's files wins over the deployment's.
+    expect(
+      loadConfig(
+        {
+          DATABASE_URL,
+          PROJECT_FILE_BYTES_AT_MOST: "4096",
+          WORKSPACE_LIMIT_SETS: '{"default":{"fileBytesPerProject":1024}}',
+        },
+        noFiles,
+      ).quotas,
+    ).toEqual({ fileBytesPerProject: 1024 });
+    // Sets with none called default bound nothing of a console over its one database.
+    expect(
+      loadConfig({ DATABASE_URL, WORKSPACE_LIMIT_SETS: '{"large":{"people":50}}' }, noFiles).quotas,
+    ).toEqual({ fileBytesPerProject: undefined });
+  });
+
+  it("refuses limit sets that do not read by the setting's name and the rule, never a value", () => {
+    expect(problemsOf({ DATABASE_URL, WORKSPACE_LIMIT_SETS: "{" }).problems).toEqual([
+      "WORKSPACE_LIMIT_SETS: must be a JSON object of named sets",
+    ]);
+    const refused = problemsOf({
+      DATABASE_URL,
+      WORKSPACE_LIMIT_SETS: '{"small":{"people":"not-a-real-secret-value"},"Large":{}}',
+    }).problems;
+    expect(refused).toEqual([
+      "WORKSPACE_LIMIT_SETS: small: people must be a whole number, 0 or more",
+      "WORKSPACE_LIMIT_SETS: a set's name is lowercase letters, digits and hyphens, a letter first, forty at most",
+    ]);
+    expect(refused.join(" ")).not.toContain("not-a-real-secret-value");
   });
 
   it("reads overrides and treats empty variables as unset", () => {

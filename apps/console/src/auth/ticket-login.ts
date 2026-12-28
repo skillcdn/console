@@ -11,7 +11,7 @@ import type { Database } from "../db/client.js";
 import { spendSignInTicket } from "../db/queries/sign-in-tickets.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
-import { admitAccount, admitKnownAccount } from "./admission.js";
+import { type AdmissionOptions, admitAccount, admitKnownAccount } from "./admission.js";
 import { LOGIN_TTL_MS, type LoginStep, pendingCookie, safeReturnTo } from "./login.js";
 import type { Membership } from "./membership.js";
 import { openJson, pkceChallenge, type Secrets, sameSecret, sealJson } from "./secrets.js";
@@ -122,6 +122,8 @@ export interface TicketLoginOptions {
    * lets in whoever it has written down and writes the session alone, and nobody new joins.
    */
   readonly suspended?: boolean | undefined;
+  /** How many members the workspace holds at most: what `admitAccount` reads (ADR-0365). */
+  readonly atMost?: AdmissionOptions["atMost"];
 }
 
 export class TicketLogin {

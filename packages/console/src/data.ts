@@ -88,6 +88,7 @@ import {
   type RestWorkspace,
   type RestWorkspacePackConnect,
   type RestWorkspacePatch,
+  type RestWorkspaceUsage,
 } from "./api.js";
 import { followChanges } from "./changes-stream.js";
 import { compareVersions, parseVersion } from "./compat.js";
@@ -294,6 +295,8 @@ export interface ConsoleActions {
   workspacePackTokenConnection(signal?: AbortSignal): Promise<RestWorkspacePackConnect>;
   claimWorkspacePackTokenConnection(signal?: AbortSignal): Promise<RestWorkspacePackConnect>;
   cancelWorkspacePackTokenConnection(): Promise<void>;
+  /** What the workspace holds against what it may (ADR-0365), for an administrator. */
+  workspaceUsage(signal?: AbortSignal): Promise<RestWorkspaceUsage>;
   /** How who is in is read (ADR-0242, ADR-0243), for an administrator: read as it stands, read again now, or the Workspace's directory let go of. */
   memberDirectories(signal?: AbortSignal): Promise<RestMemberDirectories>;
   readMemberDirectories(): Promise<RestMemberDirectories>;
@@ -1394,6 +1397,7 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         return workspace;
       },
       connectWorkspacePackToken: () => client.connectWorkspacePackToken(),
+      workspaceUsage: (signal) => client.workspaceUsage(signal),
       memberDirectories: (signal) => client.memberDirectories(signal),
       readMemberDirectories: () => client.readMemberDirectories(),
       disconnectWorkspaceDirectory: () => client.disconnectWorkspaceDirectory(),

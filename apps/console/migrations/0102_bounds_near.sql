@@ -1,0 +1,1 @@
+ALTER TABLE "workspaces" ADD COLUMN "bounds_near" jsonb DEFAULT '[]'::jsonb NOT NULL;

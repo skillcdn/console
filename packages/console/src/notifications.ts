@@ -257,7 +257,9 @@ export function notificationKindFor(input: {
  *   (`asksNothing`): it runs again, or stopped at a limit its runner waits out.
  * - `plugin` asks where the notice names a command to see to it with, and is news where it is
  *   only read (`asksNothing`).
- * - `workspace` asks, but where it says that a directory is read again (`asksNothing`).
+ * - `workspace` asks, but where it says that a directory is read again, or that the workspace
+ *   holds nearly as much of a thing as it may (`asksNothing`): the refusal at the bound itself
+ *   is told to whoever adds.
  * - `added` is news (ADR-0348): the project is there to work in when the account next looks,
  *   and whatever is given to it there is told by itself.
  *

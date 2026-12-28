@@ -31,6 +31,8 @@ const KEPT: Readonly<Record<string, string>> = {
   // Tables, filled as the module is loaded and only read after.
   "adapters/https-pictures.ts PRIVATE": "the addresses no picture is fetched from",
   "adapters/https-pictures.ts ForOfStatement": "fills the table of addresses above",
+  "config/limit-sets.ts BOUND_NAMES":
+    "the names a bound may have, which are the source's own words",
   "transcript-turns.ts EARLIER": "a day before every other, which a sum begins at",
   "version.ts IfStatement": "ends a process whose own manifest is not read",
   // A local list of the same name as a table's column names: no module's.

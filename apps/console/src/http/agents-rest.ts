@@ -59,11 +59,13 @@ import {
 } from "../db/queries/people.js";
 import type { TokenRecord } from "../db/queries/tokens.js";
 import { workOfAccounts } from "../db/queries/transcript.js";
+import { BoundError } from "../db/queries/usage.js";
 import { readWorkspaceSettings } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import { ProviderError } from "../ports/identity-provider.js";
 import type { OrganizationDirectory } from "../ports/organization.js";
+import type { Quotas } from "../quotas.js";
 import { statusOf } from "../refusals.js";
 import { errorBody } from "./app.js";
 import {
@@ -81,6 +83,8 @@ import { restAgent, restPerson, restSession } from "./rest-shapes.js";
 export interface AgentsRestDependencies {
   readonly database: Database;
   readonly access: Access;
+  /** How many agent accounts the workspace holds at most (ADR-0365), read as one is made. */
+  readonly quotas: Pick<Quotas, "agentAccounts">;
   /** Where members are signed in; nothing where nobody signs in. */
   readonly sessions: Sessions | undefined;
   readonly clock: Clock;
@@ -211,7 +215,12 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
     onError: (c) => c.json(errorBody("request.too_large", "The request body is too large."), 413),
   });
   const failure = (c: Context<AppEnv>, error: unknown): Response => {
-    if (error instanceof AgentError || error instanceof PersonError) {
+    if (
+      error instanceof AgentError ||
+      error instanceof PersonError ||
+      // One account more than the workspace may hold (ADR-0365).
+      error instanceof BoundError
+    ) {
       return c.json(errorBody(error.code, error.message), statusOf(error.code));
     }
     throw error;
@@ -397,6 +406,7 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
         host: input.host,
         login: input.login,
         hostAccountId,
+        agentAccountsAtMost: dependencies.quotas.agentAccounts,
         handle: input.handle,
         name: input.name,
         title: input.title ?? undefined,

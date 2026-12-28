@@ -2,6 +2,7 @@ import { hasForbiddenCodePoint, takenText } from "@skillcdn/console/api";
 import * as z from "zod";
 import { systemClock } from "../adapters/system-clock.js";
 import type { WorkspacesConfig } from "../config/config.js";
+import { boundTyped } from "../config/limit-sets.js";
 import { CONNECT_MS } from "../db/client.js";
 import { recordOperatorAct } from "../db/control/audit.js";
 import { type ControlDatabase, createControlDatabase } from "../db/control/client.js";
@@ -9,6 +10,7 @@ import { getControlSchemaStatus } from "../db/control/migrate.js";
 import { listWorkspaceRows, type WorkspaceRow } from "../db/control/workspaces.js";
 import { createLogger, type Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
+import type { Quotas } from "../quotas.js";
 import { ADMIN_USAGE, type AdminAnswer, adminStep, runAdmin } from "../roles/admin.js";
 import { APP_NAME } from "../version.js";
 import { type AdoptedWorkspace, adoptWorkspace } from "./adopt.js";
@@ -17,6 +19,13 @@ import { exportWorkspace } from "./export.js";
 import { wordsToFinish } from "./half-made.js";
 import { workspaceHostOf } from "./host.js";
 import type { Random } from "./keys.js";
+import {
+  type LimitsAsked,
+  limitsNoted,
+  limitsToKnow,
+  runWorkspaceLimits,
+  untilTyped,
+} from "./limits.js";
 import { type NewWorkspace, provisionWorkspace } from "./provision.js";
 import { removeWorkspace } from "./removal.js";
 import { forgetWorkspaceSecret, turnWorkspaceSecret } from "./rotation.js";
@@ -41,10 +50,10 @@ import { workspaceNamed } from "./unit-config.js";
  * `refused`.
  */
 export const WORKSPACE_ADMIN_USAGE =
-  "admin workspace new <slug> <login> [--name <name>] [--host <host>] | admin workspace list | admin workspace check | admin workspace suspend <slug> | admin workspace resume <slug> | admin workspace export <slug> --to <file> | admin workspace adopt <slug> --host <host> [--name <name>] [--files <prefix>] | admin workspace delete <slug> --confirm <slug> | admin workspace rotate <slug> [--forget] | admin list --workspace <slug> | admin grant <login> --workspace <slug> | admin revoke <login> --workspace <slug>";
+  "admin workspace new <slug> <login> [--name <name>] [--host <host>] | admin workspace list | admin workspace check | admin workspace suspend <slug> | admin workspace resume <slug> | admin workspace export <slug> --to <file> | admin workspace adopt <slug> --host <host> [--name <name>] [--files <prefix>] | admin workspace delete <slug> --confirm <slug> | admin workspace rotate <slug> [--forget] | admin workspace limits <slug> [--set <name|none>] [--limit <bound>=<number>]... [--until <day|none>] [--clear] | admin list --workspace <slug> | admin grant <login> --workspace <slug> | admin revoke <login> --workspace <slug>";
 
 /** The most words the command reads, and the most characters of one: more is nobody's mistake. */
-const ARGS_AT_MOST = 12;
+const ARGS_AT_MOST = 40;
 const ARG_CHARACTERS_AT_MOST = 400;
 
 /**
@@ -77,6 +86,7 @@ export type WorkspaceStep =
   | { readonly step: "delete"; readonly slug: string }
   | ({ readonly step: "adopt" } & AdoptedWorkspace)
   | { readonly step: "rotate"; readonly slug: string; readonly forget: boolean }
+  | ({ readonly step: "limits" } & LimitsAsked)
   /** A single console's words, of the workspace named: `words` is what `adminStep` reads. */
   | { readonly step: "members"; readonly slug: string; readonly words: readonly string[] }
   | { readonly usage: string };
@@ -279,6 +289,9 @@ export function workspaceStep(
       ? { step: "rotate", slug: slug.data, forget: forget === 1 }
       : slugUsage(slug);
   }
+  if (step === "limits") {
+    return limitsStep(rest);
+  }
   if (step === "adopt") {
     return adoptStep(rest);
   }
@@ -331,6 +344,70 @@ function goesOnWith(row: WorkspaceRow): string {
     default:
       return row.adoptedFrom === null ? "" : ", taken in from a console of its own";
   }
+}
+
+/** What the words after `admin workspace limits` ask for, or why they are not read. */
+function limitsStep(rest: readonly string[]): WorkspaceStep {
+  const [typed, ...flags] = rest;
+  if (typed === undefined || typed.startsWith("--")) {
+    return { usage: WORKSPACE_ADMIN_USAGE };
+  }
+  const slug = slugSchema.safeParse(typed);
+  if (!slug.success) {
+    return slugUsage(slug);
+  }
+  let set: string | null | undefined;
+  let until: Date | null | undefined;
+  let clear = false;
+  const bounds: Partial<Record<keyof Quotas, number>> = {};
+  for (let index = 0; index < flags.length; index += 1) {
+    const word = flags[index] ?? "";
+    if (word === "--clear" && !clear) {
+      clear = true;
+      continue;
+    }
+    const value = flags[index + 1];
+    if (value === undefined) {
+      return { usage: WORKSPACE_ADMIN_USAGE };
+    }
+    index += 1;
+    if (word === "--set" && set === undefined) {
+      if (value !== "none" && !/^[a-z][a-z0-9-]{0,39}$/.test(value)) {
+        return {
+          usage:
+            "a set's name is lowercase letters, digits and hyphens, a letter first, forty at most; none for the deployment's default",
+        };
+      }
+      set = value === "none" ? null : value;
+    } else if (word === "--until" && until === undefined) {
+      const moment = value === "none" ? null : untilTyped(value);
+      if (moment === undefined) {
+        return {
+          usage: "an end is a day, as 2027-03-31, a moment as ISO 8601 writes one, or none",
+        };
+      }
+      until = moment;
+    } else if (word === "--limit") {
+      const bound = boundTyped(value);
+      if ("said" in bound) {
+        return { usage: bound.said };
+      }
+      if (bounds[bound.bound] !== undefined) {
+        return { usage: `--limit: ${bound.bound} is said twice` };
+      }
+      bounds[bound.bound] = bound.value;
+    } else {
+      return { usage: WORKSPACE_ADMIN_USAGE };
+    }
+  }
+  return {
+    step: "limits",
+    slug: slug.data,
+    clear,
+    ...(set === undefined ? {} : { set }),
+    ...(until === undefined ? {} : { until }),
+    ...(Object.keys(bounds).length === 0 ? {} : { bounds }),
+  };
 }
 
 export interface WorkspaceAdminOptions {
@@ -391,7 +468,7 @@ export async function runWorkspaceAdmin(
                   (row) =>
                     `  ${row.slug} (${row.name}), ${row.host}, ${row.state}, ${
                       row.schemaVersion === null ? "no schema yet" : `schema ${row.schemaVersion}`
-                    }, database ${row.databaseName}${goesOnWith(row)}`,
+                    }, database ${row.databaseName}${limitsNoted(row, now)}${goesOnWith(row)}`,
                 ),
               ].join("\n"),
         refused: false,
@@ -409,14 +486,14 @@ export async function runWorkspaceAdmin(
         },
         now,
       });
+      // What there is to know of the limits (ADR-0365) beside what keeps workspaces apart.
+      const notes = [...checked.notes, ...limitsToKnow(config, await listWorkspaceRows(control))];
       const lines = [
         checked.holds
           ? `${checked.workspaces} ${checked.workspaces === 1 ? "workspace" : "workspaces"}: each one's database lets in its own role alone, and the control database is closed to them`
           : `${checked.amiss.length} of what keeps one workspace from another ${checked.amiss.length === 1 ? "does" : "do"} not hold:`,
         ...checked.amiss.map((one) => `  ${one}`),
-        ...(checked.notes.length === 0
-          ? []
-          : ["to know:", ...checked.notes.map((one) => `  ${one}`)]),
+        ...(notes.length === 0 ? [] : ["to know:", ...notes.map((one) => `  ${one}`)]),
       ];
       return { said: lines.join("\n"), refused: !checked.holds };
     }
@@ -449,6 +526,11 @@ export async function runWorkspaceAdmin(
       return await (asked.forget
         ? forgetWorkspaceSecret(rotation, asked.slug)
         : turnWorkspaceSecret(rotation, asked.slug));
+    }
+    if (asked.step === "limits") {
+      const { step: _step, ...limits } = asked;
+      // Awaited here: the control database is closed once this answers.
+      return await runWorkspaceLimits({ config, control, now }, limits);
     }
     if (asked.step === "members") {
       // Who administers one workspace, by a single console's own words over its database. The

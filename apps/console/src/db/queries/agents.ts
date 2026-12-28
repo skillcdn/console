@@ -15,6 +15,7 @@ import {
   personColumns,
   toPerson,
 } from "./people.js";
+import { roomForMember } from "./usage.js";
 
 // The agent accounts of the workspace (ADR-0084): members of their own, rows of the directory
 // with `kind = 'agent'`, made by an administrator and bound to their provider's account at
@@ -89,6 +90,8 @@ async function reportsTo(tx: Transaction, managerId: string, personId: string): 
 export interface AgentAccountInput {
   readonly workspaceId: string;
   readonly actor: Actor;
+  /** How many agent accounts the workspace holds at most (ADR-0365); unbounded where left out. */
+  readonly agentAccountsAtMost?: number | undefined;
   /** The account it signs in with: the provider, and the login there, as the administrator spelled it. */
   readonly host: ProviderKey;
   readonly login: string;
@@ -238,6 +241,9 @@ export async function createAgentAccount(
       if (await reportsTo(tx, manager.id, member.id)) {
         throw new AgentError("agent.invalid_manager");
       }
+      // One agent account more where the workspace holds as many as it may (ADR-0365): asked
+      // once everything else of the request stands, so that what is refused for itself says so.
+      await roomForMember(tx, workspaceId, "agent", input.agentAccountsAtMost);
       [row] = await tx
         .update(people)
         .set({ ...persona, ...(title === undefined ? {} : { title }) })
@@ -251,6 +257,7 @@ export async function createAgentAccount(
         now,
       });
     } else {
+      await roomForMember(tx, workspaceId, "agent", input.agentAccountsAtMost);
       [row] = await tx
         .insert(people)
         .values({

@@ -11,6 +11,7 @@ import type { BlobStore } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
 import type { PackConnector } from "../ports/skill-source.js";
 import type { Previews } from "../previews/previews.js";
+import type { Quotas } from "../quotas.js";
 import type { RefusalCode } from "../refusals.js";
 import type { Skills } from "../skills.js";
 import { registerAgentInvitationsRest } from "./agent-invitations-rest.js";
@@ -29,7 +30,6 @@ import { registerPackNotesRest } from "./pack-notes-rest.js";
 import type { PictureCache } from "./pictures.js";
 import { registerPluginsRest } from "./plugins-rest.js";
 import type { Problem } from "./problem.js";
-import type { Quotas } from "./quotas.js";
 import { type AppEnv, requestContext } from "./request-context.js";
 import { registerRest } from "./rest.js";
 
@@ -244,6 +244,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
   registerAgentsRest(app, {
     database,
     access,
+    quotas: dependencies.quotas,
     sessions: auth?.sessions,
     clock,
     logger,

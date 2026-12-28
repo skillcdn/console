@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import {
   findWorkspaceRow,
   noteWorkspaceSchema,
+  setWorkspaceLimits,
   setWorkspaceState,
   WORKSPACE_AWAKE_CHANNEL,
   type WorkspaceRow,
@@ -428,5 +429,32 @@ describe("the worker, over the workspaces of a deployment", () => {
     expect(lines.some((line) => line.slug === "held" && line.msg === "worker running")).toBe(false);
     expect(reasonsOf(lines, "held")).toEqual([`40 ${why}`]);
     expect(repeated(refusedOf(lines, "held"))).toEqual([]);
+  });
+
+  it("builds a workspace's jobs again where what it is held to changes (ADR-0365)", {
+    timeout: WORKING_MS,
+  }, async () => {
+    const row = await rowOf("awake");
+    await used("awake", "now");
+    /** The people its jobs were built to hold it to, a build an entry. */
+    const held: (number | undefined)[] = [];
+    const { worker } = await working({
+      build: async (config, logger, shared) => {
+        const unit = await buildWorkerUnit(config, logger, shared);
+        if (new URL(config.database.url).pathname.slice(1) === row.databaseName) {
+          held.push(config.limits.own?.quotas.people);
+        }
+        return unit;
+      },
+    });
+    await vi.waitFor(() => expect(worker.awake()).toContain(row.id), within);
+    expect(held).toEqual([undefined]);
+    // The operator gives it a bound of its own: told on the registry's channel, its jobs are
+    // built again from the row as it now is, and it stays awake.
+    await setWorkspaceLimits(deployment.control, row.id, { limits: { people: 3 } });
+    await vi.waitFor(() => expect(held).toEqual([undefined, 3]), within);
+    await vi.waitFor(() => expect(worker.awake()).toContain(row.id), within);
+    await setWorkspaceLimits(deployment.control, row.id, { limits: null });
+    await vi.waitFor(() => expect(held).toEqual([undefined, 3, undefined]), within);
   });
 });

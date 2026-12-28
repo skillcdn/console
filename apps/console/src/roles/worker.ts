@@ -4,6 +4,7 @@ import { type Config, WORKER_POOL_MAX } from "../config/config.js";
 import { createDatabase, type Database } from "../db/client.js";
 import { Archivist } from "../jobs/archivist.js";
 import { BoardWakes } from "../jobs/board-wakes.js";
+import { BoundsWatch } from "../jobs/bounds-watch.js";
 import { DIRECTORY_SYNC_INTERVAL_MS } from "../jobs/directory-sync.js";
 import { ERASER_INTERVAL_MS, Eraser } from "../jobs/eraser.js";
 import { Janitor } from "../jobs/janitor.js";
@@ -14,6 +15,7 @@ import type { Logger } from "../logger.js";
 import type { BlobStore } from "../ports/blob-store.js";
 import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
 import type { PreviewThread } from "../previews/thread.js";
+import { quotasOf } from "../quotas.js";
 import { organizationPackOf } from "../skills.js";
 import { type Stop, shutdownSignal, untilStopped, withinGrace } from "../stop.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
@@ -244,6 +246,19 @@ async function startWorkerUnit(
     () => boardWakes.sweep(),
     () => boardWakes.start(),
   );
+  // What the workspace holds against what it may (ADR-0365): its administrators are told once
+  // when it comes near a bound. Before the board's wakes are read again by their timer.
+  const boundsWatch = new BoundsWatch({
+    database,
+    workspaceId: async () => (await workspace()).id,
+    quotas: quotasOf(config.quotas, config.limits.own, systemClock),
+    clock: systemClock,
+    logger,
+  });
+  await begin(
+    () => boundsWatch.sweep(),
+    () => boundsWatch.start(),
+  );
   if (archivist !== undefined) {
     await begin(
       () => archivist.sweep(),
@@ -284,6 +299,7 @@ async function startWorkerUnit(
         janitor.close(),
         runnerWatch.close(),
         boardWakes.close(),
+        boundsWatch.close(),
         archivist?.close(),
         transcriptArchivist?.close(),
         runCloser?.close(),

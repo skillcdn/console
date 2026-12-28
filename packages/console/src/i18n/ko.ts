@@ -297,6 +297,7 @@ export const ko: Messages = {
     "project.too_many": "워크스페이스에 만들 수 있는 프로젝트 수를 다 채웠습니다.",
     "project.too_many_bytes": "프로젝트의 파일 용량을 다 썼습니다.",
     "request.invalid": "입력한 내용을 확인한 뒤 다시 시도하세요.",
+    "request.limited": "짧은 시간에 요청이 너무 많습니다. 잠시 후 다시 시도하세요.",
     "request.too_large": "보내기에 너무 큽니다.",
     "run.not_found": "실행을 찾을 수 없습니다.",
     "run.not_yours": "다른 사람의 실행입니다.",
@@ -329,6 +330,10 @@ export const ko: Messages = {
     "workspace.pack_token_refused": "SkillCDN이 이 토큰으로는 팩을 제공하지 않습니다.",
     "workspace.suspended":
       "이 워크스페이스는 정지되어 있습니다. 읽을 수는 있지만 아무것도 바꿀 수 없습니다.",
+    "workspace.too_many_agents": "워크스페이스에 둘 수 있는 에이전트 계정 수를 다 채웠습니다.",
+    "workspace.too_many_bytes": "워크스페이스의 파일 용량을 다 썼습니다.",
+    "workspace.too_many_people": "워크스페이스에 들어올 수 있는 인원을 다 채웠습니다.",
+    "workspace.too_many_plugins": "워크스페이스에서 켤 수 있는 플러그인 수를 다 채웠습니다.",
     "workspace.unavailable":
       "지금은 이 워크스페이스에 연결할 수 없습니다. 잠시 후 다시 시도하세요.",
   },
@@ -1451,6 +1456,24 @@ export const ko: Messages = {
     noSkillsAddress: "주소 없음: 프로젝트마다 자기 주소를 두거나, 두지 않습니다.",
     skillsFromConfiguration:
       "콘솔을 운영하는 쪽이 설정으로 정합니다. 스킬을 읽어 오는 배포와 조직의 주소.",
+    usage: {
+      title: "워크스페이스 사용량",
+      intro:
+        "지금 이 워크스페이스에 들어 있는 것과, 콘솔을 운영하는 쪽이 한도를 정한 항목은 얼마까지 담을 수 있는지 보여 줍니다.",
+      loading: "워크스페이스 사용량을 읽는 중",
+      notLoaded: "워크스페이스 사용량을 읽지 못했습니다.",
+      bounds: {
+        projects: "프로젝트",
+        people: "사람",
+        agentAccounts: "에이전트 계정",
+        storedBytes: "파일",
+        plugins: "켜 둔 플러그인",
+      },
+      of: (used, limit) => `${limit} 중 ${used}`,
+      near: "거의 참",
+      full: "가득 참",
+      fullNote: "가득 찬 항목은 일부를 지우기 전에는 더 추가할 수 없습니다.",
+    },
     directory: {
       title: "구성원 확인",
       intro:
@@ -1782,6 +1805,14 @@ export const ko: Messages = {
       directoryRead: (directory) => `${asObject(directory)} 다시 읽었습니다`,
       theOrganization: "GitHub 조직",
       theWorkspace: "Google Workspace 디렉터리",
+      boundNear: (bound) => `워크스페이스가 ${bound} 한도에 가까워진 것을 확인했습니다`,
+      bounds: {
+        projects: "프로젝트",
+        people: "사람",
+        agentAccounts: "에이전트 계정",
+        storedBytes: "파일 용량",
+        plugins: "켜 둔 플러그인",
+      },
       agentRunning: (agent) =>
         agent === undefined ? "실행 중입니다" : `${asSubject(agent)} 실행 중임을 확인했습니다`,
       agentStopped: (agent) =>

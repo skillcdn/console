@@ -94,8 +94,9 @@ export interface WorkspacesWorker {
 
 /**
  * Whether a set of jobs built from one reading of a workspace's row still fits another: the same
- * database, secrets, name and files, at the schema the row said. A rollout that writes another
- * schema has them built again, and so asked again whether the database holds this build's.
+ * database, secrets, name, files and bounds (ADR-0365), at the schema the row said. A rollout
+ * that writes another schema has them built again, and so asked again whether the database holds
+ * this build's.
  */
 const fits = (built: WorkspaceRow, row: WorkspaceRow): boolean =>
   built.schemaVersion === row.schemaVersion &&
@@ -106,7 +107,10 @@ const fits = (built: WorkspaceRow, row: WorkspaceRow): boolean =>
   built.secretPreviousSealed === row.secretPreviousSealed &&
   built.name === row.name &&
   built.host === row.host &&
-  built.blobPrefix === row.blobPrefix;
+  built.blobPrefix === row.blobPrefix &&
+  built.limitSet === row.limitSet &&
+  JSON.stringify(built.limits) === JSON.stringify(row.limits) &&
+  built.limitsUntil?.getTime() === row.limitsUntil?.getTime();
 
 /**
  * Starts the worker's work over every workspace of the deployment, and answers once the registry

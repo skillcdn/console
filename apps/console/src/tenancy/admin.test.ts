@@ -380,3 +380,101 @@ describe("the words after admin, where a deployment holds several workspaces", (
     });
   });
 });
+
+describe("the words after admin workspace limits (ADR-0365)", () => {
+  const limits = (...words: string[]) => workspaceStep(["workspace", "limits", ...words], PATTERN);
+
+  it("reads a workspace alone, which only asks what it is held to", () => {
+    expect(limits("acme")).toEqual({ step: "limits", slug: "acme", clear: false });
+    expect(limits()).toEqual(usage);
+    expect(limits("--set", "large")).toEqual(usage);
+    expect(limits("Acme Robotics")).toMatchObject({ usage: expect.any(String) });
+  });
+
+  it("reads the set, bounds of its own and their end, in any order", () => {
+    expect(
+      limits(
+        "acme",
+        "--limit",
+        "people=40",
+        "--until",
+        "2031-03-31",
+        "--set",
+        "large",
+        "--limit",
+        "storedBytes=1000000",
+      ),
+    ).toEqual({
+      step: "limits",
+      slug: "acme",
+      clear: false,
+      set: "large",
+      // The end of that day, by the universal clock.
+      until: new Date("2031-04-01T00:00:00.000Z"),
+      bounds: { people: 40, storedBytes: 1_000_000 },
+    });
+    expect(limits("acme", "--set", "none", "--until", "none", "--clear")).toEqual({
+      step: "limits",
+      slug: "acme",
+      clear: true,
+      set: null,
+      until: null,
+    });
+    expect(limits("acme", "--until", "2031-03-31T09:30:00+09:00")).toMatchObject({
+      until: new Date("2031-03-31T00:30:00.000Z"),
+    });
+  });
+
+  it("refuses a flag said twice, one with no value and one it does not know", () => {
+    expect(limits("acme", "--set")).toEqual(usage);
+    expect(limits("acme", "--set", "small", "--set", "large")).toEqual(usage);
+    expect(limits("acme", "--until", "none", "--until", "none")).toEqual(usage);
+    expect(limits("acme", "--clear", "--clear")).toEqual(usage);
+    expect(limits("acme", "--plan", "large")).toEqual(usage);
+    expect(limits("acme", "large")).toEqual(usage);
+    expect(limits("acme", "--limit", "people=4", "--limit", "people=5")).toEqual({
+      usage: "--limit: people is said twice",
+    });
+  });
+
+  it("refuses a set's name, a bound and an end that do not read, by the rule and never the value", () => {
+    for (const name of [
+      "Large",
+      "1st",
+      "",
+      "a b",
+      "a".repeat(41),
+      '"; drop table workspaces; --',
+    ]) {
+      expect(limits("acme", "--set", name), name).toEqual({
+        usage:
+          "a set's name is lowercase letters, digits and hyphens, a letter first, forty at most; none for the deployment's default",
+      });
+    }
+    expect(limits("acme", "--limit", "seats=4")).toEqual({
+      usage: "--limit: seats is no bound the console knows",
+    });
+    for (const typed of ["people", "people=", "people=-1", "people=many", "people=1.5"]) {
+      expect(limits("acme", "--limit", typed), typed).toEqual({
+        usage: "--limit: people must be a whole number, 0 or more",
+      });
+    }
+    for (const typed of [
+      "tomorrow",
+      "2031-02-30",
+      "2031-3-1",
+      "31/03/2031",
+      "2031-03-31T25:00Z",
+      "",
+    ]) {
+      expect(limits("acme", "--until", typed), typed).toEqual({
+        usage: "an end is a day, as 2027-03-31, a moment as ISO 8601 writes one, or none",
+      });
+    }
+  });
+
+  it("reads no more words than a line of them holds", () => {
+    const many = Array.from({ length: 30 }, () => ["--limit", "people=4"]).flat();
+    expect(limits("acme", ...many)).toEqual(usage);
+  });
+});

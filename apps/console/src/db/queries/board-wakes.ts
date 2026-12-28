@@ -1028,6 +1028,57 @@ async function signInTellings(database: Database, event: EventRecord): Promise<B
   );
 }
 
+/** What the bounds of a workspace are called where the console tells of one in its own words. */
+const BOUND_SAID = {
+  projects: "projects",
+  people: "people",
+  agentAccounts: "agent accounts",
+  storedBytes: "bytes of files",
+  plugins: "plugins on",
+} as const;
+
+/**
+ * What a bound come near tells (ADR-0365): the administrators who are in, an agent account
+ * among them, once a crossing, that the workspace holds four fifths or more of what it may of
+ * one thing. It is news: where the thing is full the refusal says so to whoever adds.
+ */
+async function boundTellings(database: Database, event: EventRecord): Promise<BoardTelling[]> {
+  const { bound } = event.data;
+  if (bound === undefined) {
+    return [];
+  }
+  const administrators = await drizzleOf(database)
+    .select({ id: people.id })
+    .from(people)
+    .where(
+      and(
+        eq(people.workspaceId, event.workspaceId),
+        eq(people.role, "admin"),
+        eq(people.status, "active"),
+      ),
+    );
+  const concerned = new Concerned();
+  concerned.add(
+    administrators.map((one) => one.id),
+    "workspace",
+  );
+  const names: Readonly<Record<string, string>> = BOUND_SAID;
+  const what = Object.hasOwn(names, bound) ? names[bound] : undefined;
+  const text = `The workspace holds four fifths or more of the ${what ?? "things"} it may. Where it is full, nothing more of them is added until some are removed. What it holds is on the workspace's settings.`;
+  return tellingsOf(
+    event,
+    await membersToTell(database, event.workspaceId, concerned.ids()),
+    concerned,
+    new Map(),
+    {
+      key: `bound:${bound}`,
+      words: () => text,
+      // News: nothing an agent account that administers must do the moment it happens.
+      waits: (kind) => notificationWaits(kind, { asksNothing: true }),
+    },
+  );
+}
+
 /**
  * What a reading of who is in tells (ADR-0242, ADR-0243): the administrators who are in, an
  * agent account among them, that a directory was not read for hours, that the grant of the
@@ -1190,6 +1241,8 @@ export async function boardTellingsOf(
       return signInTellings(database, event);
     case "workspace.directory_changed":
       return directoryTellings(database, event);
+    case "workspace.bound_near":
+      return boundTellings(database, event);
     case "plugin.notified":
       return noticeTellings(database, event);
     case "project.member_added":

@@ -1,0 +1,251 @@
+import process from "node:process";
+import { describe, expect, it } from "vitest";
+import { listOperatorActs } from "../db/control/audit.js";
+import { findWorkspaceRow, type WorkspaceRow } from "../db/control/workspaces.js";
+import { DEFAULT_QUOTAS, quotasOf } from "../quotas.js";
+import { workspacesOf } from "../testing/workspaces.js";
+import { runWorkspaceAdmin } from "./admin.js";
+import { workspaceConfigOf } from "./unit-config.js";
+
+// What a workspace is held to (ADR-0365), against a real control database: the operator's word
+// writes the set and the bounds of its own on the workspace's row, and the configuration a unit
+// is built from reads them, the set's first and the row's own over them while they hold.
+
+const SETS = {
+  default: { people: 5, projectsPerWorkspace: 10 },
+  large: {
+    people: 50,
+    storedBytes: 1_000_000,
+    protect: { pointsPerMinute: 600, atOnce: 8, busyMsPerMinute: 30_000 },
+  },
+};
+
+const deployment = workspacesOf(process.env.TEST_DATABASE_URL, ["acme", "globex"], {
+  environment: { WORKSPACE_LIMIT_SETS: JSON.stringify(SETS) },
+});
+
+const NOW = new Date("2031-03-01T12:00:00.000Z");
+const clock = { now: () => NOW };
+
+const limits = (...words: string[]) =>
+  runWorkspaceAdmin(deployment.config, ["workspace", "limits", ...words], {
+    control: deployment.control,
+    clock,
+  });
+
+const rowOf = async (slug: string): Promise<WorkspaceRow> => {
+  const row = await findWorkspaceRow(deployment.control, { slug });
+  if (row === undefined) {
+    throw new Error(`no workspace is called ${slug}`);
+  }
+  return row;
+};
+
+/** The quotas a unit of the workspace holds its board to, at a moment. */
+const quotasAt = async (slug: string, at: Date) => {
+  const unit = workspaceConfigOf(deployment.config, await rowOf(slug));
+  if (unit === undefined) {
+    throw new Error("the workspace's keys do not open");
+  }
+  return { ...quotasOf(unit.quotas, unit.limits.own, { now: () => at }) };
+};
+
+describe("admin workspace limits", () => {
+  it("says what a workspace that names no set is held to: the deployment's default", async () => {
+    expect(await limits("acme")).toEqual({
+      refused: false,
+      said: ["acme is held to the set default", "  projectsPerWorkspace: 10", "  people: 5"].join(
+        "\n",
+      ),
+    });
+    expect(await quotasAt("acme", NOW)).toEqual({
+      ...DEFAULT_QUOTAS,
+      people: 5,
+      projectsPerWorkspace: 10,
+    });
+    expect((await listOperatorActs(deployment.control))[0]).toMatchObject({
+      act: "workspace limits",
+      outcome: "done",
+      detail: { slug: "acme", read: true },
+    });
+  });
+
+  it("puts a workspace in a named set, which its units are then built from", async () => {
+    expect(await limits("acme", "--set", "large")).toEqual({
+      refused: false,
+      said: [
+        "acme is held to the set large",
+        "  people: 50",
+        "  storedBytes: 1000000",
+        "  of one process in a minute: 600 points (600 at once after a pause), 8 requests in flight, 30000 ms of answering",
+      ].join("\n"),
+    });
+    expect(await rowOf("acme")).toMatchObject({
+      limitSet: "large",
+      limits: null,
+      limitsUntil: null,
+    });
+    const unit = workspaceConfigOf(deployment.config, await rowOf("acme"));
+    expect(unit?.limits.protect).toEqual({
+      pointsPerMinute: 600,
+      burst: 600,
+      atOnce: 8,
+      busyMsPerMinute: 30_000,
+    });
+    // The set whole: what `default` says is not laid under another set.
+    expect(await quotasAt("acme", NOW)).toEqual({
+      ...DEFAULT_QUOTAS,
+      people: 50,
+      storedBytes: 1_000_000,
+    });
+    // The other workspace is as it was.
+    expect(await quotasAt("globex", NOW)).toEqual({
+      ...DEFAULT_QUOTAS,
+      people: 5,
+      projectsPerWorkspace: 10,
+    });
+    expect((await listOperatorActs(deployment.control))[0]).toMatchObject({
+      act: "workspace limits",
+      outcome: "done",
+      detail: { slug: "acme", set: "large" },
+    });
+  });
+
+  it("refuses a set the setting does not hold, and names those it holds", async () => {
+    expect(await limits("acme", "--set", "huge")).toEqual({
+      refused: true,
+      said: "WORKSPACE_LIMIT_SETS names no set called huge: it names default, large",
+    });
+    expect((await rowOf("acme")).limitSet).toBe("large");
+    expect(await limits("nobody", "--set", "large")).toEqual({
+      refused: true,
+      said: "no workspace is called nobody: admin workspace list says which there are",
+    });
+  });
+
+  it("gives a workspace bounds of its own until a day, which end by themselves", async () => {
+    expect(
+      await limits("acme", "--limit", "people=80", "--limit", "plugins=2", "--until", "2031-03-31"),
+    ).toEqual({
+      refused: false,
+      said: [
+        "acme is held to the set large",
+        "  people: 50",
+        "  storedBytes: 1000000",
+        "  of one process in a minute: 600 points (600 at once after a pause), 8 requests in flight, 30000 ms of answering",
+        "bounds of its own, until 2031-04-01T00:00:00.000Z:",
+        "  people: 80",
+        "  plugins: 2",
+      ].join("\n"),
+    });
+    expect(await rowOf("acme")).toMatchObject({
+      limitSet: "large",
+      limits: { people: 80, plugins: 2 },
+      limitsUntil: new Date("2031-04-01T00:00:00.000Z"),
+    });
+    expect(await quotasAt("acme", new Date("2031-03-31T23:59:59.000Z"))).toEqual({
+      ...DEFAULT_QUOTAS,
+      people: 80,
+      storedBytes: 1_000_000,
+      plugins: 2,
+    });
+    expect(await quotasAt("acme", new Date("2031-04-01T00:00:00.000Z"))).toEqual({
+      ...DEFAULT_QUOTAS,
+      people: 50,
+      storedBytes: 1_000_000,
+    });
+    // The record says which bounds, and never a number.
+    const act = (await listOperatorActs(deployment.control))[0];
+    expect(act).toMatchObject({
+      act: "workspace limits",
+      outcome: "done",
+      detail: {
+        slug: "acme",
+        bounds: ["people", "plugins"],
+        until: "2031-04-01T00:00:00.000Z",
+      },
+    });
+    expect(JSON.stringify(act?.detail)).not.toContain("80");
+  });
+
+  it("adds a bound to those a workspace has, and holds them without end where told", async () => {
+    await limits("acme", "--limit", "agentAccounts=3", "--until", "none");
+    expect(await rowOf("acme")).toMatchObject({
+      limits: { people: 80, plugins: 2, agentAccounts: 3 },
+      limitsUntil: null,
+    });
+    expect((await quotasAt("acme", new Date("2040-01-01T00:00:00.000Z"))).agentAccounts).toBe(3);
+  });
+
+  it("refuses an end that is past, and an end with nothing to end", async () => {
+    expect(await limits("acme", "--until", "2031-02-28")).toEqual({
+      refused: true,
+      said: "that end is past already: say a day to come, or none for without end",
+    });
+    expect(await limits("globex", "--until", "2031-03-31")).toEqual({
+      refused: true,
+      said: "an end needs bounds of its own to end: say them with --limit <bound>=<number>",
+    });
+    expect((await listOperatorActs(deployment.control))[0]).toMatchObject({
+      act: "workspace limits",
+      outcome: "refused",
+      detail: { slug: "globex" },
+    });
+    expect(await rowOf("globex")).toMatchObject({ limits: null, limitsUntil: null });
+  });
+
+  it("takes a workspace's own bounds away, and puts it back in the default", async () => {
+    expect(await limits("acme", "--clear", "--set", "none")).toEqual({
+      refused: false,
+      said: ["acme is held to the set default", "  projectsPerWorkspace: 10", "  people: 5"].join(
+        "\n",
+      ),
+    });
+    expect(await rowOf("acme")).toMatchObject({ limitSet: null, limits: null, limitsUntil: null });
+    // Cleared and given anew in one word: what it had is gone, what was said is all it has.
+    await limits("acme", "--limit", "people=7");
+    await limits("acme", "--clear", "--limit", "plugins=1");
+    expect((await rowOf("acme")).limits).toEqual({ plugins: 1 });
+    await limits("acme", "--clear");
+  });
+});
+
+describe("a workspace whose row names a set the deployment holds no more", () => {
+  it("is served by the default, and the operator's words say so", async () => {
+    await limits("globex", "--set", "large");
+    // The setting is written again without that set, and the processes started again.
+    const without = deployment.configWith({
+      WORKSPACE_LIMIT_SETS: JSON.stringify({ default: SETS.default }),
+    });
+    const unit = workspaceConfigOf(without, await rowOf("globex"));
+    expect(unit?.quotas).toMatchObject({ people: 5, projectsPerWorkspace: 10 });
+    expect(unit?.limits.protect).toBeUndefined();
+    const options = { control: deployment.control, clock };
+    expect(await runWorkspaceAdmin(without, ["workspace", "limits", "globex"], options)).toEqual({
+      refused: false,
+      said: [
+        "globex names the set large, which WORKSPACE_LIMIT_SETS does not hold: it is held to default until the setting names it again, or admin workspace limits globex --set says another",
+        "  projectsPerWorkspace: 10",
+        "  people: 5",
+      ].join("\n"),
+    });
+    const listed = await runWorkspaceAdmin(without, ["workspace", "list"], options);
+    expect("said" in listed ? listed.said.split("\n")[2] : "").toMatch(
+      /^ {2}globex \(globex\), globex\.console\.example\.com, active, schema \S+, database \S+, set large$/,
+    );
+    const checked = await runWorkspaceAdmin(without, ["workspace", "check"], options);
+    const said = "said" in checked ? checked.said.split("\n") : [];
+    expect(said).toContain("to know:");
+    expect(said).toContain(
+      "  globex names the set large, which WORKSPACE_LIMIT_SETS does not hold: it is held to default",
+    );
+    // Something to know, and nothing amiss: the check holds as it held.
+    expect(checked).toMatchObject({ refused: false });
+    // Where the deployment writes no set at all, the workspace is held to the console's own bounds.
+    const none = deployment.configWith({ WORKSPACE_LIMIT_SETS: "" });
+    expect(workspaceConfigOf(none, await rowOf("globex"))?.quotas).toEqual({
+      fileBytesPerProject: undefined,
+    });
+    await limits("globex", "--set", "none");
+  });
+});

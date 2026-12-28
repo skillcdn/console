@@ -997,6 +997,13 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
           "request.invalid: a line is empty or too long, or an address is not one over https",
         ],
       },
+      usage: {
+        usage: "workspace usage",
+        synopsis: "What the workspace holds against what it may, for an administrator.",
+        about:
+          "What the workspace holds, a line each: its projects, the people and the agent accounts that are in, the bytes of every project's files together and the plugins that are on; with the bound beside each where whoever runs the console set one (ADR-0365), and a word where what there is came to four fifths of it (nearly full) or to it (full). Where one is full, only what would add to it is refused, with a code of its own (workspace.too_many_people, workspace.too_many_agents, workspace.too_many_bytes, workspace.too_many_plugins, project.too_many); reading, exporting and removing go on. A bound nobody set is not printed, only what there is.",
+        refusals: ["auth.forbidden: only an administrator reads what the workspace holds"],
+      },
       "pack-keeper": {
         usage:
           "workspace pack-keeper <member|none> [--round <HH:MM|none>]  |  workspace pack-keeper --round <HH:MM|none>",

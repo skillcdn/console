@@ -543,6 +543,7 @@ console workspace public --contact
 console workspace public --policy-link
 console workspace public --sign-in-link
 console workspace public --sign-in-note
+console workspace usage
 
 console <command> --account
 console <command> --json

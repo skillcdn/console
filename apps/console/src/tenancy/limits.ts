@@ -1,0 +1,201 @@
+import type { WorkspacesConfig } from "../config/config.js";
+import { BOUND_NAMES, DEFAULT_LIMIT_SET, limitsOf, ownBoundsOf } from "../config/limit-sets.js";
+import { recordOperatorAct } from "../db/control/audit.js";
+import type { ControlDatabase } from "../db/control/client.js";
+import {
+  findWorkspaceRow,
+  setWorkspaceLimits,
+  type WorkspaceRow,
+} from "../db/control/workspaces.js";
+import type { Quotas } from "../quotas.js";
+import type { AdminAnswer } from "../roles/admin.js";
+
+// What a workspace is held to, kept by the deployment's operator (ADR-0365): `admin workspace
+// limits <slug>` says it, and with flags changes it: the named set it is in, and bounds of its
+// own beyond that set, until a day or without end. A set is a name the operator wrote in
+// `WORKSPACE_LIMIT_SETS` and a list of numbers; nothing here knows what one means beyond them.
+
+/** What `admin workspace limits` was asked to change; nothing said, it only reads. */
+export interface LimitsAsked {
+  readonly slug: string;
+  /** The set to be in; `null` for the deployment's `default`; left out, as it is. */
+  readonly set?: string | null;
+  /** Bounds of its own to add to those it has; left out, none added. */
+  readonly bounds?: Partial<Quotas>;
+  /** Whether the bounds of its own, and their end, are taken away first. */
+  readonly clear: boolean;
+  /** Until when its own bounds hold; `null` for without end; left out, as it is. */
+  readonly until?: Date | null;
+}
+
+/**
+ * A day as an operator types one, `2027-03-31`, read as the end of that day by the universal
+ * clock, or a whole moment as ISO 8601 writes one; nothing where it is neither.
+ */
+export function untilTyped(word: string): Date | undefined {
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(word);
+  if (day !== null) {
+    const start = Date.parse(`${word}T00:00:00.000Z`);
+    if (Number.isNaN(start) || new Date(start).toISOString().slice(0, 10) !== word) {
+      return undefined;
+    }
+    return new Date(start + 86_400_000);
+  }
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.test(word)) {
+    return undefined;
+  }
+  const moment = Date.parse(word);
+  return Number.isNaN(moment) ? undefined : new Date(moment);
+}
+
+/** Some bounds, a line each, in the order the console names them. */
+const boundLines = (quotas: Partial<Quotas>, indent: string): string[] =>
+  BOUND_NAMES.flatMap((bound) =>
+    quotas[bound] === undefined ? [] : [`${indent}${bound}: ${quotas[bound]}`],
+  );
+
+/** What a workspace is held to, in the words the operator reads. */
+export function limitsSaid(config: WorkspacesConfig, row: WorkspaceRow, now: Date): string {
+  const held = limitsOf(config.limits.sets, row);
+  const named = row.limitSet ?? DEFAULT_LIMIT_SET;
+  const lines = [
+    held.unknownSet !== undefined
+      ? `${row.slug} names the set ${held.unknownSet}, which WORKSPACE_LIMIT_SETS does not hold: it is held to ${DEFAULT_LIMIT_SET} until the setting names it again, or admin workspace limits ${row.slug} --set says another`
+      : `${row.slug} is held to the set ${named}${config.limits.sets.has(named) ? "" : ", which WORKSPACE_LIMIT_SETS does not say: it is held to the console's own bounds alone"}`,
+    ...boundLines(held.quotas, "  "),
+  ];
+  if (held.protect !== undefined) {
+    lines.push(
+      `  of one process in a minute: ${held.protect.pointsPerMinute} points (${held.protect.burst} at once after a pause), ${held.protect.atOnce} requests in flight, ${held.protect.busyMsPerMinute} ms of answering`,
+    );
+  }
+  if (held.own !== undefined) {
+    const ended = held.own.until !== undefined && held.own.until.getTime() <= now.getTime();
+    lines.push(
+      held.own.until === undefined
+        ? "bounds of its own, without end:"
+        : ended
+          ? `bounds of its own, which ended ${held.own.until.toISOString()} and hold no more:`
+          : `bounds of its own, until ${held.own.until.toISOString()}:`,
+      ...boundLines(held.own.quotas, "  "),
+    );
+  }
+  return lines.join("\n");
+}
+
+/**
+ * Reads, or changes, what one workspace is held to, and writes the act to the operator's record
+ * with the names of what changed and never a number of anybody's use. A set must be one the
+ * setting holds, so that a typing mistake is said here and not found as a workspace held to
+ * nothing; an end without bounds of its own to end is refused.
+ */
+export async function runWorkspaceLimits(
+  context: {
+    readonly config: WorkspacesConfig;
+    readonly control: ControlDatabase;
+    readonly now: Date;
+  },
+  asked: LimitsAsked,
+): Promise<AdminAnswer> {
+  const { config, control, now } = context;
+  const row = await findWorkspaceRow(control, { slug: asked.slug });
+  if (row === undefined) {
+    return {
+      said: `no workspace is called ${asked.slug}: admin workspace list says which there are`,
+      refused: true,
+    };
+  }
+  const changes =
+    asked.set !== undefined ||
+    asked.bounds !== undefined ||
+    asked.clear ||
+    asked.until !== undefined;
+  const refuse = async (said: string): Promise<AdminAnswer> => {
+    await recordOperatorAct(control, {
+      act: "workspace limits",
+      workspaceId: row.id,
+      outcome: "refused",
+      detail: { slug: row.slug },
+      now,
+    });
+    return { said, refused: true };
+  };
+  if (!changes) {
+    await recordOperatorAct(control, {
+      act: "workspace limits",
+      workspaceId: row.id,
+      outcome: "done",
+      detail: { slug: row.slug, read: true },
+      now,
+    });
+    return { said: limitsSaid(config, row, now), refused: false };
+  }
+  if (typeof asked.set === "string" && !config.limits.sets.has(asked.set)) {
+    const names = [...config.limits.sets.keys()].sort();
+    return refuse(
+      names.length === 0
+        ? `WORKSPACE_LIMIT_SETS names no set: write ${asked.set} there first`
+        : `WORKSPACE_LIMIT_SETS names no set called ${asked.set}: it names ${names.join(", ")}`,
+    );
+  }
+  const before = asked.clear ? undefined : ownBoundsOf(row.limits);
+  const own: Partial<Quotas> = { ...before, ...asked.bounds };
+  const none = Object.keys(own).length === 0;
+  if (none && asked.until !== undefined && asked.until !== null) {
+    return refuse("an end needs bounds of its own to end: say them with --limit <bound>=<number>");
+  }
+  if (asked.until instanceof Date && asked.until.getTime() <= now.getTime()) {
+    return refuse("that end is past already: say a day to come, or none for without end");
+  }
+  const changed = await setWorkspaceLimits(control, row.id, {
+    ...(asked.set === undefined ? {} : { limitSet: asked.set }),
+    ...(asked.bounds === undefined && !asked.clear ? {} : { limits: none ? null : own }),
+    // Cleared, or left with none, an end has nothing to end; said, it is kept as said.
+    ...(none
+      ? { limitsUntil: null }
+      : asked.until === undefined
+        ? {}
+        : { limitsUntil: asked.until }),
+  });
+  if (changed === undefined) {
+    return refuse(`${row.slug} is there no more`);
+  }
+  await recordOperatorAct(control, {
+    act: "workspace limits",
+    workspaceId: row.id,
+    outcome: "done",
+    detail: {
+      slug: row.slug,
+      ...(asked.set === undefined ? {} : { set: asked.set ?? DEFAULT_LIMIT_SET }),
+      ...(asked.clear ? { cleared: true } : {}),
+      ...(asked.bounds === undefined ? {} : { bounds: Object.keys(asked.bounds) }),
+      ...(asked.until === undefined
+        ? {}
+        : { until: asked.until === null ? "none" : asked.until.toISOString() }),
+    },
+    now,
+  });
+  return { said: limitsSaid(config, changed, now), refused: false };
+}
+
+/** What `admin workspace list` adds to a workspace's line of what it is held to; nothing where it is `default` and no more. */
+export function limitsNoted(row: WorkspaceRow, now: Date): string {
+  const own = ownBoundsOf(row.limits);
+  const ended = row.limitsUntil !== null && row.limitsUntil.getTime() <= now.getTime();
+  return [
+    row.limitSet === null ? "" : `, set ${row.limitSet}`,
+    own === undefined || ended ? "" : ", bounds of its own",
+  ].join("");
+}
+
+/** What `admin workspace check` says there is to know of the workspaces' limits: a set a row names that the setting does not hold. */
+export function limitsToKnow(config: WorkspacesConfig, rows: readonly WorkspaceRow[]): string[] {
+  return rows.flatMap((row) => {
+    const { unknownSet } = limitsOf(config.limits.sets, row);
+    return unknownSet === undefined
+      ? []
+      : [
+          `${row.slug} names the set ${unknownSet}, which WORKSPACE_LIMIT_SETS does not hold: it is held to ${DEFAULT_LIMIT_SET}`,
+        ];
+  });
+}

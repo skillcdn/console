@@ -75,6 +75,7 @@ A login a member already carries is refused, `409` `agent.login_is_member`, unle
 With `convert`, the member is made the account, once: the member's own row becomes the account, with everything it did and the sessions and tokens it holds, and the board is told with `person.updated` (`login`, `handle`, `fields: ["kind"]`).
 The member keeps the role they have, an administrator's too ([ADR-0180](../../adr/agent-accounts.md)), unless they are the last person who administers the workspace (`409` `person.last_admin`);
 a login that is an agent account already is `agent.exists`, whatever `convert` says; `convert` asks nothing of a login nobody carries.
+Where the workspace holds as many agent accounts as its deployment lets it, one more is `workspace.too_many_agents` (`409`), made new or of a member, asked after everything the request itself may have wrong ([ADR-0365](../../adr/workspaces.md)).
 `kind` never goes back.
 
 What `PATCH /api/v1/people/<id>` says of a member it says of an agent account, `role: "admin"` among it ([ADR-0180](../../adr/agent-accounts.md)), with one refusal: `managerId: null` is `person.manager_required`, since its manager is replaced and never taken away.

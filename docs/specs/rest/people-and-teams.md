@@ -67,6 +67,7 @@ a patch that names a title alone is taken from a supervisor of an agent account 
 It writes `person.updated` with `login`, `fields: ["title"]`, and the `handle` of an agent account.
 The board keeps at least one administrator in who is a person, whoever else administers (`person.last_admin`, [ADR-0180](../../adr/agent-accounts.md)):
 the role of the last active person who administers is not taken away, and they are not taken out; where no person administers any more, the last administrator of any kind stays.
+Taking someone back in where the workspace holds as many of their kind as its deployment lets it is `workspace.too_many_people` or `workspace.too_many_agents` (`409`, [ADR-0365](../../adr/workspaces.md)); nothing else of the patch is refused by a bound.
 A change of role writes `person.role_changed` with `login` and `role`.
 `managerId` names whom the person reports to: another active person of the workspace who does not report to them, directly or through others, so that the line never loops, or `null` for nobody (`person.invalid_manager` otherwise);
 it writes `person.manager_changed` with `login` and `manager`, the manager's login or `null`, which reaches the hooks of a plugin that reads the directory as every people event does ([specs/plugins/capabilities.md](../plugins/capabilities.md)).
