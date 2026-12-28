@@ -16,3 +16,5 @@ ef3f36eb2096a176747a596e0ba939a554ca8023:scripts/github-app.test.mjs:generic-api
 9cbc100ba1cc1c8ebecbb4f83c83dbd2dd0e089d:apps/console/src/agent-listens.int.test.ts:discord-client-id:655
 9cbc100ba1cc1c8ebecbb4f83c83dbd2dd0e089d:docs/specs/cli/agent-signals.md:discord-client-id:132
 9cbc100ba1cc1c8ebecbb4f83c83dbd2dd0e089d:packages/console/src/components/agent-page.test.tsx:discord-client-id:746
+# An invented value for AUTH_SECRET, the sixteen digits of a hexadecimal number twice, in one commit of the history; later commits write a letter thirty-two times.
+b148ba77393a675834abb784ede666cc75844823:apps/console/src/surface.test.ts:generic-api-key:20

@@ -18,7 +18,7 @@ const VALUES: Readonly<Record<string, string>> = {
   DATABASE_URL: "postgres://console:console@localhost:5432/console",
   CONTROL_DATABASE_URL: "postgres://control:control@localhost:5432/control",
   PUBLIC_URL: "https://console.example.com",
-  AUTH_SECRET: "0123456789abcdef0123456789abcdef",
+  AUTH_SECRET: "a".repeat(32),
   GITHUB_CLIENT_ID: "client",
   GITHUB_CLIENT_SECRET: "secret",
   GITHUB_APP_ID: "1",
