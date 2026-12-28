@@ -63,7 +63,7 @@ describe("the words after admin, where a deployment holds several workspaces", (
       ["workspaces", "list"],
       ["list"],
       ["grant", "ada"],
-      ["workspace", "delete", "acme"],
+      ["workspace", "remove", "acme"],
       ["workspace", "new"],
       ["workspace", "new", "acme"],
       ["workspace", "new", "acme", "ada", "extra"],
@@ -105,6 +105,60 @@ describe("the words after admin, where a deployment holds several workspaces", (
       expect(workspaceStep(args, PATTERN), args.join(" ")).toEqual(usage);
     }
     expect(workspaceStep(["workspace", "rotate", "Acme"], PATTERN)).toEqual({
+      usage:
+        "a workspace's short name is lowercase letters, digits and hyphens, forty at most, a letter or a digit first and last",
+    });
+  });
+
+  it("reads what keeps a workspace unchanged, and what serves it again, of one alone", () => {
+    for (const step of ["suspend", "resume"] as const) {
+      expect(workspaceStep(["workspace", step, "acme"], undefined)).toEqual({ step, slug: "acme" });
+      for (const args of [
+        ["workspace", step],
+        ["workspace", step, "acme", "globex"],
+        ["workspace", step, "--all"],
+        ["workspace", step, "acme", "--confirm", "acme"],
+      ]) {
+        expect(workspaceStep(args, PATTERN), args.join(" ")).toEqual(usage);
+      }
+      expect(workspaceStep(["workspace", step, "cw_0123456789abcdef"], PATTERN)).toEqual({
+        usage:
+          "a workspace's short name is lowercase letters, digits and hyphens, forty at most, a letter or a digit first and last",
+      });
+    }
+  });
+
+  it("reads a workspace to delete only where its short name is said again, the same", () => {
+    for (const args of [
+      ["workspace", "delete", "acme", "--confirm", "acme"],
+      ["workspace", "delete", "--confirm", "acme", "acme"],
+    ]) {
+      expect(workspaceStep(args, undefined)).toEqual({ step: "delete", slug: "acme" });
+    }
+    const again = {
+      usage:
+        "admin workspace delete takes a workspace away with all it holds, and is not undone: say its short name again, admin workspace delete acme --confirm acme",
+    };
+    for (const args of [
+      ["workspace", "delete", "acme"],
+      ["workspace", "delete", "acme", "--confirm"],
+      ["workspace", "delete", "acme", "--confirm", "globex"],
+      ["workspace", "delete", "acme", "--confirm", "ACME"],
+      ["workspace", "delete", "acme", "--confirm", ""],
+    ]) {
+      expect(workspaceStep(args, PATTERN), args.join(" ")).toEqual(again);
+    }
+    for (const args of [
+      ["workspace", "delete"],
+      ["workspace", "delete", "--confirm", "acme"],
+      ["workspace", "delete", "acme", "globex", "--confirm", "acme"],
+      ["workspace", "delete", "acme", "--confirm", "acme", "--confirm", "acme"],
+      ["workspace", "delete", "acme", "--yes"],
+      ["workspace", "delete", "--all", "--confirm", "--all"],
+    ]) {
+      expect(workspaceStep(args, PATTERN), args.join(" ")).toEqual(usage);
+    }
+    expect(workspaceStep(["workspace", "delete", "Acme", "--confirm", "Acme"], PATTERN)).toEqual({
       usage:
         "a workspace's short name is lowercase letters, digits and hyphens, forty at most, a letter or a digit first and last",
     });

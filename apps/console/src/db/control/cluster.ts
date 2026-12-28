@@ -17,6 +17,13 @@ import { type ControlDatabase, controlDrizzleOf } from "./client.js";
  */
 export const WORKSPACE_DATABASE_NAME = /^cw_[0-9a-f]{16}$/;
 
+/**
+ * What every role of a workspace is called: its own by the workspace's name, and a role made for
+ * one part of it, a plugin's schema, by that name with `_p_` and the plugin's key after it. So
+ * whatever is made for a workspace says so, and goes with it.
+ */
+const WORKSPACE_ROLE_NAME = /^cw_[0-9a-f]{16}(?:_p_[a-z0-9_]{1,40})?$/;
+
 /** What PostgreSQL keeps of a password (`scramVerifier`), the one shape written into a statement as a literal. */
 const VERIFIER =
   /^SCRAM-SHA-256\$\d{1,7}:[A-Za-z0-9+/=]{1,64}\$[A-Za-z0-9+/=]{1,64}:[A-Za-z0-9+/=]{1,64}$/;
@@ -458,4 +465,100 @@ async function openPublicSchema(
       await session.end().catch(() => {});
     }
   });
+}
+
+/** The name of a role of a workspace, its own or one made for a part of it, as a statement writes one. */
+function roleNamed(name: string): Name {
+  if (!WORKSPACE_ROLE_NAME.test(name)) {
+    throw new TypeError("not the name of a workspace's role");
+  }
+  return sql.identifier(name);
+}
+
+/** The roles there are of the workspace of a name, those made for a part of it first and its own last. */
+export async function readWorkspaceRoles(
+  control: ControlDatabase,
+  name: string,
+): Promise<string[]> {
+  named(name);
+  const { rows } = await controlDrizzleOf(control).execute<{ name: string }>(
+    sql`select rolname::text as name from pg_roles where rolname ~ ${`^${name}(_p_[a-z0-9_]{1,40})?$`} order by rolname = ${name}, 1`,
+  );
+  return rows.map((row) => row.name);
+}
+
+/**
+ * The control database's role takes what the workspace's roles hold: only so may it end their
+ * sessions, whoever owns the database, and drop a database that is the workspace's role's own.
+ * It goes with the roles, which are dropped after the database.
+ */
+async function holdWorkspaceRoles(
+  control: ControlDatabase,
+  roles: readonly string[],
+): Promise<void> {
+  for (const role of roles) {
+    await made("the control database's role could not act for the workspace's", () =>
+      controlDrizzleOf(control).execute(
+        sql`grant ${roleNamed(role)} to current_user with set true, inherit true`,
+      ),
+    );
+  }
+}
+
+/**
+ * Whether the database of a workspace's name is there. One that is neither the control
+ * database's role's nor the workspace's own is nobody's the console made, and is left as it is.
+ */
+async function ownDatabase(control: ControlDatabase, name: string): Promise<boolean> {
+  const there = (await readDatabases(control)).get(name);
+  const { user } = await readControlServer(control);
+  if (there !== undefined && there.owner !== name && there.owner !== user) {
+    throw new ClusterRefusal("the workspace's database is another role's", undefined, undefined);
+  }
+  return there !== undefined;
+}
+
+/**
+ * Shuts a workspace out of the server before it is taken away: none of its roles signs in from
+ * here on, and its database takes no connection. What is open at that moment stays open until
+ * the database goes. Safe to run again, and where some of it is gone already.
+ */
+export async function shutWorkspaceDatabase(control: ControlDatabase, name: string): Promise<void> {
+  const db = controlDrizzleOf(control);
+  const roles = await readWorkspaceRoles(control, name);
+  for (const role of roles) {
+    await made("the workspace's role could not be kept from signing in", () =>
+      db.execute(sql`alter role ${roleNamed(role)} with nologin`),
+    );
+  }
+  if (await ownDatabase(control, name)) {
+    await holdWorkspaceRoles(control, roles);
+    await made("the workspace's database could not be shut", () =>
+      db.execute(sql`alter database ${named(name)} allow_connections false`),
+    );
+  }
+}
+
+/**
+ * Drops a workspace's database, ending every session that is open in it. One that is a
+ * superuser's is not the control database's role's to end, and the server's refusal says so.
+ */
+export async function dropWorkspaceDatabase(control: ControlDatabase, name: string): Promise<void> {
+  if (await ownDatabase(control, name)) {
+    await holdWorkspaceRoles(control, await readWorkspaceRoles(control, name));
+    await made("the workspace's database could not be dropped", () =>
+      controlDrizzleOf(control).execute(sql`drop database ${named(name)} with (force)`),
+    );
+  }
+}
+
+/** Drops every role of a workspace, once its database is gone, and answers how many there were. */
+export async function dropWorkspaceRoles(control: ControlDatabase, name: string): Promise<number> {
+  const roles = await readWorkspaceRoles(control, name);
+  for (const role of roles) {
+    await made("the workspace's role could not be dropped", () =>
+      controlDrizzleOf(control).execute(sql`drop role ${roleNamed(role)}`),
+    );
+  }
+  return roles.length;
 }

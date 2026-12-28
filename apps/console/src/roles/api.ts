@@ -3,13 +3,12 @@ import { stat } from "node:fs/promises";
 import { type ClientPolicy, MAX_FILE_BYTES, MAX_TOKENS_PER_PERSON } from "@skillcdn/console/api";
 import { loadWebRoot, type WebRoot, WebRootError } from "@skillcdn/console/web";
 import type { Hono } from "hono";
-import { createContainerCredentials } from "../adapters/container-credentials.js";
+import { createBucketStore } from "../adapters/bucket.js";
 import { createDirectorySource } from "../adapters/directory-packs.js";
 import { createGitHubOrganization } from "../adapters/github-organization.js";
 import { createHttpsPictures } from "../adapters/https-pictures.js";
 import { identityProvidersOf } from "../adapters/identity-providers.js";
 import { createPgBlobStore } from "../adapters/pg-blob-store.js";
-import { createS3BlobStore } from "../adapters/s3-blob-store.js";
 import { createSkillCdnConnector, createSkillCdnSource } from "../adapters/skillcdn.js";
 import { systemClock } from "../adapters/system-clock.js";
 import { sayHowAdministratorsStand } from "../auth/administrators.js";
@@ -54,7 +53,6 @@ import { PluginScheduler } from "../plugins/scheduler.js";
 import { PluginSqlService } from "../plugins/sql.js";
 import { type BlobStore, BlobStoreError } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
-import { fixedCredentials } from "../ports/credentials.js";
 import type { IdentityProvider } from "../ports/identity-provider.js";
 import type { OrganizationDirectory } from "../ports/organization.js";
 import type { PictureSource } from "../ports/picture-source.js";
@@ -459,32 +457,7 @@ export async function blobStoreOf(
   if (bucket === undefined) {
     return rows;
   }
-  const credentials =
-    bucket.credentials.kind === "keys"
-      ? fixedCredentials({
-          accessKeyId: bucket.credentials.accessKeyId,
-          secretAccessKey: bucket.credentials.secretAccessKey,
-          sessionToken: bucket.credentials.sessionToken,
-        })
-      : createContainerCredentials({
-          url: bucket.credentials.url,
-          authorization: bucket.credentials.authorization,
-          authorizationFile: bucket.credentials.authorizationFile,
-          clock: systemClock,
-          logger,
-        });
-  const store = createS3BlobStore({
-    endpoint: bucket.endpoint,
-    bucket: bucket.bucket,
-    region: bucket.region,
-    credentials,
-    keyPrefix: bucket.keyPrefix,
-    pathStyle: bucket.pathStyle,
-    clock: systemClock,
-    logger,
-    userAgent,
-    before: rows,
-  });
+  const store = createBucketStore(bucket, { logger, userAgent, before: rows });
   try {
     await store.probe();
     logger.info(
@@ -504,6 +477,28 @@ export async function blobStoreOf(
     );
   }
   return store;
+}
+
+/**
+ * The files' store of a unit, which keeps nothing more once the unit has ended. A request that is
+ * still being read when its unit is closed is not cut off, and what it hands in would be written
+ * for a workspace that is taken away already: a file no row names and nobody finds (ADR-0370).
+ */
+function storeUntilClosed(store: BlobStore): BlobStore & { close(): void } {
+  let closed = false;
+  return {
+    put: (bytes, now, shelf) =>
+      closed
+        ? Promise.reject(
+            new BlobStoreError("unavailable", "the workspace was closed while the file came in"),
+          )
+        : store.put(bytes, now, shelf),
+    get: (sha256, shelf) => store.get(sha256, shelf),
+    remove: (sha256, shelf) => store.remove(sha256, shelf),
+    close() {
+      closed = true;
+    },
+  };
 }
 
 /**
@@ -569,8 +564,9 @@ export interface ApiUnit {
    */
   issueSignInTicket(ticket: { readonly id: string; readonly expiresAt: Date }): Promise<void>;
   /**
-   * Releases everything the unit opened, in the order the role always closed them: the listener's
-   * connection, the jobs, the plugins and their host, a thread of previews of its own, and the
+   * Releases everything the unit opened, in the order the role always closed them, and takes no
+   * file from a request that outlived it: the listener's connection, the jobs, the plugins and
+   * their host, a thread of previews of its own, and the
    * pool last. Called after `drain`, once the requests in flight have finished.
    */
   close(): Promise<void>;
@@ -631,7 +627,7 @@ async function wireApiUnit(
   const signInElsewhere = shared.signInElsewhere === true || frontDoor !== undefined;
   const providers = signInElsewhere ? [] : identityProvidersOf(config.auth, userAgent);
   const organization = organizationOf(config, userAgent);
-  const blobs = await blobStoreOf(config, database, logger, userAgent);
+  const blobs = storeUntilClosed(await blobStoreOf(config, database, logger, userAgent));
   const plugins =
     config.plugins.dir === undefined
       ? undefined
@@ -755,6 +751,7 @@ async function wireApiUnit(
     issueSignInTicket: (ticket) =>
       issueSignInTicket(database, { ...ticket, now: systemClock.now() }),
     async close() {
+      blobs.close();
       await listener.close();
       await janitor?.close();
       await archivist?.close();

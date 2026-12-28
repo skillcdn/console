@@ -731,6 +731,16 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   Who is let in at each database is read from the database itself, so that a user the console did not make, let in at a workspace's database or at the control database, is named as another workspace's is; and so is whoever may act as a workspace's user or as the control database's.
   A line of what does not hold names the workspace and its database, and ends with the statement that mends it, where one does.
   Run it as the control database's user, or as a superuser where the server refuses that one; a role given to another is taken back by whoever gave it, or by a superuser.
+- **`admin workspace suspend <slug>`** keeps a workspace as it is: whoever is in it reads it, nothing in it is changed, no agent is woken and no job runs, once every process has read the registry again, within a minute.
+  **`admin workspace resume <slug>`** serves it again.
+  Said of one that stands so already, either changes nothing and ends with `0`.
+- **`admin workspace delete <slug> --confirm <slug>`** takes a workspace away with all it holds, and is not undone; the short name is said twice, or nothing happens ([ADR-0370](../docs/adr/workspaces.md)).
+  It is served to nobody from the first step on; then its sessions end, and its database, its roles, its files in the bucket and its row go, in that order.
+  With a bucket it takes about two minutes: a file a request was still writing when the workspace was shut is looked for once the last such request must have ended.
+  What it cannot take away it says, and ends with `1`: mend what it names and run the same words again, as after a run that was stopped, until it says the workspace deleted.
+  Until then `admin workspace list` and `check` say it is being taken away, and what is left of it.
+  - **What is left** is the operator's record, which nothing rewrites: one line of the deletion with the workspace's id and the moment, and the lines before it, which hold its short name and its host.
+    The console reaches nothing else: the backups you keep of the server and of the bucket, a bucket's older versions of an object where it keeps versions, and a log you send elsewhere hold what they held until you let them go.
 - **Signing in** goes through the front door, the origin of `PUBLIC_URL` ([ADR-0362](../docs/adr/workspaces.md)): the callback address registered at each provider is `PUBLIC_URL/auth/<provider>/callback`, as one console's is ([Signing in](#signing-in)), and a workspace made later needs nothing registered.
   A workspace's pages send a person there and take them back with a proof that is read once and is good for a minute; the session that follows is that workspace's alone.
   The proof is good only by a row the front door has written in that workspace's database once the provider said who signed in, and the workspace deletes the row as it reads the proof: `AUTH_SECRET` by itself signs nobody in, whoever holds it, and neither does the secret it replaced.
@@ -760,7 +770,7 @@ Run each of these with the settings the `api` runs with: the secret that seals w
 ## Process contract
 
 - Exit codes: `64` for a usage error (no role, an unknown one, or a word a role does not read), `78` for invalid configuration, `70` for a failure the process could not recover from, and `1` where `verify` found a transcript that does not hold, `migrate reseal` left a value under the secret before, or `admin` refused a grant or a revoke ([The first administrator](#the-first-administrator)).
-  `admin workspace` ends with `1` too, where it refused what was asked or found something that does not hold ([Several workspaces](#several-workspaces)).
+  `admin workspace` ends with `1` too, where it refused what was asked, left something of it undone, or found something that does not hold ([Several workspaces](#several-workspaces)).
 - Over a control database the codes mean the same, role by role:
   - `migrate` ends with `1` where it left a workspace behind, one whose migrations' lock another run held for five minutes among them, and every other workspace is migrated.
     It ends with `70`, and no workspace is migrated, where the control database does not answer or its own migrations' lock is not got; with `78` where that database's user is a superuser; and with `0`, nothing written, where a later image rolled the deployment out.

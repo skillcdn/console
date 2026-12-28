@@ -2,14 +2,16 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { answeredWithin, sslOf } from "../client.js";
 import { lockHolder } from "../migrate.js";
 
-// One making of a workspace at a time in a deployment (ADR-0364): every step of a making brings
-// a thing to what it must be, whoever ran it last, but two runs at once would each take for its
-// own what the other is in the middle of, and one would say a workspace half made that the other
-// is about to say made. The lock is a session's at the control database, on a connection of its
-// own: a run that ends, however it ends, gives it up with its connection.
+// One making or taking away of a workspace at a time in a deployment (ADR-0364, ADR-0370): every
+// step of either brings a thing to what it must be, whoever ran it last, but two runs at once
+// would each take for its own what the other is in the middle of, and one would say a workspace
+// half made that the other is about to say made. The lock is a session's at the control database,
+// on a connection of its own: a run that ends, however it ends, gives it up with its connection.
 
 /** Arbitrary constant, the control database's own beside its migrations' lock (`migrate.ts`). */
 const MAKING_LOCK_KEY = 5_434_004;
+/** How long a run waits for another's end, unless said: a making runs every migration of the board. */
+export const MAKING_LOCK_WAIT_MS = 120_000;
 /** How often a run that waits asks again. */
 const ASK_AGAIN_MS = 250;
 /** What it asks is answered from memory, or not at all. */
@@ -37,6 +39,14 @@ export interface MakingLockTaken {
   /** Who holds it, as `lockHolder` says; nothing where it was given up just now. */
   readonly holder: string | undefined;
 }
+
+/** What is said to a run that waited `waitMs` for the lock and did not get it. */
+export const lockedOut = ({ holder }: MakingLockTaken, waitMs: number): string =>
+  `another workspace is being made or taken away at this deployment, and was for longer than ${waitMs / 1000} s: ${
+    holder === undefined
+      ? "it ended just now, so run the same words again"
+      : `${holder}; run the same words again once it has ended`
+  }`;
 
 /**
  * Takes the making's lock, asking again while another run holds it, for `waitMs` at most.

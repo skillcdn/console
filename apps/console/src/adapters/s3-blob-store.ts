@@ -5,6 +5,7 @@ import {
   type BlobShelf,
   type BlobStore,
   BlobStoreError,
+  isMonth,
   monthOfShelf,
   type StoredBlob,
 } from "../ports/blob-store.js";
@@ -22,9 +23,16 @@ import { type FetchLike, readBody } from "./upstream.js";
 /** The SHA-256 of nothing, which a request without a body is signed with. */
 const EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 /** A file is at most `MAX_FILE_BYTES`; an upload of one over a slow link may take a while. */
-const DEFAULT_TIMEOUT_MS = 60_000;
+export const BUCKET_TIMEOUT_MS = 60_000;
 /** An error from the bucket is a short XML document; this bounds what is read of one for the log. */
 const MAX_ERROR_BYTES = 4096;
+/** A page of a listing: a thousand keys at the most, each up to a kilobyte with what is said beside it. */
+const MAX_LISTING_BYTES = 8 * 1024 * 1024;
+/** How many objects are taken away at once. */
+const REMOVED_AT_ONCE = 16;
+/** What the store writes under its prefix, and nothing else is: a hash, alone or under a month of the transcript. */
+const BOARD_KEY = /^[0-9a-f]{64}$/;
+const TRANSCRIPT_KEY = /^transcript\/([0-9]{4}-[0-9]{2})\/[0-9a-f]{64}$/;
 
 export interface S3Options {
   /** The origin of the store, such as `https://s3.us-east-1.amazonaws.com` or `http://127.0.0.1:7070`. */
@@ -46,9 +54,30 @@ export interface S3Options {
   /** The platform's `fetch` when left out. Tests hand in one that never leaves the process. */
   readonly fetch?: FetchLike | undefined;
   readonly timeoutMs?: number | undefined;
+  /** How many keys a page of a listing is asked for, for a test: as many as a bucket ever gives, a thousand, where left out. */
+  readonly listedAtOnce?: number | undefined;
+}
+
+/** What {@link S3BlobStore.empty} did. */
+export interface Emptied {
+  readonly removed: number;
+  /** Objects of the store's own the bucket would not take away, and what it answered of the first. */
+  readonly refused: number;
+  readonly why: string | undefined;
 }
 
 export interface S3BlobStore extends BlobStore {
+  /**
+   * Takes away every object the store wrote under its prefix, the board's files and every month
+   * of the transcript, a page of them at a time, and nothing that lies there beside them: an
+   * object is the store's by the form of its key, so that a store whose prefix is a folder
+   * others share, or none, empties its own alone. One the bucket refuses to take away (a month
+   * held by a lock of the bucket's own) is counted, and the rest go on. Rejects where the bucket
+   * does not answer, or cannot be listed. What a bucket keeps of an object that is taken away,
+   * its older versions, is the bucket's own.
+   */
+  empty(): Promise<Emptied>;
+
   /**
    * Asks the bucket whether it is there, for boot: `bucket_not_found` and `misplaced` are
    * settings to fix; `forbidden` may be credentials that cannot list the bucket but can read
@@ -141,6 +170,38 @@ export function signS3Request(input: SigningInput): string {
   return `AWS4-HMAC-SHA256 Credential=${input.credentials.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
 }
 
+/** The text of an element of the store's XML, its entities read. */
+function xmlText(value: string): string {
+  return value.replace(
+    /&(?:#x([0-9a-fA-F]{1,6})|#([0-9]{1,7})|(amp|lt|gt|quot|apos));/g,
+    (whole, hex, decimal, name) => {
+      if (name !== undefined) {
+        return { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" }[name as "amp"];
+      }
+      const point = Number.parseInt(hex ?? decimal, hex === undefined ? 10 : 16);
+      return point <= 0x10ffff ? String.fromCodePoint(point) : whole;
+    },
+  );
+}
+
+/** A page of a listing as the store answers one: its keys, and where the next page begins. */
+export function readListing(xml: string): {
+  readonly keys: readonly string[];
+  readonly next: string | undefined;
+} {
+  const keys = [...xml.matchAll(/<Key>([^<]*)<\/Key>/g)].map((match) => xmlText(match[1] ?? ""));
+  const truncated = /<IsTruncated>\s*true\s*<\/IsTruncated>/.test(xml);
+  const next = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(xml)?.[1];
+  if (truncated && next === undefined) {
+    // More are said to be there, and not where: never taken for the end of the listing.
+    throw new BlobStoreError(
+      "unavailable",
+      "the bucket began a listing and did not say how it goes on",
+    );
+  }
+  return { keys, next: truncated && next !== undefined ? xmlText(next) : undefined };
+}
+
 /** The code of an error the store answered with, out of its XML, for the log; never the rest. */
 async function errorCodeOf(response: Response): Promise<string | undefined> {
   try {
@@ -158,9 +219,12 @@ async function errorCodeOf(response: Response): Promise<string | undefined> {
 export function createS3BlobStore(options: S3Options): S3BlobStore {
   const { logger, clock, region } = options;
   const send = options.fetch ?? ((input, init) => fetch(input, init));
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timeoutMs = options.timeoutMs ?? BUCKET_TIMEOUT_MS;
 
-  const urlOf = (key: string | undefined): URL => {
+  const urlOf = (
+    key: string | undefined,
+    query: Readonly<Record<string, string>> | undefined,
+  ): URL => {
     const url = new URL(options.endpoint);
     const path = key === undefined ? "" : `/${key}`;
     if (options.pathStyle) {
@@ -168,6 +232,9 @@ export function createS3BlobStore(options: S3Options): S3BlobStore {
     } else {
       url.hostname = `${options.bucket}.${url.hostname}`;
       url.pathname = path === "" ? "/" : path;
+    }
+    for (const [name, value] of Object.entries(query ?? {})) {
+      url.searchParams.set(name, value);
     }
     return url;
   };
@@ -181,8 +248,9 @@ export function createS3BlobStore(options: S3Options): S3BlobStore {
     key: string | undefined,
     body: Uint8Array | undefined,
     payloadHash: string,
+    query?: Readonly<Record<string, string>>,
   ): Promise<Response> => {
-    const url = urlOf(key);
+    const url = urlOf(key, query);
     let credentials: Credentials;
     try {
       credentials = await options.credentials.credentials();
@@ -254,7 +322,79 @@ export function createS3BlobStore(options: S3Options): S3BlobStore {
   const keyOf = (sha256: string, shelf: BlobShelf | undefined): string =>
     `${options.keyPrefix}${shelf === undefined ? "" : `transcript/${monthOfShelf(shelf)}/`}${sha256}`;
 
+  /** The keys under a folder of the store's, a page at a time; `alone` leaves out what lies in folders of it. */
+  async function* listed(folder: string, alone: boolean): AsyncGenerator<readonly string[]> {
+    const prefix = `${options.keyPrefix}${folder}`;
+    let from: string | undefined;
+    do {
+      const response = await request("GET", undefined, undefined, EMPTY_SHA256, {
+        "list-type": "2",
+        "max-keys": String(options.listedAtOnce ?? 1000),
+        prefix,
+        ...(alone ? { delimiter: "/" } : {}),
+        ...(from === undefined ? {} : { "continuation-token": from }),
+      });
+      if (response.status === 404) {
+        await response.body?.cancel();
+        throw new BlobStoreError("bucket_not_found", "there is no such bucket at the endpoint");
+      }
+      const bytes = await readBody(response, MAX_LISTING_BYTES);
+      if (bytes === undefined) {
+        throw new BlobStoreError("unavailable", "the bucket answered a listing past every bound");
+      }
+      const page = readListing(new TextDecoder().decode(bytes));
+      yield page.keys
+        .filter((key) => key.startsWith(options.keyPrefix))
+        .map((key) => key.slice(options.keyPrefix.length));
+      from = page.next;
+    } while (from !== undefined);
+  }
+
+  /** Whether a key, read after the prefix, is one `keyOf` writes. */
+  const written = (key: string): boolean => {
+    const month = TRANSCRIPT_KEY.exec(key)?.[1];
+    return BOARD_KEY.test(key) || (month !== undefined && isMonth(month));
+  };
+
   return {
+    async empty() {
+      let removed = 0;
+      let refused = 0;
+      let why: string | undefined;
+      const take = async (key: string): Promise<void> => {
+        try {
+          const response = await request(
+            "DELETE",
+            `${options.keyPrefix}${key}`,
+            undefined,
+            EMPTY_SHA256,
+          );
+          await response.body?.cancel();
+          removed += 1;
+        } catch (error) {
+          if (!(error instanceof BlobStoreError) || error.kind !== "forbidden") {
+            throw error;
+          }
+          refused += 1;
+          why ??= error.message;
+        }
+      };
+      // The board's files lie at the prefix itself, and only those are asked for: where the
+      // prefix is none, every folder of the bucket would be listed otherwise.
+      for (const [folder, alone] of [
+        ["", true],
+        ["transcript/", false],
+      ] as const) {
+        for await (const page of listed(folder, alone)) {
+          const own = page.filter(written);
+          for (let at = 0; at < own.length; at += REMOVED_AT_ONCE) {
+            await Promise.all(own.slice(at, at + REMOVED_AT_ONCE).map(take));
+          }
+        }
+      }
+      return { removed, refused, why };
+    },
+
     async put(bytes, _now, shelf) {
       const sha256 = sha256Hex(bytes);
       // The hash travels with the bytes, so the store keeps nothing it did not receive whole.

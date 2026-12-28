@@ -1037,7 +1037,7 @@ describe("a making that goes on", () => {
         outcome: "refused",
         step: "control",
         said: expect.stringMatching(
-          /^another workspace is being made at this deployment, and was for longer than 0\.3 s: console-admin, process \d+ at the database, there since \d{4}-[^;]+Z; run the same words again once it has ended$/,
+          /^another workspace is being made or taken away at this deployment, and was for longer than 0\.3 s: console-admin, process \d+ at the database, there since \d{4}-[^;]+Z; run the same words again once it has ended$/,
         ),
       });
       expect(await findWorkspaceRow(control, { slug: "vandelay" })).toBeUndefined();

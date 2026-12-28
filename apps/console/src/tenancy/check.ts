@@ -25,6 +25,7 @@ import {
   versionRefusal,
   workspaceAmiss,
 } from "./provision.js";
+import { leftAtServer } from "./removal.js";
 import { wordsToFinish } from "./unit-config.js";
 
 // The check an operator runs over a deployment's workspaces (ADR-0364): what the separation
@@ -139,6 +140,17 @@ export async function checkWorkspaces(
       amissOf(row, databaseAmiss(databases.get(row.databaseName), server.user, true));
       continue;
     }
+    if (row.state === "deleting") {
+      const left = await leftAtServer(control, row.databaseName);
+      notes.push(
+        `${row.slug} is being taken away, and served to nobody: ${
+          left.length === 0
+            ? "what is left is its files and its row"
+            : `${left.join(" and ")}, its files and its row are left`
+        }: admin workspace delete ${row.slug} --confirm ${row.slug} goes on with it`,
+      );
+      continue;
+    }
     if (row.databaseUrlSealed !== null) {
       // Kept at another server, whose catalogue this role does not read.
       notes.push(`${row.slug} keeps its database elsewhere: its rights are not read from here`);
@@ -152,9 +164,6 @@ export async function checkWorkspaces(
           `${calledOf(row)}: its role is held to ${held === -1 ? "no limit of connections" : `${held} connections`}, where WORKSPACE_CONNECTION_LIMIT says ${config.control.connectionLimit}: the setting reaches a workspace when it is made`,
         );
       }
-    }
-    if (row.state === "deleting") {
-      continue;
     }
     const keys = openWorkspaceKeys(config, row);
     if (keys === undefined) {
@@ -186,7 +195,10 @@ export async function checkWorkspaces(
     }
   }
   const rowOf = new Map(rows.map((row) => [row.databaseName, row]));
-  for (const stray of await strayConnects(control, server, names)) {
+  // One being taken away is shut to everyone before anything of it goes, by a role that takes
+  // what its own holds to drop it: who holds what at its database is nobody's way in.
+  const kept = rows.filter((row) => row.state !== "deleting").map((row) => row.databaseName);
+  for (const stray of await strayConnects(control, server, kept)) {
     if (stray.mend === undefined && asControl.includes(stray.role)) {
       // Let in everywhere as the control database's role, which is said once, above.
       continue;

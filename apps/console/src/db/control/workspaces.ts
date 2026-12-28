@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { type OperatorAct, writeOperatorAct } from "./audit.js";
 import {
   type ControlDatabase,
@@ -323,7 +323,59 @@ export async function forgetWorkspaceSecretBefore(
   });
 }
 
-/** How a workspace stands, set as it is: for the stages that suspend one and take one away, and for a test. */
+/**
+ * Moves a workspace from one of the states named to another, and writes what the operator's
+ * record says of it with the row or not at all. Answers whether it moved: one that stands
+ * otherwise by now is left as it is, and nothing is written.
+ */
+export async function moveWorkspaceState(
+  control: ControlDatabase,
+  id: string,
+  move: { readonly from: readonly WorkspaceState[]; readonly to: WorkspaceState },
+  act?: OperatorAct,
+): Promise<boolean> {
+  return controlDrizzleOf(control).transaction(async (tx) => {
+    const changed = await tx
+      .update(controlWorkspaces)
+      .set({ state: move.to })
+      .where(and(eq(controlWorkspaces.id, id), inArray(controlWorkspaces.state, [...move.from])))
+      .returning({ id: controlWorkspaces.id });
+    if (changed.length === 0) {
+      return false;
+    }
+    if (act !== undefined) {
+      await writeOperatorAct(tx, act);
+    }
+    await told(tx, id);
+    return true;
+  });
+}
+
+/**
+ * Takes the row of a workspace that was taken away, and with it whatever the control database
+ * keeps by it, and writes the line of the operator's record that outlives it. Only one that is
+ * `deleting` goes; answers whether it did.
+ */
+export async function removeWorkspaceRow(
+  control: ControlDatabase,
+  id: string,
+  act: OperatorAct,
+): Promise<boolean> {
+  return controlDrizzleOf(control).transaction(async (tx) => {
+    const gone = await tx
+      .delete(controlWorkspaces)
+      .where(and(eq(controlWorkspaces.id, id), eq(controlWorkspaces.state, "deleting")))
+      .returning({ id: controlWorkspaces.id });
+    if (gone.length === 0) {
+      return false;
+    }
+    await writeOperatorAct(tx, act);
+    await told(tx, id);
+    return true;
+  });
+}
+
+/** How a workspace stands, set as it is, whatever it was: for a test. */
 export async function setWorkspaceState(
   control: ControlDatabase,
   id: string,

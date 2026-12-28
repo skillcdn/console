@@ -11,10 +11,11 @@ import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
 import type { BlobStore } from "../ports/blob-store.js";
-import { type Credentials, fixedCredentials } from "../ports/credentials.js";
+import { fixedCredentials } from "../ports/credentials.js";
+import { ensureBucket, sendSigned, type TestBucket, testBucket } from "../testing/bucket.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
 import { createHarness, type Harness, SIGN_IN_URL } from "../testing/harness.js";
-import { amzDate, createS3BlobStore, type S3Options, signS3Request } from "./s3-blob-store.js";
+import { createS3BlobStore, type S3Options } from "./s3-blob-store.js";
 
 // The store against a real bucket with the S3 API: the one `deploy/compose.dev.yaml` runs, or
 // wherever TEST_S3_URL points, as `http://<access key>:<secret>@<host>:<port>/<bucket>`. The
@@ -22,75 +23,9 @@ import { amzDate, createS3BlobStore, type S3Options, signS3Request } from "./s3-
 // computes the signatures itself, and a file handed in through the REST API, kept there and
 // read back. Without a bucket these tests fail; they do not skip.
 
-/** Where `deploy/compose.dev.yaml` listens, with its throwaway keys and the bucket the tests make. */
-export const DEV_S3_URL = "http://console:console-dev-only@127.0.0.1:7070/console";
-
-const EMPTY = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const sha256 = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
 
-interface Bucket {
-  readonly endpoint: string;
-  readonly bucket: string;
-  readonly credentials: Credentials;
-}
-
-function bucketOf(url: string): Bucket {
-  const parsed = new URL(url);
-  return {
-    endpoint: parsed.origin,
-    bucket: parsed.pathname.replace(/^\//, ""),
-    credentials: {
-      accessKeyId: decodeURIComponent(parsed.username),
-      secretAccessKey: decodeURIComponent(parsed.password),
-    },
-  };
-}
-
-/** One signed request to the bucket, as the tests need it: to make the bucket, and to tamper with an object. */
-async function sendSigned(
-  at: Bucket,
-  method: "PUT",
-  key: string | undefined,
-  body?: Uint8Array,
-): Promise<Response> {
-  const url = new URL(`${at.endpoint}/${at.bucket}${key === undefined ? "" : `/${key}`}`);
-  const now = new Date();
-  const payloadHash = body === undefined ? EMPTY : sha256(body);
-  const headers = {
-    host: url.host,
-    "x-amz-content-sha256": payloadHash,
-    "x-amz-date": amzDate(now),
-  };
-  const authorization = signS3Request({
-    method,
-    url,
-    headers,
-    payloadHash,
-    now,
-    credentials: at.credentials,
-    region: "us-east-1",
-  });
-  const { host: _host, ...sent } = headers;
-  try {
-    return await fetch(url, { method, headers: { ...sent, authorization }, body });
-  } catch (error) {
-    throw new Error(
-      "integration tests need a bucket with the S3 API: run `docker compose -f deploy/compose.dev.yaml up -d`, or point TEST_S3_URL at one",
-      { cause: error },
-    );
-  }
-}
-
-/** Makes the bucket, once: a bucket that is there already is the same thing. */
-async function ensureBucket(at: Bucket): Promise<void> {
-  const response = await sendSigned(at, "PUT", undefined);
-  await response.body?.cancel();
-  if (response.status !== 200 && response.status !== 409) {
-    throw new Error(`the bucket could not be made: ${response.status}`);
-  }
-}
-
-let at: Bucket;
+let at: TestBucket;
 /** A folder of this run's own in the shared bucket, so that runs never see each other. */
 let prefix: string;
 
@@ -112,7 +47,7 @@ const bytes = randomBytes(300_000);
 const hash = sha256(bytes);
 
 beforeAll(async () => {
-  at = bucketOf(process.env.TEST_S3_URL ?? DEV_S3_URL);
+  at = testBucket(process.env.TEST_S3_URL);
   prefix = `test-${randomBytes(4).toString("hex")}/`;
   await ensureBucket(at);
 });
@@ -165,6 +100,28 @@ describe("the blob store on a bucket with the S3 API", () => {
     await expect(store.get(sha256("a hash with other bytes under it"))).rejects.toMatchObject({
       code: "blob_store.corrupt",
     });
+  });
+
+  it("empties a prefix of its own of all it wrote there, past one page of the bucket's, and of nothing beside it", async () => {
+    const mine = `${prefix}w/one/`;
+    const store = storeOn({ keyPrefix: mine, listedAtOnce: 5 });
+    const shelf = { transcript: "2026-11" };
+    await Promise.all(
+      Array.from({ length: 18 }, (_, at) =>
+        store.put(new TextEncoder().encode(`file ${at}`), new Date(), at < 7 ? shelf : undefined),
+      ),
+    );
+    const beside = storeOn({ keyPrefix: `${prefix}w/two/` });
+    const other = await beside.put(bytes, new Date());
+    const strange = await sendSigned(at, "PUT", `${mine}not the console's & odd.txt`, bytes);
+    await strange.body?.cancel();
+    expect(strange.status).toBe(200);
+
+    expect(await store.empty()).toEqual({ removed: 18, refused: 0, why: undefined });
+    expect(await store.empty()).toEqual({ removed: 0, refused: 0, why: undefined });
+    expect(await store.get(sha256("file 17"))).toBeUndefined();
+    expect(await store.get(sha256("file 1"), shelf)).toBeUndefined();
+    expect(await beside.get(other.sha256)).toBeDefined();
   });
 
   it("says what a refusal means: the keys, the bucket, or the way to it", async () => {

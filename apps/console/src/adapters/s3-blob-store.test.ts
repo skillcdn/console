@@ -3,7 +3,13 @@ import { pino } from "pino";
 import { describe, expect, it } from "vitest";
 import { type BlobStore, BlobStoreError } from "../ports/blob-store.js";
 import { CredentialsError, fixedCredentials } from "../ports/credentials.js";
-import { amzDate, createS3BlobStore, type S3Options, signS3Request } from "./s3-blob-store.js";
+import {
+  amzDate,
+  createS3BlobStore,
+  readListing,
+  type S3Options,
+  signS3Request,
+} from "./s3-blob-store.js";
 
 // The signing against the examples Amazon publishes for Signature Version 4 with the S3 API
 // (the API reference, "Authenticating Requests: Using the Authorization Header"), and the
@@ -104,6 +110,32 @@ describe("signS3Request", () => {
   });
 });
 
+/** A page of the keys under a prefix, as a store with the S3 API answers one: in order, folders folded where asked. */
+function listing(
+  objects: ReadonlyMap<string, Uint8Array>,
+  asked: URLSearchParams,
+  pageOf: number,
+): Response {
+  const prefix = asked.get("prefix") ?? "";
+  const from = asked.get("continuation-token");
+  const folded = asked.get("delimiter") === "/";
+  const escaped = (value: string): string => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+  const there = [...objects.keys()]
+    .filter((key) => key.startsWith(prefix) && !(folded && key.slice(prefix.length).includes("/")))
+    .sort()
+    .filter((key) => from === null || key > from);
+  const page = there.slice(0, Math.min(pageOf, Number(asked.get("max-keys") ?? 1000)));
+  const more = there.length > page.length;
+  return new Response(
+    `<?xml version="1.0"?><ListBucketResult><IsTruncated>${more}</IsTruncated>${page
+      .map((key) => `<Contents><Key>${escaped(key)}</Key><Size>1</Size></Contents>`)
+      .join("")}${
+      more ? `<NextContinuationToken>${escaped(page.at(-1) ?? "")}</NextContinuationToken>` : ""
+    }</ListBucketResult>`,
+    { status: 200 },
+  );
+}
+
 /** A bucket in memory that checks every request as a store with the S3 API would. */
 function createBucket(options: {
   readonly bucket: string;
@@ -111,6 +143,8 @@ function createBucket(options: {
   readonly region?: string;
   readonly pathStyle?: boolean;
   readonly endpointHost?: string;
+  /** How many keys a page of a listing holds at the most, where fewer than are asked for. */
+  readonly pageOf?: number;
 }) {
   const objects = new Map<string, Uint8Array>();
   const requests: { method: string; url: string; headers: Record<string, string> }[] = [];
@@ -181,6 +215,9 @@ function createBucket(options: {
       }
       objects.set(key, bytes);
       return new Response(null, { status: 200 });
+    }
+    if (request.method === "GET" && url.searchParams.get("list-type") === "2") {
+      return listing(objects, url.searchParams, options.pageOf ?? 1000);
     }
     if (request.method === "DELETE") {
       // As a bucket does: gone, whether or not it was there.
@@ -375,6 +412,91 @@ describe("the blob store in a bucket", () => {
     expect(unreachable).toBeInstanceOf(BlobStoreError);
     expect(unreachable).toMatchObject({ code: "blob_store.unavailable" });
     expect((unreachable as BlobStoreError).cause).toBeInstanceOf(TypeError);
+  });
+
+  /** A bucket that holds the store's own objects and others' beside and beneath them. */
+  const shared = (pageOf: number) => {
+    const bucket = createBucket({ bucket: "files", credentials: CREDENTIALS, pageOf });
+    const own = [
+      ...Array.from({ length: 7 }, (_, at) => `console/${sha256(`file ${at}`)}`),
+      ...Array.from({ length: 4 }, (_, at) => `console/transcript/2026-11/${sha256(`body ${at}`)}`),
+      `console/transcript/2026-12/${hash}`,
+    ];
+    const others = [
+      hash,
+      "console/notes.txt",
+      `console/${hash}.bak`,
+      "console/<odd> & named",
+      `console/transcript/2026-13/${hash}`,
+      "console/transcript/2026-11/index.html",
+      `console/w/one/${hash}`,
+      `console/w/one/transcript/2026-11/${hash}`,
+      `console2/${hash}`,
+    ];
+    for (const key of [...own, ...others]) {
+      bucket.objects.set(key, bytes);
+    }
+    return { bucket, own, others };
+  };
+
+  it("empties its prefix of what it wrote, page after page, and of nothing else that lies there", async () => {
+    const { bucket, own, others } = shared(3);
+    const store = storeOn(bucket);
+    expect(await store.empty()).toEqual({ removed: own.length, refused: 0, why: undefined });
+    expect([...bucket.objects.keys()].sort()).toEqual([...others].sort());
+    expect(await store.empty()).toEqual({ removed: 0, refused: 0, why: undefined });
+  });
+
+  it("empties a store with no prefix of its own objects alone, and never walks the folders beside them", async () => {
+    const { bucket } = shared(1000);
+    const store = storeOn(bucket, { keyPrefix: "" });
+    expect(await store.empty()).toEqual({ removed: 1, refused: 0, why: undefined });
+    expect(bucket.objects.has(hash)).toBe(false);
+    expect(bucket.objects.has(`console/w/one/${hash}`)).toBe(true);
+    const asked = bucket.requests
+      .map((request) => new URL(request.url).searchParams)
+      .filter((query) => query.get("list-type") === "2")
+      .map((query) => [query.get("prefix"), query.get("delimiter")]);
+    expect(asked).toEqual([
+      ["", "/"],
+      ["transcript/", null],
+    ]);
+  });
+
+  it("counts what the bucket refuses to take away and goes on with the rest, and stops where it does not answer", async () => {
+    const { bucket, own } = shared(5);
+    const store = storeOn(bucket);
+    // A month held by a lock of the bucket's own.
+    bucket.answer((request) =>
+      request.method === "DELETE" && request.url.includes("/transcript/2026-11/")
+        ? new Response("<Error><Code>AccessDenied</Code></Error>", { status: 403 })
+        : undefined,
+    );
+    expect(await store.empty()).toEqual({
+      removed: own.length - 4,
+      refused: 4,
+      why: "the bucket refused the credentials (403, AccessDenied)",
+    });
+    bucket.answer(() => new Response("<Error><Code>SlowDown</Code></Error>", { status: 503 }));
+    await expect(store.empty()).rejects.toMatchObject({ code: "blob_store.unavailable" });
+    bucket.answer(undefined);
+    await expect(storeOn(bucket, { bucket: "elsewhere" }).empty()).rejects.toMatchObject({
+      code: "blob_store.bucket_not_found",
+    });
+  });
+
+  it("reads a page of a listing, its entities too, and never takes one cut short for the last", () => {
+    expect(
+      readListing(
+        "<ListBucketResult><IsTruncated>true</IsTruncated><Contents><Key>a &amp; b&#x21;&#33;</Key></Contents><NextContinuationToken>x&lt;y</NextContinuationToken></ListBucketResult>",
+      ),
+    ).toEqual({ keys: ["a & b!!"], next: "x<y" });
+    expect(
+      readListing("<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>"),
+    ).toEqual({ keys: [], next: undefined });
+    expect(() =>
+      readListing("<ListBucketResult><IsTruncated>true</IsTruncated></ListBucketResult>"),
+    ).toThrow("did not say how it goes on");
   });
 
   it("signs each request with what its source answers now, and is unavailable while the source is", async () => {

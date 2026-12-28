@@ -5,7 +5,7 @@ import type { WorkspacesConfig } from "../config/config.js";
 import { recordOperatorAct } from "../db/control/audit.js";
 import { type ControlDatabase, createControlDatabase } from "../db/control/client.js";
 import { getControlSchemaStatus } from "../db/control/migrate.js";
-import { listWorkspaceRows } from "../db/control/workspaces.js";
+import { listWorkspaceRows, type WorkspaceRow } from "../db/control/workspaces.js";
 import { createLogger, type Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import { ADMIN_USAGE, type AdminAnswer, adminStep, runAdmin } from "../roles/admin.js";
@@ -14,7 +14,9 @@ import { checkWorkspaces } from "./check.js";
 import { workspaceHostOf } from "./host.js";
 import type { Random } from "./keys.js";
 import { type NewWorkspace, provisionWorkspace } from "./provision.js";
+import { removeWorkspace } from "./removal.js";
 import { forgetWorkspaceSecret, turnWorkspaceSecret } from "./rotation.js";
+import { changeStanding } from "./standing.js";
 import { workspaceNamed } from "./unit-config.js";
 
 /**
@@ -22,15 +24,17 @@ import { workspaceNamed } from "./unit-config.js";
  * (ADR-0363, ADR-0364, ADR-0369), run by hand where the control database is reachable, as
  * `migrate` is: `admin workspace new` makes one, or finishes one a run before left half made;
  * `admin workspace list` says which there are; `admin workspace check` reads back what keeps one
- * from another; `admin workspace rotate` turns one workspace's own secret, and with `--forget`
- * ends that rotation (`rotation.ts`). The words of a single console, `admin list`, `grant` and
+ * from another; `admin workspace suspend` keeps one unchanged and `resume` serves it again
+ * (`standing.ts`); `admin workspace delete` takes one away with all it holds (`removal.ts`);
+ * `admin workspace rotate` turns one workspace's own secret, and with `--forget` ends that
+ * rotation (`rotation.ts`). The words of a single console, `admin list`, `grant` and
  * `revoke`, keep who administers the workspace `--workspace` names, and are not read without
  * it. Each writes what it did to the operator's record, and no login. What it did is written for
  * whoever runs it on the standard output; a refusal on the standard error, and answered
  * `refused`.
  */
 export const WORKSPACE_ADMIN_USAGE =
-  "admin workspace new <slug> <login> [--name <name>] [--host <host>] | admin workspace list | admin workspace check | admin workspace rotate <slug> [--forget] | admin list --workspace <slug> | admin grant <login> --workspace <slug> | admin revoke <login> --workspace <slug>";
+  "admin workspace new <slug> <login> [--name <name>] [--host <host>] | admin workspace list | admin workspace check | admin workspace suspend <slug> | admin workspace resume <slug> | admin workspace delete <slug> --confirm <slug> | admin workspace rotate <slug> [--forget] | admin list --workspace <slug> | admin grant <login> --workspace <slug> | admin revoke <login> --workspace <slug>";
 
 /** The most words the command reads, and the most characters of one: more is nobody's mistake. */
 const ARGS_AT_MOST = 12;
@@ -60,6 +64,9 @@ export type WorkspaceStep =
   | { readonly step: "list" }
   | { readonly step: "check" }
   | ({ readonly step: "new" } & NewWorkspace)
+  | { readonly step: "suspend"; readonly slug: string }
+  | { readonly step: "resume"; readonly slug: string }
+  | { readonly step: "delete"; readonly slug: string }
   | { readonly step: "rotate"; readonly slug: string; readonly forget: boolean }
   /** A single console's words, of the workspace named: `words` is what `adminStep` reads. */
   | { readonly step: "members"; readonly slug: string; readonly words: readonly string[] }
@@ -127,6 +134,34 @@ export function workspaceStep(
   if ((step === "list" || step === "check") && rest.length === 0) {
     return { step };
   }
+  if (step === "suspend" || step === "resume") {
+    const [typed, ...more] = rest;
+    if (typed === undefined || more.length > 0 || typed.startsWith("--")) {
+      return { usage: WORKSPACE_ADMIN_USAGE };
+    }
+    const slug = slugSchema.safeParse(typed);
+    return slug.success ? { step, slug: slug.data } : slugUsage(slug);
+  }
+  if (step === "delete") {
+    // The short name twice: what is asked for is not undone.
+    const at = rest.indexOf("--confirm");
+    const again = at === -1 ? undefined : rest[at + 1];
+    const [typed, ...more] = rest.filter(
+      (_, index) => at === -1 || (index !== at && index !== at + 1),
+    );
+    if (typed === undefined || more.length > 0 || typed.startsWith("--")) {
+      return { usage: WORKSPACE_ADMIN_USAGE };
+    }
+    const slug = slugSchema.safeParse(typed);
+    if (!slug.success) {
+      return slugUsage(slug);
+    }
+    return again === slug.data
+      ? { step, slug: slug.data }
+      : {
+          usage: `admin workspace delete takes a workspace away with all it holds, and is not undone: say its short name again, admin workspace delete ${slug.data} --confirm ${slug.data}`,
+        };
+  }
   if (step === "rotate") {
     const plain = rest.filter((word) => word !== "--forget");
     const forget = rest.length - plain.length;
@@ -193,6 +228,18 @@ export function workspaceStep(
   return { step: "new", slug: slug.data, name: name.data, host, administrator: login.login };
 }
 
+/** What an operator who was interrupted runs, for a workspace a word left halfway. */
+function goesOnWith(row: WorkspaceRow): string {
+  switch (row.state) {
+    case "making":
+      return `: half made, and admin workspace new ${row.slug} <login> goes on with it`;
+    case "deleting":
+      return `: admin workspace delete ${row.slug} --confirm ${row.slug} goes on with it`;
+    default:
+      return "";
+  }
+}
+
 export interface WorkspaceAdminOptions {
   readonly clock?: Clock | undefined;
   /** Random bytes for a new workspace's name and secrets; a test's own where it must know them. */
@@ -250,7 +297,7 @@ export async function runWorkspaceAdmin(
                   (row) =>
                     `  ${row.slug} (${row.name}), ${row.host}, ${row.state}, ${
                       row.schemaVersion === null ? "no schema yet" : `schema ${row.schemaVersion}`
-                    }, database ${row.databaseName}`,
+                    }, database ${row.databaseName}${goesOnWith(row)}`,
                 ),
               ].join("\n"),
         refused: false,
@@ -279,11 +326,18 @@ export async function runWorkspaceAdmin(
       ];
       return { said: lines.join("\n"), refused: !checked.holds };
     }
+    const logger = options.logger ?? createLogger({ level: config.logLevel, role: "admin" });
+    if (asked.step === "suspend" || asked.step === "resume") {
+      return await changeStanding({ control, now }, asked.step, asked.slug);
+    }
+    if (asked.step === "delete") {
+      return await removeWorkspace({ config, control, logger, now }, asked.slug);
+    }
     if (asked.step === "rotate") {
       const rotation = {
         config,
         control,
-        logger: options.logger ?? createLogger({ level: config.logLevel, role: "admin" }),
+        logger,
         now,
         random: options.random,
       };

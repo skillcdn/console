@@ -216,7 +216,8 @@ src/
                  the account's id), the blob store
                  in PostgreSQL (pg-blob-store.ts) and in a bucket through the S3 API, signing its
                  own requests (s3-blob-store.ts, ADR-0016) with keys or with the credentials the
-                 platform hands the container (container-credentials.ts, ADR-0018), the SkillCDN
+                 platform hands the container (container-credentials.ts, ADR-0018), made for a
+                 place in it in one way (bucket.ts), the SkillCDN
                  deployment's side of the packs through @skillcdn/client (skillcdn.ts), and the packs
                  served from this machine, a directory read as a commit and kept as an index in
                  memory through @skillcdn/indexer and @skillcdn/reader (directory-packs.ts, ADR-0031)
@@ -236,8 +237,10 @@ src/
                  strictly), registry.ts (the workspaces as a process holds them: in memory, read
                  again when told and on a timer), keys.ts (what a workspace's row keeps sealed,
                  drawn and opened), provision.ts (the making of a workspace, every right read
-                 back), check.ts and admin.ts (`admin workspace new | list | check`), units.ts
-                 (the units a process keeps, one a workspace in use: built on the first
+                 back), removal.ts (the taking away of one, every step run again until nothing is
+                 found, ADR-0370) and standing.ts (one kept unchanged, and served again), check.ts
+                 and admin.ts (the operator's words after `admin workspace`),
+                 units.ts (the units a process keeps, one a workspace in use: built on the first
                  request, closed when unused), front.ts (what answers every request: the
                  probes, then the host's workspace, or nothing), serve.ts (the api role over
                  them), roles.ts (the image's roles over a control database), rollout.ts
@@ -292,7 +295,7 @@ Whom a request is made as is part of what a test of a permission says, so it is 
 - `src/adapters/s3-blob-store.test.ts` covers the blob store in a bucket against one in memory that checks the signatures: the signing against the examples the API's documentation publishes, what is sent, what is checked of what comes back, what each refusal becomes, and that each request is signed with what its credentials source answers now.
   `src/adapters/container-credentials.test.ts` covers the platform's credentials endpoint against a fake: what is asked and when again, the authorization sent from a value or a file read each time, what is kept while the endpoint is away, and what is refused.
   `src/adapters/s3-blob-store.int.test.ts` runs it against the store of `deploy/compose.dev.yaml`, or wherever `TEST_S3_URL` points (`http://<access key>:<secret>@<host>:<port>/<bucket>`):
-  bytes kept and read back whole, the rows read for what was kept before the bucket, bytes that are not their hash's refused, each refusal named, and a file handed in through the REST API kept there and read back, with `503` while the bucket refuses the console.
+  bytes kept and read back whole, the rows read for what was kept before the bucket, a place in it emptied of a thousand files and of nothing beside them, bytes that are not their hash's refused, each refusal named, and a file handed in through the REST API kept there and read back, with `503` while the bucket refuses the console.
 - The REST API, every answer parsed with the package's schemas, a file by what it is about:
   `src/rest-projects.int.test.ts`: who may ask and change; projects made, listed as each person may see them, configured by an owner, signed in or through their agent's token, and never by a member, their members added, changed and removed, and an administrator as owner of every one; a project's feed and the workspace's own; the quotas; and what is put away;
   `src/rest-board.int.test.ts`: tasks and decisions through their whole life, numbered and found per project, what is refused and why, the discussion on a task, and the categories; `src/rest-plan.int.test.ts`: the schedule, the roadmap and a person's plate; `src/rest-documents.int.test.ts`: the pages and the rules;
@@ -339,6 +342,9 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   the run after it, by two at once, migrates it whole; one left behind has the schema its database holds written into its row, and nothing where another run holds its migrations' lock;
   the target is moved before the workspaces are read, and the image before, run after this one's rollout, migrates nothing, writes nothing and makes no workspace;
   and a making is refused by a build that is not the rollout's, or stays half made where a rollout began meanwhile.
+  `src/tenancy/removal.int.test.ts` takes workspaces away at a real server and a real bucket ([ADR-0370](../../docs/adr/workspaces.md)): what a deletion leaves is looked for over the whole server, the whole control database and the bucket;
+  one killed between any two of its steps is finished by the same words, and says meanwhile what is left; what could not be taken away is said; and a file that arrives late is found; and one is suspended and served again.
+  `src/tenancy/standing.int.test.ts` says those words over a workspace that a process serves, asked over a socket: read and not changed while it is suspended, whole again after, and nobody's name once it is deleted, with nothing kept of a file that was still coming in.
   `src/tenancy/words.int.test.ts` says the words of one workspace over two: its secret turned, its values sealed again and the one before forgotten while the other's values still open;
   one whose database is behind the build's schema refused before a value is read, and one half made or being taken away worked on by no word;
   `verify` and `admin list`, `grant` and `revoke` with the workspace named and refused without, and the operator's record without a login.

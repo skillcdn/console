@@ -19,7 +19,12 @@ import {
   readRoles,
   WORKSPACE_DATABASE_NAME,
 } from "../db/control/cluster.js";
-import { holdMakingLock, type MakingLock } from "../db/control/making.js";
+import {
+  holdMakingLock,
+  lockedOut,
+  MAKING_LOCK_WAIT_MS,
+  type MakingLock,
+} from "../db/control/making.js";
 import { readSchemaTarget } from "../db/control/meta.js";
 import {
   findWorkspaceRow,
@@ -110,9 +115,6 @@ export interface ProvisionOptions {
   /** The migrations this build ships, oldest first: its journal's, or what a test has stand for another build's. */
   readonly ships?: readonly string[] | undefined;
 }
-
-/** How long a making waits for another's end: a making runs every migration of the board. */
-const MAKING_LOCK_WAIT_MS = 120_000;
 
 /** The step a making stopped at, with what to say of it. */
 class Stopped extends Error {
@@ -410,9 +412,9 @@ export async function controlClosed(
 }
 
 /**
- * The words of whatever stopped a step: the database's own, or the error's; never a statement, a
- * credential or a row's content. They may name a host and a port, as a connection that was
- * refused says them, or a database or a role. So they are for the operator alone: the answer to
+ * The words of whatever stopped a step: the database's own, the bucket's, or the error's; never
+ * a statement, a credential or a row's content. They may name a host and a port, as a connection
+ * that was refused says them, or a database or a role. So they are for the operator alone: the answer to
  * their word, their record, and the log of the role they run.
  */
 export function wordsOf(error: unknown): string {
@@ -456,11 +458,7 @@ export async function provisionWorkspace(
     return {
       outcome: "refused",
       step: "control",
-      said: `another workspace is being made at this deployment, and was for longer than ${waitMs / 1000} s: ${
-        lock.holder === undefined
-          ? "it ended just now, so run the same words again"
-          : `${lock.holder}; run the same words again once it has ended`
-      }`,
+      said: lockedOut(lock, waitMs),
     };
   }
   try {

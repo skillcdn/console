@@ -1,0 +1,233 @@
+import { setTimeout as sleep } from "node:timers/promises";
+import { createBucketStore } from "../adapters/bucket.js";
+import { BUCKET_TIMEOUT_MS } from "../adapters/s3-blob-store.js";
+import type { WorkspacesConfig } from "../config/config.js";
+import { recordOperatorAct } from "../db/control/audit.js";
+import { type ControlDatabase, createControlDatabase } from "../db/control/client.js";
+import {
+  dropWorkspaceDatabase,
+  dropWorkspaceRoles,
+  readDatabases,
+  readWorkspaceRoles,
+  shutWorkspaceDatabase,
+} from "../db/control/cluster.js";
+import { holdMakingLock, lockedOut, MAKING_LOCK_WAIT_MS } from "../db/control/making.js";
+import {
+  findWorkspaceRow,
+  moveWorkspaceState,
+  removeWorkspaceRow,
+  type WorkspaceRow,
+} from "../db/control/workspaces.js";
+import type { Logger } from "../logger.js";
+import { APP_NAME, APP_VERSION } from "../version.js";
+import { wordsOf } from "./provision.js";
+import { REGISTRY_REFRESH_EVERY_MS } from "./registry.js";
+
+// The taking away of a workspace (ADR-0370): served to nobody first, then its database, its
+// roles, its files and its row, in that order, so that the registry names it for as long as
+// anything of it is left. Every step finds what is still there and goes on from it, so that a
+// run that stopped anywhere is finished by running it again, and a workspace is said deleted
+// only once nothing of it is found. Nothing it holds is read.
+
+/** How long one statement of it may take: a large database is dropped file by file. */
+const STATEMENT_MS = 600_000;
+
+export type RemovalStep = "state" | "sessions" | "database" | "roles" | "files" | "row";
+
+export interface RemovalOptions {
+  readonly config: WorkspacesConfig;
+  readonly control: ControlDatabase;
+  readonly logger: Logger;
+  readonly now: Date;
+  /** How long it waits for a making at the deployment to end, before it says so. */
+  readonly lockWaitMs?: number | undefined;
+  /**
+   * How long after the workspace was shut a file may still arrive, handed in by a request that
+   * was let in before; the reading's, the grace's and the bucket's bounds together unless said.
+   */
+  readonly settleMs?: number | undefined;
+  /** Awaited after each step has ended, where a test stops it. */
+  readonly afterStep?: ((step: RemovalStep) => Promise<void>) | undefined;
+}
+
+/** What is found at the server of a workspace that is being taken away, in words; empty where nothing is. */
+export async function leftAtServer(control: ControlDatabase, name: string): Promise<string[]> {
+  const database = (await readDatabases(control)).has(name);
+  const roles = (await readWorkspaceRoles(control, name)).length;
+  return [
+    database ? "its database" : undefined,
+    roles === 0 ? undefined : `${roles} ${roles === 1 ? "role" : "roles"}`,
+  ].filter((one) => one !== undefined);
+}
+
+/**
+ * `admin workspace delete <slug> --confirm <slug>`. A workspace whose database is kept at
+ * another server is not this one's to take away, and is refused before anything is changed.
+ */
+export async function removeWorkspace(
+  options: RemovalOptions,
+  slug: string,
+): Promise<{ readonly said: string; readonly refused: boolean }> {
+  const { config, control, now } = options;
+  const waitMs = options.lockWaitMs ?? MAKING_LOCK_WAIT_MS;
+  const refused = async (
+    said: string,
+    workspaceId?: string,
+  ): Promise<{ readonly said: string; readonly refused: true }> => {
+    await recordOperatorAct(control, {
+      act: "workspace delete",
+      workspaceId,
+      outcome: "refused",
+      detail: { slug },
+      now,
+    });
+    return { said, refused: true };
+  };
+  const lock = await holdMakingLock(config.control.url, { ca: config.database.ca, waitMs });
+  if ("holder" in lock) {
+    return refused(lockedOut(lock, waitMs));
+  }
+  // Statements that end sessions and drop a database, on a connection that waits for them.
+  const server = createControlDatabase({
+    connectionString: config.control.url,
+    ca: config.database.ca,
+    maxConnections: 1,
+    statementTimeoutMs: STATEMENT_MS,
+    applicationName: `${APP_NAME}-admin`,
+  });
+  try {
+    const row = await findWorkspaceRow(control, { slug });
+    if (row === undefined) {
+      return await refused(
+        `no workspace is called ${slug}: admin workspace list says which there are`,
+      );
+    }
+    if (row.databaseUrlSealed !== null) {
+      return await refused(
+        `${slug} keeps its database at another server, which this deployment's role may not take away`,
+        row.id,
+      );
+    }
+    return await takeAway(options, server, row);
+  } finally {
+    await server.close();
+    await lock.release();
+  }
+}
+
+/** The taking away itself, under the lock of `removeWorkspace`. */
+async function takeAway(
+  options: RemovalOptions,
+  server: ControlDatabase,
+  row: WorkspaceRow,
+): Promise<{ readonly said: string; readonly refused: boolean }> {
+  const { config, control, logger, now } = options;
+  const { slug, databaseName: name } = row;
+  const after = options.afterStep ?? (async () => {});
+  let step: RemovalStep = "state";
+  let roles = 0;
+  let files = 0;
+  try {
+    // Served to nobody from here on: every process is told, and answers for its host as for one
+    // it never heard of. A run that goes on finds it so.
+    if (row.state !== "deleting") {
+      await moveWorkspaceState(control, row.id, {
+        from: ["making", "active", "suspended"],
+        to: "deleting",
+      });
+    }
+    await after("state");
+    step = "sessions";
+    await shutWorkspaceDatabase(server, name);
+    const shutAt = Date.now();
+    await after("sessions");
+    step = "database";
+    await dropWorkspaceDatabase(server, name);
+    await after("database");
+    step = "roles";
+    roles = await dropWorkspaceRoles(server, name);
+    await after("roles");
+
+    step = "files";
+    const { bucket } = config.blobs;
+    if (bucket !== undefined) {
+      const store = createBucketStore(
+        { ...bucket, keyPrefix: `${bucket.keyPrefix}${row.blobPrefix}` },
+        { logger, userAgent: `${APP_NAME}/${APP_VERSION}` },
+      );
+      const empty = async (): Promise<void> => {
+        const emptied = await store.empty();
+        files += emptied.removed;
+        if (emptied.refused > 0) {
+          throw new Unfinished(
+            `the bucket would not take ${emptied.refused} of its files away: ${emptied.why}`,
+          );
+        }
+      };
+      await empty();
+      if (row.state !== "making") {
+        // A file handed in by a request that was let in before the workspace was shut is written
+        // before the request finds its database gone: looked for once the last of them has ended.
+        const settleMs =
+          options.settleMs ??
+          REGISTRY_REFRESH_EVERY_MS + config.http.shutdownGraceMs + BUCKET_TIMEOUT_MS;
+        const left = shutAt + settleMs - Date.now();
+        if (left > 0) {
+          logger.info(
+            { slug, seconds: Math.ceil(left / 1000) },
+            "waiting for the last file a request may still be writing",
+          );
+          await sleep(left);
+        }
+        await empty();
+      }
+    }
+    await after("files");
+
+    step = "row";
+    const still = await leftAtServer(server, name);
+    if (still.length > 0) {
+      throw new Unfinished(`${still.join(" and ")} came back meanwhile`);
+    }
+    // The line that outlives it names its id and the moment, and nothing else of it.
+    const gone = await removeWorkspaceRow(control, row.id, {
+      act: "workspace delete",
+      workspaceId: row.id,
+      outcome: "done",
+      now,
+    });
+    if (!gone) {
+      throw new Unfinished("another run took it away, or changed it, meanwhile");
+    }
+    await after("row");
+    return {
+      said: `${slug} is deleted: its database, ${
+        roles === 0 ? "its roles" : roles === 1 ? "its role" : `its ${roles} roles`
+      }${
+        bucket === undefined ? "" : `, ${files} ${files === 1 ? "file" : "files"} in the bucket`
+      } and its row are gone. What is left is the operator's record, whose earlier lines say its short name and its host, and whatever backups of the server and of the bucket you keep`,
+      refused: false,
+    };
+  } catch (error) {
+    const why = wordsOf(error);
+    await recordOperatorAct(control, {
+      act: "workspace delete",
+      workspaceId: row.id,
+      outcome: "failed",
+      detail: { slug, step, said: why },
+      now,
+    });
+    const still = await leftAtServer(server, name).catch(() => []);
+    return {
+      said: `${slug} is being deleted, and served to nobody: it stopped at its ${step}: ${why}. ${
+        still.length === 0
+          ? "Its files and its row are"
+          : `${still.join(", ")}, its files and its row are`
+      } still to go. Run the same words again once that is mended`,
+      refused: true,
+    };
+  }
+}
+
+/** What stopped a step with words of its own, which `wordsOf` says as they are. */
+class Unfinished extends Error {}
