@@ -223,22 +223,52 @@ function callAt(text, open) {
   return text.slice(open);
 }
 
+/**
+ * Each call in a source that starts git: a function of node:child_process by its own name, whose
+ * program is git by its name in any quotes, or that hands a shell a line that begins with git.
+ * The `exec` of a regular expression, which stands behind a dot, starts nothing.
+ */
+function startsOfGit(source) {
+  const programs = /(?:(?<!\.)\bexec|\b(?:execSync|execFileSync|execFile|spawnSync|spawn))\(/g;
+  return [...source.matchAll(programs)]
+    .map((start) => callAt(source, start.index + start[0].length - 1))
+    .filter((call) => /^\(\s*["'`]git\b/.test(call) || /["'`]git\s/.test(call));
+}
+
+test("a start of git is told from the exec of a regular expression, and from another program's", () => {
+  // The name and its bracket are put together here, so that this file starts none of these.
+  const call = (name, given) => `const said = ${name}${"("}${given});\n`;
+  for (const start of [
+    call("execFileSync", '"git", ["status"]'),
+    call("execSync", '"git status"'),
+    call("exec", "'git status'"),
+    call("spawnSync", '"sh", ["-c", "git status"]'),
+    call("child.spawn", '"git", ["status"]'),
+  ]) {
+    assert.equal(startsOfGit(start).length, 1, start);
+  }
+  for (const none of [
+    'const word = /^git (\\w+)/.exec("git status");\n',
+    "const word = /x/.exec(`git status`);\n",
+    // A quote in a pattern would have the call run on to a sentence about git further down.
+    'const word = /x/.exec(text.replace(/"/g, ""));\nthrow new Error("git is not installed");\n',
+    call("execFileSync", '"node", ["scripts/git-env.test.mjs"]'),
+  ]) {
+    assert.deepEqual(startsOfGit(none), [], none);
+  }
+});
+
 test("no script here hands a git it starts its own environment", () => {
-  // The rule git-env.mjs states, read off every script and every test beside it. What is read
-  // is each start of a program by a function of node:child_process, whole: one whose program is
-  // git by its name, in any quotes, and one that hands a shell a line that begins with git.
-  // Each names its environment by one of the two functions, or by a SCRATCH that its file made
-  // with one. A line that comes to git later, and a name put together as a script runs, are
-  // not seen: this reads the sources, it does not run them.
-  const programs = /\b(?:exec|execSync|execFileSync|execFile|spawnSync|spawn)\(/g;
-  const byName = /^\(\s*["'`]git\b/;
-  const inALine = /["'`]git\s/;
+  // The rule git-env.mjs states, read off every script and every test beside it: each start of
+  // git that is seen names its environment by one of the two functions, or by a SCRATCH that
+  // its file made with one. This reads the sources and does not run them, so it does not see a
+  // line that comes to git later ("cd docs && git ..."), a function of node:child_process under
+  // another name or behind a helper, git from a constant, by its whole path or put together as
+  // a script runs, and git that another program starts ("pnpm exec git"). No script does so.
   let read = 0;
   for (const file of readdirSync(SCRIPTS).filter((name) => name.endsWith(".mjs"))) {
     const source = readFileSync(join(SCRIPTS, file), "utf8");
-    for (const start of source.matchAll(programs)) {
-      const call = callAt(source, start.index + start[0].length - 1);
-      if (!byName.test(call) && !inALine.test(call)) continue;
+    for (const call of startsOfGit(source)) {
       read += 1;
       assert.match(
         call,
