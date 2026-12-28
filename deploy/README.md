@@ -463,8 +463,6 @@ Nobody is signed out, and no token an agent holds changes.
 1. **Roll out the new secret beside the old one.**
    Set `AUTH_SECRET` to a new value of at least 32 characters, and `AUTH_SECRET_PREVIOUS` to the value `AUTH_SECRET` had, wherever `AUTH_SECRET` is set; roll every role out.
    From then on the console opens what either sealed, and seals with the new one.
-   One thing the old secret opens no more, where the deployment holds [several workspaces](#several-workspaces): the proof a sign-in is taken back to its workspace with.
-   A sign-in that is between the front door and its workspace while the roles roll out may be told to try again, and goes through then.
    The `api` logs `a previous secret is read beside the current one` at every start while this lasts.
 2. **Seal again what the old one sealed.**
    Once every replica runs with the two, run the `migrate` role with the word `reseal`, with the settings the `api` runs with:
@@ -492,8 +490,20 @@ What to know beside the steps:
 
 - **A value counted as `unopened`** was sealed under a secret the deployment no longer has, before this rotation.
   Its holder sets it again: an administrator the pack token or the plugin's secret, an agent account or its supervisor the account's.
-- **While step 1 rolls out**, a replica still on the old configuration does not open what a new replica sealed in those minutes.
-  Where that matters, first roll out the new value as `AUTH_SECRET_PREVIOUS` under the old `AUTH_SECRET`, so that every replica reads both, and then swap the two.
+- **While step 1 rolls out**, a new replica opens what either sealed, and one still on the old configuration does not open what a new one sealed in those minutes.
+  People meet it in a sign-in, which goes through unless an old replica takes it up after a new one:
+
+  | The sign-in is begun at | The provider's answer comes to | The workspace is asked at | What the person is told |
+  |---|---|---|---|
+  | an old replica | an old one | either | signed in |
+  | either | a new one | a new one | signed in |
+  | either | a new one | an old one | `sign_in=failed` |
+  | a new one | an old one | none | `sign_in.expired` |
+
+  The third column is of a deployment that holds [several workspaces](#several-workspaces), where the front door hands the sign-in on to its workspace; one console signs the person in as the provider's answer comes, or tells them `sign_in=expired`.
+  Whoever tries again may be told the same until the last old replica is gone, and from then on goes through.
+  Where those minutes matter, roll out twice: first the new value as `AUTH_SECRET_PREVIOUS` under the old `AUTH_SECRET`, and once every replica has both, the two swapped.
+  At every moment of the two rollouts each replica then opens what any other sealed, and every sign-in goes through, whichever replicas it meets; go on with step 2 after the second.
 - **A secret that leaked** opens every copy of the database made before step 2 for good.
   Where the secret was read by someone who may also hold such a copy, make the tokens it sealed anew at their sources as well: a pack token at the SkillCDN deployment, a plugin's credential at its service, an agent account's at the service that issued it.
 

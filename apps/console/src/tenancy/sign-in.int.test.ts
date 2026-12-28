@@ -596,7 +596,8 @@ describe("a process that is told to stop", () => {
 
 describe("a deployment whose secret was replaced", () => {
   // The rotation's first step (ADR-0127): a new secret, and the one before read beside it until
-  // the last step. Whoever learned the one before holds it all that while.
+  // the last step, a ticket's seal among what it opens. Whoever learned the one before holds it
+  // all that while.
   const current = randomBytes(36).toString("base64url");
   let rotated: Serving;
 

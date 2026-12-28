@@ -60,12 +60,6 @@ const TOKEN_BYTES = 32;
 export interface Secrets {
   seal(purpose: SealPurpose, plaintext: string): string;
   open(purpose: SealPurpose, sealed: string): string | undefined;
-  /**
-   * Opens what the current secret sealed and never what the one before did: for a value its
-   * holder presents as a proof, which whoever kept the secret before could go on making for as
-   * long as a rotation reads it. Nothing kept in a database is read this way.
-   */
-  openCurrent(purpose: SealPurpose, sealed: string): string | undefined;
 }
 
 /** One secret's keys, a key to a purpose, derived once. */
@@ -122,7 +116,6 @@ export function createSecrets(secret: string, previous?: string): Secrets {
     open: (purpose, sealed) =>
       openWith(current(purpose), sealed) ??
       (before === undefined ? undefined : openWith(before(purpose), sealed)),
-    openCurrent: (purpose, sealed) => openWith(current(purpose), sealed),
   };
 }
 
@@ -170,20 +163,14 @@ export function sealJson(
   return secrets.seal(purpose, JSON.stringify({ value, expiresAt: expiresAt.getTime() }));
 }
 
-/**
- * What `sealJson` sealed, while it has not expired; the caller validates its shape. `by` says
- * whose seal is read: the current secret's and the one's before (`either`, as everything is read
- * while a rotation lasts), or the current secret's alone.
- */
+/** What `sealJson` sealed, while it has not expired; the caller validates its shape. */
 export function openJson(
   secrets: Secrets,
   purpose: SealPurpose,
   sealed: string,
   now: Date,
-  by: "either" | "current" = "either",
 ): unknown {
-  const text =
-    by === "current" ? secrets.openCurrent(purpose, sealed) : secrets.open(purpose, sealed);
+  const text = secrets.open(purpose, sealed);
   if (text === undefined) {
     return undefined;
   }

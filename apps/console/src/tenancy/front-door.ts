@@ -100,8 +100,7 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
   /** Where a workspace answers: what its own unit takes for its origin, read by the same words. */
   const originOf = (workspace: WorkspaceRow): string => workspaceOriginOf(origin, workspace.host);
   // The deployment's own sealer: what a workspace's unit is handed of it is the reading of its
-  // own tickets, and no more. The secret before is read for a sign-in in flight here, begun
-  // before a rotation, and never for a ticket (`openSignInTicket`).
+  // own tickets, and no more.
   const secrets = createSecrets(config.auth.secret, config.auth.previousSecret);
   const providers = new Map(
     (options.providers ?? identityProvidersOf(config.auth, `${APP_NAME}/${APP_VERSION}`)).map(

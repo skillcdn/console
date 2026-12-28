@@ -56,7 +56,7 @@ A workspace sends a browser there with the hash of a value it keeps in that brow
 Before it does, it has the ticket's row written in that workspace's table `sign_in_tickets`, a digest of the ticket as sealed and its end, by the workspace's own unit: the row is what the ticket is good by, and only a provider's flow that succeeded has one written.
 That unit is entered before the provider is asked who signed in and left once the browser is answered, so that a sign-in at the provider when the process is told to stop is finished, as any request in flight is.
 Nothing a ticket says names its row, so that whoever holds the secret cannot seal another over the row of their own sign-in.
-The workspace (`src/auth/ticket-login.ts`) opens the ticket under the deployment's current secret alone and spends it at its first reading by deleting that row, once whichever replica reads it: with no row there is no sign-in, whatever the seal says, so the deployment's secret signs nobody in by itself, and neither does the one before it.
+The workspace (`src/auth/ticket-login.ts`) opens the ticket, under the deployment's secret or, while a rotation lasts, the one before it, and spends it at its first reading by deleting that row, once whichever replica reads it: with no row there is no sign-in, whatever the seal says, so that neither secret signs anybody in by itself.
 A row nobody read is removed once past its end, a hundred a call, where a ticket is issued or read.
 The workspace signs in only the browser whose cookie answers the challenge; who is in is its own listing, and its session is nothing at another workspace.
 A workspace's unit holds no provider's credential and never the deployment's secret: it is handed the reading of its own tickets,

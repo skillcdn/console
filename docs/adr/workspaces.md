@@ -32,13 +32,14 @@ An identity provider knows one address to send people back to, the origin of `PU
 A workspace asks no provider who a person is: it sends the browser to the front door with the hash of a value it keeps in that browser, and the front door runs the provider's flow, drops the provider's credential and sends the browser back with a ticket.
 The ticket says who signed in, for that workspace and in answer to that challenge, sealed under the deployment's secret, which no workspace holds, and good for a minute.
 It is good only if the front door issued it, which leaves a row in that workspace's database that no secret writes, named by a digest of the ticket as sealed.
-The workspace opens it under the current secret alone, spends it at its first reading by deleting that row, before anything else is asked of it, and signs in only the browser whose cookie answers the challenge.
+The workspace opens it, spends it at its first reading by deleting that row, before all else, and signs in only the browser whose cookie answers the challenge.
 The front door decides nothing and remembers nobody: who is in a workspace is that workspace's listing.
 A suspended workspace lets in whoever it has written down, and nobody new.
 Why: a provider's app has one callback, and a workspace made tomorrow must not need the provider told; a ticket spent on arrival is of no use to whoever learns its address afterwards, the one who began the sign-in among them;
 a seal proves what a ticket says, never that one was issued: the secret alone would sign anyone in.
+So both secrets of a rotation open a ticket ([ADR-0127](deploy.md)): neither makes one good, and refusing the older would only turn away sign-ins between two processes.
 Rejected: a callback address a workspace, registered one by one at the provider; a session cookie over a parent domain, which every workspace's pages would carry to the others; a ticket spent only once its browser is confirmed, which a sign-in begun by another could still use for the rest of its minute;
-a ticket good by its seal alone, which whoever holds the secret makes; a row named by an id in the ticket, which they copy from one issued to themselves; its row in the control database, which a sign-in would wait on.
+a row named by an id in the ticket, which whoever holds the secret copies from one issued to themselves; its row in the control database, which a sign-in would wait on.
 Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deployment"; [deploy/README.md](../../deploy/README.md), "Several workspaces".
 
 ## ADR-0363: A deployment that holds several workspaces names a control database in place of its one database

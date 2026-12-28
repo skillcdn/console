@@ -435,39 +435,75 @@ describe("the front door, of whose answer it takes", () => {
   });
 });
 
-describe("the front door, over a secret that was replaced", () => {
-  it("finishes a sign-in begun under the secret before, and opens no ticket that secret sealed", async () => {
+describe("the front door, while its secret is being replaced", () => {
+  /**
+   * Every way a sign-in passes between processes on two configurations, over one workspace: the
+   * one it is begun at, the one the provider's answer comes to and the one that reads the ticket,
+   * with who is signed in at the end, or how it is told to begin again.
+   */
+  async function walks(
+    replicas: Readonly<Record<string, Readonly<Record<string, string>>>>,
+  ): Promise<Record<string, string>> {
     const one = rowOf({});
     const provider = createFixtureProvider("gh");
-    const before = door([one], { providers: [provider] });
-    // The rotation's first step (ADR-0127): a new secret, the one before read beside it.
-    const after = door([one], {
-      providers: [provider],
-      environment: {
-        AUTH_SECRET: drawn(),
-        AUTH_SECRET_PREVIOUS: before.config.auth.secret,
-      },
+    const doors = Object.entries(replicas).map(
+      ([name, environment]) => [name, door([one], { providers: [provider], environment })] as const,
+    );
+    const ends: Record<string, string> = {};
+    for (const [begunAt, first] of doors) {
+      for (const [answeredAt, second] of doors) {
+        for (const [readAt, third] of doors) {
+          const { state, cookie } = await begun(first.get, one.id);
+          const handed = await second.get(
+            `/auth/gh/callback?code=${provider.codeFor("alice", state)}&state=${state}`,
+            cookie,
+          );
+          const read =
+            handed.status === 302
+              ? third.front.signInFor(one.id).openTicket(ticketOf(handed) ?? "", new Date())
+              : undefined;
+          // The row is the workspace's, one database whichever process wrote it.
+          const rows = doors.flatMap(([, { issued }]) => issued.map(({ id }) => id));
+          ends[`${begunAt}, ${answeredAt}, ${readAt}`] =
+            handed.status === 400
+              ? "expired"
+              : read !== undefined && rows.includes(read.id)
+                ? read.account.login
+                : "failed";
+        }
+      }
+    }
+    return ends;
+  }
+  const [old, fresh] = [drawn(), drawn()];
+
+  // What `deploy/README.md` ("Rotating the secret") says of these minutes.
+  it("signs in wherever no process still on the old configuration takes a sign-in up after a new one", async () => {
+    expect(
+      await walks({
+        old: { AUTH_SECRET: old },
+        new: { AUTH_SECRET: fresh, AUTH_SECRET_PREVIOUS: old },
+      }),
+    ).toEqual({
+      "old, old, old": "Alice",
+      "old, old, new": "Alice",
+      "old, new, old": "failed",
+      "old, new, new": "Alice",
+      "new, old, old": "expired",
+      "new, old, new": "expired",
+      "new, new, old": "failed",
+      "new, new, new": "Alice",
     });
-    const answer = (get: typeof after.get, sign: { state: string; cookie: string }) =>
-      get(
-        `/auth/gh/callback?code=${provider.codeFor("alice", sign.state)}&state=${sign.state}`,
-        sign.cookie,
-      );
+  });
 
-    // Someone was at the provider while the secret changed: their sign-in is finished.
-    const crossing = await begun(before.get, one.id);
-    const fresh = ticketOf(await answer(after.get, crossing));
-    expect(fresh).toMatch(/^v1\./);
-    expect(after.issued).toHaveLength(1);
-    // Under the new secret alone: the deployment that still runs on the old one opens no such ticket.
-    const reading = after.front.signInFor(one.id);
-    expect(reading.openTicket(fresh ?? "", new Date())).toBeDefined();
-    expect(before.front.signInFor(one.id).openTicket(fresh ?? "", new Date())).toBeUndefined();
-
-    // And what the secret before seals is no ticket here, though everything else it sealed is
-    // still read: whoever learned it signs in as nobody.
-    const old = ticketOf(await answer(before.get, await begun(before.get, one.id)));
-    expect(before.front.signInFor(one.id).openTicket(old ?? "", new Date())).toBeDefined();
-    expect(reading.openTicket(old ?? "", new Date())).toBeUndefined();
+  it("signs in every way where the new secret was rolled out to be read before it is sealed with", async () => {
+    const read = { AUTH_SECRET: old, AUTH_SECRET_PREVIOUS: fresh };
+    for (const replicas of [
+      { old: { AUTH_SECRET: old }, new: read },
+      { old: read, new: { AUTH_SECRET: fresh, AUTH_SECRET_PREVIOUS: old } },
+    ]) {
+      const ends = Object.values(await walks(replicas));
+      expect(ends).toEqual(Array(8).fill("Alice"));
+    }
   });
 });

@@ -116,21 +116,22 @@ describe("a sign-in ticket", () => {
     }
   });
 
-  it("opens under no other secret, the one the deployment had before among them", () => {
+  it("opens under the deployment's secret and the one it had before, and under no other", () => {
     const workspace = createSecrets(drawn());
     expect(openSignInTicket(workspace, ONE, sealed(), NOW)).toBeUndefined();
-    // A rotation reads everything else under the secret before (ADR-0127), and never a ticket:
-    // a secret is replaced because someone may have learned it, and a ticket says who signed in.
-    const rotated = createSecrets(drawn(), before);
-    expect(openSignInTicket(rotated, ONE, sealed(), NOW)).toBeUndefined();
-    expect(rotated.open("workspace-ticket", sealed())).toBeDefined();
-    // What the rotated deployment seals itself, it opens.
+    // While a secret is replaced (ADR-0127) a ticket is read under both, as everything sealed is.
+    const now = drawn();
+    const rotated = createSecrets(now, before);
+    expect(openSignInTicket(rotated, ONE, sealed(), NOW)?.account.login).toBe("Alice");
+    // It is sealed under the one in use: the process that still runs on the one before reads none.
     const fresh = sealSignInTicket(
       rotated,
       { workspace: ONE, provider: "gh", account, challenge: CHALLENGE },
       NOW,
-    );
-    expect(openSignInTicket(rotated, ONE, fresh.sealed, NOW)).toBeDefined();
+    ).sealed;
+    expect(openSignInTicket(rotated, ONE, fresh, NOW)).toBeDefined();
+    expect(openSignInTicket(createSecrets(now), ONE, fresh, NOW)).toBeDefined();
+    expect(openSignInTicket(deployment, ONE, fresh, NOW)).toBeUndefined();
   });
 
   it("is nothing another purpose sealed, though the words are a ticket's", () => {

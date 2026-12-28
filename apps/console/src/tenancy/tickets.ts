@@ -12,7 +12,8 @@ import type { ProviderAccount } from "../ports/identity-provider.js";
 // The seal says what a ticket says, and is not what makes one good: the front door has a row
 // written at the workspace for each ticket it issues, and a ticket with no row signs nobody in.
 // The row is named by a digest of the ticket as sealed, so it is that ticket's and no other's.
-// So whoever learned the deployment's secret signs in as themselves, as before, and as nobody else.
+// So whoever learned the deployment's secret, or the one it had before, signs in as themselves,
+// as before, and as nobody else.
 
 /** How long a ticket is good for: the time of one redirect, with room for a slow one. */
 export const TICKET_TTL_MS = 60_000;
@@ -80,11 +81,12 @@ export function sealSignInTicket(
 }
 
 /**
- * Opens a ticket for one workspace: what it says where the deployment's current secret sealed
- * it for that very workspace and its time is not over, and nothing otherwise. The secret the
- * deployment had before opens none, though a rotation still reads everything else under it: a
- * secret is replaced because someone may have learned it. What is handed to a workspace's unit
- * is this function bound to its id, and never the sealer.
+ * Opens a ticket for one workspace: what it says where the deployment sealed it for that very
+ * workspace and its time is not over, and nothing otherwise. While a secret is being replaced
+ * it opens under either, as everything sealed does, so that a sign-in passes between processes
+ * that hold the two the other way round: a ticket sealed with a secret that leaked opens too,
+ * and signs nobody in, for want of a row. What is handed to a workspace's unit is this function
+ * bound to its id, and never the sealer.
  */
 export function openSignInTicket(
   secrets: Secrets,
@@ -92,9 +94,7 @@ export function openSignInTicket(
   sealed: string,
   now: Date,
 ): SignInTicket | undefined {
-  const parsed = signInTicketSchema.safeParse(
-    openJson(secrets, "workspace-ticket", sealed, now, "current"),
-  );
+  const parsed = signInTicketSchema.safeParse(openJson(secrets, "workspace-ticket", sealed, now));
   if (!parsed.success || parsed.data.aud !== workspace || parsed.data.exp <= now.getTime()) {
     return undefined;
   }
