@@ -37,6 +37,10 @@ A flag (`WORKER_IN_PROCESS`) lets `api` run the worker loop in-process for a sin
 On `SIGTERM` the process stops accepting work, drains what is in flight and exits within the grace period.
 The exit codes and the probes are the process contract in [`deploy/README.md`](../../deploy/README.md#process-contract).
 
+What a role builds over its database is a unit ([ADR-0360](../adr/workspaces.md)): the pool, the store of files, the app with its feed, the listener's connection, the jobs and the plugins, with the order they close in, made by one function from that database's configuration (`buildApiUnit`, `buildWorkerUnit`).
+The HTTP server, the loaded UI and the signal that ends the process are the process's own.
+A unit holds nothing in a module's scope, so a process can build several, each over a database of its own, and close one while the others serve.
+
 ## Data and storage
 
 PostgreSQL holds the workspace, the people, agent accounts among them, their teams, their sessions and the agents' tokens (hashed), an agent account's secrets (sealed), each with the host it belongs to, with the record of their accesses, the secrets offered to it (sealed while they wait) with what became of each,

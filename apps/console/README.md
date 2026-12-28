@@ -74,9 +74,10 @@ The tests need none of it: they sign people in through a fixture.
 src/
   main.ts        role dispatch and exit codes; nothing else
   roles.ts       the list of roles
-  roles/         api.ts (the composition root: wiring, the server, shutdown), worker.ts (the
-                 schedules), migrate.ts, reseal.ts (`migrate reseal`, the step that ends a
-                 rotation of the deployment's secret, ADR-0127), verify.ts (the check of the
+  roles/         api.ts (the composition root: the unit of one database, which is everything
+                 the role builds but the server, ADR-0360; the server; shutdown), worker.ts (the
+                 schedules, a unit the same way), migrate.ts, reseal.ts (`migrate reseal`, the
+                 step that ends a rotation of the deployment's secret, ADR-0127), verify.ts (the check of the
                  transcript against its chains), admin.ts (`admin list | grant | revoke`, the
                  operator's word on who administers, ADR-0244); each loaded only when selected
   transcript-chain.ts  what of an event is hashed, and how a session's chain folds (ADR-0090)
@@ -293,6 +294,8 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   `src/plugins/outbound.test.ts` and `src/adapters/pinned-https.test.ts` cover a plugin's requests to elsewhere: the hosts it named alone, the address looked up once and held to, and the whole of a request within its time.
 - `src/admin-grants.int.test.ts` covers who administers ([ADR-0244](../../docs/adr/workspace.md)): the words of the role `admin`; the first administrator granted before anyone signed in, and the grant used up at the sign-in;
   granting one signed in already, taking it back, and refusing to take the last person who administers away; a grant taken back that lets nobody in; a login the organization let in made an administrator by its grant; and `ADMINS` listed once, whatever the restarts.
+- `src/roles/units.int.test.ts` builds two units of the `api` role and two of the `worker` role in one process, each over a database of its own ([ADR-0360](../../docs/adr/workspaces.md)):
+  both answer from their own database, one is closed while the other serves, and the server holds no session at the closed one's database.
 - `src/roles/migrate.int.test.ts` covers the `migrate` role with a plugin in the image, and `src/roles/reseal.int.test.ts` a console while its secret is rotated ([ADR-0127](../../docs/adr/deploy.md)).
 - `src/pack-notes.int.test.ts` covers the notes on the pack and who keeps it ([ADR-0178](../../docs/adr/skills.md)): a note left by a person, through an agent and for a job no skill fit, telling nobody; who reads everyone's and who their own, and that a project is named only to whoever may see it;
   the keeper named by an administrator alone; a note closed once, and taken back by its author; the round's wake by a clock the test moves:

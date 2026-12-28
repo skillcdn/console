@@ -470,16 +470,89 @@ export function shutdownSignal(): Promise<string> {
 }
 
 /**
- * The composition root of the `api` role: builds the dependency graph, serves HTTP, and owns
- * shutdown. Resolves when the process has shut down cleanly.
+ * What a process makes once and hands each unit it builds (ADR-0360), so that a unit reads no
+ * disk and starts no thread another has already.
  */
-export async function runApi(config: Config, logger: Logger): Promise<void> {
+export interface ApiUnitShared {
+  /** A loaded build of the default UI. Left out, the unit is API only. */
+  readonly web?: WebRoot | undefined;
+  /**
+   * The previews of pictures (ADR-0287). Left out, the unit has a thread of its own and ends it
+   * as it closes; one given is its maker's to close, after the units that draw with it.
+   */
+  readonly previews?: Previews | undefined;
+}
+
+/**
+ * One workspace served in this process (ADR-0360): everything the `api` role builds over a
+ * database but the HTTP server. It holds what it opened in itself and nothing in a module's
+ * scope, so that a process may hold several, each over a database of its own, and close one while
+ * the others serve.
+ */
+export interface ApiUnit {
+  /** Answers a request, with what the server hands over beside it: the connection it came on. */
+  readonly fetch: Hono<AppEnv>["fetch"];
+  /** The providers people sign in through here, by key. */
+  readonly signIn: readonly string[];
+  /**
+   * Begins its end: readiness fails from here on, and the feed lets its streams go. Whoever holds
+   * the server hands it no new request, and lets those in flight finish.
+   */
+  drain(): void;
+  /**
+   * Releases everything the unit opened, in the order the role always closed them: the listener's
+   * connection, the jobs, the plugins and their host, a thread of previews of its own, and the
+   * pool last. Called after `drain`, once the requests in flight have finished.
+   */
+  close(): Promise<void>;
+}
+
+/**
+ * Builds the unit of one database (ADR-0360): the pool, the files' store, the plugins where the
+ * image carries some, the app with its feed, the listener on the database's channel, and the
+ * worker's jobs where this process carries them. What differs between two units is in `config`
+ * alone: the database's address and its pool, the secret, the origin, the workspace's name and
+ * the bucket's prefix. One that cannot be built leaves nothing open.
+ */
+export async function buildApiUnit(
+  config: Config,
+  logger: Logger,
+  shared: ApiUnitShared = {},
+): Promise<ApiUnit> {
   const database = createDatabase({
     connectionString: config.database.url,
     ca: config.database.ca,
     maxConnections: config.database.poolMax,
     applicationName: `${APP_NAME}-api`,
   });
+  // One thread of previews for the pages and the plugins (ADR-0287), started by the first picture
+  // drawn: the process's where it shares one among its units, else this unit's own.
+  const previews = shared.previews ?? new Previews({ worker: PREVIEW_WORKER, logger });
+  const closePreviews = async (): Promise<void> => {
+    if (shared.previews === undefined) {
+      await previews.close();
+    }
+  };
+  try {
+    return await wireApiUnit(config, logger, shared.web, database, previews, closePreviews);
+  } catch (error) {
+    // A unit that is not built holds nothing: the process goes on to build another without a
+    // pool or a thread that nobody closes.
+    await closePreviews();
+    await database.close();
+    throw error;
+  }
+}
+
+/** The unit over a pool that is open: every step of it in the order the role always took them. */
+async function wireApiUnit(
+  config: Config,
+  logger: Logger,
+  web: WebRoot | undefined,
+  database: Database,
+  previews: Previews,
+  closePreviews: () => Promise<void>,
+): Promise<ApiUnit> {
   const userAgent = `${APP_NAME}/${APP_VERSION}`;
   const providers: IdentityProvider[] = [];
   if (config.auth?.github !== undefined) {
@@ -504,36 +577,7 @@ export async function runApi(config: Config, logger: Logger): Promise<void> {
     );
   }
   const organization = organizationOf(config, userAgent);
-  let web: WebRoot | undefined;
-  if (config.web.root !== undefined) {
-    try {
-      web = await loadWebRoot(config.web.root);
-    } catch (error) {
-      if (error instanceof WebRootError) {
-        // A setting that points at the wrong place, not a failure of the process.
-        throw new ConfigError([`WEB_ROOT: ${error.message}`]);
-      }
-      throw error;
-    }
-    logger.info({ files: web.files }, "serving the UI");
-  }
-  if (config.skills.directory !== undefined) {
-    // A setting that points at the wrong place, not a failure of the process; a pack that is
-    // not there is found out when it is read.
-    const info = await stat(config.skills.directory).catch(() => undefined);
-    if (info === undefined || !info.isDirectory()) {
-      throw new ConfigError([
-        `SKILLS_DIR: not a directory that can be read: ${config.skills.directory}`,
-      ]);
-    }
-    logger.info(
-      { directory: config.skills.directory },
-      "packs served from this machine are read from the directory",
-    );
-  }
   const blobs = await blobStoreOf(config, database, logger, userAgent);
-  // One thread of previews for the process: its pages and its plugins share it (ADR-0287).
-  const previews = new Previews({ worker: PREVIEW_WORKER, logger });
   const plugins =
     config.plugins.dir === undefined
       ? undefined
@@ -642,8 +686,80 @@ export async function runApi(config: Config, logger: Logger): Promise<void> {
     directorySync.start(DIRECTORY_SYNC_INTERVAL_MS);
   }
 
-  const server = await startServer({
+  return {
     fetch: app.fetch,
+    signIn: providers.map((provider) => provider.key),
+    drain() {
+      shuttingDown = true;
+      feed.close();
+    },
+    async close() {
+      await listener.close();
+      await janitor?.close();
+      await archivist?.close();
+      await transcriptArchivist?.close();
+      await runCloser?.close();
+      await runnerWatch?.close();
+      await boardWakes?.close();
+      await sync?.close();
+      await directorySync?.close();
+      await streams?.close();
+      await plugins?.stop();
+      await closePreviews();
+      await database.close();
+    },
+  };
+}
+
+/** The build of the default UI the configuration names, read once for the process; none where it names none. */
+async function webRootOf(config: Config, logger: Logger): Promise<WebRoot | undefined> {
+  if (config.web.root === undefined) {
+    return undefined;
+  }
+  let web: WebRoot;
+  try {
+    web = await loadWebRoot(config.web.root);
+  } catch (error) {
+    if (error instanceof WebRootError) {
+      // A setting that points at the wrong place, not a failure of the process.
+      throw new ConfigError([`WEB_ROOT: ${error.message}`]);
+    }
+    throw error;
+  }
+  logger.info({ files: web.files }, "serving the UI");
+  return web;
+}
+
+/** Holds the directory the packs served from this machine are read from to being one, where one is named. */
+async function checkSkillsDirectory(config: Config, logger: Logger): Promise<void> {
+  if (config.skills.directory === undefined) {
+    return;
+  }
+  // A setting that points at the wrong place, not a failure of the process; a pack that is
+  // not there is found out when it is read.
+  const info = await stat(config.skills.directory).catch(() => undefined);
+  if (info === undefined || !info.isDirectory()) {
+    throw new ConfigError([
+      `SKILLS_DIR: not a directory that can be read: ${config.skills.directory}`,
+    ]);
+  }
+  logger.info(
+    { directory: config.skills.directory },
+    "packs served from this machine are read from the directory",
+  );
+}
+
+/**
+ * The composition root of the `api` role: reads what the process holds once, builds the unit of
+ * its one database, serves HTTP, and owns shutdown. Resolves when the process has shut down
+ * cleanly.
+ */
+export async function runApi(config: Config, logger: Logger): Promise<void> {
+  const web = await webRootOf(config, logger);
+  await checkSkillsDirectory(config, logger);
+  const unit = await buildApiUnit(config, logger, { web });
+  const server = await startServer({
+    fetch: unit.fetch,
     host: config.http.host,
     port: config.http.port,
     keepAliveMs: config.http.keepAliveMs,
@@ -655,31 +771,18 @@ export async function runApi(config: Config, logger: Logger): Promise<void> {
       host: config.http.host,
       port: server.port,
       worker: config.worker.inProcess,
-      signIn: providers.map((provider) => provider.key),
+      signIn: unit.signIn,
     },
     "api listening",
   );
 
   const signal = await shutdownSignal();
-  shuttingDown = true;
   logger.info({ signal }, "shutting down");
   // Readiness fails from here on; the feed lets its streams go, the listener stops accepting,
   // requests in flight finish.
-  feed.close();
+  unit.drain();
   await server.close(config.http.shutdownGraceMs);
-  await listener.close();
-  await janitor?.close();
-  await archivist?.close();
-  await transcriptArchivist?.close();
-  await runCloser?.close();
-  await runnerWatch?.close();
-  await boardWakes?.close();
-  await sync?.close();
-  await directorySync?.close();
-  await streams?.close();
-  await plugins?.stop();
-  await previews.close();
-  await database.close();
+  await unit.close();
   logger.info("shutdown complete");
 }
 

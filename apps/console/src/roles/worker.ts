@@ -1,7 +1,7 @@
 import { systemClock } from "../adapters/system-clock.js";
 import { createSecrets } from "../auth/secrets.js";
 import type { Config } from "../config/config.js";
-import { createDatabase } from "../db/client.js";
+import { createDatabase, type Database } from "../db/client.js";
 import { Archivist } from "../jobs/archivist.js";
 import { BoardWakes } from "../jobs/board-wakes.js";
 import { DIRECTORY_SYNC_INTERVAL_MS } from "../jobs/directory-sync.js";
@@ -43,12 +43,66 @@ const RUN_CLOSE_INTERVAL_MS = 15 * 60_000;
  * when the process has shut down cleanly.
  */
 export async function runWorker(config: Config, logger: Logger): Promise<void> {
+  const unit = await buildWorkerUnit(config, logger);
+  const signal = await shutdownSignal();
+  logger.info({ signal }, "shutting down");
+  await unit.close();
+  logger.info("shutdown complete");
+}
+
+/**
+ * The worker's jobs over one database (ADR-0360), swept once and running by their timers: what
+ * the `worker` role is for the one workspace of a deployment, held by the value and by nothing in
+ * a module's scope, so that a process may run several, each over a database of its own.
+ */
+export interface WorkerUnit {
+  /**
+   * Stops every job in the order the role always stopped them, a pass under way finished first,
+   * then the plugins and their host, a thread of previews of its own, and the pool last.
+   */
+  close(): Promise<void>;
+}
+
+/**
+ * Builds the jobs of one database and runs the first pass of each (ADR-0360). `shared` is what
+ * the process made once: the thread of previews, where several units draw with one, which is
+ * then its maker's to close. One that cannot be built leaves nothing open.
+ */
+export async function buildWorkerUnit(
+  config: Config,
+  logger: Logger,
+  shared: { readonly previews?: Previews | undefined } = {},
+): Promise<WorkerUnit> {
   const database = createDatabase({
     connectionString: config.database.url,
     ca: config.database.ca,
     maxConnections: 4,
     applicationName: `${APP_NAME}-worker`,
   });
+  // The plugins' previews of pictures, drawn in a thread of this process (ADR-0287).
+  const previews = shared.previews ?? new Previews({ worker: PREVIEW_WORKER, logger });
+  const closePreviews = async (): Promise<void> => {
+    if (shared.previews === undefined) {
+      await previews.close();
+    }
+  };
+  try {
+    return await startWorkerUnit(config, logger, database, previews, closePreviews);
+  } catch (error) {
+    await closePreviews();
+    await database.close();
+    throw error;
+  }
+}
+
+/** The jobs over a pool that is open: every step in the order the role always took them. */
+async function startWorkerUnit(
+  config: Config,
+  logger: Logger,
+  database: Database,
+  previews: Previews,
+  closePreviews: () => Promise<void>,
+): Promise<WorkerUnit> {
   const workspace = workspaceResolver(database, systemClock, config.workspace.name);
   const janitor = new Janitor({
     database,
@@ -101,8 +155,6 @@ export async function runWorker(config: Config, logger: Logger): Promise<void> {
   const directorySync = readings.directory;
   // The plugins' hooks and jobs run here, in a host of this process's own, unless the api role
   // carries the worker's work itself (WORKER_IN_PROCESS).
-  // Their previews of pictures drawn in a thread of this process (ADR-0287).
-  const previews = new Previews({ worker: PREVIEW_WORKER, logger });
   const plugins =
     config.plugins.dir !== undefined && !config.worker.inProcess
       ? await pluginsOf(
@@ -159,19 +211,20 @@ export async function runWorker(config: Config, logger: Logger): Promise<void> {
     directorySync.start(DIRECTORY_SYNC_INTERVAL_MS);
   }
 
-  const signal = await shutdownSignal();
-  logger.info({ signal }, "shutting down");
-  await janitor.close();
-  await runnerWatch.close();
-  await boardWakes.close();
-  await archivist?.close();
-  await transcriptArchivist?.close();
-  await runCloser?.close();
-  await sync?.close();
-  await directorySync?.close();
-  await streams?.close();
-  await plugins?.stop();
-  await previews.close();
-  await database.close();
-  logger.info("shutdown complete");
+  return {
+    async close() {
+      await janitor.close();
+      await runnerWatch.close();
+      await boardWakes.close();
+      await archivist?.close();
+      await transcriptArchivist?.close();
+      await runCloser?.close();
+      await sync?.close();
+      await directorySync?.close();
+      await streams?.close();
+      await plugins?.stop();
+      await closePreviews();
+      await database.close();
+    },
+  };
 }

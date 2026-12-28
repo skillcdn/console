@@ -1,0 +1,139 @@
+import process from "node:process";
+import { REST_ROUTES, restMeSchema } from "@skillcdn/console/api";
+import { Client } from "pg";
+import { pino } from "pino";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { type Config, loadConfig } from "../config/config.js";
+import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
+import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
+import { type ApiUnit, buildApiUnit } from "./api.js";
+import { buildWorkerUnit } from "./worker.js";
+
+// Two units in one process (ADR-0360), each over a database of its own: what the `api` and the
+// `worker` roles build for a workspace, built twice, both used, and one closed while the other
+// serves. A unit holds nothing in a module's scope, and its end leaves no connection at its
+// database, which the server itself is asked.
+
+const adminUrl = process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL;
+const silent = pino({ level: "silent" });
+
+let admin: Client;
+let acme: TestDatabase;
+let globex: TestDatabase;
+
+const nameOf = (testDatabase: TestDatabase): string =>
+  new URL(testDatabase.connectionString).pathname.slice(1);
+
+/** The sessions the server holds at a database, by what each called itself. */
+async function sessionsAt(testDatabase: TestDatabase): Promise<string[]> {
+  const { rows } = await admin.query<{ name: string }>(
+    "select application_name as name from pg_stat_activity where datname = $1 order by 1",
+    [nameOf(testDatabase)],
+  );
+  return rows.map((row) => row.name);
+}
+
+/** The configuration of a console over one database, whose process carries the worker's jobs too. */
+const configOf = (testDatabase: TestDatabase, name: string): Config =>
+  loadConfig({
+    DATABASE_URL: testDatabase.connectionString,
+    WORKSPACE_NAME: name,
+    WORKER_IN_PROCESS: "true",
+  });
+
+const ask = async (unit: ApiUnit, path: string): Promise<Response> =>
+  unit.fetch(new Request(`http://console.test${path}`));
+
+const workspaceOf = async (unit: ApiUnit): Promise<string> =>
+  restMeSchema.parse(await (await ask(unit, REST_ROUTES.me)).json()).workspace.name;
+
+beforeAll(async () => {
+  admin = new Client({ connectionString: adminUrl });
+  await admin.connect();
+  acme = await createTestDatabase(adminUrl);
+  globex = await createTestDatabase(adminUrl);
+});
+
+afterAll(async () => {
+  await acme?.drop();
+  await globex?.drop();
+  await admin?.end();
+});
+
+describe("two units of the api role in one process", () => {
+  it("answer each from its own database, and one closed leaves the other serving and no connection behind", async () => {
+    // The thread of previews is the process's here, as where it holds several units.
+    const previews = new Previews({ worker: PREVIEW_WORKER, logger: silent });
+    const closed = vi.spyOn(previews, "close");
+    const one = await buildApiUnit(configOf(acme, "Acme"), silent, { previews });
+    const other = await buildApiUnit(configOf(globex, "Globex"), silent, { previews });
+    try {
+      expect(await workspaceOf(one)).toBe("Acme");
+      expect(await workspaceOf(other)).toBe("Globex");
+      expect((await ask(one, "/readyz")).status).toBe(200);
+      expect((await ask(other, "/readyz")).status).toBe(200);
+      // Each listens on its own database's channel, on a connection beside its pool.
+      await vi.waitFor(async () => {
+        expect(await sessionsAt(acme)).toEqual(
+          expect.arrayContaining(["console-api", "console-listener"]),
+        );
+        expect(await sessionsAt(globex)).toEqual(
+          expect.arrayContaining(["console-api", "console-listener"]),
+        );
+      }, 10_000);
+
+      one.drain();
+      expect((await ask(one, "/readyz")).status).toBe(503);
+      expect((await ask(other, "/readyz")).status).toBe(200);
+      await one.close();
+
+      // The server ends a session a moment after its client left.
+      await vi.waitFor(async () => expect(await sessionsAt(acme)).toEqual([]), 10_000);
+      expect(await workspaceOf(other)).toBe("Globex");
+      expect((await ask(other, "/readyz")).status).toBe(200);
+      expect(await sessionsAt(globex)).toEqual(
+        expect.arrayContaining(["console-api", "console-listener"]),
+      );
+      // What the process shares is not a unit's to end.
+      expect(closed).not.toHaveBeenCalled();
+    } finally {
+      other.drain();
+      await other.close();
+      await previews.close();
+    }
+    await vi.waitFor(async () => expect(await sessionsAt(globex)).toEqual([]), 10_000);
+  });
+
+  it("builds a unit again over a database whose unit was closed", async () => {
+    const first = await buildApiUnit(configOf(acme, "Acme"), silent);
+    first.drain();
+    await first.close();
+    const again = await buildApiUnit(configOf(acme, "Acme"), silent);
+    try {
+      expect(await workspaceOf(again)).toBe("Acme");
+      expect((await ask(again, "/readyz")).status).toBe(200);
+    } finally {
+      again.drain();
+      await again.close();
+    }
+    await vi.waitFor(async () => expect(await sessionsAt(acme)).toEqual([]), 10_000);
+  });
+});
+
+describe("two units of the worker role in one process", () => {
+  it("sweep each its own database, and one closed leaves the other's pool and no connection behind", async () => {
+    const one = await buildWorkerUnit(configOf(acme, "Acme"), silent);
+    const other = await buildWorkerUnit(configOf(globex, "Globex"), silent);
+    try {
+      // The first pass of each job ran as the unit was built, over the unit's own pool.
+      expect(await sessionsAt(acme)).toContain("console-worker");
+      expect(await sessionsAt(globex)).toContain("console-worker");
+      await one.close();
+      await vi.waitFor(async () => expect(await sessionsAt(acme)).toEqual([]), 10_000);
+      expect(await sessionsAt(globex)).toContain("console-worker");
+    } finally {
+      await other.close();
+    }
+    await vi.waitFor(async () => expect(await sessionsAt(globex)).toEqual([]), 10_000);
+  });
+});
