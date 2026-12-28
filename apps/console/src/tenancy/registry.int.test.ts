@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import process from "node:process";
+import { setTimeout as sleep } from "node:timers/promises";
 import { Client } from "pg";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -13,6 +14,7 @@ import {
   setWorkspaceState,
   type WorkspaceRow,
 } from "../db/control/workspaces.js";
+import { gatewayOf } from "../testing/gateway.js";
 import { deploymentOf } from "../testing/workspaces.js";
 import { openRegistry, type RegistryChange, type WorkspaceRegistry } from "./registry.js";
 
@@ -263,6 +265,59 @@ describe("the registry of workspaces", () => {
     await setWorkspaceState(control, acme.id, "active");
     await vi.waitFor(() => expect(registry.byId(acme.id)?.state).toBe("active"));
   });
+
+  it(
+    "says it is not read where its connections die without a word, reads again on others, and closes",
+    {
+      timeout: 90_000,
+    },
+    () =>
+      gatewayOf(deployment.config.control.url, async ({ connectionString, forget }) => {
+        const said: string[] = [];
+        const control = createControlDatabase({ connectionString, statementTimeoutMs: 500 });
+        const registry = await openRegistry({
+          control,
+          connectionString,
+          logger: pino({ level: "warn" }, { write: (line: string) => said.push(line) }),
+          refreshEveryMs: 100,
+          reconnectDelayMs: 20,
+        });
+        try {
+          await registry.refresh();
+          expect(registry.status().reachable).toBe(true);
+          // Neither end is told: what the registry asks now is answered by nobody, and every
+          // reading after it waits its turn behind that one.
+          forget();
+          await untold.query("update workspaces set state = 'suspended' where id = $1", [acme.id]);
+          await vi.waitFor(() => expect(registry.status().reachable).toBe(false), {
+            timeout: 30_000,
+            interval: 20,
+          });
+          expect(said.join("")).toContain("the registry could not be read");
+          await vi.waitFor(() => expect(registry.byId(acme.id)?.state).toBe("suspended"), {
+            timeout: 30_000,
+            interval: 20,
+          });
+          expect(registry.status().reachable).toBe(true);
+          // Asked to close while a reading waits for an answer that never comes, it closes.
+          forget();
+          const reading = registry.refresh().then(
+            () => "read",
+            () => "not read",
+          );
+          const left = await Promise.race([
+            registry.close().then(() => "closed"),
+            sleep(30_000, "still open", { ref: false }),
+          ]);
+          expect(left).toBe("closed");
+          expect(["read", "not read"]).toContain(await reading);
+        } finally {
+          await registry.close();
+          await control.close();
+          await untold.query("update workspaces set state = 'active' where id = $1", [acme.id]);
+        }
+      }),
+  );
 
   it("holds no connection once it is closed, and answers what it has", async () => {
     const registry = await registryOf();

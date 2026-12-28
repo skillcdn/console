@@ -1,8 +1,8 @@
-import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import process from "node:process";
 import { sql } from "drizzle-orm";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { gatewayOf } from "../testing/gateway.js";
 import { drizzleOf } from "./client.js";
 import { type EventListener, type EventListenerOptions, startEventListener } from "./listener.js";
 import { AGENTS_CHANNEL } from "./queries/agent-runners.js";
@@ -29,66 +29,6 @@ const connections = async (end = false): Promise<number> => {
     where application_name = 'console-listener' and datname = current_database()`);
   return rows.length;
 };
-
-/**
- * A gateway in front of the database, as one stands on a cloud: it passes on what is said, until
- * it forgets the connections there are, of which neither side is told.
- */
-async function gatewayOf(work: (gateway: Gateway) => Promise<void>) {
-  const { hostname, port } = new URL(testDatabase.connectionString);
-  const sockets = new Set<Socket>();
-  let forgotten = new Set<Socket>();
-  let made = 0;
-  let asked = 0;
-  const server = createServer((from) => {
-    made += 1;
-    const to = connect(Number(port || 5432), hostname);
-    for (const [one, another] of [
-      [from, to],
-      [to, from],
-    ] as const) {
-      sockets.add(one);
-      one.on("data", (said) => {
-        if (!forgotten.has(one)) {
-          asked += one === from && said.includes("select 1") ? 1 : 0;
-          another.write(said);
-        }
-      });
-      one.on("close", () => another.destroy());
-      one.on("error", () => another.destroy());
-    }
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = new URL(testDatabase.connectionString);
-  address.hostname = "127.0.0.1";
-  address.port = String((server.address() as AddressInfo).port);
-  try {
-    await work({
-      connectionString: address.href,
-      made: () => made,
-      asked: () => asked,
-      forget: () => {
-        forgotten = new Set(sockets);
-      },
-      open: () => [...sockets].filter((socket) => !socket.destroyed).length,
-    });
-  } finally {
-    for (const socket of sockets) {
-      socket.destroy();
-    }
-    await new Promise((resolve) => server.close(resolve));
-  }
-}
-interface Gateway {
-  readonly connectionString: string;
-  /** How many connections were made through it. */
-  made(): number;
-  /** How often a connection was asked whether it is there. */
-  asked(): number;
-  forget(): void;
-  /** How many ends of a connection are open. */
-  open(): number;
-}
 
 /** A listener, listening, and in order what it said: a nudge, that some were missed, an account's. */
 async function listening(
@@ -145,7 +85,7 @@ describe("the listener of what other processes changed", () => {
     }));
 
   it("is over as well where it is closed while its connection is being made", () =>
-    gatewayOf(async ({ connectionString, made, open }) => {
+    gatewayOf(testDatabase.connectionString, async ({ connectionString, made, open }) => {
       const said: string[] = [];
       const listener = startEventListener({
         connectionString,
@@ -161,7 +101,7 @@ describe("the listener of what other processes changed", () => {
     }));
 
   it("comes back as well where its connection was dropped without a word", () =>
-    gatewayOf(({ connectionString, made, asked, forget }) =>
+    gatewayOf(testDatabase.connectionString, ({ connectionString, made, asked, forget }) =>
       listening(
         async (said) => {
           // Asked now and then whether it is there, one that answers is let be.

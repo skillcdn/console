@@ -1,5 +1,5 @@
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import { Pool } from "pg";
+import { Client, Pool } from "pg";
 import * as schema from "./schema.js";
 
 export type Drizzle = NodePgDatabase<typeof schema>;
@@ -61,6 +61,67 @@ export function sslOf(
  */
 export const SESSION_OPTIONS = "-c jit=off";
 
+/** How much longer than the server's own bound on a statement a client waits for its answer. */
+const ANSWER_GRACE_MS = 5_000;
+/** How long a client that says goodbye waits for the server to hang up. */
+const GOODBYE_MS = 5_000;
+/** What the driver says of a question nothing answered in `query_timeout`: it gives the error no code. */
+const UNANSWERED = "Query read timeout";
+
+/** Whether a question failed because nothing answered it in time, and not by what the database said. */
+export const unanswered = (error: unknown): boolean =>
+  error instanceof Error && error.message === UNANSWERED;
+
+/**
+ * A connection of a pool that is let go as soon as a question on it was not answered. The driver
+ * alone only fails the question: the connection still waits for the answer, and whatever is
+ * asked on it next waits behind it, a transaction's `rollback` first, after which the pool would
+ * hand it to the next one who asks. Ended, it fails what waits on it at once, and the pool drops
+ * it where it comes back. One whose server is silent is hung up on after its goodbye too, which
+ * would else keep the process for as long as the system goes on asking.
+ */
+class AnsweredClient extends Client {
+  override query: Client["query"] = ((...asked: Parameters<Client["query"]>): unknown => {
+    const answer: unknown = super.query(...asked);
+    if (answer instanceof Promise) {
+      answer.catch((error: unknown) => {
+        if (unanswered(error)) {
+          void this.end();
+        }
+      });
+    }
+    return answer;
+  }) as Client["query"];
+
+  override end: Client["end"] = ((told?: (error: Error) => void): unknown => {
+    const { connection } = this;
+    // Not what keeps a process: a connection that is open does, and one that is gone needs no end.
+    const hangUp = setTimeout(() => connection.stream.destroy(), GOODBYE_MS).unref();
+    connection.once("end", () => clearTimeout(hangUp));
+    return told === undefined ? super.end() : super.end(told);
+  }) as Client["end"];
+}
+
+/**
+ * How a pool of the console bounds a question, at both ends: the server ends a statement that
+ * runs longer than `statementMs`, and the process waits a little longer than that for an answer
+ * and no more. A connection dies without a word where a server failed over or a gateway forgot
+ * it, and what waits for its answer would wait for as long as the system takes to give it up, a
+ * quarter of an hour and more. A session without a bound on its statements has none here
+ * either: the migrations', which run as long as they run (`migrate.ts`, `indexes.ts`).
+ */
+export function answeredWithin(statementMs: number): {
+  readonly Client: typeof Client;
+  readonly statement_timeout: number;
+  readonly query_timeout?: number;
+} {
+  return {
+    Client: AnsweredClient,
+    statement_timeout: statementMs,
+    ...(statementMs > 0 ? { query_timeout: statementMs + ANSWER_GRACE_MS } : {}),
+  };
+}
+
 /**
  * For this directory only: the pool every handle of it is made over, the board's and the control
  * database's alike (ADR-0363), with the same bounds and the same deaf ear to a connection lost.
@@ -75,7 +136,7 @@ export function openPool(options: DatabaseOptions): Pool {
     application_name: options.applicationName ?? "console",
     connectionTimeoutMillis: 5000,
     idleTimeoutMillis: 30_000,
-    statement_timeout: options.statementTimeoutMs ?? 15_000,
+    ...answeredWithin(options.statementTimeoutMs ?? 15_000),
     lock_timeout: 5000,
     idle_in_transaction_session_timeout: options.idleInTransactionMs ?? 30_000,
   });

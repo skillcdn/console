@@ -2,7 +2,8 @@ import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createDatabase, drizzleOf } from "./client.js";
+import { gatewayOf } from "../testing/gateway.js";
+import { answeredWithin, createDatabase, drizzleOf } from "./client.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./testing.js";
 
 // The pool against a real server: what it says of itself, and a session the server ends under a
@@ -59,4 +60,74 @@ describe("the pool", () => {
       await database.close();
     }
   });
+});
+
+// A server that failed over, or a gateway that forgot the connection: neither side is told, and
+// what was asked is answered by nobody.
+describe("a connection that dies without a word", () => {
+  it("fails the question asked on it, and the next is asked on another", () =>
+    gatewayOf(testDatabase.connectionString, async ({ connectionString, made, forget }) => {
+      const database = createDatabase({
+        connectionString,
+        maxConnections: 1,
+        statementTimeoutMs: 500,
+      });
+      try {
+        expect(await database.ping()).toBe(true);
+        forget();
+        // Within the server's bound on a statement and a little more: unbounded, it ends with
+        // the test's own time.
+        await expect(drizzleOf(database).execute(sql`select 1`)).rejects.toThrow();
+        expect(await database.ping()).toBe(true);
+        expect(made()).toBe(2);
+      } finally {
+        await database.close();
+      }
+    }));
+
+  it("fails the transaction on it at once, and is handed to nobody after", () =>
+    gatewayOf(testDatabase.connectionString, async ({ connectionString, made, forget }) => {
+      const database = createDatabase({
+        connectionString,
+        maxConnections: 1,
+        statementTimeoutMs: 500,
+      });
+      try {
+        let failed = Number.NaN;
+        await expect(
+          drizzleOf(database).transaction(async (tx) => {
+            await tx.execute(sql`select 1`);
+            forget();
+            await tx.execute(sql`select 2`).catch((error: unknown) => {
+              failed = performance.now();
+              throw error;
+            });
+          }),
+        ).rejects.toThrow();
+        // One wait and not two: the transaction's own `rollback` is asked on the same connection,
+        // and would wait behind the same silence for as long again, five seconds and more.
+        expect(performance.now() - failed).toBeLessThan(4_000);
+        await drizzleOf(database).transaction(async (tx) => {
+          await tx.execute(sql`select 3`);
+        });
+        expect(made()).toBe(2);
+      } finally {
+        await database.close();
+      }
+    }));
+
+  it("is hung up on where its goodbye is not answered, and keeps no process", () =>
+    gatewayOf(testDatabase.connectionString, async ({ connectionString, forget }) => {
+      const { Client } = answeredWithin(500);
+      const client = new Client({ connectionString });
+      await client.connect();
+      forget();
+      // Ends with the socket, which a client of the driver's own keeps for as long as the
+      // system goes on asking whether anybody is there.
+      const left = await Promise.race([
+        client.end().then(() => "hung up"),
+        sleep(20_000, "still there", { ref: false }),
+      ]);
+      expect(left).toBe("hung up");
+    }));
 });

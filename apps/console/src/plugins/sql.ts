@@ -25,7 +25,14 @@ import {
 } from "@skillcdn/console/plugin";
 import { sql } from "drizzle-orm";
 import { Client, Pool, type PoolClient, type QueryConfig } from "pg";
-import { type Database, drizzleOf, SESSION_OPTIONS, sslOf } from "../db/client.js";
+import {
+  answeredWithin,
+  type Database,
+  drizzleOf,
+  SESSION_OPTIONS,
+  sslOf,
+  unanswered,
+} from "../db/client.js";
 import { MigrationLockHeldError, takeMigrationLock } from "../db/migrate.js";
 import type { Logger } from "../logger.js";
 
@@ -662,7 +669,7 @@ export class PluginSqlService {
       application_name: `console-${sqlNameOf(key)}`,
       connectionTimeoutMillis: 5_000,
       idleTimeoutMillis: this.options.idleSessionMs ?? IDLE_SESSION_MS,
-      statement_timeout: this.options.statementMs ?? PLUGIN_SQL_STATEMENT_MS,
+      ...answeredWithin(this.options.statementMs ?? PLUGIN_SQL_STATEMENT_MS),
     });
     pool.on("error", () => {});
     // A session ended at the server, at purge by another process or past a transaction's time,
@@ -701,6 +708,9 @@ export class PluginSqlService {
     const message = error instanceof Error ? error.message : String(error);
     if (code === "57014") {
       return new PluginRefusal("plugin.timeout", "the statement ran past its time");
+    }
+    if (unanswered(error)) {
+      return new PluginRefusal("plugin.timeout", "the database did not answer the statement");
     }
     return new PluginRefusal(
       "plugin.invalid_args",

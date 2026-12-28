@@ -13,6 +13,7 @@ import { settledEnd } from "../db/queries/event-order.js";
 import { recordEvent } from "../db/queries/events.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
+import { gatewayOf } from "../testing/gateway.js";
 import { CONSOLE_SCHEMAS, PluginSqlService, sqlNameOf } from "./sql.js";
 
 // A plugin's schema and role against a real database (docs/specs/plugins/records-and-sql.md,
@@ -41,7 +42,13 @@ function closedSaid(): unknown[] {
   return said;
 }
 
-const serviceOf = (options: { readonly lockWaitMs?: number; readonly statementMs?: number } = {}) =>
+const serviceOf = (
+  options: {
+    readonly lockWaitMs?: number;
+    readonly statementMs?: number;
+    readonly connectionString?: string;
+  } = {},
+) =>
   new PluginSqlService({
     database: testDatabase.database,
     connectionString: testDatabase.connectionString,
@@ -447,6 +454,22 @@ describe("a plugin's schema", () => {
       await hurried.stop();
     }
   });
+
+  it("says the database did not answer where a connection died without a word, and asks the next on another", () =>
+    gatewayOf(testDatabase.connectionString, async ({ connectionString, forget }) => {
+      const through = serviceOf({ statementMs: 500, connectionString });
+      try {
+        expect((await through.query(tally, "select 1 as n", [])).rows).toEqual([{ n: 1 }]);
+        forget();
+        await expect(through.query(tally, "select 2 as n", [])).rejects.toMatchObject({
+          code: "plugin.timeout",
+          message: "the database did not answer the statement",
+        });
+        expect((await through.query(tally, "select 3 as n", [])).rows).toEqual([{ n: 3 }]);
+      } finally {
+        await through.stop();
+      }
+    }));
 
   it("gives a connection back to the pool as a new one: nothing a statement set or took for its session outlasts it", async () => {
     const console_ = drizzleOf(testDatabase.database);

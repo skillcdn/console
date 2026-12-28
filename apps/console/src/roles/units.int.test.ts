@@ -3,6 +3,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import { setTimeout as sleep } from "node:timers/promises";
 import { REST_ROUTES, restMeSchema } from "@skillcdn/console/api";
 import { Client, Pool } from "pg";
 import { pino } from "pino";
@@ -10,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type Config, ConfigError, loadConfig } from "../config/config.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
 import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
+import { gatewayOf } from "../testing/gateway.js";
 import { type ApiUnit, buildApiUnit, runApi } from "./api.js";
 import { buildWorkerUnit, runWorker } from "./worker.js";
 
@@ -122,6 +124,37 @@ describe("two units of the api role in one process", () => {
     }
     await vi.waitFor(async () => expect(await sessionsAt(acme)).toEqual([]), 10_000);
   });
+});
+
+describe("a unit of the api role whose connections die without a word", () => {
+  it(
+    "answers whoever asked that it failed, and the next from another connection",
+    {
+      timeout: 120_000,
+    },
+    () =>
+      // A gateway forgets the connections there are: a request asked on one waited for as long as
+      // the system took to give the connection up.
+      gatewayOf(acme.connectionString, async ({ connectionString, forget }) => {
+        const unit = await buildApiUnit(
+          loadConfig({ DATABASE_URL: connectionString, WORKSPACE_NAME: "Acme" }),
+          silent,
+        );
+        try {
+          expect(await workspaceOf(unit)).toBe("Acme");
+          forget();
+          const answer = await Promise.race([
+            ask(unit, REST_ROUTES.me).then((response) => response.status),
+            sleep(60_000, "no answer", { ref: false }),
+          ]);
+          expect(answer).toBeGreaterThanOrEqual(500);
+          await vi.waitFor(async () => expect(await workspaceOf(unit)).toBe("Acme"), 60_000);
+        } finally {
+          unit.drain();
+          await unit.close();
+        }
+      }),
+  );
 });
 
 describe("a unit of the api role that cannot be built", () => {

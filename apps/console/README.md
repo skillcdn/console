@@ -229,7 +229,8 @@ src/
                  `pnpm dev:plugins` on it (preview-console.ts, with
                  what it is told on the command line and the one name it answers by in
                  preview-plugins.ts), and `pnpm dev`, the same with the pages served from their
-                 sources by Vite in front of it (live-pages.ts); not compiled
+                 sources by Vite in front of it (live-pages.ts), and a gateway in front of the
+                 database that forgets its connections (gateway.ts); not compiled
   tenancy/       a deployment that holds several workspaces (ADR-0360 to ADR-0364), and the only
                  place that reaches db/control/: host.ts (the host a request names, read
                  strictly), registry.ts (the workspaces as a process holds them: in memory, read
@@ -305,7 +306,7 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   a failed run putting the task up for review and one given up putting it back as the take found it, and files handed in: kept once by their hash, read back by whoever may see the project with the headers that keep them from running, and refused when empty, a path, over the limit, on another's run, on another project's or on one that is over.
 - `src/cli.int.test.ts` runs the package's `console` command against the app with no socket: the whole of an agent's work from taking a task to finishing it, with a person deciding meanwhile; the project named by the environment or the directory, listed, and refused when it is not the person's to see; the command connecting with a code a person approves; and what the command refuses.
 - `src/live.int.test.ts` covers the names of what changed as server-sent events, with a listener on the database's channel as a deployment has: what a window is told as it changes and what it is greeted with, that whoever may not see a thing is sent nothing, that a stream ends with what let its reader in, and how many one may hold.
-- `src/db/db.int.test.ts` covers the data model.
+- `src/db/db.int.test.ts` covers the data model, and `src/db/client.int.test.ts` the pool: what it bounds, and a connection that dies without a word, which fails what was asked on it and is used by nobody after.
   Every test file has a database of its own; tests inside a file share it.
   `src/db/indexes.int.test.ts` covers the indexes `migrate` builds beside a running console (ADR-0285): built after the migrations, built again where a build left one not valid, left alone once there, said where one could not be built, built with a writer under way waited for and a new one never held, and built once by two runs at the same time.
   `src/db/event-order.int.test.ts` covers what the order of a feed rests on in PostgreSQL ([ADR-0125](../../docs/adr/live-pages.md)), and `src/db/transcript-months.int.test.ts` the partitions of a month of the transcript.
@@ -322,7 +323,7 @@ Whom a request is made as is part of what a test of a permission says, so it is 
 - `src/admin-grants.int.test.ts` covers who administers ([ADR-0244](../../docs/adr/workspace.md)): the words of the role `admin`; the first administrator granted before anyone signed in, and the grant used up at the sign-in;
   granting one signed in already, taking it back, and refusing to take the last person who administers away; a grant taken back that lets nobody in; a login the organization let in made an administrator by its grant; and `ADMINS` listed once, whatever the restarts.
 - `src/roles/units.int.test.ts` builds two units of the `api` role and two of the `worker` role in one process, each over a database of its own ([ADR-0360](../../docs/adr/workspaces.md)):
-  both answer from their own database, one is closed while the other serves, and the server holds no session at the closed one's database; a unit that cannot be built ends the pool it made.
+  both answer from their own database, one is closed while the other serves, and the server holds no session at the closed one's database; a unit that cannot be built ends the pool it made, an `api` whose port is taken all it opened, and a request on a connection that died without a word is answered.
 - `src/tenancy/provision.int.test.ts` makes workspaces at a real server as a control database's role that is no superuser ([ADR-0364](../../docs/adr/workspaces.md)):
   the role and the database under one name drawn at random, every right read by the server's superuser, the role of one workspace refused at another's database and at the control database, which makes no role of its own and lets nobody into its own database;
   its database copied from `template0` while another's role sits at `template1`, and read the moment it is there, closed until `PUBLIC` holds nothing on it;
@@ -330,7 +331,7 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   a server it is refused at, a superuser's role among them; and the words `admin workspace list` and `check`, the check finding each thing undone, a role the registry does not name let in among them.
   `src/tenancy/provision.test.ts` holds what a server must be before anything is made at it, and that one which does not answer in time is told as that; `src/tenancy/keys.test.ts` the address made for a workspace from the control database's,
   and `src/db/control/cluster.test.ts` that a refused statement is said by the server's code and words, never by the statement or what it carries of a password.
-  `src/tenancy/registry.int.test.ts` covers the registry a process holds: by host, on a change told, on its timer, thousands of hosts that name nobody answered with no query, and the control database away and back;
+  `src/tenancy/registry.int.test.ts` covers the registry a process holds: by host, on a change told, on its timer, thousands of hosts that name nobody answered with no query, and the control database away and back, or silent;
   `src/tenancy/host.test.ts` the host a request names, and `src/tenancy/admin.test.ts` the operator's words, each with what a stranger could write; `src/tenancy/roles.int.test.ts` the image's roles over a control database.
   `src/tenancy/unit-config.test.ts` covers one workspace's configuration as a role reads it: its own database, secret, name, origin and place among the files, and no credential of a provider or of the deployment;
   `src/tenancy/several.test.ts` the two bounds a rollout and the worker work within, a few at a time and in the order given.
