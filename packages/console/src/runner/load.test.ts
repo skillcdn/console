@@ -9,6 +9,7 @@ import {
   lastingWords,
   linuxMemory,
   linuxTimes,
+  listedOfAccount,
   listedProcesses,
   listedTime,
   MAX_LASTING_NAMED,
@@ -21,6 +22,7 @@ import {
   sizeWords,
   toldKey,
   WORK_EVERY_MS,
+  WORK_TURN_PROCESSES,
   wasTold,
   workedBetween,
 } from "./load.js";
@@ -90,6 +92,65 @@ describe("a listing of processes, read as text someone else wrote", () => {
       (_, at) => `${at + 2} 1 10 00:01 0:00.00 sh`,
     );
     expect(listedProcesses(long.join("\n"))).toHaveLength(MAX_LISTING_LINES);
+  });
+
+  it("reads of a whole machine's listing an account's own processes and what they started under another account, and nothing else (ADR-0349)", () => {
+    // The system's own, a service of another account, the runner with its product, and what
+    // the product ran through `sudo`: the tool, the build under it and a compiler under that.
+    const machine = [
+      "    0     1     0  12000 10-00:00:00 00:10:00 systemd",
+      "    0   300     1  90000 10-00:00:00 05:00:00 dockerd",
+      " 1001   400     1  50000  2-00:00:00 00:30:00 postgres",
+      "  502   700     1  61440    02:10:05 00:00:12 node",
+      "  502   710   700 512000    02:10:00 00:04:01 claude",
+      "    0   800   710   8000       00:30 00:00:00 sudo",
+      "    0   801   800  40000       00:30 00:01:40 make",
+      " 1001   802   801  30000       00:02 00:00:02 cc1",
+      "    0   900   300  30000       00:02 00:00:02 containerd-shim",
+      "not a line of a listing",
+      "",
+    ].join("\n");
+    const read = listedOfAccount(machine, 502);
+    expect(read?.own.map((one) => [one.pid, one.parent, one.program])).toEqual([
+      [700, 1, "node"],
+      [710, 700, "claude"],
+    ]);
+    expect(read?.own[1]).toEqual({
+      pid: 710,
+      parent: 700,
+      memory: 512_000 * 1024,
+      elapsed: 7_800_000,
+      worked: 241_000,
+      program: "claude",
+    });
+    expect(read?.started.map((one) => one.pid)).toEqual([800, 801, 802]);
+    // Another account's part of the same listing: its own, and nothing it did not start.
+    expect(listedOfAccount(machine, 1001)?.own.map((one) => one.pid)).toEqual([400, 802]);
+    expect(listedOfAccount(machine, 1001)?.started).toEqual([]);
+    // An account with nothing there, and how many processes the machine had.
+    expect(listedOfAccount(machine, 7)).toEqual({ own: [], started: [], all: 9 });
+    // Parents in a ring, which a listing someone else wrote may say, lead to nobody.
+    const ring = [
+      "0 5 6 1 00:01 00:00:01 a",
+      "0 6 5 1 00:01 00:00:01 b",
+      "502 7 1 1 00:01 00:00:01 c",
+    ];
+    expect(listedOfAccount(ring.join("\n"), 502)).toMatchObject({ own: [{ pid: 7 }], started: [] });
+    // However many started one another, and in whatever order the listing has them.
+    const chain = Array.from(
+      { length: 300 },
+      (_, at) => `${at === 0 ? 502 : 0} ${100 + at} ${99 + at} 1 00:01 00:00:01 sh`,
+    );
+    for (const lines of [chain, [...chain].reverse()]) {
+      expect(listedOfAccount(lines.join("\n"), 502)?.started).toHaveLength(299);
+    }
+    // A listing longer than is read says nothing: cut, it would say of processes that they ended.
+    const line = "502 700 1 61440 02:10:05 00:00:12 node\n";
+    expect(listedOfAccount(line.repeat(MAX_LISTING_LINES), 502)?.own).toHaveLength(1);
+    expect(listedOfAccount(line.repeat(MAX_LISTING_LINES + 1), 502)).toBeUndefined();
+    expect(
+      listedOfAccount(`502 700 1 1 00:01 00:00:01 ${"x".repeat(1024 * 1024)}`, 502),
+    ).toBeUndefined();
   });
 
   it("says a program by the last part of its path, on one line and cut, and never by what it holds that hides", () => {
@@ -458,17 +519,21 @@ describe("a look at the machine, by its system", () => {
   ): {
     readonly machine: LoadMachine;
     readonly ran: string[];
+    /** The files read, in the order they were. */
+    readonly reads: string[];
     /** What the look asked to have run again and again, and how long apart. */
     readonly timers: { readonly ms: number; readonly run: () => void }[];
     /** Moves the clock on, the cores at work for `busy` of every hundred of their time since. */
     tick(ms: number, busy?: number): void;
   } {
     const ran: string[] = [];
+    const reads: string[] = [];
     const timers: { readonly ms: number; readonly run: () => void }[] = [];
     let now = NOW;
     let spent = { busy: 4_000_000, idle: 60_000_000 };
     return {
       ran,
+      reads,
       timers,
       tick: (ms, busy = 0) => {
         now += ms;
@@ -481,11 +546,16 @@ describe("a look at the machine, by its system", () => {
         platform,
         uid: 502,
         pid: 700,
+        // What a program says, or what it says to one line of words where a test tells them apart.
         run: async (command, args) => {
-          ran.push([command, ...args].join(" "));
-          return said[command];
+          const line = [command, ...args].join(" ");
+          ran.push(line);
+          return said[line] ?? said[command];
         },
-        read: async (path) => files[path],
+        read: async (path) => {
+          reads.push(path);
+          return files[path];
+        },
         every: (ms, run) => {
           timers.push({ ms, run });
         },
@@ -551,6 +621,12 @@ describe("a look at the machine, by its system", () => {
   /** Lets a listing between two looks come to its end: it is begun by a timer, and nothing waits for it. */
   const settled = (): Promise<void> => new Promise((done) => setImmediate(done));
   const LISTING = "/bin/ps -U 502 -o pid=,ppid=,rss=,etime=,time=,comm=";
+  /** Linux lists the whole machine, each process with the account it runs under, and its own alone where that is too long. */
+  const WHOLE = "ps -e -o ruid=,pid=,ppid=,rss=,etime=,time=,comm=";
+  const OWN = "ps -U 502 -o pid=,ppid=,rss=,etime=,time=,comm=";
+  /** A process's file on Linux: the time it used and its ended children's, in hundredths of a second, and when it started. */
+  const stat = (pid: number, used: number, ended: number, started: number): string =>
+    `${pid} (node) S 1 ${pid} ${pid} 0 -1 4194560 0 0 0 0 ${used} 0 ${ended} 0 20 0 1 0 ${started} 1 1\n`;
 
   it("lists a Mac account's processes between two looks while the cores are at work, and counts what began and ended there (ADR-0349)", async () => {
     const said: Record<string, string> = { "/bin/ps": MAC };
@@ -587,6 +663,45 @@ describe("a look at the machine, by its system", () => {
     expect((await look()).load.account.cpu).toBe(0);
     // One timer for as long as the runner lives, however many looks there were.
     expect(mac.timers).toHaveLength(1);
+  });
+
+  it("lists less often the more processes a listing reads, so that its listings cost a machine of many no more (ADR-0349)", async () => {
+    /** How many listings were taken at each of seven turns of the timer, the cores at work all along. */
+    const turns = async (machine: ReturnType<typeof machineOf>): Promise<number[]> => {
+      await createLoadLook(machine.machine)();
+      machine.ran.length = 0;
+      const listed: number[] = [];
+      for (let fired = 1; fired <= 7; fired += 1) {
+        machine.tick(WORK_EVERY_MS, 80);
+        machine.timers[0]?.run();
+        await settled();
+        listed.push(machine.ran.length);
+      }
+      return listed;
+    };
+    const more = (count: number): string =>
+      Array.from({ length: count }, (_, at) => `502 ${2000 + at} 1 1024 00:10 00:00:00 sleep`).join(
+        "\n",
+      );
+    // An account of a few processes: at every turn.
+    expect(await turns(machineOf("darwin", { "/bin/ps": MAC }))).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    // As many as a turn reads, and one more: at every turn, and at every other.
+    const full = more(WORK_TURN_PROCESSES);
+    expect(await turns(machineOf("darwin", { "/bin/ps": full }))).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    const over = more(WORK_TURN_PROCESSES + 1);
+    expect(await turns(machineOf("darwin", { "/bin/ps": over }))).toEqual([0, 1, 1, 2, 2, 3, 3]);
+    // On Linux the system reads every process of the machine, whoever's: three turns' worth,
+    // of which seven are the account's.
+    const machine = `502 700 1 61440 02:10:05 00:00:12 node\n${more(6)}\n`;
+    const others = machine + more(2 * WORK_TURN_PROCESSES).replaceAll("502 ", "0 1");
+    expect(await turns(machineOf("linux", { ps: others }))).toEqual([0, 0, 1, 1, 1, 2, 2]);
+    // And where the whole machine's listing is more than is read, as many as that and the account's own.
+    const cut = machineOf("linux", {
+      [WHOLE]: "0 1 0 12000 10-00:00:00 00:10:00 systemd\n".repeat(MAX_LISTING_LINES + 1),
+      [OWN]: " 700 1 61440 02:10:05 00:00:12 node\n",
+    });
+    expect(Math.ceil((MAX_LISTING_LINES + 1) / WORK_TURN_PROCESSES)).toBe(21);
+    expect((await turns(cut)).at(-1)).toBe(0);
   });
 
   it("says nothing of the work of a stretch a look could not close, nor of the one after it", async () => {
@@ -691,24 +806,213 @@ describe("a look at the machine, by its system", () => {
     between();
     expect(mac.ran).toEqual([LISTING]);
     // A count that cannot be: a thousand seconds of work of a process that began a second ago.
+    // The listing was begun four seconds ago and the one before it two seconds earlier: ten
+    // cores do sixty seconds of work in six.
     answer(`${MAC}  900   710  10240       00:01  16:40.00 /usr/local/bin/node\n`);
     await settled();
     slow.run = mac.machine.run;
-    mac.tick(4000, 50);
+    // A second on it says two thousand: fifty more at the most, in the five since that listing
+    // was begun. A hundred and ten seconds of work in seven is more than ten cores do.
+    mac.tick(1000, 50);
+    said["/bin/ps"] = `${MAC}  900   710  10240       00:02  33:20.00 /usr/local/bin/node\n`;
     expect((await look()).load.account.cpu).toBe(1000);
   });
 
+  it("says of no stretch more work than the machine's cores could do in it, whatever a process was handed (ADR-0349)", async () => {
+    // A shell of the account's that waits for a build it ran under another account, which this
+    // listing does not show: a machine that hides every account's processes from the others.
+    const files: Record<string, string> = {
+      "/proc/700/stat": stat(700, 1200, 0, 5000),
+      "/proc/710/stat": stat(710, 100, 0, 6000),
+    };
+    const linux = machineOf(
+      "linux",
+      { ps: "502 700 1 61440 02:10:05 00:00:12 node\n502 710 700 4096 01:00:00 00:00:01 bash\n" },
+      files,
+    );
+    const look = createLoadLook(linux.machine);
+    await look();
+    const between = linux.timers[0]?.run ?? (() => undefined);
+    linux.tick(WORK_EVERY_MS, 40);
+    between();
+    await settled();
+    // The build ends, half an hour of four cores, and the shell is handed all of it at once.
+    linux.tick(WORK_EVERY_MS, 40);
+    files["/proc/710/stat"] = stat(710, 100, 720_000, 6000);
+    between();
+    await settled();
+    linux.tick(300_000 - 2 * WORK_EVERY_MS, 0);
+    // Ten cores do twenty seconds of work in the two since the listing before: seven
+    // hundredths of a core over the five minutes, where all ten cores were said.
+    expect((await look()).load.account.cpu).toBe(7);
+  });
+
+  describe("a child that ends while a listing is taken (ADR-0349)", () => {
+    // The runner and a build it waits for, which had used a thousand seconds at the first look
+    // and two more when it ended. The listing names the build both times: it ended after.
+    const LISTED =
+      "502 700 1 61440 02:10:05 00:00:12 node\n502 720 700 4096 00:20:00 00:16:40 make\n";
+    const begun = () => ({
+      "/proc/meminfo": "MemAvailable: 1024 kB\n",
+      "/proc/700/stat": stat(700, 1200, 0, 5000),
+      "/proc/720/stat": stat(720, 100_000, 0, 7000),
+    });
+    const WAITED = stat(700, 1200, 100_200, 5000);
+
+    it("is counted once where it ended before its parent's file was read", async () => {
+      const files: Record<string, string> = begun();
+      const linux = machineOf("linux", { ps: LISTED }, files);
+      const look = createLoadLook(linux.machine);
+      expect((await look()).load.account.cpu).toBeNull();
+      linux.tick(300_000, 20);
+      files["/proc/700/stat"] = WAITED;
+      delete files["/proc/720/stat"];
+      // Two seconds of work in five minutes, where its thousand were said again: 334.
+      expect((await look()).load.account).toMatchObject({ processes: 2, cpu: 1 });
+      linux.tick(300_000, 20);
+      expect((await look()).load.account.cpu).toBe(0);
+    });
+
+    it("is counted once where it ended after its parent's file was read: that file is read again", async () => {
+      const files: Record<string, string> = begun();
+      const linux = machineOf("linux", { ps: LISTED }, files);
+      let second = false;
+      const look = createLoadLook({
+        ...linux.machine,
+        read: async (path) => {
+          const said = await linux.machine.read(path);
+          // It ends as soon as the parent's file is read for the second listing.
+          if (second && path === "/proc/700/stat") {
+            files["/proc/700/stat"] = WAITED;
+            delete files["/proc/720/stat"];
+          }
+          return said;
+        },
+      });
+      await look();
+      // A process's file is read before those of what it started.
+      expect(linux.reads).toEqual(["/proc/700/stat", "/proc/720/stat", "/proc/meminfo"]);
+      linux.tick(300_000, 20);
+      second = true;
+      linux.reads.length = 0;
+      expect((await look()).load.account.cpu).toBe(1);
+      expect(linux.reads).toEqual([
+        "/proc/700/stat",
+        "/proc/720/stat",
+        "/proc/700/stat",
+        "/proc/meminfo",
+      ]);
+      // Nothing of it is left for the stretch after: it was handed on in this one.
+      linux.tick(300_000, 20);
+      expect((await look()).load.account.cpu).toBe(0);
+    });
+
+    it("is counted once where it was read as there and ended before its parent's file was read again", async () => {
+      // Another child beside the build, which had used five hundred seconds and used fifteen
+      // more; the build used thirty more. The other's file is gone when it is read, so the
+      // runner's is read again, and by then the build has ended too.
+      const files: Record<string, string> = {
+        ...begun(),
+        "/proc/730/stat": stat(730, 50_000, 0, 7100),
+      };
+      const linux = machineOf(
+        "linux",
+        { ps: `${LISTED}502 730 700 4096 00:10:00 00:08:20 cc1\n` },
+        files,
+      );
+      let second = false;
+      const look = createLoadLook({
+        ...linux.machine,
+        read: async (path) => {
+          const said = await linux.machine.read(path);
+          if (second && linux.reads.length === 1) {
+            // The other child ends once the runner's file is read.
+            delete files["/proc/730/stat"];
+            files["/proc/700/stat"] = stat(700, 1200, 51_500, 5000);
+          } else if (second && linux.reads.length === 3) {
+            // The build ends once the other's file was found gone.
+            delete files["/proc/720/stat"];
+            files["/proc/700/stat"] = stat(700, 1200, 51_500 + 103_000, 5000);
+          }
+          return said;
+        },
+      });
+      await look();
+      linux.tick(300_000, 20);
+      second = true;
+      linux.reads.length = 0;
+      // Forty-five seconds of work in five minutes.
+      expect((await look()).load.account.cpu).toBe(15);
+      expect(linux.reads).toEqual([
+        "/proc/700/stat",
+        "/proc/720/stat",
+        "/proc/730/stat",
+        // The runner's again, and the child that was there when its file was first read.
+        "/proc/700/stat",
+        "/proc/720/stat",
+        "/proc/700/stat",
+        "/proc/meminfo",
+      ]);
+    });
+  });
+
+  it("follows on Linux what the account's processes started under another account, for its work alone (ADR-0349)", async () => {
+    // The system's own, the runner with its product, and a build the product runs through
+    // `sudo`, which had used a hundred seconds at the first look.
+    const system =
+      "0 1 0 12000 10-00:00:00 00:10:00 systemd\n0 300 1 90000 10-00:00:00 05:00:00 dockerd\n";
+    const own =
+      "502 700 1 61440 02:10:05 00:00:12 node\n502 710 700 512000 02:10:00 00:04:01 claude\n";
+    const build = "0 800 710 8000 00:30 00:00:00 sudo\n0 801 800 40000 00:30 00:01:40 make\n";
+    const said: Record<string, string> = { ps: system + own + build };
+    const files: Record<string, string> = {
+      "/proc/meminfo": "MemAvailable: 1024 kB\n",
+      "/proc/700/stat": stat(700, 1200, 0, 5000),
+      "/proc/710/stat": stat(710, 24_100, 0, 5100),
+      "/proc/800/stat": stat(800, 0, 0, 9000),
+      "/proc/801/stat": stat(801, 10_000, 0, 9001),
+    };
+    const linux = machineOf("linux", said, files);
+    const look = createLoadLook(linux.machine);
+    const first = (await look()).load.account;
+    // One listing, of the whole machine; the account's own processes alone are said of it.
+    expect(linux.ran).toEqual([WHOLE]);
+    expect(first).toMatchObject({ processes: 2, memory: (61_440 + 512_000) * 1024, cpu: null });
+    // Five minutes on the build has used ten minutes more, two cores' work, while it runs.
+    linux.tick(300_000, 30);
+    files["/proc/801/stat"] = stat(801, 70_000, 0, 9001);
+    expect((await look()).load.account).toMatchObject({ processes: 2, cpu: 200 });
+    // It uses fifty seconds more and ends: the product is handed its whole life through
+    // `sudo`, and what was counted of it while it ran is not counted again.
+    linux.tick(300_000, 30);
+    said.ps = system + own;
+    files["/proc/710/stat"] = stat(710, 24_100, 75_000, 5100);
+    expect((await look()).load.account).toMatchObject({ processes: 2, cpu: 17 });
+    // Nothing is read of a process the account did not start.
+    expect(linux.reads.filter((path) => /\/(1|300)\/stat$/.test(path))).toEqual([]);
+  });
+
+  it("lists the account's own processes on Linux where the machine's whole listing is longer than is read", async () => {
+    const own = " 700 1 61440 02:10:05 00:00:12 node\n 431 1 409600 17-03:20:11 05:01:15 node\n";
+    const linux = machineOf("linux", {
+      [WHOLE]: "0 1 0 12000 10-00:00:00 00:10:00 systemd\n".repeat(MAX_LISTING_LINES + 1),
+      [OWN]: own,
+    });
+    const { load } = await createLoadLook(linux.machine)();
+    expect(linux.ran).toEqual([WHOLE, OWN]);
+    expect(load.account.processes).toBe(2);
+  });
+
   it("reads on Linux each process's own file for its time and its ended children's, and counts what ended between two looks", async () => {
-    /** A process's file: the time it used and its ended children's, in hundredths of a second, and when it started. */
-    const stat = (pid: number, used: number, ended: number, started: number): string =>
-      `${pid} (node) S 1 ${pid} ${pid} 0 -1 4194560 0 0 0 0 ${used} 0 ${ended} 0 20 0 1 0 ${started} 1 1\n`;
     const files: Record<string, string> = {
       "/proc/meminfo": "MemAvailable: 1024 kB\n",
       "/proc/700/stat": stat(700, 1200, 0, 5000),
     };
     const linux = machineOf(
       "linux",
-      { ps: " 700 1 61440 02:10:05 00:00:12 node\n 431 1 409600 17-03:20:11 05:01:15 node\n" },
+      {
+        ps: "502 700 1 61440 02:10:05 00:00:12 node\n502 431 1 409600 17-03:20:11 05:01:15 node\n",
+      },
       files,
     );
     const look = createLoadLook(linux.machine);
@@ -718,7 +1022,8 @@ describe("a look at the machine, by its system", () => {
     linux.tick(300_000, 20);
     files["/proc/700/stat"] = stat(700, 1500, 4500, 5000);
     expect((await look()).load.account.cpu).toBe(16);
-    // A process whose file is gone by the time it is read stands as the listing said it.
+    // A process whose file is gone by the time it is read is said as the listing had it, and
+    // is one that ended for the count.
     linux.tick(300_000, 20);
     delete files["/proc/700/stat"];
     expect((await look()).load.account).toMatchObject({ processes: 2, cpu: 0 });
@@ -727,10 +1032,10 @@ describe("a look at the machine, by its system", () => {
   it("names the largest that last up to what a page lists, and counts every one", async () => {
     const lines = Array.from(
       { length: MAX_LASTING_SAID + 3 },
-      (_, at) => ` ${900 + at} 1 ${409_600 - at * 1024} 2-00:00:00 00:01:00 server-${at}`,
+      (_, at) => `502 ${900 + at} 1 ${409_600 - at * 1024} 2-00:00:00 00:01:00 server-${at}`,
     );
     const linux = machineOf("linux", {
-      ps: [" 700 1 61440 02:10:05 00:00:12 node", ...lines].join("\n"),
+      ps: ["502 700 1 61440 02:10:05 00:00:12 node", ...lines].join("\n"),
     });
     const { load } = await createLoadLook(linux.machine)();
     expect(load.account.lasting?.count).toBe(MAX_LASTING_SAID + 3);
@@ -743,11 +1048,13 @@ describe("a look at the machine, by its system", () => {
   it("says a Linux account's share, and the machine's memory from the system's own file", async () => {
     const linux = machineOf(
       "linux",
-      { ps: " 700 1 61440 02:10:05 00:00:12 node\n 431 1 409600 17-03:20:11 05:01:15 node\n" },
+      {
+        ps: "502 700 1 61440 02:10:05 00:00:12 node\n502 431 1 409600 17-03:20:11 05:01:15 node\n",
+      },
       { "/proc/meminfo": "MemAvailable: 1024 kB\nSwapTotal: 2048 kB\nSwapFree: 2048 kB\n" },
     );
     const { load } = await createLoadLook(linux.machine)();
-    expect(linux.ran).toEqual(["ps -U 502 -o pid=,ppid=,rss=,etime=,time=,comm="]);
+    expect(linux.ran).toEqual([WHOLE]);
     expect(load.account.processes).toBe(2);
     expect(load.account.lasting?.named).toEqual([
       { name: "node", memory: 409_600 * 1024, days: 17 },

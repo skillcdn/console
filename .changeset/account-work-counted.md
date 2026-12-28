@@ -4,8 +4,11 @@
 
 An agent account's runner says the work its account's processes really did, the `cpu` of `load.account` and the "CPU" of `console agent <handle>` and of the account's page: it read near none for an account whose agent kept the machine's cores at work with commands that begin and end within seconds, since only what ran at two looks five minutes apart was counted.
 Between two looks the runner now lists its account's processes every two seconds, while the cores are at work, and counts from each listing to the next, what began since with it.
-On Linux what ended between two listings is counted too, read from the system's own count of what each process's ended children used.
-On a Mac nothing says that: what a process used after it was last listed is not counted, two seconds at the most for each that ended, and nothing of one that began and ended between two listings.
+On Linux what ended between two listings is counted too, read from the system's own count of what each process's ended children used, and what the account's processes started under another account, as through `sudo`, is counted while it runs: the listing there is of the whole machine (`ps -e` with each process's `ruid`), read for the account's own processes and for those alone.
+No stretch between two listings counts for more than the machine's cores could do in it, so work that is only seen at its end, as under another account on a machine that hides other accounts' processes, never reads as more than that.
+On a Mac nothing says what ended children used: the time a process used after it was last listed is not counted, that of its last two seconds as a rule and of more where the listing before was longer ago, nor anything of one that began and ended between two listings, or of what runs under another account.
 On Windows nothing is said of an account's processes, as before.
+A listing costs the machine by the processes the system reads for it, about a twentieth of a millisecond of one core each: after one of more than 250 processes the runner lets its timer pass once for every 250 more.
 
 For a host of one's own: `LoadMachine` of `@skillcdn/console/runner` takes `every(ms, run)`, optional, which runs `run` again and again without keeping the process alive; a host that gives none has its account's work counted from look to look alone.
+Its `read` is asked for one file at a time on Linux, a few hundred in a listing: one that answers at once, as `readFileSync` does of the system's own files, costs the machine a fraction of one that hands each read to a thread.

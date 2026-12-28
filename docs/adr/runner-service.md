@@ -59,11 +59,15 @@ Spec: [runner/sign-in-machine-and-chat.md](../specs/runner/sign-in-machine-and-c
 ## ADR-0349: An account's work is counted from listing to listing, with what ended between
 
 The work of an account's processes is counted from one listing of them to the next: what each that is in both used since, all of what one that began since has used, and, where the system says what a process's ended children had used, as Linux does, what ended since through whoever waited for it.
-Between two looks the runner lists the account's processes every two seconds for that alone, while the machine's cores are at work, and says the sum with the next look, of the stretch the cores' own work is said of.
-On a Mac nothing says what ended children used: what a process used after it was last listed is not counted, two seconds at the most for each that ended, and nothing of one that began and ended between two listings.
+Between two looks the runner lists them every two seconds for that alone, while the machine's cores are at work, and less often the more processes the system reads for a listing, which is its cost.
+No stretch between two listings counts for more than the machine's cores could do in it.
+On Linux the listing is of the whole machine, so that what the account's processes started under another account, as through `sudo`, is counted while it runs; a process's file is read after its parent's, and a child whose file is gone counts as ended.
+On a Mac nothing says what ended children used: what a process used after it was last listed is not counted, nor one that began and ended between two listings, nor what runs under another account.
 Why: the count was of the processes in both of two looks five minutes apart, and most of what an agent starts begins and ends between them, so an account that kept most of a machine's cores at work read as none.
-Rejected: the share of the processor a listing says of each process, an average over its whole life on Linux and over a minute on a Mac, and neither the stretch the machine's figure is of;
-the listing's own sum over ended children on a Mac, which adds nothing there; looks closer together, which read the machine's memory too; a guess at what ended processes used, from the cores' work nobody was seen doing.
+A process is handed a child's whole life at its end: unbounded, a build under `sudo` read as none while it ran and as every core when it ended, and a child that ended while a listing was taken was counted twice.
+Rejected: the share of the processor a listing says of each process, an average over its whole life on Linux and over a minute on a Mac; the listing's own sum over ended children on a Mac, which adds nothing there;
+looks closer together, which read the machine's memory too; a guess at what ended processes used; a listing's files read all at once, several times the cost;
+the timer slowed by the time a listing took, far more than its cost while every core is at work; the whole machine's listing on a Mac, not measured there.
 Spec: [runner/sign-in-machine-and-chat.md](../specs/runner/sign-in-machine-and-chat.md), "What the machine and its processes use".
 
 ## ADR-0350: A machine is read in one row, and its accounts as figures

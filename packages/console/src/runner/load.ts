@@ -27,6 +27,15 @@ export const WORK_EVERY_MS = 2_000;
  * listing is taken between two looks for less, since there is no work to find whose it is.
  */
 export const WORK_REST_CORES = 0.25;
+/**
+ * How many processes a listing reads for each turn of its timer, every `WORK_EVERY_MS`, that
+ * passes before the next between two looks (ADR-0349). A listing costs its machine about a
+ * twentieth of a millisecond of one core for each process the system has to read for it, so
+ * one of a machine with many is taken less often: the listings of an account take about a
+ * hundredth of one core while the cores are at work, however many processes there are, and
+ * those of the accounts on a machine never keep its cores from resting.
+ */
+export const WORK_TURN_PROCESSES = 250;
 /** How far off a listing may say how long a process has run: it says so in whole seconds. */
 const ELAPSED_SLACK_MS = 2_000;
 /** The clock ticks a second has in what Linux says of a process's time (`USER_HZ`). */
@@ -137,6 +146,29 @@ export function listedTime(text: string): number | undefined {
   return Number.isSafeInteger(ms) ? ms : undefined;
 }
 
+/** What a listing says of each process, the program last, since a path holds spaces. */
+export const LISTED = "pid=,ppid=,rss=,etime=,time=,comm=";
+
+/** A line of a listing, after whatever stands before the process's number. */
+const LISTED_LINE =
+  /^(\d{1,10})\s+(\d{1,10})\s+(\d{1,12})\s+(\S{1,24})\s+(\S{1,24})\s+(.{1,4096})$/;
+
+function listedLine(line: string): ListedProcess | undefined {
+  const read = LISTED_LINE.exec(line);
+  if (read === null) {
+    return undefined;
+  }
+  const [, pid = "", parent = "", kilobytes = "", elapsed = "", worked = "", program = ""] = read;
+  return {
+    pid: Number(pid),
+    parent: Number(parent),
+    memory: Number(kilobytes) * 1024,
+    elapsed: listedTime(elapsed),
+    worked: listedTime(worked),
+    program,
+  };
+}
+
 /**
  * The processes of a listing as `ps -o pid=,ppid=,rss=,etime=,time=,comm=` prints them: a line
  * each, the program last, since a path holds spaces. A line that does not read is let go.
@@ -144,24 +176,78 @@ export function listedTime(text: string): number | undefined {
 export function listedProcesses(out: string): ListedProcess[] {
   const listed: ListedProcess[] = [];
   for (const line of out.slice(0, MAX_LISTING_BYTES).split("\n", MAX_LISTING_LINES)) {
-    const read =
-      /^\s*(\d{1,10})\s+(\d{1,10})\s+(\d{1,12})\s+(\S{1,24})\s+(\S{1,24})\s+(.{1,4096})$/.exec(
-        line.trimEnd(),
-      );
-    if (read === null) {
-      continue;
+    const one = listedLine(line.trim());
+    if (one !== undefined) {
+      listed.push(one);
     }
-    const [, pid = "", parent = "", kilobytes = "", elapsed = "", worked = "", program = ""] = read;
-    listed.push({
-      pid: Number(pid),
-      parent: Number(parent),
-      memory: Number(kilobytes) * 1024,
-      elapsed: listedTime(elapsed),
-      worked: listedTime(worked),
-      program,
-    });
   }
   return listed;
+}
+
+/**
+ * An account's part of a listing of every process of a machine, as
+ * `ps -e -o ruid=,pid=,ppid=,rss=,etime=,time=,comm=` prints it (ADR-0349): the account's own,
+ * and those under another account of the system that one of its own started, or that such a
+ * one started in turn, as what `sudo` runs. Those are followed for their work alone, which is
+ * the account's doing and would otherwise be handed to it whole at their end; nothing else is
+ * said of them, and nothing at all of any other process.
+ *
+ * Nothing where the listing is longer than is read: cut, it would say of processes that are
+ * there that they ended. `all` is how many processes the machine had.
+ */
+export function listedOfAccount(
+  out: string,
+  uid: number,
+):
+  | { readonly own: ListedProcess[]; readonly started: ListedProcess[]; readonly all: number }
+  | undefined {
+  if (out.length > MAX_LISTING_BYTES) {
+    return undefined;
+  }
+  const lines = out.split("\n", MAX_LISTING_LINES + 2);
+  if (lines.length > MAX_LISTING_LINES + 1) {
+    return undefined;
+  }
+  const all = new Map<number, { readonly owner: number; readonly one: ListedProcess }>();
+  for (const line of lines) {
+    const read = /^(\d{1,10})\s+(.+)$/.exec(line.trim());
+    const one = read === null ? undefined : listedLine(read[2] ?? "");
+    if (read !== null && one !== undefined) {
+      all.set(one.pid, { owner: Number(read[1]), one });
+    }
+  }
+  /** Whether one of the account's own is above a process, by its number: found once for each. */
+  const under = new Map<number, boolean>();
+  const below = (pid: number): boolean => {
+    // Up from parent to parent, to one of the account's, to one nothing lists, or to one this
+    // walk passed already: parents in a ring, which a listing may say and no system makes.
+    const walked = new Set<number>();
+    let found = false;
+    for (let at = pid; !walked.has(at); ) {
+      const known = under.get(at);
+      const it = all.get(at);
+      if (known !== undefined || it === undefined || it.owner === uid) {
+        found = known ?? it !== undefined;
+        break;
+      }
+      walked.add(at);
+      at = it.one.parent;
+    }
+    for (const one of walked) {
+      under.set(one, found);
+    }
+    return found;
+  };
+  const own: ListedProcess[] = [];
+  const started: ListedProcess[] = [];
+  for (const { owner, one } of all.values()) {
+    if (owner === uid) {
+      own.push(one);
+    } else if (below(one.pid)) {
+      started.push(one);
+    }
+  }
+  return { own, started, all: all.size };
 }
 
 /**
@@ -279,8 +365,13 @@ function stayed(earlier: ListedProcess, later: ListedProcess, between: number): 
  * children they waited for, less what those children had used at the listing before; one that
  * nothing listed waited for, as one the system's first process took over, hands its time to
  * nobody here, and is left out of both. Where the system says nothing of ended children, a
- * Mac, what a process used after it was last listed is not counted: the time between two
- * listings at the most, for each process that ended.
+ * Mac, the time a process used after it was last listed is not counted: that of its last two
+ * seconds as a rule, on every core it worked on, and of more where the listing before was
+ * longer ago.
+ *
+ * What a process was handed is the whole life of each child it waited for, and whatever of
+ * that was never listed, of a child under another account or of one before the count began,
+ * comes with it: whoever counts bounds a stretch by what the machine's cores can do in it.
  *
  * One that is listed for the first time and began before the listing before it is counted
  * from this listing on: what it used before is nobody's to say here, as of a process that

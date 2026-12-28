@@ -43,10 +43,20 @@ A page of [the runner's specification](../runner.md), beside [A session's life](
   It is counted from each listing to the next: what a process in both used since, all of what one that began since has used, and nothing of one listed for the first time that began before the listing before, which is counted from then on.
   A process is the one that held its number before where it has run for longer than the time between, or says the same start in the system's own count.
   Between two looks the runner lists the account's processes again every two seconds, for that count alone and with nothing else read, one listing at a time;
-  it takes none while all the cores together did less than a quarter of one core's work since its timer last fired, which the runtime says with no program run.
-  On Linux each listed process's `/proc/<pid>/stat` is read too, for its own time to the hundredth of a second, the time of the children it waited for after they ended, and when it started; a process whose file is gone by then stands as the listing said it.
+  it takes none while all the cores together did less than a quarter of one core's work since its timer last fired, which the runtime says with no program run,
+  and after a listing for which the system read more than 250 processes it lets its timer pass once for every 250 more, since a listing costs the machine by the processes read for it:
+  measured on Linux, about 10 ms of one core where the machine has some fifty processes and 35 ms where it has five hundred and fifty, so about a hundredth of one core while the cores are at work and nothing while they rest.
+  On a Mac the listing is of the account's own processes (`ps -U`), and the system reads those.
+  On Linux it is of every process of the machine, each with the account it runs under (`ps -e` with `ruid`), which the system reads for the account's own listing too:
+  the account's own processes are what is said of it, their number, their memory and those that last; one under another account that a process of the account's started, or that such a one started in turn, as what `sudo` runs, is followed for its work alone; nothing is read or said of any other.
+  Where the whole machine's listing is more than is read, the account's own is taken in its place.
+  On Linux `/proc/<pid>/stat` of each of those processes is read too, one after another and a process's before those of what it started, for its own time to the hundredth of a second, the time of the children it waited for after they ended, and when it started.
+  A process whose file is gone by then was waited for: it is said as the listing had it and counted as one that ended, its parent's file is read again, which then holds its time, and the parent's other children are looked for again after that, at most 64 files more in a listing.
+  So a child that ends while a listing is taken is never counted as there beside a parent that was handed its whole time.
+  No stretch between two listings counts for more than the machine's cores could do from the beginning of the one listing to the end of the other.
   What ended between two listings is counted there through whoever waited for it: what the processes still there were handed since, less what the ended ones had used at the listing before, and one that nothing listed waited for is left out of both.
-  On a Mac nothing says what ended children used: what a process used after it was last listed is not counted, two seconds at the most for each that ended, and nothing of one that began and ended between two listings.
+  Work under another account on a machine that shows an account its own processes alone is counted when it ends, up to what the cores could do in that stretch.
+  On a Mac nothing says what ended children used: the time a process used after it was last listed is not counted, that of its last two seconds as a rule and of more where the listing before was longer ago; nor is anything of one that began and ended between two listings, or of what runs under another account.
   A look whose listing fails says no work, and the count begins again with the next listing.
   A process lasts where it has run for more than a day, holds 64 MiB or more, is not the runner nor anything its tree started, and is not a program under `/System/`, `/usr/libexec/`, `/usr/sbin/`, `/sbin/` or `/Library/Apple/`.
   Its name is the last part of its program's path, printable ASCII, anything else a `?`.

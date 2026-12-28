@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomBytes, randomInt } from "node:crypto";
+import { readFileSync } from "node:fs";
 import {
   access,
   chmod,
@@ -367,11 +368,16 @@ export function createRunnerHost(
             (error, out) => done(error === null ? out : undefined),
           );
         }),
-      read: (path) =>
-        readFile(path, "utf8").then(
-          (text) => text,
-          () => undefined,
-        ),
+      // The system's own files, which it answers from memory: read where the look asks, one
+      // at a time. Handed to a thread each, a listing of hundreds of processes held as many
+      // files open at once and cost its machine several times the reading (ADR-0349).
+      read: async (path) => {
+        try {
+          return readFileSync(path, "utf8");
+        } catch {
+          return undefined;
+        }
+      },
       every: (ms, run) => {
         everyUnheld(ms, run);
       },

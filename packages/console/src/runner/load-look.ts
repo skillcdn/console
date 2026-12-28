@@ -1,17 +1,22 @@
 import {
   busyBetween,
   type CoreTimes,
+  LISTED,
+  type ListedProcess,
   type Listing,
   type LoadLook,
   lastingOf,
   linuxMemory,
   linuxTimes,
+  listedOfAccount,
   listedProcesses,
   MAX_LASTING_SAID,
+  MAX_LISTING_LINES,
   macFree,
   macSwap,
   WORK_EVERY_MS,
   WORK_REST_CORES,
+  WORK_TURN_PROCESSES,
   workedBetween,
 } from "./load.js";
 
@@ -27,7 +32,13 @@ import {
 // listed every few seconds between two looks for that alone, while the machine's cores are at
 // work: what an agent starts mostly begins and ends within minutes, and a process that is in
 // neither of two listings was never seen. On Linux each process's own file says its time to
-// the hundredth of a second, and what its ended children had used, which a listing does not.
+// the hundredth of a second, and what its ended children had used, which a listing does not;
+// the listing there is of the whole machine, read for the account's own processes and for what
+// they started under another account, whose work is the account's doing.
+//
+// A listing costs its machine more the more processes the system reads for it: its files are
+// read one after another, and after a listing of many processes as many turns of the timer
+// pass without one.
 
 /** What a look takes of the machine it runs on: played in tests. */
 export interface LoadMachine {
@@ -57,6 +68,19 @@ export interface LoadMachine {
   now(): number;
 }
 
+/** A listing as a look took it. */
+interface Taken extends Listing {
+  /** When the last of it was read: nothing it says is of later. */
+  readonly done: number;
+  /** The account's own processes as the listing said them: what is said of the account. */
+  readonly said: readonly ListedProcess[];
+  /** How many processes the system read for it: what it cost. */
+  readonly read: number;
+}
+
+/** How many files a listing reads again, over one for each process, to know who was handed what. */
+const SPARE_READS = 64;
+
 /** A count that is said on: a whole number that is not below nought, or nothing. */
 const counted = (value: number): number | null =>
   Number.isFinite(value) && value >= 0 ? Math.round(value) : null;
@@ -77,37 +101,114 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
   let spent: CoreTimes | undefined;
   /** The cores' time when a listing between two looks was last due. */
   let due: CoreTimes | undefined;
+  /** How many turns of the timer pass without a listing, after one of many processes. */
+  let pause = 0;
   const unix = machine.platform === "darwin" || machine.platform === "linux";
   const linux = machine.platform === "linux";
-  const list = async (): Promise<Listing | undefined> => {
+  /**
+   * The listed processes that are still there, each with what its own file says (Linux), read
+   * one after another and a process before what it started. A process is handed its child's
+   * whole time as it waits for it, and the child's file is gone from then on: so a child whose
+   * file is read after its parent's was not in what the parent had been handed. One whose file
+   * is gone was waited for, before its parent's file was read or after: the parent's is read
+   * again, which then holds it, the parent's other children after that, and the one that ended
+   * is left out, as one that ended since the listing before. Read at once, a child that ended
+   * as the listing was taken stood in it with its whole life handed on beside it.
+   */
+  const exact = async (listed: readonly ListedProcess[]): Promise<ListedProcess[]> => {
+    const numbers = new Set(listed.map((one) => one.pid));
+    const started = new Map<number, ListedProcess[]>();
+    const order: ListedProcess[] = [];
+    for (const one of listed) {
+      if (numbers.has(one.parent) && one.parent !== one.pid) {
+        started.set(one.parent, [...(started.get(one.parent) ?? []), one]);
+      } else {
+        order.push(one);
+      }
+    }
+    for (let at = 0; at < order.length; at += 1) {
+      order.push(...(started.get(order[at]?.pid ?? -1) ?? []));
+    }
+    if (order.length < listed.length) {
+      // Parents in a ring, which no system makes and a listing is text all the same.
+      const placed = new Set(order);
+      order.push(...listed.filter((one) => !placed.has(one)));
+    }
+    const there = new Map<number, ListedProcess>();
+    let spare = SPARE_READS;
+    /** One that ended: what it started is looked for again, and what waited for it read again. */
+    const settle = async (ended: ListedProcess): Promise<void> => {
+      const todo: (readonly [again: boolean, pid: number])[] = [];
+      const gone = (one: ListedProcess): void => {
+        there.delete(one.pid);
+        todo.push(...(started.get(one.pid) ?? []).map((child) => [false, child.pid] as const));
+        todo.push([true, one.parent]);
+      };
+      gone(ended);
+      for (let next = todo.shift(); next !== undefined && spare > 0; next = todo.shift()) {
+        const [again, pid] = next;
+        const one = there.get(pid);
+        if (one === undefined) {
+          continue;
+        }
+        spare -= 1;
+        const said = await machine.read(`/proc/${pid}/stat`);
+        if (said === undefined) {
+          gone(one);
+        } else if (again) {
+          there.set(pid, { ...one, ...linuxTimes(said) });
+          todo.push(...(started.get(pid) ?? []).map((child) => [false, child.pid] as const));
+        }
+      }
+    };
+    for (const one of order) {
+      const said = await machine.read(`/proc/${one.pid}/stat`);
+      if (said === undefined) {
+        await settle(one);
+      } else {
+        there.set(one.pid, { ...one, ...linuxTimes(said) });
+      }
+    }
+    return [...there.values()];
+  };
+  const take = async (uid: number, at: number): Promise<Taken | undefined> => {
+    let own: ListedProcess[] = [];
+    let started: ListedProcess[] = [];
+    let read = 0;
+    if (linux) {
+      // Every process of the machine with the account it runs under, which costs what the
+      // account's own listing does, since that reads every process too: what the account's
+      // own started under another account is followed for its work (ADR-0349).
+      const out = await machine.run("ps", ["-e", "-o", `ruid=,${LISTED}`]);
+      const whole = out === undefined ? undefined : listedOfAccount(out, uid);
+      ({ own, started } = whole ?? { own, started });
+      read = whole?.all ?? MAX_LISTING_LINES;
+    }
+    if (own.length === 0) {
+      // A Mac, or a machine whose every process is more than is read: the account's own.
+      const out = await machine.run(linux ? "ps" : "/bin/ps", ["-U", String(uid), "-o", LISTED]);
+      own = out === undefined ? [] : listedProcesses(out);
+      started = [];
+      read += own.length;
+    }
+    // A listing with nothing in it did not read: the runner itself is always there.
+    if (own.length === 0) {
+      return undefined;
+    }
+    const listed = linux ? await exact([...own, ...started]) : own;
+    return { at, done: machine.now(), listed, said: own, read };
+  };
+  const list = async (): Promise<Taken | undefined> => {
     if (!unix || machine.uid === undefined) {
       return undefined;
     }
-    const at = machine.now();
-    const out = await machine.run(machine.platform === "darwin" ? "/bin/ps" : "ps", [
-      "-U",
-      String(machine.uid),
-      "-o",
-      "pid=,ppid=,rss=,etime=,time=,comm=",
-    ]);
-    const listed = out === undefined ? [] : listedProcesses(out);
-    // A listing with nothing in it did not read: the runner itself is always there.
-    if (listed.length === 0) {
-      return undefined;
+    const taken = await take(machine.uid, machine.now());
+    if (taken !== undefined) {
+      pause = Math.ceil(taken.read / WORK_TURN_PROCESSES) - 1;
     }
-    if (!linux) {
-      return { at, listed };
-    }
-    // A process that ended since the listing has no file any more, and stands as it was listed.
-    const exact = await Promise.all(
-      listed.map(async (one) => {
-        const said = await machine.read(`/proc/${one.pid}/stat`);
-        return { ...one, ...(said === undefined ? undefined : linuxTimes(said)) };
-      }),
-    );
-    return { at, listed: exact };
+    return taken;
   };
-  const count = (seen: Listing): void => {
+  const count = (seen: Taken): void => {
     if (before !== undefined && seen.at === before.at) {
       return;
     }
@@ -117,7 +218,14 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
       since = seen.at;
       worked = 0;
     } else {
-      worked += workedBetween(before, seen);
+      // What a process was handed is its children's whole lives, and what of that was never
+      // listed comes with it: no stretch is said to hold more than the cores could do in it.
+      const cores = machine.cores();
+      const most =
+        Number.isFinite(cores) && cores > 0
+          ? (Math.max(seen.done, seen.at) - before.at) * cores
+          : Number.POSITIVE_INFINITY;
+      worked += Math.min(workedBetween(before, seen), most);
     }
     before = seen;
   };
@@ -132,8 +240,10 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
       });
   };
   /**
-   * A listing between two looks, for the work alone: none while another is under way, and none
-   * while the cores rest, which the runtime says with no program run.
+   * A listing between two looks, for the work alone: none while another is under way, none
+   * while the cores rest, which the runtime says with no program run, and none for as many
+   * turns as the last one read processes by the hundred, so that a machine of many is listed
+   * less often and never kept at work by its listings.
    */
   const between = (): void => {
     const was = due;
@@ -142,7 +252,9 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
     const idle = was === undefined || due === undefined ? Number.NaN : due.idle - was.idle;
     const cores = machine.cores();
     const rests = busy >= 0 && idle > 0 && (busy / (busy + idle)) * cores < WORK_REST_CORES;
-    if (under === undefined && !rests) {
+    const dear = pause > 0;
+    pause -= dear ? 1 : 0;
+    if (under === undefined && !rests && !dear) {
       alone(list().then((seen) => (seen === undefined ? undefined : count(seen))));
     }
   };
@@ -152,7 +264,7 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
     const listed = list();
     alone(listed);
     const found = await listed;
-    const seen = found?.listed;
+    const seen = found?.said;
     const lasting = seen === undefined ? [] : lastingOf(seen, machine.pid, at);
     const has = machine.cores();
     const cores = Number.isSafeInteger(has) && has > 0 ? has : null;
