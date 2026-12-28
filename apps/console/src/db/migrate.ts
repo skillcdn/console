@@ -28,6 +28,9 @@ interface Journal {
   readonly entries: readonly { readonly tag: string; readonly when: number }[];
 }
 
+const journalOf = (folder: string): Journal =>
+  JSON.parse(readFileSync(`${folder}/meta/_journal.json`, "utf8"));
+
 /**
  * The last migration this build ships: of the board's schema, or of the set in another folder,
  * the control database's (ADR-0363).
@@ -35,8 +38,59 @@ interface Journal {
 export function latestMigration(
   folder: string = MIGRATIONS_FOLDER,
 ): { tag: string; when: number } | undefined {
-  const journal: Journal = JSON.parse(readFileSync(`${folder}/meta/_journal.json`, "utf8"));
-  return journal.entries.at(-1);
+  return journalOf(folder).entries.at(-1);
+}
+
+/** The migrations of the board's schema this build ships, by their tags, in the order they are applied. */
+export function shippedMigrations(folder: string = MIGRATIONS_FOLDER): readonly string[] {
+  return journalOf(folder).entries.map((entry) => entry.tag);
+}
+
+/**
+ * Reads the newest migration of the board's schema applied to a database, and hands its tag to
+ * `note` under the migrations' lock: `null` where none ever was. No run migrates the database
+ * between what is read here and what `note` writes of it elsewhere, and a run that migrates it
+ * after writes after. Nothing is handed, and `false` answered, where another run holds the lock,
+ * whose own it is to write what it brings the database to, and where the newest is a migration
+ * this build does not ship, a later build's. Rejects where the database does not answer, or
+ * `note` does. For whoever writes down where a database stands; whether it may be worked on is
+ * `getSchemaStatus`.
+ */
+export async function noteAppliedMigration(
+  database: Database,
+  note: (applied: string | null) => Promise<unknown>,
+): Promise<boolean> {
+  return drizzleOf(database).transaction(async (tx) => {
+    // Asked once and not waited for; the transaction's own, so that it ends with it.
+    const lock = await tx.execute<{ locked: boolean }>(
+      sql`select pg_try_advisory_xact_lock(${MIGRATION_LOCK_KEY}) as locked`,
+    );
+    if (lock.rows[0]?.locked !== true) {
+      return false;
+    }
+    const table = `${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE}`;
+    const there = await tx.execute<{ there: boolean }>(
+      sql`select to_regclass(${table}) is not null as there`,
+    );
+    let applied: string | null = null;
+    if (there.rows[0]?.there === true) {
+      const newest = await tx.execute<{ applied: string | null }>(
+        sql`select max(created_at) as applied from ${sql.identifier(MIGRATIONS_SCHEMA)}.${sql.identifier(MIGRATIONS_TABLE)}`,
+      );
+      const when = newest.rows[0]?.applied ?? null;
+      if (when !== null) {
+        const entry = journalOf(MIGRATIONS_FOLDER).entries.find(
+          (shipped) => shipped.when === Number(when),
+        );
+        if (entry === undefined) {
+          return false;
+        }
+        applied = entry.tag;
+      }
+    }
+    await note(applied);
+    return true;
+  });
 }
 
 /**

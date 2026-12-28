@@ -5,10 +5,12 @@ import { pino } from "pino";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   findWorkspaceRow,
+  noteWorkspaceSchema,
   setWorkspaceState,
   WORKSPACE_AWAKE_CHANNEL,
   type WorkspaceRow,
 } from "../db/control/workspaces.js";
+import { latestMigration } from "../db/migrate.js";
 import { buildWorkerUnit } from "../roles/worker.js";
 import { workspacesOf } from "../testing/workspaces.js";
 import { runWorkspacesRole } from "./roles.js";
@@ -26,6 +28,10 @@ const NEVER_MS = 3_600_000;
 /** A making runs every migration, and so does the first pass of a workspace's jobs its queries. */
 const WORKING_MS = 120_000;
 const within = { timeout: 60_000, interval: 50 };
+const LATEST = latestMigration()?.tag ?? "none";
+/** What the worker says, once, of a workspace it runs no job for. */
+const NO_JOB =
+  "workspace behind this build's schema, or not reachable: no job runs for it until migrate brings it there";
 
 /** A session of the server's superuser at the control database, for what only a test writes. */
 let registry: Client;
@@ -38,8 +44,12 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   // Each test begins from the same registry, whatever the one before it left there, a test
-  // that failed halfway among them: every workspace served, and used by nobody.
-  await registry.query("update workspaces set state = 'active', last_active_at = null");
+  // that failed halfway among them: every workspace served, used by nobody, its row saying
+  // this build's schema.
+  await registry.query(
+    "update workspaces set state = 'active', last_active_at = null, schema_version = $1",
+    [LATEST],
+  );
 });
 
 afterEach(async () => {
@@ -213,6 +223,15 @@ describe("the worker, over the workspaces of a deployment", () => {
       expect(worker.awake()).toEqual([awake.id]);
     }, within);
 
+    // A rollout that writes another schema into its row has its database asked again, its jobs
+    // stopped meanwhile: here the database holds this build's schema, and they are back.
+    expect(await noteWorkspaceSchema(deployment.control, awake.id, "0000_before")).toBe(true);
+    await vi.waitFor(() => {
+      expect(built.filter((name) => name === awake.databaseName)).toHaveLength(4);
+      expect(stopped.filter((name) => name === awake.databaseName)).toHaveLength(3);
+      expect(worker.awake()).toEqual([awake.id]);
+    }, within);
+
     // Closed, it leaves no session at any database of the deployment.
     await worker.close();
     await vi.waitFor(async () => expect(await sessions()).toEqual([]), within);
@@ -272,20 +291,22 @@ describe("the worker, over the workspaces of a deployment", () => {
     const name = deployment.admin.escapeIdentifier(quiet.databaseName);
     await deployment.admin.query(`alter database ${name} allow_connections false`);
     try {
-      const { worker, lines } = await working({ quietPassEveryMs: 200 });
-      // The jobs of the one that is away say so, each in its own words; the other's pass is done.
+      const { worker, lines, built } = await working({ quietPassEveryMs: 200 });
+      // The one that is away is asked first what schema it holds, and does not answer: no job
+      // is built over it, which is said; the other's pass is done.
+      const away = (): unknown[] =>
+        lines.filter((line) => line.slug === "quiet" && line.level !== 30).map((line) => line.msg);
       await vi.waitFor(async () => {
-        expect(
-          lines
-            .filter((line) => line.slug === "quiet" && line.level === 40)
-            .map((line) => line.msg),
-        ).toContain("what time has ended was not removed");
+        expect(away()).toEqual([NO_JOB]);
         expect(await planted(awake)).toBe(0);
       }, within);
+      expect(built).not.toContain(quiet.databaseName);
       // And a workspace told awake has its jobs, the other still away.
       await listening();
       await registry.query("select pg_notify($1, $2)", [WORKSPACE_AWAKE_CHANNEL, awake.id]);
       await vi.waitFor(() => expect(worker.awake()).toEqual([awake.id]), within);
+      // Passed over at every quiet pass since, it was said once.
+      expect(away()).toEqual([NO_JOB]);
     } finally {
       await deployment.admin.query(`alter database ${name} allow_connections true`);
     }
@@ -293,11 +314,13 @@ describe("the worker, over the workspaces of a deployment", () => {
     await vi.waitFor(async () => expect(await planted(quiet)).toBe(0), within);
   });
 
-  it("runs no job for a workspace whose schema is behind the build's, and says so once", {
+  it("asks a workspace's database what schema it holds, whatever its row says: one behind the build's gets no job, quiet or awake, and it is said once", {
     timeout: WORKING_MS,
   }, async () => {
     const held = await rowOf("held");
-    // Its database holds nothing, and its row says a schema before this build's.
+    // Its database holds nothing, as one put back from a copy made before it was migrated; its
+    // row says this build's schema still.
+    expect(held.schemaVersion).toBe(LATEST);
     await at(held, async (session) => {
       const { rows } = await session.query<{ name: string }>(
         "select nspname as name from pg_namespace where nspname !~ '^pg_' and nspname <> 'information_schema'",
@@ -307,23 +330,34 @@ describe("the worker, over the workspaces of a deployment", () => {
       }
       await session.query("create schema public authorization pg_database_owner");
     });
-    await registry.query(
-      "update workspaces set schema_version = '0000_before', last_active_at = now() where slug = 'held'",
-    );
-    const { worker, lines, built } = await working({ lookEveryMs: 50, tryAgainAfterMs: 0 });
-    await vi.waitFor(
-      () =>
-        expect(lines.filter((line) => line.slug === "held" && line.level === 40)).toMatchObject([
-          {
-            msg: "workspace behind this build's schema, or not reachable: no job runs for it until migrate brings it there",
-          },
-        ]),
-      within,
-    );
-    // Looked at again and again, it is still given none, and said once.
-    await vi.waitFor(() => expect(built.length).toBeGreaterThanOrEqual(2), within);
+    let asked = 0;
+    const { worker, lines, built } = await working({
+      clock: {
+        now: () => {
+          asked += 1;
+          return new Date();
+        },
+      },
+      lookEveryMs: 50,
+      quietPassEveryMs: 50,
+      tryAgainAfterMs: 0,
+    });
+    const said = (): Record<string, unknown>[] =>
+      lines.filter((line) => line.slug === "held" && line.level === 40);
+    // Quiet, it gets no pass, and why is said.
+    await vi.waitFor(() => expect(said()).toMatchObject([{ msg: NO_JOB }]), within);
+    // Awake, it is looked at again and again, the clock read at every look, and still given
+    // none; the others have their passes meanwhile.
+    await listening();
+    await registry.query("select pg_notify($1, $2)", [WORKSPACE_AWAKE_CHANNEL, held.id]);
+    const before = asked;
+    await vi.waitFor(() => {
+      expect(asked).toBeGreaterThan(before + 20);
+      expect(built.length).toBeGreaterThanOrEqual(2);
+    }, within);
     expect(built).not.toContain(held.databaseName);
     expect(worker.awake()).not.toContain(held.id);
-    expect(lines.filter((line) => line.slug === "held" && line.level === 40)).toHaveLength(1);
+    expect(lines.some((line) => line.slug === "held" && line.msg === "worker running")).toBe(false);
+    expect(said()).toHaveLength(1);
   });
 });

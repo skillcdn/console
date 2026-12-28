@@ -333,11 +333,12 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   `src/tenancy/registry.int.test.ts` covers the registry a process holds: by host, on a change told, on its timer, thousands of hosts that name nobody answered with no query, and the control database away and back;
   `src/tenancy/host.test.ts` the host a request names, and `src/tenancy/admin.test.ts` the operator's words, each with what a stranger could write; `src/tenancy/roles.int.test.ts` the image's roles over a control database.
   `src/tenancy/rollout.int.test.ts` runs `migrate` over workspaces at a real server ([ADR-0369](../../docs/adr/workspaces.md)): one whose database takes no connection is left behind and named while the others are migrated,
-  the run after it, by two at once, migrates it whole; and a making is refused by a build that is not the rollout's, or stays half made where a rollout began meanwhile.
+  the run after it, by two at once, migrates it whole; one left behind has the schema its database holds written into its row, and nothing where another run holds its migrations' lock;
+  and a making is refused by a build that is not the rollout's, or stays half made where a rollout began meanwhile.
   `src/tenancy/words.int.test.ts` says the words of one workspace over two: its secret turned, its values sealed again and the one before forgotten while the other's values still open;
   `verify` and `admin list`, `grant` and `revoke` with the workspace named and refused without, and the operator's record without a login.
   `src/tenancy/worker.int.test.ts` runs the `worker` over three workspaces, reading what a job did from each one's own database: the awake one keeps its jobs, the quiet one gets its pass and no pool, the suspended one nothing;
-  a notification wakes one at once and ten minutes of a clock the test moves put it back; one whose database is away keeps no other waiting; one behind the build's schema gets no job; and no session is left once it is closed.
+  a notification wakes one at once and ten minutes of a clock the test moves put it back; one whose database is away keeps no other waiting; one whose database is behind the build's schema gets no job, whatever its row says; and no session is left once it is closed.
   `src/tenancy/worker-starts.int.test.ts` holds how it starts and ends the jobs of many at once, over rows of the registry that name one real database and a stand-in for the jobs:
   four starts at a time and four quiet ones a pass, a workspace read again when its turn comes, a failed start left for a while, and the order a closing ends things in, nothing built after it was asked.
 - `src/tenancy/serve.int.test.ts` runs the `api` role over a deployment of three workspaces and asks it over a socket, naming a host ([ADR-0361](../../docs/adr/workspaces.md)):

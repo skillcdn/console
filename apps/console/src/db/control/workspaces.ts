@@ -241,6 +241,36 @@ export async function noteWorkspaceMigrated(
 }
 
 /**
+ * Writes the schema a workspace's database was found at, where a rollout could not bring it to
+ * its build's (ADR-0369): what the registry says of one left behind is then what its database
+ * says, `null` for one that holds no schema. When it was last migrated stays as it was. Answers
+ * whether it wrote.
+ */
+export async function noteWorkspaceSchema(
+  control: ControlDatabase,
+  id: string,
+  schemaVersion: string | null,
+): Promise<boolean> {
+  return controlDrizzleOf(control).transaction(async (tx) => {
+    const changed = await tx
+      .update(controlWorkspaces)
+      .set({ schemaVersion })
+      .where(
+        and(
+          eq(controlWorkspaces.id, id),
+          sql`${controlWorkspaces.schemaVersion} is distinct from ${schemaVersion}`,
+        ),
+      )
+      .returning({ id: controlWorkspaces.id });
+    if (changed.length === 0) {
+      return false;
+    }
+    await told(tx, id);
+    return true;
+  });
+}
+
+/**
  * Begins a rotation of a workspace's own secret (ADR-0369): the secret it has becomes the one
  * before, and `next`, sealed already, the one it has. Only where no secret before is kept, and
  * the secret is still the one the caller read (`was`): a rotation under way is finished first.

@@ -687,13 +687,16 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
 - **`migrate`** brings the control database to the build's schema and closes it to every other user of the server, then brings every workspace to the build's schema, four at a time, a suspended one too ([ADR-0369](../docs/adr/workspaces.md)).
   It logs `workspace migrated` for each, with the schema it is at (`latest`) and, where this run brought it there, the one it was at (`from`), and ends with `workspaces migrated`.
   One it could not migrate is left behind while the others go on: it logs `workspace left behind` with the workspace's short name (`slug`) and what the database said (`why`), ends with `workspaces left behind`, whose `behind` names each, and exits with `1`.
+  Where that workspace's database answers, the run writes the schema it holds into the registry, so that `admin workspace list` says of it what `admin workspace check` says.
   Mend what the line says and run `migrate` again: it goes on with what is left, and does nothing where nothing is.
   A workspace half made is not migrated, and is said as a warning; `admin workspace new` with its name finishes it.
   `migrate reseal` reads what the control database keeps sealed when `AUTH_SECRET` is rotated ([Rotating the secret](#rotating-the-secret)).
 - **`worker`** does the worker's work for every workspace, from one process or several.
   A workspace that was used in the last ten minutes is awake: its jobs run by their own timers, as one console's do, and start at once when it is used again.
   A quiet one holds no connection: every five minutes each quiet workspace gets one pass of every job, four at a time, and its pool is closed after it.
-  A workspace that is suspended, half made or being taken away gets no job, and neither does one `migrate` left behind this build's schema, which is said once as a warning.
+  A workspace that is suspended, half made or being taken away gets no job.
+  Before every start and every pass the worker asks the workspace's own database what schema it holds, whatever the registry says of it:
+  one behind this build's, or one that does not answer, gets no job until `migrate` has brought it there, which is said once as a warning (`workspace behind this build's schema, or not reachable`).
   One workspace whose database is away or whose jobs fail keeps no other waiting.
   It logs `worker running over the workspaces` at its start, `workspace awake: its jobs run` and `workspace's jobs stopped` as each comes and goes, with the workspace's short name (`slug`) on every line of its jobs.
 - **A rollout** is one console's: `migrate` with the new image first, then the roles that serve.

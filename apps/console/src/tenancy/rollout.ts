@@ -1,9 +1,19 @@
 import { systemClock } from "../adapters/system-clock.js";
 import type { WorkspacesConfig } from "../config/config.js";
+import { createDatabase } from "../db/client.js";
 import { createControlDatabase } from "../db/control/client.js";
 import { writeSchemaTarget } from "../db/control/meta.js";
-import { listWorkspaceRows, noteWorkspaceMigrated } from "../db/control/workspaces.js";
-import { latestMigration, MIGRATE_ROLE_LOCK_WAIT_MS, migrateDatabase } from "../db/migrate.js";
+import {
+  listWorkspaceRows,
+  noteWorkspaceMigrated,
+  noteWorkspaceSchema,
+} from "../db/control/workspaces.js";
+import {
+  latestMigration,
+  MIGRATE_ROLE_LOCK_WAIT_MS,
+  migrateDatabase,
+  noteAppliedMigration,
+} from "../db/migrate.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import { APP_NAME } from "../version.js";
@@ -62,6 +72,30 @@ export async function rollOutWorkspaces(
     }
     const behind: string[] = [];
     let migrated = 0;
+    /**
+     * Writes into the row of a workspace left behind the schema its database is found at, where
+     * that can be read: `admin workspace list` then says of it what its database says, and not
+     * what a run before this one wrote. Read and written under that database's migrations' lock,
+     * so that a run migrating it meanwhile is not written over, and nothing is written where one
+     * holds the lock. Never throws: it is left behind either way, and said.
+     */
+    const noteWhereItStands = async (id: string, databaseUrl: string): Promise<void> => {
+      const database = createDatabase({
+        connectionString: databaseUrl,
+        ca: config.database.ca,
+        maxConnections: 1,
+        applicationName: `${APP_NAME}-migrate`,
+      });
+      try {
+        await noteAppliedMigration(database, (applied) =>
+          noteWorkspaceSchema(control, id, applied),
+        );
+      } catch {
+        // Its database did not answer, or the control database: the row stays as it was.
+      } finally {
+        await database.close();
+      }
+    };
     await severalAtATime(due, ROLLOUT_AT_A_TIME, async (row) => {
       const keys = openWorkspaceKeys(config, row);
       if (keys === undefined) {
@@ -103,6 +137,7 @@ export async function rollOutWorkspaces(
       } catch (error) {
         behind.push(row.slug);
         logger.error({ slug: row.slug, why: wordsOf(error) }, "workspace left behind");
+        await noteWhereItStands(row.id, keys.databaseUrl);
       }
     });
     behind.sort();

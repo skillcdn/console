@@ -5,7 +5,7 @@ import { type ControlDatabase, createControlDatabase } from "../db/control/clien
 import { getControlSchemaStatus } from "../db/control/migrate.js";
 import { WORKSPACE_AWAKE_CHANNEL, type WorkspaceRow } from "../db/control/workspaces.js";
 import { startChannelListener } from "../db/listener.js";
-import { getSchemaStatus, latestMigration } from "../db/migrate.js";
+import { getSchemaStatus } from "../db/migrate.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
@@ -71,8 +71,13 @@ export interface WorkspacesWorker {
   close(): Promise<void>;
 }
 
-/** Whether a set of jobs built from one reading of a workspace's row still fits another: the same database, secrets, name and files. */
+/**
+ * Whether a set of jobs built from one reading of a workspace's row still fits another: the same
+ * database, secrets, name and files, at the schema the row said. A rollout that writes another
+ * schema has them built again, and so asked again whether the database holds this build's.
+ */
 const fits = (built: WorkspaceRow, row: WorkspaceRow): boolean =>
+  built.schemaVersion === row.schemaVersion &&
   built.databaseName === row.databaseName &&
   built.databasePasswordSealed === row.databasePasswordSealed &&
   built.databaseUrlSealed === row.databaseUrlSealed &&
@@ -95,7 +100,6 @@ export async function startWorkspacesWorker(
   const build = options.build ?? buildWorkerUnit;
   const awakeForMs = options.awakeForMs ?? AWAKE_FOR_MS;
   const tryAgainAfterMs = options.tryAgainAfterMs ?? TRY_AGAIN_AFTER_MS;
-  const building = latestMigration();
 
   let control: ControlDatabase | undefined;
   let registry: WorkspaceRegistry;
@@ -163,13 +167,12 @@ export async function startWorkspacesWorker(
 
   /**
    * Whether a workspace's database holds this build's schema, or a later one's: asked of the
-   * database itself where its row does not say this build's. One that `migrate` left behind
-   * gets no job from a build its schema is older than.
+   * database itself, before every start and every pass, on a connection that is closed after.
+   * What its row says is what a rollout wrote, and a database put back from a copy, or one a
+   * rollout could not migrate, is not where its row says. One behind gets no job from a build
+   * its schema is older than.
    */
-  const atSchema = async (row: WorkspaceRow, unit: Config): Promise<boolean> => {
-    if (building === undefined || row.schemaVersion === building.tag) {
-      return true;
-    }
+  const atSchema = async (unit: Config): Promise<boolean> => {
     const database = createDatabase({
       connectionString: unit.database.url,
       ca: unit.database.ca,
@@ -193,7 +196,7 @@ export async function startWorkspacesWorker(
       );
       return undefined;
     }
-    if (!(await atSchema(row, unit))) {
+    if (!(await atSchema(unit))) {
       sayOnce(
         row,
         "workspace behind this build's schema, or not reachable: no job runs for it until migrate brings it there",

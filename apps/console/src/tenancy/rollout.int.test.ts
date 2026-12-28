@@ -13,18 +13,20 @@ import {
   setWorkspaceState,
   type WorkspaceRow,
 } from "../db/control/workspaces.js";
-import { getSchemaStatus, latestMigration } from "../db/migrate.js";
+import { getSchemaStatus, shippedMigrations } from "../db/migrate.js";
 import { workspacesOf } from "../testing/workspaces.js";
 import { runWorkspaceAdmin } from "./admin.js";
 import { openWorkspaceKeys } from "./keys.js";
 import { MIGRATE_USAGE, runWorkspacesRole } from "./roles.js";
+import { rollOutWorkspaces } from "./rollout.js";
 
 // A rollout over the workspaces of a deployment (ADR-0369), against real databases: `migrate`
 // brings each to this build's schema, leaves behind the one it cannot and says which, and goes on
 // when it is run again; and no build but the one that rolls out makes a workspace.
 
 const deployment = workspacesOf(process.env.TEST_DATABASE_URL, ["acme", "globex", "initech"]);
-const LATEST = latestMigration()?.tag ?? "none";
+/** This build's newest migration of the board, and the one before it. */
+const [PREVIOUS = "none", LATEST = "none"] = shippedMigrations().slice(-2);
 /** A run migrates a database whole here, at a server every other test file works at. */
 const ROLLOUT_MS = 240_000;
 
@@ -198,6 +200,88 @@ describe("migrate, over the workspaces of a deployment", () => {
     expect(await runWorkspacesRole(config, last.logger, "migrate", ["everything"])).toEqual({
       usage: MIGRATE_USAGE,
     });
+  });
+
+  it("writes into the row of a workspace it leaves behind the schema its database holds", {
+    timeout: ROLLOUT_MS,
+  }, async () => {
+    const { config, control, admin } = deployment;
+    await writeSchemaTarget(control, LATEST, new Date());
+    const acme = await rowOf("acme");
+    expect(acme.schemaVersion).toBe(LATEST);
+    const name = admin.escapeIdentifier(acme.databaseName);
+    // Its database is at the migration before this build's last, as one put back from a copy
+    // made before the rollout is, and takes no change; its row still says this build's schema.
+    const session = new Client({ connectionString: deployment.adminUrlOf(acme.databaseName) });
+    await session.connect();
+    try {
+      const {
+        rows: [newest],
+      } = await session.query<{ hash: string; created_at: string }>(
+        "delete from drizzle.__drizzle_migrations where created_at = (select max(created_at) from drizzle.__drizzle_migrations) returning hash, created_at",
+      );
+      if (newest === undefined) {
+        throw new Error("the database holds no migration");
+      }
+      // While another run holds its migrations' lock, it is left behind and nothing is written
+      // of it: what that run brings it to is that run's to write.
+      await session.query("select pg_advisory_lock(5434002)");
+      const waited = logged();
+      expect(await rollOutWorkspaces(config, waited.logger, { lockWaitMs: 0 })).toEqual({
+        left: 1,
+      });
+      expect(waited.lines.filter((line) => line.msg === "workspace left behind")).toMatchObject([
+        { slug: "acme", why: expect.stringContaining("held their lock") },
+      ]);
+      expect(await rowOf("acme")).toEqual(acme);
+      await session.query("select pg_advisory_unlock(5434002)");
+
+      await admin.query(`alter database ${name} set default_transaction_read_only = on`);
+      try {
+        const { logger, lines } = logged();
+        expect(await runWorkspacesRole(config, logger, "migrate", [])).toEqual({ left: 1 });
+        expect(lines.filter((line) => line.msg === "workspace left behind")).toMatchObject([
+          { level: 50, slug: "acme", why: expect.stringContaining("25006") },
+        ]);
+        // Its row says what its database says, and when it was last migrated stays.
+        expect(await rowOf("acme")).toEqual({ ...acme, schemaVersion: PREVIOUS });
+        // So the list and the check say one thing of it.
+        expect(await runWorkspaceAdmin(config, ["workspace", "list"], { control })).toMatchObject({
+          said: expect.stringContaining(
+            `acme (acme), acme.console.example.com, active, schema ${PREVIOUS}`,
+          ),
+        });
+        expect(await runWorkspaceAdmin(config, ["workspace", "check"], { control })).toMatchObject({
+          said: expect.stringContaining(`acme is behind this build's schema (${LATEST})`),
+        });
+        // Run again with nothing mended, it is left behind again, and nothing is written.
+        expect(await runWorkspacesRole(config, logged().logger, "migrate", [])).toEqual({
+          left: 1,
+        });
+        expect(await rowOf("acme")).toEqual({ ...acme, schemaVersion: PREVIOUS });
+        // Where its database holds a migration this build does not ship, a later build's, this
+        // one has no name for where it stands, and writes none.
+        await session.query(
+          "insert into drizzle.__drizzle_migrations (hash, created_at) values ('later', 99999999999999)",
+        );
+        expect(await runWorkspacesRole(config, logged().logger, "migrate", [])).toEqual({
+          left: 1,
+        });
+        expect(await rowOf("acme")).toEqual({ ...acme, schemaVersion: PREVIOUS });
+      } finally {
+        await admin.query(`alter database ${name} reset default_transaction_read_only`);
+        await session.query("delete from drizzle.__drizzle_migrations where hash = 'later'");
+        await session.query(
+          "insert into drizzle.__drizzle_migrations (hash, created_at) values ($1, $2)",
+          [newest.hash, newest.created_at],
+        );
+      }
+    } finally {
+      await session.end();
+    }
+    // Mended, the next run finds it where the build is, and writes that.
+    expect(await runWorkspacesRole(config, logged().logger, "migrate", [])).toEqual({ left: 0 });
+    expect(await rowOf("acme")).toMatchObject({ schemaVersion: LATEST, state: "active" });
   });
 });
 
