@@ -1058,13 +1058,34 @@ export const restMeSchema = z.object({
 export type RestMe = z.infer<typeof restMeSchema>;
 
 /**
+ * A member found by their exact login whom the asker sees by no other rule (ADR-0035): what
+ * listing them in a project needs, and nothing else of them. Their id, their login, the name
+ * and the picture they go by, and whether the member is a person or an agent account, with its
+ * handle. Never their role, whether they are in, what let them in, their language, their title,
+ * whom they report to or their teams.
+ */
+export const restPersonFoundSchema = z.pick(restPersonSchema, {
+  id: true,
+  login: true,
+  name: true,
+  avatar: true,
+  kind: true,
+  handle: true,
+  avatarParts: true,
+});
+export type RestPersonFound = z.infer<typeof restPersonFoundSchema>;
+
+/**
  * `GET /api/v1/people`: everyone who has signed in, by login, the logins let in that have not,
- * and the organization that says who is in, where the deployment names one.
+ * and the organization that says who is in, where the deployment names one. With `login`, an
+ * owner of a project in a workspace that narrows who sees whom is answered the one member they
+ * do not otherwise see as `found`, beside an empty `items`.
  */
 export const restPeopleSchema = z.object({
   items: z.array(restPersonSchema),
   listed: z.array(restListingSchema),
   organization: z.nullable(restOrganizationSchema),
+  found: z.optional(restPersonFoundSchema),
 });
 export type RestPeople = z.infer<typeof restPeopleSchema>;
 

@@ -29619,12 +29619,223 @@
               "type": "null"
             }
           ]
+        },
+        "found": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "login": {
+              "type": "string"
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "avatar": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "person",
+                "agent"
+              ]
+            },
+            "handle": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "avatarParts": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "set": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9999
+                    },
+                    "palette": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "ground": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "form": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "material": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "accent": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "vein": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    }
+                  },
+                  "required": [
+                    "set",
+                    "palette",
+                    "ground",
+                    "form",
+                    "material",
+                    "accent",
+                    "vein"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "login",
+            "name",
+            "avatar",
+            "kind",
+            "handle",
+            "avatarParts"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
         "items",
         "listed",
         "organization"
+      ],
+      "additionalProperties": false
+    },
+    "restPersonFoundSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "login": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "avatar": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "person",
+            "agent"
+          ]
+        },
+        "handle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "avatarParts": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "set": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9999
+                },
+                "palette": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255
+                },
+                "ground": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255
+                },
+                "form": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255
+                },
+                "material": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255
+                },
+                "accent": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255
+                },
+                "vein": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255
+                }
+              },
+              "required": [
+                "set",
+                "palette",
+                "ground",
+                "form",
+                "material",
+                "accent",
+                "vein"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "login",
+        "name",
+        "avatar",
+        "kind",
+        "handle",
+        "avatarParts"
       ],
       "additionalProperties": false
     },

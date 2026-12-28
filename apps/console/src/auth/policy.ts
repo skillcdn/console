@@ -269,7 +269,9 @@ export function personVisibleTo(asker: PersonRecord, settings: AccessSettings): 
  * On a `people` row: whether `asker` may find the person by their exact login, so as to list
  * them in a project they configure: everyone they see, and, for an owner of a project, anyone
  * active of the workspace, since an owner must be able to list someone the page does not show.
- * An owner thereby learns that a login is one of the workspace, and nothing more.
+ * Of someone found so and seen by no other rule, the route answers what listing them needs and
+ * nothing else (`restPersonFound`): that the login is one of the workspace, the name and the
+ * picture it goes by, and whether it is a person or an agent account.
  */
 export function personFindableBy(
   asker: PersonRecord,

@@ -17,6 +17,7 @@ import type {
   RestNotificationSettings,
   RestPastSession,
   RestPerson,
+  RestPersonFound,
   RestPlace,
   RestProject,
   RestRules,
@@ -195,6 +196,22 @@ export function restAgent(
             // The jobs its runner runs by itself (ADR-0295), for whoever reads its runner.
             ...(runner.jobs === undefined ? {} : { jobs: runner.jobs.map((job) => ({ ...job })) }),
           },
+  };
+}
+
+/**
+ * A member found by their exact login and seen by no other rule (ADR-0035): what listing them
+ * in a project needs. Nothing an administrator keeps of them, and nothing they chose.
+ */
+export function restPersonFound(person: PersonRecord): RestPersonFound {
+  return {
+    id: person.id,
+    login: person.login,
+    name: person.name ?? null,
+    avatar: person.avatarUrl ?? null,
+    kind: person.kind,
+    handle: person.handle ?? null,
+    avatarParts: person.avatarParts ?? null,
   };
 }
 

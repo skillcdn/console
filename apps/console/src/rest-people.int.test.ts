@@ -518,7 +518,6 @@ describe("who sees whom (ADR-0035)", () => {
       );
     }
     await named.project(owner, { key: "team", name: "The team", visibility: "private" });
-    await named.project(member, { key: "bobs", name: "Bob's own", visibility: "private" });
     try {
       // The setting is an administrator's, from the pages or through a token; a member may not.
       const byMember = await send(member, "PATCH", REST_ROUTES.workspace, {
@@ -544,15 +543,42 @@ describe("who sees whom (ADR-0035)", () => {
       expect(narrowed.listed).toEqual([]);
       const whole = await on.readAs(restPeopleSchema, admin, REST_ROUTES.people);
       expect(whole.items.map((person) => person.login)).toEqual(["Alice", "bob", "carol"]);
+      // Bob owns no project yet: Alice, whom he does not see, is nobody to him by her login too.
+      const unowned = await readAs(restPeopleSchema, member, `${REST_ROUTES.people}?login=alice`);
+      expect(unowned.items).toEqual([]);
+      expect(unowned.found).toBeUndefined();
+      await named.project(member, { key: "bobs", name: "Bob's own", visibility: "private" });
       // Alice, an owner, finds Bob by his exact login, so as to list him; Bob, who owns a project
-      // of his own, finds Alice the same way though his list does not show her; nobody is nobody.
+      // of his own now, finds Alice the same way though his list does not show her; nobody is nobody.
+      // Whom the asker does not see is answered apart, with what listing them needs and no more:
+      // never their role, whether they are in, what let them in, their language, their title,
+      // whom they report to or their teams.
       const found = await readAs(restPeopleSchema, owner, `${REST_ROUTES.people}?login=BOB`);
-      expect(found.items.map((person) => person.login)).toEqual(["bob"]);
+      expect(found.items).toEqual([]);
+      const raw = (await (await get(owner, `${REST_ROUTES.people}?login=BOB`)).json()) as {
+        found: Record<string, unknown>;
+      };
+      expect(Object.keys(raw.found).sort()).toEqual([
+        "avatar",
+        "avatarParts",
+        "handle",
+        "id",
+        "kind",
+        "login",
+        "name",
+      ]);
+      expect(raw.found).toMatchObject({ id: memberId, login: "bob", kind: "person", handle: null });
       const byOwner = await readAs(restPeopleSchema, member, `${REST_ROUTES.people}?login=alice`);
-      expect(byOwner.items.map((person) => person.login)).toEqual(["Alice"]);
+      expect(byOwner.items).toEqual([]);
+      expect(byOwner.found?.login).toBe("Alice");
       expect(byOwner.listed).toEqual([]);
+      // Whom the asker sees by another rule comes whole, in the list, and nobody beside it.
+      const seen = await readAs(restPeopleSchema, member, `${REST_ROUTES.people}?login=carol`);
+      expect(seen.items.map((person) => [person.login, person.role])).toEqual([["carol", "admin"]]);
+      expect(seen.found).toBeUndefined();
       const nobody = await readAs(restPeopleSchema, member, `${REST_ROUTES.people}?login=nobody`);
       expect(nobody.items).toEqual([]);
+      expect(nobody.found).toBeUndefined();
       expect((await get(member, `${REST_ROUTES.people}?login=`)).status).toBe(400);
       // The workspace's own events say who is in: not Bob's to read while narrowed.
       const events = await get(member, `${REST_ROUTES.events}?after=0`);
@@ -564,6 +590,12 @@ describe("who sees whom (ADR-0035)", () => {
       );
       const shared = await readAs(restPeopleSchema, member, REST_ROUTES.people);
       expect(shared.items.map((person) => person.login)).toEqual(["Alice", "bob", "carol"]);
+      // And finds her whole by her login now, as anyone he sees.
+      const sharing = await readAs(restPeopleSchema, member, `${REST_ROUTES.people}?login=alice`);
+      expect(sharing.items.map((person) => [person.login, person.role])).toEqual([
+        ["Alice", "member"],
+      ]);
+      expect(sharing.found).toBeUndefined();
       // The change is told to the workspace, by its field.
       const own = await on.readAs(restEventsSchema, admin, `${REST_ROUTES.events}?after=0`);
       expect(own.items.at(-1)).toMatchObject({

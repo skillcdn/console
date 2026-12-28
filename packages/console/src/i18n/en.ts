@@ -1143,7 +1143,7 @@ export const en = {
         },
         {
           name: "Other members",
-          says: "Members see each other's name, login, picture, role, title, language and teams, whom each reports to, how each was let in and whether they are still in. The login of someone who signs in with Google is their e-mail address. Where the workspace narrows it, a member sees only those in a project with them, the administrators, whom they report to and whoever is under them.",
+          says: "Members see each other's name, login, picture, role, title, language and teams, whom each reports to, how each was let in and whether they are still in. The login of someone who signs in with Google is their e-mail address. Where the workspace narrows it, a member sees only those in a project with them, the administrators, whom they report to and whoever is under them. An owner of a project can also find a member they do not see by their exact login, to put them in the project, and is shown their name, their picture and whether the account is a person's or an agent's.",
         },
         {
           name: "Plugins",

@@ -109,6 +109,7 @@ import {
   type RestPackTokenInput,
   type RestPeople,
   type RestPerson,
+  type RestPersonFound,
   type RestPersonPatch,
   type RestPersonWork,
   type RestPersonWorkBrief,
@@ -937,7 +938,7 @@ export interface ConsoleClient {
    * One person of the workspace by their exact login, compared without regard to case, or
    * nobody: what an owner lists someone by when the People page does not show them.
    */
-  findPerson(login: string, signal?: AbortSignal): Promise<RestPerson | undefined>;
+  findPerson(login: string, signal?: AbortSignal): Promise<RestPersonFound | undefined>;
   /** Changes what a person is, or whether they are in; for an administrator. */
   updatePerson(id: string, patch: RestPersonPatch): Promise<RestPerson>;
   /**
@@ -2117,7 +2118,9 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
         restPeopleSchema,
         signal,
       );
-      return found.items[0];
+      // Whom the asker sees comes whole; whom an owner of a project finds by login alone, with
+      // what listing them needs (ADR-0035).
+      return found.items[0] ?? found.found;
     },
     organizationPack: () => packAt(REST_ROUTES.workspaceSkills),
     updateWorkspace: (patch) =>

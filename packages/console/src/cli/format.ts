@@ -1795,7 +1795,10 @@ export function formatWork(work: RestWork): string {
  * verdict where there is any (ADR-0253), so that whoever oversees them sees what waits on them;
  * no decisions, which wait for anyone.
  */
-export function formatPersonWork(person: RestPerson, work: RestPersonWork): string {
+export function formatPersonWork(
+  person: Parameters<typeof calledOf>[0],
+  work: RestPersonWork,
+): string {
   const called = calledOf(person);
   const lines =
     work.tasks.length === 0

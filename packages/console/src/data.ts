@@ -51,6 +51,7 @@ import {
   type RestPackNotes,
   type RestPeople,
   type RestPerson,
+  type RestPersonFound,
   type RestPersonPatch,
   type RestPersonWork,
   type RestPersonWorkBrief,
@@ -298,7 +299,7 @@ export interface ConsoleActions {
   readMemberDirectories(): Promise<RestMemberDirectories>;
   disconnectWorkspaceDirectory(): Promise<RestMemberDirectories>;
   /** One person of the workspace by their exact login, or nobody: what an owner lists someone the People page does not show by. */
-  findPerson(login: string, signal?: AbortSignal): Promise<RestPerson | undefined>;
+  findPerson(login: string, signal?: AbortSignal): Promise<RestPersonFound | undefined>;
   /** Marks a run that will not come back as abandoned. */
   abandonRun(id: string): Promise<RestRun>;
   /**

@@ -23,6 +23,7 @@ import {
   type RestMember,
   type RestMemberInput,
   type RestPerson,
+  type RestPersonFound,
   type RestProject,
   type RestProjectInput,
   type RestProjectPatch,
@@ -456,7 +457,7 @@ export interface MemberListProps {
    * People page shows only whom they share a project with, so that they list someone it does
    * not show (ADR-0035). With `onAdd` only.
    */
-  readonly lookup?: ((login: string) => Promise<RestPerson | undefined>) | undefined;
+  readonly lookup?: ((login: string) => Promise<RestPersonFound | undefined>) | undefined;
   readonly onChangeRole?: ((member: RestMember, role: ProjectRole) => void) | undefined;
   readonly onRemove?: ((member: RestMember) => void) | undefined;
   /** Where a member's work is seen; given to the project's owners. */

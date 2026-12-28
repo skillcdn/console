@@ -43,7 +43,10 @@ with `shared_projects`, a member sees the active people who are in a project the
 a project open to the workspace has everyone in it, so a member of one sees everyone.
 The logins let in (`listed`) and the organization's reading (`organization`) go only to whom the policy shows everyone, `[]` and `null` otherwise.
 With `login`, one person by their exact login, compared without regard to case, or one agent account by its handle, written with its `@` (`?login=@mira`, [ADR-0084](../../adr/agent-accounts.md)), or none:
-whom the asker sees, and, for an owner of a project, anyone active of the workspace, so that an owner lists someone the list does not show, learning that the login is one of the workspace and nothing more; `listed` is `[]` and `organization` `null` then; an empty or overlong login is `request.invalid`.
+whom the asker sees is in `items`, whole. An owner of a project who asks for someone active of the workspace that no rule shows them is answered `items` empty and, beside it, `found`:
+`{ id, login, name, avatar, kind, handle, avatarParts }`, what a list calls a member and draws them by and what putting them in the project takes, and never their role, status, source, title, language, manager or teams, so that a narrowed workspace keeps to its narrowing.
+Anyone else is answered nobody.
+`listed` is `[]` and `organization` `null` with `login`; an empty or overlong login is `request.invalid`.
 A person carries their `role` in the workspace (`admin`, who configures it, or `member`, who works in the projects they are in), their `status` (`active`, or `deactivated`: kept with everything they did, refused on every request, and offered to no picker), their `source` (what let them in at their last sign-in: `organization`, the git host's organization the deployment names;
 `domain`, the Workspace domain it names; or `listed`, an administrator's listing), `deactivatedAt` (or `null`) and `managerId`, the id of the person they report to, the reporting line of the directory an administrator keeps, or `null` for nobody:
 what a plugin that reads people takes as the default where it needs someone's manager, the approver of their leave, say, in place of a line of its own.

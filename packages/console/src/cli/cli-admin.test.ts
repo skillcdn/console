@@ -826,6 +826,34 @@ describe("configuring, as the person", () => {
     }).refuses("member add zed", "not yours to see");
   });
 
+  it("adds a member the console answered beside the list, found by their login alone", async () => {
+    // Where the workspace narrows who sees whom, an owner of a project is told of a member they
+    // do not see only what listing them takes (ADR-0035): `found`, beside an empty list.
+    const found = {
+      id: BOB.id,
+      login: BOB.login,
+      name: BOB.name,
+      avatar: BOB.avatar,
+      kind: BOB.kind,
+      handle: BOB.handle,
+      avatarParts: BOB.avatarParts,
+    };
+    const { calls, cli } = fakeConsole({
+      "GET /api/v1/people?login=bob": {
+        body: { items: [], listed: [], organization: null, found },
+      },
+      [`POST ${IN}/members`]: {
+        status: 201,
+        body: { person: BOB, role: "member", addedAt: WHEN, listed: true },
+      },
+    });
+    const added = await cli("member add bob");
+    expect(calls.find((call) => call.key === `POST ${IN}/members`)?.body).toEqual({
+      personId: BOB.id,
+    });
+    expect(added.out()).toBe("bob  member  (since 2026-10-09)\n");
+  });
+
   it("lists the members, adds one, changes what they are, and takes them off the list", async () => {
     const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/people": peopleOf(PERSON, BOB),

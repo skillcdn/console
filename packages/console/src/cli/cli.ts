@@ -127,6 +127,7 @@ import {
   type RestNotificationSettings,
   type RestPackConnectStarted,
   type RestPerson,
+  type RestPersonFound,
   type RestPluginDetail,
   type RestPluginEnableInput,
   type RestPluginGrantInput,
@@ -1105,7 +1106,7 @@ async function personIdOf(
  * that someone the People page does not show can still be listed. A name they may not see is
  * answered as a name nobody has, and the names offered beside it are of their own listing alone.
  */
-async function personOf(session: Session, word: string): Promise<RestPerson> {
+async function personOf(session: Session, word: string): Promise<RestPersonFound> {
   const { name, handleOnly, handleLike } = nameGiven(word);
   const found =
     (handleOnly || name.length === 0 ? undefined : await session.client.findPerson(name)) ??

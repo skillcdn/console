@@ -359,6 +359,7 @@ import {
   restNotificationSettings,
   restPastSession,
   restPerson,
+  restPersonFound,
   restPersonWithEmail,
   restProject,
   restRules,
@@ -1364,25 +1365,14 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       return invalid(c, "login: must be a login");
     }
     const settings = await readWorkspaceSettings(database, person.workspaceId);
-    const visible =
-      login === undefined
-        ? personVisibleTo(person, settings)
-        : personFindableBy(
-            person,
-            settings,
-            await ownsAProject(database, person.workspaceId, person.id),
-          );
+    const visible = personVisibleTo(person, settings);
     const whole = login === undefined && readsListings(person, settings);
     // An agent account is called by its handle too (ADR-0084): `@mira`, wherever a login is taken.
     const named = login?.trim();
+    const by =
+      named?.startsWith("@") === true ? { handle: named.slice(1).toLowerCase() } : { login: named };
     const [items, listed, syncedAt] = await Promise.all([
-      listPeople(
-        database,
-        person.workspaceId,
-        named?.startsWith("@") === true
-          ? { visible, handle: named.slice(1).toLowerCase() }
-          : { visible, login: named },
-      ),
+      listPeople(database, person.workspaceId, { visible, ...by }),
       whole ? listListings(database, person.workspaceId) : [],
       whole && organization !== undefined
         ? membersSyncedAt(database, person.workspaceId)
@@ -1392,7 +1382,21 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     // The teams each is in (ADR-0073), by their keys (ADR-0074), come with every reading.
     const administrator = configuresWorkspace(person);
     const teamsOf = await teamKeysByPerson(database, person.workspaceId);
+    // Whom the asker does not see, an owner of a project still finds by their exact login, so
+    // as to list them (ADR-0035): answered apart, with what listing them needs and no more.
+    const found =
+      login !== undefined &&
+      items.length === 0 &&
+      (await ownsAProject(database, person.workspaceId, person.id))
+        ? (
+            await listPeople(database, person.workspaceId, {
+              visible: personFindableBy(person, settings, true),
+              ...by,
+            })
+          )[0]
+        : undefined;
     const body: RestPeople = {
+      ...(found === undefined ? {} : { found: restPersonFound(found) }),
       items: items.map((item) => ({
         ...(administrator || item.id === person.id ? restPersonWithEmail(item) : restPerson(item)),
         teams: teamsOf.get(item.id) ?? [],
