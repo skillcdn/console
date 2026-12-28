@@ -380,8 +380,10 @@ export async function makeWorkspaceRole(
  * It is copied from `template0`, which takes no connection, and never from `template1`, which
  * every role of the server may open: a session held there keeps a database from being copied
  * from it, and whatever a role left there would be in every database made after. It is made
- * closed to everyone and opened once `PUBLIC` holds nothing on it, so that no role of the server
- * ever finds it open; its own role is let in last, once the schema `public` is ready for it.
+ * closed to everyone and opened once `PUBLIC` holds nothing on it, which is read back and never
+ * taken from the revoke, so that no role of the server ever finds it open: one that could not be
+ * closed so takes no connection from anyone, and `readDatabases` says why. Its own role is let
+ * in last, once the schema `public` is ready for it.
  *
  * `url` is the control database's role's own address at the workspace's database.
  */
@@ -401,14 +403,25 @@ export async function makeWorkspaceDatabase(
   } else if (there.owner !== user) {
     return;
   }
-  await made("the workspace's database could not be closed to every role", () =>
+  const closed = await made("the workspace's database could not be closed to every role", () =>
     db.transaction(async (tx) => {
       // Everything `PUBLIC` holds on it, not `CONNECT` alone: a role let in later then holds
-      // what it was given, and nothing by being a role of the server.
+      // what it was given, and nothing by being a role of the server. What a role that may pass a
+      // right on gave to every role is not taken back by this, and nothing says so.
       await tx.execute(sql`revoke all on database ${database} from public`);
-      await tx.execute(sql`alter database ${database} allow_connections true`);
+      const { rows } = await tx.execute<{ held: boolean }>(
+        sql`select exists (select 1 from aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a where a.grantee = 0) as held from pg_database d where d.datname = ${name}`,
+      );
+      const none = rows[0]?.held === false;
+      await tx.execute(
+        sql`alter database ${database} allow_connections ${sql.raw(none ? "true" : "false")}`,
+      );
+      return none;
     }),
   );
+  if (!closed) {
+    return;
+  }
   // Whether its role was ever let in: the last thing done here, and so the word that the rest is.
   const [letIn] = await readLetIn(control, [name]);
   if (letIn?.roles.includes(name) !== true) {

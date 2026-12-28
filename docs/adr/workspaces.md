@@ -56,11 +56,11 @@ Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deplo
 ## ADR-0364: A workspace is a database and a role of its own, under a name drawn at random, with every right read back
 
 Each workspace has a database, copied from `template0`, and a role at the control database's server, both under one name drawn at random: nothing a person typed is in a name there.
-The control database's role owns the databases, and opens each once, as it is made and before anyone else could; `PUBLIC` holds nothing on them, and a workspace's role what it works with in its own, with no right to pass on.
+The control database's role owns the databases, and opens each once, as it is made, when it has read back that `PUBLIC` holds nothing on it; a workspace's role holds what it works with in its own, with no right to pass on.
 A workspace's role makes neither databases nor roles, so a plugin's roles here are to be made by the control database's role, each with a limit.
 That role makes roles and databases and needs no more: a superuser, or one that may become one, is refused, and a server older than 16, where it could give itself any other.
 Every right, and who is let in, is read back from the catalogue, since PostgreSQL only warns of a grant it could not make; a workspace stays `making`, served to nobody, until all holds.
-What is amiss at a workspace's own database, or its role let in at the control database, keeps that workspace from being made and from being served, and no other.
+What is amiss at a workspace's own database, or its role let in at the control database, keeps that workspace from being made and from being served, and no other: one whose database is open is named in the log by whichever process finds it.
 Why: what keeps one workspace's rows from another's is the database's own refusal, which no query can forget.
 Rejected: the workspace's role as its database's owner, which lets in whom it likes and so stopped every other's making; a schema a workspace with row security, where one missed policy shows another's rows; one role for every database.
 Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deployment"; [deploy/README.md](../../deploy/README.md), "Several workspaces".

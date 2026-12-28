@@ -8,7 +8,7 @@ import type { Clock } from "../ports/clock.js";
 import { type ApiUnit, type ApiUnitShared, buildApiUnit } from "../roles/api.js";
 import type { RegistryChange } from "./registry.js";
 import { workspaceConfigOf } from "./unit-config.js";
-import { unservedOver } from "./unserved.js";
+import { neighboursOf, unservedOver } from "./unserved.js";
 
 // The workspaces a process serves (ADR-0360): a unit each, built the first time someone asks
 // something of the workspace and closed once nobody has for a while, so that a process holds the
@@ -88,6 +88,12 @@ export interface UnitsOptions {
    * workspaces hears of it. Called at most once a minute a workspace; one that rejects is logged.
    */
   readonly noteActive?: ((id: string, now: Date) => Promise<void>) | undefined;
+  /**
+   * The databases of the deployment's workspaces by their names, as the registry keeps them,
+   * asked each time a unit is built: one that is open is named in the log, and its workspace's
+   * unit let go of, whose next is refused for it.
+   */
+  readonly databases?: (() => readonly string[]) | undefined;
   /** How often what nobody uses is looked for; `0` for never, where a test calls `sweep` itself. */
   readonly sweepEveryMs?: number | undefined;
   readonly failedForMs?: number | undefined;
@@ -201,9 +207,22 @@ export function createUnits(options: UnitsOptions): Units {
 
   const now = (): number => clock.now().getTime();
 
+  const neighbours = neighboursOf({
+    names: options.databases ?? (() => []),
+    logger,
+    now,
+    found: (database) => {
+      for (const entry of entries.values()) {
+        if (entry.row.databaseName === database) {
+          void retire(entry, "open");
+        }
+      }
+    },
+  });
+
   /** What the unit's maker reads over its own pool before anything is wired on it. */
   const admit = (row: WorkspaceRow, log: Logger) => async (database: Database) => {
-    const stopped = await unservedOver(config, row, database);
+    const stopped = await unservedOver(config, row, database, neighbours);
     if (stopped !== undefined) {
       // A workspace that is not held apart is a fault to mend; one away or behind, a state that passes.
       log[stopped.reason === "separation" ? "error" : "warn"](

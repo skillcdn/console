@@ -142,6 +142,11 @@ export async function checkWorkspaces(
     }
     if (row.state === "deleting") {
       const left = await leftAtServer(control, row.databaseName);
+      const still = databases.get(row.databaseName);
+      if (still?.allowsConnections === true) {
+        // Not shut yet, which is the first thing done to it: until then it lets in whom it did.
+        amissOf(row, databaseAmiss(still, server.user, true));
+      }
       notes.push(
         `${row.slug} is being taken away, and served to nobody: ${
           left.length === 0

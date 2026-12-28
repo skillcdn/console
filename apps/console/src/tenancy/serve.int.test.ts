@@ -7,6 +7,8 @@ import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   findWorkspaceRow,
+  insertWorkspaceRow,
+  newWorkspaceId,
   noteWorkspaceActive,
   setWorkspaceState,
   WORKSPACE_AWAKE_CHANNEL,
@@ -508,6 +510,84 @@ describe("the api of a deployment that holds several workspaces", () => {
     expect((await serving.ask(hostOf("globex"), REST_ROUTES.me)).status).toBe(200);
   });
 
+  it("goes on serving every workspace beside one whose making stopped", async () => {
+    // What a making leaves that stopped between its first statement at the server and the next:
+    // a row that says so, and a database that takes no connection, with the rights PostgreSQL
+    // makes every database with.
+    const half = `cw_${randomBytes(8).toString("hex")}`;
+    deployment.dropLater("database", half);
+    const id = await newWorkspaceId(deployment.control);
+    expect(
+      await insertWorkspaceRow(deployment.control, {
+        id,
+        slug: "hooli",
+        name: "Hooli",
+        host: hostOf("hooli"),
+        databaseName: half,
+        databasePasswordSealed: acme.databasePasswordSealed ?? "",
+        secretSealed: acme.secretSealed,
+        blobPrefix: `w/${id}/`,
+        now: new Date(),
+      }),
+    ).toBe("inserted");
+    await deployment.admin.query(
+      `create database ${deployment.admin.escapeIdentifier(half)} template template0 allow_connections false`,
+    );
+    // The process has the row, so that its database is among those it asks about.
+    await vi.waitFor(
+      async () => expect((await serving.ask(hostOf("hooli"), REST_ROUTES.me)).status).toBe(404),
+      WAIT,
+    );
+    await asleep(acme);
+    await asleep(initech);
+    const before = serving.lines.length;
+    for (const slug of ["acme", "initech"]) {
+      const asked = await serving.ask(hostOf(slug), REST_ROUTES.me);
+      expect([slug, asked.status]).toEqual([slug, 200]);
+    }
+    expect(serving.lines.slice(before).filter((line) => line.level === 50)).toEqual([]);
+  });
+
+  it("refuses the workspace whose database lets others in, and that one alone: the others are served, and it is named", async () => {
+    const name = (identifier: string): string => deployment.admin.escapeIdentifier(identifier);
+    const open = `connect on database ${name(globex.databaseName)}`;
+    for (const whom of ["public", name(acme.databaseName)]) {
+      // One in use when it is opened, and two that sleep: what is served from before says nothing.
+      expect((await serving.ask(hostOf("globex"), REST_ROUTES.me)).status).toBe(200);
+      await asleep(acme);
+      await asleep(initech);
+      expect((await serving.ask(hostOf("globex"), REST_ROUTES.me)).status).toBe(200);
+      const before = serving.lines.length;
+      await deployment.admin.query(`grant ${open} to ${whom}`);
+      try {
+        for (const slug of ["acme", "initech"]) {
+          const asked = await serving.ask(hostOf(slug), REST_ROUTES.me);
+          expect([whom, slug, asked.status]).toEqual([whom, slug, 200]);
+        }
+        // Found open by another's reading, it is let go of, though it was in use, and refused.
+        await vi.waitFor(
+          async () =>
+            expect((await serving.ask(hostOf("globex"), REST_ROUTES.me)).status).toBe(503),
+          WAIT,
+        );
+        const lines = serving.lines.slice(before).filter((line) => line.level === 50);
+        // Named once however many units were built beside it, by the name that says nothing.
+        expect(
+          lines.filter((line) => line.workspace === undefined).map((line) => line.databases),
+        ).toEqual([[globex.databaseName]]);
+        expect(
+          lines.filter((line) => line.workspace !== undefined).map((line) => line.workspace),
+        ).toEqual([globex.id]);
+      } finally {
+        await deployment.admin.query(`revoke ${open} from ${whom}`);
+      }
+      // Closed again, it is served once the refusal is no longer believed; and a breach made
+      // later is said again, the time between two sayings having passed.
+      at += 3_600_000;
+      expect((await serving.ask(hostOf("globex"), REST_ROUTES.me)).status).toBe(200);
+    }
+  });
+
   it("is not stopped by what another database lets in, a workspace's or nobody's", async () => {
     // Its role let in at another workspace's database is a breach of that one, which is refused
     // for it: one bad grant stops one workspace, never every other. And a database of another
@@ -527,8 +607,10 @@ describe("the api of a deployment that holds several workspaces", () => {
       const before = serving.lines.length;
       expect((await serving.ask(hostOf("globex"), REST_ROUTES.me)).status).toBe(503);
       expect(
-        serving.lines.slice(before).filter((line) => line.workspace === globex.id),
-      ).toMatchObject([{ level: 50, amiss: ["1 other roles are let into its database"] }]);
+        serving.lines
+          .slice(before)
+          .filter((line) => line.workspace === globex.id && line.level === 50),
+      ).toMatchObject([{ amiss: ["1 other roles are let into its database"] }]);
     } finally {
       await deployment.admin.query(
         `revoke connect on database ${name(globex.databaseName)} from ${name(initech.databaseName)}`,

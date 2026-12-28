@@ -14,7 +14,11 @@ import {
   WORKSPACE_DATABASE_NAME,
 } from "../db/control/cluster.js";
 import { holdMakingLock } from "../db/control/making.js";
-import { findWorkspaceRow, listWorkspaceRows } from "../db/control/workspaces.js";
+import {
+  findWorkspaceRow,
+  listWorkspaceRows,
+  setWorkspaceState,
+} from "../db/control/workspaces.js";
 import { getSchemaStatus, latestMigration } from "../db/migrate.js";
 import { listAdministrators } from "../db/queries/admins.js";
 import { savePerson } from "../db/queries/people.js";
@@ -23,7 +27,7 @@ import { scramVerifier } from "../plugins/sql.js";
 import { deploymentOf } from "../testing/workspaces.js";
 import { runWorkspaceAdmin } from "./admin.js";
 import { openWorkspaceKeys, ownerDatabaseUrl } from "./keys.js";
-import { provisionWorkspace } from "./provision.js";
+import { provisionWorkspace, workspaceAmiss } from "./provision.js";
 import { runControlMigrate } from "./roles.js";
 
 // The making of a workspace against a real server (ADR-0364), by a control database's role that
@@ -521,6 +525,55 @@ describe("a workspace's database", () => {
   });
 });
 
+describe("a database that every role holds a right on, which the revoke does not take", () => {
+  it("is left closed to everyone, and said, and opened once it is taken", {
+    timeout: MAKING_MS,
+  }, async () => {
+    const { admin, control, controlRole, run } = deployment;
+    const name = `cw_${randomBytes(8).toString("hex")}`;
+    const lender = `console_test_${run}_lender`;
+    deployment.dropLater("database", name);
+    deployment.dropLater("role", name);
+    deployment.dropLater("role", lender);
+    await makeWorkspaceRole(control, {
+      name,
+      verifier: scramVerifier(randomBytes(18).toString("base64url")),
+      connections: 4,
+    });
+    // As a making leaves it that stopped once the database was there; and then opened to every
+    // role by one that may pass a right on. Its owner's revoke takes what the owner gave, and
+    // the server does not say that something else is left.
+    await admin.query(
+      `create database "${name}" owner "${controlRole}" template template0 allow_connections false`,
+    );
+    await admin.query(`create role "${lender}"`);
+    await admin.query(`grant connect on database "${name}" to "${lender}" with grant option`);
+    await admin.query(`set role "${lender}"`);
+    await admin.query(`grant connect on database "${name}" to public`);
+    await admin.query("reset role");
+    const standing = async (): Promise<unknown> =>
+      (
+        await admin.query(
+          "select datallowconn as open, has_database_privilege('public', oid, 'connect') as everyone from pg_database where datname = $1",
+          [name],
+        )
+      ).rows;
+    // Whether it took no connection until now, or some already.
+    for (const open of [false, true]) {
+      await admin.query(`alter database "${name}" allow_connections ${open}`);
+      await makeWorkspaceDatabase(control, name, ownerAt(name));
+      expect(await standing()).toEqual([{ open: false, everyone: true }]);
+    }
+    expect(
+      (await workspaceAmiss(control, { user: controlRole }, name)).map((one) => one.said),
+    ).toContain("its database is open to every role of the server");
+
+    await admin.query(`revoke all on database "${name}" from "${lender}" cascade`);
+    await makeWorkspaceDatabase(control, name, ownerAt(name));
+    expect(await standing()).toEqual([{ open: true, everyone: false }]);
+  });
+});
+
 describe("a making that stops", () => {
   it("leaves the workspace half made and served to nobody, and the same words again make it whole", {
     timeout: MAKING_MS,
@@ -896,6 +949,34 @@ describe("the operator's words", () => {
 });
 
 describe("a making that goes on", () => {
+  it("name a database that every role may open, whatever its workspace is doing", {
+    timeout: MAKING_MS,
+  }, async () => {
+    const { admin, config, control } = deployment;
+    const row = await deployment.make("wonka");
+    const database = admin.escapeIdentifier(row.databaseName);
+    const checked = async (): Promise<[refused: boolean, named: boolean]> => {
+      const answered = await runWorkspaceAdmin(config, ["workspace", "check"], { control });
+      if (!("said" in answered)) {
+        throw new Error("the check said nothing");
+      }
+      const line = `wonka (${row.databaseName}): its database is open to every role of the server`;
+      return [answered.refused, answered.said.includes(line)];
+    };
+    await admin.query(`grant connect on database ${database} to public`);
+    try {
+      for (const state of ["making", "active", "suspended", "deleting"] as const) {
+        await setWorkspaceState(control, row.id, state);
+        // Refused is the exit code trouble has.
+        expect([state, ...(await checked())]).toEqual([state, true, true]);
+      }
+    } finally {
+      await admin.query(`revoke connect on database ${database} from public`);
+      await setWorkspaceState(control, row.id, "active");
+    }
+    expect((await checked())[1]).toBe(false);
+  });
+
   it("stops at its last reading while a role is let in where it must not be, and lists the login asked for now alone", {
     timeout: 4 * MAKING_MS,
   }, async () => {

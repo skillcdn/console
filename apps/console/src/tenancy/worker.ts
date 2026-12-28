@@ -14,7 +14,7 @@ import { APP_NAME } from "../version.js";
 import { openRegistry, type WorkspaceRegistry } from "./registry.js";
 import { atMost, severalAtATime } from "./several.js";
 import { workspaceConfigOf } from "./unit-config.js";
-import { unservedOver } from "./unserved.js";
+import { neighboursOf, unservedOver } from "./unserved.js";
 
 // The worker's work over a deployment that holds several workspaces (ADR-0369), which the
 // `worker` role does, or an `api` that carries it (`WORKER_IN_PROCESS`). A workspace's jobs are
@@ -196,6 +196,12 @@ export async function startWorkspacesWorker(
     }
   };
 
+  const neighbours = neighboursOf({
+    names: () => registry.all().map((one) => one.databaseName),
+    logger,
+    now: () => clock.now().getTime(),
+  });
+
   /**
    * What stops a workspace's jobs, asked of its own database before every start and every pass,
    * whatever its row says, on a connection that is closed after: the same as stops it from being
@@ -210,7 +216,7 @@ export async function startWorkspacesWorker(
       applicationName: `${APP_NAME}-worker`,
     });
     try {
-      return await unservedOver(config, row, database);
+      return await unservedOver(config, row, database, neighbours);
     } finally {
       await database.close();
     }

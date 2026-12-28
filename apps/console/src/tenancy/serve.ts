@@ -134,6 +134,7 @@ export async function runWorkspacesApi(
     shared: { web, previews },
     signIn: (workspace) => door.signInFor(workspace),
     noteActive: (id, now) => noteWorkspaceActive(control, id, now),
+    databases: () => registry?.all().map((one) => one.databaseName) ?? [],
     ...options.units,
   });
 

@@ -232,12 +232,18 @@ describe("what must hold of the session that serves a workspace (ADR-0364)", () 
     publicConnects: false,
     grantees: [],
     reachesControl: false,
+    letInAt: [],
     reaches: [],
     setBy: [],
   };
 
   it("is nothing amiss for its own role in its own database, reaching nothing else", () => {
     expect(reachAmiss(holds, name, "control_role")).toEqual([]);
+  });
+
+  it("is nothing amiss for what another workspace's database lets in", () => {
+    const beside = { ...holds, letInAt: ["cw_00000000000000bb"] };
+    expect(reachAmiss(beside, name, "control_role")).toEqual([]);
   });
 
   it("says each thing that does not hold", () => {
@@ -256,6 +262,7 @@ describe("what must hold of the session that serves a workspace (ADR-0364)", () 
           publicConnects: true,
           grantees: ["cw_00000000000000bb", "someone"],
           reachesControl: true,
+          letInAt: ["cw_00000000000000bb"],
           reaches: ["pg_read_all_data"],
           setBy: ["someone"],
         },
