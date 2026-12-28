@@ -208,8 +208,8 @@ describe("configuring, as the person", () => {
     const erase = "POST /api/v1/outsiders/erase";
     const { calls, cli, refuses } = fakeConsole({
       [erase]: [
-        { body: { words: 2, counts: 1, signals: 3, events: 1, more: false } },
-        { body: { words: 0, counts: 0, signals: 0, events: 0, more: false } },
+        { body: { words: 2, counts: 1, signals: 3, events: 1, monthsAway: [], more: false } },
+        { body: { words: 0, counts: 0, signals: 0, events: 0, monthsAway: [], more: false } },
         refusalOf(409, "outsider.is_member", "That account is one a member holds."),
         refusalOf(409, "outsider.is_place", "That id is a conversation's."),
       ],
@@ -271,13 +271,13 @@ describe("configuring, as the person", () => {
 
   it("goes on with a removal until nothing is left to read, says what went on the way, and adds it up (ADR-0357)", async () => {
     const erase = "POST /api/v1/outsiders/erase";
-    const none = { words: 0, counts: 0, signals: 0, events: 0 };
+    const none = { words: 0, counts: 0, signals: 0, events: 0, monthsAway: [] };
     const { calls, cli } = fakeConsole({
       [erase]: [
         { body: { ...none, more: true, cursor: "words" } },
         { body: { ...none, words: 1, counts: 1, signals: 2, more: true, cursor: "events" } },
         { body: { ...none, events: 7, more: true, cursor: "events.2026-11.s.9" } },
-        { body: { ...none, events: 1, more: false } },
+        { body: { ...none, events: 1, monthsAway: ["2031-03", "2031-04"], more: false } },
         // The same again, by a program, and broken off in its middle.
         { body: { ...none, words: 1, more: true, cursor: "events" } },
         { body: { ...none, events: 2, more: false } },
@@ -301,6 +301,11 @@ describe("configuring, as the person", () => {
     expect(removed.out()).toMatch(
       /^Removed for good: what 2 wakes carried, 8 events of a transcript sealed, a word of the writer in 1 account, their id in the day's counts of 1 account\. /,
     );
+    // The months that are no longer the console's are named, as of a member erased.
+    expect(removed.out().split("\n").slice(1)).toEqual([
+      "The records of 2031-03, 2031-04 are no longer in the console's database and were not reached: whoever keeps those months removes them there.",
+      "",
+    ]);
     expect(removed.err().trimEnd().split("\n")).toEqual([
       "Removed so far: what 0 wakes carried, 0 events of a transcript sealed, a word of the writer in 0 accounts, their id in the day's counts of 0 accounts. Reading on.",
       "Removed so far: what 2 wakes carried, 0 events of a transcript sealed, a word of the writer in 1 account, their id in the day's counts of 1 account. Reading on.",

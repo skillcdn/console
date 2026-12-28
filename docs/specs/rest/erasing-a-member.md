@@ -99,7 +99,7 @@ A plugin that holds `events:console` is told `console:person.erased` ([Events, h
 
 ## `POST /api/v1/outsiders/erase`
 
-Removes what the console keeps of someone outside the workspace who wrote to its agent accounts at a messenger ([ADR-0357](../../adr/workspace.md)), and answers `{ "words", "counts", "signals", "events", "more", "cursor"? }`: counts, and never the account.
+Removes what the console keeps of someone outside the workspace who wrote to its agent accounts at a messenger ([ADR-0357](../../adr/workspace.md)), and answers `{ "words", "counts", "signals", "events", "monthsAway", "more", "cursor"? }`: counts, the months it did not reach, and never the account.
 Such a person has no account here and no row to be erased as; what there is of them is found by the id their messenger gives their account, as a wake names who wrote.
 It reads `{ "source", "writer", "cursor"? }`: the wake source they wrote through, by its name in the account's settings, and that id.
 The id is in the body and in no path, and the console logs counts alone.
@@ -132,6 +132,7 @@ What goes, of every agent account of the workspace:
 - `events`: each event of a transcript that names them, in its text or its facts, sealed as an administrator seals one, by whoever asked, with a reason that names nobody:
   the wake as the agent was handed it, and what the agent read, said and did that names them, with its pictures.
   A text too long for the database is kept there by its beginning, and read through from the store.
+  Every month whose tables are in the database is read, one the console put away ([ADR-0230](../../adr/transcript-and-usage.md)) as one it still answers from: such a month is detached, by the worker or by hand, and its tables stay where they were.
 
 What stays:
 
@@ -140,7 +141,8 @@ What stays:
 - A wake a runner was raising as it was told, where its account's part was read by then: asked again some minutes later, the removal finds it.
   One that waits in a runner for its agent's next turn already is read by the agent as it was raised, and its events are found the same way.
 - What an agent said that does not name them, an answer in its own words say.
-- A month of the transcript that is put away, which whoever keeps the months removes.
+- A month of the transcript whose tables are no longer in the database, moved elsewhere by whoever keeps it.
+  Every answer names each such month in which an agent account of the workspace had a session (`monthsAway`), as of a member erased: what it holds of the writer, if anything, is removed where it is kept.
 - What is not the console's to reach: on the agent's machine the product's own record of the conversation and a file the agent saved, and what the messenger and the model's provider hold.
 
 Nothing is written to the feed, which would keep the id again; what they write afterwards is taken as anyone's is.

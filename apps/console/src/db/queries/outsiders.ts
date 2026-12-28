@@ -1,6 +1,6 @@
 import { performance } from "node:perf_hooks";
 import { wakeTextOf } from "@skillcdn/console/api";
-import { and, eq, inArray, isNotNull, isNull, like, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, like, ne, or, type SQL, sql } from "drizzle-orm";
 import type { BlobStore } from "../../ports/blob-store.js";
 import { type Database, drizzleOf } from "../client.js";
 import {
@@ -10,11 +10,21 @@ import {
   agentWriters,
   messengerAccounts,
   people,
-  transcriptEvents,
+  type TranscriptTables,
+  transcriptSessions,
+  transcriptTablesNamed,
 } from "../schema.js";
+import { monthTables } from "./erasure.js";
 import { REMOVED_AT_MOST, REMOVED_FOR_MS, removedDigest } from "./outsiders-removed.js";
 import type { PersonRecord } from "./people.js";
-import { findSession, type SessionRecord, sealEvent, TranscriptError } from "./transcript.js";
+import {
+  ATTACHED,
+  attachedMonths,
+  findSession,
+  type SessionRecord,
+  sealIn,
+  TranscriptError,
+} from "./transcript.js";
 
 // What the console keeps of someone outside the workspace who wrote to its agent accounts at a
 // messenger (ADR-0354), and how an administrator removes it, in pieces (ADR-0357). Such a
@@ -61,6 +71,11 @@ export interface OutsiderErased {
   readonly signals: number;
   /** How many events of the transcript were sealed. */
   readonly events: number;
+  /**
+   * The months of the accounts' transcripts whose tables are no longer in the database, moved
+   * elsewhere by whoever keeps it: what they hold is not reached, and theirs to remove there.
+   */
+  readonly monthsAway: readonly string[];
   /** Whether something is left to read: the next call goes on from `cursor`. */
   readonly more: boolean;
   readonly cursor?: string;
@@ -75,33 +90,48 @@ export type OutsiderRefused = "member" | "place" | "own" | "cursor";
 /** Where a removal stands: which of its steps, and after which wake or event it goes on. */
 type Step =
   | { readonly at: "look-wakes"; readonly after?: WakeKey | undefined }
-  | { readonly at: "look-events"; readonly after?: EventKey | undefined }
+  | { readonly at: "look-events"; readonly in?: InMonth | undefined }
   | { readonly at: "words" }
   | { readonly at: "wakes"; readonly after?: WakeKey | undefined }
-  | { readonly at: "events"; readonly after?: EventKey | undefined };
+  | { readonly at: "events"; readonly in?: InMonth | undefined };
 interface WakeKey {
   readonly personId: string;
   readonly number: number;
 }
 interface EventKey {
-  readonly month: string;
   readonly sessionId: string;
   readonly n: number;
+}
+/** A month of the transcript, from its beginning or after one of its events. */
+interface InMonth {
+  readonly month: string;
+  readonly after?: EventKey | undefined;
 }
 
 const UUID = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 const OF_WAKES = new RegExp(`^(look-wakes|wakes)(?:\\.(${UUID})\\.([0-9]{1,9}))?$`);
 const OF_EVENTS = new RegExp(
-  `^(look-events|events)(?:\\.([0-9]{4}-[0-9]{2})\\.(${UUID})\\.([0-9]{1,9}))?$`,
+  `^(look-events|events)(?:\\.([0-9]{4}-[0-9]{2})(?:\\.(${UUID})\\.([0-9]{1,9}))?)?$`,
 );
 
 /** A step as the answer's `cursor` says it: read by nobody but the call after. */
-const cursorOf = (step: Step): string =>
-  step.at === "words" || step.after === undefined
-    ? step.at
-    : "number" in step.after
-      ? `${step.at}.${step.after.personId}.${step.after.number}`
-      : `${step.at}.${step.after.month}.${step.after.sessionId}.${step.after.n}`;
+function cursorOf(step: Step): string {
+  switch (step.at) {
+    case "words":
+      return step.at;
+    case "look-wakes":
+    case "wakes":
+      return [step.at, ...(step.after ? [step.after.personId, step.after.number] : [])].join(".");
+    default: {
+      const after = step.in?.after;
+      return [
+        step.at,
+        ...(step.in ? [step.in.month] : []),
+        ...(after ? [after.sessionId, after.n] : []),
+      ].join(".");
+    }
+  }
+}
 
 /** The step a `cursor` says, or nothing for what no answer said. */
 function stepOf(cursor: string): Step | undefined {
@@ -123,9 +153,11 @@ function stepOf(cursor: string): Step | undefined {
   const [, at, month, sessionId, n] = events;
   return {
     at: at as "look-events" | "events",
-    ...(month === undefined || sessionId === undefined
+    ...(month === undefined
       ? {}
-      : { after: { month, sessionId, n: Number(n) } }),
+      : {
+          in: { month, ...(sessionId === undefined ? {} : { after: { sessionId, n: Number(n) } }) },
+        }),
   };
 }
 
@@ -145,7 +177,9 @@ function stepOf(cursor: string): Step | undefined {
  * - every event of an agent account's transcript that names them, in its text or in its facts,
  *   sealed as an administrator seals one (ADR-0090), by whoever asks: such a wake as the agent
  *   was handed it, and what the agent read, said and did that names them, its pictures with
- *   it. A text too long for the database is read through from the store.
+ *   it. A text too long for the database is read through from the store. Every month whose
+ *   tables are in the database is read, one the console put away and detached as one that is
+ *   attached; a month moved out of it is named in the answer.
  *
  * What a member wrote stays, where it names the account too: a signal a member sent or the
  * board raised, and the same in a transcript, an event of a member's word and a wake that no
@@ -164,8 +198,8 @@ function stepOf(cursor: string): Step | undefined {
  * wake raised there, members' among them. Refused too where any of it is the asker's own record
  * (`own`): an agent account that administers does not take from what its supervisors read of
  * it, and no statement here that takes from a wake or an event reaches the asker's own,
- * whatever a `cursor` says. A month of the transcript that is put away is not reached. Asked again it
- * finds what was written since. Nothing here records the id: the answer is counts.
+ * whatever a `cursor` says. Asked again it finds what was written since. Nothing here records
+ * the id: the answer is counts, and the months it did not reach.
  */
 export async function eraseOutsider(
   database: Database,
@@ -220,25 +254,6 @@ export async function eraseOutsider(
     like(agentSignals.key, ofSource),
     inArray(agentSignals.personId, ofWorkspace),
   );
-  const eventText = sql`${transcriptEvents.text}`;
-  const eventData = sql`${transcriptEvents.data}::text`;
-  const eventNamed = sql<boolean>`(${named(eventText)} or ${named(eventData)})`;
-  const eventsToRead = and(
-    inArray(transcriptEvents.personId, ofWorkspace),
-    isNull(transcriptEvents.sealedAt),
-    // A member's word to the agent is the member's, and so is a wake of the board's, the
-    // schedule's or another source's: of the wakes, those of this source alone.
-    ne(transcriptEvents.kind, "person"),
-    or(
-      ne(transcriptEvents.kind, "wake"),
-      and(
-        sql`${transcriptEvents.data}->>'source' = 'messenger'`,
-        sql`${transcriptEvents.data}->>'key' like ${ofSource}`,
-      ),
-    ),
-    // One whose text is kept by its beginning alone is read whole from the store.
-    or(eventNamed, isNotNull(transcriptEvents.textSha256)),
-  );
 
   /** The page of wakes after one, by the key they are kept under, and its last where more follow. */
   const pageOfWakes = async (after: WakeKey | undefined) => {
@@ -264,22 +279,61 @@ export async function eraseOutsider(
       ),
     };
   };
-  /** The page of events after one, as `pageOfWakes`. */
-  const pageOfEvents = async (after: EventKey | undefined) => {
-    const key = sql`(${transcriptEvents.month}, ${transcriptEvents.sessionId}, ${transcriptEvents.n})`;
-    const past =
+  /** The months the workspace's accounts have a transcript of, the oldest first: a session's row stays, wherever its month went. */
+  const months = (
+    await db
+      .selectDistinct({ month: transcriptSessions.month })
+      .from(transcriptSessions)
+      .where(inArray(transcriptSessions.personId, ofWorkspace))
+      .orderBy(asc(transcriptSessions.month))
+  ).map((row) => row.month);
+  /**
+   * The tables a month's events stand in, nothing where they are not in the database. By the
+   * month's own names where they are there, attached or detached, so that a month the worker puts
+   * away while it is read is read on; and through the parents where a month is attached in
+   * tables its operator named.
+   */
+  const tablesOf = async (month: string): Promise<TranscriptTables | undefined> => {
+    const own = await monthTables(database, month);
+    if (own !== undefined) {
+      return transcriptTablesNamed(own);
+    }
+    return (await attachedMonths(database)).has(month) ? ATTACHED : undefined;
+  };
+  /** Where the reading of the events goes on, from a month on: nothing once every month was read. */
+  const standing = async (from: InMonth | undefined) => {
+    for (const month of months) {
+      if (from !== undefined && month < from.month) {
+        continue;
+      }
+      const tables = await tablesOf(month);
+      if (tables !== undefined) {
+        return { month, tables, after: from?.month === month ? from.after : undefined };
+      }
+    }
+    return undefined;
+  };
+  type Standing = NonNullable<Awaited<ReturnType<typeof standing>>>;
+  /** The month after one, from its beginning. */
+  const monthAfter = (month: string): InMonth | undefined => {
+    const next = months.find((one) => one > month);
+    return next === undefined ? undefined : { month: next };
+  };
+
+  /** The page of a month's events after one, as `pageOfWakes`. */
+  const pageOfEvents = async ({ month, tables: { events }, after }: Standing) => {
+    const key = sql`(${events.sessionId}, ${events.n})`;
+    const past = and(
+      eq(events.month, month),
       after === undefined
         ? undefined
-        : sql`${key} > (${after.month}::text, ${after.sessionId}::uuid, ${after.n}::integer)`;
+        : sql`${key} > (${after.sessionId}::uuid, ${after.n}::integer)`,
+    );
     const [last] = await db
-      .select({
-        month: transcriptEvents.month,
-        sessionId: transcriptEvents.sessionId,
-        n: transcriptEvents.n,
-      })
-      .from(transcriptEvents)
+      .select({ sessionId: events.sessionId, n: events.n })
+      .from(events)
       .where(past)
-      .orderBy(transcriptEvents.month, transcriptEvents.sessionId, transcriptEvents.n)
+      .orderBy(events.sessionId, events.n)
       .offset(page - 1)
       .limit(1);
     return {
@@ -288,34 +342,67 @@ export async function eraseOutsider(
         past,
         last === undefined
           ? undefined
-          : sql`${key} <= (${last.month}::text, ${last.sessionId}::uuid, ${last.n}::integer)`,
+          : sql`${key} <= (${last.sessionId}::uuid, ${last.n}::integer)`,
       ),
     };
   };
   /** What a page of events holds that names the writer, or may past the beginning the database keeps. */
-  const eventsAmong = (within: SQL | undefined, whose: SQL) =>
-    db
+  const eventsAmong = (events: TranscriptTables["events"], within: SQL | undefined, whose: SQL) => {
+    const eventNamed = sql<boolean>`(${named(sql`${events.text}`)} or ${named(sql`${events.data}::text`)})`;
+    return db
       .select({
-        month: transcriptEvents.month,
-        sessionId: transcriptEvents.sessionId,
-        n: transcriptEvents.n,
-        personId: transcriptEvents.personId,
+        month: events.month,
+        sessionId: events.sessionId,
+        n: events.n,
+        personId: events.personId,
         named: eventNamed,
-        sha256: transcriptEvents.textSha256,
+        sha256: events.textSha256,
       })
-      .from(transcriptEvents)
-      .where(and(within, whose, eventsToRead))
-      .orderBy(transcriptEvents.month, transcriptEvents.sessionId, transcriptEvents.n);
+      .from(events)
+      .where(
+        and(
+          within,
+          whose,
+          inArray(events.personId, ofWorkspace),
+          isNull(events.sealedAt),
+          // A member's word to the agent is the member's, and so is a wake of the board's, the
+          // schedule's or another source's: of the wakes, those of this source alone.
+          ne(events.kind, "person"),
+          or(
+            ne(events.kind, "wake"),
+            and(
+              sql`${events.data}->>'source' = 'messenger'`,
+              sql`${events.data}->>'key' like ${ofSource}`,
+            ),
+          ),
+          // One whose text is kept by its beginning alone is read whole from the store.
+          or(eventNamed, isNotNull(events.textSha256)),
+        ),
+      )
+      .orderBy(events.sessionId, events.n);
+  };
   type Found = Awaited<ReturnType<typeof eventsAmong>>[number];
+  /** The whole of a long text: the store's, or the month's own table of bytes, which the store reaches only while the month is attached. */
+  const wholeText = async (kept: TranscriptTables["blobs"], month: string, sha256: string) => {
+    const stored = await blobs.get(sha256, { transcript: month });
+    if (stored !== undefined) {
+      return Buffer.from(stored).toString("utf8");
+    }
+    const [row] = await db
+      .select({ bytes: kept.bytes })
+      .from(kept)
+      .where(and(eq(kept.month, month), eq(kept.sha256, sha256)))
+      .limit(1);
+    return row === undefined ? "" : Buffer.from(row.bytes).toString("utf8");
+  };
   /** Of some events, those that name the writer: by what the database holds, or by the whole text. */
-  const naming = async (some: readonly Found[]): Promise<Found[]> => {
+  const naming = async (tables: TranscriptTables, some: readonly Found[]): Promise<Found[]> => {
     const read = await Promise.all(
       some.map(async (event) => {
         if (event.named || event.sha256 === null) {
           return event.named;
         }
-        const bytes = await blobs.get(event.sha256, { transcript: event.month });
-        const text = bytes === undefined ? "" : Buffer.from(bytes).toString("utf8");
+        const text = await wholeText(tables.blobs, event.month, event.sha256);
         return text.includes(writer) && names.test(text);
       }),
     );
@@ -324,7 +411,7 @@ export async function eraseOutsider(
 
   /** The sessions sealed in, by their ids: a session's events follow one another. */
   const sessions = new Map<string, SessionRecord | undefined>();
-  const seal = async (event: Found): Promise<void> => {
+  const seal = async (tables: TranscriptTables, event: Found): Promise<void> => {
     if (!sessions.has(event.sessionId)) {
       sessions.clear();
       sessions.set(event.sessionId, await findSession(database, event.personId, event.sessionId));
@@ -334,7 +421,7 @@ export async function eraseOutsider(
       return;
     }
     try {
-      await sealEvent(database, blobs, {
+      await sealIn(database, blobs, tables, {
         session,
         n: event.n,
         by,
@@ -348,6 +435,17 @@ export async function eraseOutsider(
         throw error;
       }
     }
+  };
+
+  /** The months whose tables are not in the database: said with every answer, as they stand now. */
+  const monthsAway = async (): Promise<string[]> => {
+    const away: string[] = [];
+    for (const month of months) {
+      if ((await tablesOf(month)) === undefined) {
+        away.push(month);
+      }
+    }
+    return away;
   };
 
   const began = performance.now();
@@ -389,14 +487,21 @@ export async function eraseOutsider(
       if (own === undefined) {
         return { at: "words" };
       }
-      const { last, within } = await pageOfEvents(now.after);
-      const found = await eventsAmong(within, eq(transcriptEvents.personId, by.id));
+      const month = await standing(now.in);
+      if (month === undefined) {
+        return { at: "words" };
+      }
+      const { events } = month.tables;
+      const { last, within } = await pageOfEvents(month);
+      const found = await eventsAmong(events, within, eq(events.personId, by.id));
       for (let from = 0; from < found.length; from += AT_A_TIME) {
-        if ((await naming(found.slice(from, from + AT_A_TIME))).length > 0) {
+        if ((await naming(month.tables, found.slice(from, from + AT_A_TIME))).length > 0) {
           return { refused: "own" };
         }
       }
-      return last === undefined ? { at: "words" } : { at: "look-events", after: last };
+      const next =
+        last === undefined ? monthAfter(month.month) : { month: month.month, after: last };
+      return next === undefined ? { at: "words" } : { at: "look-events", in: next };
     }
     if (now.at === "words") {
       const went = await removeWords();
@@ -422,21 +527,27 @@ export async function eraseOutsider(
       done.signals += went.length;
       return last === undefined ? { at: "events" } : { at: "wakes", after: last };
     }
-    const { last, within } = await pageOfEvents(now.after);
-    const found = await eventsAmong(within, ne(transcriptEvents.personId, by.id));
+    const month = await standing(now.in);
+    if (month === undefined) {
+      return undefined;
+    }
+    const { events } = month.tables;
+    const { last, within } = await pageOfEvents(month);
+    const found = await eventsAmong(events, within, ne(events.personId, by.id));
     for (let from = 0; from < found.length; from += AT_A_TIME) {
       const some = found.slice(from, from + AT_A_TIME);
-      for (const event of await naming(some)) {
-        await seal(event);
+      for (const event of await naming(month.tables, some)) {
+        await seal(month.tables, event);
       }
       // A page that has much to seal is left in its middle, after what was read of it.
       const latest = some.at(-1);
       if (latest !== undefined && from + AT_A_TIME < found.length && timeIsUp()) {
-        const { month, sessionId, n } = latest;
-        return { at: "events", after: { month, sessionId, n } };
+        const { sessionId, n } = latest;
+        return { at: "events", in: { month: month.month, after: { sessionId, n } } };
       }
     }
-    return last === undefined ? undefined : { at: "events", after: last };
+    const next = last === undefined ? monthAfter(month.month) : { month: month.month, after: last };
+    return next === undefined ? undefined : { at: "events", in: next };
   };
 
   /**
@@ -523,14 +634,14 @@ export async function eraseOutsider(
   for (;;) {
     const next = await doOne(step);
     if (next === undefined) {
-      return { ...done, more: false };
+      return { ...done, monthsAway: await monthsAway(), more: false };
     }
     if ("refused" in next) {
       return next;
     }
     step = next;
     if (timeIsUp()) {
-      return { ...done, more: true, cursor: cursorOf(step) };
+      return { ...done, monthsAway: await monthsAway(), more: true, cursor: cursorOf(step) };
     }
   }
 }

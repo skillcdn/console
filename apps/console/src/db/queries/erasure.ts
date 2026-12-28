@@ -964,7 +964,7 @@ export async function nextErasure(
 }
 
 /** The three tables of a month of the transcript, by name, where they are in the database. */
-async function monthTables(
+export async function monthTables(
   database: Database,
   month: string,
 ): Promise<

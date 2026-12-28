@@ -22,7 +22,14 @@ import {
   workShownAnew,
 } from "../../transcript-work.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
-import { people, transcriptEvents, transcriptFiles, transcriptSessions } from "../schema.js";
+import {
+  people,
+  type TranscriptTables,
+  transcriptBlobs,
+  transcriptEvents,
+  transcriptFiles,
+  transcriptSessions,
+} from "../schema.js";
 import { AGENTS_CHANNEL, signalsRecorded } from "./agent-runners.js";
 import { tellAgent } from "./changes.js";
 import { type PersonRecord, personColumns, refuseOut, stillIn, toPerson } from "./people.js";
@@ -1138,30 +1145,66 @@ export async function wholeTextOf(
   return bytes === undefined ? row.text : Buffer.from(bytes).toString("utf8");
 }
 
-/**
- * Seals an event (ADR-0086): what it held is replaced by who sealed it, when and why,
- * and its long text and its pictures are taken off the month's shelf where nothing else of the
- * month names the same bytes. Its number, its kind and its time stay, and its session notes
- * that it was sealed (ADR-0103). The bytes go with the seal: a store that refuses to let them
- * go leaves the event as it was, unsealed, for the seal to be asked again. An event sealed
- * already stays as it was sealed.
- */
+/** The tables of every month that is with the database: each a parent, which reads the months attached to it. */
+export const ATTACHED: TranscriptTables = {
+  events: transcriptEvents,
+  files: transcriptFiles,
+  blobs: transcriptBlobs,
+};
+
+interface Seal {
+  readonly session: SessionRecord;
+  readonly n: number;
+  readonly by: PersonRecord;
+  readonly reason: string;
+  readonly now: Date;
+}
+
+/** Seals an event of a month that is with the database, as `sealIn` does, and answers it. */
 export async function sealEvent(
   database: Database,
   blobs: BlobStore,
-  input: {
-    readonly session: SessionRecord;
-    readonly n: number;
-    readonly by: PersonRecord;
-    readonly reason: string;
-    readonly now: Date;
-  },
+  input: Seal,
 ): Promise<TranscriptEventRecord> {
+  await sealIn(database, blobs, ATTACHED, input);
+  const [sealed] = await drizzleOf(database)
+    .select(eventColumns)
+    .from(transcriptEvents)
+    .leftJoin(people, eq(people.id, transcriptEvents.sealedById))
+    .where(
+      and(
+        eq(transcriptEvents.month, input.session.month),
+        eq(transcriptEvents.sessionId, input.session.id),
+        eq(transcriptEvents.n, input.n),
+      ),
+    )
+    .limit(1);
+  if (sealed === undefined) {
+    throw new TranscriptError("transcript.event_not_found");
+  }
+  return toEvent(sealed);
+}
+
+/**
+ * Seals an event (ADR-0086) in the tables its month stands in: what it held is replaced by who
+ * sealed it, when and why, and its long text and its pictures are taken off the month's shelf
+ * where nothing else of the month names the same bytes. Its number, its kind and its time stay,
+ * and its session notes that it was sealed (ADR-0103). The bytes go with the seal: a store that
+ * refuses to let them go leaves the event as it was, unsealed, for the seal to be asked again.
+ * An event sealed already stays as it was sealed.
+ */
+export async function sealIn(
+  database: Database,
+  blobs: BlobStore,
+  tables: TranscriptTables,
+  input: Seal,
+): Promise<void> {
   const { session, n, by, reason, now } = input;
+  const { events, files } = tables;
   const one = and(
-    eq(transcriptEvents.month, session.month),
-    eq(transcriptEvents.sessionId, session.id),
-    eq(transcriptEvents.n, n),
+    eq(events.month, session.month),
+    eq(events.sessionId, session.id),
+    eq(events.n, n),
   );
   const shelf = { transcript: session.month };
   await drizzleOf(database).transaction(async (tx) => {
@@ -1172,12 +1215,8 @@ export async function sealEvent(
       .where(eq(transcriptSessions.id, session.id))
       .for("update");
     const [row] = await tx
-      .select({
-        textSha256: transcriptEvents.textSha256,
-        files: transcriptEvents.files,
-        sealedAt: transcriptEvents.sealedAt,
-      })
-      .from(transcriptEvents)
+      .select({ textSha256: events.textSha256, files: events.files, sealedAt: events.sealedAt })
+      .from(events)
       .where(one)
       .for("update");
     if (row === undefined) {
@@ -1187,7 +1226,7 @@ export async function sealEvent(
       return;
     }
     await tx
-      .update(transcriptEvents)
+      .update(events)
       .set({
         text: "",
         textSha256: null,
@@ -1204,11 +1243,11 @@ export async function sealEvent(
       .set({ sealed: sql`array_append(${transcriptSessions.sealed}, ${n}::integer)` })
       .where(eq(transcriptSessions.id, session.id));
     if (row.files.length > 0) {
-      await tx.delete(transcriptFiles).where(
+      await tx.delete(files).where(
         and(
-          eq(transcriptFiles.month, session.month),
+          eq(files.month, session.month),
           inArray(
-            transcriptFiles.id,
+            files.id,
             row.files.map((file) => file.id),
           ),
         ),
@@ -1221,31 +1260,24 @@ export async function sealEvent(
     for (const sha256 of hashes) {
       // The same bytes may be what another event of the month says too: those stay.
       const [text] = await tx
-        .select({ n: transcriptEvents.n })
-        .from(transcriptEvents)
-        .where(
-          and(eq(transcriptEvents.month, session.month), eq(transcriptEvents.textSha256, sha256)),
-        )
+        .select({ n: events.n })
+        .from(events)
+        .where(and(eq(events.month, session.month), eq(events.textSha256, sha256)))
         .limit(1);
       const [file] = await tx
-        .select({ id: transcriptFiles.id })
-        .from(transcriptFiles)
-        .where(and(eq(transcriptFiles.month, session.month), eq(transcriptFiles.sha256, sha256)))
+        .select({ id: files.id })
+        .from(files)
+        .where(and(eq(files.month, session.month), eq(files.sha256, sha256)))
         .limit(1);
       if (text === undefined && file === undefined) {
-        // Before the seal is kept: a store that refuses throws, and nothing above stands.
+        // Before the seal is kept: a store that refuses throws, and nothing above stands. Then
+        // the month's own table of bytes, which the store reaches only while the month is
+        // attached; in this order, since the store deletes on a connection of its own.
         await blobs.remove(sha256, shelf);
+        await tx
+          .delete(tables.blobs)
+          .where(and(eq(tables.blobs.month, session.month), eq(tables.blobs.sha256, sha256)));
       }
     }
   });
-  const [sealed] = await drizzleOf(database)
-    .select(eventColumns)
-    .from(transcriptEvents)
-    .leftJoin(people, eq(people.id, transcriptEvents.sealedById))
-    .where(one)
-    .limit(1);
-  if (sealed === undefined) {
-    throw new TranscriptError("transcript.event_not_found");
-  }
-  return toEvent(sealed);
 }

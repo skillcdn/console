@@ -15,6 +15,7 @@ import {
   REMOVED_WAKE,
 } from "./db/queries/outsiders.js";
 import { findPerson } from "./db/queries/people.js";
+import { ensureMonths, putAwayMonths } from "./db/queries/transcript.js";
 import { workspaces } from "./db/schema.js";
 import { apiOf, bearer, boardOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
@@ -262,7 +263,7 @@ describe("a removal in pieces (ADR-0357)", () => {
     expect(sumOf(await eraseAll({ page: 5, callMs: 0 }))).toEqual(NOTHING);
     const [whole, ...more] = await eraseAll({});
     expect(more).toEqual([]);
-    expect(whole).toEqual({ ...NOTHING, more: false });
+    expect(whole).toEqual({ ...NOTHING, monthsAway: [], more: false });
   });
 
   it("looks at everything that would refuse it before anything is touched", async () => {
@@ -273,7 +274,7 @@ describe("a removal in pieces (ADR-0357)", () => {
       if ("refused" in answer) {
         throw new Error("refused");
       }
-      expect({ ...answer, cursor: "" }).toEqual({ ...NOTHING, more: true, cursor: "" });
+      expect(answer).toMatchObject({ ...NOTHING, monthsAway: [], more: true });
       cursor = answer.cursor;
       if (cursor === "words") {
         break;
@@ -326,7 +327,7 @@ describe("a removal in pieces (ADR-0357)", () => {
     expect(sumOf(await eraseAll(LEAST, first))).toEqual({ ...NOTHING, signals: 6 });
     // And past the last there is nothing.
     const last = "events.9999-12.ffffffff-ffff-4fff-bfff-ffffffffffff.1";
-    expect(await eraseAll(LEAST, last)).toEqual([{ ...NOTHING, more: false }]);
+    expect(await eraseAll(LEAST, last)).toEqual([{ ...NOTHING, monthsAway: [], more: false }]);
   });
 
   it("takes no place to go on from but one it answered", async () => {
@@ -335,6 +336,8 @@ describe("a removal in pieces (ADR-0357)", () => {
       "everything",
       "words.1",
       "wakes.1",
+      "words.2026-11",
+      "events.2026-11.",
       `wakes.${account("mira").id}`,
       `events.${account("mira").id}.1`,
       `events.2026-11.${account("mira").id}.99999999999`,
@@ -398,5 +401,157 @@ describe("a removal in pieces (ADR-0357)", () => {
     }
     expect(await removedOf("mira")).toEqual({ wakes: 0, events: 0 });
     expect(await removedOf("otis")).toEqual({ wakes: 3, events: 4 });
+  });
+});
+
+describe("the months of a transcript (ADR-0357)", () => {
+  const PARTS = ["events", "files", "blobs"] as const;
+  const PAST = "2026-02";
+  const LONG_AFTER = new Date("2100-01-01");
+  let now: string;
+  const named = (month: string, part = "events") => `${part}_${month.replace("-", "_")}`;
+  const sealedIn = async (month: string) =>
+    (
+      await raw(
+        `select count(*)::int as n from transcript.${named(month)} where sealed_at is not null and text = ''`,
+      )
+    ).rows[0]?.n;
+  /** The long texts a month keeps, by whom each names past its beginning. */
+  const textsIn = async (month: string) =>
+    (
+      await raw(
+        `select substring(convert_from(bytes, 'UTF8') from '(U0[A-Z0-9]+) wrote') as who from transcript.${named(month, "blobs")} order by 1`,
+      )
+    ).rows.map((row) => row.who);
+
+  // A second month, long past: what Mira's sessions hold, once more under another month.
+  beforeAll(async () => {
+    now = String((await raw("select max(month) as month from transcript.sessions")).rows[0]?.month);
+    await ensureMonths(h.database, [PAST]);
+    // Ended first: an account has one session open at a time, and a month with one open stays.
+    await raw(
+      "update transcript.sessions set ended_at = now(), ended = 'stopped' where ended_at is null",
+    );
+    const of = `select column_name as name from information_schema.columns where table_schema = 'transcript' and table_name = 'sessions' and column_name not in ('id', 'month')`;
+    const names = (await raw(of)).rows.map((row) => `"${row.name}"`).join(", ");
+    await raw(
+      `insert into transcript.sessions (id, month, ${names}) select md5(id::text)::uuid, '${PAST}', ${names} from transcript.sessions where person_id = '${account("mira").id}'`,
+    );
+  });
+  beforeEach(async () => {
+    const { id } = account("mira");
+    await raw(
+      `insert into transcript.events (month, session_id, n, person_id, kind, at, received_at, text, text_sha256, text_size, data, files)
+       select '${PAST}', md5(session_id::text)::uuid, n, person_id, kind, at, received_at, text, text_sha256, text_size, data, files from transcript.events where person_id = '${id}'`,
+    );
+    await raw(
+      `insert into transcript.blobs (month, sha256, size, bytes, created_at) select '${PAST}', sha256, size, bytes, created_at from transcript.blobs where month = '${now}'`,
+    );
+  });
+  /** Puts a month back with the database as it was, whatever a test did with its tables. */
+  const back = async (month: string) => {
+    for (const part of PARTS) {
+      await raw(`alter table if exists public.moved_${part} set schema transcript`);
+      await raw(`alter table if exists transcript.moved_${part} rename to ${named(month, part)}`);
+      const { rows } = await raw(
+        `select 1 from pg_inherits where inhrelid = 'transcript.${named(month, part)}'::regclass`,
+      );
+      if (rows.length === 0) {
+        await raw(
+          `alter table transcript.${part} attach partition transcript.${named(month, part)} for values in ('${month}')`,
+        );
+      }
+    }
+  };
+
+  it.each([
+    ["in one call", {}],
+    ["a page a call", LEAST],
+  ])(
+    "are read where the console put them away, detached and still in its database, long texts and all, %s",
+    async (_, bounds) => {
+      try {
+        // As the worker does by itself, some weeks after a month's last session.
+        expect(await putAwayMonths(h.database, { before: LONG_AFTER })).toEqual([PAST, now]);
+        expect((await raw("select 1 from transcript.events limit 1")).rows).toEqual([]);
+        const answers = await eraseAll(bounds);
+        expect(sumOf(answers)).toEqual({ words: 2, counts: 0, signals: 6, events: 12 });
+        expect(answers.flatMap((one) => one.monthsAway)).toEqual([]);
+        expect([await sealedIn(PAST), await sealedIn(now)]).toEqual([4, 8]);
+        // The bytes went with the seals, and another writer's stay.
+        expect(await textsIn(PAST)).toEqual(["U0VENDOR7"]);
+        expect(await textsIn(now)).toEqual(["U0VENDOR7"]);
+        expect(sumOf(await eraseAll({}))).toEqual(NOTHING);
+      } finally {
+        await back(PAST);
+        await back(now);
+      }
+    },
+  );
+
+  it("are read on where the worker puts one away in the middle of a removal", async () => {
+    try {
+      const went: OutsiderErased[] = [];
+      let cursor: string | undefined;
+      do {
+        const answer = await erase(LEAST, cursor);
+        if ("refused" in answer) {
+          throw new Error("refused");
+        }
+        went.push(answer);
+        cursor = answer.cursor;
+      } while (cursor !== undefined && sumOf(went).events < 2);
+      await putAwayMonths(h.database, { before: LONG_AFTER });
+      went.push(...(await eraseAll(LEAST, cursor)));
+      expect(sumOf(went).events).toBe(12);
+    } finally {
+      await back(PAST);
+      await back(now);
+    }
+  });
+
+  it("are read by whatever name their operator gave their tables, while they are attached", async () => {
+    try {
+      for (const part of PARTS) {
+        await raw(`alter table transcript.${named(PAST, part)} rename to moved_${part}`);
+      }
+      const answers = await eraseAll({});
+      expect(sumOf(answers)).toMatchObject({ events: 12 });
+      expect(answers.at(-1)?.monthsAway).toEqual([]);
+    } finally {
+      await back(PAST);
+    }
+  });
+
+  it("are named where they were moved out of the database, and every other is read", async () => {
+    try {
+      await putAwayMonths(h.database, { before: LONG_AFTER });
+      for (const part of PARTS) {
+        await raw(`alter table transcript.${named(PAST, part)} rename to moved_${part}`);
+        await raw(`alter table transcript.moved_${part} set schema public`);
+      }
+      const answers = await eraseAll(LEAST);
+      expect(sumOf(answers)).toEqual({ words: 2, counts: 0, signals: 6, events: 8 });
+      expect(new Set(answers.map((one) => one.monthsAway.join()))).toEqual(new Set([PAST]));
+      // And by a pass that finds nothing too.
+      expect(await eraseAll({})).toEqual([{ ...NOTHING, monthsAway: [PAST], more: false }]);
+    } finally {
+      await back(PAST);
+      await back(now);
+    }
+  });
+
+  it("are looked at for the asker's own record too, wherever they stand", async () => {
+    const { id } = account("mira");
+    await raw(`delete from agent_signals where person_id = '${id}'`);
+    await raw(`delete from transcript.events where person_id = '${id}' and month = '${now}'`);
+    try {
+      await putAwayMonths(h.database, { before: LONG_AFTER });
+      expect(await erase({}, undefined, id)).toEqual({ refused: "own" });
+      expect(await sealedIn(now)).toBe(0);
+    } finally {
+      await back(PAST);
+      await back(now);
+    }
   });
 });

@@ -47,7 +47,7 @@ const erase = (as: As, body: unknown = { source: "slack", writer: GUEST }) =>
 const erased = async (as: As, body?: unknown) =>
   restOutsiderErasedSchema.parse(await (await erase(as, body)).json());
 /** What a removal answers that read everything and found nothing. */
-const NOTHING = { words: 0, counts: 0, signals: 0, events: 0, more: false };
+const NOTHING = { words: 0, counts: 0, signals: 0, events: 0, monthsAway: [], more: false };
 
 let alice: string;
 let bob: string;
@@ -360,6 +360,7 @@ describe("removing what someone outside the workspace wrote (ADR-0354)", () => {
       counts: 1,
       signals: 3,
       events: 4,
+      monthsAway: [],
       more: false,
     });
 
@@ -491,6 +492,7 @@ describe("removing what someone outside the workspace wrote (ADR-0354)", () => {
       counts: 1,
       signals: 1,
       events: 0,
+      monthsAway: [],
       more: false,
     });
     expect((await get(alice, agentPath("otis", "signals"))).status).toBe(200);

@@ -1093,78 +1093,106 @@ export const transcriptSessions = transcript.table(
  * A sealed event keeps its number, its kind and its time, and who sealed it, when and why in
  * place of what it held.
  */
-export const transcriptEvents = transcript.table(
-  "events",
-  {
-    month: text().notNull(),
-    sessionId: uuid().notNull(),
-    n: integer().notNull(),
-    /** The agent account, so that a month read alone says whose each event is. */
-    personId: uuid().notNull(),
-    kind: text({ enum: TRANSCRIPT_KINDS }).notNull(),
-    /** When it happened, as the runner's clock had it; and when the console received it. */
-    at: instant().notNull(),
-    receivedAt: instant().notNull(),
-    text: text().notNull(),
-    /** The hash and the size of the whole text, where the row keeps its beginning alone. */
-    textSha256: text(),
-    textSize: integer(),
-    data: jsonb().$type<Record<string, string | number | boolean | null>>().notNull(),
-    /** The pictures of the block, as their uploads were kept. */
-    files: jsonb()
-      .$type<{ id: string; name: string; size: number; contentType: string; sha256: string }[]>()
-      .notNull(),
-    sealedAt: instant(),
-    sealedById: uuid(),
-    sealedReason: text(),
-    /**
-     * The digest of what the event held when it arrived (ADR-0090), a link of its session's
-     * chain: kept when the event is sealed, so that the chain holds over what was taken out.
-     */
-    digest: text(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.month, table.sessionId, table.n] }),
-    // Whether anything else of the month says the same long text, asked before its bytes go.
-    index("events_text_idx").on(table.textSha256).where(sql`${table.textSha256} is not null`),
-  ],
-);
+const eventsNamed = (name: "events") =>
+  transcript.table(
+    name,
+    {
+      month: text().notNull(),
+      sessionId: uuid().notNull(),
+      n: integer().notNull(),
+      /** The agent account, so that a month read alone says whose each event is. */
+      personId: uuid().notNull(),
+      kind: text({ enum: TRANSCRIPT_KINDS }).notNull(),
+      /** When it happened, as the runner's clock had it; and when the console received it. */
+      at: instant().notNull(),
+      receivedAt: instant().notNull(),
+      text: text().notNull(),
+      /** The hash and the size of the whole text, where the row keeps its beginning alone. */
+      textSha256: text(),
+      textSize: integer(),
+      data: jsonb().$type<Record<string, string | number | boolean | null>>().notNull(),
+      /** The pictures of the block, as their uploads were kept. */
+      files: jsonb()
+        .$type<{ id: string; name: string; size: number; contentType: string; sha256: string }[]>()
+        .notNull(),
+      sealedAt: instant(),
+      sealedById: uuid(),
+      sealedReason: text(),
+      /**
+       * The digest of what the event held when it arrived (ADR-0090), a link of its session's
+       * chain: kept when the event is sealed, so that the chain holds over what was taken out.
+       */
+      digest: text(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.month, table.sessionId, table.n] }),
+      // Whether anything else of the month says the same long text, asked before its bytes go.
+      index("events_text_idx").on(table.textSha256).where(sql`${table.textSha256} is not null`),
+    ],
+  );
+export const transcriptEvents = eventsNamed("events");
 
 /** A picture a session's runner handed in, before an event names it: of that session alone. */
-export const transcriptFiles = transcript.table(
-  "files",
-  {
-    month: text().notNull(),
-    id: uuid().notNull(),
-    sessionId: uuid().notNull(),
-    personId: uuid().notNull(),
-    name: text().notNull(),
-    size: integer().notNull(),
-    contentType: text().notNull(),
-    sha256: text().notNull(),
-    createdAt: instant().notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.month, table.id] }),
-    index("files_session_idx").on(table.month, table.sessionId, table.createdAt),
-  ],
-);
+const filesNamed = (name: "files") =>
+  transcript.table(
+    name,
+    {
+      month: text().notNull(),
+      id: uuid().notNull(),
+      sessionId: uuid().notNull(),
+      personId: uuid().notNull(),
+      name: text().notNull(),
+      size: integer().notNull(),
+      contentType: text().notNull(),
+      sha256: text().notNull(),
+      createdAt: instant().notNull(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.month, table.id] }),
+      index("files_session_idx").on(table.month, table.sessionId, table.createdAt),
+    ],
+  );
+export const transcriptFiles = filesNamed("files");
 
 /**
  * The bytes of a month of the transcript, where the store is the database's: the long texts and
  * the pictures, under their hash, apart from the board's files (`blobs`).
  */
-export const transcriptBlobs = transcript.table(
-  "blobs",
-  {
-    month: text().notNull(),
-    sha256: text().notNull(),
-    size: integer().notNull(),
-    bytes: bytea().notNull(),
-    createdAt: instant().notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.month, table.sha256] })],
-);
+const blobsNamed = (name: "blobs") =>
+  transcript.table(
+    name,
+    {
+      month: text().notNull(),
+      sha256: text().notNull(),
+      size: integer().notNull(),
+      bytes: bytea().notNull(),
+      createdAt: instant().notNull(),
+    },
+    (table) => [primaryKey({ columns: [table.month, table.sha256] })],
+  );
+export const transcriptBlobs = blobsNamed("blobs");
+
+/** The tables that hold the transcript of a month: those of every month together, or one month's own. */
+export interface TranscriptTables {
+  readonly events: typeof transcriptEvents;
+  readonly files: typeof transcriptFiles;
+  readonly blobs: typeof transcriptBlobs;
+}
+
+/**
+ * The tables of one month under the names they have of their own (`events_2026_11`), by which a
+ * month that was put away, detached and still in the database, is read and written as one that
+ * is attached is.
+ */
+export const transcriptTablesNamed = (names: {
+  readonly events: string;
+  readonly files: string;
+  readonly blobs: string;
+}): TranscriptTables => ({
+  events: eventsNamed(names.events as "events"),
+  files: filesNamed(names.files as "files"),
+  blobs: blobsNamed(names.blobs as "blobs"),
+});
 
 /**
  * A secret of an agent account's store (ADR-0087): a named value, sealed with the console's

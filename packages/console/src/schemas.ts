@@ -1687,6 +1687,8 @@ export const restOutsiderErasedSchema = z.object({
   counts: z.int().check(z.gte(0)),
   signals: z.int().check(z.gte(0)),
   events: z.int().check(z.gte(0)),
+  /** The months of the accounts' records whose tables are no longer in the console's database: not reached, as of a member erased. */
+  monthsAway: z.array(z.string()),
   more: z.boolean(),
   cursor: z.optional(z.string()),
 });

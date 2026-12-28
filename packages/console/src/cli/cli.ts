@@ -10801,7 +10801,7 @@ async function eraseWhole(
   client: Pick<ConsoleClient, "eraseOutsider">,
   whom: { readonly source: string; readonly writer: string },
   say: (line: string) => void,
-): Promise<OutsiderCounts> {
+): Promise<OutsiderCounts & Pick<RestOutsiderErased, "monthsAway">> {
   let all: OutsiderCounts = { words: 0, counts: 0, signals: 0, events: 0 };
   let cursor: string | undefined;
   for (;;) {
@@ -10823,7 +10823,7 @@ async function eraseWhole(
       events: all.events + part.events,
     };
     if (!part.more) {
-      return all;
+      return { ...all, monthsAway: part.monthsAway };
     }
     if (part.cursor === undefined || part.cursor === cursor) {
       throw new ApiError(

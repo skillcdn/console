@@ -1617,7 +1617,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         { person: person.id, ...counted, requestId: c.get("requestId") },
         "what someone outside the workspace wrote was removed",
       );
-      const body: RestOutsiderErased = erased;
+      const body: RestOutsiderErased = { ...erased, monthsAway: [...erased.monthsAway] };
       return c.json(body);
     } catch (error) {
       return failure(c, error);

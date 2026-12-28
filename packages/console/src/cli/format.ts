@@ -213,14 +213,22 @@ const outsiderCounted = (erased: OutsiderCounts): string => {
 export const formatOutsiderSoFar = (erased: OutsiderCounts): string =>
   `Removed so far: ${outsiderCounted(erased)}.`;
 
+/** The months of an erasure's records that whoever keeps them moved out of the console's database. */
+const monthsNotReached = (months: readonly string[]): string =>
+  months.length === 0
+    ? ""
+    : `\nThe records of ${months.join(", ")} are no longer in the console's database and were not reached: whoever keeps those months removes them there.`;
+
 /** What the console kept of someone outside the workspace, removed (ADR-0354): counts alone, never the account. Said once every wake and every event was read. */
-export function formatOutsiderErased(erased: OutsiderCounts): string {
+export function formatOutsiderErased(
+  erased: OutsiderCounts & Pick<RestOutsiderErased, "monthsAway">,
+): string {
   const read =
     "Every account's word of a writer, every wake of that source and every event of a transcript that the console's database holds was read";
   if (erased.words + erased.counts + erased.signals + erased.events === 0) {
-    return `Nothing of that account was found to remove. ${read}. What members wrote stays, where it names the account too.`;
+    return `Nothing of that account was found to remove. ${read}. What members wrote stays, where it names the account too.${monthsNotReached(erased.monthsAway)}`;
   }
-  return `Removed for good: ${outsiderCounted(erased)}. ${read}. What members wrote stays, where it names the account too. Each account's runner lets go of what it holds of them within two minutes, or, where it is off, once it runs again within two days; what one hands over meanwhile, the same command finds after. What the agent's product and the messenger keep, the console does not reach.`;
+  return `Removed for good: ${outsiderCounted(erased)}. ${read}. What members wrote stays, where it names the account too. Each account's runner lets go of what it holds of them within two minutes, or, where it is off, once it runs again within two days; what one hands over meanwhile, the same command finds after. What the agent's product and the messenger keep, the console does not reach.${monthsNotReached(erased.monthsAway)}`;
 }
 
 /**
@@ -237,10 +245,7 @@ export function formatErased(erased: RestErased): string {
             : `, and ${erased.sessionsLeft} of their conversation records ${erased.sessionsLeft === 1 ? "is" : "are"} left`
         }. The console goes on by itself until nothing is left. Ask again with that id to see how it stands.`
       : "";
-  const away =
-    erased.monthsAway.length === 0
-      ? ""
-      : `\nThe records of ${erased.monthsAway.join(", ")} are no longer in the console's database and were not reached: whoever keeps those months removes them there.`;
+  const away = monthsNotReached(erased.monthsAway);
   const names = erased.namesLeft
     ? "\nAnother member carries the same login or handle: what the console wrote that says that name without saying whose it is was left as written."
     : "";
