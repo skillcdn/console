@@ -32,7 +32,9 @@ Each begins a paragraph or a list item, and `pnpm check` reads them there.
 
 A change to what no release keeps, a component's props, a word of a page, a number a release tunes, carries none of the four: its entry says in plain words what is different.
 A floor of `compat.ts` raised to the version being made is one of the last two, or `pnpm check` refuses it.
-So is, in a patch, a name of a record under `surface/` that the last release was made with and that is gone.
+What goes under `Breaking:`, `Security:` or `Forced:` is named beside it, in `scripts/taken-away.json`, under this file's name:
+each name of a record under `surface/` that the last release was made with and that is gone, and each break of the REST contract, as `pnpm check` prints them.
+Until 0.9.0 is out there is no release to take anything from, and that list stays empty.
 A line that begins with the word of one of the four and is not the mark, `BREAKING CHANGE:` of a commit's footer or `**Deprecated**:` say, fails the check too, since it would be read as none: an entry about something else begins with another word.
 
 - **`Agent accounts:`** begins a paragraph or a list item that says what an agent account set up before the version does itself for it:

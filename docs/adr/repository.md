@@ -100,14 +100,15 @@ Rejected: a version set by hand over a line never published; reading whether an 
 a mark for a change to what is not covered, which every entry about a page would carry; refusing every break in a patch, where the mend of a fault must go.
 Spec: [versions.md](../specs/versions.md), "The changelog's marks" and "The line and the floors"; [stability.md](../specs/stability.md), "How it is held".
 
-## ADR-0342: What was released is the baseline, and a name gone from it needs a mark
+## ADR-0342: What was released is the baseline, and what goes from it is named with its changeset
 
 The step that versions a release writes the surface records (ADR-0340) and the two floors as they stand into `scripts/surface-baseline.json`, once a version, with a digest of the snapshot of the REST schemas it takes (ADR-0043).
-From 0.9.0 on `pnpm check` refuses a line of the baseline that a record no longer holds, and a floor above the baseline's, unless a pending changeset begins `Breaking:`, `Security:` or `Forced:`; a baseline that is not of the package's version is refused too.
+From 0.9.0 on `pnpm check` refuses a line of the baseline that a record no longer holds and a break of that contract, unless `scripts/taken-away.json` names it under a pending changeset that begins `Breaking:`, `Security:` or `Forced:`; and a snapshot, or a baseline, that is not the last release's.
+A name that is still there, or whose changeset is not pending or has no such mark, is refused too, and the step empties the list.
 So is a new line that asks for more, a key that must be there or a bound where there was none; a wider bound passes, and a line that takes all it took in another form is named with a sentence of why in `scripts/surface-widened.json`.
 What is added is written down at the next release, and kept from then on.
 Why: a record is written again by one command, so a name dropped in a patch passed every check with the record beside it, and people and agents push to `main` with nobody reading the diff first; what was released is the one thing a change cannot write anew.
-Rejected: the package of the last release from the registry, or a tag of it, which a check without a network or a history cannot read; asking which of the lines a changeset speaks of, which no form of an entry says for sure; a list of names that may go, which would be the mark a second time.
+Rejected: the package of the last release from the registry, or a tag of it, which a check without a network or a history cannot read; a mark alone, which while a line is adopted is pending for weeks and lets every other name go unseen; the lines in the changeset itself, which its readers would be handed.
 Spec: [stability.md](../specs/stability.md), "How it is held".
 
 ## ADR-0294: The package leads to the documentation of its own version, in its own files first

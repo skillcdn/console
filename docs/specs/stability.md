@@ -22,8 +22,8 @@ There is no pre-release suffix: `0.9.0` is a beta release, and `latest`, on npm 
 
 | Step | Example | What it may do to something covered |
 |---|---|---|
-| A patch | `0.9.1` to `0.9.2` | Nothing. It mends and it adds. |
-| A line's first release | `0.9.6` to `0.10.0` | It may take away what a release of the line before announced ([changing something covered](#changing-something-covered)), and nothing else. |
+| A patch | `0.9.1` to `0.9.2` | Nothing, but for [the two things that come sooner](#changing-something-covered). It mends and it adds. |
+| A line's first release | `0.9.6` to `0.10.0` | It may take away what a release of the line before announced ([changing something covered](#changing-something-covered)), and nothing else but for the same two. |
 
 A line begins when the console adopts SkillCDN's next one, and what SkillCDN itself keeps from one release to the next is [its own promise](https://github.com/skillcdn/skillcdn/blob/main/docs/specs/stability.md).
 
@@ -150,14 +150,19 @@ Two things come sooner than that.
   A test prints each from what the code declares and fails where the two differ; `pnpm surface:write` writes the records again.
 - **What was released is held to.**
   The step that versions a release writes the records and the two floors as they stand into `scripts/surface-baseline.json`, once a version, and from then on `pnpm check` refuses a line that release was made with and a record no longer holds,
-  whoever wrote the record again, unless a pending changeset begins `Breaking:`, `Security:` or `Forced:` ([ADR-0342](../adr/repository.md)).
+  whoever wrote the record again ([ADR-0342](../adr/repository.md)).
   The same goes for a new line that asks for more than was asked: a key that must be there now, or a bound where there was none.
+- **What goes is named, line by line.**
+  `scripts/taken-away.json` holds each line that goes under the pending changeset it goes with, which begins `Breaking:`, `Security:` or `Forced:`; the mark alone lets nothing go.
+  `pnpm check` refuses a line gone that is not named, one named that is still there, and a changeset named that is not pending or has no such mark; where it passes it prints what goes.
+  The step that versions the release empties the list.
   A bound that is wider passes, and what takes all it took in another form is said so in `scripts/surface-widened.json`, with a sentence of why that a person reads.
   0.9.0 is the first release so written down: before it there is none to hold anything to, and nothing is refused.
 - **What passes over the REST API** is every schema of the package, held to a snapshot both ways: what a side of an earlier release could no longer read or send fails `pnpm check` ([versions](versions.md#the-contract-held-to-a-snapshot)).
   So does what a request may say now and a console of an earlier release refuses, a key of an object that refuses the ones it does not know among it, unless it is written down that only a console that takes it is sent it.
   What `cloud` takes, of the two new drivers, is left out of both.
-  The step that versions a release takes the snapshot, and it is taken by hand only beside a changeset that begins `Breaking:`, `Security:` or `Forced:`.
+  What goes of it is named in `scripts/taken-away.json` as a line of a record is.
+  The step that versions a release takes the snapshot, and nobody by hand once 0.9.0 is out.
 - **The steps above** are held by `pnpm check` ([ADR-0341](../adr/repository.md)): a changeset that begins `Breaking:` is refused in a patch, and a line begins only in the change that adopts SkillCDN's next one, none skipped.
   From the release after 0.9.0 on such an entry names the release that announced it (`Announced in 0.9.4.`), one of the line before under which the changelog holds an entry that begins `Deprecated:`.
 - **The floors** of the command and the console stand where the last release had them, but for a line's first release: the rule of two lines raises them there to the first version of the line before, with no mark.
@@ -178,7 +183,7 @@ What no check reads, whoever reviews the change does:
 - **What a name means.**
   A record holds that an option is there; that it still does what it did is held by the tests of the thing, where they say it.
 - **What a mark speaks of.**
-  That a `Breaking:` entry is about the line that went, and that its announcement was about the same thing, no check can tell.
+  That the entry of a changeset is about the lines named under it, and that its announcement was about the same thing, no check can tell.
 - **What a schema refuses by a function of its own**, two fields that exclude each other say: no record and no snapshot holds it, only the tests of that schema.
 - **What a newer command says to an older console.**
   That it sends a new word of a request only to a console that takes it is a sentence somebody wrote; of a new word in a query there is not even that,

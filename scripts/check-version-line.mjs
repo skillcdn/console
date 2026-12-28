@@ -12,15 +12,16 @@
 // - the floors of the compat module stay within what the rule of two lines takes, and where the
 //   last release had them, unless a pending changeset says why one is raised;
 // - a line that the surface records held at the last release (scripts/surface-baseline.json)
-//   is still in them, and the snapshot of the REST schemas is the one that release took, unless
-//   a pending changeset says why it is gone, or why the snapshot is another.
+//   is still in them, unless scripts/taken-away.json names it under a pending changeset whose
+//   mark lets it go, and the snapshot of the REST schemas is the one that release took.
 //
 // Part of `pnpm check`. Reads the manifests, the lockfile, the pending changesets, the changelog,
 // the records and their baseline; no network, no history. With --record, which the step that
 // versions a release runs (`pnpm version-packages`) and nobody by hand, it writes the records
-// and the floors as they stand into the baseline, once a version. Before 0.9.0 is versioned there is no release to compare
-// with, and nothing of the records is refused. The rules are exported for their test,
-// scripts/check-version-line.test.mjs.
+// and the floors as they stand into the baseline, once a version, and empties the lists. Before
+// 0.9.0 is versioned there is no release to compare with, and nothing of the records is refused.
+// The rules are exported for their test, scripts/check-version-line.test.mjs; that the check asks
+// them is tested by scripts/release-checks.test.mjs, which runs it.
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import process from "node:process";
@@ -55,6 +56,13 @@ const SURFACES = ["packages/console/surface", "apps/console/surface"];
  * the baseline, and emptied by the step that writes it.
  */
 const WIDENED = "scripts/surface-widened.json";
+/**
+ * What a pending changeset takes away, by the changeset's file name: each line of the baseline
+ * that goes with it, each new line that asks for more than was asked, and each change to the
+ * REST contract that scripts/check-rest-compat.mjs refuses, as either check prints it. Emptied
+ * by the step that writes the baseline.
+ */
+export const TAKEN = "scripts/taken-away.json";
 /** The records as the last release left them, written by the step that versions a release. */
 const BASELINE = "scripts/surface-baseline.json";
 const RECORD = "node scripts/check-version-line.mjs --record";
@@ -75,6 +83,7 @@ const URGENT = ["Security:", "Forced:"];
 const TAKES_AWAY = ["Breaking:", ...URGENT];
 
 const read = (path) => JSON.parse(readFileSync(path, "utf8"));
+const listIn = (path) => (existsSync(path) ? read(path) : {});
 const linesOf = (text) => text.replaceAll("\r\n", "\n").split("\n");
 
 /** `major.minor` of a version, or of the lowest version a range admits (`^0.3.0`, `~0.3.0`, `>=0.3.0 <0.5`). */
@@ -574,27 +583,58 @@ export const digestOf = (text) =>
 
 /**
  * Whether the snapshot of the REST schemas is the one the last release took: taken again beside
- * a change that breaks something, it would hold the break for what was released. Another one
- * passes where a pending changeset takes something away.
+ * a change that breaks something, it would hold the break for what was released. What a change
+ * takes away of the contract is named instead (`TAKEN`).
  */
-export function snapshotProblems({ baseline, digest, version, changesets }) {
-  return baseline?.version !== version ||
-    baseline.rest === undefined ||
-    baseline.rest === digest ||
-    takesAway(changesets)
+export function snapshotProblems({ baseline, digest, version }) {
+  return baseline?.version !== version || baseline.rest === undefined || baseline.rest === digest
     ? []
     : [
-        `${SNAPSHOT} is not the one ${version} was released with, and no pending changeset begins \`Breaking:\`, \`Security:\` or \`Forced:\`: put it back as it was; the step that versions a release takes it, and nobody by hand but in a change that takes something away`,
+        `${SNAPSHOT} is not the one ${version} was released with: put it back as it was. The step that versions a release takes it, and nobody by hand; what a change takes away of the contract is named in ${TAKEN}`,
       ];
 }
 
-/** A few lines as a sentence shows them. */
-function shownOf(lines) {
-  const more = lines.length > 5 ? `, and ${lines.length - 5} more` : "";
-  return `${lines
-    .slice(0, 5)
-    .map((line) => `\`${line}\``)
-    .join(", ")}${more}`;
+/** Whether a line named as taken away is one of the REST contract, which scripts/check-rest-compat.mjs asks about: a schema's, or `*.` and the end of one, for a field that stands in several. */
+export const ofRest = (line) => /^(?:rest[A-Za-z]+Schema\b|\*\.)/.test(line);
+
+/** The lines named as taken away, each with the changeset it goes with. */
+export const namedIn = (taken) =>
+  new Map(
+    Object.entries(taken).flatMap(([name, lines]) =>
+      (Array.isArray(lines) ? lines : []).map((line) => [line, name]),
+    ),
+  );
+
+/**
+ * What is wrong with the list of what goes, whatever it names: a changeset that is not pending,
+ * one whose marks let nothing go, and one with no line under it.
+ */
+export function takenProblems({ taken, changesets }) {
+  return Object.entries(taken).flatMap(([name, lines]) => {
+    const changeset = changesets.find((one) => one.name === name);
+    if (changeset === undefined) {
+      return [`${TAKEN} names ${name}, which is no pending changeset in ${CHANGESETS}/`];
+    }
+    if (!takesAway([changeset])) {
+      return [
+        `${TAKEN} names what goes with ${name}, and ${CHANGESETS}/${name} begins none of its words with \`Breaking:\`, \`Security:\` or \`Forced:\`, which alone let something go (${PROMISE})`,
+      ];
+    }
+    const named = Array.isArray(lines) && lines.length > 0;
+    return named && lines.every((line) => typeof line === "string" && line.trim() !== "")
+      ? []
+      : [`${TAKEN} names no line under ${name}: a list of the lines that go with it, or no entry`];
+  });
+}
+
+/** Lines as the lists beside the baseline are written, one under the other, to be copied into one. */
+export const listed = (lines) => lines.map((line) => `\n    ${JSON.stringify(line)}`).join(",");
+
+/** What goes with which changeset, one under the other, for the last words of a check that passes. */
+export function goesWith(lines, named) {
+  const names = [...new Set(lines.map((line) => named.get(line)))].sort();
+  const what = lines.map((line) => `\n  - ${line}`).join("");
+  return `with ${names.join(", ")}:${what}`;
 }
 
 /**
@@ -602,54 +642,108 @@ function shownOf(lines) {
  * that release left it. A line of it that a record no longer holds is something a release keeps
  * taken away, or named anew, unless it was a bound that is wider now; and a new line that asks
  * for more than was asked, a variable that must be set, a bound where there was none, takes
- * something away as well. Both pass where a pending changeset says so, with `Breaking:`,
- * `Security:` or `Forced:`; which of the lines the changeset speaks of is not read here, and a
- * person reads that. `records` holds the names of each record as it stands, by its path;
- * `noted` the lines said to take all they took. Before the first version of the promise there
- * is no release to hold anything to.
+ * something away as well. Each passes where it is named, line by line, under the changeset it
+ * goes with (`takenProblems` holds that one to its mark): a mark alone lets nothing go, since it
+ * is pending for whatever else is changed meanwhile. Whether the changeset speaks of the line is
+ * not read here, and a person reads that. `records` holds the names of each record as it stands,
+ * by its path; `noted` the lines said to take all they took, `taken` those that go. Before the
+ * first version of the promise there is no release to hold anything to.
  */
-export function surfaceProblems({ baseline, records, version, changesets, noted = {} }) {
+export function surfaceProblems({ baseline, records, version, noted = {}, taken = {} }) {
   const from = baseline?.from ?? TOGETHER_FROM;
   if (compareVersions(version, from) < 0) {
-    return baseline?.version === undefined
-      ? []
-      : [
-          `${BASELINE} holds the records of ${baseline.version}, and ${PACKAGE} is ${version}, before ${from}: the step that versions a release writes them, and nothing before`,
-        ];
+    return [
+      ...(baseline?.version === undefined
+        ? []
+        : [
+            `${BASELINE} holds the records of ${baseline.version}, and ${PACKAGE} is ${version}, before ${from}: the step that versions a release writes them, and nothing before`,
+          ]),
+      ...(Object.keys(taken).length === 0
+        ? []
+        : [
+            `${TAKEN} names what goes, and no release before ${from} is written down for anything to go from: leave it empty until ${from} is out`,
+          ]),
+    ];
   }
   if (baseline?.version !== version) {
     return [
       `${BASELINE} holds the records of ${baseline?.version ?? "no release"}, and ${PACKAGE} is ${version}: the step that versions a release writes them (${RECORD}), and nobody by hand`,
     ];
   }
-  const said = takesAway(changesets);
-  const how = `What a release keeps is taken away, named anew or narrowed at a line's first release under \`Breaking:\`, announced a line ahead with \`Deprecated:\`, or at once under \`Security:\` or \`Forced:\` where it could not wait (${PROMISE}); no pending changeset says any of the three. \`pnpm surface:write\` writes a record again and does not make this pass`;
+  const how = `What a release keeps is taken away, named anew or narrowed at a line's first release under \`Breaking:\`, announced a line ahead with \`Deprecated:\`, or at once under \`Security:\` or \`Forced:\` where it could not wait (${PROMISE}). Each line that goes so is named in ${TAKEN}, under the file name of the pending changeset that says why. \`pnpm surface:write\` writes a record again and does not make this pass`;
   const problems = [];
-  const unused = new Set(Object.keys(noted));
-  for (const [path, lines] of Object.entries(baseline.records ?? {})) {
-    const now = new Set(records.get(path) ?? []);
-    const kept = new Set(lines);
-    const gone = lines.filter((line) => !now.has(line) && !widened(line, now));
-    for (const line of gone) unused.delete(line);
-    const lost = gone.filter((line) => !Object.hasOwn(noted, line));
-    if (lost.length > 0 && !said) {
+  const named = namedIn(taken);
+  const { changes, wider } = changesSince({ baseline, records, noted });
+  for (const { path, gone, asked } of changes) {
+    const lost = gone.filter((line) => !named.has(line));
+    if (lost.length > 0) {
       problems.push(
-        `${path} no longer holds ${lost.length === 1 ? "a line" : `${lost.length} lines`} that ${version} was released with (${shownOf(lost)}). ${how}: put the line back, keeping the name of before beside the new one; or, where what stands in its place takes all it took, say so in ${WIDENED}, the line with one sentence of why`,
+        `${path} no longer holds ${lost.length === 1 ? "a line" : `${lost.length} lines`} that ${version} was released with:${listed(lost)}\n  ${how}. Put the line back, keeping the name of before beside the new one; or, where what stands in its place takes all it took, say so in ${WIDENED}, the line with one sentence of why`,
       );
     }
-    const asked = [...now].filter((line) => !kept.has(line) && narrows(line, kept));
-    if (asked.length > 0 && !said) {
+    const more = asked.filter((line) => !named.has(line));
+    if (more.length > 0) {
       problems.push(
-        `${path} asks for more than ${version} did (${shownOf(asked)}): who has what that release took would be refused. ${how}: let the new one be left out, with what stood before as its default`,
+        `${path} asks for more than ${version} did, and who has what that release took would be refused:${listed(more)}\n  ${how}. Let the new one be left out, with what stood before as its default`,
       );
     }
   }
-  for (const line of unused) {
+  for (const line of Object.keys(noted).filter((one) => !wider.has(one))) {
     problems.push(
       `${WIDENED} names \`${line}\`, and no such line of ${version} is gone from its record: take the entry out`,
     );
   }
+  const goes = new Set(changes.flatMap(({ gone, asked }) => [...gone, ...asked]));
+  for (const [line, name] of named) {
+    if (!ofRest(line) && !goes.has(line)) {
+      problems.push(
+        `${TAKEN} names \`${line}\`, and no such line of ${version} is gone from its record, nor does a new one ask for more so: take it out from under ${name}`,
+      );
+    }
+  }
   return problems;
+}
+
+/**
+ * How the records differ from the baseline where it matters: of each, the lines gone and the new
+ * ones that ask for more; and of them all, the lines that something wider stands for, by what
+ * they say or by `noted`.
+ */
+function changesSince({ baseline, records, noted }) {
+  const wider = new Set();
+  const changes = [];
+  for (const [path, lines] of Object.entries(baseline.records ?? {})) {
+    const now = new Set(records.get(path) ?? []);
+    const kept = new Set(lines);
+    const gone = [];
+    for (const line of lines.filter((one) => !now.has(one))) {
+      if (Object.hasOwn(noted, line) || widened(line, now)) wider.add(line);
+      else gone.push(line);
+    }
+    const asked = [...now].filter((line) => !kept.has(line) && narrows(line, kept));
+    changes.push({ path, gone, asked });
+  }
+  return { changes, wider };
+}
+
+/** What a check that passes says of the records, as they are: held whole, held in a wider form, or but for what goes, line by line. */
+export function heldOf({ baseline, records, noted = {}, taken = {} }) {
+  if (baseline?.version === undefined) {
+    return `no release since ${baseline?.from ?? TOGETHER_FROM} to hold the records to yet`;
+  }
+  const { changes, wider } = changesSince({ baseline, records, noted });
+  const goes = changes.flatMap(({ gone, asked }) => [...gone, ...asked]);
+  const count = (number, one, many) => (number === 1 ? `1 line ${one}` : `${number} lines ${many}`);
+  const all = wider.size === 0 && goes.length === 0 ? "all that" : "what";
+  const form =
+    wider.size === 0
+      ? ""
+      : `, ${count(wider.size, "of it", "of it")} in a form that takes all it took`;
+  const but =
+    goes.length === 0
+      ? ""
+      : `, but for ${count(goes.length, "that goes", "that go")} ${goesWith(goes, namedIn(taken))}`;
+  return `the records hold ${all} ${baseline.version} was released with${form}${but}`;
 }
 
 /** The pending changesets, each as `changesetOf` reads it. */
@@ -699,6 +793,7 @@ function record() {
   }
   writeFileSync(BASELINE, text);
   writeFileSync(WIDENED, "{}\n");
+  writeFileSync(TAKEN, "{}\n");
   process.stdout.write(
     `version line: ${BASELINE} holds the ${Object.keys(records).length} records and the floors of ${version}\n`,
   );
@@ -794,12 +889,11 @@ function main() {
   problems.push(...announcementProblems({ changesets, version, next, releases }));
   problems.push(...floorProblems({ floors, version, next, changesets, was: baseline?.floors }));
   problems.push(...skippedProblems({ version, next, floors, releases }));
-  const noted = existsSync(WIDENED) ? read(WIDENED) : {};
-  problems.push(
-    ...surfaceProblems({ baseline, records: recordsNow(), version, changesets, noted }),
-  );
+  const [records, noted, taken] = [recordsNow(), listIn(WIDENED), listIn(TAKEN)];
+  problems.push(...surfaceProblems({ baseline, records, version, noted, taken }));
+  problems.push(...takenProblems({ taken, changesets }));
   const digest = digestOf(readFileSync(SNAPSHOT, "utf8"));
-  problems.push(...snapshotProblems({ baseline, digest, version, changesets }));
+  problems.push(...snapshotProblems({ baseline, digest, version }));
 
   if (problems.length > 0) {
     process.stderr.write(
@@ -809,10 +903,7 @@ function main() {
     process.exitCode = 1;
     return;
   }
-  const held =
-    baseline?.version === undefined
-      ? `no release since ${baseline?.from ?? TOGETHER_FROM} to hold the records to yet`
-      : `the records hold what ${baseline.version} was released with`;
+  const held = heldOf({ baseline, records, noted, taken });
   process.stdout.write(
     `version line: ${PACKAGE} ${version} on SkillCDN ${line}${adopting === undefined ? "" : ` (adopting it: a ${adopting} changeset is pending)`}, as ${declared
       .map((found) => `${found.name} ${found.spec}`)

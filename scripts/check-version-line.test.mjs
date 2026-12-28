@@ -17,15 +17,18 @@ const {
   digestOf,
   floorProblems,
   floorsOf,
+  heldOf,
   highestBump,
   lowestFloor,
   markProblems,
   namesOf,
   narrows,
   nextVersion,
+  ofRest,
   skippedProblems,
   snapshotProblems,
   surfaceProblems,
+  takenProblems,
   widened,
 } = check;
 
@@ -781,8 +784,8 @@ describe("what was released is the baseline", () => {
   ]);
   const kept = new Map(Object.entries(baseline.records));
   const patch = changeset("more.md", "patch", "A page shows more.");
-  const at = (records, changesets, version = "0.9.0") =>
-    surfaceProblems({ baseline, records, version, changesets });
+  const at = (records, version = "0.9.0", lists = {}) =>
+    surfaceProblems({ baseline, records, version, ...lists });
 
   it("reads of a record the lines that name something", () => {
     assert.deepEqual(
@@ -792,33 +795,92 @@ describe("what was released is the baseline", () => {
   });
 
   it("refuses, in a patch, a variable named anew, two exit codes changed and a capability gone, though each record was written again", () => {
-    const problems = at(changed, [patch]);
+    const problems = at(changed);
     assert.equal(problems.length, 3);
     assert.match(problems[0], /image\.txt no longer holds 2 lines that 0\.9\.0 was released with/);
-    assert.match(problems[0], /`exits 70 \(failure\)`, `RUN_ENDED_AFTER_HOURS`/);
-    assert.match(problems[1], /`console exits 3 \(waiting\)`/);
-    assert.match(problems[2], /plugin\.txt no longer holds a line .*`capability outbound:webrtc`/);
+    // As the list of what goes is written, to be copied into it.
+    assert.match(problems[0], /:\n {4}"exits 70 \(failure\)",\n {4}"RUN_ENDED_AFTER_HOURS"\n/);
+    assert.match(problems[1], /"console exits 3 \(waiting\)"/);
+    assert.match(
+      problems[2],
+      /plugin\.txt no longer holds a line .*\n {4}"capability outbound:webrtc"/,
+    );
     assert.match(
       problems[0],
       /`pnpm surface:write` writes a record again and does not make this pass/,
     );
-    assert.equal(at(changed, []).length, 3);
   });
 
   it("refuses each of the four by itself", () => {
     for (const [path, lines] of changed) {
-      assert.equal(at(new Map([...kept, [path, lines]]), [patch]).length, 1, path);
+      assert.equal(at(new Map([...kept, [path, lines]])).length, 1, path);
     }
   });
 
-  it("passes them where a pending changeset says why they are gone", () => {
+  it("passes those that are named, each with the changeset it goes with, and no other", () => {
+    const [gone, ...more] = [
+      "exits 70 (failure)",
+      "RUN_ENDED_AFTER_HOURS",
+      "console exits 3 (waiting)",
+      "capability outbound:webrtc",
+    ];
+    const named = (first, others) => ({ taken: { "a.md": first, "b.md": others } });
+    assert.deepEqual(at(changed, "0.9.0", named([gone], more)), []);
+    const left = at(changed, "0.9.0", named([gone], more.slice(1)));
+    assert.equal(left.length, 1);
+    assert.match(left[0], /image\.txt no longer holds a line .*\n {4}"RUN_ENDED_AFTER_HOURS"\n/);
+    // One that is still there, or was never, is named for nothing; one of the REST contract is the other check's.
+    const idle = at(
+      changed,
+      "0.9.0",
+      named([gone, "role api"], [...more, "restRunSchema.a: removed"]),
+    );
+    assert.equal(idle.length, 1);
+    assert.match(idle[0], /names `role api`, and no such line .* take it out from under a\.md/);
+    assert.deepEqual([ofRest("*.a: removed"), ofRest("./api restRunSchema")], [true, false]);
+  });
+
+  it("lets a line go with a pending changeset whose mark lets it, and with no other", () => {
+    const taken = { "why.md": ["role api"] };
+    const under = (words) =>
+      takenProblems({ taken, changesets: [changeset("why.md", "patch", words)] });
     for (const words of [
-      "Breaking: the image exits 75 where it exited 70. Announced in 0.9.0.",
-      "Security: the capability let a frame read what was not its own.",
-      "Forced: the product ended what the variable set.",
+      "Breaking: the image has no such role. Announced in 0.9.0.",
+      "Security: the role let a frame read what was not its own.",
+      "Forced: the product ended what the role did.",
     ]) {
-      assert.deepEqual(at(changed, [patch, changeset("why.md", "patch", words)]), [], words);
+      assert.deepEqual(under(words), [], words);
     }
+    for (const words of ["A page shows more.", "Deprecated: the role goes in 0.10.0."]) {
+      assert.match(under(words)[0], /why\.md begins none of its words with `Breaking:`/, words);
+    }
+    assert.match(takenProblems({ taken, changesets: [patch] })[0], /is no pending changeset/);
+    const said = changeset("why.md", "patch", "Forced: gone.");
+    for (const lines of [[], "role api", [""], [1]]) {
+      const problems = takenProblems({ taken: { "why.md": lines }, changesets: [said] });
+      assert.match(problems[0], /names no line under why\.md/, JSON.stringify(lines));
+    }
+    assert.deepEqual(takenProblems({ taken: {}, changesets: [] }), []);
+  });
+
+  it("says of the records what is so, and names each line that goes", () => {
+    const held = (records, lists = {}) => heldOf({ baseline, records, ...lists });
+    assert.equal(held(kept), "the records hold all that 0.9.0 was released with");
+    const without = new Map([...kept, [plugin, ["capability outbound:fetch"]]]);
+    assert.equal(
+      held(without, { noted: { "capability outbound:webrtc": "The other one takes it." } }),
+      "the records hold what 0.9.0 was released with, 1 line of it in a form that takes all it took",
+    );
+    const line = "capability outbound:webrtc";
+    const asks = new Map([...without, [image, [...baseline.records[image], "REGION (required)"]]]);
+    assert.equal(
+      held(asks, { taken: { "b.md": [line], "a.md": ["REGION (required)"] } }),
+      `the records hold what 0.9.0 was released with, but for 2 lines that go with a.md, b.md:\n  - REGION (required)\n  - ${line}`,
+    );
+    assert.equal(
+      heldOf({ baseline: { from: "0.9.0" }, records: kept }),
+      "no release since 0.9.0 to hold the records to yet",
+    );
   });
 
   it("passes what was added: a line, and a record that is new", () => {
@@ -827,8 +889,8 @@ describe("what was released is the baseline", () => {
       [command, [...baseline.records[command], "console work --all"]],
     ]);
     more.set("packages/console/surface/exports.txt", ["./api restTaskSchema"]);
-    assert.deepEqual(at(more, [patch]), []);
-    assert.deepEqual(at(kept, []), []);
+    assert.deepEqual(at(more), []);
+    assert.deepEqual(at(kept), []);
   });
 
   it("lets a bound be widened, and refuses one narrowed", () => {
@@ -837,6 +899,8 @@ describe("what was released is the baseline", () => {
     assert.equal(wider("a.json jobs at most 10 entries", ["a.json jobs at most 5 entries"]), false);
     assert.equal(wider("a.json after at least 5", ["a.json after at least 1"]), true);
     assert.equal(wider("a.json after at least 5", ["a.json after at least 9"]), false);
+    assert.equal(wider("a.json data above 5", ["a.json data above 0"]), true);
+    assert.equal(wider("a.json data above 0", ["a.json data above 5"]), false);
     // No longer set, with the key still there; and gone with its key.
     assert.equal(wider("a.json args[] at most 400 characters", ["a.json args"]), true);
     assert.equal(wider("a.json args[] at most 400 characters", ["a.json other"]), false);
@@ -889,13 +953,14 @@ describe("what was released is the baseline", () => {
 
   it("refuses a variable that must be set now, and a line noted to take all it took passes, once", () => {
     const more = new Map([...kept, [image, [...baseline.records[image], "REGION (required)"]]]);
-    const asked = at(more, [patch]);
+    const asked = at(more);
     assert.equal(asked.length, 1);
-    assert.match(asked[0], /asks for more than 0\.9\.0 did \(`REGION \(required\)`\)/);
+    assert.match(asked[0], /asks for more than 0\.9\.0 did.*\n {4}"REGION \(required\)"\n/);
+    assert.deepEqual(at(more, "0.9.0", { taken: { "why.md": ["REGION (required)"] } }), []);
 
     const other = new Map([...kept, [plugin, ["capability outbound:fetch"]]]);
     const noted = { "capability outbound:webrtc": "outbound:fetch takes what it took." };
-    const pass = { baseline, version: "0.9.0", changesets: [patch] };
+    const pass = { baseline, version: "0.9.0" };
     assert.deepEqual(surfaceProblems({ ...pass, records: other, noted }), []);
     const idle = surfaceProblems({ ...pass, records: kept, noted });
     assert.equal(idle.length, 1);
@@ -904,33 +969,36 @@ describe("what was released is the baseline", () => {
 
   it("refuses a record that is gone whole", () => {
     const without = new Map([...kept].filter(([path]) => path !== plugin));
-    const problems = at(without, [patch]);
+    const problems = at(without);
     assert.equal(problems.length, 1);
     assert.match(problems[0], /plugin\.txt no longer holds 2 lines/);
   });
 
   it("holds nothing before 0.9.0 is versioned, and refuses a baseline written before it", () => {
     const none = { from: "0.9.0" };
+    assert.deepEqual(surfaceProblems({ baseline: none, records: changed, version: "0.8.3" }), []);
     assert.deepEqual(
-      surfaceProblems({ baseline: none, records: changed, version: "0.8.3", changesets: [patch] }),
+      surfaceProblems({ baseline: undefined, records: changed, version: "0.8.3" }),
       [],
     );
-    assert.deepEqual(
-      surfaceProblems({ baseline: undefined, records: changed, version: "0.8.3", changesets: [] }),
-      [],
-    );
-    assert.equal(at(kept, [patch], "0.8.3").length, 1);
+    assert.equal(at(kept, "0.8.3").length, 1);
+    const early = {
+      baseline: none,
+      records: changed,
+      version: "0.8.3",
+      taken: { "a.md": ["PORT"] },
+    };
+    assert.match(surfaceProblems(early)[0], /leave it empty until 0\.9\.0 is out/);
   });
 
   it("refuses a baseline that is not of the package's version", () => {
-    const later = at(kept, [patch], "0.9.1");
+    const later = at(kept, "0.9.1");
     assert.equal(later.length, 1);
     assert.match(later[0], /holds the records of 0\.9\.0, and .* is 0\.9\.1/);
     const none = surfaceProblems({
       baseline: { from: "0.9.0" },
       records: kept,
       version: "0.9.0",
-      changesets: [],
     });
     assert.match(none[0], /holds the records of no release/);
   });
@@ -939,8 +1007,7 @@ describe("what was released is the baseline", () => {
 describe("the snapshot of the REST schemas", () => {
   const taken = digestOf('{"floors":{"client":"0.9.0"},"schemas":{"restTaskSchema":{}}}');
   const baseline = { from: "0.9.0", version: "0.9.4", rest: taken, records: {} };
-  const held = (digest, changesets = [], version = "0.9.4") =>
-    snapshotProblems({ baseline, digest, version, changesets });
+  const held = (digest, version = "0.9.4") => snapshotProblems({ baseline, digest, version });
 
   it("is the one the last release took, however its lines are set", () => {
     const same =
@@ -948,22 +1015,15 @@ describe("the snapshot of the REST schemas", () => {
     assert.deepEqual(held(digestOf(same)), []);
   });
 
-  it("is refused where it was taken again beside a change that says nothing goes", () => {
+  it("is refused where it was taken again, since a change names what goes of it instead", () => {
     const again = digestOf('{"floors":{"client":"0.9.0"},"schemas":{}}');
-    const patch = changesetOf("a.md", '---\n"@skillcdn/console": patch\n---\n\nA mend.\n');
-    assert.match(held(again, [patch])[0], /is not the one 0\.9\.4 was released with/);
-    for (const mark of ["Breaking:", "Security:", "Forced:"]) {
-      const said = changesetOf(
-        "b.md",
-        `---\n"@skillcdn/console": patch\n---\n\n${mark} what goes.\n`,
-      );
-      assert.deepEqual(held(again, [said]), [], mark);
-    }
+    assert.match(held(again)[0], /is not the one 0\.9\.4 was released with/);
+    assert.match(held(again)[0], /is named in scripts\/taken-away\.json/);
   });
 
   it("is of no release before the first that is written down", () => {
     const again = digestOf('{"schemas":{}}');
-    const none = { baseline: undefined, digest: again, version: "0.8.3", changesets: [] };
+    const none = { baseline: undefined, digest: again, version: "0.8.3" };
     assert.deepEqual(snapshotProblems(none), []);
   });
 });

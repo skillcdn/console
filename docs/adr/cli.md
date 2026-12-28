@@ -46,7 +46,7 @@ The contract between the command and the console is every REST schema of the pac
 The step that versions a release takes it, so what a patch added is held from that release on.
 `pnpm check` compares the schemas as built with it and fails on what breaks either way: what a command of before could no longer read or send, and what a console of before answers that this command no longer reads.
 A field more passes; a word, a `null`, a wider bound or a key of a strict object that a request gains fails, since a console of before refuses it, unless `scripts/rest-gains.json` says who sends it and to which console.
-By hand the snapshot is taken only beside a changeset that begins `Breaking:`, `Security:` or `Forced:`, and a snapshot that is not the last release's is refused without one.
+What breaks is named with its changeset (ADR-0342), and from 0.9.0 on nobody takes the snapshot by hand.
 What the check does not catch stays the author's care: a route or a field the command relies on, a rule a schema checks by a function, a change of meaning behind an unchanged shape.
 Why: nothing else holds the contract, so a break nobody saw ships as a patch and fails an agent's command after the deploy, on an answer it can report and cannot mend; and a command meets older consoles as a matter of course.
 Rejected: comparing TypeScript types, since what passes is JSON and the schemas are what both sides parse; a snapshot of example answers, one shape where a schema shows every one; failing on every change, additions included, which would be noise; a mark of the version each field came with, since the floors say the versions.

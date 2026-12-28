@@ -10,28 +10,32 @@
 //   It is taken away as docs/specs/stability.md says: the old way stays beside the new, a
 //   changeset that begins `Deprecated:` announces it, and it goes at a line's first release
 //   under `Breaking:`, with the floor at the release that announced it; under `Security:` or
-//   `Forced:` at once, where it could not wait.
+//   `Forced:` at once, where it could not wait. Each change that goes so is named, as this
+//   check prints it, in scripts/taken-away.json under that changeset.
 // - What a request gains and an older console refuses: a word in a closed list, a `null`, a
 //   wider bound, a field that may be left out now, a key of an object that refuses the ones it
 //   does not know. The console takes it from its next release on, and scripts/rest-gains.json
 //   says with one sentence who sends it, and to which console.
 //
 // What only adds passes: a new field of an answer, and one of a request that may be left out,
-// where a console of before passes over what it does not know. Before 0.9.0 is versioned no console is out that a
-// command of now works with, and what a request gains is not asked about.
+// where a console of before passes over what it does not know.
 //
 // The step that versions a release (`pnpm version-packages`) takes the snapshot, with --record,
-// so what a patch added is held from that release on. By hand it is taken with `pnpm
-// snapshot:rest`, --write, only in a change that takes something away, and is refused where no
-// pending changeset says so. Reads the built package, the snapshot and the pending changesets;
-// no network. The comparison is exported for its test, scripts/check-rest-compat.test.mjs, which
-// needs no build.
+// so what a patch added is held from that release on, and nobody takes it by hand. Before 0.9.0
+// is versioned the snapshot is of no release and no console is out that a command of now works
+// with: a change that breaks something takes it again with `pnpm snapshot:rest`, --write, beside
+// a changeset that says so, and what a request gains is not asked about. Reads the built package,
+// the snapshot, the lists and the pending changesets; no network. The comparison is exported for
+// its test, scripts/check-rest-compat.test.mjs, which needs no build; that the check asks it is
+// tested by scripts/release-checks.test.mjs, which runs it.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 // biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
-import { keeps, pendingChangesets, takesAway } from "./check-version-line.mjs";
+import * as line from "./check-version-line.mjs";
+
+const { goesWith, keeps, listed, namedIn, ofRest, pendingChangesets, TAKEN, takesAway } = line;
 
 const SNAPSHOT = "scripts/rest-schemas.snapshot.json";
 /**
@@ -477,6 +481,23 @@ export function gainProblems(gained, noted) {
   ];
 }
 
+/**
+ * What of a comparison's findings goes by its name, and what does not: the findings nobody named,
+ * those that are named, each with the changeset it goes with, and the names that fit no finding.
+ * One that begins `*.` names a field by the end of its line, in every schema it stands in.
+ */
+export function namedOf(found, taken) {
+  const names = [...namedIn(taken)].filter(([name]) => ofRest(name));
+  const fits = (name, line) =>
+    name === line || (name.startsWith("*.") && line.endsWith(name.slice(1)));
+  const of = (line) => names.find(([name]) => fits(name, line));
+  return {
+    unnamed: found.filter((line) => of(line) === undefined),
+    goes: new Map(found.flatMap((line) => (of(line) === undefined ? [] : [[line, of(line)[1]]]))),
+    idle: names.filter(([name]) => !found.some((line) => fits(name, line))),
+  };
+}
+
 const floorsOf = (taken) =>
   `console takes commands from ${taken.client}, command takes consoles from ${taken.console}`;
 
@@ -493,36 +514,35 @@ async function main() {
   };
   const current = { floors, schemas: contractOf(z, schemas) };
   const count = Object.keys(current.schemas).length;
+  // Before the first release that keeps its contract there is no console out that a command of
+  // now works with, and so none that would refuse it, and nothing to hold a change to.
+  const { version } = JSON.parse(readFileSync(`${PACKAGE}/package.json`, "utf8"));
+  const released = keeps(version);
 
   const recording = process.argv.includes("--record");
   if (recording || process.argv.includes("--write")) {
-    // By hand the snapshot is taken only where something goes, and a changeset says so: taken
-    // again beside any other change it would pass what the check is there to refuse.
-    if (!recording && existsSync(SNAPSHOT) && !takesAway(pendingChangesets())) {
+    // Taken by hand it would hold a break for what was released, and nobody would be shown it.
+    if (!recording && (released || !takesAway(pendingChangesets()))) {
       process.stderr.write(
-        `rest contract: the step that versions a release takes the snapshot, and nobody by hand but in a change that takes something away: at a line's first release under a changeset that begins \`Breaking:\`, or under \`Security:\` or \`Forced:\` where it could not wait (${PROMISE}). No pending changeset says any of the three, so ${SNAPSHOT} stays as it is\n`,
+        `rest contract: the step that versions a release takes the snapshot, and nobody by hand${released ? `: what a change takes away of the contract is named in ${TAKEN}, under the changeset that says why (${PROMISE})` : " but, before 0.9.0 is out, in a change that takes something away, and no pending changeset begins `Breaking:`, `Security:` or `Forced:`"}. ${SNAPSHOT} stays as it is\n`,
       );
       process.exit(1);
     }
     writeFileSync(SNAPSHOT, `${JSON.stringify(current, null, 2)}\n`);
     writeFileSync(GAINS, "{}\n");
     process.stdout.write(
-      `rest contract: ${count} schemas written to ${SNAPSHOT} at the floors (${floorsOf(floors)})${recording ? "" : `; by hand, for what a pending changeset takes away. The step that versions the release takes it again: nobody does ahead of it`}\n`,
+      `rest contract: ${count} schemas written to ${SNAPSHOT} at the floors (${floorsOf(floors)})\n`,
     );
     process.exit(0);
   }
 
   if (!existsSync(SNAPSHOT)) {
-    process.stderr.write(`rest contract: no snapshot at ${SNAPSHOT}; take it with ${RETAKE}\n`);
-    process.exit(1);
-  }
-  const snapshot = JSON.parse(readFileSync(SNAPSHOT, "utf8"));
-  if (!same(snapshot.floors, floors)) {
     process.stderr.write(
-      `rest contract: the floors moved (${floorsOf(snapshot.floors)} -> ${floorsOf(floors)}) in ${COMPAT}: the snapshot is of the contract at the old floors. Take it again in the same change: ${RETAKE}\n`,
+      `rest contract: no snapshot at ${SNAPSHOT}: put it back as the last release took it\n`,
     );
     process.exit(1);
   }
+  const snapshot = JSON.parse(readFileSync(SNAPSHOT, "utf8"));
   const differs = [];
   const more = [];
   for (const [name, before] of Object.entries(snapshot.schemas)) {
@@ -535,28 +555,33 @@ async function main() {
   }
   const found = ofThePromise(differs);
   const gained = ofThePromise(more);
-  const shown = (lines) => lines.map((line) => `  - ${line}`).join("\n");
-  if (found.length > 0) {
+  const listIn = (path) => (existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {});
+  const { unnamed, goes, idle } = namedOf(found, released ? listIn(TAKEN) : {});
+  if (unnamed.length > 0) {
+    const last = released
+      ? `The change that takes it away names it in ${TAKEN}, under the file name of the pending changeset that says why, as it stands above; one that begins \`*.\` names a field by the end of its line, in every schema it stands in.`
+      : `Until 0.9.0 is out the change that takes it away takes the snapshot again: ${RETAKE}.`;
     process.stderr.write(
-      `rest contract: ${found.length} change(s) break what passes between the command and the console:\n${shown(found)}\nWhat a release keeps of the REST API goes as ${PROMISE} says. Keep the old way beside the new, and announce it in a changeset that begins \`Deprecated:\`. Take it away at a line's first release, under \`Breaking:\`, with the floor of the side it breaks for at the release that announced it: in ${COMPAT}, CLIENT_POLICY.atLeast for what an older command cannot read or send, CONSOLE_AT_LEAST for what the command needs of the console. Only what cannot wait goes at once, under \`Security:\` or \`Forced:\`. The change that takes it away takes the snapshot again: ${RETAKE}. A field an answer gains is read as optional, and breaks nothing.\n`,
+      `rest contract: ${unnamed.length} change(s) break what passes between the command and the console:${listed(unnamed)}\nWhat a release keeps of the REST API goes as ${PROMISE} says. Keep the old way beside the new, and announce it in a changeset that begins \`Deprecated:\`. Take it away at a line's first release, under \`Breaking:\`, with the floor of the side it breaks for at the release that announced it: in ${COMPAT}, CLIENT_POLICY.atLeast for what an older command cannot read or send, CONSOLE_AT_LEAST for what the command needs of the console. Only what cannot wait goes at once, under \`Security:\` or \`Forced:\`. ${last} A field an answer gains is read as optional, and breaks nothing.\n`,
     );
   }
-  // Before the first release that keeps its contract there is no console out that a command of
-  // now works with, and so none that would refuse it.
-  const { version } = JSON.parse(readFileSync(`${PACKAGE}/package.json`, "utf8"));
-  const released = keeps(version);
-  const noted = existsSync(GAINS) ? JSON.parse(readFileSync(GAINS, "utf8")) : {};
+  for (const [name, changeset] of idle) {
+    process.stderr.write(
+      `rest contract: ${TAKEN} names \`${name}\`, and nothing of the contract changed so: take it out from under ${changeset}\n`,
+    );
+  }
+  const noted = listIn(GAINS);
   const unsaid = released ? gainProblems(gained, noted) : [];
   if (unsaid.length > 0) {
     process.stderr.write(
-      `rest contract: ${unsaid.length} thing(s) a request may say now that a console of before refuses:\n${shown(unsaid)}\nA command works with the consoles of its own line and of the lines next to it (ADR-0038), those that do not know this change among them. So the console takes it from its next release on, and nothing sends it to one of before: ${GAINS} says so, the line above as the key and one sentence of who sends it, and to which console. A command sends it by the version every answer names (\`console-version\`), or to every console once each it works with takes it, which is where CONSOLE_AT_LEAST in ${COMPAT} is a release that did.\n`,
+      `rest contract: ${unsaid.length} thing(s) a request may say now that a console of before refuses:${listed(unsaid)}\nA command works with the consoles of its own line and of the lines next to it (ADR-0038), those that do not know this change among them. So the console takes it from its next release on, and nothing sends it to one of before: ${GAINS} says so, the line above as the key and one sentence of who sends it, and to which console. A command sends it by the version every answer names (\`console-version\`), or to every console once each it works with takes it, which is where CONSOLE_AT_LEAST in ${COMPAT} is a release that did.\n`,
     );
   }
-  if (found.length > 0 || unsaid.length > 0) {
+  if (unnamed.length > 0 || idle.length > 0 || unsaid.length > 0) {
     process.exit(1);
   }
   process.stdout.write(
-    `rest contract: ${count} schemas, within the snapshot at the floors (${floorsOf(floors)})${released && gained.length > 0 ? `; ${gained.length} thing(s) a request gained, each with who sends it` : ""}\n`,
+    `rest contract: ${count} schemas, within the snapshot at the floors (${floorsOf(floors)})${released && gained.length > 0 ? `; ${gained.length} thing(s) a request gained, each with who sends it` : ""}${goes.size === 0 ? "" : `, but for ${goes.size === 1 ? "1 change that goes" : `${goes.size} changes that go`} ${goesWith([...goes.keys()], goes)}`}\n`,
   );
 }
 

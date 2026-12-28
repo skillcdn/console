@@ -8,6 +8,7 @@ Read this page before you write a changeset, work beside another agent, land a p
 A changeset is `patch` within a line of SkillCDN; `minor` only to adopt the next line of SkillCDN; never `major` while the major is 0 ([ADR-0034](../adr/repository.md)).
 A patch takes away nothing a release keeps ([stability.md](../specs/stability.md)): what goes is announced with an entry that begins `Deprecated:` and taken away in a line's first release with one that begins `Breaking:` and names the release that announced it, which `pnpm check` refuses in a patch;
 `Security:` and `Forced:` begin what could not wait.
+What goes under any of the three is named, line by line as `pnpm check` prints it, in `scripts/taken-away.json` under the changeset's file name ([ADR-0342](../adr/repository.md)); before 0.9.0 is out nothing is held and nothing is named.
 What an agent account set up before must do itself for the version is a paragraph or a list item there that begins `Agent accounts:`, written to the account, what is to be done first and whole and what explains it after,
 in a paragraph that begins `Why:` ([ADR-0205](../adr/runner.md)),
 which its runner hands it after the update ([ADR-0187](../adr/runner.md)).
