@@ -31,7 +31,7 @@ Some commands need more than their row:
   Keeps the time zone on the login, as `whoami` does.
   Needs no project.
 - `workspace public [--sign-in-note <line|none>] [--sign-in-link <https address|none>] [--contact <line|none>] [--policy-link <https address|none>]`:
-  what the workspace says to whoever is not in ([The workspace](../rest/workspace.md#patch-apiv1workspace)), changed only in what the flags say, `none` taking one away, and printed as its two lines, `none` for what is not said; a form of its own, since anyone reads what it sets.
+  what the workspace says to whoever is not in ([The workspace](../rest/workspace.md#patch-apiv1workspace)), changed only in what the flags say, `none` or a blank taking one away, as an emptied field of the settings' form does, and printed as its two lines, `none` for what is not said; a form of its own, since anyone reads what it sets.
   An address the rule does not take, or a line with nothing in it a reader sees or with a character that hides, as the one that joins an emoji from several does, is a misuse said before anything is sent, by the rule the console refuses it with.
   Nothing the command was given is printed back, in a flag or as a stray word beside the flags, since an address may hold a password.
 - `workspace edit [--people-visibility <everyone|shared-projects>] [--week-start <auto|monday|sunday>] [--time-zone <zone|none>] [--language <en|ko|none>] [--handle <name|none>] [--domain <domain|none>] [--service <role>=<kind|none>[,<parameter>=<value>]...]...`:

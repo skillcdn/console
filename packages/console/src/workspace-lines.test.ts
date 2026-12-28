@@ -22,6 +22,11 @@ const TAKEN = [
   "https://sub-domain.chat.example/#top",
   "https://192.0.2.7/join",
   "https://한국.example/가입",
+  // Letters of any script, with the marks that belong to them: an accent, a vowel, a tone.
+  "https://e\u0301cole.example/",
+  "https://\u0939\u093f\u0928\u094d\u0926\u0940.example/",
+  // A letter that looks like a slash or a dot is a letter: the rule tells no look-alike.
+  "https://chat.example\u30cejoin.example/",
 ];
 
 /** Addresses it refuses, each with why. */
@@ -35,14 +40,14 @@ const REFUSED: readonly (readonly [string, string])[] = [
   ["https://", "no host"],
   [
     "https://github.com\u2044login.evil.example/",
-    "a look-alike of a slash, which reads as a path and is a host",
+    "a sign drawn like a slash, which reads as a path and is a host",
   ],
   ["https:///chat.example/join", "a third slash, which a browser drops"],
   ["https:////chat.example/join", "a fourth"],
   ["https:/chat.example/join", "one slash"],
   ["https://%67ithub.com/", "a % in the host, which a browser reads as another letter"],
   ["https://chat%2eexample/", "a % for a dot"],
-  ["https://chat\uff0eexample/", "a look-alike of a dot"],
+  ["https://chat\uff0eexample/", "a sign drawn like a dot"],
   ["https://chat\u3002example/", "another"],
   ["https://chat_room.example/", "an underscore, no character of a host"],
   ["https://[2001:db8::1]/", "a host that is no name"],
@@ -93,6 +98,7 @@ const HIDDEN: readonly (readonly [string, string])[] = [
   ["Ask \ufe0f Dana", "a variation selector after a space"],
   ["Ask\ufe0f Dana", "a variation selector after a letter"],
   ["Ask \u2764\ufe0f\ufe0f", "a second variation selector"],
+  ["Ask\ud83dDana", "half of a pair, which is no character"],
 ];
 
 /** Words with nothing in them a reader sees. */

@@ -27,7 +27,8 @@ const WRITTEN = /^https:\/\/([^/?#\s\\]+)(?:[/?#][^\s\\]*)?$/i;
 /**
  * A host written plainly, with a port or none: letters, digits and the marks that join them,
  * hyphens and dots. So no `%`, which a browser reads as another character; no `@`, which makes
- * what stands before it a user; and nothing that only looks like a slash or a dot.
+ * what stands before it a user; and no other sign or punctuation. A letter is one of any script,
+ * whatever it looks like: one that looks like a slash, as some do, is a letter and is taken.
  */
 const HOST = /^[\p{L}\p{N}\p{M}.-]+(?::\d{1,5})?$/u;
 
@@ -35,9 +36,10 @@ const HOST = /^[\p{L}\p{N}\p{M}.-]+(?::\d{1,5})?$/u;
  * The address as a link's, where it is one the console takes and its pages show; nothing for
  * anything else. What is refused: any scheme but `https`; more or fewer than two slashes after
  * it; a host with a character that is no letter, digit, joining mark, hyphen or dot, a `%` and
- * a look-alike of a slash or a dot among them; a user or a password before the host, which
+ * the signs drawn like a slash or a dot among them; a user or a password before the host, which
  * would be shown to anyone; a space, a backslash, and a character a reader does not see. It
- * does not tell a name written in another script that looks like a known one.
+ * tells no look-alike: a letter of any script is taken, one that looks like a slash or like
+ * another letter too, so a host may read as a name it is not.
  */
 export function outsideHref(address: string | null | undefined): string | undefined {
   if (

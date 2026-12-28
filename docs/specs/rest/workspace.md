@@ -46,8 +46,9 @@ A line is one line of up to `MAX_WORKSPACE_LINE_LENGTH` characters, kept trimmed
 none of the code points the package forbids in any text, and no character a reader does not see, a filler, a soft hyphen, a tag character, a mark that turns the writing, a joiner or a tab, but for a space between words, of any width, and a variation selector where every text takes one ([rest.md](../rest.md)).
 An emoji joined from several holds a joiner and is not taken; a plain one is.
 An address is one over `https` of up to `MAX_URL_LENGTH`: `https://`, two slashes and no more, then a host written in letters, digits, combining marks, hyphens and dots, with a port where it has one, then the rest.
-Refused in it: a space, a backslash, a character a reader does not see, a user or a password before the host, which anyone would be shown, and in the host a `%` and every other sign, a look-alike of a slash or of a dot among them.
-The rule does not tell a name written in another script that looks like a known one. `null` takes a line or an address away.
+Refused in it: a space, a backslash, a character a reader does not see, a user or a password before the host, which anyone would be shown, and in the host a `%` and every other sign or punctuation.
+Letters of any script are taken, a letter that looks like a slash or like another letter among them: the rule tells no look-alike, and an administrator is the one who vouches for the address.
+`null` takes a line or an address away, and an empty text is refused (`request.invalid`); the settings' form and `console workspace public` send `null` for a blank.
 Two functions of the package say what is taken and what the pages show (`outsideHref` and `publicWordsProblem` in `workspace-lines.ts`), which the schema of this request, the settings' form and `console workspace public` all ask, so that the three cannot differ and no address is kept that no page shows.
 One that does not read is `request.invalid`, with a message that names the field, and nothing of the patch is kept.
 The workspace answers the four, `null` for none, on `GET /api/v1/me` to anyone, nobody signed in among them, since they are written for whoever is not in.

@@ -985,7 +985,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         synopsis: "What the workspace says to whoever is not in, for an administrator.",
         about: [
           "Changes what the workspace says to whoever is not in, only in what the flags say, for an administrator. Anyone reads these, signed in or not: they are shown as text and as a link, never as markup.",
-          "--sign-in-note: one line for whoever cannot sign in, how to ask to be let in say, shown under the sign-in page's words of who may sign in and to an account that was refused; --sign-in-link the address it leads to.\n--contact: whom to ask about what the console keeps, in a line; --policy-link the address of a policy of your own. Both are shown on the page of what the console keeps, /kept.\nnone takes one away. Nothing set shows nothing: the pages are as they were.",
+          "--sign-in-note: one line for whoever cannot sign in, how to ask to be let in say, shown under the sign-in page's words of who may sign in and to an account that was refused; --sign-in-link the address it leads to.\n--contact: whom to ask about what the console keeps, in a line; --policy-link the address of a policy of your own. Both are shown on the page of what the console keeps, /kept.\nnone or a blank takes one away. Nothing set shows nothing: the pages are as they were.",
         ].join("\n\n"),
         limits: [
           `a line: at most ${MAX_WORKSPACE_LINE_LENGTH} characters`,

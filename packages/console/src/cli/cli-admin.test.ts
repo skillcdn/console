@@ -582,6 +582,18 @@ describe("configuring, as the person", () => {
         "",
       ].join("\n"),
     );
+    // A blank takes one away as well, as an emptied field of the settings' form does.
+    await cli([
+      "workspace",
+      "public",
+      "--sign-in-note",
+      "",
+      "--contact",
+      "  ",
+      "--policy-link",
+      " ",
+    ]);
+    expect(calls.at(-1)?.body).toEqual({ signInNote: null, contact: null, policyLink: null });
     await refuses("workspace public", "Say what to change: --sign-in-note");
     // What no page would show is refused before anything is sent, by the rule the console
     // refuses it with, and an address is not printed back: it may hold a password.

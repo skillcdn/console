@@ -10746,7 +10746,10 @@ const workspace: Command = async (args, io) => {
     }
     const said = Object.entries(WORKSPACE_PUBLIC).flatMap(([flag, field]) => {
       const value = text(values, flag);
-      return value === undefined ? [] : [[field, value === "none" ? null : value] as const];
+      // `none` takes a line away, and so does a blank, as an emptied field of the settings' form does.
+      return value === undefined
+        ? []
+        : [[field, value === "none" || value.trim() === "" ? null : value] as const];
     });
     if (said.length === 0) {
       throw misuse(`Say what to change: ${WORKSPACE_PUBLIC_FLAGS}`);
