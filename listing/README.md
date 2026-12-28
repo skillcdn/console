@@ -143,7 +143,8 @@ The form lists the address's tools and its one prompt as they are synced from th
   and the ZIP holds what the portable manifest names and nothing git does not track, the same bytes each time, each member's own header saying what the ZIP's directory says of it.
 - The checks of words in that test, of what a description says, of a price and of a promise of work, are a net of known forms and not a proof.
   An offer in a form it has not met passes, and so does a sentence that says a thing of something else in words near a form.
-  A true sentence it refuses is reworded, or its form is added to the test with a row in its table: to `SAYS` for a description, to `PRICES` for a price, to `PROMISES` for a promise of work.
+  A true sentence it refuses is reworded, or the test is changed, with a row for the sentence.
+  `SAYS`, of a description, holds what is taken: its form is added there. `PRICES` and `PROMISES` hold what is refused: the form that refuses it is narrowed, and its row goes into the table of what names no price or of what is no promise.
   Each of the three says so where it refuses.
   So a person reads a listing's words before they are submitted.
 - `claude plugin validate listing/plugin --profile directory`, where Claude Code is installed: its own reading of the manifest and the files, and a part of what its directory checks; `claude plugin validate .` reads the marketplace.
