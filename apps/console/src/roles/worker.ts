@@ -12,13 +12,13 @@ import { TranscriptArchivist } from "../jobs/transcript-archivist.js";
 import type { Logger } from "../logger.js";
 import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
 import { organizationPackOf } from "../skills.js";
+import { shutdownSignal, untilStopped } from "../stop.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 import {
   blobStoreOf,
   ORGANIZATION_SYNC_INTERVAL_MS,
   organizationOf,
   pluginsOf,
-  shutdownSignal,
   startPluginStreams,
   workspaceResolver,
 } from "./api.js";
@@ -42,13 +42,17 @@ const RUN_CLOSE_INTERVAL_MS = 15 * 60_000;
  * run; each is interruptible: a pass that a signal cuts short is the next one's work. Resolves
  * when the process has shut down cleanly.
  */
-export async function runWorker(config: Config, logger: Logger): Promise<void> {
-  // Listened for before anything is built: a signal that comes while the first sweeps run is
-  // kept until they are done. Asked for after them, it was lost, since the first process of a
-  // container ignores a signal nobody listens for, and the worker was killed at its stop timeout.
-  const stopped = shutdownSignal();
+export async function runWorker(
+  config: Config,
+  logger: Logger,
+  stopped: Promise<string> = shutdownSignal(),
+): Promise<void> {
+  // `stopped` is what the entry point listened for before this module was loaded (stop.ts): a
+  // signal that comes while the modules load or the first sweeps run is kept until they are
+  // done. The wait holds the process, which the jobs' timers do not: a worker whose database is
+  // away at its start stays, and each job tries again at its next pass.
   const unit = await buildWorkerUnit(config, logger);
-  const signal = await stopped;
+  const signal = await untilStopped(stopped);
   logger.info({ signal }, "shutting down");
   await unit.close();
   logger.info("shutdown complete");

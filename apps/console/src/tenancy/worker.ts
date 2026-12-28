@@ -9,8 +9,8 @@ import { getSchemaStatus, latestMigration } from "../db/migrate.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
-import { shutdownSignal } from "../roles/api.js";
 import { buildWorkerUnit, type WorkerUnit } from "../roles/worker.js";
+import { shutdownSignal, untilStopped } from "../stop.js";
 import { APP_NAME } from "../version.js";
 import { openRegistry, type WorkspaceRegistry } from "./registry.js";
 import { atMost, severalAtATime } from "./several.js";
@@ -392,12 +392,16 @@ export async function startWorkspacesWorker(
  * The `worker` role where the deployment names a control database: the work above, until the
  * platform stops the container. Resolves when the process has shut down cleanly.
  */
-export async function runWorkspacesWorker(config: WorkspacesConfig, logger: Logger): Promise<void> {
-  // Listened for before anything is opened, as the role over one database does: a signal that
-  // comes while it starts is kept, where the first process of a container would lose it.
-  const stopped = shutdownSignal();
+export async function runWorkspacesWorker(
+  config: WorkspacesConfig,
+  logger: Logger,
+  stopped: Promise<string> = shutdownSignal(),
+): Promise<void> {
+  // `stopped` is what the entry point listened for before this module was loaded, as for the
+  // role over one database (stop.ts): a signal that comes while it starts is kept, and the wait
+  // holds the process where no database answers yet.
   const worker = await startWorkspacesWorker({ config, logger });
-  const signal = await stopped;
+  const signal = await untilStopped(stopped);
   logger.info({ signal }, "shutting down");
   await worker.close();
   logger.info("shutdown complete");

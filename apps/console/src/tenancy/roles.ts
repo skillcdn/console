@@ -156,6 +156,8 @@ export async function runWorkspacesRole(
   logger: Logger,
   role: Role,
   args: readonly string[],
+  /** What the entry point heard of a stop signal (stop.ts), for a role that runs until then. */
+  stopped?: Promise<string>,
 ): Promise<WorkspacesRoleAnswer> {
   if (role === "migrate") {
     const flag = workspaceFlag(args);
@@ -187,7 +189,7 @@ export async function runWorkspacesRole(
   if (role === "worker") {
     // Loaded here, as each role loads its own graph: `migrate` does not pay for the jobs.
     const { runWorkspacesWorker } = await import("./worker.js");
-    await runWorkspacesWorker(config, logger);
+    await runWorkspacesWorker(config, logger, stopped);
     return { left: 0 };
   }
   if (role === "verify") {

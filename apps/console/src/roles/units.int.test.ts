@@ -1,3 +1,4 @@
+import { createServer } from "node:net";
 import process from "node:process";
 import { REST_ROUTES, restMeSchema } from "@skillcdn/console/api";
 import { Client } from "pg";
@@ -6,8 +7,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type Config, loadConfig } from "../config/config.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
 import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
-import { type ApiUnit, buildApiUnit } from "./api.js";
-import { buildWorkerUnit } from "./worker.js";
+import { type ApiUnit, buildApiUnit, runApi } from "./api.js";
+import { buildWorkerUnit, runWorker } from "./worker.js";
 
 // Two units in one process (ADR-0360), each over a database of its own: what the `api` and the
 // `worker` roles build for a workspace, built twice, both used, and one closed while the other
@@ -134,6 +135,60 @@ describe("two units of the worker role in one process", () => {
     } finally {
       await other.close();
     }
+    await vi.waitFor(async () => expect(await sessionsAt(globex)).toEqual([]), 10_000);
+  });
+});
+
+describe("a role that was told to stop before its modules were loaded", () => {
+  /** A logger whose lines are kept, each by what it says. */
+  const kept = () => {
+    const said: string[] = [];
+    const logger = pino(
+      { level: "info" },
+      { write: (line: string) => void said.push(String(JSON.parse(line).msg)) },
+    );
+    return { logger, said };
+  };
+
+  /** A port of this machine that nothing listens on. */
+  const freePort = (): Promise<number> =>
+    new Promise((resolve, reject) => {
+      const probe = createServer();
+      probe.once("error", reject);
+      probe.listen(0, "127.0.0.1", () => {
+        const address = probe.address();
+        probe.close(() =>
+          resolve(typeof address === "object" && address !== null ? address.port : 0),
+        );
+      });
+    });
+
+  it("ends the worker once its first passes ran, with every connection it opened closed", async () => {
+    const { logger, said } = kept();
+    // The entry point listens before it loads the role, and hands on what it heard (stop.ts).
+    await runWorker(
+      loadConfig({ DATABASE_URL: acme.connectionString, WORKSPACE_NAME: "Acme" }),
+      logger,
+      Promise.resolve("SIGTERM"),
+    );
+    expect(said.slice(-2)).toEqual(["shutting down", "shutdown complete"]);
+    await vi.waitFor(async () => expect(await sessionsAt(acme)).toEqual([]), 10_000);
+  });
+
+  it("ends the api once it listens, with every connection it opened closed", async () => {
+    const { logger, said } = kept();
+    await runApi(
+      loadConfig({
+        DATABASE_URL: globex.connectionString,
+        WORKSPACE_NAME: "Globex",
+        HOST: "127.0.0.1",
+        PORT: String(await freePort()),
+      }),
+      logger,
+      Promise.resolve("SIGINT"),
+    );
+    expect(said).toContain("api listening");
+    expect(said.slice(-2)).toEqual(["shutting down", "shutdown complete"]);
     await vi.waitFor(async () => expect(await sessionsAt(globex)).toEqual([]), 10_000);
   });
 });

@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
-import process from "node:process";
 import { type ClientPolicy, MAX_FILE_BYTES, MAX_TOKENS_PER_PERSON } from "@skillcdn/console/api";
 import { loadWebRoot, type WebRoot, WebRootError } from "@skillcdn/console/web";
 import type { Hono } from "hono";
@@ -62,6 +61,7 @@ import type { PackConnector, PackSource } from "../ports/skill-source.js";
 import type { WorkspaceDirectory } from "../ports/workspace-directory.js";
 import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
 import { organizationPackOf, Skills, type SkillsConfig } from "../skills.js";
+import { shutdownSignal, untilStopped } from "../stop.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 import {
   type MemberReadingJobs,
@@ -485,14 +485,6 @@ export async function blobStoreOf(
   return store;
 }
 
-/** Resolves on the first of the signals a platform stops a container with. */
-export function shutdownSignal(): Promise<string> {
-  return new Promise((resolve) => {
-    process.once("SIGTERM", () => resolve("SIGTERM"));
-    process.once("SIGINT", () => resolve("SIGINT"));
-  });
-}
-
 /**
  * What a process makes once and hands each unit it builds (ADR-0360), so that a unit reads no
  * disk and starts no thread another has already.
@@ -768,10 +760,13 @@ async function checkSkillsDirectory(config: Config, logger: Logger): Promise<voi
  * its one database, serves HTTP, and owns shutdown. Resolves when the process has shut down
  * cleanly.
  */
-export async function runApi(config: Config, logger: Logger): Promise<void> {
-  // Listened for before anything is built, as the worker does: a signal that comes while the
-  // role still starts ends it once it has started, where it was lost.
-  const stopped = shutdownSignal();
+export async function runApi(
+  config: Config,
+  logger: Logger,
+  stopped: Promise<string> = shutdownSignal(),
+): Promise<void> {
+  // `stopped` is what the entry point listened for before this module was loaded (stop.ts): a
+  // signal that comes while the role still starts ends it once it has started.
   const web = await webRootOf(config, logger);
   await checkSkillsDirectory(config, logger);
   const unit = await buildApiUnit(config, logger, { web });
@@ -793,7 +788,7 @@ export async function runApi(config: Config, logger: Logger): Promise<void> {
     "api listening",
   );
 
-  const signal = await stopped;
+  const signal = await untilStopped(stopped);
   logger.info({ signal }, "shutting down");
   // Readiness fails from here on; the feed lets its streams go, the listener stops accepting,
   // requests in flight finish.

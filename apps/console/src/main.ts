@@ -2,6 +2,7 @@ import process from "node:process";
 import { ConfigError, holdsWorkspaces, loadDeployment } from "./config/config.js";
 import { createLogger } from "./logger.js";
 import { migrateStep, ROLES, type Role, selectRole } from "./roles.js";
+import { shutdownSignal } from "./stop.js";
 
 // The one entry point of the image: the first argument selects the role (ADR-0002). Exit
 // codes, which the image keeps: 64 for a usage error, 78 for invalid configuration, 70 for an
@@ -14,6 +15,11 @@ const EXIT_CONFIG = 78;
 const EXIT_FAILURE = 70;
 
 async function run(role: Role, args: readonly string[]): Promise<void> {
+  // The roles that run until they are stopped are listened for here, before anything of theirs
+  // is loaded, and are handed what was heard (stop.ts): the first process of a container
+  // ignores a signal nobody listens for, and one that came in a role's first moments was lost.
+  // The other roles end by themselves, and a signal ends them as it ends any process.
+  const stopped = role === "api" || role === "worker" ? shutdownSignal() : undefined;
   let config: ReturnType<typeof loadDeployment>;
   try {
     config = loadDeployment();
@@ -30,7 +36,7 @@ async function run(role: Role, args: readonly string[]): Promise<void> {
     if (holdsWorkspaces(config)) {
       // A control database in place of the one database (ADR-0363): the roles' own steps over it.
       const { runWorkspacesRole } = await import("./tenancy/roles.js");
-      const answered = await runWorkspacesRole(config, logger, role, args);
+      const answered = await runWorkspacesRole(config, logger, role, args, stopped);
       if ("usage" in answered) {
         process.stderr.write(`usage: ${answered.usage}\n`);
         process.exitCode = EXIT_USAGE;
@@ -49,10 +55,10 @@ async function run(role: Role, args: readonly string[]): Promise<void> {
     // Each role loads its own dependency graph, so `migrate` does not pay for the HTTP stack.
     if (role === "api") {
       const { runApi } = await import("./roles/api.js");
-      await runApi(config, logger);
+      await runApi(config, logger, stopped);
     } else if (role === "worker") {
       const { runWorker } = await import("./roles/worker.js");
-      await runWorker(config, logger);
+      await runWorker(config, logger, stopped);
     } else if (role === "admin") {
       const { runAdmin } = await import("./roles/admin.js");
       const answered = await runAdmin(config, args);
