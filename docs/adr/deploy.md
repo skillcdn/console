@@ -109,3 +109,13 @@ Why: nobody can sign in to a console just installed until a person fills a form 
 Rejected: a first administrator let in without a provider on the loopback, where a request through a proxy on the machine arrives too; one GitHub App of the project's for every installation, which every console would depend on; the registration served by the console before a provider is set, where whoever reaches it first names its provider;
 a command of `console` for it, which is the board's client, while a console's host need not have Node.js.
 Spec: [deploy/README.md](../../deploy/README.md), "Installing with the script"; [SKILL.md](../../skills/trying-a-console/SKILL.md), "Trying the console on one computer".
+
+## ADR-0343: A release is published only from a commit whose checks passed, which it waits for
+
+The release workflow starts on the same push as the checks, and before it packs anything it asks for the checks' run of that commit and waits for the verdict: success alone lets it go on, and a run that failed, was cancelled or did not end in time ends the release.
+On `main` every commit's checks run to their end in a group of their own, and the release's runs go one at a time, in the order of the pushes, none dropped.
+The pull request that bumps the version waits for nothing, since it publishes nothing.
+Why: every push to `main` may ship, and the two workflows started side by side, so a release could be published while the checks of its commit failed, or after the next push had cancelled them.
+Rejected: the checks as jobs of the release workflow, which runs them twice on every push from two lists to keep equal;
+starting the release when the checks end (`workflow_run`), which runs as the head of the default branch and not as the commit that was checked; a required check on `main`, which ends the direct pushes the agreement has for now; cancelling the checks of an older commit of `main`, which leaves the commit a release is made from without a verdict.
+Spec: [deploy/README.md](../../deploy/README.md), "Building a release".

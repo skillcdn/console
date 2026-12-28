@@ -13,13 +13,15 @@ A deployment's own registry, pipeline, infrastructure definitions, DNS, TLS and 
 | [`install.sh`](install.sh) | Makes the smallest install on one host: the settings file with a database password of its own making, the image of the release, written there by its digest, `compose.yaml` brought up and waited for ([Installing with the script](#installing-with-the-script)). With `--offline`, from a bundle and nothing else; with `--verify`, only on an image the release workflow built ([Verifying a release](#verifying-a-release)). |
 | [`bundle.sh`](bundle.sh) | Makes the bundle an installation without internet is made from: the images, these files, the command for the agents' machines, and the digest of every file ([An installation without internet](#an-installation-without-internet)). With `--verify`, only of an image the release workflow built. |
 | [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Lint, build, typecheck, tests (integration tests run against a PostgreSQL service container), a secret scan, and an image build that is then exercised |
-| [`../.github/workflows/release.yml`](../.github/workflows/release.yml) | Versions and publishes `@skillcdn/console` from the pending changesets: a pull request that bumps the version and the changelog, and, once it is merged, a publish through the registry's trusted publishing, with provenance and no stored secret ([ADR-0007](../docs/adr/repository.md)); the version's major and minor are SkillCDN's ([ADR-0034](../docs/adr/repository.md)). |
+| [`../.github/workflows/release.yml`](../.github/workflows/release.yml) | Versions and publishes `@skillcdn/console` from the pending changesets: a pull request that bumps the version and the changelog, and, once it is merged and the checks of that commit passed, a publish through the registry's trusted publishing, with provenance and no stored secret ([ADR-0007](../docs/adr/repository.md)); the version's major and minor are SkillCDN's ([ADR-0034](../docs/adr/repository.md)). |
 
-One file needs more than its row:
+Two files need more than their rows:
 
 - [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml): exit codes, `migrate`, readiness, the page, the license and the console's own pack in the image, non-root user, clean shutdown, and then a bundle made of that image and the smallest install brought up from it with nothing fetched, and refused where the bundle's digests are missing, a file differs or a verified image is asked for.
   It needs no secrets.
-- [`../.github/workflows/release.yml`](../.github/workflows/release.yml): Then the image of that release, built from the same commit and pushed to this repository's own container registry with the token of its job ([Building a release](#building-a-release)), and attested as built by this workflow ([Verifying a release](#verifying-a-release)).
+  On `main` every commit has a run of its own, which no later push cancels, since a release waits for the run of its commit; on any other ref a newer push cancels the run before it ([ADR-0343](../docs/adr/deploy.md)).
+- [`../.github/workflows/release.yml`](../.github/workflows/release.yml): It publishes only from a commit whose checks passed, which it waits for ([Building a release](#building-a-release)).
+  Then the image of that release, built from the same commit and pushed to this repository's own container registry with the token of its job ([Building a release](#building-a-release)), and attested as built by this workflow ([Verifying a release](#verifying-a-release)).
 
 ## The image
 
@@ -702,6 +704,12 @@ The check is of the console's image alone; the database's image is another proje
 The package carries a provenance attestation of the same kind, made by the registry's trusted publishing ([ADR-0007](../docs/adr/repository.md)): the page of a version on the registry shows the commit and the run it was built from, and `npm audit signatures` checks it for what a project installed.
 
 ## Building a release
+
+Nothing is published from a commit whose checks did not pass ([ADR-0343](../docs/adr/deploy.md)).
+The release workflow starts on the same push as CI does, and before it packs anything a job of it asks for the CI run of that commit and waits, up to 45 minutes (`scripts/await-checks.mjs`): it goes on where that run ended in success, and ends the release where the run failed, was cancelled or did not end in time.
+The newest run of the commit counts, and its newest attempt: where a run failed for a reason outside the change, run its failed jobs again (`gh run rerun <run id> --failed`), and then those of the release's run.
+The runs of the release workflow go one at a time, in the order of the pushes, and none is dropped while another waits for its checks.
+The pull request that bumps the version waits for nothing, since it publishes nothing.
 
 CI builds the image on every change and exercises it, and publishes nothing.
 The release workflow does, once the package of a release is published ([ADR-0092](../docs/adr/deploy.md)):

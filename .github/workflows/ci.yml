@@ -5,9 +5,13 @@ on:
   push:
     branches: [main]
 
+# Every push to main may ship, so every commit of main gets a verdict of its own, which a release
+# waits for (ADR-0343). Its group is its own: in a group shared by a branch a newer push cancels
+# the run before it, and a run that only waits is cancelled whatever `cancel-in-progress` says.
+# On any other ref the newest push is the only one that matters.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # Least privilege. CI never needs secrets, so pull requests from forks are safe to run.
 permissions:

@@ -8,15 +8,21 @@ name: Release
 # built from the same commit and pushed to this repository's own container registry with the
 # token of its job (ADR-0092): no stored secret there either, and nothing of any deployment. The
 # image is attested as built by this workflow, signed with the short-lived identity of a job of
-# its own, so that whoever installs it can check where it came from (ADR-0249).
+# its own, so that whoever installs it can check where it came from (ADR-0249). Nothing is
+# published from a commit whose checks did not pass: this workflow starts on the same push as
+# they do, and waits for their verdict before it packs (ADR-0343). The pull request that bumps
+# the version waits for nothing: it publishes nothing.
 
 on:
   push:
     branches: [main]
 
+# One run at a time, in the order of the pushes, and each of them runs: without the queue, a run
+# that waits its turn is cancelled by the next push, and a release that waits for its checks
+# holds the turn for as long as they take.
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  queue: max
 
 # Nothing by default; each job declares what it needs.
 permissions: {}
@@ -67,9 +73,32 @@ jobs:
           commit-message: "chore(repo): version packages"
           pr-title: "chore(repo): version packages"
 
+  # The checks run as a workflow of their own, on the same push. A run of theirs that failed, was
+  # cancelled or did not end in time ends this job, and nothing below it runs: the checks are run
+  # again, and then this job, which goes by the newest run of the commit.
+  checks:
+    name: The checks of this commit
+    needs: mode
+    if: needs.mode.outputs.mode == 'publish'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      actions: read # the run of the checks on this commit
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: node scripts/await-checks.mjs --workflow ci.yml --minutes 45
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
   pack:
     name: Build and pack
-    needs: mode
+    needs: [mode, checks]
     if: needs.mode.outputs.mode == 'publish'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
