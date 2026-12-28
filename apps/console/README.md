@@ -324,7 +324,7 @@ Whom a request is made as is part of what a test of a permission says, so it is 
 - `src/roles/units.int.test.ts` builds two units of the `api` role and two of the `worker` role in one process, each over a database of its own ([ADR-0360](../../docs/adr/workspaces.md)):
   both answer from their own database, one is closed while the other serves, and the server holds no session at the closed one's database; a unit that cannot be built ends the pool it made.
 - `src/tenancy/provision.int.test.ts` makes workspaces at a real server as a control database's role that is no superuser ([ADR-0364](../../docs/adr/workspaces.md)):
-  the role and the database under one name drawn at random, every right read by the server's superuser, the role of one workspace refused at another's database and at the control database, which makes no role of its own;
+  the role and the database under one name drawn at random, every right read by the server's superuser, the role of one workspace refused at another's database and at the control database, which makes no role of its own and lets nobody into its own database;
   its database copied from `template0` while another's role sits at `template1`, and read the moment it is there, closed until `PUBLIC` holds nothing on it;
   a making that stops, left `making` and finished by the same words, under a corrected login too, which is then the one listed; two at once, of which one makes; the deployment's own host refused;
   a server it is refused at, a superuser's role among them; and the words `admin workspace list` and `check`, the check finding each thing undone, a role the registry does not name let in among them.
@@ -756,7 +756,7 @@ Where a deployment holds several workspaces ([ADR-0363](../../docs/adr/workspace
 | `operator_audit` | What an operator did: the act, the workspace it was done to, how it ended (`done`, `refused`, `failed`) and names and counts of it (`detail`). Written once. | `(at)`, `(workspace_id, at)` |
 | `meta` | A fact of the deployment by its key: the board's schema a rollout is bringing every workspace to (`schema_target`). | `key` |
 
-- `workspaces`: `database_name` is the workspace's database and the role that owns it, one name for both, `cw_` and sixteen hexadecimal digits drawn at random ([ADR-0364](../../docs/adr/workspaces.md)).
+- `workspaces`: `database_name` is the workspace's database and the role that signs in to it, one name for both, the control database's role owning the database, `cw_` and sixteen hexadecimal digits drawn at random ([ADR-0364](../../docs/adr/workspaces.md)).
   `database_password_sealed` is the role's password and `secret_sealed` the workspace's own secret, each sealed under the deployment's secret for a purpose of its own; `secret_previous_sealed` is the one it had before while a rotation of its own lasts, and `database_url_sealed` the whole address of a database kept elsewhere, which nothing writes yet.
   `blob_prefix` is what every key of its files begins with in the bucket, `w/` and its id.
   `state` is `making` until everything of it was made and read back, then `active`; `suspended` and `deleting` are set by nothing yet.

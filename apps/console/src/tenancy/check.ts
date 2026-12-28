@@ -85,7 +85,7 @@ export async function checkWorkspaces(
         `${row.slug} is half made, and served to nobody: admin workspace new with its name finishes it`,
       );
       // What a making never leaves, whatever step it stopped at.
-      const left = databaseAmiss(databases.get(row.databaseName), row.databaseName, true);
+      const left = databaseAmiss(databases.get(row.databaseName), server.user, true);
       if (left !== undefined) {
         amiss.push(`${row.slug}: ${left}`);
       }
@@ -95,7 +95,7 @@ export async function checkWorkspaces(
       // Kept at another server, whose catalogue this role does not read.
       notes.push(`${row.slug} keeps its database elsewhere: its rights are not read from here`);
     } else {
-      for (const one of await workspaceAmiss(control, row.databaseName)) {
+      for (const one of await workspaceAmiss(control, server, row.databaseName)) {
         amiss.push(`${row.slug}: ${one}`);
       }
       // No part of what keeps one workspace from another, and so a thing to know: the setting
@@ -142,21 +142,19 @@ export async function checkWorkspaces(
   const slugOf = new Map(rows.map((row) => [row.databaseName, row.slug]));
   for (const pair of await strayConnects(control, server, names)) {
     const whose = slugOf.get(pair.role);
-    const where =
-      pair.database === server.database ? undefined : (slugOf.get(pair.database) ?? pair.database);
-    if (whose !== undefined) {
+    if (pair.database === server.database) {
       amiss.push(
-        where === undefined
-          ? `${whose}: its role may connect to the control database`
-          : `${whose}: its role may connect to the database of ${where}`,
+        whose === undefined
+          ? `the role ${saidNames([pair.role])} may connect to the control database`
+          : `${whose}: its role may connect to the control database`,
       );
     } else {
-      // A role the registry does not name: whatever made it, it is let in where nobody but the
-      // database's own role is.
+      // The breach is the database's that lets it in, whoever is let in: a role the registry
+      // does not name, or another workspace's, which can do nothing about it.
       amiss.push(
-        where === undefined
-          ? `the role ${saidNames([pair.role])} may connect to the control database`
-          : `${where}: the role ${saidNames([pair.role])} may connect to its database`,
+        `${slugOf.get(pair.database) ?? pair.database}: ${
+          whose === undefined ? `the role ${saidNames([pair.role])}` : `the role of ${whose}`
+        } may connect to its database`,
       );
     }
   }

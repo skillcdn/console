@@ -23,7 +23,6 @@ import { readSchemaTarget } from "../db/control/meta.js";
 import {
   findWorkspaceRow,
   insertWorkspaceRow,
-  listWorkspaceRows,
   markWorkspaceMade,
   newWorkspaceId,
   reviseUnmadeWorkspace,
@@ -38,19 +37,21 @@ import { frontDoorHostOf } from "./host.js";
 import {
   drawWorkspaceKeys,
   openDatabasePassword,
+  ownerDatabaseUrl,
   type Random,
   workspaceDatabaseUrl,
 } from "./keys.js";
 
 // The making of a workspace (ADR-0364): a role and a database of its own at the control
-// database's server, carrying one name drawn at random, the database closed to every other role
-// of the server, the board's schema in it, and its first administrator listed. Nothing is taken
-// for done because its statement passed: PostgreSQL only warns of a grant or a revoke it could
-// not make, so every right is read back from the catalogue, and a workspace stays `making`, and
-// is served to nobody, until all of it holds. A run that stopped anywhere is finished by running
-// it again: every step brings a thing to what it must be, whoever ran it last. A workspace is
-// made by the build whose schema the deployment's rollout brings every workspace to (ADR-0369),
-// and by no other: one made at another version would be one no rollout looks at again.
+// database's server, carrying one name drawn at random, the database the control database's
+// role's and closed to every role of the server but the workspace's, the board's schema in it,
+// and its first administrator listed. Nothing is taken for done because its statement passed:
+// PostgreSQL only warns of a grant or a revoke it could not make, so every right is read back
+// from the catalogue, and a workspace stays `making`, and is served to nobody, until all of it
+// holds. A run that stopped anywhere is finished by running it again: every step brings a thing
+// to what it must be, whoever ran it last. A workspace is made by the build whose schema the
+// deployment's rollout brings every workspace to (ADR-0369), and by no other: one made at another
+// version would be one no rollout looks at again.
 
 /** What a workspace is asked to be made with; each already read at the edge (`tenancy/admin.ts`). */
 export interface NewWorkspace {
@@ -207,20 +208,29 @@ function roleAmiss(
 }
 
 /**
- * What must hold of a workspace's database, or what does not. One still being made may not be
- * there yet, and takes no connection until `PUBLIC` holds nothing on it: of that one, only what
- * a making never leaves is amiss.
+ * What must hold of a workspace's database, or what does not: it is `owner`'s, the control
+ * database's role, since whoever owns a database lets in whom they like, and the workspace's own
+ * role holds nothing on it that it could give away. One still being made may not be there yet,
+ * and takes no connection until `PUBLIC` holds nothing on it: of that one, only what a making
+ * never leaves is amiss.
  */
 export function databaseAmiss(
   database: DatabaseRights | undefined,
-  name: string,
+  owner: string,
   making = false,
 ): string | undefined {
   if (database === undefined) {
     return making ? undefined : "its database is not there";
   }
   const amiss = [
-    database.owner === name ? undefined : "is another role's",
+    database.owner === owner
+      ? undefined
+      : database.owner === database.name
+        ? "belongs to its own role, which may let anyone in"
+        : `belongs to the role ${saidNames([database.owner])}, not to the control database's`,
+    database.owner !== database.name && database.ownRoleGrants
+      ? "may be opened to others by its own role"
+      : undefined,
     database.publicConnects && (database.allowsConnections || !making)
       ? "is open to every role of the server"
       : undefined,
@@ -236,6 +246,7 @@ export function databaseAmiss(
  */
 export async function workspaceAmiss(
   control: ControlDatabase,
+  server: Pick<ControlServer, "user">,
   name: string,
   connections?: number,
 ): Promise<string[]> {
@@ -243,21 +254,22 @@ export async function workspaceAmiss(
   const database = (await readDatabases(control)).get(name);
   return [
     roleAmiss(role, connections),
-    // Whoever may become the role acts as the owner of its database.
+    // Whoever may become the role opens its database, and reads it, as it does.
     role !== undefined && role.setBy.length > 0
       ? `${role.setBy.length} other roles may act as its role`
       : undefined,
-    databaseAmiss(database, name),
+    databaseAmiss(database, server.user),
   ].filter((one) => one !== undefined);
 }
 
 /**
- * Who may connect where they must not: at a workspace's database, anyone but its own role; at
- * the control database, anyone but its owner and the role that asks. Read from what each
- * database keeps of who is let in (`readLetIn`), so that a role the registry does not name, one
- * a workspace's role made while it could or one that holds what a workspace's role holds, is
- * found as another workspace's role is. Each pair is a breach of the separation, whatever gave
- * it. `PUBLIC` is no pair: `workspaceAmiss` and `controlClosed` say it.
+ * Who may connect where they must not: at a workspace's database, anyone but its own role and
+ * the one that asks, which owns it; at the control database, anyone but its owner and the role
+ * that asks. Read from what each database keeps of who is let in (`readLetIn`), so that a role
+ * the registry does not name, or one that holds what a workspace's role holds, is found as
+ * another workspace's role is. Each pair is a breach of the separation, and of the database's
+ * own: a workspace whose database lets another in is the one that is not held apart, never the
+ * one let in. `PUBLIC` is no pair: `workspaceAmiss` and `controlClosed` say it.
  */
 export async function strayConnects(
   control: ControlDatabase,
@@ -270,7 +282,7 @@ export async function strayConnects(
       const allowed =
         one.database === server.database
           ? role === one.owner || role === server.user
-          : role === one.database;
+          : role === one.database || role === server.user;
       if (!allowed) {
         pairs.push({ role, database: one.database });
       }
@@ -506,8 +518,11 @@ async function makeWorkspace(options: ProvisionOptions, asked: NewWorkspace): Pr
       );
     });
     await at("database", async () => {
-      await makeWorkspaceDatabase(control, name);
-      stop("database", await workspaceAmiss(control, name, config.control.connectionLimit));
+      await makeWorkspaceDatabase(control, name, {
+        url: ownerDatabaseUrl(config.control.url, name),
+        ca: config.database.ca,
+      });
+      stop("database", await workspaceAmiss(control, server, name, config.control.connectionLimit));
     });
     // As the workspace's own role, which is how every process will reach it: that it signs in
     // with what the registry keeps, and may make its own schema, is proved by doing it.
@@ -543,21 +558,21 @@ async function makeWorkspace(options: ProvisionOptions, asked: NewWorkspace): Pr
     });
     await at("separation", async () => {
       // Read once more, at the end: what the steps between could have undone is seen here.
-      stop("separation", await workspaceAmiss(control, name, config.control.connectionLimit));
-      const names = (await listWorkspaceRows(control)).map((one) => one.databaseName);
-      const stray = (await strayConnects(control, server, names)).filter(
+      stop(
+        "separation",
+        await workspaceAmiss(control, server, name, config.control.connectionLimit),
+      );
+      // Its own database and the control database, and no other's: one that lets this role in is
+      // that workspace's breach, which the check names, and would else stop every making.
+      const stray = (await strayConnects(control, server, [name])).filter(
         (pair) => pair.role === name || pair.database === name,
       );
       stop(
         "separation",
         stray.map((pair) =>
-          pair.role === name
-            ? pair.database === server.database
-              ? "its role may connect to the control database"
-              : "its role may connect to another workspace's database"
-            : names.includes(pair.role)
-              ? "another workspace's role may connect to its database"
-              : `the role ${saidNames([pair.role])} may connect to its database`,
+          pair.database === name
+            ? `the role ${saidNames([pair.role])} may connect to its database`
+            : "its role may connect to the control database",
         ),
       );
     });

@@ -270,7 +270,7 @@ export async function runWorkspaceAdmin(
       });
       const lines = [
         checked.holds
-          ? `${checked.workspaces} ${checked.workspaces === 1 ? "workspace" : "workspaces"}: each one's database is its own role's alone, and the control database is closed to them`
+          ? `${checked.workspaces} ${checked.workspaces === 1 ? "workspace" : "workspaces"}: each one's database lets in its own role alone, and the control database is closed to them`
           : `${checked.amiss.length} of what keeps one workspace from another ${checked.amiss.length === 1 ? "does" : "do"} not hold:`,
         ...checked.amiss.map((one) => `  ${one}`),
         ...(checked.notes.length === 0

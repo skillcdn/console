@@ -92,6 +92,10 @@ async function emptied(databaseName: string): Promise<void> {
       await session.query(`drop schema ${session.escapeIdentifier(name)} cascade`);
     }
     await session.query("create schema public authorization pg_database_owner");
+    // As the making leaves it: the database is the control database's role's, not its own role's.
+    await session.query(
+      `grant usage, create on schema public to ${session.escapeIdentifier(databaseName)}`,
+    );
   } finally {
     await session.end();
   }

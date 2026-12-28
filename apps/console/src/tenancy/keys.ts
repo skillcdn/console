@@ -96,6 +96,17 @@ export function workspaceDatabaseUrl(controlUrl: string, name: string, password:
 }
 
 /**
+ * The address of a workspace's database signed in as the control database's own role, which owns
+ * it: for the one session that role opens there, as the database is made (`openPublicSchema`),
+ * and for no other. Everything else done in a workspace's database is done as its own role.
+ */
+export function ownerDatabaseUrl(controlUrl: string, name: string): string {
+  const url = new URL(controlUrl);
+  url.pathname = `/${name}`;
+  return url.href;
+}
+
+/**
  * Opens what a workspace's row keeps sealed, under the deployment's secret or the one before.
  * Nothing where one of them does not open: the deployment's secret is not the one they were
  * sealed under, and the workspace cannot be served until it is.

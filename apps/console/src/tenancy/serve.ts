@@ -134,8 +134,6 @@ export async function runWorkspacesApi(
     shared: { web, previews },
     signIn: (workspace) => door.signInFor(workspace),
     noteActive: (id, now) => noteWorkspaceActive(control, id, now),
-    // What no workspace's session may reach but its own: asked of the registry in memory.
-    databases: () => registry?.all().map((one) => one.databaseName) ?? [],
     ...options.units,
   });
 

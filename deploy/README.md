@@ -677,6 +677,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
 - **A database and a user a workspace**, at the control database's server, both under one name drawn at random (`cw_` and sixteen digits), which says nothing of whose it is.
   The database is its user's alone: every other user of the server is refused at it, another workspace's among them, and so is each workspace's user at the control database.
   It is copied from `template0`: nothing a user left in `template1` or the maintenance database, which every user of a server may open, comes into it.
+  The control database's user owns it, so that a workspace's user lets nobody in, not even at its own; `admin workspace check` says what to run where somebody was let in.
   A workspace's user makes neither databases nor users. One made by a build before this rule may make users: `admin workspace check` names it, and `ALTER ROLE <name> NOCREATEROLE;`, run as the control database's user, takes that away.
 - **The server** is PostgreSQL 18, as one console's is.
   What keeps the workspaces apart asks for 16 or later, and an older server is refused: there, a user that may make roles, as the control database's must, may give itself any role of the server.

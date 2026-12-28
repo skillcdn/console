@@ -1,8 +1,11 @@
 import { type Name, type SQL, sql } from "drizzle-orm";
+import { Client } from "pg";
+import { sslOf } from "../client.js";
 import { type ControlDatabase, controlDrizzleOf } from "./client.js";
 
 // What the control database's role reads and makes of the server it is on (ADR-0364): a role and
-// a database a workspace, and what each role may reach, read from the catalogue. Every statement
+// a database a workspace, the database its own and the role a guest in it, and what each role
+// may reach, read from the catalogue. Every statement
 // that makes or closes something here brings it to what it must be, whoever ran it last; whether
 // it took is never read from the statement, which only warns of a grant or a revoke it could not
 // make, but from the catalogue after it, by whoever called.
@@ -21,9 +24,9 @@ const VERIFIER =
 /**
  * The oldest server workspaces are made at. From 16 on, a role that may make roles administers
  * those it made and no other, and acts as one only where that is granted apart (`SET`): the
- * control database's role, which is no superuser, can so make a workspace's role and database
- * and stand outside them, and the catalogue says each of those rights apart for the check to
- * read. Before 16 such a role could give itself any role of the server.
+ * control database's role, which is no superuser, can so make the workspaces' roles and act as
+ * none of them, and the catalogue says each of those rights apart for the check to read. Before
+ * 16 such a role could give itself any role of the server.
  */
 export const MIN_SERVER_VERSION = 160_000;
 
@@ -155,7 +158,7 @@ export interface RoleRights {
    * server predefines, the control database's own, or another workspace's.
    */
   readonly reaches: readonly string[];
-  /** The roles that may become it (`set role`), which is how its database's owner is acted for. */
+  /** The roles that may become it (`set role`), and so open its database as it does. */
   readonly setBy: readonly string[];
 }
 
@@ -208,6 +211,11 @@ export interface DatabaseRights {
   readonly template: boolean;
   /** Whether every role of the server may connect, which is how a database is made: `PUBLIC` holds `CONNECT`. */
   readonly publicConnects: boolean;
+  /**
+   * Whether the role of the database's own name, a workspace's, may give away a right it holds
+   * on it: with one held so, or as the owner, it could let in whom it likes.
+   */
+  readonly ownRoleGrants: boolean;
 }
 
 /** Every database of the server, as the catalogue has it: any role reads their names, and what `PUBLIC` holds on each. */
@@ -220,8 +228,9 @@ export async function readDatabases(
     allows_connections: boolean;
     template: boolean;
     public_connects: boolean;
+    own_role_grants: boolean;
   }>(
-    sql`select d.datname as name, pg_get_userbyid(d.datdba) as owner, d.datallowconn as allows_connections, d.datistemplate as template, exists (select 1 from aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a where a.grantee = 0 and a.privilege_type = 'CONNECT') as public_connects from pg_database d order by 1`,
+    sql`select d.datname as name, pg_get_userbyid(d.datdba) as owner, d.datallowconn as allows_connections, d.datistemplate as template, exists (select 1 from aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a where a.grantee = 0 and a.privilege_type = 'CONNECT') as public_connects, exists (select 1 from aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a join pg_roles r on r.oid = a.grantee where r.rolname = d.datname and a.is_grantable) as own_role_grants from pg_database d order by 1`,
   );
   return new Map(
     rows.map((row) => [
@@ -232,6 +241,7 @@ export async function readDatabases(
         allowsConnections: row.allows_connections,
         template: row.template,
         publicConnects: row.public_connects,
+        ownRoleGrants: row.own_role_grants,
       },
     ]),
   );
@@ -322,56 +332,97 @@ export async function makeWorkspaceRole(
 }
 
 /**
- * Makes a workspace's database, owned by its role and closed to `PUBLIC`, or brings the one there
- * to that. It is made closed to everyone and opened only once `PUBLIC` holds nothing on it, so
- * that no role of the server ever finds it open; only its owner may close it, so the control
- * database's role acts as the owner for those statements and gives that up again at the end. A
- * database of the name that another role owns is left as it is: `readDatabases` says so.
+ * Makes a workspace's database, or brings the one there to what it must be: the control
+ * database's role's own, holding nothing for `PUBLIC`, with the workspace's role let in and no
+ * right of its to give away. A role that owned its database could let in whom it likes, and what
+ * one workspace let in would be the others' to answer for (ADR-0364). One of the name that
+ * another role owns is left as it is: `readDatabases` says so.
  *
  * It is copied from `template0`, which takes no connection, and never from `template1`, which
  * every role of the server may open: a session held there keeps a database from being copied
- * from it, and whatever a role left there would be in every database made after.
+ * from it, and whatever a role left there would be in every database made after. It is made
+ * closed to everyone and opened once `PUBLIC` holds nothing on it, so that no role of the server
+ * ever finds it open; its own role is let in last, once the schema `public` is ready for it.
+ *
+ * `url` is the control database's role's own address at the workspace's database.
  */
-export async function makeWorkspaceDatabase(control: ControlDatabase, name: string): Promise<void> {
+export async function makeWorkspaceDatabase(
+  control: ControlDatabase,
+  name: string,
+  at: { readonly url: string; readonly ca?: string | undefined },
+): Promise<void> {
   const db = controlDrizzleOf(control);
-  const role = named(name);
-  // Whoever makes a database for another role, or acts as it, must be able to become it.
-  await made("the control database's role could not act for the workspace's", () =>
-    db.execute(sql`grant ${role} to current_user with set true, inherit false`),
-  );
-  let failed = false;
-  try {
-    const there = (await readDatabases(control)).get(name);
-    if (there === undefined) {
-      await made("the workspace's database could not be made", () =>
-        db.execute(
-          sql`create database ${role} owner ${role} template template0 allow_connections false`,
-        ),
-      );
-    } else if (there.owner !== name) {
-      return;
-    }
-    await made("the workspace's database could not be closed to every role", () =>
-      db.transaction(async (tx) => {
-        await tx.execute(sql`set local role ${role}`);
-        // Everything `PUBLIC` holds on it, not `CONNECT` alone: a role its owner lets in later
-        // then holds what the owner gave it, and nothing by being a role of the server.
-        await tx.execute(sql`revoke all on database ${role} from public`);
-        await tx.execute(sql`alter database ${role} allow_connections true`);
-      }),
+  const database = named(name);
+  const { user } = await readControlServer(control);
+  const there = (await readDatabases(control)).get(name);
+  if (there === undefined) {
+    await made("the workspace's database could not be made", () =>
+      db.execute(sql`create database ${database} template template0 allow_connections false`),
     );
-  } catch (error) {
-    failed = true;
-    throw error;
-  } finally {
-    // What stopped the making is what is said, and not a failure to give the role up after it:
-    // whether it was given up is read back all the same (`RoleRights.setBy`).
-    await made("the control database's role could not give the workspace's up", () =>
-      db.execute(sql`revoke ${role} from current_user`),
-    ).catch((error: unknown) => {
-      if (!failed) {
-        throw error;
-      }
-    });
+  } else if (there.owner !== user) {
+    return;
   }
+  await made("the workspace's database could not be closed to every role", () =>
+    db.transaction(async (tx) => {
+      // Everything `PUBLIC` holds on it, not `CONNECT` alone: a role let in later then holds
+      // what it was given, and nothing by being a role of the server.
+      await tx.execute(sql`revoke all on database ${database} from public`);
+      await tx.execute(sql`alter database ${database} allow_connections true`);
+    }),
+  );
+  // Whether its role was ever let in: the last thing done here, and so the word that the rest is.
+  const [letIn] = await readLetIn(control, [name]);
+  if (letIn?.roles.includes(name) !== true) {
+    await openPublicSchema(name, at);
+  }
+  await made("the workspace's role could not be let into its database", () =>
+    db.transaction(async (tx) => {
+      // Taken whole and given again: a right it could give away, and whatever it gave, goes.
+      await tx.execute(sql`revoke all on database ${database} from ${database} cascade`);
+      await tx.execute(
+        sql`grant connect, create, temporary on database ${database} to ${database}`,
+      );
+    }),
+  );
+}
+
+/**
+ * Lets a workspace's role make its tables in the schema `public` of its database, which only the
+ * database's owner can: the one session the control database's role ever opens in a workspace's
+ * database. What a workspace's role leaves in its database is the workspace's, and a session of
+ * a stronger role there could be made to run it, so this one is opened before that role was let
+ * in, over a copy of `template0` where nothing of anybody's is, and looks names up in the
+ * catalogue alone. Nothing later opens another: whatever is done in a workspace's database is
+ * done as the workspace's own role.
+ */
+async function openPublicSchema(
+  name: string,
+  at: { readonly url: string; readonly ca?: string | undefined },
+): Promise<void> {
+  const role = `"${named(name).value}"`;
+  await made("the workspace's role could not be given its schema", async () => {
+    const session = new Client({
+      connectionString: at.url,
+      ssl: sslOf(at.ca),
+      application_name: "console-admin",
+      connectionTimeoutMillis: 5000,
+      statement_timeout: 15_000,
+      query_timeout: 20_000,
+    });
+    session.on("error", () => {});
+    try {
+      await session.connect();
+      await session.query("set search_path to pg_catalog");
+      await session.query(`grant usage, create on schema public to ${role}`);
+      const { rows } = await session.query<{ held: boolean }>(
+        "select pg_catalog.has_schema_privilege($1, 'public', 'usage') and pg_catalog.has_schema_privilege($1, 'public', 'create') as held",
+        [name],
+      );
+      if (rows[0]?.held !== true) {
+        throw new Error("the grant on the schema public did not take");
+      }
+    } finally {
+      await session.end().catch(() => {});
+    }
+  });
 }

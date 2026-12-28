@@ -291,7 +291,7 @@ describe("the worker, over the workspaces of a deployment", () => {
     await vi.waitFor(async () => expect(await planted(quiet)).toBe(0), within);
   });
 
-  it("runs no job for a workspace that is not held apart from the others, until it is", {
+  it("runs no job for a workspace that is not held apart from the others, until it is, and goes on for the others", {
     timeout: WORKING_MS,
   }, async () => {
     const [awake, quiet] = await Promise.all(["awake", "quiet"].map(rowOf));
@@ -299,8 +299,8 @@ describe("the worker, over the workspaces of a deployment", () => {
       throw new Error("the workspaces are not there");
     }
     await Promise.all([awake, quiet].map(plant));
-    // The role of the one is let into the other's database: a job of the first would run in a
-    // session that reaches the second.
+    // The role of the one is let into the other's database: somebody else may read what a job
+    // writes there. That is the second's to be refused for, and no job of the first's.
     const pair = `connect on database ${deployment.admin.escapeIdentifier(awake.databaseName)}`;
     const role = deployment.admin.escapeIdentifier(quiet.databaseName);
     await deployment.admin.query(`grant ${pair} to ${role}`);
@@ -311,20 +311,16 @@ describe("the worker, over the workspaces of a deployment", () => {
           .filter((line) => line.slug === slug && line.msg === NO_JOB)
           .map((line) => [line.level, line.why]);
       const apart = "it is not held apart from the others: admin workspace check reads the same";
-      await vi.waitFor(() => {
-        expect(refused("quiet")).toEqual([[50, apart]]);
-        // So is the one whose database it is let into: somebody else may read what a job writes.
+      await vi.waitFor(async () => {
         expect(refused("awake")).toEqual([[50, apart]]);
+        expect(await planted(quiet)).toBe(0);
       }, within);
-      expect(built).not.toContain(quiet.databaseName);
+      expect(refused("quiet")).toEqual([]);
       expect(built).not.toContain(awake.databaseName);
-      expect(await planted(quiet)).toBe(1);
+      expect(await planted(awake)).toBe(1);
       await deployment.admin.query(`revoke ${pair} from ${role}`);
       // Held apart again, the next pass is run.
-      await vi.waitFor(async () => {
-        expect(await planted(quiet)).toBe(0);
-        expect(await planted(awake)).toBe(0);
-      }, within);
+      await vi.waitFor(async () => expect(await planted(awake)).toBe(0), within);
     } finally {
       await deployment.admin.query(`revoke ${pair} from ${role}`);
     }

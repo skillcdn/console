@@ -55,14 +55,14 @@ Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deplo
 
 ## ADR-0364: A workspace is a database and a role of its own, under a name drawn at random, with every right read back
 
-Each workspace has a database at the control database's server and a role that owns it, both under one name drawn at random: nothing a person typed is part of a name at the server.
-`PUBLIC` holds nothing on that database, nor `CONNECT` on the control database: a workspace's role is refused at every other workspace's and at the control database, and its own is copied from `template0`.
-The role makes neither databases nor roles: one it made would sign in under no limit, a grant away from another workspace, so a plugin's roles here are to be made by the control database's role, each with a limit.
-The control database's role makes roles and databases and holds no more: a superuser is refused, and a server older than 16, where such a role could give itself any other.
-No grant is taken for done, since PostgreSQL only warns of one it could not make: every right, and who is let in at each database, is read back from the catalogue, and a workspace stays `making`, served to nobody, until all holds.
-An operator's check reads the same back, and a process serves no workspace its session finds kept apart by less.
-Why: what keeps one workspace's rows from another's is the database's own refusal, which no query of the console can forget.
-Rejected: a schema a workspace with row security, where one missed policy shows another's rows; one role for every database, which any process could cross.
+Each workspace has a database, copied from `template0`, and a role at the control database's server, both under one name drawn at random: nothing a person typed is in a name there.
+The control database's role owns the databases, and opens each once, as it is made and before anyone else could; `PUBLIC` holds nothing on them, and a workspace's role what it works with in its own, with no right to pass on.
+A workspace's role makes neither databases nor roles, so a plugin's roles here are to be made by the control database's role, each with a limit.
+That role makes roles and databases and holds no more: a superuser is refused, and a server older than 16, where it could give itself any other.
+Every right, and who is let in, is read back from the catalogue, since PostgreSQL only warns of a grant it could not make; a workspace stays `making`, served to nobody, until all holds.
+What is amiss at a workspace's own database, or its role let in at the control database, keeps that workspace from being made and from being served, and no other.
+Why: what keeps one workspace's rows from another's is the database's own refusal, which no query can forget.
+Rejected: the workspace's role as its database's owner, which lets in whom it likes and so stopped every other's making; a schema a workspace with row security, where one missed policy shows another's rows; one role for every database.
 Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deployment"; [deploy/README.md](../../deploy/README.md), "Several workspaces".
 
 ## ADR-0369: The image's roles work over every workspace of a deployment: one rollout, and jobs for the workspaces in use

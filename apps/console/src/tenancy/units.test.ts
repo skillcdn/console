@@ -227,16 +227,17 @@ describe("what must hold of the session that serves a workspace (ADR-0364)", () 
     createrole: false,
     replication: false,
     bypassrls: false,
-    owns: true,
+    owner: "control_role",
+    ownRoleGrants: false,
     publicConnects: false,
     grantees: [],
-    connects: [],
+    reachesControl: false,
     reaches: [],
     setBy: [],
   };
 
   it("is nothing amiss for its own role in its own database, reaching nothing else", () => {
-    expect(reachAmiss(holds, name)).toEqual([]);
+    expect(reachAmiss(holds, name, "control_role")).toEqual([]);
   });
 
   it("says each thing that does not hold", () => {
@@ -250,14 +251,16 @@ describe("what must hold of the session that serves a workspace (ADR-0364)", () 
           createrole: true,
           replication: true,
           bypassrls: true,
-          owns: false,
+          owner: "someone",
+          ownRoleGrants: true,
           publicConnects: true,
           grantees: ["cw_00000000000000bb", "someone"],
-          connects: ["control", "cw_00000000000000bb"],
+          reachesControl: true,
           reaches: ["pg_read_all_data"],
-          setBy: ["control_role"],
+          setBy: ["someone"],
         },
         name,
+        "control_role",
       ),
     ).toEqual([
       "its session is not its own role's",
@@ -267,21 +270,28 @@ describe("what must hold of the session that serves a workspace (ADR-0364)", () 
       "its role may make roles",
       "its role may replicate",
       "its role passes row security",
-      "its database is another role's",
+      "its database belongs to another role than the control database's",
+      "its database may be opened to others by its own role",
       "its database is open to every role of the server",
       "2 other roles are let into its database",
-      "its role may connect to 2 databases that are not its own",
+      "its role may connect to the control database",
       "its role is a member of 1 roles that hold more than it may",
       "1 other roles may act as its role",
     ]);
     for (const [over, said] of [
-      [{ connects: ["control"] }, "its role may connect to 1 databases that are not its own"],
+      // As its owner it holds every right with what gives it away: said once.
+      [
+        { owner: name, ownRoleGrants: true },
+        "its database belongs to its own role, which may let anyone in",
+      ],
+      [{ ownRoleGrants: true }, "its database may be opened to others by its own role"],
+      [{ reachesControl: true }, "its role may connect to the control database"],
       [{ publicConnects: true }, "its database is open to every role of the server"],
       [{ grantees: ["someone"] }, "1 other roles are let into its database"],
       [{ setBy: ["someone"] }, "1 other roles may act as its role"],
       [{ createrole: true }, "its role may make roles"],
     ] as const) {
-      expect(reachAmiss({ ...holds, ...over }, name)).toEqual([said]);
+      expect(reachAmiss({ ...holds, ...over }, name, "control_role")).toEqual([said]);
     }
   });
 });

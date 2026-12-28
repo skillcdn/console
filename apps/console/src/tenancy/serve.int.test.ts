@@ -417,12 +417,17 @@ describe("the api of a deployment that holds several workspaces", () => {
       [
         `grant connect on database ${name(deployment.controlDatabase)} to ${name(initech.databaseName)}`,
         `revoke connect on database ${name(deployment.controlDatabase)} from ${name(initech.databaseName)}`,
-        "its role may connect to 1 databases that are not its own",
+        "its role may connect to the control database",
       ],
       [
-        `grant connect on database ${name(globex.databaseName)} to ${name(initech.databaseName)}`,
-        `revoke connect on database ${name(globex.databaseName)} from ${name(initech.databaseName)}`,
-        "its role may connect to 1 databases that are not its own",
+        `alter database ${name(initech.databaseName)} owner to ${name(initech.databaseName)}`,
+        `alter database ${name(initech.databaseName)} owner to ${name(deployment.controlRole)}; grant connect, create, temporary on database ${name(initech.databaseName)} to ${name(initech.databaseName)}`,
+        "its database belongs to its own role, which may let anyone in",
+      ],
+      [
+        `grant connect on database ${name(initech.databaseName)} to ${name(initech.databaseName)} with grant option`,
+        `revoke grant option for connect on database ${name(initech.databaseName)} from ${name(initech.databaseName)}`,
+        "its database may be opened to others by its own role",
       ],
       [
         `grant connect on database ${name(initech.databaseName)} to ${name(globex.databaseName)}`,
@@ -450,9 +455,15 @@ describe("the api of a deployment that holds several workspaces", () => {
         "its role may make roles",
       ],
       [
-        // One that holds what its role holds, though it may not become it: it is let in as the
-        // owner is.
+        // One that holds what its role holds, though it may not become it: it is let in as that
+        // role is.
         `grant ${name(initech.databaseName)} to ${name(globex.databaseName)} with inherit true, set false`,
+        `revoke ${name(initech.databaseName)} from ${name(globex.databaseName)}`,
+        "1 other roles may act as its role",
+      ],
+      [
+        // One that may only give its role away gives it to itself with one statement.
+        `grant ${name(initech.databaseName)} to ${name(globex.databaseName)} with admin true, inherit false, set false`,
         `revoke ${name(initech.databaseName)} from ${name(globex.databaseName)}`,
         "1 other roles may act as its role",
       ],
@@ -489,22 +500,38 @@ describe("the api of a deployment that holds several workspaces", () => {
     expect((await serving.ask(hostOf("globex"), REST_ROUTES.me)).status).toBe(200);
   });
 
-  it("is not stopped by a database that is no workspace's of this deployment, whatever it is called", async () => {
-    // Another deployment's at the same server, or one somebody left there: named as a workspace's
-    // is, and open to every role, as a database is when it is made. What this deployment's
-    // workspaces must not reach is asked by the names its registry keeps, as its operator's
-    // check asks it.
+  it("is not stopped by what another database lets in, a workspace's or nobody's", async () => {
+    // Its role let in at another workspace's database is a breach of that one, which is refused
+    // for it: one bad grant stops one workspace, never every other. And a database of another
+    // deployment's at the same server, or one somebody left there, is nothing to either.
     at += deployment.config.control.idleMs + 1;
-    await vi.waitFor(async () => expect(await sessionsAt(initech.databaseName)).toEqual([]), WAIT);
-    const stranger = deployment.admin.escapeIdentifier(`cw_${randomBytes(8).toString("hex")}`);
+    await vi.waitFor(async () => {
+      expect(await sessionsAt(initech.databaseName)).toEqual([]);
+      expect(await sessionsAt(globex.databaseName)).toEqual([]);
+    }, WAIT);
+    const name = (identifier: string): string => deployment.admin.escapeIdentifier(identifier);
+    const stranger = name(`cw_${randomBytes(8).toString("hex")}`);
     await deployment.admin.query(`create database ${stranger} template template0`);
+    await deployment.admin.query(
+      `grant connect on database ${name(globex.databaseName)} to ${name(initech.databaseName)}`,
+    );
     try {
       const built = said(serving.lines, initech.id, "a workspace's unit is built");
       expect((await serving.ask(hostOf("initech"), REST_ROUTES.me)).status).toBe(200);
       expect(said(serving.lines, initech.id, "a workspace's unit is built")).toBe(built + 1);
+      const before = serving.lines.length;
+      expect((await serving.ask(hostOf("globex"), REST_ROUTES.me)).status).toBe(503);
+      expect(
+        serving.lines.slice(before).filter((line) => line.workspace === globex.id),
+      ).toMatchObject([{ level: 50, amiss: ["1 other roles are let into its database"] }]);
     } finally {
+      await deployment.admin.query(
+        `revoke connect on database ${name(globex.databaseName)} from ${name(initech.databaseName)}`,
+      );
       await deployment.admin.query(`drop database ${stranger}`);
     }
+    at += 10_001;
+    expect((await serving.ask(hostOf("globex"), REST_ROUTES.me)).status).toBe(200);
   });
 
   it("goes on serving who is signed in while the control database is away", async () => {

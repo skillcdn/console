@@ -88,11 +88,6 @@ export interface UnitsOptions {
    * workspaces hears of it. Called at most once a minute a workspace; one that rejects is logged.
    */
   readonly noteActive?: ((id: string, now: Date) => Promise<void>) | undefined;
-  /**
-   * The databases of the deployment's workspaces by their names, as the registry keeps them:
-   * what the session of a unit must not reach, but its own. Asked each time a unit is built.
-   */
-  readonly databases?: (() => readonly string[]) | undefined;
   /** How often what nobody uses is looked for; `0` for never, where a test calls `sweep` itself. */
   readonly sweepEveryMs?: number | undefined;
   readonly failedForMs?: number | undefined;
@@ -208,7 +203,7 @@ export function createUnits(options: UnitsOptions): Units {
 
   /** What the unit's maker reads over its own pool before anything is wired on it. */
   const admit = (row: WorkspaceRow, log: Logger) => async (database: Database) => {
-    const stopped = await unservedOver(config, row, database, options.databases?.() ?? []);
+    const stopped = await unservedOver(config, row, database);
     if (stopped !== undefined) {
       // A workspace that is not held apart is a fault to mend; one away or behind, a state that passes.
       log[stopped.reason === "separation" ? "error" : "warn"](

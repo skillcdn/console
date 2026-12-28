@@ -45,7 +45,7 @@ export const controlWorkspaces = pgTable(
     /** The host its requests come to, as `normalizeHost` writes one: its own, kept whatever the deployment's pattern says later. */
     host: text().notNull(),
     /**
-     * Its database at the control database's server, and the role that owns it, which carry one
+     * Its database at the control database's server, and its role there, which carry one
      * name: `cw_` and sixteen hexadecimal digits drawn at random, so that neither says whose it is.
      */
     databaseName: text().notNull(),

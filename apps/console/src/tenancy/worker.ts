@@ -205,8 +205,7 @@ export async function startWorkspacesWorker(
       applicationName: `${APP_NAME}-worker`,
     });
     try {
-      const others = registry.all().map((one) => one.databaseName);
-      return await unservedOver(config, row, database, others);
+      return await unservedOver(config, row, database);
     } finally {
       await database.close();
     }

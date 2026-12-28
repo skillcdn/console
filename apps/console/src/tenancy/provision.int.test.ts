@@ -20,7 +20,7 @@ import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { scramVerifier } from "../plugins/sql.js";
 import { deploymentOf } from "../testing/workspaces.js";
 import { runWorkspaceAdmin } from "./admin.js";
-import { openWorkspaceKeys } from "./keys.js";
+import { openWorkspaceKeys, ownerDatabaseUrl } from "./keys.js";
 import { provisionWorkspace } from "./provision.js";
 import { runControlMigrate } from "./roles.js";
 
@@ -70,6 +70,11 @@ async function refusalOf(url: string, statement: string): Promise<string | undef
   }
 }
 
+/** Where the control database's role opens a workspace's database once, as it is made. */
+const ownerAt = (name: string): { url: string } => ({
+  url: ownerDatabaseUrl(deployment.config.control.url, name),
+});
+
 /** The address of a database of the server, signed in as a workspace's role with what the registry keeps. */
 function addressOf(slugKeysUrl: string, database: string): string {
   const url = new URL(slugKeysUrl);
@@ -114,7 +119,16 @@ describe("a workspace made by a role that is no superuser", () => {
       "select pg_get_userbyid(d.datdba) as owner, d.datallowconn as open, exists (select 1 from aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a where a.grantee = 0) as public from pg_database d where d.datname = $1",
       [row.databaseName],
     );
-    expect(databases).toEqual([{ owner: row.databaseName, open: true, public: false }]);
+    expect(databases).toEqual([{ owner: controlRole, open: true, public: false }]);
+    // Its own role holds what it works with there, and nothing it could give away.
+    const { rows: held } = await admin.query(
+      "select pg_get_userbyid(a.grantee) as role, array_agg(a.privilege_type order by a.privilege_type) as rights, bool_or(a.is_grantable) as gives from pg_database d cross join lateral aclexplode(d.datacl) a where d.datname = $1 group by a.grantee, d.datdba order by a.grantee = d.datdba",
+      [row.databaseName],
+    );
+    expect(held).toEqual([
+      { role: row.databaseName, rights: ["CONNECT", "CREATE", "TEMPORARY"], gives: false },
+      { role: controlRole, rights: ["CONNECT", "CREATE", "TEMPORARY"], gives: false },
+    ]);
     const { rows: roles } = await admin.query(
       "select rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolcanlogin, rolconnlimit from pg_roles where rolname = $1",
       [row.databaseName],
@@ -282,6 +296,101 @@ describe("the role of one workspace", () => {
     expect(await refusalAt(addressOf(own, deployment.controlDatabase))).toBe("42501");
     expect(await refusalAt(addressOf(own, globex.databaseName))).toBe("42501");
   });
+
+  it("lets nobody into its own database, and gives nothing away that is not its own", {
+    timeout: MAKING_MS,
+  }, async () => {
+    const { admin, controlRole, controlDatabase } = deployment;
+    const acme = await findWorkspaceRow(deployment.control, { slug: "acme" });
+    const globex = await findWorkspaceRow(deployment.control, { slug: "globex" });
+    const keys = acme === undefined ? undefined : openWorkspaceKeys(deployment.config, acme);
+    const others = globex === undefined ? undefined : openWorkspaceKeys(deployment.config, globex);
+    if (acme === undefined || globex === undefined || keys === undefined || others === undefined) {
+      throw new Error("the workspaces are not there");
+    }
+    // What the server keeps of who owns, who is let in and who may become whom.
+    const names = [acme.databaseName, globex.databaseName, controlDatabase];
+    const roles = [acme.databaseName, globex.databaseName, controlRole];
+    const standing = async (): Promise<unknown> => [
+      (
+        await admin.query(
+          "select datname, pg_get_userbyid(datdba) as owner, datacl::text as acl, datallowconn, datistemplate, datconnlimit from pg_database where datname = any($1) order by 1",
+          [names],
+        )
+      ).rows,
+      (
+        await admin.query(
+          "select rolname, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolcanlogin, rolconnlimit from pg_roles where rolname = any($1) order by 1",
+          [roles],
+        )
+      ).rows,
+      (
+        await admin.query(
+          "select pg_get_userbyid(roleid) as role, pg_get_userbyid(member) as member, admin_option, inherit_option, set_option from pg_auth_members where pg_get_userbyid(roleid) = any($1) or pg_get_userbyid(member) = any($1) order by 1, 2",
+          [roles],
+        )
+      ).rows,
+    ];
+    const before = await standing();
+
+    const own = new Client({ connectionString: keys.databaseUrl });
+    await own.connect();
+    const mine = `"${acme.databaseName}"`;
+    const other = `"${globex.databaseName}"`;
+    const control = `"${controlRole}"`;
+    try {
+      await own.query("create table public.console_test_own (id int)");
+      for (const [statement, answer] of [
+        // Said by a warning alone, which is why what stands is read after.
+        [`grant connect on database ${mine} to ${other}`, undefined],
+        [`grant all on database ${mine} to ${other} with grant option`, undefined],
+        [`grant connect on database ${mine} to public`, undefined],
+        [`grant usage on schema public to ${other}`, undefined],
+        [`grant connect on database ${mine} to ${other} granted by ${control}`, "0A000"],
+        [`alter database ${mine} owner to ${other}`, "42501"],
+        [`alter database ${mine} rename to "console_test_${deployment.run}_renamed"`, "42501"],
+        [`alter database ${mine} is_template true`, "42501"],
+        [`alter database ${mine} allow_connections false`, "42501"],
+        [`alter database ${mine} connection limit 0`, "42501"],
+        [`alter database ${mine} set search_path = public`, "42501"],
+        [`drop database ${mine}`, "42501"],
+        [`create database "console_test_${deployment.run}_copy" template ${mine}`, "42501"],
+        [`create database "console_test_${deployment.run}_copy" template ${other}`, "42501"],
+        [`reassign owned by ${mine} to ${other}`, "42501"],
+        [`reassign owned by ${control} to ${mine}`, "42501"],
+        [`drop owned by ${control}`, "42501"],
+        [`drop owned by ${other}`, "42501"],
+        [`alter schema public owner to ${mine}`, "42501"],
+        [`drop schema public cascade`, "42501"],
+        [`alter table public.console_test_own owner to ${other}`, "42501"],
+        [`grant ${mine} to ${other}`, "42501"],
+        [`grant pg_database_owner to ${mine}`, "0A000"],
+        [`set role ${control}`, "42501"],
+        [`set role pg_database_owner`, "42501"],
+        [`alter role ${control} in database ${mine} set search_path = public`, "42501"],
+        [
+          `alter default privileges for role ${control} grant select on tables to ${other}`,
+          "42501",
+        ],
+        // Its own tables are its own to give, to a role that is let in at no door to them.
+        [`grant select on table public.console_test_own to ${other}`, undefined],
+        [`alter default privileges grant select on tables to ${other}`, undefined],
+      ] as const) {
+        const refusal = await own.query(statement).then(
+          () => undefined,
+          (error: unknown) => (error as { code?: string }).code ?? "no code",
+        );
+        expect(refusal, statement).toBe(answer);
+      }
+      expect(await standing()).toEqual(before);
+      expect(await refusalAt(addressOf(others.databaseUrl, acme.databaseName))).toBe("42501");
+    } finally {
+      await own.query(
+        `alter default privileges revoke select on tables from ${other}; drop table public.console_test_own`,
+      );
+      await own.end();
+    }
+  });
 });
 
 describe("a workspace's database", () => {
@@ -310,7 +419,7 @@ describe("a workspace's database", () => {
       void held.end().catch(() => {});
     }, 4000);
     try {
-      await makeWorkspaceDatabase(deployment.control, name);
+      await makeWorkspaceDatabase(deployment.control, name, ownerAt(name));
       // Made while the session was still there, and not once it had left.
       expect(left).toBe(false);
     } finally {
@@ -323,7 +432,29 @@ describe("a workspace's database", () => {
       "select pg_get_userbyid(d.datdba) as owner, d.datallowconn as open from pg_database d where d.datname = $1",
       [name],
     );
-    expect(rows).toEqual([{ owner: name, open: true }]);
+    expect(rows).toEqual([{ owner: deployment.controlRole, open: true }]);
+
+    // Asked again, as a making that goes on does, it is brought to what it must be: a right its
+    // role could give away is taken from it, with whatever it gave. And no session of the
+    // control database's role is opened where a workspace's role has been let in: the database
+    // takes none now, and the asking does not mind.
+    const { admin } = deployment;
+    const other = acme?.databaseName ?? "";
+    await admin.query(`grant connect on database "${name}" to "${name}" with grant option`);
+    await admin.query(
+      `begin; set local role "${name}"; grant connect on database "${name}" to "${other}"; commit`,
+    );
+    const letIn = async (): Promise<unknown> =>
+      (
+        await admin.query(
+          "select has_database_privilege($1, $2, 'connect') as other, exists (select 1 from pg_database d cross join lateral aclexplode(d.datacl) a where d.datname = $2 and a.is_grantable) as gives",
+          [other, name],
+        )
+      ).rows;
+    expect(await letIn()).toEqual([{ other: true, gives: true }]);
+    await admin.query(`alter database "${name}" connection limit 0`);
+    await makeWorkspaceDatabase(deployment.control, name, ownerAt(name));
+    expect(await letIn()).toEqual([{ other: false, gives: false }]);
   });
 
   it("takes no connection from the moment it is there until it is closed to every role", {
@@ -344,7 +475,7 @@ describe("a workspace's database", () => {
     // database is being made, it is given the moment the database is there, before the
     // statement that closes it, and what the catalogue says then is how the database was made.
     let first: { open: boolean; everyone: boolean } | undefined;
-    const making = makeWorkspaceDatabase(control, name);
+    const making = makeWorkspaceDatabase(control, name, ownerAt(name));
     try {
       const until = Date.now() + 60_000;
       while (first === undefined && Date.now() < until) {
@@ -394,7 +525,7 @@ describe("a making that stops", () => {
     expect(stopped).toEqual({
       refused: true,
       said: expect.stringMatching(
-        /^hooli is half made, and served to nobody: it stopped at its database: its database is another role's.*Run the same words again once that is mended$/,
+        /^hooli is half made, and served to nobody: it stopped at its database: its database belongs to the role "[^"]+", not to the control database's.*Run the same words again once that is mended$/,
       ),
     });
     const half = await findWorkspaceRow(control, { slug: "hooli" });
@@ -416,8 +547,8 @@ describe("a making that stops", () => {
     expect(checked).toMatchObject({ refused: true });
     const said = "said" in checked ? checked.said : "";
     expect(said).toContain("hooli is half made, and served to nobody");
-    expect(said).toContain(
-      "  hooli: its database is another role's, is open to every role of the server",
+    expect(said).toMatch(
+      / {2}hooli: its database belongs to the role "[^"]+", not to the control database's, is open to every role of the server/,
     );
 
     // Asked again at the deployment's own host, it is refused, and keeps the host it had.
@@ -498,7 +629,7 @@ describe("the operator's words", () => {
   it("read back what keeps one workspace from another, and say what does not hold", {
     timeout: MAKING_MS,
   }, async () => {
-    const { admin, config, control, controlDatabase } = deployment;
+    const { admin, config, control, controlDatabase, controlRole } = deployment;
     const acme = await findWorkspaceRow(control, { slug: "acme" });
     const globex = await findWorkspaceRow(control, { slug: "globex" });
     if (acme === undefined || globex === undefined) {
@@ -516,7 +647,7 @@ describe("the operator's words", () => {
     const holding = await check();
     expect(holding.refused).toBe(false);
     expect(holding.lines[0]).toBe(
-      "3 workspaces: each one's database is its own role's alone, and the control database is closed to them",
+      "3 workspaces: each one's database lets in its own role alone, and the control database is closed to them",
     );
     // What every role may still connect to is said, and is no breach: nothing of a workspace is there.
     // A server that other test files make their databases on has more of them than the line
@@ -537,10 +668,27 @@ describe("the operator's words", () => {
         `revoke connect on database "${acme.databaseName}" from public`,
         "  acme: its database is open to every role of the server",
       ],
+      // Whoever owns a database, or may give a right on it away, lets in whom it likes.
+      [
+        `alter database "${acme.databaseName}" owner to "${acme.databaseName}"`,
+        `alter database "${acme.databaseName}" owner to "${controlRole}"; grant connect, create, temporary on database "${acme.databaseName}" to "${acme.databaseName}"`,
+        "  acme: its database belongs to its own role, which may let anyone in",
+      ],
+      [
+        `create role "${helper}"; alter database "${acme.databaseName}" owner to "${helper}"`,
+        `alter database "${acme.databaseName}" owner to "${controlRole}"; drop role "${helper}"`,
+        `  acme: its database belongs to the role "${helper}", not to the control database's`,
+      ],
+      [
+        `grant create on database "${acme.databaseName}" to "${acme.databaseName}" with grant option`,
+        `revoke grant option for create on database "${acme.databaseName}" from "${acme.databaseName}"`,
+        "  acme: its database may be opened to others by its own role",
+      ],
+      // The breach is the database's that lets another in, and not the one's let in.
       [
         `grant connect on database "${acme.databaseName}" to "${globex.databaseName}"`,
         `revoke connect on database "${acme.databaseName}" from "${globex.databaseName}"`,
-        "  globex: its role may connect to the database of acme",
+        "  acme: the role of globex may connect to its database",
       ],
       [
         `grant connect on database "${controlDatabase}" to "${globex.databaseName}"`,
@@ -567,7 +715,7 @@ describe("the operator's words", () => {
       [
         `create role "${helper}"; grant connect on database "${acme.databaseName}" to "${helper}"; grant "${helper}" to "${globex.databaseName}" with inherit true, set false`,
         `revoke connect on database "${acme.databaseName}" from "${helper}"; drop role "${helper}"`,
-        "  globex: its role may connect to the database of acme",
+        "  acme: the role of globex may connect to its database",
       ],
       [
         `grant connect on database "${controlDatabase}" to public`,
@@ -676,7 +824,7 @@ describe("a making that goes on", () => {
   it("stops at its last reading while a role is let in where it must not be, and lists the login asked for now alone", {
     timeout: 4 * MAKING_MS,
   }, async () => {
-    const { admin, config, control } = deployment;
+    const { admin, config, control, controlDatabase } = deployment;
     const acme = await findWorkspaceRow(control, { slug: "acme" });
     if (acme === undefined) {
       throw new Error("the first workspace is not there");
@@ -701,21 +849,24 @@ describe("a making that goes on", () => {
     });
     await admin.query(`drop database "${name}"`);
 
-    // Its role let in at another workspace's database: everything is made, the login is listed,
-    // and the last reading stops it.
-    await admin.query(`grant connect on database "${acme.databaseName}" to "${name}"`);
+    // Its role let in at the control database: everything is made, the login is listed, and the
+    // last reading stops it.
+    await admin.query(`grant connect on database "${controlDatabase}" to "${name}"`);
     expect(await runWorkspaceAdmin(config, words("alcie"), { control })).toEqual({
       refused: true,
-      said: "initech is half made, and served to nobody: it stopped at its separation: its role may connect to another workspace's database. Run the same words again once that is mended",
+      said: "initech is half made, and served to nobody: it stopped at its separation: its role may connect to the control database. Run the same words again once that is mended",
     });
-    await admin.query(`revoke connect on database "${acme.databaseName}" from "${name}"`);
+    await admin.query(`revoke connect on database "${controlDatabase}" from "${name}"`);
     // Another workspace's role let in at its database, which is there now.
     await admin.query(`grant connect on database "${name}" to "${acme.databaseName}"`);
     expect(await runWorkspaceAdmin(config, words("alcie"), { control })).toEqual({
       refused: true,
-      said: "initech is half made, and served to nobody: it stopped at its separation: another workspace's role may connect to its database. Run the same words again once that is mended",
+      said: `initech is half made, and served to nobody: it stopped at its separation: the role "${acme.databaseName}" may connect to its database. Run the same words again once that is mended`,
     });
     await admin.query(`revoke connect on database "${name}" from "${acme.databaseName}"`);
+    // And let in at another workspace's: that is the other's breach, whose database lets it in,
+    // and it stops no making. The check names the one that is to be mended.
+    await admin.query(`grant connect on database "${acme.databaseName}" to "${name}"`);
     expect(await findWorkspaceRow(control, { slug: "initech" })).toMatchObject({
       state: "making",
     });
@@ -746,6 +897,12 @@ describe("a making that goes on", () => {
       detail: { slug: "initech", resumed: true, administrator: "listed", unlisted: 1 },
     });
     expect(JSON.stringify(act)).not.toMatch(/alcie|alice/);
+    const checked = await runWorkspaceAdmin(config, ["workspace", "check"], { control });
+    expect(checked).toMatchObject({ refused: true });
+    expect(("said" in checked ? checked.said : "").split("\n")).toContain(
+      "  acme: the role of initech may connect to its database",
+    );
+    await admin.query(`revoke connect on database "${acme.databaseName}" from "${name}"`);
   });
 
   it("is one making at a time: of two runs of the same words, one makes and the other finds it made", {
@@ -831,9 +988,9 @@ describe("a server the making is refused at", () => {
       verifier: scramVerifier(randomBytes(18).toString("base64url")),
       connections: 4,
     });
-    const refused: unknown = await makeWorkspaceDatabase(control, name).catch(
-      (error: unknown) => error,
-    );
+    const refused: unknown = await makeWorkspaceDatabase(control, name, {
+      url: ownerDatabaseUrl(weak.config.control.url, name),
+    }).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(ClusterRefusal);
     expect(refused).toMatchObject({
       sqlState: "42501",
