@@ -9,6 +9,7 @@
 
 role api
 role worker
+role runner
 role migrate
 role verify
 role admin
@@ -158,6 +159,16 @@ PUBLIC_URL
 REQUEST_ID_HEADER
 REQUEST_ID_HEADER left out = "x-request-id"
 REQUEST_ID_HEADER matches ^[A-Za-z0-9-]{1,64}$
+RUNNER_CALLS_AT_ONCE
+RUNNER_CALLS_AT_ONCE at least 1
+RUNNER_CALLS_AT_ONCE at most 1000
+RUNNER_CALLS_A_WORKSPACE
+RUNNER_CALLS_A_WORKSPACE at least 1
+RUNNER_CALLS_A_WORKSPACE at most 1000
+RUNNER_DATA_DIR
+RUNNER_DATA_DIR at least 1 characters
+RUNNER_REGISTRY_URL
+RUNNER_REGISTRY_URL left out = "https://registry.npmjs.org"
 RUN_ENDED_AFTER_HOURS
 RUN_ENDED_AFTER_HOURS at least 0
 RUN_ENDED_AFTER_HOURS at most 8760

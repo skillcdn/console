@@ -63,6 +63,9 @@ COPY --from=build --chown=node:node /repo/packages/console/src/styles/README.md 
 COPY --from=build --chown=node:node /repo/packages/console/icons/README.md ./packs/skillcdn/console/packages/console/icons/
 # What the image is distributed under travels with it.
 COPY --from=build --chown=node:node /repo/LICENSE /repo/NOTICE ./
+# Where the role `runner` keeps what it fetches (RUNNER_DATA_DIR): a volume mounted here is its
+# user's to write to from the start. Empty in the image.
+RUN install -d -o node -g node -m 0700 /app/runner
 ENV WEB_ROOT=/app/web \
     SKILLS_DIR=/app/packs
 USER node

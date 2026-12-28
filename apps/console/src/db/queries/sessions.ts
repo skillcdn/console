@@ -1,7 +1,7 @@
 import type { ProviderKey, SessionKind, SignInEnd } from "@skillcdn/console/api";
 import { and, desc, eq, gt, inArray, isNull, lte, ne, type SQL, sql } from "drizzle-orm";
 import { type Database, drizzleOf } from "../client.js";
-import { people, sessions } from "../schema.js";
+import { people, type SessionMadeFor, sessions } from "../schema.js";
 import { tellAgent, tellPeople } from "./changes.js";
 import { type PersonRecord, personColumns, stillIn, toPerson } from "./people.js";
 
@@ -42,6 +42,8 @@ export interface SessionRecord {
   readonly address: string | null;
   /** For the command's: what it called itself when it signed in; null for a browser's. */
   readonly name: string | null;
+  /** What it was made for, where nobody signed in to it: its end is its own, and no use moves it. */
+  readonly madeFor: SessionMadeFor | null;
 }
 
 /** One of a person's sessions as the table has it, for the person's own view of them (board #309). */
@@ -179,6 +181,12 @@ async function tellOfEnd(
   }
 }
 
+/**
+ * A session somebody signed in to: not the one the console's own runner holds of an account
+ * (ADR-0390), which nobody lists or ends as a sign-in, and which goes with its runner.
+ */
+const signedInTo = isNull(sessions.madeFor);
+
 export async function createSession(
   database: Database,
   session: {
@@ -194,6 +202,8 @@ export async function createSession(
     /** A browser's when left out. */
     readonly kind?: SessionKind | undefined;
     readonly name?: string | null | undefined;
+    /** What it is made for, where nobody signs in to it; left out for a sign-in. */
+    readonly madeFor?: SessionMadeFor | undefined;
     /** The provider the person signed in through, for a browser's; none for the command's. */
     readonly signedInWith?: ProviderKey | null | undefined;
   },
@@ -223,6 +233,7 @@ export async function createSession(
         signedInCity: session.from.city,
         kind: session.kind ?? "browser",
         name: session.name ?? null,
+        madeFor: session.madeFor ?? null,
         signedInWith: session.signedInWith ?? null,
       })
       .returning(selected);
@@ -253,6 +264,7 @@ export async function findSession(
       lastSeenAt: sessions.lastSeenAt,
       address: sessions.address,
       sessionName: sessions.name,
+      madeFor: sessions.madeFor,
       ...personColumns(people),
     })
     .from(sessions)
@@ -268,6 +280,7 @@ export async function findSession(
         lastSeenAt: row.lastSeenAt,
         address: row.address,
         name: row.sessionName,
+        madeFor: row.madeFor,
       };
 }
 
@@ -384,7 +397,7 @@ export async function listSessionsOf(
   const rows = await drizzleOf(database)
     .select(selected)
     .from(sessions)
-    .where(and(eq(sessions.personId, personId), living(now)))
+    .where(and(eq(sessions.personId, personId), signedInTo, living(now)))
     .orderBy(desc(sessions.lastSeenAt), desc(sessions.createdAt));
   return rows.map(toRow);
 }
@@ -406,6 +419,7 @@ export async function listPastSessionsOf(
     .where(
       and(
         eq(sessions.personId, personId),
+        signedInTo,
         lte(sessions.expiresAt, window.now),
         gt(sessions.expiresAt, window.since),
       ),
@@ -435,7 +449,12 @@ export async function endSessionOf(
   ending: SessionEnding,
 ): Promise<{ readonly current: boolean } | undefined> {
   const { personId, sessionId, currentTokenHash: current, by } = session;
-  const mine = and(eq(sessions.id, sessionId), eq(sessions.personId, personId), living(ending.now));
+  const mine = and(
+    eq(sessions.id, sessionId),
+    eq(sessions.personId, personId),
+    signedInTo,
+    living(ending.now),
+  );
   if (!ending.keep) {
     const [gone] = await drizzleOf(database)
       .delete(sessions)
@@ -479,6 +498,7 @@ export async function endOtherSessionsOf(
 ): Promise<number> {
   const others = and(
     eq(sessions.personId, personId),
+    signedInTo,
     keptTokenHash === undefined ? undefined : ne(sessions.tokenHash, keptTokenHash),
   );
   const rows = ending.keep
@@ -511,6 +531,10 @@ export async function sweepSessions(
   historyMs: number,
 ): Promise<{ readonly expired: number; readonly removed: number }> {
   const db = drizzleOf(database);
+  // The session of a runner the console ran is no sign-in, and none of its past.
+  await db
+    .delete(sessions)
+    .where(and(eq(sessions.madeFor, "runner"), lte(sessions.expiresAt, now)));
   if (historyMs <= 0) {
     const removed = await db
       .delete(sessions)

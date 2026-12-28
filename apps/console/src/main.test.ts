@@ -13,13 +13,14 @@ const TOLD = new URL("./testing/fixtures/entry-told.ts", import.meta.url).href;
 /** An address of this machine that nothing listens on: refused at once. */
 const NOWHERE = "postgres://console:not-a-real-password@127.0.0.1:9/console";
 const ONE_CONSOLE = { DATABASE_URL: NOWHERE };
-const WORKSPACES = {
-  CONTROL_DATABASE_URL: NOWHERE,
+/** What signing in needs, which the runner role needs as the api has it. */
+const SIGNED_IN = {
   PUBLIC_URL: "https://console.example.com",
   AUTH_SECRET: "an-auth-secret-of-at-least-32-characters",
   GITHUB_CLIENT_ID: "client-id-of-the-app",
   GITHUB_CLIENT_SECRET: "client-secret-of-the-app",
 };
+const WORKSPACES = { CONTROL_DATABASE_URL: NOWHERE, ...SIGNED_IN };
 
 // What the system itself needs of a program, and nothing of whoever runs the tests.
 // biome-ignore lint/style/noProcessEnv: handed to a process of its own, and read by no code here
@@ -74,6 +75,7 @@ describe("a role that is stopped", () => {
   it.each([
     { name: "the worker", role: "worker", environment: ONE_CONSOLE, ...ENDS },
     { name: "the api", role: "api", environment: ONE_CONSOLE, ...ENDS },
+    { name: "the runner", role: "runner", environment: { ...ONE_CONSOLE, ...SIGNED_IN }, ...ENDS },
     { name: "the api over several workspaces", role: "api", environment: WORKSPACES, ...ENDS },
     // One that cannot read which workspaces there are ends whatever it is told, and says why.
     {
@@ -96,6 +98,7 @@ describe("a role that is stopped", () => {
   it.each([
     { name: "the worker", role: "worker", workspaces: false },
     { name: "the api over several workspaces", role: "api", workspaces: true },
+    { name: "the runner over several workspaces", role: "runner", workspaces: true },
   ])("is ended by its grace, whatever it still waits for: $name", async ({ role, workspaces }) => {
     // A server that takes a connection and says nothing. How long the end takes is held where the
     // roles run in the test's own process: here a busy machine's start and end are in it too.

@@ -84,5 +84,25 @@ services:
       start_period: 20s
     restart: unless-stopped
 
+  # The agent accounts the console runs itself (README.md, "Agent accounts at the console").
+  # Started only where asked for: docker compose --profile runner up -d, or COMPOSE_PROFILES=runner
+  # in the .env beside this file.
+  runner:
+    <<: *console
+    command: ["runner"]
+    profiles: ["runner"]
+    # Reaps what a product's command leaves behind.
+    init: true
+    environment:
+      DATABASE_URL: postgres://console:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/console
+      RUNNER_DATA_DIR: /app/runner
+    volumes:
+      - runner-data:/app/runner
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
 volumes:
   postgres-data:
+  runner-data:

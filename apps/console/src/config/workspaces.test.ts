@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { ConfigError, holdsWorkspaces, loadConfig, loadDeployment } from "./config.js";
+import {
+  ConfigError,
+  holdsWorkspaces,
+  loadConfig,
+  loadDeployment,
+  RUNNER_API_POOL_MAX,
+  RUNNER_POOL_MAX,
+  WORKER_POOL_MAX,
+} from "./config.js";
 
 // The configuration of a deployment that holds several workspaces (ADR-0363): a control database
 // named in place of the one database, never beside it, and what is and is not read with it. A
@@ -91,7 +99,7 @@ describe("a deployment that holds several workspaces", () => {
       control: {
         url: CONTROL_DATABASE_URL,
         hostPattern: undefined,
-        connectionLimit: 20,
+        connectionLimit: 50,
         poolMax: 4,
         idleMs: 300_000,
         awakeAtMost: 100,
@@ -281,7 +289,11 @@ describe("a deployment that holds several workspaces", () => {
   });
 
   it("has one process alone hold no more at a workspace's database than its user may: the pool, the one that listens, and the worker's", () => {
-    const holding = (more: Record<string, string>) => ({ ...workspaces, ...more });
+    const holding = (more: Record<string, string>) => ({
+      ...workspaces,
+      WORKSPACE_CONNECTION_LIMIT: "20",
+      ...more,
+    });
     const fitting: Record<string, string>[] = [
       { WORKSPACE_POOL_MAX: "19" },
       { WORKSPACE_POOL_MAX: "15", WORKER_IN_PROCESS: "true" },
@@ -309,6 +321,24 @@ describe("a deployment that holds several workspaces", () => {
       ),
     ).toEqual([
       "WORKSPACE_POOL_MAX: one process would hold 21 connections to a workspace's database (12 of its pool, 1 that listens and 8 for the worker's work), and WORKSPACE_CONNECTION_LIMIT lets its user hold 20",
+    ]);
+  });
+
+  it("lets a workspace's user hold, by default, what a whole deployment opens in the middle of a rollout", () => {
+    const deployment = loadDeployment(workspaces, noFiles);
+    if (!holdsWorkspaces(deployment)) {
+      throw new Error("read as one console");
+    }
+    const { connectionLimit, poolMax } = deployment.control;
+    const api = poolMax + 1;
+    // The plugins of a quiet workspace have a pass of their own (ADR-0372).
+    const worker = 2 * WORKER_POOL_MAX;
+    const runner = RUNNER_POOL_MAX + RUNNER_API_POOL_MAX + 1;
+    // The new processes are up before the old ones end; of the runners one works at a time.
+    expect(2 * (2 * api + worker) + 2 + runner).toBeLessThanOrEqual(connectionLimit);
+    // The runner is in no sum a process is refused by: it fits within the least limit there may be.
+    expect(problemsOf({ ...workspaces, WORKSPACE_CONNECTION_LIMIT: String(runner - 1) })).toEqual([
+      expect.stringMatching(/^WORKSPACE_CONNECTION_LIMIT: /),
     ]);
   });
 

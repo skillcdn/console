@@ -83,6 +83,8 @@ const MAKES_A_CONSTANT = new Set([
   "customType",
   "alias",
   "and",
+  "eq",
+  "isNull",
   "personColumns",
   "lastRunEndedOf",
   "storeOf",

@@ -23,6 +23,7 @@ import { type BlobStore, BlobStoreError, isMonth } from "../../ports/blob-store.
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import {
   agentAccounts,
+  agentHosted,
   agentInvitations,
   agentListens,
   agentReports,
@@ -222,6 +223,7 @@ async function forgetKept(tx: Transaction, personId: string): Promise<string[]> 
   await tx.delete(agentWriters).where(eq(agentWriters.personId, personId));
   // And what it was set to run with: the names of its secrets and of what its provider keeps for it.
   await tx.delete(agentSettings).where(eq(agentSettings.personId, personId));
+  await tx.delete(agentHosted).where(eq(agentHosted.personId, personId));
   await tx.delete(agentSecretOffers).where(eq(agentSecretOffers.personId, personId));
   await tx.delete(agentSecrets).where(eq(agentSecrets.personId, personId));
   return [...new Set(heard.rows.map((row) => row.person_id))];

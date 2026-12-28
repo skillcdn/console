@@ -1,0 +1,331 @@
+import { setTimeout as sleep } from "node:timers/promises";
+import type { ConsoleClient, FetchLike, HostedDriver, HostedWait } from "@skillcdn/console/api";
+import { createClient, HOSTED_DRIVERS, HOSTED_MACHINE } from "@skillcdn/console/api";
+import {
+  createRunner,
+  DEFAULT_RUNNER_CONFIG,
+  keptBySourceOf,
+  type Runner,
+  type RunnerModules,
+  type RunnerOptions,
+  runnerConfigOf,
+  runnerStateOf,
+} from "@skillcdn/console/runner";
+import { hashToken, newToken } from "../auth/secrets.js";
+import { COMMAND_SESSION_PREFIX } from "../auth/sessions.js";
+import type { Database } from "../db/client.js";
+import {
+  beginHosted,
+  endHosted,
+  extendHosted,
+  type HostedRow,
+  saveHostedKept,
+  saveHostedState,
+} from "../db/queries/hosting.js";
+import type { Logger } from "../logger.js";
+import type { Clock } from "../ports/clock.js";
+import { APP_NAME, APP_VERSION } from "../version.js";
+import { noSooner } from "./fetch.js";
+import type { Products } from "./products.js";
+import type { SendAccount, Sends, SignInKeeper } from "./sends.js";
+
+// One account at the console (ADR-0380): the runner of the package, the one there is, given a
+// host without a machine. Where a machine gives it a desk, a file for its state and a sign-in
+// kept in a home, the console gives it rows of its database, folders that last as long as a
+// call, and a session made for this run and held in this process's memory alone (ADR-0390).
+
+/** How long the session of a run is good for, and how often its end is moved: it goes soon after a process that was cut. */
+const SESSION_MS = 15 * 60_000;
+const EXTEND_EVERY_MS = 5 * 60_000;
+
+export const isHostedDriver = (name: string | undefined): name is HostedDriver =>
+  (HOSTED_DRIVERS as readonly (string | undefined)[]).includes(name);
+
+/** What every account of a process is run with. */
+export interface HostedHost {
+  /** The number the process gave itself: what its writes are held to. */
+  readonly instance: string;
+  readonly products: Products;
+  readonly sends: Sends;
+  readonly modules: RunnerModules;
+  readonly wakes: Pick<NonNullable<RunnerOptions["wakes"]>, "fetch" | "socket">;
+  readonly clock: Clock;
+  readonly random: () => number;
+  /** The runner's own durations, for a test to shorten. */
+  readonly timing?: RunnerOptions["timing"];
+  readonly extendEveryMs?: number | undefined;
+}
+
+/** What the accounts of one workspace are run with. */
+export interface HostedPlace {
+  /** The workspace's name for the process: which calls share a bound. */
+  readonly key: string;
+  readonly database: Database;
+  /** Where the console answers, as the account's agent is told of it. */
+  readonly origin: string;
+  /** The console's own API, in this process. */
+  readonly fetch: FetchLike;
+  readonly keeper: SignInKeeper;
+  readonly logger: Logger;
+}
+
+/** How a run of an account ended: it was stopped, or it cannot go on as it is, and why. */
+export type HostedEnd = { readonly stopped: true } | { readonly waits: HostedWait };
+
+export interface HostedRun {
+  /** Resolves once the run ended and nothing of it is left, whichever way; never rejects. */
+  readonly over: Promise<HostedEnd>;
+  /** Asks the run to end. `rests` says that nothing waits for the account, and why it is let go. */
+  stop(rests: boolean): void;
+}
+
+/** Begins an account's runner, and begins it again whenever its settings change, until it is stopped. */
+export function runHosted(account: HostedRow, place: HostedPlace, host: HostedHost): HostedRun {
+  const { database, logger } = place;
+  const { person } = account;
+  const personId = person.id;
+  const { instance, clock } = host;
+  let stopping = false;
+  let resting = false;
+  let running: Runner | undefined;
+  const ending = new AbortController();
+  const stop = (): void => {
+    stopping = true;
+    ending.abort();
+    running?.stop();
+  };
+  /** The account is another process's by now: this one writes nothing of it any more. */
+  const lost = (): never => {
+    stop();
+    throw new Error("the account is another process's by now");
+  };
+
+  const work = async (): Promise<HostedEnd> => {
+    // Looked for before anything is begun: an account whose product cannot be started goes on
+    // waiting for what it waits for, with no session made for it each time it is tried again.
+    if (isHostedDriver(account.driver)) {
+      const product = await host.products.find(account.driver);
+      if (!product.ok) {
+        return { waits: product.why };
+      }
+    }
+    const secret = newToken(COMMAND_SESSION_PREFIX);
+    const now = clock.now();
+    const begun = await beginHosted(database, {
+      personId,
+      instance,
+      tokenHash: hashToken(secret),
+      expiresAt: new Date(now.getTime() + SESSION_MS),
+      now,
+    });
+    if (begun === undefined) {
+      return { stopped: true };
+    }
+    const { sessionId } = begun;
+    const extending = setInterval(() => {
+      const at = clock.now();
+      extendHosted(database, {
+        personId,
+        instance,
+        sessionId,
+        now: at,
+        expiresAt: new Date(at.getTime() + SESSION_MS),
+      }).then(
+        (held) => {
+          if (!held) {
+            logger.warn({ account: personId }, "an account at the console is another process's");
+            stop();
+          }
+        },
+        (error: unknown) => {
+          logger.warn({ err: error, account: personId }, "a run's session could not be extended");
+        },
+      );
+    }, host.extendEveryMs ?? EXTEND_EVERY_MS);
+    try {
+      const client = createClient({
+        baseUrl: place.origin,
+        token: secret,
+        fetch: noSooner(place.fetch, {
+          now: () => clock.now().getTime(),
+          // Let go of as the run is asked to end: nothing holds back the last it has to say.
+          sleep: (ms) =>
+            sleep(ms, undefined, { signal: ending.signal }).then(
+              () => undefined,
+              () => undefined,
+            ),
+        }),
+        // Not as the command: that is held to the versions a console takes (ADR-0025), and this is
+        // the console itself.
+        userAgent: `${APP_NAME}-runner/${APP_VERSION}`,
+      });
+      return await keep(client, begun.state, begun.kept);
+    } finally {
+      clearInterval(extending);
+      await endHosted(database, {
+        personId,
+        instance,
+        sessionId,
+        rests: resting,
+        now: clock.now(),
+      }).catch((error: unknown) => {
+        logger.warn({ err: error, account: personId }, "the end of a run could not be written");
+      });
+    }
+  };
+
+  const keep = async (
+    client: ConsoleClient,
+    stateFirst: Record<string, unknown> | undefined,
+    keptFirst: Readonly<Record<string, readonly (readonly [string, string])[]>>,
+  ): Promise<HostedEnd> => {
+    const me = await client.me();
+    const zone = me.workspace.timeZone ?? undefined;
+    let state = stateFirst;
+    const kept: Record<string, readonly (readonly [string, string])[]> = { ...keptFirst };
+    while (!stopping) {
+      const read = await client.agentSettings("me");
+      const { driver } = read.settings;
+      if (read.settings.runs !== "hosted") {
+        return { stopped: true };
+      }
+      const make = isHostedDriver(driver) ? host.modules.drivers.get(driver) : undefined;
+      if (!isHostedDriver(driver) || make === undefined) {
+        return { waits: "driver" };
+      }
+      const product = await host.products.find(driver);
+      if (!product.ok) {
+        return { waits: product.why };
+      }
+      const config = runnerConfigOf(DEFAULT_RUNNER_CONFIG, read.settings);
+      const of: SendAccount = { personId, workspace: place.key, driver };
+      const line = (text: string): void => logger.info({ account: personId }, text);
+      const runner = createRunner({
+        client,
+        driver: make({
+          spawn: host.sends.spawnFor(of, place.keeper),
+          // No call works in a folder but its own, which the calls themselves see to.
+          cwd: "/",
+          command: product.command,
+          version: APP_VERSION,
+          platform: "linux",
+          scratch: () => host.sends.scratch(),
+          cloud: config.cloud,
+        }),
+        config,
+        cwd: "/",
+        account: personId,
+        machine: HOSTED_MACHINE,
+        version: APP_VERSION,
+        now: () => clock.now().getTime(),
+        random: host.random,
+        time: (iso) =>
+          clockWords(zone, { hour: "2-digit", minute: "2-digit" }).format(new Date(iso)),
+        moment: (iso) => momentWords(zone, iso),
+        language: me.workspace.language ?? undefined,
+        files: {
+          // An agent whose product works elsewhere has no desk: nothing is written for it here.
+          write: () => Promise.reject(new Error("an account at the console has no desk")),
+          remove: () => Promise.resolve(),
+        },
+        state: {
+          load: async () => runnerStateOf(state === undefined ? undefined : JSON.stringify(state)),
+          save: async (next) => {
+            const written = JSON.parse(JSON.stringify(next)) as Record<string, unknown>;
+            if (
+              !(await saveHostedState(database, {
+                personId,
+                instance,
+                state: written,
+                now: clock.now(),
+              }))
+            ) {
+              lost();
+            }
+            state = written;
+          },
+        },
+        reconfigured: async ({ settings }) =>
+          settings === undefined || settings === read.revision ? "same" : "settings",
+        wakes: {
+          ...host.wakes,
+          sources: config.wake.flatMap((name) => {
+            const source = host.modules.wakeSources.get(name);
+            return source?.run === undefined ? [] : [source];
+          }),
+          kept: {
+            load: async (source) => keptBySourceOf(JSON.stringify(kept[source] ?? [])),
+            save: async (source, next) => {
+              if (
+                !(await saveHostedKept(database, {
+                  personId,
+                  instance,
+                  source,
+                  kept: next,
+                  now: clock.now(),
+                }))
+              ) {
+                lost();
+              }
+              kept[source] = next;
+            },
+          },
+        },
+        log: line,
+        ...(host.timing === undefined ? {} : { timing: host.timing }),
+      });
+      running = runner;
+      if (stopping) {
+        runner.stop();
+      }
+      const how = await runner.run();
+      running = undefined;
+      if (how === "stopped") {
+        break;
+      }
+    }
+    return { stopped: true };
+  };
+
+  return {
+    over: work().catch((error: unknown): HostedEnd => {
+      if (stopping) {
+        return { stopped: true };
+      }
+      logger.error({ err: error, account: personId }, "an account at the console could not be run");
+      return { waits: "start" };
+    }),
+    stop(rests) {
+      resting = rests;
+      stop();
+    },
+  };
+}
+
+function clockWords(
+  zone: string | undefined,
+  parts: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+  const options = { ...parts, hourCycle: "h23" } as const;
+  try {
+    return new Intl.DateTimeFormat("en-GB", { ...options, timeZone: zone ?? "UTC" });
+  } catch {
+    return new Intl.DateTimeFormat("en-GB", { ...options, timeZone: "UTC" });
+  }
+}
+
+/** A moment with its day, in the workspace's zone, as `2026-10-18 15:04`. */
+function momentWords(zone: string | undefined, iso: string): string {
+  const said = new Map(
+    clockWords(zone, {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    })
+      .formatToParts(new Date(iso))
+      .map((part) => [part.type, part.value]),
+  );
+  return `${said.get("year")}-${said.get("month")}-${said.get("day")} ${said.get("hour")}:${said.get("minute")}`;
+}

@@ -1,0 +1,396 @@
+import { randomUUID } from "node:crypto";
+import { chmodSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  agentPath,
+  HOSTED_MACHINE,
+  type HostedDriver,
+  REST_ROUTES,
+  restAgentHostingSchema,
+  restAgentSchema,
+  restAgentSettingsSchema,
+  restHostingSchema,
+  restSessionsSchema,
+  restSignalSchema,
+} from "@skillcdn/console/api";
+import { ownRunnerModules } from "@skillcdn/console/runner";
+import { and, eq } from "drizzle-orm";
+import { pino } from "pino";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { drizzleOf } from "../db/client.js";
+import { sayRole } from "../db/queries/hosting.js";
+import { ensureWorkspace } from "../db/queries/workspaces.js";
+import { agentHosted, agentRunners, sessions } from "../db/schema.js";
+import { apiOf, boardOf, errorOf } from "../testing/api.js";
+import { createFixtureProvider } from "../testing/fixture-provider.js";
+import {
+  codexCloud,
+  readingWhatIsHanded,
+  signInsInMemory,
+  whoseSignIn,
+} from "../testing/hosted.js";
+import type { HostedHost } from "./account.js";
+import { createHostedAccounts, type HostedAccounts } from "./accounts.js";
+import { inProcessFetch } from "./fetch.js";
+import { createPlaces } from "./places.js";
+import type { ProductFound } from "./products.js";
+import { createSends, type SendAccount } from "./sends.js";
+
+// The accounts that run at the console (ADR-0380), over the console's own API and database and
+// the package's own runner, with the product a stand-in that refuses what the real one refuses:
+// who runs, who does not and what their page says of it; that a conversation goes on over the
+// end of a process; and that of two processes one alone writes and hands on.
+
+const h = boardOf(process.env.TEST_DATABASE_URL, {
+  providers: [createFixtureProvider("gh")],
+  admins: ["alice"],
+  listed: ["alice", "bob"],
+  live: true,
+  feed: { heartbeatMs: 300, pollMs: 60_000 },
+});
+const { send, readAs, sendAs, makeAgent } = apiOf(h);
+const within = { timeout: 30_000, interval: 25 };
+const root = mkdtempSync(join(tmpdir(), "console-accounts-"));
+
+let alice: string;
+let workspaceId: string;
+const ids = new Map<string, string>();
+const idOf = (handle: string): string => ids.get(handle) ?? "";
+let open: { accounts: HostedAccounts; host: HostedHost }[] = [];
+
+const role = (up: boolean) =>
+  sayRole(h.database, {
+    workspaceId,
+    instance: randomUUID(),
+    version: "0.9.0",
+    now: new Date(),
+    until: new Date(Date.now() + (up ? 3_600_000 : -1)),
+  });
+const set = (handle: string, settings: Record<string, unknown>) =>
+  sendAs(restAgentSettingsSchema, alice, "PATCH", agentPath(handle, "settings"), { settings });
+const hostingOf = (handle: string) =>
+  readAs(restAgentHostingSchema, alice, agentPath(handle, "hosting"));
+const agentOf = (handle: string) => readAs(restAgentSchema, alice, agentPath(handle));
+const tell = (handle: string, text: string) =>
+  sendAs(restSignalSchema, alice, "POST", agentPath(handle, "signals"), { kind: "tell", text });
+const runnerSessions = (handle: string) =>
+  drizzleOf(h.database)
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(and(eq(sessions.personId, idOf(handle)), eq(sessions.madeFor, "runner")));
+
+const product = codexCloud();
+const handed = readingWhatIsHanded((_handed, ...as) => product.spawn(...as));
+const signIns = signInsInMemory();
+const lines: string[] = [];
+let volumes = 0;
+
+const accountOf = (handle: string, driver: HostedDriver = "codex-cloud"): SendAccount => ({
+  personId: idOf(handle),
+  workspace: "console",
+  driver,
+});
+/** Every word the product was handed for an account, by the thread it stands in. */
+const threadsOf = (handle: string): string[][] => {
+  const its = new Set(
+    handed.calls
+      .filter((call) => whoseSignIn(call, "codex-cloud") === idOf(handle))
+      .map((call) => call.folder),
+  );
+  const threads = new Map<string, string[]>();
+  for (const [index, call] of handed.calls.entries()) {
+    if (its.has(call.folder) && call.args[0] === "exec") {
+      const input = product.calls[index]?.input ?? "";
+      const at = [...product.threads.values()].find((one) =>
+        one.turns.some((turn) => turn.text === input),
+      );
+      if (at !== undefined) {
+        threads.set(at.id, [...(threads.get(at.id) ?? []), input]);
+      }
+    }
+  }
+  return [...threads.values()];
+};
+
+/** A process of the role: its accounts, over a volume of its own. */
+async function process_(over: Partial<HostedHost> & { found?: ProductFound } = {}) {
+  volumes += 1;
+  const logger = pino({ level: "info" }, { write: (line: string) => void lines.push(line) });
+  const sends = createSends({
+    dir: join(root, `volume-${volumes}`),
+    places: createPlaces({ atOnce: 8, aWorkspace: 4 }),
+    spawn: handed.spawn,
+    logger,
+    lookEveryMs: 20,
+  });
+  await sends.begin();
+  const host: HostedHost = {
+    instance: randomUUID(),
+    products: {
+      find: async () =>
+        over.found ?? { ok: true, command: "/products/codex", version: "0.180.0-alpha.5.1" },
+      close: () => undefined,
+    },
+    sends,
+    modules: ownRunnerModules({ user: "runner" }),
+    wakes: {
+      fetch: () => Promise.reject(new Error("no messenger here")),
+      socket: () => {
+        throw new Error("no messenger here");
+      },
+    },
+    clock: { now: () => new Date() },
+    random: Math.random,
+    timing: { heartbeatMs: 200, batchMs: 30, groupWindowMs: 30, reconnectMs: 50 },
+    extendEveryMs: 100,
+    ...over,
+  };
+  const accounts = createHostedAccounts({
+    place: {
+      key: "console",
+      database: h.database,
+      origin: h.origin,
+      fetch: inProcessFetch(async (request) => h.app.fetch(request)),
+      keeper: signIns.keeper,
+      logger,
+    },
+    host,
+    signedIn: async (rows) =>
+      new Set(
+        rows
+          .filter((row) => signIns.of(accountOf(row.person.handle ?? "")) !== undefined)
+          .map((row) => row.person.id),
+      ),
+    heardForMs: 1000,
+    againAfterMs: 50,
+  });
+  const one = { accounts, host };
+  open.push(one);
+  return one;
+}
+const ALL = { all: true, room: true };
+const QUIET = { all: false, room: true };
+const end = async (one: { accounts: HostedAccounts; host: HostedHost }) => {
+  open = open.filter((other) => other !== one);
+  await one.accounts.close(false);
+  await one.host.sends.close();
+};
+
+beforeAll(async () => {
+  alice = await h.signIn("alice");
+  workspaceId = (await ensureWorkspace(h.database, { name: "Acme", now: new Date() })).id;
+  await h.project(alice, { key: "ops", name: "Operations", visibility: "private" });
+  for (const [handle, name] of [
+    ["mira", "Mira"],
+    ["noor", "Noor"],
+    ["otto", "Otto"],
+    ["pia", "Pia"],
+  ] as const) {
+    // One of them has a sign-in at the git host as well, to look at its own sessions with.
+    const login = handle === "mira" ? "carol" : `${handle}-agent`;
+    ids.set(handle, await makeAgent(alice, { login, handle, name }));
+  }
+});
+afterEach(async () => {
+  for (const one of [...open]) {
+    await end(one);
+  }
+  for (const handle of ids.keys()) {
+    await set(handle, { runs: null });
+  }
+});
+afterAll(() => {
+  for (let index = 1; index <= volumes; index += 1) {
+    chmodSync(join(root, `volume-${index}`), 0o700);
+  }
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe("an account whose settings say that it runs at the console", () => {
+  it("is not sent there where no role is, and stays there where the role is gone since", async () => {
+    await role(false);
+    const refused = await send(alice, "PATCH", agentPath("mira", "settings"), {
+      settings: { runs: "hosted" },
+    });
+    expect(refused.status).toBe(409);
+    expect(await errorOf(refused)).toBe("agent.no_hosting");
+    await role(true);
+    await set("mira", { runs: "hosted", driver: "codex-cloud" });
+    await role(false);
+    await set("mira", { runs: "hosted", conversation: "continuous" });
+    expect(await hostingOf("mira")).toMatchObject({ up: false, hosted: true });
+    expect(await readAs(restHostingSchema, alice, REST_ROUTES.workspaceHosting)).toMatchObject({
+      up: false,
+      version: "0.9.0",
+      accounts: 1,
+    });
+    // How many run there is an administrator's to read, and how one stands its supervisors'.
+    const bob = await h.signIn("bob");
+    expect(
+      (await h.request(REST_ROUTES.workspaceHosting, { headers: { cookie: bob } })).status,
+    ).toBe(403);
+    expect((await h.request(REST_ROUTES.workspaceHosting)).status).toBe(401);
+    expect(
+      (await h.request(agentPath("mira", "hosting"), { headers: { cookie: bob } })).status,
+    ).toBe(403);
+    await role(true);
+  });
+
+  it("waits, and its page says why: no sign-in, a product of a machine's, a command that is not there", async () => {
+    await set("mira", { runs: "hosted", driver: "codex" });
+    const one = await process_();
+    expect(await one.accounts.look(ALL)).toEqual({ accounts: 1, listens: false });
+    expect((await hostingOf("mira")).waits).toBe("driver");
+    await set("mira", { driver: "codex-cloud" });
+    await one.accounts.look(ALL);
+    expect((await hostingOf("mira")).waits).toBe("sign_in");
+    expect(one.accounts.running()).toBe(0);
+    expect(await runnerSessions("mira")).toEqual([]);
+    await end(one);
+
+    signIns.link(accountOf("mira"));
+    const missing = await process_({ found: { ok: false, why: "network" } });
+    await missing.accounts.look(ALL);
+    await expect.poll(() => missing.accounts.running(), within).toBe(0);
+    await missing.accounts.look(ALL);
+    expect((await hostingOf("mira")).waits).toBe("network");
+    // Where the process runs as many as it does, whoever is to begin waits for its turn.
+    await missing.accounts.look({ all: true, room: false });
+    signIns.unlink(accountOf("mira"));
+  });
+
+  it("runs with its own sign-in, says that it is at the console, and goes on in one conversation over the end of a process", async () => {
+    signIns.link(accountOf("mira"));
+    await set("mira", { runs: "hosted", driver: "codex-cloud" });
+    const first = await process_();
+    await first.accounts.look(ALL);
+    await expect.poll(async () => (await agentOf("mira")).state?.state, within).toBe("running");
+    const agent = await agentOf("mira");
+    expect(agent.runner?.machine).toEqual(HOSTED_MACHINE);
+    expect(agent.runner?.product).toMatchObject({ driver: "codex-cloud", tried: true });
+    expect(await hostingOf("mira")).toEqual({
+      up: true,
+      hosted: true,
+      waits: null,
+      restingAt: null,
+    });
+    // The console's first message to a new account, and what a supervisor tells it.
+    await expect.poll(() => threadsOf("mira").flat().length, within).toBe(1);
+    await tell("mira", "Hold the release.");
+    await expect
+      .poll(() => threadsOf("mira").flat().join("\n"), within)
+      .toContain("Hold the release.");
+    await expect.poll(async () => (await agentOf("mira")).runner?.delivered, within).toBe(2);
+    expect(await runnerSessions("mira")).toHaveLength(1);
+    await end(first);
+    expect(await runnerSessions("mira")).toEqual([]);
+
+    // Told while no process is there; the next one hands it over, and nothing of before twice.
+    await tell("mira", "The release may go.");
+    const second = await process_();
+    await second.accounts.look(QUIET);
+    await expect
+      .poll(() => threadsOf("mira").flat().join("\n"), within)
+      .toContain("The release may go.");
+    expect(threadsOf("mira")).toHaveLength(1);
+    const words = threadsOf("mira").flat().join("\n");
+    expect(words.split("Hold the release.")).toHaveLength(2);
+    expect(words.split("The release may go.")).toHaveLength(2);
+    // The secret of its session stands in no line of the log, and no word of a sign-in.
+    expect(lines.join("\n")).not.toMatch(/cns_a_|invented-/);
+  });
+
+  it("is let go of in a quiet workspace, and begun again as something waits for it", async () => {
+    signIns.link(accountOf("noor"));
+    await set("noor", { runs: "hosted", driver: "codex-cloud" });
+    const one = await process_();
+    await one.accounts.look(ALL);
+    await expect.poll(async () => (await agentOf("noor")).runner?.delivered, within).toBe(1);
+    await expect.poll(() => one.host.sends.busy(idOf("noor")), within).toBe(false);
+    await expect
+      .poll(async () => {
+        await one.accounts.look(QUIET);
+        return one.accounts.running();
+      }, within)
+      .toBe(0);
+    expect((await hostingOf("noor")).restingAt).not.toBeNull();
+    expect(await runnerSessions("noor")).toEqual([]);
+    // Looked at again it rests on, since the moment it began to.
+    const since = (await hostingOf("noor")).restingAt;
+    await one.accounts.look(QUIET);
+    expect(one.accounts.running()).toBe(0);
+    expect((await hostingOf("noor")).restingAt).toBe(since);
+    await tell("noor", "Wake up, please.");
+    await one.accounts.look(QUIET);
+    expect(one.accounts.running()).toBe(1);
+    await expect.poll(() => threadsOf("noor").flat().join("\n"), within).toContain("Wake up");
+    expect((await hostingOf("noor")).restingAt).toBeNull();
+  });
+
+  it("is let go of as its settings say a machine again, and waits while one on a machine is heard", async () => {
+    signIns.link(accountOf("otto"));
+    await set("otto", { runs: "hosted", driver: "codex-cloud" });
+    const one = await process_();
+    await one.accounts.look(ALL);
+    await expect.poll(async () => (await agentOf("otto")).state?.state, within).toBe("running");
+    await set("otto", { runs: "machine" });
+    await expect.poll(() => one.accounts.running(), within).toBe(0);
+    await one.accounts.look(ALL);
+    expect(await hostingOf("otto")).toMatchObject({ hosted: false, waits: null });
+    expect(await runnerSessions("otto")).toEqual([]);
+
+    await drizzleOf(h.database)
+      .update(agentRunners)
+      .set({ machine: { name: "mac-mini", os: "Darwin", user: "otto" }, heardAt: new Date() })
+      .where(eq(agentRunners.personId, idOf("otto")));
+    await set("otto", { runs: "hosted" });
+    await one.accounts.look(ALL);
+    expect((await hostingOf("otto")).waits).toBe("machine");
+    expect(one.accounts.running()).toBe(0);
+    // Quiet for as long as one that runs never is: the console takes over.
+    await expect
+      .poll(async () => {
+        await one.accounts.look(ALL);
+        return one.accounts.running();
+      }, within)
+      .toBe(1);
+  });
+
+  it("is one process's alone: the one before writes nothing more, opens nothing more and ends", async () => {
+    signIns.link(accountOf("pia"));
+    await set("pia", { runs: "hosted", driver: "codex-cloud" });
+    const before = await process_();
+    await before.accounts.look(ALL);
+    await expect.poll(async () => (await agentOf("pia")).runner?.delivered, within).toBe(1);
+    // One that lost the lock and does not know it: another begins beside it.
+    const after = await process_();
+    await after.accounts.look(ALL);
+    await expect.poll(() => before.accounts.running(), within).toBe(0);
+    const [row] = await drizzleOf(h.database)
+      .select()
+      .from(agentHosted)
+      .where(eq(agentHosted.personId, idOf("pia")));
+    expect(row?.heldBy).toBe(after.host.instance);
+    expect(await runnerSessions("pia")).toHaveLength(1);
+    await tell("pia", "Only once, please.");
+    await expect.poll(() => threadsOf("pia").flat().join("\n"), within).toContain("Only once");
+    expect(threadsOf("pia").flat().join("\n").split("Only once, please.")).toHaveLength(2);
+  });
+
+  it("is signed in as itself for the run alone: no list of its sessions holds that one", async () => {
+    signIns.link(accountOf("mira"));
+    const mira = await h.signIn("carol");
+    const listed = async () => (await readAs(restSessionsSchema, mira, REST_ROUTES.sessions)).items;
+    const before = (await listed()).length;
+    await set("mira", { runs: "hosted", driver: "codex-cloud" });
+    const one = await process_();
+    await one.accounts.look(ALL);
+    await expect.poll(async () => (await runnerSessions("mira")).length, within).toBe(1);
+    expect(await listed()).toHaveLength(before);
+    // Ended on every device but this one, the account goes on at the console: that session is no
+    // device of its, and ends with its run.
+    await send(mira, "DELETE", `${REST_ROUTES.sessions}/others`);
+    expect(await runnerSessions("mira")).toHaveLength(1);
+  });
+});

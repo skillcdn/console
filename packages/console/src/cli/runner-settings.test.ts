@@ -1,8 +1,16 @@
 import { describe, expect, it } from "vitest";
-import type { RestAgentSettings, RestAgentSettingsMovedInput } from "../agent-settings.js";
+import type {
+  AgentSettings,
+  RestAgentSettings,
+  RestAgentSettingsMovedInput,
+} from "../agent-settings.js";
 import { ApiError } from "../client.js";
 import { runnerConfigSchema } from "../runner/config.js";
-import { readRunnerSettings as readSettingsOf } from "./runner-settings.js";
+import {
+  onceAtMachine,
+  readRunnerSettings as readSettingsOf,
+  runsAtConsole,
+} from "./runner-settings.js";
 
 // What a runner runs with of its account's settings (ADR-0385): the console's, the file's once
 // and never again, the ones it last read where the console cannot be asked.
@@ -216,12 +224,63 @@ describe("what a runner runs with of its account's settings (ADR-0385)", () => {
     }
   });
 
-  it("says where the settings name the console's own runner, and goes on", async () => {
+  it("knows an account that runs at the console, by the console's word and by the one last read", async () => {
     const at = consoleOf({ settings: { runs: "hosted" }, moved: true });
-    const read = await readRunnerSettings({ client: at.client, file: undefined, kept: keptFile() });
-    expect(read.said).toEqual([
-      "the account's settings say it runs at the console's own runner (runs: hosted): this runner goes on all the same, on this machine",
+    const kept = keptFile();
+    const read = await readRunnerSettings({ client: at.client, file: undefined, kept });
+    expect(read.said).toEqual([]);
+    expect(runsAtConsole(read)).toBe(true);
+    // The console away: still not this machine's to run, or two runners would be at it.
+    const away = refusing(new ApiError(0, "network", "fetch failed"));
+    expect(runsAtConsole(await readRunnerSettings({ client: away, file: undefined, kept }))).toBe(
+      true,
+    );
+    expect(
+      runsAtConsole(await readRunnerSettings({ client: away, file: undefined, kept: keptFile() })),
+    ).toBe(false);
+  });
+
+  it("waits by settings that name the console whatever product they name, and begins none by them", async () => {
+    const problemOf = (settings: AgentSettings) =>
+      settings.driver === "lathe" ? "no lathe here" : undefined;
+    const settings: AgentSettings = { runs: "hosted", driver: "lathe" };
+    const kept = keptFile();
+    const at = consoleOf({ settings, moved: true, revision: 4 });
+    const input = { file: undefined, kept, problemOf };
+    expect(runsAtConsole(await readRunnerSettings({ ...input, client: at.client }))).toBe(true);
+    const away = refusing(new ApiError(0, "network", "fetch failed"));
+    expect(runsAtConsole(await readRunnerSettings({ ...input, client: away }))).toBe(true);
+    // Back on a machine that has no such product: what was last read is nothing to begin with.
+    const back = consoleOf({ settings: { driver: "lathe" }, moved: true, revision: 5 });
+    expect(await readRunnerSettings({ ...input, client: back.client })).toMatchObject({
+      from: "nothing",
+      problem: "no lathe here",
+      last: undefined,
+    });
+  });
+
+  it("waits while the account runs at the console, and says so once", async () => {
+    const lines: string[] = [];
+    const answers = ["console", "console", "console", "machine"];
+    let asked = 0;
+    const input = {
+      read: async () => answers[asked++] ?? "console",
+      atConsole: (read: string) => read === "console",
+      say: (line: string) => lines.push(line),
+      lookAgainMs: 1,
+    };
+    expect(await onceAtMachine({ ...input, stopped: new Promise(() => undefined) })).toEqual({
+      read: "machine",
+    });
+    expect(asked).toBe(4);
+    expect(lines).toEqual([
+      expect.stringContaining("this runner hands its agent nothing and waits"),
+      expect.stringContaining("this runner goes on"),
     ]);
+    // Asked to stop while it waits: at once, and not at its next look.
+    expect(await onceAtMachine({ ...input, lookAgainMs: 60_000, stopped: Promise.resolve() })).toBe(
+      "stopped",
+    );
   });
 
   it.each<[name: string, error: unknown]>([

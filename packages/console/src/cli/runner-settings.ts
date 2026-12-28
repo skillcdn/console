@@ -33,6 +33,62 @@ export type SettingsRead =
       readonly said: readonly string[];
     };
 
+/**
+ * Whether the account runs at the console and at no machine (ADR-0380): a runner that is started
+ * on one, or that runs there as the settings change, then hands its agent nothing. One runner
+ * works for an account, and two would hand it everything twice.
+ */
+export const runsAtConsole = (read: SettingsRead): boolean =>
+  (read.from === "console" || read.from === "kept") && read.settings.runs === "hosted";
+
+/** How long a runner on a machine leaves between two looks at whether the account is its again. */
+const LOOK_AGAIN_MS = 60_000;
+
+/**
+ * What a runner on a machine begins with, once the account runs at that machine: asked for again
+ * every minute for as long as the settings say that it runs at the console, which is said once.
+ * Ends without it where whoever started the runner asks it to stop.
+ */
+export async function onceAtMachine<Read>(input: {
+  readonly read: () => Promise<Read>;
+  readonly atConsole: (read: Read) => boolean;
+  readonly stopped: Promise<unknown>;
+  readonly say: (line: string) => void;
+  readonly lookAgainMs?: number | undefined;
+}): Promise<{ readonly read: Read } | "stopped"> {
+  let asked = false;
+  const stopped = input.stopped.then(() => {
+    asked = true;
+  });
+  let said = false;
+  for (;;) {
+    const read = await input.read();
+    if (!input.atConsole(read)) {
+      if (said) {
+        input.say("the account's settings say it runs on a machine again: this runner goes on");
+      }
+      return { read };
+    }
+    if (!said) {
+      said = true;
+      input.say(
+        "the account's settings say it runs at the console (runs: hosted): this runner hands its agent nothing and waits, until they say a machine again",
+      );
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      stopped,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, input.lookAgainMs ?? LOOK_AGAIN_MS);
+      }),
+    ]);
+    clearTimeout(timer);
+    if (asked) {
+      return "stopped";
+    }
+  }
+}
+
 /** What a runner keeps of the settings it last read, beside its state: names, and never a secret. */
 const keptOf = (text: string | undefined): SettingsAt | undefined => {
   if (text === undefined) {
@@ -76,12 +132,13 @@ export async function readRunnerSettings(input: {
    */
   readonly problemOf: (settings: AgentSettings, notRead: readonly string[]) => string | undefined;
 }): Promise<SettingsRead> {
+  /** The same of settings that begin nothing here: a runner waits by those that name the console, whatever product they name. */
+  const problemOf: typeof input.problemOf = (settings, notRead) =>
+    settings.runs === "hosted" ? undefined : input.problemOf(settings, notRead);
   /** What was last read of the console and can be run with, for where that answers nothing to go by. */
-  const lastRead = async (): Promise<SettingsAt | undefined> => {
+  const lastRead = async (heldTo: typeof input.problemOf): Promise<SettingsAt | undefined> => {
     const last = keptOf(await input.kept.load().catch(() => undefined));
-    return last === undefined || input.problemOf(last.settings, []) !== undefined
-      ? undefined
-      : last;
+    return last === undefined || heldTo(last.settings, []) !== undefined ? undefined : last;
   };
   const inFile = input.file === undefined ? [] : movedKeysOf(input.file.text);
   const said: string[] = [];
@@ -118,21 +175,16 @@ export async function readRunnerSettings(input: {
         `the account's settings hold what this release does not read, left out here: ${names(answer.notRead)}. The rest of them counts`,
       );
     }
-    const problem = input.problemOf(answer.settings, answer.notRead);
+    const problem = problemOf(answer.settings, answer.notRead);
     if (problem !== undefined) {
       // What was last read stays kept: it is what a runner begins with until these are mended.
       return {
         from: "nothing",
         problem,
         revision: answer.revision,
-        last: await lastRead(),
+        last: await lastRead(input.problemOf),
         said,
       };
-    }
-    if (answer.settings.runs === "hosted") {
-      said.push(
-        "the account's settings say it runs at the console's own runner (runs: hosted): this runner goes on all the same, on this machine",
-      );
     }
     await input.kept
       .save(`${JSON.stringify({ revision: answer.revision, settings: answer.settings })}\n`)
@@ -142,7 +194,7 @@ export async function readRunnerSettings(input: {
     if (!unasked(error)) {
       throw error;
     }
-    const last = await lastRead();
+    const last = await lastRead(problemOf);
     return last === undefined
       ? {
           from: "file",

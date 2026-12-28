@@ -22,6 +22,7 @@ import { attachedMonths, putAwayMonths } from "./db/queries/transcript.js";
 import { checkTranscript } from "./db/queries/transcript-check.js";
 import {
   agentAccounts,
+  agentHosted,
   agentInvitations,
   agentListens,
   agentReports,
@@ -232,6 +233,7 @@ const GOES = [
   "public.agent_listens.person_id",
   "public.agent_writers.person_id",
   "public.agent_settings.person_id",
+  "public.agent_hosted.person_id",
   "public.agent_secrets.person_id",
   "public.agent_secret_accesses.person_id",
   "public.agent_secret_offers.person_id",
@@ -880,6 +882,10 @@ describe("an agent account erased", () => {
           target: agentSettings.personId,
           set: { settings: { driver: "codex" } },
         });
+      await db()
+        .insert(agentHosted)
+        .values({ personId: quillId, kept: { slack: [["C0001", now.toISOString()]] } })
+        .onConflictDoNothing();
       await db()
         .insert(agentInvitations)
         .values({

@@ -80,8 +80,8 @@ A driver is the one word that is not left out so: a product is never guessed ([H
   An `emoji` is named between colons as a messenger spells one (`:hourglass:`, small letters, digits, `_`, `+` and `-`), never the character itself; at Discord it is shown as the character, where the package knows it ([The agent's status at Discord](discord-status-and-sending.md#the-agents-status-at-discord)).
   A `text` is one line of plain words, a hundred characters at the most, and sixty for `limited`, whose words go on with `back` where the moment the agent is back is known: a few words, twenty-four characters at the most, with `{time}` in them once, which stands for that moment.
   Anything else under `status`, a key the console does not know among it, is refused, and the command says which and why before it sends anything (`status.thinking.emoji does not take hourglass: is an emoji by its name between colons, as :hourglass:`).
-- `runs`: where the account's runner is: `machine`, which is what leaving it out means, on a machine somebody keeps for it, or `hosted`, kept by the deployment itself for an account with no machine.
-  `hosted` is kept and shown, and nothing serves it yet: no release starts a runner for such an account, its page says that it waits, and a runner started on a machine for it says one line and goes on.
+- `runs`: where the account's runner is: `machine`, which is what leaving it out means, on a machine somebody keeps for it, or `hosted`, at the console, for an account with no machine ([An agent account at the console](at-the-console.md)).
+  `hosted` is taken where the deployment runs accounts itself, and refused elsewhere (`agent.no_hosting`); a runner on a machine hands its agent nothing while the settings say it.
 
 ## Whose word a setting is
 

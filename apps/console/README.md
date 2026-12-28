@@ -1,12 +1,13 @@
 # apps/console
 
-The single deployable of the console: the API people and agents talk to, the worker, the migrations, and the default UI, in one image whose container command selects the role, `api`, `worker` or `migrate`, or `verify` or `admin`, which are run by hand ([ADR-0002](../../docs/adr/deploy.md)).
+The single deployable of the console: the API people and agents talk to, the worker, the migrations, and the default UI, in one image whose container command selects the role, `api`, `worker`, `runner` or `migrate`, or `verify` or `admin`, which are run by hand ([ADR-0002](../../docs/adr/deploy.md)).
 What it does and how its parts fit together is in [docs/architecture.md](../../docs/architecture.md); what to build next is in [docs/roadmap.md](../../docs/roadmap.md).
 
 | Role | Command | Purpose | Status |
 |---|---|---|---|
 | `api` | `node dist/main.js api` | Serves HTTP: the probes, signing in and who is signed in, the [REST API](../../docs/specs/rest.md) of the board with its live feed, which people's pages and agents' commands both work through, and the default UI from `WEB_ROOT`. Stateless. | implemented |
 | `worker` | `node dist/main.js worker` | The schedules, each on a timer | implemented |
+| `runner` | `node dist/main.js runner` | Runs the agent accounts whose settings say that they run at the console, all in one process and with nothing listening ([ADR-0380](../../docs/adr/runner-service.md)). A deployment starts it or does not. | implemented |
 | `migrate` | `node dist/main.js migrate` | Applies pending migrations, then exits. With the word `reseal` (`migrate reseal`), no migration: seals again, under the current `AUTH_SECRET`, every value that only `AUTH_SECRET_PREVIOUS` opens, says how many of each kind and how many are left, and exits, `1` where one is left ([ADR-0127](../../docs/adr/deploy.md)). | implemented |
 | `verify` | `node dist/main.js verify [<month>...]` | Checks the transcript of the months named, or of every month whose events are there, against the chains their sessions keep ([ADR-0090](../../docs/adr/transcript-and-usage.md)): a line for every session that does not hold, a last line with the counts, and exit code 1 where one does not. Reads, and changes nothing. | implemented |
 | `admin` | `node dist/main.js admin grant <login>`, `admin revoke <login>`, `admin list` | Keeps who administers the workspace, the database's record ([ADR-0244](../../docs/adr/workspace.md)): makes a login an administrator, takes that back, or lists who administers ([the first administrator](../../deploy/README.md#the-first-administrator)). Writes to the database alone, then exits. | implemented |
@@ -77,7 +78,8 @@ src/
   roles.ts       the list of roles
   roles/         api.ts (the composition root: the unit of one database, which is everything
                  the role builds but the server, ADR-0360; the server; shutdown), worker.ts (the
-                 schedules, a unit the same way), migrate.ts, reseal.ts (`migrate reseal`, the
+                 schedules, a unit the same way), runner.ts (the agent accounts at the console,
+                 ADR-0380), migrate.ts, reseal.ts (`migrate reseal`, the
                  step that ends a rotation of the deployment's secret, ADR-0127), verify.ts (the check of the
                  transcript against its chains), admin.ts (`admin list | grant | revoke`, the
                  operator's word on who administers, ADR-0244); each loaded only when selected
@@ -213,6 +215,14 @@ src/
                  its address through a pack source, the project's own or the organization's; the
                  listing with each skill's page and URI, held per address for a minute; every read
                  answered as the pack answered it, with the pack's refusal beside the status
+  hosting/       the agent accounts that run at the console (ADR-0380), for the runner role alone:
+                 host.ts (what a process of the role is, one at work at a time), accounts.ts (who
+                 of a workspace is to run, looked at every few seconds), account.ts (one account:
+                 the package's runner, given rows in the place of a desk), sends.ts (a call of a
+                 product's command: a folder, a home and an environment of its own, ADR-0380),
+                 places.ts (how many calls at once), products.ts (the products' commands,
+                 fetched and held to their integrity, ADR-0388), sign-ins.ts and fetch.ts (the
+                 console's API asked in the process, and a messenger at its own hosts alone)
   ports/         the interfaces the domain needs implemented: the clock, the identity provider's
                  side of signing in, the organization at the git host that says who is in, the
                  blob store for the files runs hand in and the source of the credentials it signs
@@ -257,9 +267,10 @@ src/
                  (`migrate` over every workspace, ADR-0369), unit-config.ts (one workspace as a
                  role reads a console), rotation.ts (the rotation of one workspace's own
                  secret), worker.ts (the jobs of the workspaces in use, and a pass over the
-                 quiet ones), plugins.ts and plugin-roles.ts (the plugins of a deployment as
-                 one workspace is handed them, and the roles made for them, ADR-0372),
-                 front-door.ts (the origin of PUBLIC_URL: the provider's flow
+                 quiet ones), runner.ts (the agent accounts at the console, of every workspace,
+                 one in use or with something waiting held), plugins.ts and plugin-roles.ts
+                 (the plugins of a deployment as one workspace is handed them, and the roles
+                 made for them, ADR-0372), front-door.ts (the origin of PUBLIC_URL: the provider's flow
                  run once for every workspace, ADR-0362) and tickets.ts (the ticket it hands
                  a workspace, sealed and opened)
   errors.ts      the base class of errors that cross a boundary, with their stable code
@@ -407,6 +418,11 @@ Whom a request is made as is part of what a test of a permission says, so it is 
 - `src/db/control/control.int.test.ts` covers the control database ([ADR-0363](../../docs/adr/workspaces.md)): its own migrations and their lock, a board's database refused, the record no row of which is changed or removed, the rotation of what it keeps sealed, that of one workspace's secret compared with what its caller read,
   and the rollout's target: moved forward only, and what a rollout and a making wait for of each other;
   `src/config/workspaces.test.ts` the configuration of the mode, one database or a control database and never both, the form the control database's address is held to, and a single console read as before.
+- `src/hosting/` covers the accounts that run at the console ([ADR-0380](../../docs/adr/runner-service.md)): `accounts.int.test.ts` runs them with the package's runner over the console's own API, the product a stand-in:
+  who runs, who waits and why, one conversation over the end of a process, a rest in a quiet workspace, and that of two processes one alone writes and hands on.
+  `sends.test.ts` holds every call to its own account's sign-in, folder and environment, whatever goes on beside it and however it ends; `products.int.test.ts` what is fetched as a product's command and what is refused, from a registry of the test's own;
+  `host.int.test.ts` and `src/db/runner-lock.int.test.ts` one process at work at a time, whatever becomes of its lock; `places.test.ts` whose turn it is, and `fetch.test.ts` how a runner asks.
+  `src/roles/runner.int.test.ts` runs the role as the image does, and `src/tenancy/runner.int.test.ts` over the workspaces of a deployment.
 - `src/roles/migrate.int.test.ts` covers the `migrate` role with a plugin in the image, and `src/roles/reseal.int.test.ts` a console while its secret is rotated ([ADR-0127](../../docs/adr/deploy.md)).
 - `src/pack-notes.int.test.ts` covers the notes on the pack and who keeps it ([ADR-0178](../../docs/adr/skills.md)): a note left by a person, through an agent and for a job no skill fit, telling nobody; who reads everyone's and who their own, and that a project is named only to whoever may see it;
   the keeper named by an administrator alone; a note closed once, and taken back by its author; the round's wake by a clock the test moves:
@@ -494,6 +510,8 @@ Every row that belongs to a board carries `workspace_id` and `project_id`, and e
 | `agent_reports` | What a session of an agent account's product reported of a turn ([ADR-0383](../../docs/adr/agent-sessions.md)), until the account's runner read it. | primary key `(person_id, key)`; `(person_id, created_at)` |
 | `agent_listens` | Where an agent account listens at a messenger by its own word ([ADR-0190](../../docs/adr/messenger.md)). | primary key (`person_id`, `source`, `place`) |
 | `agent_settings` | How an agent account runs, as the console keeps it ([ADR-0385](../../docs/adr/agent-settings.md)). | primary key `person_id` |
+| `agent_hosted` | An agent account the console runs itself, or that waits to be run ([ADR-0380](../../docs/adr/runner-service.md)). | primary key `person_id` |
+| `runner_role` | That the role which runs accounts at the console is there, for the workspace, and until when its word holds. | primary key `workspace_id` |
 | `agent_writers` | How an agent account takes a writer at a messenger by its own word ([ADR-0355](../../docs/adr/messenger.md)). | primary key (`person_id`, `source`, `writer`) |
 | `agent_accounts` | An account an agent account holds elsewhere ([ADR-0089](../../docs/adr/agent-accounts.md)): the account (`person_id`; rows go with it), the `service` by its short name, what the agent is called there (`name`), and who recorded it (`set_by_id`), through which `agent`, when (`set_at`). No secret; read by whoever sees the account, so that taking it out knows what to close. | `(person_id, service)` |
 | `agent_wake_cursors` | Where the board's wake rules have read the feed to ([ADR-0157](../../docs/adr/decisions-and-notifications.md)): the number of the last event whose wakes were sent (`after`), a row for the workspace, which one pass of the worker locks against another. The migration that brought it set a workspace that had a history to the feed's end. | `workspace_id` |
@@ -628,6 +646,10 @@ Some tables need more than their row:
   Once the runner was sent one its `text` is emptied and its name stays; writing one notifies the `console_agents` channel as a signal does.
 - `agent_settings`: the account (`person_id`; the row goes with it), its `settings` as one JSON document, read by the package's schema whenever it is read and 32 KB at the most, a key left out being its default, so that an account nobody said a setting of has no row;
   `revision`, how many times they were said anew, which the heartbeat answers so that the runner asks for them only when they changed; `moved_at`, when a desk's `runner.json` was taken into them, after which no desk's file is; and `updated_at`.
+- `agent_hosted`: the account (`person_id`; the row goes with it), the process of the `runner` role that has it (`held_by`, a number the process gives itself, without which nothing of the account is written or opened by it);
+  `state`, what its runner keeps between two runs, and `kept`, by the wake source's name, the ids and moments that source keeps, never a word of a message;
+  `waits`, why it does not run, in one word, `resting_at`, since when it was let go of with nothing to do, and `updated_at`.
+- `runner_role`: the workspace (`workspace_id`), the process (`instance`), its `version`, when it last said so (`heard_at`) and until when that holds (`until`).
 - `agent_listens`: the account (`person_id`; rows go with it), the wake `source` by its name, the `place` as that source's keys spell it, `<conversation>` or `<conversation>:<thread>`, which the console keeps as a name;
   whether the word lets a thread go or leaves a conversation out of what is gathered for the account (`off`, [ADR-0216](../../docs/adr/messenger.md);
   without it a thread or a conversation is one followed ([ADR-0323](../../docs/adr/messenger.md)), which is what a conversation put back is kept as, and the rows of before 0.6.6 of a conversation then heard whole were taken away by the migration `0078_agent_listens_heard_whole`), through which `agent` it was said, and when (`set_at`).
@@ -666,6 +688,7 @@ Some tables need more than their row:
   `signed_in_address`, `signed_in_country`, `signed_in_region` and `signed_in_city`, the same of where it signed in, null for a session begun before they were kept ([ADR-0241](../../docs/adr/sign-in.md));
   `signed_in_with`, the key of the provider its person signed in through (checked), null for a command's and for one begun before it was kept; `ended_at` and `ended_by` (`sign_out`, `ended`, `supervisor`, `expired`; checked), null each while it lives:
   a session that ended is kept for `SESSION_HISTORY_DAYS` as a past sign-in, says how it ended and holds no hash, and one that has not ended holds one (checked) ([ADR-0256](../../docs/adr/sign-in.md));
+  `made_for` (`runner`, `environment`; checked), null for one somebody signed in to: `runner` is the session of a run at the console ([ADR-0390](../../docs/adr/runner-service.md)), whose end only that run moves, which is in no list of sign-ins and goes with the run;
   the person reads these of their own sessions, living and past, and ends any that lives (board #309).
   Rows go with their person (`on delete cascade`).
 - `connect_requests`: the `code` a person approves, the SHA-256 of the secret the command claims the token with (`secret_hash`), what the agent calls itself (`agent`), `client_address`, where the request came from as the trusted proxies resolve it (null when the console could not tell), by which the live requests are bounded,

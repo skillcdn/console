@@ -25,6 +25,7 @@ import {
   takeMovedSettings,
 } from "../db/queries/agent-settings.js";
 import type { Actor } from "../db/queries/events.js";
+import { roleOf } from "../db/queries/hosting.js";
 import type { Clock } from "../ports/clock.js";
 import { createAgentGuards } from "./agent-guards.js";
 import { errorBody } from "./app.js";
@@ -144,6 +145,21 @@ export function registerAgentSettingsRest(
             ),
             403,
           );
+    }
+    // Offered nowhere where the deployment runs no account itself, and refused here: an account
+    // sent there would run nowhere. One that is there stays, whatever else is said of it.
+    if (
+      parsed.data.settings.runs === "hosted" &&
+      !(await roleOf(database, found.agent.workspaceId, clock.now())).up &&
+      (await settingsOf(database, found.agent.id)).settings.runs !== "hosted"
+    ) {
+      return c.json(
+        errorBody(
+          "agent.no_hosting",
+          "This console runs no agent account itself: its operator starts the role that does. The account runs on a machine.",
+        ),
+        409,
+      );
     }
     try {
       const kept = await changeSettings(database, {

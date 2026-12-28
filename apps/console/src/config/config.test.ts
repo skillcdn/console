@@ -50,6 +50,12 @@ describe("loadConfig", () => {
       web: { root: undefined },
       skills: { source: "https://skillcdn.ai", address: undefined, directory: undefined },
       plugins: { dir: undefined, memoryMb: 256, fileBytesAtMost: undefined, hostEnv: {} },
+      runner: {
+        dataDir: undefined,
+        registry: "https://registry.npmjs.org",
+        callsAtOnce: 8,
+        callsAWorkspace: 4,
+      },
       blobs: { bucket: undefined },
     });
   });
@@ -109,6 +115,33 @@ describe("loadConfig", () => {
       "WORKSPACE_LIMIT_SETS: a set's name is lowercase letters, digits and hyphens, a letter first, forty at most",
     ]);
     expect(refused.join(" ")).not.toContain("not-a-real-secret-value");
+  });
+
+  it("reads where the runner role works and how much it does at once (ADR-0380)", () => {
+    expect(
+      loadConfig(
+        {
+          DATABASE_URL,
+          RUNNER_DATA_DIR: "/app/runner",
+          RUNNER_REGISTRY_URL: "https://packages.example.com/npm/",
+          RUNNER_CALLS_AT_ONCE: "1",
+          RUNNER_CALLS_A_WORKSPACE: "2",
+        },
+        noFiles,
+      ).runner,
+    ).toEqual({
+      dataDir: "/app/runner",
+      registry: "https://packages.example.com/npm",
+      callsAtOnce: 1,
+      callsAWorkspace: 2,
+    });
+    for (const [name, value] of [
+      ["RUNNER_REGISTRY_URL", "file:///packages"],
+      ["RUNNER_CALLS_AT_ONCE", "0"],
+      ["RUNNER_CALLS_A_WORKSPACE", "many"],
+    ] as const) {
+      expect(problemsOf({ DATABASE_URL, [name]: value }).problems[0]).toContain(name);
+    }
   });
 
   it("reads overrides and treats empty variables as unset", () => {

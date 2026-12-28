@@ -209,6 +209,21 @@ beforeAll(async () => {
   // And Otis, by his.
   await raise(otisCommand, "slack:outside", HANDED);
 
+  // What the console keeps for Otis's runner, which it ran itself for a while and which rests.
+  const kept = {
+    slack: [
+      [`out:w:${GUEST}`, "1 2 3"],
+      ["D0DM1", "1700000000.000100"],
+      [`out:p:D0DM1:${GUEST}`, "1700000000.000100"],
+      ["out:last", `${GUEST} ${VENDOR}`],
+      [`out:w:${LONGER}`, "4 5 6"],
+    ],
+    discord: [[`out:w:${GUEST}`, "1 2 3"]],
+  };
+  await raw(
+    `insert into agent_hosted (person_id, kept, resting_at) values ('${await idOf(otis)}', '${JSON.stringify(kept)}', now())`,
+  );
+
   // A session of Mira's, as her runner reports it.
   session = (
     await sendAs(restAgentSessionSchema, bearer(command), "POST", agentPath("me", "sessions"), {
@@ -502,6 +517,20 @@ describe("removing what someone outside the workspace wrote (ADR-0354)", () => {
         )
       ).rows,
     ).toEqual([{ n: 1, named: false }]);
+
+    // And of what the console keeps for a runner of its own, whatever stands under their id at
+    // that source: in the order it stood, and with nothing else gone.
+    expect((await raw("select kept from agent_hosted")).rows).toEqual([
+      {
+        kept: {
+          slack: [
+            ["D0DM1", "1700000000.000100"],
+            [`out:w:${LONGER}`, "4 5 6"],
+          ],
+          discord: [[`out:w:${GUEST}`, "1 2 3"]],
+        },
+      },
+    ]);
 
     // The wakes of that source that named them say one line of the console's, whole: what was
     // gathered beside theirs and the member's message it was read with went from that record

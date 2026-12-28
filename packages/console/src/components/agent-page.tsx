@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { HOSTED_MACHINE, type RestAgentHosting } from "../agent-hosting.js";
 import { machineInUse, machineMeasured, partOf } from "../agent-machines.js";
 import {
   AGENT_CONVERSATIONS,
@@ -85,6 +86,7 @@ import { type Messages, useLanguage, useWords } from "../i18n/index.js";
 import { listenPlaceOf, listensInOrder } from "../listen-kind.js";
 import type { SecretApprovalAsked } from "../router.js";
 import { placeHrefOf } from "../services.js";
+import { AgentHostingLine } from "./agent-hosting.js";
 import { type Changing, useChanging } from "./changed.js";
 import { FigureTable } from "./charts.js";
 import { useClock } from "./clock.js";
@@ -3209,10 +3211,12 @@ export function AgentRunnerFacts(props: { readonly runner: RestAgentRunner | nul
   const facts: [string, ReactNode][] = [
     ...(runner.machine === null
       ? []
-      : ([
-          [words.machine, `${runner.machine.name} · ${runner.machine.os}`],
-          [words.user, runner.machine.user],
-        ] as [string, ReactNode][])),
+      : runner.machine.os === HOSTED_MACHINE.os
+        ? ([[words.machine, words.atConsole]] as [string, ReactNode][])
+        : ([
+            [words.machine, `${runner.machine.name} · ${runner.machine.os}`],
+            [words.user, runner.machine.user],
+          ] as [string, ReactNode][])),
     // What keeps it, said only where a login session of its OS account does (ADR-0292): what a
     // logout would end, with what has it outlive one.
     ...(runner.kept?.login === true && runner.kept.by !== null
@@ -4441,6 +4445,11 @@ export interface AgentRunSettingsProps {
   /** What the console keeps of them and does not read, by name: a later release's words. */
   readonly notRead?: readonly string[] | undefined;
   /**
+   * Whether the console runs accounts itself, and how this one stands there (ADR-0380). Left
+   * out, or where it runs none, running at the console is not offered.
+   */
+  readonly hosting?: RestAgentHosting | undefined;
+  /**
    * Who looks: the account itself, or one who supervises it. Each is offered the fields that
    * are theirs to say, and reads the rest (ADR-0385).
    */
@@ -4458,7 +4467,7 @@ export interface AgentRunSettingsProps {
  */
 export function AgentRunSettings(props: AgentRunSettingsProps) {
   const words = useWords().agents.page.settings.runs;
-  const { settings, who } = props;
+  const { settings, who, hosting } = props;
   const stands = settingFieldsOf(settings);
   const form = useChanging(stands);
   // What is shown is what is sent: what was changed here laid on what stands, a list with what
@@ -4471,7 +4480,7 @@ export function AgentRunSettings(props: AgentRunSettingsProps) {
     label: string,
     options: readonly string[],
     named: Readonly<Record<string, string>>,
-    hint?: string,
+    hint?: ReactNode,
   ) => (
     <Field label={label} problem={undefined} hint={hint}>
       {(field) => (
@@ -4564,7 +4573,7 @@ export function AgentRunSettings(props: AgentRunSettingsProps) {
         props.onSave(settingsChangeOf(fields, changed));
       }}
     >
-      {props.moved === false && <Callout>{words.notMoved}</Callout>}
+      {props.moved === false && settings.runs !== "hosted" && <Callout>{words.notMoved}</Callout>}
       {props.notRead !== undefined && props.notRead.length > 0 && (
         <Callout>{words.notRead(props.notRead.join(", "))}</Callout>
       )}
@@ -4573,11 +4582,19 @@ export function AgentRunSettings(props: AgentRunSettingsProps) {
           {choice(
             "runs",
             words.where,
-            AGENT_RUNS,
+            AGENT_RUNS.filter((place) => place !== "hosted" || hosting?.up === true),
             words.places,
-            fields.runs === "hosted" ? words.hostedWaits : undefined,
+            fields.runs === "hosted" && hosting !== undefined ? (
+              <AgentHostingLine hosting={hosting} driver={fields.driver} />
+            ) : undefined,
           )}
-          {choice("driver", words.driver, SHIPPED_DRIVERS, words.drivers, words.driverHint)}
+          {choice(
+            "driver",
+            words.driver,
+            SHIPPED_DRIVERS,
+            words.drivers,
+            fields.runs === "hosted" ? words.driverHintAtConsole : words.driverHint,
+          )}
           {choice("conversation", words.conversation, AGENT_CONVERSATIONS, words.conversations)}
         </div>
         <fieldset className="sc-field" disabled={off("wake")}>

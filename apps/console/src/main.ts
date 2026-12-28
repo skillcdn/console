@@ -9,7 +9,8 @@ import { endSoon, shutdownSignal } from "./stop.js";
 // configuration alone took seconds of a busy machine, in which a stop was lost. The other roles
 // end by themselves, and a signal ends them as it ends any process.
 const word = process.argv[2];
-const stopped = word === "api" || word === "worker" ? shutdownSignal() : undefined;
+const stopped =
+  word === "api" || word === "worker" || word === "runner" ? shutdownSignal() : undefined;
 
 const { ConfigError, holdsWorkspaces, loadDeployment } = await import("./config/config.js");
 const { createLogger } = await import("./logger.js");
@@ -65,6 +66,9 @@ async function run(role: Role, args: readonly string[]): Promise<void> {
     } else if (role === "worker") {
       const { runWorker } = await import("./roles/worker.js");
       await runWorker(config, logger, stopped);
+    } else if (role === "runner") {
+      const { runRunner } = await import("./roles/runner.js");
+      await runRunner(config, logger, stopped);
     } else if (role === "admin") {
       const { runAdmin } = await import("./roles/admin.js");
       const answered = await runAdmin(config, args);
@@ -117,7 +121,7 @@ async function run(role: Role, args: readonly string[]): Promise<void> {
 const selection = selectRole(process.argv.slice(2));
 if (selection.ok) {
   await run(selection.role, selection.args);
-  if (selection.role === "api" || selection.role === "worker") {
+  if (selection.role === "api" || selection.role === "worker" || selection.role === "runner") {
     // Their end is held to the grace (stop.ts), and the process's with it.
     endSoon();
   }

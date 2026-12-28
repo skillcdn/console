@@ -3,6 +3,17 @@
 // custom UI talks to any console with types, and so that the contract has one source. No React
 // here: the server and the command line import this entry point, and nothing of the pages.
 
+export {
+  HOSTED_DRIVERS,
+  HOSTED_MACHINE,
+  HOSTED_WAITS,
+  type HostedDriver,
+  type HostedWait,
+  type RestAgentHosting,
+  type RestHosting,
+  restAgentHostingSchema,
+  restHostingSchema,
+} from "./agent-hosting.js";
 export { agentLabel, shownAgent, shownAgentName } from "./agent-name.js";
 export {
   AGENT_CONVERSATIONS,

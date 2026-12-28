@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { HOSTED_MACHINE } from "../agent-hosting.js";
 import type { AgentSettings } from "../agent-settings.js";
 import {
   changedSettings,
@@ -261,6 +262,12 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(facts).not.toContain("tried");
     expect(facts).toContain("8 of 10 delivered");
     expect(drawn(<AgentRunnerFacts runner={null} />)).toContain("No runner has been heard from.");
+    // One at the console has no machine, and no OS account of one (ADR-0380).
+    const hosted = textOf(
+      drawn(<AgentRunnerFacts runner={{ ...runner, machine: HOSTED_MACHINE }} />),
+    );
+    expect(hosted).toContain("Machine None: it runs at the console");
+    expect(hosted).not.toContain("OS account");
     // What it measured of its machine and the jobs it runs are parts of their own (ADR-0298):
     // no fact of either stands among these.
     const job = {
@@ -869,8 +876,13 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
     expect(plain).toMatch(/placeholder="100" value=""/);
     expect(textOf(plain)).toContain("Status at a messenger Shown in the usual words");
     expect(textOf(plain)).toContain("Secrets handed to a session None");
-    // An account that runs on a machine is told nothing of one the console runs.
-    expect(plain).not.toContain("Nothing runs an account at the console yet");
+    // Where the console runs no account itself, nothing offers it.
+    expect(plain).not.toContain("At the console");
+    const hosting = { up: true, hosted: false, waits: null, restingAt: null };
+    const offered = drawRunSettings({ hosting });
+    expect(offered).toContain('<option value="hosted">At the console</option>');
+    expect(offered).not.toContain("no machine of yours takes part");
+    expect(drawRunSettings({ hosting: { ...hosting, up: false } })).not.toContain("At the console");
     expect(plain).toMatch(/<button[^>]*disabled=""[^>]*>Save</);
   });
 
@@ -914,11 +926,23 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
     expect(supervised).toContain("which secrets are handed over is the account");
   });
 
-  it("shows what is kept, and of an account the console is to run that nothing runs it there yet", () => {
-    const kept = drawRunSettings({ settings: { ...KEPT, driver: "codex-cloud" } });
+  it("shows what is kept, and of an account the console runs how it stands there", () => {
+    const kept = drawRunSettings({
+      settings: { ...KEPT, driver: "codex-cloud" },
+      moved: false,
+      hosting: { up: false, hosted: true, waits: null, restingAt: null },
+    });
     expect(kept).toContain('<option value="hosted" selected="">At the console</option>');
-    expect(kept).toContain("Nothing runs an account at the console yet.");
+    expect(kept).toContain("What runs accounts at the console is not there now.");
     expect(kept).toContain('<option value="codex-cloud" selected="">Codex, in the cloud</option>');
+    // It has no desk whose file could count, and no machine a product would have to be on.
+    expect(kept).not.toContain("runner.json");
+    expect(kept).not.toContain("has to be on the machine");
+    expect(kept).toContain("Another product begins a new conversation.");
+    const hosting = { up: true, hosted: true, waits: "driver", restingAt: null } as const;
+    expect(drawRunSettings({ settings: KEPT, hosting })).toContain(
+      "This product works on a machine.",
+    );
     expect(kept).toContain('<option value="daily" selected="">New every day</option>');
     expect(kept).toContain('<input type="checkbox" checked=""/>Slack');
     expect(kept).toContain('<input type="checkbox"/>Discord');
@@ -972,17 +996,26 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
   it("is said in Korean too", () => {
     const korean = drawnIn(
       KOREAN,
-      <AgentRunSettings settings={KEPT} moved={false} who="supervisor" onSave={nothing} />,
+      <AgentRunSettings
+        settings={{ ...KEPT, driver: "codex-cloud" }}
+        hosting={{ up: true, hosted: true, waits: null, restingAt: HEARD }}
+        who="supervisor"
+        onSave={nothing}
+      />,
     );
+    expect(
+      drawnIn(
+        KOREAN,
+        <AgentRunSettings settings={{}} moved={false} who="supervisor" onSave={nothing} />,
+      ),
+    ).toContain("데스크의 runner.json에 적힌 설정으로 실행됩니다.");
     for (const word of [
-      "데스크의 runner.json에 적힌 설정으로 실행됩니다.",
       "제품을 바꾸면 새 대화로 시작합니다.",
       "전달할 시크릿은 계정이 직접 정합니다.",
       "실행 위치",
-      "Codex",
       "매일 새로 시작",
       "콘솔 외에 깨우는 곳",
-      "아직 콘솔에서 계정을 실행하지 않습니다.",
+      KOREAN.messages.agents.page.settings.runs.hosting.rests,
       "표시 안 함",
       "저장",
     ]) {

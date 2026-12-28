@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   agentPath,
   MAX_AGENT_SETTINGS_LENGTH,
@@ -10,7 +11,9 @@ import {
 } from "@skillcdn/console/api";
 import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 import { drizzleOf } from "./db/client.js";
+import { sayRole } from "./db/queries/hosting.js";
 import { accountsTold } from "./testing/accounts-told.js";
 import { type As, apiOf, bearer, boardOf, errorOf, fromPages } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
@@ -202,6 +205,18 @@ describe("an agent account's settings are the console's (ADR-0385)", () => {
   it("takes a change from a supervisor, the manager and an administrator outside the line alike, with a session from the pages or a token", async () => {
     const byManager = await changed(fromPages(alice), "mira", { gather: { every: 30 } });
     expect(byManager.settings.gather).toEqual({ every: 30 });
+    // An account runs at the console only where a role is up that runs it (ADR-0380).
+    const { id: workspaceId } = z
+      .object({ id: z.string() })
+      .parse((await drizzleOf(h.database).execute(sql`select id from workspaces`)).rows[0]);
+    const now = new Date();
+    await sayRole(h.database, {
+      workspaceId,
+      instance: randomUUID(),
+      version: "0.9.0",
+      now,
+      until: new Date(now.getTime() + 3_600_000),
+    });
     const byAdministrator = await changed(fromPages(dana), "mira", {
       gather: { every: 30, outsiders: { hour: 5, day: 40 } },
       runs: "hosted",

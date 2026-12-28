@@ -62,6 +62,7 @@ import {
   type WeekStart,
 } from "./api.js";
 import { AVATAR_SETS, type AvatarSet } from "./avatar.js";
+import { HostingSection } from "./components/agent-hosting.js";
 import {
   AgentAccountCounts,
   AgentAccountForm,
@@ -192,7 +193,7 @@ import {
   useWords,
 } from "./i18n/index.js";
 import { shownForReviewOf } from "./judge.js";
-import type { Kept } from "./kept.js";
+import { type Kept, keeperOf } from "./kept.js";
 import { COUNT_LIMIT, LIST_LIMIT } from "./limits.js";
 import { type PersonaName, proposeAgents } from "./persona.js";
 import { pluginNavItems, pluginPagesAt, pluginWordOf } from "./plugin-nav.js";
@@ -2506,6 +2507,14 @@ function ArchivedProjectNotice(props: {
       </Callout>
     </>
   );
+}
+
+/** The accounts the console runs itself (ADR-0380), read for an administrator; nothing where they cannot be. */
+function HostedAccounts(props: { readonly client: ConsoleClient }) {
+  const { client } = props;
+  const read = useCallback((signal: AbortSignal) => client.hosting(signal), [client]);
+  const { value } = useRead(keeperOf(client), read, { on: "agents" });
+  return value === undefined ? null : <HostingSection hosting={value} />;
 }
 
 /**
@@ -5313,6 +5322,7 @@ function WorkspacePage(props: {
                 />
               </section>
             )}
+            {administrator && <HostedAccounts client={client} />}
             {machinesWorthShowing(machines) && (
               <section className="sc-people-group" aria-label={accounts.machines.title}>
                 <h2 className="sc-section-title">

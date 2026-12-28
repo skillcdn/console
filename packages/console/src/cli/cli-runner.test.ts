@@ -114,6 +114,18 @@ describe("a runner kept going across its runner.json (ADR-0144)", () => {
     expect(ended).toBe("changed");
     expect(late.begun).toEqual(["first"]);
   });
+
+  it("begins none where it was asked to stop while the account ran at the console", async () => {
+    const runners = runnersOf(["changed"]);
+    const how = await keepRunning({
+      first: "first",
+      next: async () => "stopped",
+      start: runners.start,
+      stopped: never,
+    });
+    expect(how).toBe("stopped");
+    expect(runners.begun).toEqual(["first"]);
+  });
 });
 
 describe("the install of a newer command by the runners of one command (ADR-0220)", () => {
@@ -1507,6 +1519,33 @@ describe("the runner on the command line (ADR-0085)", () => {
       revision: 3,
       settings: { driver: "codex", gather: { every: 30 } },
     });
+  });
+
+  it("stands back while the account runs at the console, and says so (ADR-0380)", async () => {
+    const { calls, cli } = fakeConsole({
+      "GET /api/v1/me": { body: MIRA },
+      "GET /api/v1/agents/me/settings": {
+        body: {
+          settings: { runs: "hosted", driver: "codex-cloud" },
+          revision: 2,
+          moved: true,
+          updatedAt: WHEN,
+        },
+      },
+    });
+    const run = await cli("runner", {
+      version: "0.9.0",
+      runner: host({
+        readText: async (path) => (path === "runner.json" ? "{}" : undefined),
+        untilStopped: async () => undefined,
+      }),
+    });
+    expect(run.out()).toContain(
+      "the account's settings say it runs at the console (runs: hosted): this runner hands its agent nothing and waits",
+    );
+    // It says nothing of itself to the console, which would take it for a runner at work.
+    expect(calls.map((call) => call.key)).not.toContain("PUT /api/v1/agents/me/runner");
+    expect(calls.some((call) => call.key.includes("/signals"))).toBe(false);
   });
 
   it("runs by the settings it last read where the console cannot be asked for them, and says so (ADR-0385)", async () => {

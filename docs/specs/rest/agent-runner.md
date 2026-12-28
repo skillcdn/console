@@ -196,6 +196,12 @@ With `revision`, the count whoever asks read, a change made meanwhile is not wri
 It answers them as they are then; a request that changes nothing counts nothing, in whatever order its words are.
 A change is `person.updated` in the workspace's feed, by whoever made it and through which agent, with `fields: ["settings"]` and no value.
 
+`runs: "hosted"` said of an account that did not run there is refused with `agent.no_hosting` (`409`) where the deployment runs no account itself.
+
+`GET /api/v1/agents/<handle>/hosting` answers the same askers how the account stands at the console ([runner/at-the-console.md](../runner/at-the-console.md)):
+`{ "up", "hosted", "waits", "restingAt" }`, whether the deployment runs accounts itself now, whether this one is to run there, why it does not (`driver`, `machine`, `sign_in`, `volume`, `network`, `platform`, `changed`, `room`, `start`, or `null`), and since when it rests.
+`GET /api/v1/workspace/hosting`, an administrator's (`auth.forbidden` otherwise), answers `{ "up", "heardAt", "version", "accounts", "waiting" }`: when the role last said that it is there and at which version, how many accounts are to run there, and how many of them wait for something.
+
 `POST /api/v1/agents/me/settings/moved` is the runner's, on the command signed in as the account (`agent.own_command` otherwise, `agent.not_found` for a person): `{ "settings": { ... } }`, what a desk's `runner.json` names of them, every key but `runs`.
 Once an account: each key fills what the console holds no word of, the account is marked (`moved`), and it answers the settings as they are then.
 Asked again, by this runner or another desk's, it takes nothing and answers the same; and so it does for an account made since 0.9, which is marked from its making.

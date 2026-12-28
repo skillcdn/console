@@ -82,6 +82,7 @@ Of [the contract for its operator](../../deploy/README.md):
   A new variable has a default under which the installation behaves as it did, and one that is there keeps what it stands for where it is left out, but for [the numbers that are tuned](#what-is-not-covered).
 - The settings an installation starts with: no later release asks for one more.
 - The roles of the image (`api`, `worker`, `migrate`, `verify`, `admin`), the words a role takes after it (`admin grant`, `migrate reseal`), what each exits with, and the routes `GET /healthz` and `GET /readyz`.
+  Of the role `runner` the name alone, as said under [what is not covered](#what-is-not-covered).
 - The address an operator registers at the provider people sign in with: `/auth/gh/callback` and `/auth/google/callback`.
 - What an installation made with [the compose file](../../deploy/compose.yaml) goes by: the names of its project, its volume and its database, the major of PostgreSQL that wrote the volume, the address it answers at on its machine, and where its settings and its packs are read.
 - **Moving up.**
@@ -136,6 +137,7 @@ Two things come sooner than that.
   Two parts are kept as the things they are the code of: the schemas, the routes and the client of `@skillcdn/console/api`, kept as the REST API is, and `@skillcdn/console/plugin` with the entry points under it, kept as the contract of a plugin is.
   Everything else changes with the pages and the runner in any release: the components and `createConsole`, the language packs, the charts and the icons, the classes of the stylesheet, what `runCli` is handed, and the runner's modules.
   A console of one's own names the version it is built on exactly, and moves to the next with the changelog open.
+- An agent account at the console, `runs: hosted`: the role `runner` keeps its name, and what it does and what it asks of an installation may change in a patch, with the products it hands messages to ([runner/at-the-console.md](runner/at-the-console.md)).
 - The tables of the database, the layout of the bucket and whatever else an installation keeps for itself: they are reached through the API and the roles.
 - How a deployment is run.
   This page is about the software; whoever operates a console says what they promise of theirs.

@@ -111,6 +111,7 @@ describe("the line around what holds every workspace", READING, () => {
       "roles/api.ts",
       "roles/migrate.ts",
       "roles/reseal.ts",
+      "roles/runner.ts",
       "roles/verify.ts",
       "roles/worker.ts",
     ]);

@@ -22,6 +22,7 @@ import {
   isNull,
   lt,
   ne,
+  notExists,
   or,
   type SQL,
   sql,
@@ -32,6 +33,7 @@ import type { RunnerLoadKept } from "../schema.js";
 import { agentRunners, agentSignalFiles, agentSignals, events, people } from "../schema.js";
 import { tellAgent } from "./changes.js";
 import { type Actor, recordEvent } from "./events.js";
+import { restsAtConsole } from "./hosting.js";
 import { withoutRemoved } from "./outsiders-removed.js";
 import {
   isErased,
@@ -1092,8 +1094,9 @@ export async function listSignals(
 
 /**
  * Notes the runners not heard from since `before` as `unheard`, and tells the workspace of each,
- * by nobody: what the worker does on a schedule. A runner never heard from is not noted, and
- * one noted already is not noted again. How many were.
+ * by nobody: what the worker does on a schedule. A runner never heard from is not noted, one
+ * noted already is not noted again, and neither is one that rests at the console (ADR-0380).
+ * How many were.
  */
 export async function noteUnheardRunners(
   database: Database,
@@ -1111,6 +1114,8 @@ export async function noteUnheardRunners(
           lt(agentRunners.heardAt, before),
           or(sql`${agentRunners.state} is null`, ne(agentRunners.state, "unheard")),
           eq(people.status, "active"),
+          // One the console let go of with nothing to do says nothing, and is not missed.
+          notExists(restsAtConsole(tx)),
         ),
       )
       .for("update", { of: agentRunners });

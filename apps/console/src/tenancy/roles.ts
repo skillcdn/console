@@ -155,7 +155,8 @@ async function withControl<T>(
  * keeps the control database and rolls every workspace out; its `reseal`, `verify` and the
  * `admin` words of a single console work on the one workspace `--workspace` names, by the code a
  * single console runs, over that workspace's database and under its own secret. The `worker`
- * runs the jobs of every workspace (`worker.ts`), and `api` serves them, each by its host
+ * runs the jobs of every workspace (`worker.ts`), `runner` the agent accounts of each that run
+ * at the console (`runner.ts`, ADR-0380), and `api` serves them, each by its host
  * (`serve.ts`, ADR-0361), until the process is told to end. None does over the control database
  * what a role does over a board's.
  */
@@ -198,6 +199,11 @@ export async function runWorkspacesRole(
     // Loaded here, as each role loads its own graph: `migrate` does not pay for the jobs.
     const { runWorkspacesWorker } = await import("./worker.js");
     await runWorkspacesWorker(config, logger, stopped);
+    return { left: 0 };
+  }
+  if (role === "runner") {
+    const { runWorkspacesRunner } = await import("./runner.js");
+    await runWorkspacesRunner(config, logger, stopped);
     return { left: 0 };
   }
   if (role === "verify") {

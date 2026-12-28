@@ -1,0 +1,375 @@
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
+import type { HostedDriver } from "@skillcdn/console/api";
+import type { Child, Spawn } from "@skillcdn/console/runner";
+import { pino } from "pino";
+import { afterAll, describe, expect, it } from "vitest";
+import {
+  fakeChild,
+  type Handed,
+  inventedSignIn,
+  readingWhatIsHanded,
+  signInsInMemory,
+  whoseSignIn,
+} from "../testing/hosted.js";
+import { createPlaces } from "./places.js";
+import { CALL_ENVIRONMENT, createSends, HOMES, type SendAccount } from "./sends.js";
+
+// The calls of the products at the console (ADR-0380): each is handed its own account's sign-in
+// and nothing of another's, in a folder that is gone after it, with an environment of a few
+// names. What a call was handed is read as a product would read it, on a real disk.
+
+const root = mkdtempSync(join(tmpdir(), "console-sends-"));
+/** What stands in a folder the calls' folders are made in, which cannot be listed while it is at work. */
+const inside = (dir: string): string[] => {
+  chmodSync(dir, 0o700);
+  return readdirSync(dir);
+};
+afterAll(() => {
+  for (const name of readdirSync(root)) {
+    chmodSync(join(root, name), 0o700);
+  }
+  rmSync(root, { recursive: true, force: true });
+});
+let made = 0;
+const folderOf = (): string => {
+  made += 1;
+  return join(root, `sends-${made}`);
+};
+
+/** Two accounts in each of two workspaces, one of each product in each. */
+const ACCOUNTS: readonly SendAccount[] = [
+  { personId: "ada-1", workspace: "north", driver: "codex-cloud" },
+  { personId: "ada-2", workspace: "north", driver: "claude-cloud" },
+  { personId: "bea-1", workspace: "south", driver: "codex-cloud" },
+  { personId: "bea-2", workspace: "south", driver: "claude-cloud" },
+];
+const [ONE] = ACCOUNTS as readonly [SendAccount];
+/** The words each product is started with for a message. */
+const WORDS: Readonly<Record<HostedDriver, readonly string[]>> = {
+  "codex-cloud": ["exec", "--cloud", "--json", "-"],
+  "claude-cloud": ["-p", "--cloud", "cse_x", "--output-format", "json"],
+};
+
+type Answers = (handed: Handed, child: ReturnType<typeof fakeChild>) => void;
+
+function sendsAt(
+  dir: string,
+  answers: Answers,
+  over: { atOnce?: number; aWorkspace?: number; lookEveryMs?: number } = {},
+) {
+  const signIns = signInsInMemory();
+  const products = readingWhatIsHanded((handed) => {
+    const child = fakeChild({
+      closed: () => queueMicrotask(() => answers(handed, child)),
+      signalled: (signal) => child.exits(null, signal),
+    });
+    return child.child;
+  });
+  const lines: string[] = [];
+  const sends = createSends({
+    dir,
+    places: createPlaces({ atOnce: over.atOnce ?? 8, aWorkspace: over.aWorkspace ?? 4 }),
+    spawn: products.spawn,
+    logger: pino({ level: "info" }, { write: (line: string) => void lines.push(line) }),
+    lookEveryMs: over.lookEveryMs ?? 5,
+  });
+  return { sends, signIns, calls: products.calls, lines };
+}
+
+/** Starts a call and hands it a message; answers how it ended, with what it wrote. */
+async function send(spawn: Spawn, of: SendAccount, message = "hello") {
+  const child = spawn("/products/command", WORDS[of.driver], { cwd: "/", env: {} });
+  return { child, ...(await endOf(child, message)) };
+}
+async function endOf(child: Child, message = "hello") {
+  await child.write(message).catch(() => undefined);
+  child.end();
+  const lines: string[] = [];
+  for await (const line of child.lines) {
+    lines.push(line);
+  }
+  return { lines, end: await child.exited };
+}
+
+describe("a call at the console", () => {
+  it("is handed its own account's sign-in and nothing of another's, whatever goes on beside it and however it ends", async () => {
+    const dir = folderOf();
+    let seed = 7;
+    const draw = (upTo: number): number => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return seed % upTo;
+    };
+    const at = sendsAt(
+      dir,
+      (_handed, child) => {
+        // Every way a call ends, at another moment each time.
+        const how = draw(4);
+        setTimeout(() => {
+          if (how === 0) {
+            child.says({ ok: true });
+            child.exits(0);
+          } else if (how === 1) {
+            child.writes("Error: it went wrong");
+            child.exits(1);
+          } else if (how === 2) {
+            child.exits(null, "SIGKILL");
+          } else {
+            child.says("half a li");
+            child.exits(0);
+          }
+        }, draw(6));
+      },
+      { atOnce: 3, aWorkspace: 2 },
+    );
+    await at.sends.begin();
+    for (const account of ACCOUNTS) {
+      at.signIns.link(account);
+    }
+    const asked = Array.from({ length: 48 }, () => ACCOUNTS[draw(4)] as SendAccount);
+    await Promise.all(
+      asked.map(async (account, index) => {
+        const spawn = at.sends.spawnFor(account, at.signIns.keeper);
+        const under = spawn("/products/command", WORDS[account.driver], { cwd: "/", env: {} });
+        if (index % 9 === 0) {
+          // Given up at some moment of it: before its place, before its folder, or while it runs.
+          setTimeout(() => under.kill("SIGTERM"), draw(12));
+        }
+        await endOf(under, `message ${index}`);
+      }),
+    );
+    // Nothing of a call is left once its process ended and it was put away.
+    await at.sends.close();
+    expect(at.calls.length).toBeGreaterThan(36);
+    for (const handed of at.calls) {
+      const driver = "CODEX_HOME" in handed.env ? "codex-cloud" : "claude-cloud";
+      const whose = JSON.parse(handed.files["whose.json"] ?? "{}") as SendAccount;
+      // Its own account's, by the invented word in it, and of no other account anything at all.
+      expect(whoseSignIn(handed, driver)).toBe(whose.personId);
+      const text = JSON.stringify([handed.files, handed.env, handed.args]);
+      for (const other of ACCOUNTS.filter((one) => one.personId !== whose.personId)) {
+        expect(text).not.toContain(other.personId);
+      }
+      // Its environment names a few things, each in its own folder but for where programs are.
+      expect(CALL_ENVIRONMENT).toEqual(expect.arrayContaining(Object.keys(handed.env)));
+      for (const name of ["HOME", "TMPDIR", HOMES[driver].variable]) {
+        expect(handed.env[name]?.startsWith(handed.folder), name).toBe(true);
+      }
+      // Only the calls under way have a folder, and this one's is gone.
+      expect(existsSync(handed.folder)).toBe(false);
+    }
+    // Each account in its turn: no two calls of one held its sign-in at once.
+    expect(inside(dir)).toEqual([]);
+    expect(ACCOUNTS.some((account) => at.sends.busy(account.personId))).toBe(false);
+    // No line of the log says anything of a sign-in.
+    expect(at.lines.join("\n")).not.toContain("invented");
+  });
+
+  it("leaves no folder of a call to be found by another, and with one place stands alone", async () => {
+    const dir = folderOf();
+    const beside: number[] = [];
+    const at = sendsAt(
+      dir,
+      (_handed, child) => {
+        beside.push(inside(dir).length);
+        child.exits(0);
+      },
+      { atOnce: 1, aWorkspace: 1 },
+    );
+    await at.sends.begin();
+    if (process.platform !== "win32" && process.getuid?.() !== 0) {
+      expect(() => readdirSync(dir)).toThrow("EACCES");
+    }
+    for (const account of ACCOUNTS) {
+      at.signIns.link(account);
+    }
+    await Promise.all(
+      [...ACCOUNTS, ...ACCOUNTS].map((account) =>
+        send(at.sends.spawnFor(account, at.signIns.keeper), account),
+      ),
+    );
+    expect(beside).toEqual(Array.from({ length: 8 }, () => 1));
+  });
+
+  it("is an account's one at a time, though one that waited its turn was given up", async () => {
+    const under: ReturnType<typeof fakeChild>[] = [];
+    const at = sendsAt(folderOf(), (_handed, child) => void under.push(child));
+    await at.sends.begin();
+    at.signIns.link(ONE);
+    const spawn = at.sends.spawnFor(ONE, at.signIns.keeper);
+    const begin = (): Child => spawn("/products/command", WORDS[ONE.driver], { cwd: "/", env: {} });
+    const first = endOf(begin());
+    await expect.poll(() => under.length).toBe(1);
+    const given = begin();
+    given.kill("SIGTERM");
+    expect((await endOf(given)).end.code).toBeNull();
+    const third = endOf(begin());
+    // Time enough for it to be started beside the first, were nothing in its way.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(under.length).toBe(1);
+    under[0]?.exits(0);
+    await first;
+    await expect.poll(() => under.length).toBe(2);
+    under[1]?.exits(0);
+    await third;
+    await expect.poll(() => at.sends.busy(ONE.personId)).toBe(false);
+  });
+
+  it("starts nothing for an account with no sign-in, or whose sign-in is another's to open by now", async () => {
+    const at = sendsAt(folderOf(), (_handed, child) => child.exits(0));
+    await at.sends.begin();
+    const { end } = await send(at.sends.spawnFor(ONE, at.signIns.keeper), ONE);
+    expect(end).toMatchObject({ code: null, error: expect.stringContaining("no sign-in") });
+    expect(at.calls).toEqual([]);
+    // One that cannot be read from where it is kept starts nothing either.
+    const failing = { ...at.signIns.keeper, open: () => Promise.reject(new Error("away")) };
+    expect((await send(at.sends.spawnFor(ONE, failing), ONE)).end).toMatchObject({ error: "away" });
+    expect(at.calls).toEqual([]);
+    expect(at.sends.busy(ONE.personId)).toBe(false);
+  });
+
+  it("asks a product of itself once, with nobody signed in", async () => {
+    const at = sendsAt(folderOf(), (_handed, child) => {
+      child.says("codex-cli 0.180.0");
+      child.exits(0);
+    });
+    await at.sends.begin();
+    for (const account of ACCOUNTS) {
+      at.signIns.link(account);
+    }
+    const versions = await Promise.all(
+      ACCOUNTS.map((account) =>
+        endOf(
+          at.sends.spawnFor(account, at.signIns.keeper)(
+            `/products/${account.driver}`,
+            ["--version"],
+            { cwd: "/", env: {} },
+          ),
+        ),
+      ),
+    );
+    expect(versions.map(({ lines, end }) => [lines, end.code])).toEqual(
+      ACCOUNTS.map(() => [["codex-cli 0.180.0"], 0]),
+    );
+    expect(at.calls).toHaveLength(2);
+    expect(at.signIns.opened).toEqual([]);
+    expect(JSON.stringify(at.calls)).not.toContain("invented");
+  });
+});
+
+describe("a sign-in a product writes anew", () => {
+  const renews = (writing: number, of: SendAccount) => (handed: Handed) => {
+    const [[name, text]] = Object.entries(inventedSignIn(of, writing)) as [[string, string]];
+    writeFileSync(join(handed.home, name), text);
+  };
+
+  it("is kept while the call goes on, and the next call is handed it", async () => {
+    let calls = 0;
+    const at = sendsAt(folderOf(), (handed, child) => {
+      calls += 1;
+      if (calls === 1) {
+        renews(2, ONE)(handed);
+        // Kept before the call ends: a process that is cut here has lost nothing.
+        void expect
+          .poll(() => at.signIns.kept.length, { timeout: 5000 })
+          .toBe(1)
+          .then(() => child.exits(0));
+      } else {
+        child.exits(0);
+      }
+    });
+    await at.sends.begin();
+    at.signIns.link(ONE);
+    const spawn = at.sends.spawnFor(ONE, at.signIns.keeper);
+    // The second waits for the first, whose sign-in it would else be handed as it was before.
+    await Promise.all([send(spawn, ONE, "one"), send(spawn, ONE, "two")]);
+    expect(at.calls[1]?.files["home/.codex/auth.json"]).toBe(inventedSignIn(ONE, 2)["auth.json"]);
+    expect(at.signIns.of(ONE)).toEqual({
+      version: 2,
+      files: { "auth.json": inventedSignIn(ONE, 2)["auth.json"] },
+    });
+  });
+
+  it("is not kept over one that was linked meanwhile, nor where it reads as no sign-in", async () => {
+    const at = sendsAt(folderOf(), (handed, child) => {
+      at.signIns.link(ONE, 9);
+      renews(2, ONE)(handed);
+      child.exits(0);
+    });
+    await at.sends.begin();
+    at.signIns.link(ONE);
+    await send(at.sends.spawnFor(ONE, at.signIns.keeper), ONE);
+    expect(at.signIns.kept).toEqual([]);
+    expect(at.signIns.of(ONE)?.files).toEqual(inventedSignIn(ONE, 9));
+
+    const half = sendsAt(folderOf(), (handed, child) => {
+      writeFileSync(join(handed.home, "auth.json"), '{"tokens":');
+      child.exits(0);
+    });
+    await half.sends.begin();
+    half.signIns.link(ONE);
+    await send(half.sends.spawnFor(ONE, half.signIns.keeper), ONE);
+    expect(half.signIns.kept).toEqual([]);
+  });
+});
+
+describe("a process that was cut", () => {
+  it("leaves a folder the next takes a new sign-in from, once, and removes", async () => {
+    const dir = folderOf();
+    const left = (name: string, whose: unknown, auth: string) => {
+      mkdirSync(join(dir, name, "home", ".codex"), { recursive: true });
+      writeFileSync(join(dir, name, "whose.json"), JSON.stringify(whose));
+      writeFileSync(join(dir, name, "home", ".codex", "auth.json"), auth);
+    };
+    const [, , SOUTH] = ACCOUNTS as readonly [SendAccount, SendAccount, SendAccount];
+    const renewed = (of: SendAccount) => inventedSignIn(of, 2)["auth.json"] ?? "";
+    left("a", { ...ONE, version: 1 }, renewed(ONE));
+    left("b", { ...SOUTH, version: 1 }, renewed(SOUTH));
+    left("c", { nothing: true }, renewed(ONE));
+    writeFileSync(join(dir, "a-file"), "of nobody's");
+    const at = sendsAt(dir, (_handed, child) => child.exits(0));
+    at.signIns.link(ONE);
+    at.signIns.link(SOUTH);
+    await at.sends.begin();
+    await at.sends.recover("north", at.signIns.keeper);
+    expect(at.signIns.of(ONE)?.files["auth.json"]).toBe(renewed(ONE));
+    expect(at.signIns.of(SOUTH)?.version).toBe(1);
+    await at.sends.recover("north", at.signIns.keeper);
+    expect(at.signIns.kept).toHaveLength(1);
+    // A workspace nobody looks after any more: its folder goes all the same.
+    await at.sends.forget();
+    expect(inside(dir)).toEqual([]);
+  });
+
+  it("lets go of every call at once where it lost the lock, and starts none after its end", async () => {
+    const dir = folderOf();
+    const at = sendsAt(dir, () => undefined);
+    await at.sends.begin();
+    for (const account of ACCOUNTS) {
+      at.signIns.link(account);
+    }
+    const under = ACCOUNTS.map((account) =>
+      send(at.sends.spawnFor(account, at.signIns.keeper), account),
+    );
+    await expect.poll(() => at.calls.length).toBe(4);
+    at.sends.cut();
+    expect((await Promise.all(under)).map(({ end }) => end.signal)).toEqual(
+      ACCOUNTS.map(() => "SIGKILL"),
+    );
+    await at.sends.close();
+    expect(inside(dir)).toEqual([]);
+    const { end } = await send(at.sends.spawnFor(ONE, at.signIns.keeper), ONE);
+    expect(end.error).toBeDefined();
+    expect(at.calls).toHaveLength(4);
+  });
+});

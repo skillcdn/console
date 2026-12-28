@@ -4870,5 +4870,6 @@ export const restRunEndInputSchema = z.object({
 export type RestRunEndInput = z.infer<typeof restRunEndInputSchema>;
 
 // The plugins' routes (docs/specs/plugins/rest-and-command.md, "REST"), beside the board's.
+export * from "./agent-hosting.js";
 export * from "./agent-settings.js";
 export * from "./plugin/rest-schemas.js";

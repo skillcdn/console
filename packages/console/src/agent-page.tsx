@@ -1103,6 +1103,13 @@ function AgentRuns(props: {
   );
   const found = useRead(keeperOf(client), read, { on: agentName(handle) });
   const kept = found.value;
+  // How it stands at the console (ADR-0380). Where that cannot be read, the page offers no more
+  // than it did before there was such a place.
+  const readHosting = useCallback(
+    (signal: AbortSignal) => client.agentHosting(handle, signal),
+    [client, handle],
+  );
+  const hosting = useRead(keeperOf(client), readHosting, { on: agentName(handle) });
   return (
     <section className="sc-panel" aria-label={words.title}>
       <h2 className="sc-section-title">{words.title}</h2>
@@ -1114,6 +1121,7 @@ function AgentRuns(props: {
           settings={kept.settings}
           moved={kept.moved}
           notRead={kept.notRead}
+          hosting={hosting.value}
           who={props.who}
           busy={busy}
           onSave={(settings) =>
@@ -1122,7 +1130,10 @@ function AgentRuns(props: {
               // anew since this page read them, which it then shows as they are.
               await client
                 .setAgentSettings(handle, { settings, revision: kept.revision })
-                .finally(found.again);
+                .finally(() => {
+                  found.again();
+                  hosting.again();
+                });
             })
           }
         />

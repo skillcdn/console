@@ -36,6 +36,7 @@ DELETE /api/v1/workspace/pack-token
 DELETE /api/v1/workspace/pack-token/connect
 GET /api/v1/agents
 GET /api/v1/agents/:handle
+GET /api/v1/agents/:handle/hosting
 GET /api/v1/agents/:handle/invitation
 GET /api/v1/agents/:handle/listens
 GET /api/v1/agents/:handle/secret-accesses
@@ -632,6 +633,7 @@ GET /api/v1/work
 GET /api/v1/work ?brief
 GET /api/v1/work ?brief = "false"
 GET /api/v1/work ?brief = "true"
+GET /api/v1/workspace/hosting
 GET /api/v1/workspace/pack-token/connect
 GET /api/v1/workspace/skills
 GET /api/v1/workspace/skills/browse

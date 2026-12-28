@@ -148,6 +148,11 @@ const TABLES: Readonly<Record<string, Placed>> = {
   "public.agent_listens": { rows: [ELSEWHERE] },
   "public.agent_writers": { rows: [ELSEWHERE, OUTSIDE_IDS] },
   "public.agent_settings": { rows: [STANDING] },
+  // Of one that runs at the console: what its runner keeps between two runs, a messenger's ids among it.
+  "public.agent_hosted": { rows: [STANDING, ELSEWHERE, OUTSIDE_IDS] },
+  "public.runner_role": {
+    none: "whether the role that runs accounts at the console is there, for the workspace: nothing of a member",
+  },
   "public.agent_secrets": { rows: [SECRETS, WRITES] },
   "public.agent_secret_accesses": { rows: [SECRETS, WRITES] },
   "public.agent_secret_approvals": { rows: [SECRETS, WRITES] },
@@ -232,6 +237,7 @@ const COLUMNS: Readonly<Record<string, Readonly<Record<string, readonly string[]
       "ended_at",
       "ended_by",
       "token_hash",
+      "made_for",
     ],
     [ENDS]: ["expires_at"],
     [BARE]: ["id", "person_id", "created_at"],

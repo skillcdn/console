@@ -62,6 +62,13 @@ import {
 } from "drizzle-orm/pg-core";
 import type { SessionWork } from "../transcript-work.js";
 
+/**
+ * What a session is made for where nobody signs in to it: the console's own runner of an agent
+ * account (ADR-0390), or an environment an agent account's product works in.
+ */
+export const SESSIONS_MADE_FOR = ["runner", "environment"] as const;
+export type SessionMadeFor = (typeof SESSIONS_MADE_FOR)[number];
+
 // One file on purpose: drizzle-kit reads it directly. The data model is documented in the
 // workspace's README.md; the vocabulary the constraints are made of is the package's.
 
@@ -512,6 +519,12 @@ export const sessions = pgTable(
     kind: text({ enum: SESSION_KINDS }).notNull().default("browser"),
     /** For the command's: what it called itself when it signed in, and where it runs; null for a browser's. */
     name: text(),
+    /**
+     * What a session was made for where nobody signed in to it: `runner`, the console's own
+     * runner of an agent account (ADR-0390), which keeps its secret in its memory alone. Its end
+     * is the one it was made with, which no use moves; null for every sign-in.
+     */
+    madeFor: text({ enum: SESSIONS_MADE_FOR }),
     /** Null once the session ended: nothing a past sign-in keeps signs anybody in. */
     tokenHash: text(),
     /** When it ends unless it is used before; for one that ended, the moment it did, so that it is past its time to every read. */
@@ -551,6 +564,10 @@ export const sessions = pgTable(
     index("sessions_person_idx").on(table.personId),
     index("sessions_expires_idx").on(table.expiresAt),
     check("sessions_kind_check", sql`${table.kind} in (${sql.raw(literals(SESSION_KINDS))})`),
+    check(
+      "sessions_made_for_check",
+      sql`${table.madeFor} in (${sql.raw(literals(SESSIONS_MADE_FOR))})`,
+    ),
     check(
       "sessions_signed_in_with_check",
       sql`${table.signedInWith} in (${sql.raw(literals(PROVIDER_KEYS))})`,
@@ -996,6 +1013,45 @@ export const agentSettings = pgTable("agent_settings", {
   revision: integer().notNull().default(0),
   movedAt: instant(),
   updatedAt: instant(),
+});
+
+/**
+ * An agent account the console's own runner runs (ADR-0380), or waits to run: which process of
+ * the role runs it, by the number it gave itself as it began, without which nothing of the
+ * account is written or opened by it; what the runner keeps between two runs, which on a machine
+ * is a file of the desk; what its wake sources keep; why it does not run, in one word, where it
+ * does not; and since when it rests, let go of until something waits for it. No row is an
+ * account the role never ran.
+ */
+export const agentHosted = pgTable("agent_hosted", {
+  personId: uuid()
+    .primaryKey()
+    .references(() => people.id, { onDelete: "cascade" }),
+  heldBy: uuid(),
+  state: jsonb().$type<Record<string, unknown>>(),
+  /** By the wake source's name: ids and moments, and never a word of a message. */
+  kept: jsonb()
+    .$type<Record<string, readonly (readonly [string, string])[]>>()
+    .notNull()
+    .default({}),
+  waits: text(),
+  restingAt: instant(),
+  updatedAt: updatedAt(),
+});
+
+/**
+ * The role that runs accounts at the console, as it last said it is there (ADR-0380): a row a
+ * workspace, with until when its word holds, which it renews while it looks. Past it, or with
+ * no row, no account is offered to run at the console.
+ */
+export const runnerRole = pgTable("runner_role", {
+  workspaceId: uuid()
+    .primaryKey()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  instance: uuid().notNull(),
+  version: text().notNull(),
+  heardAt: instant().notNull(),
+  until: instant().notNull(),
 });
 
 /**

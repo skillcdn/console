@@ -7,7 +7,7 @@ A deployment's own registry, pipeline, infrastructure definitions, DNS, TLS and 
 
 | File | Purpose |
 |---|---|
-| [`Dockerfile`](Dockerfile) | The one multi-stage image, from a base named by its version and its digest. Roles `api`, `worker` and `migrate`, `verify` for whoever keeps the database and `admin` for whoever operates the image, are selected by the container command. |
+| [`Dockerfile`](Dockerfile) | The one multi-stage image, from a base named by its version and its digest. Roles `api`, `worker` and `migrate`, `runner` where the console runs agent accounts itself, `verify` for whoever keeps the database and `admin` for whoever operates the image, are selected by the container command. |
 | [`compose.dev.yaml`](compose.dev.yaml) | Local development dependencies (PostgreSQL 18 on `127.0.0.1:5433`, next to a SkillCDN development database on 5432; a second one for the integration tests on 5434, held in memory; and a bucket with the S3 API on 7070). Not a production topology. |
 | [`compose.yaml`](compose.yaml) | The smallest install: the image next to PostgreSQL on one machine, the worker inside the api, the files in the database, the packs read from a directory. For a trial, one machine, or a closed network ([below](#the-smallest-install-and-a-closed-network)). |
 | [`install.sh`](install.sh) | Makes the smallest install on one host: the settings file with a database password of its own making, the image of the release, written there by its digest, `compose.yaml` brought up and waited for ([Installing with the script](#installing-with-the-script)). With `--offline`, from a bundle and nothing else; with `--verify`, only on an image the release workflow built ([Verifying a release](#verifying-a-release)); with `--update`, to a newer release. |
@@ -45,6 +45,7 @@ docker run --rm --env-file .env skillcdn-console migrate    # one-off role, befo
 docker run --rm --env-file .env skillcdn-console admin grant <login>    # one-off role, the first administrator
 docker run --rm -p 11199:11199 --env-file .env skillcdn-console api
 docker run --rm --env-file .env skillcdn-console worker
+docker run --rm --env-file .env -v runner-data:/app/runner -e RUNNER_DATA_DIR=/app/runner skillcdn-console runner    # where the console runs agent accounts itself
 ```
 
 ## Environment contract
@@ -59,7 +60,7 @@ A variable that is set to an empty value counts as unset; a value that does not 
 | `NODE_ENV` | all | no | no | The image sets `production`. |
 | `LOG_LEVEL` | all | no | no | Default `info`. |
 | `HOST`, `PORT` | `api` | no | no | Defaults `0.0.0.0` and `11199`. |
-| `SHUTDOWN_GRACE_SECONDS` | `api`, `worker` | no | no | Default `20`: how long a process told to stop may take to end. Keep the platform's stop timeout above it, by a second or more. |
+| `SHUTDOWN_GRACE_SECONDS` | `api`, `worker`, `runner` | no | no | Default `20`: how long a process told to stop may take to end. Keep the platform's stop timeout above it, by a second or more. |
 | `HTTP_KEEP_ALIVE_SECONDS`, `HTTP_REQUEST_TIMEOUT_SECONDS` | `api` | no | no | Defaults `65` and `60`. See [Behind a reverse proxy](#behind-a-reverse-proxy). |
 | `ACCESS_LOG` | `api` | no | no | Default `true`: one log line per request, probes excluded, with the client address and the user agent and never the query string. Keep the log only as long as your privacy policy says, or turn it off. |
 | `TRUSTED_PROXIES` | `api` | no | no | Addresses or CIDR networks whose forwarding headers are believed. Default: none. |
@@ -67,16 +68,19 @@ A variable that is set to an empty value counts as unset; a value that does not 
 | `CLIENT_COUNTRY_HEADER`, `CLIENT_REGION_HEADER`, `CLIENT_CITY_HEADER` | `api` | no | no | The headers in which a trusted proxy or CDN names the client's country (ISO 3166-1 alpha-2), region and city ([ADR-0241](../docs/adr/sign-in.md)). A person sees the place with the address beside each of their sessions and beside a request to connect ([ADR-0240](../docs/adr/sign-in.md)); it decides nothing. Default: none, and the address is shown alone. |
 | `PROXY_HEADERS` | `api` | no | no | The proxy in front, whose headers are named at once: `cloudflare` (`cf-connecting-ip`, `cf-ipcountry`, `cf-region`, `cf-ipcity`) or `cloudfront` (`cloudfront-viewer-address`, `cloudfront-viewer-country`, `cloudfront-viewer-country-region-name`, `cloudfront-viewer-city`). A header named in the settings above wins over the set. Default: none. Still read only from `TRUSTED_PROXIES` ([Behind a reverse proxy](#behind-a-reverse-proxy)). |
 | `DATABASE_URL` | all | yes | **yes** | PostgreSQL connection string. |
-| `DATABASE_POOL_MAX` | `api` | no | no | Default `10` connections per process. Refused with `CONTROL_DATABASE_URL`, where `WORKSPACE_POOL_MAX` is set. The plugins' calls on `ctx` hold half of them at most, one at least ([ADR-0239](../docs/adr/plugins.md)). |
+| `DATABASE_POOL_MAX` | `api`, `runner` | no | no | Default `10` connections per process. Refused with `CONTROL_DATABASE_URL`, where `WORKSPACE_POOL_MAX` is set. The plugins' calls on `ctx` hold half of them at most, one at least ([ADR-0239](../docs/adr/plugins.md)). |
 | `DATABASE_CA` | all | no | no | The authority the database's certificate is checked against, as PEM, one certificate or a bundle, where the platform's authority is its own: the chain and the host name are verified, as `sslmode=verify-full` does. For a platform that hands a container no files; also as `DATABASE_CA_FILE`. With it, `DATABASE_URL` carries no `ssl` parameters of its own. |
 | `CONTROL_DATABASE_URL` | `api`, `migrate`, `worker`, `verify`, `admin` | no | **yes** | In place of `DATABASE_URL`, never beside it: the control database of a deployment that holds several workspaces ([Several workspaces](#several-workspaces)). With it `PUBLIC_URL` and `AUTH_SECRET` are required. Its form is held at boot: one host, a user and a password before it, a database after it, none of them among the parameters. Also as `CONTROL_DATABASE_URL_FILE`. |
 | `WORKSPACE_HOST_PATTERN` | `admin` | no | no | Read only with `CONTROL_DATABASE_URL`: the host a new workspace is given where none is said, `{label}` standing for its short name (`{label}.console.example.com`). |
-| `WORKSPACE_CONNECTION_LIMIT` | every role | no | no | Read only with `CONTROL_DATABASE_URL`: how many connections a workspace's database user may hold at once, default `20`. A process that would hold more by itself is refused at its start ([Several workspaces](#several-workspaces)). It reaches a workspace's user when the workspace is made; `admin workspace check` says, as a thing to know, one that holds another. |
+| `WORKSPACE_CONNECTION_LIMIT` | every role | no | no | Read only with `CONTROL_DATABASE_URL`: how many connections a workspace's database user may hold at once, default `50`. A process that would hold more by itself is refused at its start ([Several workspaces](#several-workspaces)). It reaches a workspace's user when the workspace is made; `admin workspace check` says, as a thing to know, one that holds another. |
 | `WORKSPACE_POOL_MAX`, `WORKSPACE_IDLE_SECONDS`, `WORKSPACES_AWAKE_AT_MOST` | `api`; the last `worker` too | no | no | Read only with `CONTROL_DATABASE_URL`: what one process keeps of the workspaces it serves ([Several workspaces](#several-workspaces)). Defaults `4` connections a workspace, `300` seconds unused before its connections are closed, `100` workspaces kept at once, which is also how many at once a process runs the worker's jobs of. |
 | `ADOPT_DATABASE_URL`, `ADOPT_AUTH_SECRET` | `admin` | no | **yes** | Read only with `CONTROL_DATABASE_URL`, and by `admin workspace adopt` alone: the address of the database of the single console it takes in, signed in as the role that owns it or as a superuser, and the `AUTH_SECRET` that console ran with ([moving.md](moving.md)). Set for that one run. Also as `ADOPT_DATABASE_URL_FILE` and `ADOPT_AUTH_SECRET_FILE`. |
 | `WORKSPACES_PLUGIN_HOSTS_AT_MOST` | `api`, `worker`, `migrate` | no | no | Read only with `CONTROL_DATABASE_URL`: how many plugin hosts one process has up at once, every workspace's together ([Several workspaces](#several-workspaces)). Default `8`, `2` at least. |
 | `WORKSPACE_NAME` | `api`, `worker` | no | no | What the board is called, on its pages and wherever the console names itself. Refused with `CONTROL_DATABASE_URL`, where each workspace is named as it is made. Conventionally the organization or the person it is for, then Console, as `SkillCDN Console` is named: `Acme Console`, `Jin Console`. Up to 100 characters, one line. Default `Console`. The workspace row is made at boot by whichever role comes first and renamed from here. |
 | `WORKER_IN_PROCESS` | `api` | no | no | Default `false`. `true` makes the `api` role carry the worker's work itself, for an install with one container and no `worker`; the plugins' hooks and jobs then run in the `api` role's plugin hosts, else in hosts the `worker` role spawns of its own, which needs `PLUGINS_DIR` set for it as well. With `CONTROL_DATABASE_URL` it is the work of every workspace ([Several workspaces](#several-workspaces)). |
+| `RUNNER_DATA_DIR` | `runner` | with the role | no | The folder of the role's volume ([Agent accounts at the console](#agent-accounts-at-the-console)). Without it the role runs and no account works: the account's page says that the console was given nowhere to keep the product's command. |
+| `RUNNER_REGISTRY_URL` | `runner` | no | no | Default `https://registry.npmjs.org`. The registry of packages the products' commands are fetched from, or a mirror of it: each is held to a digest written in the image, whoever answers. |
+| `RUNNER_CALLS_AT_ONCE`, `RUNNER_CALLS_A_WORKSPACE` | `runner` | no | no | Defaults `8` and `4`: how many calls of the products run at once, in all and of one workspace. Each is a process of its own. |
 | `TASK_ARCHIVE_AFTER_DAYS` | `worker` (`api` with `WORKER_IN_PROCESS`) | no | no | Default `30`. How many days after a task was done or dropped, and last touched, the console puts it away ([ADR-0029](../docs/adr/board.md)): out of the board and the lists, open by its number. `0` never puts a task away. |
 | `RUN_ENDED_AFTER_HOURS` | `worker` (`api` with `WORKER_IN_PROCESS`) | no | no | Default `12`. How many hours a run goes unheard, and not waiting for an answer, before the console ends it as abandoned ([ADR-0041](../docs/adr/runs-and-reviews.md)), so that an agent closed with its terminal leaves no run open for ever. `0` never ends a run. |
 | `TRANSCRIPT_PUT_AWAY_AFTER_DAYS` | `worker` (`api` with `WORKER_IN_PROCESS`) | no | no | Default `30`. How many days after the last session of a month of the transcript ended, and the month itself, the console puts the month away ([ADR-0230](../docs/adr/transcript-and-usage.md); [The transcript of a month that is past](#the-transcript-of-a-month-that-is-past)): its partitions detached and kept in the database. |
@@ -235,6 +239,7 @@ Written so that a cloud deployment is the image as containers, a managed Postgre
 - **A bucket with the S3 API** for the files runs hand in and people attach, and a pair of keys that may read and write objects in it, or, where the platform hands the container credentials of its own, a role that may ([The bucket](#the-bucket)).
   Without one the bytes live in PostgreSQL, which the smallest install is fine with.
 - **Outbound HTTPS** to the SkillCDN deployment (`SKILLCDN_URL`) for the packs read at one, to the identity providers people sign in through, and to the bucket's endpoint.
+  The role `runner` reaches further ([Agent accounts at the console](#agent-accounts-at-the-console)).
   A console whose packs are all in `SKILLS_DIR`, whose provider is inside its network and whose files are in the database needs none of it ([the smallest install](#the-smallest-install-and-a-closed-network)).
 - **Health probes** on `GET /healthz` (liveness) and `GET /readyz` (readiness), and a stop timeout above the shutdown grace period, so that `SIGTERM` lets requests in flight finish.
 - **Logs from stdout**, JSON, one line per event; they never contain tokens or what an agent handed in.
@@ -756,6 +761,7 @@ It is optional: a set that says no `protect` counts nothing, and a console with 
   The front door is no workspace's: whoever signs in there is counted by address, by the set `default`.
 - **It counts in each process**, in its memory: behind several replicas a bound is that many times looser, and a process started again begins from nothing.
   Set the figures for one process.
+  The [`runner`](#agent-accounts-at-the-console) role is a process of its own here: what the agent accounts it runs ask of the console is counted in it by the same figures, each account a credential.
 - **Choosing them.** A person who opens the pages asks for some dozens of files and reads in a moment, several at once, and an agent account's runner and its agent share one credential: figures that a credential of the workspace meets in ordinary work are felt as a page that does not open.
   The numbers above are an example and no advice; begin wide, read the log's line, and narrow.
 
@@ -839,8 +845,9 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   Where every one is in use, another workspace waits five seconds and is then answered `503` with `retry-after`, and the log warns once a minute, "more workspaces are in use at once than this process keeps", with `open` and `waiting`: where that comes back minute after minute, give the process more, or run another process.
   A process holds a thousand streams for each workspace (`MAX_STREAMS`) and counts no further across them: what it may hold in all is that for as many as it keeps open.
   A process that does the worker's work holds up to four connections to the database of each workspace whose jobs it runs, and four more where `PLUGINS_DIR` is set, for a moment, where a workspace wakes while its plugins' pass runs; an `api` that does it (`WORKER_IN_PROCESS`) holds them beside those it serves with.
-  Every process of the deployment holds its own, and what all of them may hold at one workspace's database stays within `WORKSPACE_CONNECTION_LIMIT`: (`WORKSPACE_POOL_MAX` + 1) for each `api`, 4 for each process that does the worker's work, 8 where `PLUGINS_DIR` is set, and 2 for one `migrate`, `verify` or `admin` beside them.
-  Two `api` and one `worker` at the defaults hold 2 × (4 + 1) + 4 + 2, 16 of 20, and with plugins all 20.
+  Every process of the deployment holds its own, and what all of them may hold at one workspace's database stays within `WORKSPACE_CONNECTION_LIMIT`.
+  That is (`WORKSPACE_POOL_MAX` + 1) for each `api`, 4 for each process that does the worker's work, 8 where `PLUGINS_DIR` is set, 4 for the `runner`, of which one works at a time, and 2 for one `migrate`, `verify` or `admin` beside them.
+  Two `api`, one `worker` with plugins and the `runner` at the defaults hold 2 × (4 + 1) + 8 + 4 + 2, 24 of 50, and 42 while a rollout has the new `api` and `worker` up before the old ones end.
   A rollout that starts the new processes before the old ones end counts both, and so does a workspace whose row changed, whose new connections open while the last requests of the old ones finish.
   A process by itself that would hold more than the limit is refused at its start, with the sum.
   The workspaces in use at once times what each holds, and the four looks of each `api`, stay under what the server takes.
@@ -915,6 +922,34 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   Each is written to the operator's record with the workspace, and without the login.
 
 Run each of these with the settings the `api` runs with: the secret that seals what the control database keeps is among them.
+
+## Agent accounts at the console
+
+An agent account's runner is on a machine that somebody keeps, or it is the console's own: the role `runner` runs the accounts whose settings say `runs: hosted` ([ADR-0380](../docs/adr/runner-service.md); [docs/specs/runner/at-the-console.md](../docs/specs/runner/at-the-console.md)).
+It is for a product that works at its provider's cloud: the console hands it its messages, and no work of an agent runs here.
+A deployment that does not start the role runs no account itself, and its pages do not offer it.
+The name of the role is kept from release to release; what it does stands outside what 0.9 promises ([stability](../docs/specs/stability.md)).
+
+- **One container.** It takes the settings of the `api`: the database, or the control database and with it every workspace, `PUBLIC_URL`, `AUTH_SECRET` and at least one provider to sign in through, without which it ends with `78`.
+  It listens at no port, and a probe asks nothing of it.
+- **One works at a time**, by a lock in the database: a second waits until the first is gone, so that a rollout may start the new one before the old one ends.
+  One whose connection to the database is lost lets go of every account and asks for the lock again.
+- **A volume of its own**, named by `RUNNER_DATA_DIR`, that the image's user may write to and no other container mounts.
+  It holds the products' commands, several hundred megabytes each, and for as long as a call lasts the folder the call works in.
+  Nothing in it needs a backup: an empty one is filled again.
+- **The products' commands are not in the image.** Each is its maker's, under its maker's terms.
+  The role fetches the one version its driver was tried with from `RUNNER_REGISTRY_URL` as the first account needs it, runs nothing of the package's own at its install, and refuses a file whose digest is not the one written in the image.
+  Without a way there, the files may be put on the volume beforehand by whoever keeps it, unpacked as `products/<name>-<version>/`.
+- **Outbound HTTPS** to the registry, to the providers of the products (OpenAI's and Anthropic's hosts), and to Slack and Discord where an account listens there.
+- **Memory**: the role itself is of the size of an `api`; each call of a product is a process of a few hundred megabytes, `RUNNER_CALLS_AT_ONCE` of them at the most.
+  One of Codex lasts as long as the turn, one of Claude Code as long as it takes to hand a message over.
+- **In a deployment of several workspaces** the one role serves them all, each workspace's accounts over its own database and under its own secret.
+  A workspace in use has its accounts running; a quiet one is looked at every five minutes, and keeps only those something waits for.
+  It holds up to four connections at the database of a workspace whose accounts run, whatever `WORKSPACE_POOL_MAX` says, and has accounts of `WORKSPACES_AWAKE_AT_MOST` workspaces running at once at the most ([Several workspaces](#several-workspaces) adds them up).
+- **No plugin** runs in it: it reads no `PLUGINS_DIR`, though the image may set one, and starts none of their hosts.
+
+It logs `runner running: the accounts at the console` at its start, or `runner running over the workspaces`, and `an account runs at the console` for each, by the account's id.
+Why one does not run is on its page, and in the log where it is the operator's to mend.
 
 ## Process contract
 
@@ -1026,6 +1061,7 @@ which refuses every published command ([the gotchas](../docs/agreement/gotchas.m
 2. Start the new `api` replicas; the platform sends traffic once `GET /readyz` answers `200`, which it does only with the schema of this build applied and the workspace found.
 3. Stop the old replicas with `SIGTERM` and a stop timeout above `SHUTDOWN_GRACE_SECONDS`: readiness fails at once, requests in flight finish, the streams end (the pages open them again on the new replicas, a few seconds later and each after a wait of its own, and are told first what changed meanwhile), and the process exits `0`.
 4. Replace the `worker` the same way; a sweep it was in the middle of is the next one's work.
+   Replace the `runner`, where there is one, likewise: the new one waits until the old one ended, and what an agent was in the middle of goes on.
    The `worker` (the `api` with `WORKER_IN_PROCESS`) is also what wakes an agent account for the board, writes its briefings and notes a runner that is no longer heard from: a deployment with agent accounts runs one.
 
 From 0.9.0 a command and a console go together where their lines of versions are the same or next to each other: a console of 0.10 takes the commands of 0.9, 0.10 and 0.11, each from the floor it names, and a command works with a console a line behind and a line ahead ([versions](../docs/specs/versions.md#the-line-and-the-floors)).

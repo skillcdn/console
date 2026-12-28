@@ -397,6 +397,29 @@ describe("a runner over the account's settings as they change (ADR-0385)", () =>
     },
   );
 
+  it("ends where the settings put the account at the console, waits without a word to it, and goes on once it is a machine's again (ADR-0380)", async () => {
+    vi.useFakeTimers({
+      toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"],
+    });
+    const waits = "this runner hands its agent nothing and waits";
+    const runner = await going({ settings: said({ driver: "codex" }) });
+    // A product that is not on this machine, and need not be: it is the console's to run.
+    runner.answers(said({ runs: "hosted", driver: "codex-cloud" }, 2), 2);
+    await runner.beat();
+    await expect.poll(() => runner.said(waits), { timeout: 15_000 }).toBe(1);
+    const beats = runner.drivers().length;
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(runner.drivers()).toHaveLength(beats);
+    expect(runner.reads()).toBeGreaterThan(5);
+    expect(runner.said(waits)).toBe(1);
+    expect(runner.runners()).toBe(1);
+    runner.answers(said({ driver: "claude" }, 3), 3);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await expect.poll(() => runner.runners(), { timeout: 15_000 }).toBe(2);
+    await expect.poll(() => runner.drivers().at(-1), { timeout: 15_000 }).toBe("claude");
+    await runner.stop();
+  });
+
   it("starts another product than the file's by its ordinary command, and says whose words the file's are", async () => {
     const file = {
       product: { command: "C:\\apps\\claude.exe" },

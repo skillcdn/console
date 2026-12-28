@@ -1,0 +1,217 @@
+import process from "node:process";
+import { pino } from "pino";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  setWorkspaceState,
+  WORKSPACE_AWAKE_CHANNEL,
+  type WorkspaceRow,
+} from "../db/control/workspaces.js";
+import { atWorkspace } from "../testing/workspace-jobs.js";
+import { workspacesOf } from "../testing/workspaces.js";
+import { runWorkspacesRole } from "./roles.js";
+import { startWorkspacesRunner, type WorkspacesRunnerOverrides } from "./runner.js";
+
+// The `runner` role over the workspaces of a deployment (ADR-0380), against real databases:
+// each workspace's accounts looked at in its own database, one in use for as long as it is, a
+// quiet one at its pass and with no connection kept, one that is suspended not at all, one that
+// cannot be served keeping no other waiting, and nothing left once the role is closed.
+
+const deployment = workspacesOf(process.env.TEST_DATABASE_URL, ["acme", "globex"]);
+const NEVER_MS = 3_600_000;
+const within = { timeout: 60_000, interval: 50 };
+
+let acme: WorkspaceRow;
+let globex: WorkspaceRow;
+let open: { close(): Promise<void> }[] = [];
+const lines: Record<string, unknown>[] = [];
+const logger = pino(
+  { level: "info" },
+  { write: (line: string) => void lines.push(JSON.parse(line) as Record<string, unknown>) },
+);
+
+const query = async <T>(row: WorkspaceRow, text: string, values: unknown[] = []): Promise<T[]> =>
+  atWorkspace(deployment, row, async (session) => (await session.query(text, values)).rows as T[]);
+const registry = (text: string, values: unknown[] = []) =>
+  atWorkspace(deployment, { databaseName: deployment.controlDatabase }, (session) =>
+    session.query(text, values),
+  );
+/** Why the workspace's account at the console does not run, as its page reads it. */
+const waits = async (row: WorkspaceRow): Promise<string | undefined> =>
+  (await query<{ waits: string | null }>(row, "select waits from agent_hosted"))[0]?.waits ??
+  undefined;
+/** Whether the role's word that it is there stands in a workspace. */
+const up = async (row: WorkspaceRow): Promise<boolean> =>
+  (await query<{ up: boolean }>(row, "select until > now() as up from runner_role"))[0]?.up ===
+  true;
+/** The sessions of the role at a database, by what each called itself. */
+const sessionsAt = async (...databases: string[]): Promise<string[]> => {
+  const { rows } = await deployment.admin.query<{ name: string }>(
+    "select application_name as name from pg_stat_activity where datname = any($1) and application_name like 'console-%' and application_name not in ('console-test', 'console-control') order by 1",
+    [databases],
+  );
+  return rows.map((row) => row.name);
+};
+const start = async (overrides: WorkspacesRunnerOverrides = {}) => {
+  const runner = await startWorkspacesRunner(deployment.config, logger, {
+    lookEveryMs: NEVER_MS,
+    quietPassEveryMs: NEVER_MS,
+    ...overrides,
+  });
+  open.push(runner);
+  return runner;
+};
+const listening = (): Promise<void> =>
+  vi.waitFor(async () => {
+    const { rows } = await deployment.admin.query(
+      "select 1 from pg_stat_activity where datname = $1 and application_name = 'console-runner-awake' and state = 'idle' and query <> ''",
+      [deployment.controlDatabase],
+    );
+    expect(rows).toHaveLength(1);
+  }, within);
+
+beforeAll(async () => {
+  [acme, globex] = deployment.workspaces as [WorkspaceRow, WorkspaceRow];
+  for (const row of [acme, globex]) {
+    await query(
+      row,
+      `insert into people (workspace_id, host, login, host_account_id, last_login_at)
+       select id, 'gh', 'alice', '1', now() from workspaces limit 1`,
+    );
+    // An account of the one is called as an account of the other is: neither knows of it.
+    await query(
+      row,
+      `insert into people (workspace_id, manager_id, kind, host, login, name, handle, avatar_seed, avatar_parts)
+       select workspace_id, id, 'agent', 'gh', 'mira-agent', 'Mira', 'mira', 1, '{}' from people where login = 'alice'`,
+    );
+    await query(
+      row,
+      `insert into agent_settings (person_id, settings)
+       select id, '{"runs":"hosted","driver":"codex-cloud"}' from people where handle = 'mira'`,
+    );
+  }
+});
+beforeEach(async () => {
+  await registry("update workspaces set state = 'active', last_active_at = null");
+  for (const row of [acme, globex]) {
+    await query(row, "delete from agent_hosted");
+    await query(row, "delete from runner_role");
+  }
+});
+afterEach(async () => {
+  for (const one of open) {
+    await one.close();
+  }
+  open = [];
+});
+
+describe("the runner role over the workspaces of a deployment", () => {
+  it("looks at every workspace once, keeps a quiet one's database closed, and says in each that it is there", async () => {
+    const runner = await start();
+    for (const row of [acme, globex]) {
+      await vi.waitFor(async () => {
+        expect(await waits(row)).toBe("sign_in");
+        expect(await up(row)).toBe(true);
+      }, within);
+    }
+    await vi.waitFor(
+      async () => expect(await sessionsAt(acme.databaseName, globex.databaseName)).toEqual([]),
+      within,
+    );
+    await runner.close();
+    open = [];
+    await vi.waitFor(
+      async () =>
+        expect(
+          await sessionsAt(deployment.controlDatabase, acme.databaseName, globex.databaseName),
+        ).toEqual([]),
+      within,
+    );
+  });
+
+  it("looks after one in use for as long as it is, and hears at once of one that wakes", async () => {
+    let now = Date.now();
+    await start({ lookEveryMs: 50, awakeForMs: 60_000, clock: { now: () => new Date(now) } });
+    await vi.waitFor(async () => {
+      expect(await waits(acme)).toBe("sign_in");
+      expect(await waits(globex)).toBe("sign_in");
+      expect(await sessionsAt(acme.databaseName, globex.databaseName)).toEqual([]);
+    }, within);
+    await listening();
+    await registry("select pg_notify($1, $2)", [WORKSPACE_AWAKE_CHANNEL, acme.id]);
+    await vi.waitFor(
+      async () => expect(await sessionsAt(acme.databaseName)).toContain("console-runner"),
+      within,
+    );
+    // Changed while it is in use, its account is told of within a look; the quiet one's is not.
+    for (const row of [acme, globex]) {
+      await query(row, `update agent_settings set settings = '{"runs":"hosted","driver":"acp"}'`);
+    }
+    await vi.waitFor(async () => expect(await waits(acme)).toBe("driver"), within);
+    expect(await waits(globex)).toBe("sign_in");
+    expect(await sessionsAt(globex.databaseName)).toEqual([]);
+    now += 61_000;
+    await vi.waitFor(async () => expect(await sessionsAt(acme.databaseName)).toEqual([]), within);
+    for (const row of [acme, globex]) {
+      await query(
+        row,
+        `update agent_settings set settings = '{"runs":"hosted","driver":"codex-cloud"}'`,
+      );
+    }
+  });
+
+  it("does nothing of a workspace that is suspended, and lets go of one that becomes it", async () => {
+    await setWorkspaceState(deployment.control, globex.id, "suspended");
+    await registry("update workspaces set last_active_at = now() where slug = 'acme'");
+    await start({ lookEveryMs: 50 });
+    await vi.waitFor(async () => {
+      expect(await waits(acme)).toBe("sign_in");
+      expect(await sessionsAt(acme.databaseName)).toContain("console-runner");
+    }, within);
+    expect(await waits(globex)).toBeUndefined();
+    expect(await up(globex)).toBe(false);
+    await setWorkspaceState(deployment.control, acme.id, "suspended");
+    await vi.waitFor(async () => {
+      expect(await sessionsAt(acme.databaseName)).toEqual([]);
+      expect(await up(acme)).toBe(false);
+    }, within);
+  });
+
+  it("goes on with the others where one cannot be served, and says so once", async () => {
+    // What the control database keeps sealed of it does not open: a key that is not this one's.
+    const { rows } = await registry(
+      "select secret_sealed as sealed from workspaces where slug = 'globex'",
+    );
+    await registry(
+      "update workspaces set secret_sealed = 'v1.not-a-sealed-value' where slug = 'globex'",
+    );
+    try {
+      lines.length = 0;
+      await start({ quietPassEveryMs: 50, tryAgainAfterMs: 0 });
+      await vi.waitFor(async () => expect(await waits(acme)).toBe("sign_in"), within);
+      await vi.waitFor(
+        () => expect(lines.filter((line) => line.slug === "globex")).toHaveLength(1),
+        within,
+      );
+      expect(await waits(globex)).toBeUndefined();
+    } finally {
+      await registry("update workspaces set secret_sealed = $1 where slug = 'globex'", [
+        rows[0]?.sealed,
+      ]);
+    }
+  });
+
+  it("is what the image runs for a deployment of workspaces, until it is asked to stop", async () => {
+    let ask = (_signal: string): void => undefined;
+    const stopped = new Promise<string>((resolve) => {
+      ask = resolve;
+    });
+    // Where accounts are looked after the role takes its word back as it ends; in a quiet workspace,
+    // whose database is closed by then, that stands until its time is over.
+    await registry("update workspaces set last_active_at = now() where slug = 'acme'");
+    const over = runWorkspacesRole(deployment.config, logger, "runner", [], stopped);
+    await vi.waitFor(async () => expect(await up(acme)).toBe(true), within);
+    ask("SIGTERM");
+    await over;
+    expect(await up(acme)).toBe(false);
+  });
+});

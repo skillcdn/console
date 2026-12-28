@@ -19,6 +19,7 @@ import {
 } from "./routes.js";
 import {
   type RestAgent,
+  type RestAgentHosting,
   type RestAgentInput,
   type RestAgentInvitationMade,
   type RestAgentInvitationState,
@@ -78,6 +79,7 @@ import {
   type RestGoalInput,
   type RestGoalPatch,
   type RestGoals,
+  type RestHosting,
   type RestListens,
   type RestListensInput,
   type RestListing,
@@ -194,6 +196,7 @@ import {
   type RestWorkspaceUsage,
   type RestWriters,
   type RestWritersInput,
+  restAgentHostingSchema,
   restAgentInvitationMadeSchema,
   restAgentInvitationStateSchema,
   restAgentProposalsSchema,
@@ -232,6 +235,7 @@ import {
   restEventsSchema,
   restGoalSchema,
   restGoalsSchema,
+  restHostingSchema,
   restListensSchema,
   restListingSchema,
   restManagerSchema,
@@ -1147,6 +1151,13 @@ export interface ConsoleClient {
     input: RestAgentSettingsMovedInput,
     signal?: AbortSignal,
   ): Promise<RestAgentSettings>;
+  /**
+   * Whether the console runs accounts itself, and how this one stands there (ADR-0380); for its
+   * supervisors, and as `me` for the account.
+   */
+  agentHosting(handle: string, signal?: AbortSignal): Promise<RestAgentHosting>;
+  /** Whether the console runs accounts itself, when that was last heard of, and how many of them wait for something; for an administrator. */
+  hosting(signal?: AbortSignal): Promise<RestHosting>;
   /** An agent account says where it listens from now on, by its own command; answers the places as they are then. */
   listen(input: RestListensInput, signal?: AbortSignal): Promise<RestListens>;
   /**
@@ -2480,6 +2491,22 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
         `${base}${agentPath(handle, "settings")}`,
         undefined,
         restAgentSettingsSchema,
+        signal,
+      ),
+    agentHosting: (handle, signal) =>
+      request(
+        "GET",
+        `${base}${agentPath(handle, "hosting")}`,
+        undefined,
+        restAgentHostingSchema,
+        signal,
+      ),
+    hosting: (signal) =>
+      request(
+        "GET",
+        `${base}${REST_ROUTES.workspaceHosting}`,
+        undefined,
+        restHostingSchema,
         signal,
       ),
     setAgentSettings: (handle, input, signal) =>

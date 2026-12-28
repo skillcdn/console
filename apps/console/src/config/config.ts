@@ -90,12 +90,23 @@ const WORKSPACES_NAMES = [
   "ADOPT_AUTH_SECRET",
   "WORKSPACES_PLUGIN_HOSTS_AT_MOST",
 ] as const;
-/** How many connections a workspace's role may hold at once, unless the deployment says. */
-const WORKSPACE_CONNECTION_LIMIT = 20;
+/**
+ * How many connections a workspace's role may hold at once, unless the deployment says: what two
+ * `api`, a `worker` with plugins, a `migrate` and a `runner` hold at their defaults, while a
+ * rollout has the new processes up before the old ones end.
+ */
+const WORKSPACE_CONNECTION_LIMIT = 50;
 /** How many of them a process serving a workspace keeps for it, unless the deployment says. */
 const WORKSPACE_POOL_MAX = 4;
 /** How many a process that does the worker's work holds for a workspace whose jobs it runs. */
 export const WORKER_POOL_MAX = 4;
+/**
+ * The `runner` role at the database of a workspace whose accounts it runs: what it writes of them
+ * itself, and the API it asks in its own process, which has one more that listens (ADR-0380).
+ * Together no more than the least limit a deployment may set.
+ */
+export const RUNNER_POOL_MAX = 1;
+export const RUNNER_API_POOL_MAX = 2;
 /** How long a workspace nobody asks anything of stays built in a process, unless it says. */
 const WORKSPACE_IDLE_SECONDS = 300;
 /** How many workspaces a process keeps built at once, unless it says. */
@@ -380,6 +391,14 @@ const environmentSchema = z.object({
   PLUGIN_MEMORY_MB_AT_MOST: integer(256, 64, 8192),
   PLUGIN_FILE_BYTES_AT_MOST: z.coerce.number().int().positive().optional(),
 
+  RUNNER_DATA_DIR: z.string().min(1).optional(),
+  RUNNER_REGISTRY_URL: z
+    .url({ protocol: /^https?$/ })
+    .transform((value) => value.replace(/\/+$/, ""))
+    .default("https://registry.npmjs.org"),
+  RUNNER_CALLS_AT_ONCE: integer(8, 1, 1000),
+  RUNNER_CALLS_A_WORKSPACE: integer(4, 1, 1000),
+
   S3_ENDPOINT: origin.optional(),
   S3_BUCKET: z
     .string()
@@ -611,6 +630,16 @@ export interface Config {
   readonly blobs: {
     /** Where the bytes of files go. Unset: the rows of the database. */
     readonly bucket: BucketConfig | undefined;
+  };
+  /** The role that runs agent accounts at the console (ADR-0380), read by it alone. */
+  readonly runner: {
+    /** The folder of its volume: the products' commands, and the folders their calls work in. Unset: it runs no account. */
+    readonly dataDir: string | undefined;
+    /** The registry of packages the products' commands are fetched from. */
+    readonly registry: string;
+    /** How many calls of the products run at once, and how many of them for one workspace. */
+    readonly callsAtOnce: number;
+    readonly callsAWorkspace: number;
   };
 }
 
@@ -1181,6 +1210,12 @@ export function loadDeployment(
       hostEnv: hostEnvironmentOf(environment),
     },
     blobs: { bucket },
+    runner: {
+      dataDir: env.RUNNER_DATA_DIR,
+      registry: env.RUNNER_REGISTRY_URL,
+      callsAtOnce: env.RUNNER_CALLS_AT_ONCE,
+      callsAWorkspace: env.RUNNER_CALLS_A_WORKSPACE,
+    },
   };
   const database = { poolMax: env.DATABASE_POOL_MAX, ca };
   if (control !== undefined && auth !== undefined) {

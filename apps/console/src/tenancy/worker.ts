@@ -117,7 +117,7 @@ export interface WorkspacesWorker {
  * that writes another schema has them built again, and so asked again whether the database holds
  * this build's.
  */
-const fits = (built: WorkspaceRow, row: WorkspaceRow): boolean =>
+export const fits = (built: WorkspaceRow, row: WorkspaceRow): boolean =>
   built.schemaVersion === row.schemaVersion &&
   built.databaseName === row.databaseName &&
   built.databasePasswordSealed === row.databasePasswordSealed &&

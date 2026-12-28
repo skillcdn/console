@@ -12,10 +12,11 @@ import { describe, expect, it } from "vitest";
 const SOURCE = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /**
- * Dotted names in the source that are no failure: the plugin host's members, a file's name, and
- * a field of a plugin's manifest.
+ * Dotted names in the source that are no failure: the plugin host's members, a file's name, a
+ * messenger's host, and a field of a plugin's manifest.
  */
-const NOT_A_FAILURE = /^(store\.icon|console\.[a-z]+|files\.[a-z]+|package\.json)$/;
+const NOT_A_FAILURE =
+  /^(store\.icon|console\.[a-z]+|files\.[a-z]+|[a-z]+\.(json|toml|pem|tgz|com))$/;
 
 /**
  * What the tests and the preview console are made of. The names in it are of invented things, a

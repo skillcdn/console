@@ -333,7 +333,7 @@ import type { ConsolePack, PackOwner } from "./pack.js";
 import { keepingRetryAfter } from "./retry-after.js";
 import { keptBySourceOf, keptFileOf, runnerStateOf } from "./runner-files.js";
 import { type RunnerHost, workPath } from "./runner-host.js";
-import { readRunnerSettings } from "./runner-settings.js";
+import { onceAtMachine, readRunnerSettings, runsAtConsole } from "./runner-settings.js";
 import { secretNotes } from "./secret-notes.js";
 import {
   createServeHandler,
@@ -6093,8 +6093,12 @@ export const machineLine = (text: string): string => {
  */
 export async function keepRunning<Config>(input: {
   readonly first: Config;
-  /** What the runner that ended found to be changed to, as it read it. */
-  readonly next: () => Config;
+  /**
+   * What the runner that ended found to be changed to, as it read it; or, of an account that ran
+   * at the console from then on (ADR-0380), what it is begun with once it runs here again, and
+   * `stopped` where the command was asked to stop while it waited for that.
+   */
+  readonly next: () => Config | Promise<Config | "stopped">;
   readonly start: (config: Config) => Pick<Runner, "run" | "stop">;
   /** Resolves when whoever runs the command asks it to stop. */
   readonly stopped: Promise<void>;
@@ -6110,7 +6114,15 @@ export async function keepRunning<Config>(input: {
     if (how !== "changed" || asked) {
       return how;
     }
-    running = input.start(input.next());
+    const next = await input.next();
+    if (next === "stopped") {
+      return "stopped";
+    }
+    running = input.start(next);
+    // Asked to stop while it waited: the runner just begun ends at once.
+    if (asked) {
+      running.stop();
+    }
   }
 }
 
@@ -6412,6 +6424,15 @@ const runner: Command = async (args, io) => {
             : goodOf(written, parsed.config, { from: "kept", ...settings.last }),
       };
     }
+    if (runsAtConsole(settings)) {
+      return {
+        ok: false as const,
+        elsewhere: true as const,
+        of: "settings" as const,
+        problem: "the account's settings say it runs at the console",
+        last: undefined,
+      };
+    }
     const problem =
       settings.from === "file" ? missingOf("runner.json names", parsed.config) : undefined;
     return problem === undefined
@@ -6491,6 +6512,8 @@ const runner: Command = async (args, io) => {
   let looked: (Looked & { readonly text: string; readonly revision: number }) | undefined;
   /** What the runner that runs is to be followed by, as its last look found it. */
   let found: Good | undefined;
+  /** Whether that look found that the account runs at the console from now on. */
+  let away = false;
   // A header says the hour and the minute in the workspace's zone, or the machine's where it has none.
   const zone = me.workspace.timeZone ?? undefined;
   let clock: Intl.DateTimeFormat;
@@ -6589,6 +6612,11 @@ const runner: Command = async (args, io) => {
           return before === undefined ? "same" : comesTo(before);
         }
         looked = undefined;
+        if ("elsewhere" in now) {
+          // It ends as for any other settings, and the command waits until the account is its again.
+          away = true;
+          return "settings";
+        }
         if (!now.ok) {
           if (now.of === undefined) {
             return { problem: now.problem };
@@ -6706,7 +6734,25 @@ const runner: Command = async (args, io) => {
   }
   // The account's settings are asked for once this runner is the one at its desk (ADR-0385): one
   // that waits for another, or ends beside it, hands the console nothing of its file.
-  const readAtFirst = await readConfig(fileFirst);
+  let fileKnown: { readonly text: string | undefined } | undefined = { text: fileFirst };
+  /** What this command begins a runner with, once the account runs on a machine (ADR-0380). */
+  const readMine = () =>
+    onceAtMachine({
+      read: async () => {
+        const written =
+          fileKnown === undefined ? await host.readText("runner.json") : fileKnown.text;
+        fileKnown = undefined;
+        return await readConfig(written);
+      },
+      atConsole: (read) => "elsewhere" in read,
+      stopped,
+      say: said,
+    });
+  const mine = await readMine();
+  if (mine === "stopped") {
+    return EXIT.ok;
+  }
+  const readAtFirst = mine.read;
   let first: Good;
   if (readAtFirst.ok) {
     first = readAtFirst;
@@ -6736,10 +6782,33 @@ const runner: Command = async (args, io) => {
           : `the machine is not kept from sleeping by the runner (${awake.problem}): set it never to sleep when idle`,
       ),
     );
+  /** What the runner that runs was begun with. */
+  let stands = first;
   const how = await keepRunning({
     first,
-    // A runner ends for a change only where its last look found one.
-    next: () => found ?? first,
+    // A runner ends for a change only where its last look found one, or found the account to run
+    // at the console: then it is waited for, and what stands by then is what the next is begun with.
+    next: async () => {
+      if (!away) {
+        stands = found ?? stands;
+        return stands;
+      }
+      away = false;
+      const again = await readMine();
+      if (again === "stopped") {
+        return "stopped";
+      }
+      const { read } = again;
+      if (read.ok) {
+        stands = read;
+      } else {
+        said(
+          `${read.problem}: the runner starts with the ${read.of === "settings" ? "settings" : "runner.json"} it last read`,
+        );
+        stands = (read.of === "settings" ? read.last : undefined) ?? stands;
+      }
+      return stands;
+    },
     start: runnerOf,
     stopped,
   });

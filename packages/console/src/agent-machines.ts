@@ -1,3 +1,4 @@
+import { HOSTED_MACHINE } from "./agent-hosting.js";
 import type { RestAgent, RestAgentRunner } from "./schemas.js";
 
 // The machines the agent accounts run on (ADR-0293), as an administrator looks after them: what
@@ -91,7 +92,12 @@ export function agentMachines(agents: readonly RestAgent[]): readonly AgentMachi
   const machines = new Map<string, RestAgent[]>();
   for (const agent of agents) {
     const machine = agent.runner?.machine;
-    if (machine !== null && machine !== undefined && agent.person.status === "active") {
+    if (
+      machine !== null &&
+      machine !== undefined &&
+      machine.os !== HOSTED_MACHINE.os &&
+      agent.person.status === "active"
+    ) {
       const key = JSON.stringify([machine.name, machine.os]);
       machines.set(key, [...(machines.get(key) ?? []), agent]);
     }

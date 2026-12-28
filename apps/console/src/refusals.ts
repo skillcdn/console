@@ -146,6 +146,7 @@ export const REFUSALS = {
   "agent.setting_supervised": 403,
   "agent.settings_changed": 409,
   "agent.settings_too_large": 413,
+  "agent.no_hosting": 409,
   "setup.not_found": 404,
   "signal.not_offered": 400,
   "signal.too_many": 429,

@@ -51,6 +51,9 @@ entry ./api
 ./api GLANCE_ROWS
 ./api GLYPHS
 ./api GOAL_STATES
+./api HOSTED_DRIVERS
+./api HOSTED_MACHINE
+./api HOSTED_WAITS
 ./api ICON_GRID
 ./api ICON_GROUP_LIST
 ./api ICON_NAMES
@@ -418,6 +421,7 @@ entry ./api
 ./api restAgentChoiceSchema
 ./api restAgentConversationSchema
 ./api restAgentElsewhereSchema
+./api restAgentHostingSchema
 ./api restAgentHoursSchema
 ./api restAgentInputSchema
 ./api restAgentInvitationMadeSchema
@@ -510,6 +514,7 @@ entry ./api
 ./api restGoalsSchema
 ./api restHomeSchema
 ./api restHomeTileSchema
+./api restHostingSchema
 ./api restListenSchema
 ./api restListensInputSchema
 ./api restListensSchema
@@ -746,6 +751,8 @@ entry ./api
 ./api type GoalFilter
 ./api type GoalState
 ./api type GuideService
+./api type HostedDriver
+./api type HostedWait
 ./api type IconGroup
 ./api type IconName
 ./api type IconSection
@@ -789,6 +796,7 @@ entry ./api
 ./api type RestAgentChoice
 ./api type RestAgentConversation
 ./api type RestAgentElsewhere
+./api type RestAgentHosting
 ./api type RestAgentHours
 ./api type RestAgentInput
 ./api type RestAgentInvitation
@@ -880,6 +888,7 @@ entry ./api
 ./api type RestGoals
 ./api type RestHome
 ./api type RestHomeTile
+./api type RestHosting
 ./api type RestListen
 ./api type RestListens
 ./api type RestListensInput

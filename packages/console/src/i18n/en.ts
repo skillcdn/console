@@ -288,6 +288,8 @@ export const en = {
     "agent.settings_changed":
       "The settings were changed since they were read. See how they are now, and make the change again.",
     "agent.settings_too_large": "An account's settings name a few things: these are too many.",
+    "agent.no_hosting":
+      "This console runs no agent account itself. Whoever operates it can start the role that does; until then the account runs on a machine.",
     "setup.not_found":
       "No setup has that code: it was never made, its day has passed, or the account's command has signed in already.",
     "secret.not_found": "The account keeps no secret of that name.",
@@ -1146,7 +1148,7 @@ export const en = {
       },
       standing: {
         name: "How it stands",
-        says: "Whether it runs and why, what it is at, and how much of its product's allowance is used, which every member who sees the account reads. The product it runs and what that offers to choose from, the model, the effort and the hours chosen for it, when its product's sign-in ends and when that was last told, how it is set to run, the names of the secrets a session is handed and the place of a product that works elsewhere among it, and the jobs its runner runs by itself, each with its command line, which whoever supervises it reads.",
+        says: "Whether it runs and why, what it is at, and how much of its product's allowance is used, which every member who sees the account reads. The product it runs and what that offers to choose from, the model, the effort and the hours chosen for it, when its product's sign-in ends and when that was last told, how it is set to run, the names of the secrets a session is handed and the place of a product that works elsewhere among it, and the jobs its runner runs by itself, each with its command line, which whoever supervises it reads. Of one that runs at the console, how far its runner is in its work, which the runner alone reads.",
       },
       machine: {
         name: "Its machine",
@@ -3448,6 +3450,7 @@ export const en = {
           title: "Runner",
           none: "No runner has been heard from.",
           machine: "Machine",
+          atConsole: "None: it runs at the console",
           user: "OS account",
           // Said only of a runner a login session of its OS account keeps (ADR-0292).
           kept: "Kept by",
@@ -3654,10 +3657,33 @@ export const en = {
           places: { machine: "On a machine", hosted: "At the console" } as Readonly<
             Record<string, string>
           >,
-          hostedWaits: "Nothing runs an account at the console yet.",
+          hosting: {
+            chosen:
+              "Its product works in its provider's cloud, and the console hands it its messages: no machine of yours takes part.",
+            runs: "The console runs it: no machine of yours takes part.",
+            rests: "It rests at the console, and wakes with the next message.",
+            down: "What runs accounts at the console is not there now. The account goes on once it is back.",
+            waits: {
+              driver:
+                "This product works on a machine. At the console an account takes one that works in the cloud.",
+              machine:
+                "Its runner on a machine still says that it runs. The console takes over once that one is quiet.",
+              sign_in: "No sign-in of its product is linked, or the one that was has ended.",
+              volume:
+                "The console was given nowhere to keep the product's command. Whoever operates it adds the folder.",
+              network:
+                "The product's command could not be fetched. The console tries again every minute.",
+              platform: "The product has no command for the system this console runs on.",
+              changed:
+                "What was fetched as the product's command is not what its maker published, and was thrown away. Whoever operates the console reads more in its log.",
+              room: "The console runs as many accounts as it does at once: this one waits for its turn.",
+              start: "It could not be started. The console tries again every minute.",
+            },
+          },
           driver: "Product",
           driverHint:
             "Another product begins a new conversation, and has to be on the machine the account runs on.",
+          driverHintAtConsole: "Another product begins a new conversation.",
           drivers: {
             claude: "Claude Code",
             codex: "Codex",
@@ -3774,6 +3800,15 @@ export const en = {
       runs: "Runs",
       usage: "Usage",
       /** The machines the accounts run on, under them, for an administrator. */
+      // The accounts the console runs itself (ADR-0380), for an administrator.
+      hosting: {
+        title: "At the console",
+        up: "The console runs these agent accounts itself, on no machine of yours.",
+        waiting: (count: number) =>
+          `The console runs these agent accounts itself. ${count} ${count === 1 ? "waits" : "wait"} for something: the account's page says what.`,
+        down: "What runs agent accounts at the console is not there: none of these works. Whoever operates the console starts it.",
+        lastHeard: "Last heard of:",
+      },
       machines: {
         title: "Machines",
         intro: "What is in use of the machines the agent accounts run on.",

@@ -16,7 +16,7 @@ A runner that runs goes on by what it last read, kept under the desk's `work/`, 
 A word a later release wrote into the settings costs nothing else of them: an older console and an older command leave that word out alone, name it (`notRead`), and keep it as it stands, also where a word beside it is changed or cleared, on the account's page or over the route. `--default <key>` takes a key away whole.
 
 Which secrets a session is handed is the account's alone to say; `gather`, which bounds what messages cost, and `runs` are its supervisors' alone.
-`runs` says whether a machine or the console's own runner keeps the account: `hosted` is kept and shown, and nothing serves it yet.
+`runs` says whether a machine or the console's own runner keeps the account.
 A setup from an invitation says the driver it found and the variable of a sign-in without a browser as settings, where the console holds none; a new desk's `runner.json` names `autosave` and `browser` alone.
 `--driver` changes the account's product where the console keeps another, and says so; with none named the setup looks for the one the console keeps, and stops where it is not on the machine.
 

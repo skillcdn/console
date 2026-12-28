@@ -4,6 +4,7 @@ import { and, asc, eq, inArray, isNotNull, isNull, like, ne, or, type SQL, sql }
 import { type BlobStore, BlobStoreError } from "../../ports/blob-store.js";
 import { type Database, drizzleOf } from "../client.js";
 import {
+  agentHosted,
   agentListens,
   agentRunners,
   agentSignals,
@@ -214,6 +215,8 @@ function stepOf(cursor: string): Step | undefined {
  *   after from what any runner of the workspace says of that source: a machine counts by the
  *   id until the day turns, so each runner's row keeps a digest that stands for them, by which
  *   a runner lets go of what it holds of them too;
+ * - what the console keeps for a runner it runs itself (ADR-0380), of that source: the counts,
+ *   the places and the moments under their id, which stand here and in no file of a machine;
  * - what every wake of that source that names them carried: the wake stays in its account's
  *   record under its number, with one line in place of its text, so whatever else it carried,
  *   another writer's words gathered beside theirs or a member's message it was read with, goes
@@ -715,6 +718,23 @@ export async function eraseOutsider(
           })
           .where(eq(agentRunners.personId, runner.personId));
       }
+      // One that runs writes over this with what it holds, and lets go of them by the digest;
+      // one that rests or waits for something may do neither for longer than that is said.
+      await tx
+        .update(agentHosted)
+        .set({
+          kept: sql`jsonb_set(${agentHosted.kept}, array[${source}]::text[], (
+            select coalesce(jsonb_agg(pair order by n), '[]'::jsonb)
+            from jsonb_array_elements(${agentHosted.kept} -> ${source}::text) with ordinality as one(pair, n)
+            where not (pair ->> 0 ~ ${pattern} or pair ->> 1 ~ ${pattern})))`,
+          updatedAt: input.now,
+        })
+        .where(
+          and(
+            inArray(agentHosted.personId, ofWorkspace),
+            sql`strpos((${agentHosted.kept} -> ${source}::text)::text, ${writer}) > 0`,
+          ),
+        );
       return { words: words.length + places.length, counts };
     });
 

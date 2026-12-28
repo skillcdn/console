@@ -1,6 +1,6 @@
 # Decisions: the runner's service and its machine
 
-The service that keeps a runner running, the administrator's part in installing it, what a runner says of what keeps it, and what it measures of the machine.
+The service that keeps a runner running, the administrator's part in installing it, what a runner says of what keeps it, what it measures of the machine, and the runner the console keeps itself, on no machine.
 The runner itself is in [runner.md](runner.md); how an account comes onto a machine is in [agent-accounts.md](agent-accounts.md).
 How these pages are kept is in [README.md](README.md).
 
@@ -84,3 +84,31 @@ Why: an administrator asks of a machine whether it nears its end and then whose 
 A colour on every busy account would mark those that are not the cause.
 Rejected: the load of a minute here, which the cores' work says to more readers and an account's page keeps; each account's figure coloured by its own share, as its own page does; the system as its runner names it, a kernel's name and release.
 Spec: [runner/sign-in-machine-and-chat.md](../specs/runner/sign-in-machine-and-chat.md), "What the machine and its processes use".
+
+## ADR-0380: The console runs an account with no machine by the one runner there is, in one role
+
+A role of the image, `runner`, runs the accounts whose settings say `runs: hosted`, each with `createRunner` of the package, given a host without a machine: rows for its state, a folder that lasts as long as a call, the console's API in the same process.
+All of them run in one process, with no listener and no container for an account; one process works at a time, by a lock of the database, and every write names the process that has the account.
+Over a control database the one role serves every workspace, each over its own database and secret: a workspace in use has all its accounts running, a quiet one those something waits for.
+A runner on a machine stands back while the settings say `hosted`, and the console waits while one is heard.
+A deployment that does not start the role offers none of it.
+Why: a person who has a subscription and no machine that stays on had no way to have an agent account; the products work at their provider's cloud, so that what is left here is to hand messages over, which many accounts share one process for.
+Rejected: a second, smaller runner for this, whose rules would drift from the first; a container an account, which costs memory for an agent that works elsewhere and a right to start containers; the work in the `worker`, whose jobs any number of processes run at once; products that work where the runner is, which would be other people's code run beside everybody's accounts.
+Spec: [runner/at-the-console.md](../specs/runner/at-the-console.md).
+
+## ADR-0388: A product's command is fetched at run time, by a digest written in the code
+
+The image ships no product.
+The role fetches the version a driver was tried with from a registry of packages into its own volume, holds the file and the command in it to digests written in the console's code, runs no script of the package's, and never runs a command whose digest is another.
+Another version is a change of the code, with the driver tried against it.
+Why: a product is its maker's, under terms by which the image may not carry it, and larger than the image; what runs beside people's sign-ins has to be the file its maker published, whoever answers for the registry that day.
+Rejected: the package manager's own install, which runs what a package says and resolves a version anew; the digest the registry answers with, which whoever answers for it writes; the newest version, which nobody tried the driver with; a command the operator puts in the image, which every operator would do again at each release, and may do still with a volume filled beforehand.
+Spec: [runner/at-the-console.md](../specs/runner/at-the-console.md), "The product's command".
+
+## ADR-0390: A runner at the console is signed in by the deployment, for one run
+
+The role makes a session of the account for each run of it, short, moved on while the run lasts and removed with it; its hash is in the database and its secret in the process alone.
+It opens what the session of a command on a machine opens, and stands in no list of the account's sign-ins.
+Why: there is no machine to approve a sign-in on, and the role holds the database and the secret everything is sealed with already, so that a session it asked a person to approve would guard nothing; one that ends within minutes of a process that was cut leaves nothing to find.
+Rejected: a way into the API for the role with no session, a second set of rules beside the guards every request passes; a session that lasts, kept sealed; a token of the account's, which opens less than its runner needs.
+Spec: [runner/at-the-console.md](../specs/runner/at-the-console.md), "Signed in as itself, by the deployment".

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { HOSTED_MACHINE } from "./agent-hosting.js";
 import {
   agentMachines,
   machineInUse,
@@ -44,6 +45,11 @@ const on = (
 });
 
 describe("the machines the agent accounts run on (ADR-0293)", () => {
+  it("are none of an account the console runs itself (ADR-0380)", () => {
+    const machines = agentMachines([on("mira", {}), on("wren", HOSTED_MACHINE)]);
+    expect(machines.map((machine) => machine.name)).toEqual(["studio-2"]);
+  });
+
   it("are one for each name and system, with what was measured of each last and its accounts, those that hold the most first", () => {
     const machines = agentMachines([
       on("mira", {}, measured(2 * GIB, 9 * GIB)),

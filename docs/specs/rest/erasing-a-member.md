@@ -146,6 +146,7 @@ What goes, of every agent account of the workspace:
   Each runner's row keeps a digest that stands for them for two days, and what a runner says meanwhile is kept without them.
 - What the accounts' runners hold of them on their machines, by that digest: each reads its account's words again with its next heartbeat, and lets go of the writer within two minutes ([What people outside the console write](../runner/messenger-outsiders.md)).
   One that is off does so once it runs again, within the two days.
+  What the console keeps for a runner it runs itself goes with this call, whether that one runs or rests ([At the console](../runner/at-the-console.md)).
 - `signals`: what each wake of that source that names them carried.
   The wake stays on the account's record under its number, with one line of the console's in place of its text; whatever else it carried goes with it, another writer's words handed over beside theirs, or a member's message it was read with.
 - `events`: each event of a transcript that names them, in its text, its facts or the name of a file, sealed as an administrator seals one, by whoever asked, with a reason that names nobody:

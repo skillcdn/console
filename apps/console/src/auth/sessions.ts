@@ -347,6 +347,11 @@ export class Sessions {
     if (stillIn !== undefined && !stillIn(session.person)) {
       return session;
     }
+    // One made for the console's own runner ends when it was made to, unless whoever runs it
+    // says a later moment (ADR-0390): what is asked with it moves nothing.
+    if (session.madeFor !== null) {
+      return session;
+    }
     if (
       this.#options.suspended !== true &&
       now.getTime() - session.lastSeenAt.getTime() >= TOUCH_INTERVAL_MS
