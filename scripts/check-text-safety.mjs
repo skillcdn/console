@@ -1,50 +1,170 @@
-// Fails when a tracked text file, or a new one not ignored, contains a control character or an
-// invisible one (zero-width, bidirectional override, byte order mark). Such characters make
-// source read differently from what it does, and tools that write files sometimes decode an
-// escape sequence into one. New files are read too, so that the check catches one before the
+// Fails when a tracked text file, or a new one not ignored, contains a control character or one
+// a reader does not see: a zero-width character, a bidirectional override, a byte order mark, a
+// variation selector, a tag, a soft hyphen, a filler, any other format character. Such
+// characters make a file read differently from what it holds, tools that write files sometimes
+// decode an escape sequence into one, and what the pack serves is read by programs that refuse
+// a page with one in it: a directory of AI apps turned the console's connection down for two
+// selectors behind an emoji. New files are read too, so that the check catches one before the
 // commit that would make it tracked.
+//
+// Where such a character is data, an emoji the product sends with its selector, a test of one,
+// the source writes it as an escape ("\ufe0f"), which a reader sees. A document names it by its
+// number (U+FE0F) or leaves it out.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import process from "node:process";
+import { pathToFileURL } from "node:url";
 
 // Every binary type the repository tracks is listed here; anything else is read as text.
 const BINARY = /\.(png|jpe?g|gif|ico|webp|avif|mp4|webm|pdf|woff2?|ttf|zip|gz|tgz)$/i;
 
-function isForbidden(codePoint) {
-  return (
-    (codePoint <= 0x1f && codePoint !== 0x09 && codePoint !== 0x0a && codePoint !== 0x0d) ||
-    (codePoint >= 0x7f && codePoint <= 0x9f) ||
-    (codePoint >= 0x200b && codePoint <= 0x200f) ||
-    (codePoint >= 0x2028 && codePoint <= 0x202e) ||
-    (codePoint >= 0x2060 && codePoint <= 0x2069) ||
-    codePoint === 0xfeff
-  );
+/**
+ * The files that may hold one of these characters as it is, each with the code points it may
+ * hold and why. Kept to what cannot be written another way: a source file writes an escape.
+ */
+const ALLOWED = new Map([
+  // What a release wrote stays as it was written: two entries of 0.8 show an emoji with its
+  // selector. A new entry comes from a changeset, which is read here before it is released.
+  ["packages/console/CHANGELOG.md", new Set([0xfe0f])],
+]);
+
+const FORMAT = /\p{Cf}/u;
+
+/** What a character a reader does not see is, in a word, or nothing for one that may stand. */
+export function unseenKind(codePoint) {
+  if (codePoint <= 0x1f && codePoint !== 0x09 && codePoint !== 0x0a && codePoint !== 0x0d) {
+    return "a control character";
+  }
+  if (codePoint >= 0x7f && codePoint <= 0x9f) {
+    return "a control character";
+  }
+  if (codePoint === 0xfeff) {
+    return "a byte order mark";
+  }
+  if (codePoint === 0x2028 || codePoint === 0x2029) {
+    return "a line or paragraph separator";
+  }
+  if (
+    (codePoint >= 0x202a && codePoint <= 0x202e) ||
+    (codePoint >= 0x2066 && codePoint <= 0x2069) ||
+    codePoint === 0x200e ||
+    codePoint === 0x200f ||
+    codePoint === 0x061c
+  ) {
+    return "a bidirectional control";
+  }
+  if (
+    (codePoint >= 0xfe00 && codePoint <= 0xfe0f) ||
+    (codePoint >= 0xe0100 && codePoint <= 0xe01ef) ||
+    (codePoint >= 0x180b && codePoint <= 0x180d) ||
+    codePoint === 0x180f
+  ) {
+    return "a variation selector";
+  }
+  if (codePoint >= 0xe0000 && codePoint <= 0xe007f) {
+    return "a tag character";
+  }
+  if ((codePoint >= 0x200b && codePoint <= 0x200d) || codePoint === 0x2060) {
+    return "a zero-width character";
+  }
+  if (codePoint === 0x00ad) {
+    return "a soft hyphen";
+  }
+  if (
+    codePoint === 0x034f || // combining grapheme joiner
+    codePoint === 0x115f || // the fillers of Hangul, which stand for a letter and show nothing
+    codePoint === 0x1160 ||
+    codePoint === 0x3164 ||
+    codePoint === 0xffa0 ||
+    codePoint === 0x17b4 || // the inherent vowels of Khmer, which show nothing
+    codePoint === 0x17b5 ||
+    codePoint === 0x2800 // the braille pattern of no dot
+  ) {
+    return "a filler that shows nothing";
+  }
+  if (codePoint === 0xfffd) {
+    return "what bytes that are no UTF-8 are read as";
+  }
+  // The rest of the format characters, the invisible operators and the deprecated controls of
+  // U+2061 to U+206F among them, and whatever a later Unicode adds to the category.
+  if (
+    (codePoint >= 0x2061 && codePoint <= 0x206f) ||
+    FORMAT.test(String.fromCodePoint(codePoint))
+  ) {
+    return "a format character";
+  }
+  return undefined;
 }
 
-const files = execFileSync(
-  "git",
-  ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-  { encoding: "utf8" },
-)
-  .split("\0")
-  .filter((file) => file.length > 0 && !BINARY.test(file));
+/** `U+FE0F`, as a refusal names a character. */
+export function nameOf(codePoint) {
+  return `U+${codePoint.toString(16).toUpperCase().padStart(4, "0")}`;
+}
 
-const findings = [];
-for (const file of files) {
-  const lines = readFileSync(file, "utf8").split("\n");
-  lines.forEach((line, index) => {
+/**
+ * Every character of a text that a reader does not see, in the order it stands: the line it is
+ * on, counted from one, its code point and what it is. `allowed` are code points that stand.
+ */
+export function findingsOf(text, allowed = new Set()) {
+  const findings = [];
+  text.split("\n").forEach((line, index) => {
     for (const character of line) {
       const codePoint = character.codePointAt(0) ?? 0;
-      if (isForbidden(codePoint)) {
-        const hex = codePoint.toString(16).toUpperCase().padStart(4, "0");
-        findings.push(`${file}:${index + 1}: U+${hex}`);
+      if (allowed.has(codePoint)) {
+        continue;
+      }
+      const kind = unseenKind(codePoint);
+      if (kind !== undefined) {
+        findings.push({ line: index + 1, codePoint, kind });
       }
     }
   });
+  return findings;
 }
 
-if (findings.length > 0) {
-  process.stderr.write(`control or invisible characters found:\n  ${findings.join("\n  ")}\n`);
-  process.exitCode = 1;
-} else {
+/** The code points a file may hold as they are; none for every file but the few named above. */
+export function allowedIn(file) {
+  return ALLOWED.get(file) ?? new Set();
+}
+
+function main() {
+  const files = execFileSync(
+    "git",
+    ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+  )
+    .split("\0")
+    .filter((file) => file.length > 0 && !BINARY.test(file));
+
+  const said = [];
+  for (const file of files) {
+    let text;
+    try {
+      text = readFileSync(file, "utf8");
+    } catch (error) {
+      // Tracked and gone from the working tree: a deletion not committed yet holds nothing.
+      if (error?.code === "ENOENT") {
+        continue;
+      }
+      throw error;
+    }
+    for (const finding of findingsOf(text, allowedIn(file))) {
+      said.push(`${file}:${finding.line}: ${nameOf(finding.codePoint)}, ${finding.kind}`);
+    }
+  }
+
+  if (said.length > 0) {
+    process.stderr.write(
+      `control or invisible characters found:\n  ${said.join("\n  ")}\n` +
+        "Take each out. Where one is data, write it in the source as an escape, which a reader sees; " +
+        "a file whose bytes are no text is a type for the list at the head of scripts/check-text-safety.mjs.\n",
+    );
+    return 1;
+  }
   process.stdout.write(`text safety: ${files.length} files clean\n`);
+  return 0;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  process.exitCode = main();
 }

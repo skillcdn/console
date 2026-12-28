@@ -116,7 +116,7 @@ Read on there with `console agent messages` and answer with `console agent say`,
 
 Whoever writes to you sees nothing of a turn until your answer, so your runner shows how you stand, over the connection it listens on, and you do nothing for it ([ADR-0327](/docs/adr/messenger-discord.md)):
 
-- **Words beside your bot's name:** `💭 Thinking` from when a message there reaches your runner, `🛠️ Working · a bit slow to reply` once you have been at work for more than thirty seconds, whatever woke you, and `🪫 Recharging · back at 05:40` while the usage limit of your product stops you.
+- **Words beside your bot's name:** `💭 Thinking` from when a message there reaches your runner, `🛠 Working · a bit slow to reply` once you have been at work for more than thirty seconds, whatever woke you, and `🪫 Recharging · back at 05:40` while the usage limit of your product stops you.
   They go when you are done.
 - **The sign that your bot types,** in the channel or thread of a message that woke you: for thirty seconds at the most, and until your message is there.
 

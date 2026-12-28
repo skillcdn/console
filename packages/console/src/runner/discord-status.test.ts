@@ -93,7 +93,7 @@ describe("showDiscordStatus: the words beside the bot's name", () => {
     await t.show({ state: "idle" });
     expect(t.presences()).toEqual([
       "💭 Thinking",
-      "🛠️ Working · a bit slow to reply",
+      "🛠\ufe0f Working · a bit slow to reply",
       "🪫 Recharging",
       "",
     ]);
@@ -162,12 +162,12 @@ describe("showDiscordStatus: the words beside the bot's name", () => {
     for (const words of [
       { thinking: { emoji: ":our_own_logo:" } },
       { thinking: { emoji: ":constructor:", text: "Reading" } },
-      { thinking: { emoji: ":brain:", text: "🛠️ Reading" } },
+      { thinking: { emoji: ":brain:", text: "🛠\ufe0f Reading" } },
       { thinking: { text: "🇰🇷 Reading" } },
     ]) {
       await t.show({ state: "thinking" }, { words });
     }
-    expect(t.presences()).toEqual(["💭 Thinking", "💭 Reading", "🛠️ Reading", "🇰🇷 Reading"]);
+    expect(t.presences()).toEqual(["💭 Thinking", "💭 Reading", "🛠\ufe0f Reading", "🇰🇷 Reading"]);
     await t.end();
   });
 
@@ -228,7 +228,7 @@ describe("showDiscordStatus: the words beside the bot's name", () => {
     await Promise.all(waiting);
     expect(t.presences()).toEqual([
       "💭 Thinking",
-      "🛠️ Working · a bit slow to reply",
+      "🛠\ufe0f Working · a bit slow to reply",
       "",
       "💭 Thinking",
       "🪫 Recharging",
@@ -252,7 +252,7 @@ describe("showDiscordStatus: the words beside the bot's name", () => {
     const t = await connected();
     await t.show({ state: "working" });
     await t.show({ state: "idle", last: true });
-    expect(t.presences()).toEqual(["🛠️ Working · a bit slow to reply"]);
+    expect(t.presences()).toEqual(["🛠\ufe0f Working · a bit slow to reply"]);
     await t.end();
   });
 
@@ -284,7 +284,9 @@ describe("showDiscordStatus: a connection that is not there, or is another", () 
     await t.settle();
     expect(t.socket().sent[0]).toHaveProperty("d.presence", {
       since: null,
-      activities: [{ type: 4, name: "Custom Status", state: "🛠️ Working · a bit slow to reply" }],
+      activities: [
+        { type: 4, name: "Custom Status", state: "🛠\ufe0f Working · a bit slow to reply" },
+      ],
       status: "online",
       afk: false,
     });
@@ -375,7 +377,7 @@ describe("showDiscordStatus: a connection that is not there, or is another", () 
     await t.settle();
     expect(t.socket().sent[0]).toHaveProperty(
       "d.presence.activities.0.state",
-      "🛠️ Working · a bit slow to reply",
+      "🛠\ufe0f Working · a bit slow to reply",
     );
     t.socket().say(ready(1, { session_id: "session-two" }));
     await t.settle();

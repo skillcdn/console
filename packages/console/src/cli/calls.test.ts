@@ -120,7 +120,7 @@ describe("the calls of a comment that tell nobody (ADR-0338)", () => {
       { word: "oi", why: ["nobody"] },
       { word: "Bob Reed", why: ["several", "otherwise"] },
     ]);
-    expect(callsCameTo(older("⚠️@bob"), unlisted).uncalled).toEqual([
+    expect(callsCameTo(older("⚠\ufe0f@bob"), unlisted).uncalled).toEqual([
       { word: "bob", why: ["nobody", "several", "otherwise"] },
     ]);
     // Nor, where the comment names as many as it keeps, to be past them, which is not known either.

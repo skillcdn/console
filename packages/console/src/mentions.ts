@@ -72,11 +72,11 @@ const LETTER = /[\p{L}\p{N}\p{M}]/u;
 const RUN_ON =
   /[\p{scx=Hangul}\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Thai}\p{scx=Lao}\p{scx=Khmer}\p{scx=Myanmar}]/u;
 
-/** What an emoji ends with that is a sign over another character: `⚠️`, and `ℹ️` and `1️⃣`, whose letter and figure are of no word. */
+/** What an emoji ends with that is a sign over another character: the selector (U+FE0F) that makes an emoji of `⚠` and of `ℹ`, and the keycap (U+20E3) around a `1`, whose letter and figure are of no word. */
 const DRAWN = /^(?:\ufe0e|\ufe0f|\u20e3)$/;
 /** A figure in a circle, or the like, which numbers what stands after it: `①@mira`. */
 const NUMBERS = /\p{No}/u;
-/** Such a figure, or `2️⃣`, right before a call, which is of no word before it: the `②` of `①@mira②@bob`. */
+/** Such a figure, or a `2` in its keycap (U+FE0F, U+20E3), right before a call, which is of no word before it: the `②` of `①@mira②@bob`. */
 const NUMBERS_NEXT = /(?:\p{No}|\p{N}\ufe0f?\u20e3)[*_~]*@/uy;
 /** The marks of emphasis. */
 const MARK = /[*_~]/;

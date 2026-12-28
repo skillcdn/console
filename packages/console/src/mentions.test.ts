@@ -184,7 +184,7 @@ describe("whom a comment names", () => {
   });
 
   it("is told from a sign beside it, though the sign is made of a letter or a figure", () => {
-    for (const sign of ["⚠️", "❗️", "ℹ️", "1️⃣", "👍🏻", "⚠\ufe0e"]) {
+    for (const sign of ["⚠\ufe0f", "❗\ufe0f", "ℹ\ufe0f", "1\ufe0f\u20e3", "👍🏻", "⚠\ufe0e"]) {
       expect(named(`${sign}@io${sign} look`), sign).toEqual(["io: io"]);
     }
     // A figure in a circle numbers what stands after it, and one after a name is a part of the word.
@@ -200,7 +200,7 @@ describe("whom a comment names", () => {
       "①@io.②@jane",
       "①_@io_②_@jane_",
       "①@io②**@jane**",
-      "1️⃣@io2️⃣@jane",
+      "1\ufe0f\u20e3@io2\ufe0f\u20e3@jane",
     ]) {
       expect(named(text), text).toEqual(["io: io", "jane: jane"]);
     }
@@ -213,7 +213,7 @@ describe("whom a comment names", () => {
     ];
     expect(named("@Bot①@Bot②", bots)).toEqual(["b: Bot①", "c: Bot②"]);
     expect(named("@Bot①@Bot②", bots.slice(1))).toEqual(["b: Bot①", "c: Bot②"]);
-    for (const text of ["①@ghost②@io", "①@ghost.②**@io**", "1️⃣@ghost2️⃣@io"]) {
+    for (const text of ["①@ghost②@io", "①@ghost.②**@io**", "1\ufe0f\u20e3@ghost2\ufe0f\u20e3@io"]) {
       expect(named(text), text).toEqual(["io: io"]);
       expect(unknown(text), text).toEqual(["ghost"]);
     }

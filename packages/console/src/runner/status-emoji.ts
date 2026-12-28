@@ -1,6 +1,8 @@
 // The emoji of an agent account's status (ADR-0170). `runner.json` and one messenger name an
 // emoji between colons, and another shows none but a character among the words: this is the
-// character of each name an agent's status is likely to be shown with.
+// character of each name an agent's status is likely to be shown with. Where a sign is an emoji
+// only with its selector after it, the selector is written as its escape: a reader does not see
+// the character itself, and `pnpm check:text` refuses it.
 
 /** The emoji of each state where the desk names none, by its name. */
 export const STATUS_EMOJI = {
@@ -12,7 +14,7 @@ export const STATUS_EMOJI = {
 const DRAWN: Readonly<Record<string, string>> = {
   alarm_clock: "⏰",
   battery: "🔋",
-  bed: "🛏️",
+  bed: "🛏\ufe0f",
   book: "📖",
   books: "📚",
   brain: "🧠",
@@ -26,13 +28,13 @@ const DRAWN: Readonly<Record<string, string>> = {
   electric_plug: "🔌",
   eyes: "👀",
   fire: "🔥",
-  gear: "⚙️",
+  gear: "⚙\ufe0f",
   hammer: "🔨",
-  hammer_and_wrench: "🛠️",
+  hammer_and_wrench: "🛠\ufe0f",
   headphones: "🎧",
   hourglass: "⌛",
   hourglass_flowing_sand: "⏳",
-  keyboard: "⌨️",
+  keyboard: "⌨\ufe0f",
   large_green_circle: "🟢",
   large_orange_circle: "🟠",
   large_yellow_circle: "🟡",
@@ -42,7 +44,7 @@ const DRAWN: Readonly<Record<string, string>> = {
   no_entry: "⛔",
   octagonal_sign: "🛑",
   palm_tree: "🌴",
-  pencil2: "✏️",
+  pencil2: "✏\ufe0f",
   red_circle: "🔴",
   robot_face: "🤖",
   rocket: "🚀",
@@ -50,14 +52,14 @@ const DRAWN: Readonly<Record<string, string>> = {
   snail: "🐌",
   sparkles: "✨",
   speech_balloon: "💬",
-  stopwatch: "⏱️",
+  stopwatch: "⏱\ufe0f",
   tea: "🍵",
   test_tube: "🧪",
   thinking_face: "🤔",
   thought_balloon: "💭",
   turtle: "🐢",
   wrench: "🔧",
-  writing_hand: "✍️",
+  writing_hand: "✍\ufe0f",
   zap: "⚡",
   zzz: "💤",
 };
