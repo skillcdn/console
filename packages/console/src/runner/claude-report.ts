@@ -15,8 +15,8 @@ import { cutShown, redactorOf } from "./redact.js";
 // them, by their shape alone and never as a whole line: the file holds much that is no part of
 // a turn, what the product was told of its account among it. Written from what Claude Code
 // 2.1.358 wrote of a turn that ran a command (2026-12-28); a line of another shape is passed
-// over. Nothing is taken out of a text here: the console takes the account's secrets out of a
-// report as it takes the report, with the values it holds.
+// over. Of what a text may hold, a sign-in of the console alone is taken out here, by its shape:
+// the console takes the account's secrets out as it takes the report, with the values it holds.
 
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json =>
@@ -25,8 +25,8 @@ const textOf = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
 
-/** Cuts a text and takes nothing out of it. */
-const whole = redactorOf([]);
+/** Takes a sign-in of the console out of a text, and nothing else: no value of the account's is known here. */
+const redact = redactorOf([]);
 /** How a report is named: what the console takes as a signal's key. */
 const KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 /** A name as the console takes one, a model's or a tool's: anything else is left out, never mended. */
@@ -95,7 +95,7 @@ export function claudeReportOf(
     }
   });
   const shown = (text: string): string =>
-    cutShown(whole, text, MAX_REPORT_TEXT_LENGTH - 1).slice(0, MAX_REPORT_TEXT_LENGTH);
+    redact(cutShown(redact, text, MAX_REPORT_TEXT_LENGTH - 1)).slice(0, MAX_REPORT_TEXT_LENGTH);
   const events: ReportEvent[] = [];
   /** What each request of the turn counted, by the id of its answer: an answer is written a line a part. */
   const counted = new Map<string, NonNullable<ReturnType<typeof countedOf>>>();
@@ -141,7 +141,7 @@ export function claudeReportOf(
           const id = nameOf(block.id);
           events.push({
             kind: "tool_call",
-            text: shown(inputOf(block.input, (text, most) => cutShown(whole, text, most))),
+            text: shown(inputOf(block.input, (text, most) => cutShown(redact, text, most))),
             ...(tool === undefined ? {} : { tool }),
             ...(id === undefined ? {} : { id }),
           });

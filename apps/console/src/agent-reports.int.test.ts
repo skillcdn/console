@@ -22,6 +22,8 @@ import {
 } from "@skillcdn/console/runner";
 import { asc, eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
+import { newToken } from "./auth/secrets.js";
+import { SESSION_TOKEN_PREFIX } from "./auth/sessions.js";
 import { drizzleOf } from "./db/client.js";
 import { keepReport, REPORTS_KEPT } from "./db/queries/agent-reports.js";
 import { agentReports, agentSecretAccesses } from "./db/schema.js";
@@ -290,6 +292,30 @@ describe("what a session of an account's product reports through the console (AD
     expect(
       await sendAs(restAgentReportKeptSchema, bearer(command), "POST", REPORTS, report, 200),
     ).toEqual({ known: true });
+  });
+
+  it("holds nothing that signs in to the console: not the credential it was sent with, in any form, and none of another's", async () => {
+    // Beside the hook, the session's environment holds what its command signs in with.
+    const another = newToken(SESSION_TOKEN_PREFIX);
+    const pair = Buffer.from(`mira:${command}`).toString("base64");
+    const report = {
+      ...reportOf("turn-of-a-sign-in"),
+      events: [
+        { kind: "tool_call" as const, text: `curl -H 'Authorization: Bearer ${command}'` },
+        { kind: "tool_result" as const, text: `CONSOLE_TOKEN=${command}\nOTHER=${another}\n` },
+        { kind: "assistant" as const, text: `As a pair it is ${pair}.` },
+      ],
+    };
+    expect((await post(bearer(command), report)).status).toBe(201);
+    const row = (await rows()).find((one) => one.key === "turn-of-a-sign-in");
+    expect(row?.text).toContain(`CONSOLE_TOKEN=${WITHHELD}`);
+    expect(row?.text).toContain(`OTHER=${WITHHELD}`);
+    for (const form of [command.slice(6), another.slice(6), pair.slice(8, -8)]) {
+      expect(row?.text).not.toContain(form);
+    }
+    await drizzleOf(h.database)
+      .delete(agentReports)
+      .where(eq(agentReports.key, "turn-of-a-sign-in"));
   });
 
   it("is sent on the next stream where the one it was read for broke meanwhile: a stream that is gone took nothing", async () => {

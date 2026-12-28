@@ -5,6 +5,45 @@ import { cutShown, cutShownEnd, formsOf, MAX_CUT_WINDOW, redactorOf, WITHHELD } 
 const TOKEN = "not-a-real-token-4f9a2c71";
 const PASSWORD = "p@ss word/with+signs&more";
 
+/** Shaped like a sign-in of the console, and none: put together here, so that no file holds one whole. */
+const signIn = (kind: string): string => `cns_${kind}_${"Ab3-_xYz9".repeat(5).slice(0, 43)}`;
+
+describe("a sign-in of the console, whatever the values are", () => {
+  it("is taken out by its shape: a token's, a page's, a command's and what a connection is claimed with", () => {
+    for (const redact of [redactorOf([]), redactorOf([TOKEN])]) {
+      for (const kind of ["t", "s", "a", "c"]) {
+        expect(redact(`CONSOLE_TOKEN=${signIn(kind)}\n`), kind).toBe(`CONSOLE_TOKEN=${WITHHELD}\n`);
+        expect(redact(JSON.stringify({ token: signIn(kind) })), kind).toBe(
+          `{"token":"${WITHHELD}"}`,
+        );
+      }
+      // What only speaks of one stays: its beginning, and a placeholder.
+      expect(redact("A token begins with cns_t_, as cns_t_example.")).toBe(
+        "A token begins with cns_t_, as cns_t_example.",
+      );
+    }
+  });
+
+  it("is taken out whole where a short value stands inside it", () => {
+    const secret = signIn("a");
+    expect(redactorOf([secret.slice(20, 26)])(`it is ${secret}.`)).toBe(`it is ${WITHHELD}.`);
+  });
+
+  it("leaves no part of it at a cut, by whoever cut the text", () => {
+    const redact = redactorOf([]);
+    const secret = signIn("a");
+    for (const part of [7, 20, secret.length - 1]) {
+      expect(redact(`Bearer ${secret.slice(0, part)}\u2026`), String(part)).toBe(
+        `Bearer ${WITHHELD}\u2026`,
+      );
+      const shown = cutShown(redact, `${"a".repeat(100 - part)}${secret} and more`, 100);
+      expect(shown, String(part)).not.toContain("cns_a_");
+      const end = cutShownEnd(redact, `more and ${secret}${"b".repeat(100 - part)}`, 100);
+      expect(end, String(part)).not.toContain(secret.slice(-6));
+    }
+  });
+});
+
 describe("taking the secrets out of an event", () => {
   it("takes a value out as it is, and as JSON, a URL and a form spell it", () => {
     const redact = redactorOf([PASSWORD, TOKEN]);
@@ -193,7 +232,9 @@ describe("taking the secrets out of an event", () => {
     expect(cutShownEnd(redact, handed, 200, true)).not.toContain(value.slice(-4));
     expect(cutShownEnd(redact, handed, 64, true)).not.toContain(value.slice(-4));
     expect(cutShownEnd(redact, handed, 200, true).startsWith(mark)).toBe(true);
-    expect(cutShownEnd(redactorOf([]), "6789", 10, true)).toBe(`${mark}6789`);
+    // Nor are they with no value to look for: they may be the end of a sign-in of the console.
+    const ended = `${signIn("a").slice(-48)}6789`;
+    expect(cutShownEnd(redactorOf([]), ended, 200, true)).toBe(`${mark}6789`);
     expect(cutShownEnd(redact, handed, 200)).toBe(handed);
   });
 

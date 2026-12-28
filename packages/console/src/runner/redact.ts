@@ -2,7 +2,9 @@
 // value of the account's store, as it is and in the encodings a value is commonly carried in,
 // whether the runner handed it to the session or the agent read it itself. The forms are those
 // the console takes out of a plugin's answers (ADR-0079): spelled as JSON, a URL's part or a
-// form spell it, and in base64, whole or inside a longer run of it.
+// form spell it, and in base64, whole or inside a longer run of it. With them goes whatever has
+// the shape of a sign-in of the console: the one the machine's command signs in with is in no
+// store, and stands in a file or a variable that an agent may print.
 
 /** What stands in an event where a secret was. */
 export const WITHHELD = "[withheld]";
@@ -57,6 +59,17 @@ function base64Forms(text: string): readonly string[] {
 /** What a driver ends a text with that it cut: a tool's input is shown to a length, and no further. */
 const CUT_MARK = "\u2026";
 
+/**
+ * A sign-in of the console: a token of a person's agent, a session of its pages or of a command,
+ * the secret a connection is claimed with. Each is `cns_`, a letter for what it is, and 32 random
+ * bytes in the base64 of a URL, as the console makes every one (a test of the app holds the two
+ * to each other).
+ */
+const SIGN_IN = /cns_[a-z]_[A-Za-z0-9_-]{43}/g;
+/** What one of them ends as where a text was cut inside it. */
+const SIGN_IN_BEGUN = /cns_[a-z]_[A-Za-z0-9_-]{1,42}$/;
+const SIGN_IN_LENGTH = "cns_a_".length + 43;
+
 /** For each place in a form, how long the longest beginning of the form is that also ends there. */
 function bordersOf(form: string): Int32Array {
   const borders = new Int32Array(form.length);
@@ -103,7 +116,7 @@ export function formsOf(value: string): readonly string[] {
 /** What takes the values out of a text, and how long the longest form it looks for is. */
 export interface Redactor {
   (text: string): string;
-  /** The characters of the longest form looked for; 0 where there is nothing to look for. */
+  /** The characters of the longest form looked for: a sign-in of the console's at the least. */
   readonly longest: number;
 }
 
@@ -111,8 +124,8 @@ export interface Redactor {
  * What takes the values out of a text: each form of each value replaced by `[withheld]`. A value
  * of several lines is looked for whole and a line at a time, since a tool prints a key a line at
  * a time. A text cut by anything else than `cutShown` may end inside a value: the beginning of
- * one that it ends in, of four characters or more, is taken out as well. With no value to look
- * for, the text comes through as it is.
+ * one that it ends in, of four characters or more, is taken out as well. A sign-in of the console
+ * is taken out by its shape, before the values, whatever they are and where there is none.
  */
 export function redactorOf(values: Iterable<string>): Redactor {
   const forms = new Set<string>();
@@ -134,12 +147,10 @@ export function redactorOf(values: Iterable<string>): Redactor {
     }
   }
   const ordered = [...forms].sort((a, b) => b.length - a.length);
-  if (ordered.length === 0) {
-    return Object.assign((text: string) => text, { longest: 0 });
-  }
   const borders = ordered.map(bordersOf);
   const redact = (text: string): string => {
-    let out = text;
+    // First, so that a short value never tears one and leaves the rest of it standing.
+    let out = text.replace(SIGN_IN, WITHHELD);
     for (const form of ordered) {
       if (out.includes(form)) {
         out = out.replaceAll(form, WITHHELD);
@@ -147,7 +158,7 @@ export function redactorOf(values: Iterable<string>): Redactor {
     }
     if (out.endsWith(CUT_MARK)) {
       const body = out.slice(0, -CUT_MARK.length);
-      let most = 0;
+      let most = SIGN_IN_BEGUN.exec(body)?.[0].length ?? 0;
       ordered.forEach((form, index) => {
         const held = borders[index];
         if (held !== undefined) {
@@ -160,7 +171,7 @@ export function redactorOf(values: Iterable<string>): Redactor {
     }
     return out;
   };
-  return Object.assign(redact, { longest: ordered[0]?.length ?? 0 });
+  return Object.assign(redact, { longest: Math.max(SIGN_IN_LENGTH, ordered[0]?.length ?? 0) });
 }
 
 /**

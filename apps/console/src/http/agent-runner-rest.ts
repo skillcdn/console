@@ -44,6 +44,7 @@ import { streamSSE } from "hono/streaming";
 import * as z from "zod";
 import { signalsReadFrom } from "../auth/policy.js";
 import type { Secrets } from "../auth/secrets.js";
+import { readBearer } from "../auth/tokens.js";
 import type { Database } from "../db/client.js";
 import {
   ListenError,
@@ -493,9 +494,10 @@ export function registerAgentRunnerRest(
   // own command where the product works: the account's own word of its own work, sent from a
   // machine nobody here controls. Parsed and bounded here, the account's secrets taken out of
   // every text of it with the values the console holds (the tools' answers among them are
-  // where an agent reads a secret), kept as data until the account's runner read it, and
-  // never run. One of a name the account sent before changes nothing. Its name and its hour
-  // are looked at before the secrets are opened: for one that is not kept, none is.
+  // where an agent reads a secret), and with them whatever signs in to this console, the
+  // credential that the request itself presents first; kept as data until the account's runner
+  // read it, and never run. One of a name the account sent before changes nothing. Its name and
+  // its hour are looked at before the secrets are opened: for one that is not kept, none is.
   app.post(`${OWN}/reports`, tooLarge, async (c) => {
     if (!access.presentsToken(c) && !access.fromOwnPages(c)) {
       return foreignOrigin(c);
@@ -532,9 +534,13 @@ export function registerAgentRunnerRest(
     };
     let kept: ReportKept | undefined = await reportRefused(database, named);
     if (kept === undefined) {
+      const presented = readBearer(c.req.header("authorization"));
       const report = reportWithheld(
         parsed.data,
-        redactorOf(await secretValuesOf(database, secrets, accountId)),
+        redactorOf([
+          ...(await secretValuesOf(database, secrets, accountId)),
+          ...(presented === undefined ? [] : [presented]),
+        ]),
       );
       if (report === undefined) {
         return invalid(c, "key: a report is named by no value of the account's secrets.");

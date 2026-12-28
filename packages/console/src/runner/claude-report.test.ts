@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MAX_REPORT_BYTES, MAX_REPORT_EVENTS, MAX_REPORT_TEXT_LENGTH } from "../limits.js";
 import { agentReportSchema } from "../schemas.js";
 import { claudeHookOf, claudeReportOf } from "./claude-report.js";
+import { WITHHELD } from "./redact.js";
 
 // The report `console agent record` makes of a turn, from lines shaped as Claude Code 2.1.358
 // wrote them into its record of a conversation (2026-12-28). Every line, id, address and value
@@ -86,6 +87,42 @@ const RECORD: readonly string[] = [
   assistant(LAST, "msg_b", [{ type: "text", text: "done" }], usage(3, 0, 1200, 8)),
   line({ type: "last-prompt", lastPrompt: "Run it." }),
 ];
+
+describe("a sign-in of the console in what a turn did", () => {
+  it("never leaves the machine: it is taken out as the report is made, of a call, an answer and the agent's words", () => {
+    // Shaped like the one the command signs in with there, and none.
+    const signIn = `cns_a_${"Ab3-_xYz9".repeat(5).slice(0, 43)}`;
+    const report = claudeReportOf(
+      [
+        assistant(
+          "0199c4d8-0000-7000-8000-0000000000f2",
+          "msg_a",
+          [
+            { type: "text", text: `I sign in with ${signIn}.` },
+            {
+              type: "tool_use",
+              id: "toolu_01A",
+              name: "Bash",
+              input: { command: `echo ${signIn}` },
+            },
+          ],
+          usage(10, 100, 1000, 20),
+        ),
+        user("0199c4d8-0000-7000-8000-0000000000f3", [
+          {
+            type: "tool_result",
+            tool_use_id: "toolu_01A",
+            content: `${"x".repeat(MAX_REPORT_TEXT_LENGTH - 30)}${signIn}`,
+          },
+        ]),
+      ],
+      HOOK,
+    );
+    expect(report?.events).toHaveLength(3);
+    expect(JSON.stringify(report)).not.toContain("cns_a_");
+    expect(report?.events[0]?.text).toBe(`I sign in with ${WITHHELD}.`);
+  });
+});
 
 describe("what a hook was handed", () => {
   it("is read by its shape: which hook, where the record is, and the effort", () => {

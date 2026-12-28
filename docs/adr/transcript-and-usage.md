@@ -105,6 +105,7 @@ Whoever reads the turns, the command, a page, a sum, reads a turn without a coun
 What a product's own session reports of its turn (ADR-0383) is read the same way: the counts it says, or none, and a turn whose end nothing told carries none.
 A session's report is made where the product works, by the account's own command from the product's record of the turn, and is no signal: it is no word for the agent, and a new kind of signal is a value a command of before cannot read.
 The console takes the account's secrets out of it before it keeps it, apart and until the runner read it: a tool's answer is where an agent reads a secret, and no row holds one in the clear.
+With them goes whatever signs in to the console, by its shape, as in every event of a runner: what a command signs in with is in no store, and stands in the environment of a session that works away.
 Why: a zero is a number, and a sum that takes it says that an account's work cost less than it did; a product that works on a provider's machine prints a count of nothing for every turn.
 Rejected: zero where nothing was said, which no reader can tell from a turn that cost nothing; an estimate from the length of what was said, which is no count of the product's.
 Rejected for the report: a signal of kind `report`; the report sealed and sent on as it came; the secrets taken out where the product works, which reads the whole store at every turn's end, each reading noted.

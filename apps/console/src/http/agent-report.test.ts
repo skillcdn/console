@@ -1,6 +1,10 @@
 import { type AgentReport, agentReportSchema, MAX_REPORT_TEXT_LENGTH } from "@skillcdn/console/api";
 import { claudeReportOf, redactorOf, WITHHELD } from "@skillcdn/console/runner";
 import { describe, expect, it } from "vitest";
+import { CONNECT_SECRET_PREFIX } from "../auth/connect.js";
+import { newToken } from "../auth/secrets.js";
+import { COMMAND_SESSION_PREFIX, SESSION_TOKEN_PREFIX } from "../auth/sessions.js";
+import { AGENT_TOKEN_PREFIX } from "../auth/tokens.js";
 import { reportWithheld } from "./agent-report.js";
 
 // A report of an agent account's session with the account's secrets out of it. Every value here is invented.
@@ -60,6 +64,23 @@ describe("a report with the account's secrets out of it", () => {
       expect(report?.events[0]?.text.endsWith(`${beginning}\u2026`)).toBe(true);
       const withheld = report === undefined ? undefined : reportWithheld(report, redact);
       expect(withheld?.events[0]?.text).not.toContain(beginning);
+    }
+  });
+
+  it("takes out whatever signs in to the console, as the console makes each, with no value of the account's", () => {
+    // The shape that is looked for is the shape that is made: one that is made otherwise turns this red.
+    for (const prefix of [
+      SESSION_TOKEN_PREFIX,
+      COMMAND_SESSION_PREFIX,
+      AGENT_TOKEN_PREFIX,
+      CONNECT_SECRET_PREFIX,
+    ]) {
+      const made = newToken(prefix);
+      const withheld = reportWithheld(
+        { ...REPORT, events: [{ kind: "tool_result", text: `CONSOLE_TOKEN=${made}\n` }] },
+        redactorOf([]),
+      );
+      expect(withheld?.events[0]?.text, prefix).toBe(`CONSOLE_TOKEN=${WITHHELD}\n`);
     }
   });
 
