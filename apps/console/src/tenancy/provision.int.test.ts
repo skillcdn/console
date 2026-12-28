@@ -7,6 +7,7 @@ import { ConfigError } from "../config/config.js";
 import { createDatabase } from "../db/client.js";
 import { listOperatorActs } from "../db/control/audit.js";
 import {
+  ClusterRefusal,
   makeWorkspaceDatabase,
   makeWorkspaceRole,
   WORKSPACE_DATABASE_NAME,
@@ -322,6 +323,53 @@ describe("a workspace's database", () => {
       [name],
     );
     expect(rows).toEqual([{ owner: name, open: true }]);
+  });
+
+  it("takes no connection from the moment it is there until it is closed to every role", {
+    timeout: MAKING_MS,
+  }, async () => {
+    const { admin, control } = deployment;
+    const name = `cw_${randomBytes(8).toString("hex")}`;
+    deployment.dropLater("database", name);
+    deployment.dropLater("role", name);
+    await makeWorkspaceRole(control, {
+      name,
+      verifier: scramVerifier(randomBytes(18).toString("base64url")),
+      connections: 4,
+    });
+    // A database is made open to every role of the server, and is closed by a statement after
+    // the one that made it. The server's superuser asks, over and over, for a lock on the
+    // catalogue of databases that no statement changing one is given beside: asked while the
+    // database is being made, it is given the moment the database is there, before the
+    // statement that closes it, and what the catalogue says then is how the database was made.
+    let first: { open: boolean; everyone: boolean } | undefined;
+    const making = makeWorkspaceDatabase(control, name);
+    try {
+      const until = Date.now() + 60_000;
+      while (first === undefined && Date.now() < until) {
+        await admin.query("begin");
+        try {
+          await admin.query("lock table pg_catalog.pg_database in share mode");
+          const { rows } = await admin.query<{ open: boolean; everyone: boolean }>(
+            "select datallowconn as open, has_database_privilege('public', oid, 'connect') as everyone from pg_database where datname = $1",
+            [name],
+          );
+          [first] = rows;
+        } finally {
+          await admin.query("commit");
+        }
+      }
+    } finally {
+      await making;
+    }
+    // Open to every role only while it takes no connection, and never both at once.
+    expect(first).toBeDefined();
+    expect(first?.open === true && first.everyone).toBe(false);
+    const { rows } = await admin.query(
+      "select datallowconn as open, has_database_privilege('public', oid, 'connect') as everyone from pg_database where datname = $1",
+      [name],
+    );
+    expect(rows).toEqual([{ open: true, everyone: false }]);
   });
 });
 
@@ -771,6 +819,34 @@ describe("a server the making is refused at", () => {
       workspaceId: null,
       detail: { slug: "acme", step: "server" },
     });
+  });
+
+  it("says a statement the server refused by the server's own code and words, and never by the statement", async () => {
+    const { control } = weak;
+    const name = `cw_${randomBytes(8).toString("hex")}`;
+    weak.dropLater("role", name);
+    await makeWorkspaceRole(control, {
+      name,
+      verifier: scramVerifier(randomBytes(18).toString("base64url")),
+      connections: 4,
+    });
+    const refused: unknown = await makeWorkspaceDatabase(control, name).catch(
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(ClusterRefusal);
+    expect(refused).toMatchObject({
+      sqlState: "42501",
+      message:
+        "the workspace's database could not be made: the database answered 42501, permission denied to create database",
+    });
+    // What the ORM throws quotes the statement whole, in its message and so in its stack, and
+    // is kept nowhere in what goes on to a log and to an operator's terminal.
+    const all = JSON.stringify(
+      refused,
+      Object.getOwnPropertyNames(refused instanceof Error ? refused : {}),
+    );
+    expect(all).not.toContain(name);
+    expect(all).not.toMatch(/template0|allow_connections|"cause"|"query"/);
   });
 
   it("makes nothing and migrates nothing where the control database's role is a superuser, and the check names it", async () => {

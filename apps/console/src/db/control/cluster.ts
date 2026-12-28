@@ -53,39 +53,45 @@ export class ClusterRefusal extends Error {
   }
 }
 
+/**
+ * The refusal to say of whatever a statement of this file threw: the code and the words of the
+ * driver's error beneath the ORM's, cut short, with `hidden` (what the server keeps of a
+ * password, where the statement carried it) taken out of them should the server quote it.
+ */
+export function refusalFrom(doing: string, error: unknown, hidden?: string): ClusterRefusal {
+  if (error instanceof ClusterRefusal) {
+    return error;
+  }
+  let driver: unknown = error;
+  for (let depth = 0; depth < 4; depth += 1) {
+    const cause =
+      typeof driver === "object" && driver !== null && "cause" in driver ? driver.cause : undefined;
+    if (typeof cause !== "object" || cause === null) {
+      break;
+    }
+    driver = cause;
+  }
+  // The ORM's error with nothing beneath it says nothing: its message is the statement.
+  const told = driver === error && error instanceof Error && "query" in error ? undefined : driver;
+  const field = (key: string): string | undefined => {
+    const value =
+      typeof told === "object" && told !== null
+        ? (told as Readonly<Record<string, unknown>>)[key]
+        : undefined;
+    if (typeof value !== "string" || value.length === 0) {
+      return undefined;
+    }
+    return (hidden === undefined ? value : value.replaceAll(hidden, "[password]")).slice(0, 300);
+  };
+  return new ClusterRefusal(doing, field("code"), field("message"));
+}
+
 /** Runs a statement that makes or closes something, and says a refusal without the statement. */
 async function made<T>(doing: string, run: () => Promise<T>, hidden?: string): Promise<T> {
   try {
     return await run();
   } catch (error) {
-    if (error instanceof ClusterRefusal) {
-      throw error;
-    }
-    let driver: unknown = error;
-    for (let depth = 0; depth < 4; depth += 1) {
-      const cause =
-        typeof driver === "object" && driver !== null && "cause" in driver
-          ? driver.cause
-          : undefined;
-      if (typeof cause !== "object" || cause === null) {
-        break;
-      }
-      driver = cause;
-    }
-    // The ORM's error with nothing beneath it says nothing: its message is the statement.
-    const told =
-      driver === error && error instanceof Error && "query" in error ? undefined : driver;
-    const field = (key: string): string | undefined => {
-      const value =
-        typeof told === "object" && told !== null
-          ? (told as Readonly<Record<string, unknown>>)[key]
-          : undefined;
-      if (typeof value !== "string" || value.length === 0) {
-        return undefined;
-      }
-      return (hidden === undefined ? value : value.replaceAll(hidden, "[password]")).slice(0, 300);
-    };
-    throw new ClusterRefusal(doing, field("code"), field("message"));
+    throw refusalFrom(doing, error, hidden);
   }
 }
 

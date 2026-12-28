@@ -1,10 +1,13 @@
+import { randomBytes } from "node:crypto";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import process from "node:process";
 import { REST_ROUTES, restMeSchema } from "@skillcdn/console/api";
-import { Client } from "pg";
+import { Client, Pool } from "pg";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { type Config, loadConfig } from "../config/config.js";
+import { type Config, ConfigError, loadConfig } from "../config/config.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
 import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
 import { type ApiUnit, buildApiUnit, runApi } from "./api.js";
@@ -116,6 +119,29 @@ describe("two units of the api role in one process", () => {
     } finally {
       again.drain();
       await again.close();
+    }
+    await vi.waitFor(async () => expect(await sessionsAt(acme)).toEqual([]), 10_000);
+  });
+});
+
+describe("a unit of the api role that cannot be built", () => {
+  it("leaves no pool and no thread of previews open behind it", async () => {
+    // The driver's own pool and the unit's own previews, watched and never replaced: a unit
+    // fails to be built over a directory of plugins that is not there, after its pool was made.
+    const ended = vi.spyOn(Pool.prototype, "end");
+    const closed = vi.spyOn(Previews.prototype, "close");
+    try {
+      const config = loadConfig({
+        DATABASE_URL: acme.connectionString,
+        WORKSPACE_NAME: "Acme",
+        PLUGINS_DIR: join(tmpdir(), `console-test-${randomBytes(6).toString("hex")}-none`),
+      });
+      await expect(buildApiUnit(config, silent)).rejects.toBeInstanceOf(ConfigError);
+      expect(ended).toHaveBeenCalledTimes(1);
+      expect(closed).toHaveBeenCalledTimes(1);
+    } finally {
+      ended.mockRestore();
+      closed.mockRestore();
     }
     await vi.waitFor(async () => expect(await sessionsAt(acme)).toEqual([]), 10_000);
   });
