@@ -89,3 +89,13 @@ One line of the operator's record outlives it, its id and the moment, beside the
 Why: people build on a deployment somebody else runs, and are owed that they can leave with everything and that what is deleted is gone, which is only true of what was looked for.
 Rejected: an archive the console writes, a second dump beside the database's own; copying a console in, twice its size and a moment behind it; a grace period the console keeps, which suspending is for; removing the row first, which forgets where the rest is.
 Spec: [deploy/README.md](../../deploy/README.md), "Several workspaces"; [deploy/moving.md](../../deploy/moving.md).
+
+## ADR-0371: The wall between workspaces is held by tests that take what there is from the code, never from a list
+
+What must not cross from one workspace to another is asked of everything there is, taken from the code: every source the process loads, by reading it.
+A module keeps nothing at its top but what a list names with the reason no workspace is told another's by it, and no file a unit is built from names the control database, the registry or the units, as an import or as a type.
+What is new and named nowhere fails, with words that say what to add; what a list names and is there no more fails too.
+Each of these tests was seen to fail over the mistake it is for before it was kept.
+Why: the wall is the database's own refusal, and what could go round it is what a process shares, which is written by whoever adds a cache and never thinks of a second workspace.
+Rejected: a list of what to look at, which the next route or cache is left out of by whoever forgot the wall; a review as the only reader, which has to remember every time.
+Spec: [apps/console/AGENTS.md](../../apps/console/AGENTS.md), "Rules"; [apps/console/README.md](../../apps/console/README.md), "Tests".

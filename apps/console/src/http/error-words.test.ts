@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ENGLISH, KOREAN } from "@skillcdn/console";
 import { EVENT_KINDS } from "@skillcdn/console/api";
@@ -15,24 +15,21 @@ const SOURCE = join(dirname(fileURLToPath(import.meta.url)), "..");
  * Dotted names in the source that are no failure: the plugin host's members, a file's name, and
  * a field of a plugin's manifest.
  */
-const NOT_A_FAILURE = /^(store\.icon|console\.[a-z]+|files\.[a-z]+|package\.json|acme\.test)$/;
+const NOT_A_FAILURE = /^(store\.icon|console\.[a-z]+|files\.[a-z]+|package\.json)$/;
 
 /**
- * The invented work the preview console starts with (`testing/preview-*.ts`) is what a person
- * reads on its pages, with names of its own in it, a secret's and a domain's: nothing the server
- * answers.
+ * What the tests and the preview console are made of. The names in it are of invented things, a
+ * file's, a secret's or a domain's, and nothing of it is in what the server runs.
  */
-const INVENTED_WORK = /^preview-[a-z-]+\.ts$/;
+const ANSWERS_NOBODY = join(SOURCE, "testing");
 
 function sourceFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) {
-      return sourceFiles(path);
+      return path === ANSWERS_NOBODY ? [] : sourceFiles(path);
     }
-    return entry.name.endsWith(".ts") &&
-      !/\.(int|browser)?\.?test\.ts$/.test(entry.name) &&
-      !INVENTED_WORK.test(entry.name)
+    return entry.name.endsWith(".ts") && !/\.(int|browser)?\.?test\.ts$/.test(entry.name)
       ? [path]
       : [];
   });
@@ -55,6 +52,15 @@ describe("what the server can answer", () => {
       const words: Readonly<Record<string, string>> = pack.messages.errors;
       expect(codes.filter((code) => words[code] === undefined)).toEqual([]);
     }
+  });
+
+  it("is looked for in every source the server runs, and in none that only a test does", () => {
+    const read = sourceFiles(SOURCE).map((path) => relative(SOURCE, path).split(sep).join("/"));
+    expect(read).toEqual(
+      expect.arrayContaining(["refusals.ts", "http/rest.ts", "http/preview-response.ts"]),
+    );
+    expect(read.filter((file) => /^testing\/|\.test\.ts$/.test(file))).toEqual([]);
+    expect(dottedNames()).toContain("project.not_found");
   });
 
   it("reads as a sentence: a capital first, a stop last", () => {

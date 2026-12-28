@@ -46,10 +46,18 @@ const HELD = (file: string): boolean =>
     file,
   );
 
+/** Whether a source is on this side of the line. */
+const isWithin = (file: string): boolean =>
+  file.startsWith("tenancy/") || file.startsWith("db/control/");
+
+/** The names of what holds every workspace, however a file comes by them. */
+const OF_THEM_ALL =
+  /\b(?:WorkspacesConfig|ControlConfig|ControlDatabase|createControlDatabase|WorkspaceRegistry|openRegistry|WorkspaceRow|createUnits|UnitsOptions|createFront|listWorkspaceRows)\b/;
+
 function crossings(): string[] {
   return sourcesUnder(SOURCES).flatMap((path) => {
     const file = named(path);
-    if (file.startsWith("tenancy/") || file.startsWith("db/control/") || isTestOnly(file)) {
+    if (isWithin(file) || isTestOnly(file)) {
       return [];
     }
     return importsOf(path, readFileSync(path, "utf8"))
@@ -58,7 +66,10 @@ function crossings(): string[] {
   });
 }
 
-describe("the line around what holds every workspace", () => {
+/** Every source is read, which was seen to take over a minute on a machine that does much else. */
+const READING = { timeout: 300_000 } as const;
+
+describe("the line around what holds every workspace", READING, () => {
   it("is crossed by the process's entry alone, into the roles", () => {
     expect(crossings().sort()).toEqual(["main.ts -> tenancy/roles.ts"]);
   });
@@ -72,12 +83,37 @@ describe("the line around what holds every workspace", () => {
     expect(control).toEqual([]);
   });
 
-  it("hands a unit nothing of the control database: the roles a unit is built from name none of it", () => {
-    for (const file of ["roles/api.ts", "roles/worker.ts", "http/app.ts"]) {
-      const text = readFileSync(join(SOURCES, file), "utf8");
-      expect(importsOf(join(SOURCES, file), text).filter(HELD), file).toEqual([]);
-      expect(text, file).not.toMatch(/WorkspacesConfig|ControlDatabase|ControlConfig/);
-    }
+  it("is not named beyond it: no file a unit is built from says a word of what holds them all", () => {
+    // Every source but this directory's, by a rule and not a list: a type is enough to hand a
+    // route the registry through its options, with no import that crosses the line.
+    const speaking = sourcesUnder(SOURCES)
+      .map((path) => ({ file: named(path), path }))
+      .filter(({ file }) => !isWithin(file) && !isTestOnly(file))
+      .filter(({ path }) => OF_THEM_ALL.test(readFileSync(path, "utf8")))
+      .map(({ file }) => file);
+    // The configuration is read in one place, a deployment's of several workspaces with it.
+    expect(speaking).toEqual(["config/config.ts"]);
+  });
+
+  it("is where a database is opened, beside the roles of one console: nothing else asks for a way in", () => {
+    const opening = sourcesUnder(SOURCES)
+      .map((path) => ({ file: named(path), path }))
+      .filter(({ file }) => !isWithin(file) && !isTestOnly(file) && !file.startsWith("db/"))
+      .filter(({ path }) => {
+        const text = readFileSync(path, "utf8");
+        return /\bcreateDatabase\(|\bfrom\s*["']pg["']/.test(text);
+      })
+      .map(({ file }) => file);
+    expect(opening.sort()).toEqual([
+      // A plugin's own role, over the one database its console has (ADR-0133).
+      "plugins/sql.ts",
+      "roles/admin.ts",
+      "roles/api.ts",
+      "roles/migrate.ts",
+      "roles/reseal.ts",
+      "roles/verify.ts",
+      "roles/worker.ts",
+    ]);
   });
 
   it("reads an import however it is written", () => {
