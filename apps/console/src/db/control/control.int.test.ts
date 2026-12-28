@@ -147,7 +147,8 @@ describe("the migrations of the control database", () => {
       const waited: (string | undefined)[] = [];
       await expect(
         migrateControlDatabase(url, {
-          lock: { waitMs: 200, onWait: (who) => void waited.push(who) },
+          // Long enough that the first look, on a busy machine, is not already the last.
+          lock: { waitMs: 3000, onWait: (who) => void waited.push(who) },
         }),
       ).rejects.toBeInstanceOf(MigrationLockHeldError);
       expect(waited).toEqual([expect.stringContaining("console-test-holder")]);

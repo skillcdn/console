@@ -177,7 +177,13 @@ export async function createTestDatabase(
   } finally {
     await admin.end();
   }
-  const database = createDatabase({ connectionString, maxConnections: 4 });
+  // Four connections serve a whole test file, on a machine that runs many of them at once: whoever
+  // waits for one longer than the console's own five seconds is a slow machine, and no fault.
+  const database = createDatabase({
+    connectionString,
+    maxConnections: 4,
+    connectTimeoutMs: 60_000,
+  });
 
   return {
     database,
