@@ -24,14 +24,20 @@ const productChild = (args: readonly string[], options: { cwd: string; env: obje
 });
 
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+/**
+ * Waits for what the driver says, a turn of the loop at a time and by the clock: ten seconds,
+ * and no count of turns. Some of what is waited for here comes of a real timer of a few
+ * milliseconds, and a quiet machine runs through its turns of the loop before such a timer
+ * fires: a wait that counted turns gave up on what was about to come.
+ */
 async function until(what: string, test: () => boolean): Promise<void> {
-  for (let tries = 0; tries < 500; tries += 1) {
-    if (test()) {
-      return;
+  const deadline = Date.now() + 10_000;
+  while (!test()) {
+    if (Date.now() > deadline) {
+      throw new Error(`never: ${what}`);
     }
     await tick();
   }
-  throw new Error(`never: ${what}`);
 }
 
 const DESK = "/home/mira/desk";
