@@ -1,0 +1,970 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
+import { agentPath, REST_ROUTES } from "@skillcdn/console/api";
+import { is, sql } from "drizzle-orm";
+import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
+import type { Hono } from "hono";
+import { Client, DatabaseError } from "pg";
+import { pino } from "pino";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { Config } from "./config/config.js";
+import { createDatabase, type Database, drizzleOf } from "./db/client.js";
+import * as schema from "./db/schema.js";
+import { buildWorkerUnit } from "./roles/worker.js";
+import { unitConfigOf } from "./tenancy/units.js";
+import { unservedOver } from "./tenancy/unserved.js";
+import { startWorkspacesWorker } from "./tenancy/worker.js";
+import { bearer, formOf } from "./testing/api.js";
+import { pngOf, quarters } from "./testing/picture-pixels.js";
+import { atWorkspace, plantFor } from "./testing/workspace-jobs.js";
+import { signedInTo } from "./testing/workspace-people.js";
+import {
+  type Asking,
+  askingFor,
+  CHANGES,
+  carriedBy,
+  GIVEN,
+  isServed,
+  OF_A_PLUGIN,
+  paramsOf,
+  type Route,
+  routesOf,
+  shortly,
+  standsFor,
+} from "./testing/workspace-routes.js";
+import {
+  formBody,
+  inProject,
+  NOBODYS,
+  type Refs,
+  type Seeded,
+  seedWorkspace,
+} from "./testing/workspace-seed.js";
+import { workspacesOf } from "./testing/workspaces.js";
+import { type Answered, type Serving, serveWorkspaces } from "./testing/workspaces-api.js";
+
+// The wall between two workspaces of a deployment, knocked at from every side (ADR-0371). Two
+// workspaces are seeded alike over real databases, the same people at the same provider and the
+// same names in both, and every route the process registers is asked for the other's: the routes
+// are taken from the routers as they are made and not from a list, so a new one is asked before
+// anybody thinks of it, and one this file cannot ask fails here with what to add.
+
+/** Every app the process makes, the units' and the front door's, as each is made. */
+const apps = vi.hoisted(() => [] as unknown[]);
+vi.mock("hono", async (original) => {
+  const real = await original<typeof import("hono")>();
+  class Recorded extends real.Hono {
+    constructor(...given: ConstructorParameters<typeof real.Hono>) {
+      super(...given);
+      apps.push(this);
+    }
+  }
+  return { ...real, Hono: Recorded };
+});
+
+// The thread that draws previews is compiled: the process of these tests names the built one.
+vi.mock("./previews/previews.js", async (original) => ({
+  ...(await original<typeof import("./previews/previews.js")>()),
+  PREVIEW_WORKER: new URL("../dist/previews/preview-worker.js", import.meta.url),
+}));
+
+// The packs of the machine, which every workspace of a deployment may read: nobody's own.
+const PACKS = mkdtempSync(join(tmpdir(), "console-packs-"));
+const PACK = join(PACKS, "acme", "skills");
+mkdirSync(join(PACK, "review"), { recursive: true });
+writeFileSync(join(PACK, "SKILLCDN.md"), "---\nname: Acme\ndescription: Skills.\n---\nBe kind.\n");
+writeFileSync(
+  join(PACK, "review", "SKILL.md"),
+  "---\nname: review\ndescription: Reviews a change.\n---\nRead the diff.\n",
+);
+writeFileSync(join(PACK, "list.csv"), "week,orders\n2026-W45,12\n");
+writeFileSync(join(PACK, "how.md"), "# How\n\n```sh\nls\n```\n");
+afterAll(() => rmSync(PACKS, { recursive: true, force: true }));
+
+/** How long what follows by itself is waited for: a change told, a unit built again. */
+const WAIT = { timeout: 60_000, interval: 25 } as const;
+/**
+ * How long the seed, or a knock at every route, may take. It ends no request that hangs, which
+ * has a bound of its own below: thousands are asked, a few seconds' work on a machine at rest
+ * and many times that beside every other test file.
+ */
+const KNOCKING_MS = 900_000;
+
+const deployment = workspacesOf(process.env.TEST_DATABASE_URL, ["acme", "globex"], {
+  environment: {
+    SKILLS_DIR: PACKS,
+    SKILLS_ADDRESS: "/local/acme/skills",
+    // Nothing of a test asks a deployment for a pack: a port nobody listens on.
+    SKILLCDN_URL: "http://127.0.0.1:9",
+    LOG_LEVEL: "info",
+    // Every request below comes from a proxy the deployment trusts: its word is taken on who the
+    // client is, and never on which workspace is asked.
+    TRUSTED_PROXIES: "127.0.0.1/32",
+    // As many as ask at once below: a request that waits for one of them longer than a pool
+    // lets it is answered `500`, on a machine that is loaded.
+    WORKSPACE_POOL_MAX: "10",
+  },
+});
+
+let serving: Serving;
+/** The one who asks, and the one whose things are asked for. */
+let acme: Seeded;
+let globex: Seeded;
+/** The handle acme's unit has: made from the same configuration, and nothing beside it. */
+let handle: Database;
+let settings: Config;
+
+beforeAll(async () => {
+  serving = await serveWorkspaces(deployment.config);
+  await vi.waitFor(async () => expect((await serving.ask("probe", "/readyz")).status).toBe(200), {
+    timeout: 60_000,
+    interval: 50,
+  });
+  const [one, other] = deployment.workspaces;
+  if (one === undefined || other === undefined) {
+    throw new Error("the deployment was made with no two workspaces");
+  }
+  [acme, globex] = await Promise.all([
+    seedWorkspace(deployment, serving, one),
+    seedWorkspace(deployment, serving, other),
+  ]);
+  const read = unitConfigOf(deployment.config, acme.row);
+  if (read === undefined) {
+    throw new Error("what the control database keeps sealed of acme did not open");
+  }
+  settings = read;
+  handle = createDatabase({ connectionString: settings.database.url, maxConnections: 2 });
+}, KNOCKING_MS);
+afterAll(async () => {
+  await handle?.close();
+  await serving?.stop();
+});
+
+/** The routes of a unit, and of the front door, as the process made them. */
+function registered(): { readonly unit: readonly Route[]; readonly door: readonly Route[] } {
+  const each = (apps as Hono[]).map(routesOf);
+  const units = each.filter((routes) => routes.length > 50);
+  const door = each.filter((routes) => routes.length <= 50);
+  expect(units.length, "both workspaces' units were made").toBeGreaterThanOrEqual(2);
+  expect(door.length, "the front door was made").toBe(1);
+  expect(units[0]?.length).toBeGreaterThan(200);
+  return { unit: units[0] ?? [], door: door[0] ?? [] };
+}
+
+/** A secret of the same shape that is nobody's: its words kept, and what was drawn drawn again. */
+const madeUp = (secret: string): string =>
+  secret.replace(/[A-Za-z0-9_-]{43}$/, () => randomBytes(32).toString("base64url"));
+
+/** What an answer says, without what differs between two askings of one thing: when, and the number of the request. */
+const sayingOf = (route: Route, { status, headers, text: body }: Answered): string => {
+  const { date: _date, "x-request-id": _id, ...said } = headers;
+  const saying = JSON.stringify([status, said, body]);
+  // What is anyone's to ask for may draw a value anew for each: a sign-in that begins.
+  return GIVEN[route.key]?.open === undefined ? saying : saying.replace(/[\w-]{40,}/g, "<drawn>");
+};
+/**
+ * An answer with what was asked for taken out, and with every id, moment and number a success
+ * writes anew: two askings that say the same but for the name they were asked with.
+ */
+const namesTakenOut = (saying: string, asked: string): string =>
+  saying
+    .replaceAll(asked, "<asked>")
+    .replaceAll(encodeURIComponent(asked), "<asked>")
+    // How long the body is, which is compared itself: two names need not be as long.
+    .replace(/"content-length":"\d+",?/, "")
+    .replace(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, "<id>")
+    .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<at>");
+/** Asks many things, a few at a time: more would wait for a connection of the workspace's pool. */
+async function each<T>(items: readonly T[], ask: (item: T) => Promise<void>): Promise<void> {
+  const waiting = [...items];
+  await Promise.all(
+    Array.from({ length: 8 }, async () => {
+      for (let one = waiting.shift(); one !== undefined; one = waiting.shift()) {
+        await ask(one);
+      }
+    }),
+  );
+}
+
+/** How long an answer may take before it is said to be none: a stream nobody said is one. */
+const ANSWERED_WITHIN_MS = 60_000;
+/** How long a stream is listened to. */
+const LISTENED_MS = 250;
+
+/** Whether an answer is a pool's that had no connection in its time: the machine's word, and not the route's. */
+const outOfTime = ({ status, headers }: Answered): boolean =>
+  status === 500 &&
+  serving.lines.some(
+    ({ requestId, err }) =>
+      requestId === headers["x-request-id"] &&
+      /timeout exceeded when trying to connect|due to connection timeout|statement timeout/.test(
+        JSON.stringify(err),
+      ),
+  );
+
+/** What the process logged of a request it could not serve, beside its answer. */
+const whyOf = ({ status, headers }: Answered): string =>
+  status < 500
+    ? ""
+    : JSON.stringify(
+        serving.lines.find(
+          ({ requestId, err }) => err !== undefined && requestId === headers["x-request-id"],
+        )?.err ?? "nothing logged",
+      ).slice(0, 600);
+
+/** Asks, and asks again where the machine was too slow to say anything. */
+async function answerTo(...asked: Parameters<typeof answerOnce>): Promise<Answered> {
+  for (let tries = 1; ; tries += 1) {
+    const answered = await answerOnce(...asked);
+    if (tries === 3 || !outOfTime(answered)) {
+      return answered;
+    }
+  }
+}
+
+/** Asks, and answers with all that was said: a stream is read for its first words, and let go. */
+async function answerOnce(
+  host: string,
+  route: Route,
+  asking: Asking,
+  as: Readonly<Record<string, string>>,
+): Promise<Answered> {
+  const init = { method: asking.method, headers: { ...asking.headers, ...as }, body: asking.body };
+  if (GIVEN[route.key]?.stream === true) {
+    const stream = await serving.open(host, asking.path, init);
+    await Promise.race([
+      stream.ended,
+      new Promise((done) => {
+        setTimeout(done, stream.status < 300 ? LISTENED_MS : ANSWERED_WITHIN_MS).unref();
+      }),
+    ]);
+    stream.close();
+    const said = stream.text();
+    return {
+      status: stream.status,
+      headers: stream.headers,
+      text: said,
+      json: () => JSON.parse(said),
+    };
+  }
+  return await Promise.race([
+    serving.ask(host, asking.path, init),
+    new Promise<never>((_, refuse) => {
+      setTimeout(
+        () => refuse(new Error(`${route.key} did not end: a stream is said to be one in GIVEN`)),
+        ANSWERED_WITHIN_MS,
+      ).unref();
+    }),
+  ]);
+}
+
+/** Asks one thing of every table there is in a database, whatever schema it is in: its name, and what `said` counts of its rows. */
+async function ofEveryTable(
+  session: Client,
+  said: string,
+  values: readonly unknown[] = [],
+): Promise<{ readonly name: string; readonly said: string }[]> {
+  const { rows: tables } = await session.query<{ schema: string; name: string }>(
+    `select n.nspname as schema, c.relname as name
+     from pg_class c join pg_namespace n on n.oid = c.relnamespace
+     where c.relkind = 'r' and n.nspname not in ('pg_catalog', 'information_schema')
+     order by 1, 2`,
+  );
+  const asked = tables.map(
+    ({ schema, name }) =>
+      `select ${session.escapeLiteral(`${schema}.${name}`)} as name, (${said})::text as said
+       from ${session.escapeIdentifier(schema)}.${session.escapeIdentifier(name)} t`,
+  );
+  const { rows } = await session.query<{ name: string; said: string }>(asked.join(" union all "), [
+    ...values,
+  ]);
+  return rows;
+}
+
+/** What every table of a workspace holds, and how far each of its counters is, as one line each. */
+const digestOf = (row: Seeded["row"]): Promise<Record<string, string>> =>
+  atWorkspace(deployment, row, async (session) => {
+    const held = await ofEveryTable(
+      session,
+      "count(*) || ' ' || md5(coalesce(string_agg(md5(t::text), '' order by md5(t::text)), ''))",
+    );
+    const { rows: counters } = await session.query<{ name: string; said: string }>(
+      "select schemaname || '.' || sequencename as name, coalesce(last_value::text, 'none') as said from pg_sequences",
+    );
+    return Object.fromEntries([...held, ...counters].map(({ name, said }) => [name, said]));
+  });
+
+/** The same once nothing writes any more: what a request leaves behind its answer, the time a token was last used among it. */
+async function restingDigestOf(row: Seeded["row"]): Promise<Record<string, string>> {
+  let before = await digestOf(row);
+  for (let tries = 0; tries < 20; tries += 1) {
+    const after = await digestOf(row);
+    if (JSON.stringify(after) === JSON.stringify(before)) {
+      return after;
+    }
+    before = after;
+  }
+  throw new Error(`the database of ${row.slug} did not come to rest`);
+}
+
+/** What no request of these tests brings to the other: its mark, its host, and the ids of its people. */
+const wordsOf = (of: Seeded): string[] => [of.mark, of.host, of.ada.id, of.mira.id];
+
+/** The tables of a workspace that hold a word of the other's. */
+const holdingOf = (row: Seeded["row"], of: Seeded): Promise<string[]> =>
+  atWorkspace(deployment, row, async (session) => {
+    const words = wordsOf(of).map((word) => `%${word}%`);
+    const held = await ofEveryTable(
+      session,
+      "count(*) filter (where t::text ilike any ($1::text[]))",
+      [words],
+    );
+    return held.filter(({ said }) => said !== "0").map(({ name, said }) => `${name}: ${said}`);
+  });
+
+/** What in an answer is another workspace's: its mark, its host, or an id of its own. */
+function foreignIn(answered: Answered, of: Seeded): string[] {
+  const said = `${JSON.stringify(answered.headers)}\n${answered.text}`;
+  return [...wordsOf(of), ...Object.values(of.only)].filter((word) => said.includes(word));
+}
+
+const me = REST_ROUTES.me;
+/** Whom an answer of `/me` names, and at which workspace; nothing where it is none. */
+const namedIn = (said: string): readonly [string | undefined, string | undefined] => [
+  /"workspace":\{[^{}]*?"name":"([^"]+)"/.exec(said)?.[1],
+  /"login":"([^"]+)"/.exec(said)?.[1],
+];
+
+// --- What is asked.
+
+const ADD =
+  "say in GIVEN what the route is asked with, or in BY_PLACE what a parameter of its path stands for, and give the seed one of it";
+
+describe("code that leaves out whose a thing is", () => {
+  /** Where a session of one role is let in, or the code it is refused with. */
+  const entering = async (connectionString: string): Promise<string> => {
+    const client = new Client({ connectionString });
+    try {
+      await client.connect();
+      return "let in";
+    } catch (error) {
+      return error instanceof DatabaseError ? (error.code ?? "") : String(error);
+    } finally {
+      await client.end().catch(() => undefined);
+    }
+  };
+  /** Acme's own way in, at another database of the server. */
+  const at = (database: string): string => {
+    const address = new URL(settings.database.url);
+    address.pathname = `/${database}`;
+    return address.href;
+  };
+
+  it("reads its own rows and no other's from every table, with no condition at all", async () => {
+    const tables = Object.values(schema).filter((one) => is(one, PgTable));
+    expect(tables.length).toBeGreaterThan(50);
+    const empty: string[] = [];
+    let rows = 0;
+    for (const table of tables) {
+      const { name, schema: within } = getTableConfig(table);
+      const read = await drizzleOf(handle).select().from(table);
+      rows += read.length;
+      if (read.length === 0) {
+        empty.push(within === undefined ? name : `${within}.${name}`);
+      }
+      const said = JSON.stringify(read);
+      for (const word of [globex.mark, globex.host, ...Object.values(globex.only)]) {
+        expect(said.includes(word), `${name} answers ${word}`).toBe(false);
+      }
+    }
+    // As many as the seed fills, or nothing would be shown by what they do not answer: the
+    // plugins' own are empty in this mode, and so are the locks of `feed_order`.
+    expect(tables.length - empty.length, `empty: ${empty.join(", ")}`).toBeGreaterThan(35);
+    expect(rows).toBeGreaterThan(100);
+  });
+
+  it("is let into no other database of the server by its own sign-in", async () => {
+    expect(await entering(settings.database.url)).toBe("let in");
+    // `42501`: the database's own refusal, which no query of the console can forget.
+    expect(await entering(at(globex.row.databaseName))).toBe("42501");
+    expect(await entering(at(deployment.controlDatabase))).toBe("42501");
+  });
+
+  it("reaches no other database from within its own", async () => {
+    const other = globex.row.databaseName;
+    const saying = async (statement: string): Promise<string> => {
+      try {
+        const { rows } = await drizzleOf(handle).execute(sql.raw(statement));
+        return `answered ${JSON.stringify(rows)}`;
+      } catch (error) {
+        const cause = error instanceof Error && error.cause !== undefined ? error.cause : error;
+        return cause instanceof DatabaseError ? (cause.code ?? "") : String(error);
+      }
+    };
+    // Another database's table by its whole name, another role's name taken, a way out of the
+    // server's own making, its files and its programs.
+    expect(await saying(`select * from ${other}.public.tasks`)).toBe("0A000");
+    expect(await saying(`set role ${other}`)).toBe("42501");
+    expect(await saying(`set session authorization ${other}`)).toBe("42501");
+    expect(await saying("create extension dblink")).toBe("42501");
+    expect(await saying("create extension postgres_fdw")).toBe("42501");
+    expect(await saying("copy (select 1) to program 'true'")).toBe("42501");
+    expect(await saying("select pg_read_file('PG_VERSION')")).toBe("42501");
+    expect(await saying(`create role ${other}_too`)).toBe("42501");
+    expect(await saying(`grant ${other} to current_user`)).toBe("42501");
+    // What the server tells every role of the sessions of the others: not what they ask.
+    const seen = await saying(
+      `select query, application_name from pg_stat_activity where datname = '${other}'`,
+    );
+    expect(seen).toMatch(/^answered /);
+    expect(seen).not.toMatch(/select (?!.*insufficient)|globex/);
+  });
+
+  it("is not served from a database that lets another's role in, nor by a role the control database lets in", async () => {
+    // One granted way in is enough, and stops the workspace whose fault it is, not the other.
+    const read = unitConfigOf(deployment.config, globex.row);
+    const theirs = createDatabase({
+      connectionString: read?.database.url ?? "",
+      maxConnections: 1,
+    });
+    const stopped = async (): Promise<readonly (string | undefined)[]> => [
+      (await unservedOver(deployment.config, acme.row, handle))?.reason,
+      (await unservedOver(deployment.config, globex.row, theirs))?.reason,
+    ];
+    const name = (identifier: string): string => deployment.admin.escapeIdentifier(identifier);
+    const role = name(acme.row.databaseName);
+    try {
+      expect(await stopped()).toEqual([undefined, undefined]);
+      for (const [database, found] of [
+        [globex.row.databaseName, [undefined, "separation"]],
+        [deployment.controlDatabase, ["separation", undefined]],
+      ] as const) {
+        await deployment.admin.query(`grant connect on database ${name(database)} to ${role}`);
+        try {
+          expect(await stopped(), database).toEqual(found);
+        } finally {
+          await deployment.admin.query(`revoke connect on database ${name(database)} from ${role}`);
+        }
+      }
+      expect(await stopped()).toEqual([undefined, undefined]);
+    } finally {
+      await theirs.close();
+    }
+  });
+});
+
+describe("two workspaces of one deployment, seeded alike", () => {
+  it("are asked at every route the process has, each with arguments of its own", () => {
+    const { unit, door } = registered();
+    const missing = unit.flatMap((route) => [
+      ...paramsOf(route.path)
+        .filter(({ name, before }) => standsFor(route, name, before) === undefined)
+        .map(({ name }) => `${route.key}: nothing stands for :${name}`),
+      ...(CHANGES.has(route.method) &&
+      GIVEN[route.key]?.body === undefined &&
+      !OF_A_PLUGIN.test(route.path)
+        ? [`${route.key}: nothing is said of its body`]
+        : []),
+    ]);
+    expect(missing, ADD).toEqual([]);
+    const keys = new Set([...unit, ...door].map((route) => route.key));
+    expect(
+      Object.keys(GIVEN).filter((key) => !keys.has(key)),
+      "given arguments and registered no more: take the line out",
+    ).toEqual([]);
+  });
+
+  it("each serve their own to their own, with not a word of the other's in it", async () => {
+    const failed: string[] = [];
+    const told: string[] = [];
+    const asked = [acme, globex].flatMap((of) =>
+      registered()
+        .unit.filter((route) => !CHANGES.has(route.method))
+        .map((route) => ({ of, route })),
+    );
+    await each(asked, async ({ of, route }) => {
+      const { asking } = await askingFor(route, of.refs, of);
+      const as = carriedBy(of, GIVEN[route.key]?.as ?? "ada");
+      const answered = await answerTo(of.host, route, asking, as);
+      if (!isServed(route, answered)) {
+        failed.push(
+          `${route.key}: ${shortly(answered)} ${answered.text.slice(0, 200)} ${whyOf(answered)}`,
+        );
+      }
+      told.push(
+        ...foreignIn(answered, of === acme ? globex : acme).map((word) => `${route.key}: ${word}`),
+      );
+    });
+    expect(told).toEqual([]);
+    expect(failed.sort(), "what a route is asked with is not what it takes").toEqual([]);
+  });
+
+  it(
+    "let nobody of one in at the other, by any sign-in of theirs, on any route",
+    async () => {
+      const before = await restingDigestOf(globex.row);
+      const signIns = [
+        ["a person's session", { cookie: acme.ada.cookie, origin: globex.origin }, "cookie"],
+        ["a person's token", bearer(acme.ada.token), "token"],
+        [
+          "an agent account's session",
+          { cookie: acme.mira.cookie, origin: globex.origin },
+          "cookie",
+        ],
+        ["an agent account's token", bearer(acme.mira.token), "token"],
+        ["a runner's session", bearer(acme.mira.command), "command"],
+      ] as const;
+      const nobodys = {
+        cookie: { cookie: madeUp(acme.ada.cookie), origin: globex.origin },
+        token: bearer(madeUp(acme.ada.token)),
+        command: bearer(madeUp(acme.mira.command)),
+      };
+      const entered: string[] = [];
+      const different: string[] = [];
+      await each(registered().unit, async (route) => {
+        const { open, leaves } = GIVEN[route.key] ?? {};
+        if (leaves === true) {
+          return;
+        }
+        const { asking } = await askingFor(route, globex.refs, globex);
+        const asNobody = new Map<string, string>();
+        for (const [kind, headers] of Object.entries(nobodys)) {
+          const answered = await answerTo(globex.host, route, asking, headers);
+          asNobody.set(kind, sayingOf(route, answered));
+        }
+        for (const [who, headers, kind] of signIns) {
+          const answered = await answerTo(globex.host, route, asking, headers);
+          if (open === undefined && ![401, 403, 404].includes(answered.status)) {
+            entered.push(`${route.key}, ${who}: ${shortly(answered)}`);
+          }
+          const said = sayingOf(route, answered);
+          if (said !== asNobody.get(kind)) {
+            different.push(`${route.key}, ${who}: ${said} not ${asNobody.get(kind)}`);
+          }
+        }
+      });
+      expect(entered).toEqual([]);
+      expect(different, "a sign-in of another workspace is told apart from nobody's").toEqual([]);
+      expect(await restingDigestOf(globex.row)).toEqual(before);
+    },
+    KNOCKING_MS,
+  );
+
+  it(
+    "answer for the other's as for what is nobody's: each thing a request names, one by one",
+    async () => {
+      const before = await restingDigestOf(globex.row);
+      const different: string[] = [];
+      const told: string[] = [];
+      let compared = 0;
+      const compare = async (route: Route): Promise<void> => {
+        const { used } = await askingFor(route, acme.refs, acme);
+        const as = carriedBy(acme, GIVEN[route.key]?.as ?? "ada");
+        for (const kind of used) {
+          // What is asked beside it is the asker's own: the one thing alone is not theirs.
+          const saidOf = async (whose: Refs): Promise<string> => {
+            const refs: Refs = { ...acme.refs, [kind]: whose[kind] };
+            const { asking } = await askingFor(route, refs, acme);
+            const answered = await answerTo(acme.host, route, asking, as);
+            told.push(
+              ...foreignIn(answered, globex)
+                // What a request named itself is no news to whoever sent it.
+                .filter((word) => word !== whose[kind])
+                .map((word) => `${route.key} by ${kind}: ${word}`),
+            );
+            return namesTakenOut(sayingOf(route, answered), whose[kind]);
+          };
+          compared += 1;
+          const theirs = await saidOf(globex.only);
+          const nobodys = await saidOf(NOBODYS);
+          if (theirs !== nobodys) {
+            different.push(`${route.key} by ${kind}: ${theirs} not ${nobodys}`);
+          }
+        }
+      };
+      const { unit } = registered();
+      await each(
+        unit.filter((route) => !CHANGES.has(route.method)),
+        compare,
+      );
+      // One after the other: what two writes of one account do to each other is not asked here.
+      for (const route of unit.filter(({ method }) => CHANGES.has(method))) {
+        await compare(route);
+      }
+      expect(told).toEqual([]);
+      expect(different, "what another workspace has is told apart from what nobody has").toEqual(
+        [],
+      );
+      // Fewer, and the routes are not asked for what they name.
+      expect(compared).toBeGreaterThan(200);
+      expect(await restingDigestOf(globex.row)).toEqual(before);
+    },
+    KNOCKING_MS,
+  );
+});
+
+describe("what is no route", () => {
+  const written = async (of: Seeded, said: string): Promise<void> => {
+    const page = { cookie: of.ada.cookie, origin: of.origin, "content-type": "application/json" };
+    for (const [path, body] of [
+      [inProject(of.refs.project, "tasks", of.refs.task, "comments"), { body: said }],
+      [agentPath(of.refs.agent, "signals"), { kind: "tell", text: said }],
+    ] as const) {
+      const answered = await serving.ask(of.host, path, {
+        method: "POST",
+        headers: page,
+        body: JSON.stringify(body),
+      });
+      expect(answered.status, answered.text).toBe(201);
+    }
+  };
+
+  it("tells the pages and the runner of one nothing of what is written at the other", async () => {
+    const heldAt = (of: Seeded) =>
+      Promise.all([
+        serving.open(of.host, REST_ROUTES.changes, { headers: { cookie: of.ada.cookie } }),
+        serving.open(of.host, agentPath("me", "signals", "stream"), {
+          headers: bearer(of.mira.command),
+        }),
+      ]);
+    const [[page, runner], theirs] = await Promise.all([heldAt(acme), heldAt(globex)]);
+    try {
+      await written(globex, `Told at ${globex.mark}.`);
+      await vi.waitFor(() => expect(theirs[1].text()).toContain(globex.mark), WAIT);
+      // A change of their own is what the streams are heard to be alive by: whatever the other's
+      // change had sent them came before it.
+      await written(acme, `Told at ${acme.mark}.`);
+      await vi.waitFor(() => {
+        expect(runner.text()).toContain(acme.mark);
+        expect(page.text()).toContain(acme.refs.project);
+      }, WAIT);
+      for (const said of [page.text(), runner.text()]) {
+        for (const word of wordsOf(globex)) {
+          expect(said).not.toContain(word);
+        }
+      }
+    } finally {
+      for (const stream of [page, runner, ...theirs]) {
+        stream.close();
+      }
+    }
+  });
+
+  it("shows the preview of a picture to nobody it is not for, where both hold the same bytes", async () => {
+    // One thread of the process draws for every workspace, and a picture is known by its hash,
+    // which is one at both: whoever may not see the file is refused before anything is drawn.
+    const large = pngOf(1400, 900, quarters(1400, 900));
+    const fileAt = async (of: Seeded): Promise<string> => {
+      const { body, type } = await formBody(
+        formOf({}, [{ name: `${of.mark}.png`, type: "image/png", bytes: large }]),
+      );
+      const kept = await serving.ask(
+        of.host,
+        inProject(of.refs.project, "docs", of.refs.doc, "files"),
+        {
+          method: "POST",
+          headers: { cookie: of.ada.cookie, origin: of.origin, "content-type": type },
+          body,
+        },
+      );
+      expect(kept.status, kept.text).toBe(201);
+      const id = (kept.json() as { files: { id: string }[] }).files.at(-1)?.id ?? "";
+      return `${inProject(of.refs.project, "docs", of.refs.doc, "files", id)}?preview=512`;
+    };
+    const [here, there] = [await fileAt(acme), await fileAt(globex)];
+    const own = await serving.ask(acme.host, here, { headers: { cookie: acme.ada.cookie } });
+    expect([own.status, own.headers["x-preview"]]).toEqual([200, "512"]);
+    const nobodys = inProject(acme.refs.project, "docs", acme.refs.doc, "files", randomUUID());
+    const [theirs, none, outside] = await Promise.all([
+      serving.ask(acme.host, there, { headers: { cookie: acme.ada.cookie } }),
+      serving.ask(acme.host, `${nobodys}?preview=512`, { headers: { cookie: acme.ada.cookie } }),
+      serving.ask(globex.host, there, { headers: { cookie: acme.ada.cookie } }),
+    ]);
+    expect([theirs.status, theirs.text]).toEqual([none.status, none.text]);
+    expect(theirs.status).toBe(404);
+    expect(outside.status).toBe(401);
+    // Its own people are shown it under their own file's name, and not the other's of those bytes.
+    const shown = await serving.ask(globex.host, there, { headers: { cookie: globex.ada.cookie } });
+    expect([shown.status, shown.headers["x-preview"]]).toEqual([200, "512"]);
+    expect(shown.headers["content-disposition"]).toContain(globex.mark);
+    expect(foreignIn(shown, acme)).toEqual([]);
+  });
+});
+
+describe("a host", () => {
+  it("decides alone, whatever else of a request names the other", async () => {
+    const as = bearer(acme.ada.token);
+    const line = `Authorization: ${as.authorization}\r\nConnection: close\r\n\r\n`;
+    // The whole address as the request's target, which a proxy is asked with: the header decides.
+    const whole = await serving.raw(
+      `GET http://${globex.host}${me} HTTP/1.1\r\nHost: ${acme.host}\r\n${line}`,
+    );
+    expect(whole).not.toContain(globex.host);
+    expect(namedIn(whole)).toEqual(["acme", "ada"]);
+    const turned = await serving.raw(
+      `GET http://${acme.host}${me} HTTP/1.1\r\nHost: ${globex.host}\r\n${line}`,
+    );
+    expect(namedIn(turned)).toEqual(["globex", undefined]);
+    // The spellings of one name are one workspace, and what is no name is none.
+    for (const host of [acme.host.toUpperCase(), `${acme.host}.`, `${acme.host}:443`]) {
+      expect(namedIn((await serving.ask(host, me, { headers: as })).text), host).toEqual([
+        "acme",
+        "ada",
+      ]);
+    }
+    for (const host of [
+      `${acme.host}%2e`,
+      `${acme.host}%00.${globex.host}`,
+      `${acme.host}\\@${globex.host}`,
+      `${acme.host}#${globex.host}`,
+      `${acme.host}..`,
+      "127.0.0.1",
+      "[::1]",
+      "2130706433",
+    ]) {
+      const answered = await serving.ask(host, me, { headers: as });
+      expect(answered.status, host).toBeGreaterThanOrEqual(400);
+      expect(answered.status, host).toBeLessThan(500);
+      expect([...foreignIn(answered, acme), ...foreignIn(answered, globex)], host).toEqual([]);
+    }
+  });
+
+  it(
+    "that is no workspace's answers nothing of any, on every route there is",
+    async () => {
+      const different: string[] = [];
+      const told: string[] = [];
+      const nobodys = { cookie: madeUp(acme.ada.cookie) };
+      for (const host of ["console.example.com", "nobody.console.example.com"]) {
+        await each(registered().unit, async (route) => {
+          const { asking } = await askingFor(route, acme.refs, acme);
+          const theirs = await answerTo(host, route, asking, { cookie: acme.ada.cookie });
+          const none = await answerTo(host, route, asking, nobodys);
+          told.push(...foreignIn(theirs, acme).map((word) => `${route.key} at ${host}: ${word}`));
+          if (sayingOf(route, theirs) !== sayingOf(route, none)) {
+            different.push(`${route.key} at ${host}: ${sayingOf(route, theirs)}`);
+          }
+        });
+      }
+      expect(told).toEqual([]);
+      expect(different, "a sign-in is told apart where no workspace is").toEqual([]);
+    },
+    KNOCKING_MS,
+  );
+
+  it("is the `Host` header's one word: what a proxy says of it elsewhere picks nothing", async () => {
+    const as = bearer(acme.ada.token);
+    for (const name of ["x-forwarded-host", "x-original-host", "x-host", "forwarded"]) {
+      const naming = (host: string): Record<string, string> => ({
+        ...as,
+        [name]: name === "forwarded" ? `for=192.0.2.1;host=${host};proto=https` : host,
+      });
+      const kept = await serving.ask(acme.host, me, { headers: naming(globex.host) });
+      expect(namedIn(kept.text), name).toEqual(["acme", "ada"]);
+      const turned = await serving.ask(globex.host, me, { headers: naming(acme.host) });
+      expect(namedIn(turned.text), name).toEqual(["globex", undefined]);
+    }
+    // Two of it name nobody, whichever stands first.
+    for (const [first, second] of [
+      [acme.host, globex.host],
+      [globex.host, acme.host],
+    ]) {
+      const said = await serving.raw(
+        `GET ${me} HTTP/1.1\r\nHost: ${first}\r\nHost: ${second}\r\nAuthorization: ${as.authorization}\r\nConnection: close\r\n\r\n`,
+      );
+      expect(said).toMatch(/^HTTP\/1\.1 4\d\d /);
+      expect(namedIn(said)).toEqual([undefined, undefined]);
+    }
+  });
+
+  it("is asked of each request, and not of the connection it comes on", async () => {
+    // What a proxy does with a connection it keeps: two people's requests, one after the other.
+    const asking = (host: string, more: string): string =>
+      `GET ${me} HTTP/1.1\r\nHost: ${host}\r\nCookie: ${acme.ada.cookie}\r\n${more}\r\n`;
+    const said = await serving.raw(
+      `${asking(acme.host, "")}${asking(globex.host, "")}${asking(acme.host, "Connection: close\r\n")}`,
+    );
+    const answers = said.split(/(?=HTTP\/1\.1 \d{3} )/);
+    expect(answers.map(namedIn)).toEqual([
+      ["acme", "ada"],
+      ["globex", undefined],
+      ["acme", "ada"],
+    ]);
+  });
+
+  it("is not left by what a connection is asked to become", async () => {
+    // No route takes a connection over: one asked to be a socket is answered as any request is.
+    const said = await serving.raw(
+      `GET ${REST_ROUTES.changes} HTTP/1.1\r\nHost: ${globex.host}\r\nCookie: ${acme.ada.cookie}\r\nConnection: Upgrade, close\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${randomBytes(16).toString("base64")}\r\n\r\n`,
+    );
+    expect(said).toMatch(/^HTTP\/1\.1 401 /);
+  });
+
+  it("takes a write of a page of its own alone: a page at the other's host is another's", async () => {
+    // Two workspaces stand beside each other under one domain, so a browser sends the one's
+    // cookie with a page of the other's: what refuses the write is where it came from.
+    const answered = await serving.ask(globex.host, REST_ROUTES.categories, {
+      method: "POST",
+      headers: {
+        cookie: globex.ada.cookie,
+        origin: acme.origin,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ key: "planted", name: "Planted" }),
+    });
+    expect(shortly(answered)).toBe("403 auth.forbidden_origin");
+  });
+});
+
+describe("what is written at one of them", () => {
+  it(
+    "write to their own and to nothing of the other's, on every route that changes something",
+    async () => {
+      const before = await restingDigestOf(globex.row);
+      const failed: string[] = [];
+      const told: string[] = [];
+      const changing = registered()
+        .unit.filter((route) => CHANGES.has(route.method) && !OF_A_PLUGIN.test(route.path))
+        .sort((a, b) => (GIVEN[a.key]?.turn ?? 0) - (GIVEN[b.key]?.turn ?? 0));
+      for (const route of changing) {
+        const { asking } = await askingFor(route, acme.refs, acme);
+        const as = carriedBy(acme, GIVEN[route.key]?.as ?? "ada");
+        const answered = await answerTo(acme.host, route, asking, as);
+        if (!isServed(route, answered)) {
+          failed.push(
+            `${route.key}: ${shortly(answered)} ${answered.text.slice(0, 200)} ${whyOf(answered)}`,
+          );
+        }
+        told.push(...foreignIn(answered, globex).map((word) => `${route.key}: ${word}`));
+      }
+      // One that is refused writes nothing, and would hold for a reason that is not the wall.
+      expect(failed, "what a route is asked with is not what it takes").toEqual([]);
+      expect(told).toEqual([]);
+      expect(await restingDigestOf(globex.row)).toEqual(before);
+    },
+    KNOCKING_MS,
+  );
+
+  it("changes its own rows and no other's, with no condition at all", async () => {
+    const before = await restingDigestOf(globex.row);
+    await drizzleOf(handle).update(schema.tasks).set({ title: "Everybody's" });
+    await drizzleOf(handle).delete(schema.comments);
+    expect(await restingDigestOf(globex.row)).toEqual(before);
+  });
+});
+
+describe("the worker's jobs", () => {
+  /** A worker over the deployment, where the jobs of `failing` throw as they begin. */
+  const working = (failing?: Seeded) =>
+    startWorkspacesWorker({
+      config: deployment.config,
+      logger: pino({ level: "silent" }),
+      build: (config, logger, shared) =>
+        failing !== undefined &&
+        new URL(config.database.url).pathname === `/${failing.row.databaseName}`
+          ? Promise.reject(new Error("a job that throws"))
+          : buildWorkerUnit(config, logger, shared),
+    });
+
+  /** How many requests to connect have ended and are still there: what the sweep takes away. */
+  const endedAt = (of: Seeded): Promise<number> =>
+    atWorkspace(
+      deployment,
+      of.row,
+      async (session) =>
+        (
+          await session.query(
+            "select 1 from connect_requests where expires_at < now() - interval '1 hour'",
+          )
+        ).rows.length,
+    );
+
+  it(
+    "do each workspace's work in its own database, and one whose jobs throw stops no other's",
+    async () => {
+      // What was written at both until now is what the board's wakes read, and an ended request to
+      // connect is what the sweep takes away.
+      await Promise.all([acme, globex].map((of) => plantFor(deployment, of.row)));
+      const before = await restingDigestOf(acme.row);
+      const lame = await working(acme);
+      try {
+        await vi.waitFor(() => expect(lame.awake()).toEqual([globex.row.id]), WAIT);
+        expect([await endedAt(globex), await endedAt(acme)]).toEqual([0, 1]);
+        expect(await restingDigestOf(acme.row)).toEqual(before);
+      } finally {
+        await lame.close();
+      }
+      const whole = await working();
+      try {
+        await vi.waitFor(
+          () => expect([...whole.awake()].sort()).toEqual([acme.row.id, globex.row.id].sort()),
+          WAIT,
+        );
+        expect(await endedAt(acme)).toBe(0);
+      } finally {
+        await whole.close();
+      }
+    },
+    KNOCKING_MS,
+  );
+
+  it("and everything asked until now left no word of one in a table of the other", async () => {
+    expect(await holdingOf(acme.row, globex)).toEqual([]);
+    expect(await holdingOf(globex.row, acme)).toEqual([]);
+    // Each is full of its own, or the words are not what is written there.
+    expect((await holdingOf(acme.row, acme)).length).toBeGreaterThan(20);
+    expect((await holdingOf(globex.row, globex)).length).toBeGreaterThan(20);
+  });
+});
+
+describe("a host that changes hands", () => {
+  it("takes nothing of the workspace it was with it", async () => {
+    // The last thing asked of the two: each is given the other's host, as an operator who hands
+    // a name on would leave it.
+    const page = { cookie: (await signedInTo(deployment, acme.row, "ada")).cookie };
+    const held = await serving.open(acme.host, REST_ROUTES.changes, { headers: page });
+    expect(held.status).toBe(200);
+    const control = new Client({
+      connectionString: deployment.adminUrlOf(deployment.controlDatabase),
+    });
+    await control.connect();
+    try {
+      await control.query("begin");
+      const hand = (slug: string, host: string) =>
+        control.query("update workspaces set host = $2 where slug = $1", [slug, host]);
+      await hand("acme", "between.console.example.com");
+      await hand("globex", acme.host);
+      await hand("acme", globex.host);
+      await control.query("select pg_notify('control_changed', '')");
+      await control.query("commit");
+    } finally {
+      await control.end();
+    }
+    // What was open is let go, and is told nothing of who comes after.
+    let ended = false;
+    void held.ended.then(() => {
+      ended = true;
+    });
+    await vi.waitFor(() => expect(ended, "the stream open at the host is let go").toBe(true), WAIT);
+    expect(held.text()).not.toContain(globex.mark);
+    await vi.waitFor(async () => {
+      const answered = await serving.ask(acme.host, me, { headers: page });
+      expect(namedIn(answered.text)).toEqual(["globex", undefined]);
+    }, WAIT);
+    // The browser that still holds the cookie of that host is nobody there, on a read and a write.
+    for (const method of ["GET", "POST"] as const) {
+      const answered = await serving.ask(acme.host, REST_ROUTES.categories, {
+        method,
+        headers: { ...page, origin: acme.origin, "content-type": "application/json" },
+        body: method === "GET" ? undefined : JSON.stringify({ key: "planted", name: "Planted" }),
+      });
+      expect(answered.status, method).toBe(401);
+    }
+    // And the one that moved is itself at its new host, with its own sign-ins.
+    const moved = await serving.ask(globex.host, me, { headers: page });
+    expect(namedIn(moved.text)).toEqual(["acme", "ada"]);
+  });
+});

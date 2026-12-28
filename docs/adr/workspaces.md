@@ -92,10 +92,11 @@ Spec: [deploy/README.md](../../deploy/README.md), "Several workspaces"; [deploy/
 
 ## ADR-0371: The wall between workspaces is held by tests that take what there is from the code, never from a list
 
-What must not cross from one workspace to another is asked of everything there is, taken from the code: every source the process loads, by reading it.
-A module keeps nothing at its top but what a list names with the reason no workspace is told another's by it, and no file a unit is built from names the control database, the registry or the units, as an import or as a type.
-What is new and named nowhere fails, with words that say what to add; what a list names and is there no more fails too.
-Each of these tests was seen to fail over the mistake it is for before it was kept.
-Why: the wall is the database's own refusal, and what could go round it is what a process shares, which is written by whoever adds a cache and never thinks of a second workspace.
-Rejected: a list of what to look at, which the next route or cache is left out of by whoever forgot the wall; a review as the only reader, which has to remember every time.
+What must not cross from one workspace to another is asked of everything there is, taken from the code: every route from the routers as the process makes them, every table from the schema and the database, every source by reading it.
+Two workspaces are seeded alike. Each route of one is asked with every sign-in of the other's, and by its own people with each thing of the other's it can name: the answer is what a made-up sign-in and a made-up id get, status, headers and body, and a digest of the other's whole database is the same after.
+A query that leaves its condition out, run through one workspace's own handle over every table, reads and changes its rows alone, and its role is refused at the other's database by the server.
+A module keeps nothing at its top but what a list names with its reason, and no file a unit is built from names what holds every workspace.
+What is new and asked by nothing fails, with words that say what to add; each test was seen to fail over the mistake it is for.
+Why: the wall is the database's refusal, and what goes round it is a cache or a route written by somebody who never thought of a second workspace.
+Rejected: a list of what to ask, which the next route is left out of; a review as the only reader, which has to remember every time.
 Spec: [apps/console/AGENTS.md](../../apps/console/AGENTS.md), "Rules"; [apps/console/README.md](../../apps/console/README.md), "Tests".

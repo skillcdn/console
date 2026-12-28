@@ -20,12 +20,13 @@ export interface AskInit {
   readonly method?: string | undefined;
   /** Headers beside `Host`; one named here is sent as it is. */
   readonly headers?: Readonly<Record<string, string>> | undefined;
-  readonly body?: string | undefined;
+  readonly body?: string | Uint8Array | undefined;
 }
 
 /** A stream held open: what came so far, and its end. */
 export interface OpenStream {
   readonly status: number;
+  readonly headers: IncomingHttpHeaders;
   /** What the stream sent until now. */
   text(): string;
   /** Resolves once the server has ended the stream, or the connection is gone. */
@@ -133,6 +134,7 @@ export async function serveWorkspaces(
           });
           resolve({
             status: response.statusCode ?? 0,
+            headers: response.headers,
             text: () => text,
             ended,
             close: () => asked.destroy(),
@@ -140,7 +142,7 @@ export async function serveWorkspaces(
         },
       );
       asked.on("error", reject);
-      asked.end();
+      asked.end(init.body);
     });
 
   const raw = (text: string): Promise<string> =>
