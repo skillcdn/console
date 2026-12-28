@@ -132,7 +132,12 @@ src/
                  to, ADR-0125, changes.ts what the stream of names reads of the events and who
                  of the people listening may hear of it, ADR-0316), listener.ts (a
                  connection of its own on the events channel and the agent accounts', made again
-                 when lost), testing.ts (a database per test file; not compiled)
+                 when lost), testing.ts (a database per test file; not compiled), control/ (the
+                 control database of several workspaces, ADR-0363, behind a handle of its own:
+                 schema.ts, which drizzle-kit reads into drizzle-control/, migrate.ts,
+                 workspaces.ts the registry's rows, audit.ts the operator's record, meta.ts,
+                 reseal.ts the rotation's step over it, and cluster.ts, what its role reads and
+                 makes of the server, each name it writes into a statement drawn and never typed)
   jobs/          janitor.ts: the sweep of what time has ended, on a timer; archivist.ts: a task done
                  or dropped and not touched for TASK_ARCHIVE_AFTER_DAYS put away, on a timer
                  (ADR-0029); organization-sync.ts:
@@ -223,6 +228,13 @@ src/
                  what it is told on the command line and the one name it answers by in
                  preview-plugins.ts), and `pnpm dev`, the same with the pages served from their
                  sources by Vite in front of it (live-pages.ts); not compiled
+  tenancy/       a deployment that holds several workspaces (ADR-0363, ADR-0364), and the only
+                 place that reaches db/control/: host.ts (the host a request names, read
+                 strictly), registry.ts (the workspaces as a process holds them: in memory, read
+                 again when told and on a timer), keys.ts (what a workspace's row keeps sealed,
+                 drawn and opened), provision.ts (the making of a workspace, every right read
+                 back), check.ts and admin.ts (`admin workspace new | list | check`), roles.ts
+                 (the image's roles over a control database)
   errors.ts      the base class of errors that cross a boundary, with their stable code
   version.ts     what the process calls itself
 web/             the default UI: one page that mounts the package's composition, built by Vite into
@@ -233,6 +245,7 @@ web/             the default UI: one page that mounts the package's composition,
                  repository's trademark policy and not under the code's license (ADR-0013), and its Korean face
                  from the pretendard package, bundled by the build in subsets
 migrations/      generated SQL and its journal, committed, shipped inside the image
+drizzle-control/ the same for the control database of several workspaces (ADR-0363), a set of its own
 ```
 
 ## Rules
@@ -297,6 +310,13 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   granting one signed in already, taking it back, and refusing to take the last person who administers away; a grant taken back that lets nobody in; a login the organization let in made an administrator by its grant; and `ADMINS` listed once, whatever the restarts.
 - `src/roles/units.int.test.ts` builds two units of the `api` role and two of the `worker` role in one process, each over a database of its own ([ADR-0360](../../docs/adr/workspaces.md)):
   both answer from their own database, one is closed while the other serves, and the server holds no session at the closed one's database.
+- `src/tenancy/provision.int.test.ts` makes workspaces at a real server as a control database's role that is no superuser ([ADR-0364](../../docs/adr/workspaces.md)):
+  the role and the database under one name drawn at random, every right read by the server's superuser, the role of one workspace refused at another's database and at the control database, as is a role it makes itself;
+  a making that stops, left `making` and finished by the same words; a server it is refused at; and the words `admin workspace list` and `check`, the check finding each thing undone.
+  `src/tenancy/registry.int.test.ts` covers the registry a process holds: by host, on a change told, on its timer, the host that names nobody, and the control database away and back;
+  `src/tenancy/host.test.ts` the host a request names, and `src/tenancy/admin.test.ts` the operator's words, each with what a stranger could write; `src/tenancy/roles.int.test.ts` the image's roles over a control database.
+- `src/db/control/control.int.test.ts` covers the control database ([ADR-0363](../../docs/adr/workspaces.md)): its own migrations and their lock, a board's database refused, the record no row of which is changed or removed, and the rotation of what it keeps sealed;
+  `src/config/workspaces.test.ts` the configuration of the mode, one database or a control database and never both, and a single console read as before.
 - `src/roles/migrate.int.test.ts` covers the `migrate` role with a plugin in the image, and `src/roles/reseal.int.test.ts` a console while its secret is rotated ([ADR-0127](../../docs/adr/deploy.md)).
 - `src/pack-notes.int.test.ts` covers the notes on the pack and who keeps it ([ADR-0178](../../docs/adr/skills.md)): a note left by a person, through an agent and for a job no skill fit, telling nobody; who reads everyone's and who their own, and that a project is named only to whoever may see it;
   the keeper named by an administrator alone; a note closed once, and taken back by its author; the round's wake by a clock the test moves:
@@ -336,6 +356,19 @@ Integration tests (`*.int.test.ts`) create a database per test file and drop it 
 It is copied from a template, which the first file to need it makes with the real migrations, once for each set of them (`src/db/testing.ts`); a test of the migrations themselves asks for one that is `empty`.
 They connect to `postgres-tests` of the compose file, a server held in memory on 5434, unless `TEST_DATABASE_URL` points elsewhere, and they fail, not skip, when no server answers.
 Any PostgreSQL 18 whose user may make databases and roles serves; on one with a disk the drop of each database waits for it.
+
+The control database of a deployment that holds several workspaces ([ADR-0363](../../docs/adr/workspaces.md)) has a schema and a set of migrations of its own: `src/db/control/schema.ts`, generated into `drizzle-control/` with its own journal.
+
+```sh
+# edit src/db/control/schema.ts, then:
+pnpm --filter @skillcdn/console-app run generate:control --name <what-changed>
+pnpm exec biome format --write apps/console/drizzle-control         # the generator ends its JSON without a line break
+```
+
+The generator knows no trigger: the one that keeps the operator's record written once is written by hand at the end of the migration that makes the table, and a migration that makes the table again carries it again.
+The two sets never meet: each has its own table of what was applied and its own lock, and `migrate` applies the control database's where the deployment names one.
+A test file of a deployment that holds several workspaces starts from `deploymentOf` or `workspacesOf` (`src/testing/workspaces.ts`): a control database of the file's own under a role that is no superuser, the workspaces made as the operator's word makes them, and every role and database taken away at the end.
+Making a workspace runs every migration of the board, some seconds each: a file makes as few as it needs.
 
 ## Data model
 
@@ -647,3 +680,21 @@ How it behaves:
 - **The workspace** is found when first needed, by any role, and kept; a failure to find it is not kept, so a request that comes before the database is reachable fails on its own and the next asks again.
 
 Not here yet: the job queue's own schema, which arrives with the first job.
+
+### The control database
+
+Where a deployment holds several workspaces ([ADR-0363](../../docs/adr/workspaces.md)), a second database keeps the three tables below and no table of the board's; each workspace's own database holds the model above, whole.
+
+| Table | What a row is | Keys and indexes |
+|---|---|---|
+| `workspaces` | A workspace of the deployment: its short name (`slug`), what its board is called, the `host` it answers at, where its database is and what opens it, its `state` and how far its schema is. | unique `slug`, `host`, `database_name` |
+| `operator_audit` | What an operator did: the act, the workspace it was done to, how it ended (`done`, `refused`, `failed`) and names and counts of it (`detail`). Written once. | `(at)`, `(workspace_id, at)` |
+| `meta` | A fact of the deployment by its key: the board's schema a rollout is bringing every workspace to (`schema_target`). | `key` |
+
+- `workspaces`: `database_name` is the workspace's database and the role that owns it, one name for both, `cw_` and sixteen hexadecimal digits drawn at random ([ADR-0364](../../docs/adr/workspaces.md)).
+  `database_password_sealed` is the role's password and `secret_sealed` the workspace's own secret, each sealed under the deployment's secret for a purpose of its own; `secret_previous_sealed` is the one it had before while a rotation of its own lasts, and `database_url_sealed` the whole address of a database kept elsewhere, which nothing writes yet.
+  `blob_prefix` is what every key of its files begins with in the bucket, `w/` and its id.
+  `state` is `making` until everything of it was made and read back, then `active`; `suspended` and `deleting` are set by nothing yet.
+  `schema_version` and `migrated_at` are the board's migration last applied to its database.
+- `operator_audit`: a trigger refuses every update, delete and truncate, its owner's and a superuser's alike.
+  `workspace_id` references nothing, since the record outlives its workspace; `operator_id` is null for an act run from the image's `admin` role; `detail` never holds a secret or a login.

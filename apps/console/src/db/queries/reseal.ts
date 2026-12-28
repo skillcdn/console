@@ -33,9 +33,9 @@ export const SEALED_KINDS = [
 
 export type SealedKind = (typeof SEALED_KINDS)[number];
 
-/** What the step found of one kind. */
-export interface ResealCount {
-  readonly kind: SealedKind;
+/** What the step found of one kind: of the board's, or of another database's own kinds (ADR-0363). */
+export interface ResealCount<Kind extends string = SealedKind> {
+  readonly kind: Kind;
   /** How many values of the kind there are. */
   readonly values: number;
   /** How many the step sealed again under the current secret. */
@@ -54,16 +54,17 @@ const PASSES = 3;
 /**
  * One table's sealed values: a page of them after a key, in the key's order, and one written
  * again where it still is what was read, so that a value set meanwhile is never written over.
+ * `Handle` is the database the table is in: the board's, unless said.
  */
-export interface SealedStore<Key> {
-  readonly kind: SealedKind;
+export interface SealedStore<Key, Handle = Drizzle, Kind extends string = SealedKind> {
+  readonly kind: Kind;
   readonly purpose: SealPurpose;
   page(
-    db: Drizzle,
+    db: Handle,
     after: Key | undefined,
     limit: number,
   ): Promise<{ readonly key: Key; readonly sealed: string }[]>;
-  write(db: Drizzle, key: Key, was: string, next: string): Promise<boolean>;
+  write(db: Handle, key: Key, was: string, next: string): Promise<boolean>;
 }
 
 const workspaceTokens: SealedStore<string> = {
@@ -375,10 +376,10 @@ const directoryGrants: SealedStore<readonly [string, string]> = {
 };
 
 /** Reads one kind through, page by page, and writes again what only the secret before opens. */
-async function pass<Key>(
-  db: Drizzle,
+async function pass<Key, Handle, Kind extends string>(
+  db: Handle,
   rotation: Rotation,
-  store: SealedStore<Key>,
+  store: SealedStore<Key, Handle, Kind>,
   limit: number,
 ): Promise<{ values: number; resealed: number; unopened: number; missed: number }> {
   const found = { values: 0, resealed: 0, unopened: 0, missed: 0 };
@@ -412,12 +413,12 @@ async function pass<Key>(
  * One kind, read through and read again while a value changed under the step, a bounded number
  * of times: what is still under the secret before then is `left`, for the next run.
  */
-export async function resealKind<Key>(
-  db: Drizzle,
+export async function resealKind<Key, Handle = Drizzle, Kind extends string = SealedKind>(
+  db: Handle,
   rotation: Rotation,
-  store: SealedStore<Key>,
+  store: SealedStore<Key, Handle, Kind>,
   limit = PAGE,
-): Promise<ResealCount> {
+): Promise<ResealCount<Kind>> {
   let resealed = 0;
   for (let turn = 1; ; turn += 1) {
     const found = await pass(db, rotation, store, limit);

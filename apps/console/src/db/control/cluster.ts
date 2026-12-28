@@ -1,0 +1,335 @@
+import { type Name, type SQL, sql } from "drizzle-orm";
+import { type ControlDatabase, controlDrizzleOf } from "./client.js";
+
+// What the control database's role reads and makes of the server it is on (ADR-0364): a role and
+// a database a workspace, and what each role may reach, read from the catalogue. Every statement
+// that makes or closes something here brings it to what it must be, whoever ran it last; whether
+// it took is never read from the statement, which only warns of a grant or a revoke it could not
+// make, but from the catalogue after it, by whoever called.
+
+/**
+ * The name a workspace's database and its role carry: drawn at random, so that it says nothing of
+ * whose it is. The one shape that is ever written into a statement as a name: nothing a person
+ * typed becomes one.
+ */
+export const WORKSPACE_DATABASE_NAME = /^cw_[0-9a-f]{16}$/;
+
+/** What PostgreSQL keeps of a password (`scramVerifier`), the one shape written into a statement as a literal. */
+const VERIFIER =
+  /^SCRAM-SHA-256\$\d{1,7}:[A-Za-z0-9+/=]{1,64}\$[A-Za-z0-9+/=]{1,64}:[A-Za-z0-9+/=]{1,64}$/;
+
+/** The oldest server a `createrole` role is held on to the roles it made itself: the separation rests on it. */
+export const MIN_SERVER_VERSION = 160_000;
+
+function named(name: string): Name {
+  if (!WORKSPACE_DATABASE_NAME.test(name)) {
+    throw new TypeError("not the name of a workspace's database");
+  }
+  return sql.identifier(name);
+}
+
+/**
+ * What the server refused a statement of this file with: its own code and words, and nothing of
+ * the statement. The ORM's error quotes the statement whole, in its message and in its stack,
+ * and one of them carries what the server keeps of a password; whatever is thrown here goes on
+ * to a log and to an operator's terminal. Nothing of what was thrown is kept as its cause.
+ */
+export class ClusterRefusal extends Error {
+  /** The server's own code, `42501` where the role lacks a right, where it gave one. */
+  readonly sqlState: string | undefined;
+
+  constructor(doing: string, sqlState: string | undefined, words: string | undefined) {
+    super(
+      `${doing}: the database answered ${sqlState ?? "without a code"}${words === undefined ? "" : `, ${words}`}`,
+    );
+    this.name = "ClusterRefusal";
+    this.sqlState = sqlState;
+  }
+}
+
+/** Runs a statement that makes or closes something, and says a refusal without the statement. */
+async function made<T>(doing: string, run: () => Promise<T>, hidden?: string): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof ClusterRefusal) {
+      throw error;
+    }
+    let driver: unknown = error;
+    for (let depth = 0; depth < 4; depth += 1) {
+      const cause =
+        typeof driver === "object" && driver !== null && "cause" in driver
+          ? driver.cause
+          : undefined;
+      if (typeof cause !== "object" || cause === null) {
+        break;
+      }
+      driver = cause;
+    }
+    // The ORM's error with nothing beneath it says nothing: its message is the statement.
+    const told =
+      driver === error && error instanceof Error && "query" in error ? undefined : driver;
+    const field = (key: string): string | undefined => {
+      const value =
+        typeof told === "object" && told !== null
+          ? (told as Readonly<Record<string, unknown>>)[key]
+          : undefined;
+      if (typeof value !== "string" || value.length === 0) {
+        return undefined;
+      }
+      return (hidden === undefined ? value : value.replaceAll(hidden, "[password]")).slice(0, 300);
+    };
+    throw new ClusterRefusal(doing, field("code"), field("message"));
+  }
+}
+
+/** A list of names as one array of text, for a statement that asks about several. */
+const namesOf = (names: readonly string[]): SQL =>
+  sql`array[${sql.join(
+    names.map((name) => sql`${name}`),
+    sql`, `,
+  )}]::text[]`;
+
+/** The server, and who the control database's role is on it. */
+export interface ControlServer {
+  /** The server's version as one number, `180007` for 18.7. */
+  readonly version: number;
+  /** The control database's own name, and the role signed in to it. */
+  readonly database: string;
+  readonly user: string;
+  readonly superuser: boolean;
+  readonly createdb: boolean;
+  readonly createrole: boolean;
+}
+
+export async function readControlServer(control: ControlDatabase): Promise<ControlServer> {
+  const { rows } = await controlDrizzleOf(control).execute<{
+    version: number;
+    database: string;
+    user: string;
+    superuser: boolean;
+    createdb: boolean;
+    createrole: boolean;
+  }>(
+    sql`select current_setting('server_version_num')::int as version, current_database() as database, current_user as user, r.rolsuper as superuser, r.rolcreatedb as createdb, r.rolcreaterole as createrole from pg_roles r where r.rolname = current_user`,
+  );
+  const [server] = rows;
+  if (server === undefined) {
+    throw new Error("the control database did not say who its role is");
+  }
+  return server;
+}
+
+/** A role as the catalogue has it. */
+export interface RoleRights {
+  readonly name: string;
+  readonly superuser: boolean;
+  readonly createdb: boolean;
+  readonly createrole: boolean;
+  readonly replication: boolean;
+  readonly bypassrls: boolean;
+  readonly canLogin: boolean;
+  /** `-1` for no limit. */
+  readonly connectionLimit: number;
+  /** The roles it is a member of, whatever the membership lets it do: one it made itself is among them. */
+  readonly memberOf: readonly string[];
+  /**
+   * Those it is a member of, itself or through another, that hold what no workspace's role may:
+   * a superuser, a maker of databases, a replicator, one that passes row security, a role the
+   * server predefines, the control database's own, or another workspace's.
+   */
+  readonly reaches: readonly string[];
+  /** The roles that may become it (`set role`), which is how its database's owner is acted for. */
+  readonly setBy: readonly string[];
+}
+
+/** The roles named that are there, as the catalogue has them. */
+export async function readRoles(
+  control: ControlDatabase,
+  names: readonly string[],
+): Promise<Map<string, RoleRights>> {
+  const { rows } = await controlDrizzleOf(control).execute<{
+    name: string;
+    superuser: boolean;
+    createdb: boolean;
+    createrole: boolean;
+    replication: boolean;
+    bypassrls: boolean;
+    can_login: boolean;
+    connection_limit: number;
+    member_of: string[];
+    reaches: string[];
+    set_by: string[];
+  }>(
+    sql`select r.rolname as name, r.rolsuper as superuser, r.rolcreatedb as createdb, r.rolcreaterole as createrole, r.rolreplication as replication, r.rolbypassrls as bypassrls, r.rolcanlogin as can_login, r.rolconnlimit as connection_limit, array(select g.rolname::text from pg_auth_members m join pg_roles g on g.oid = m.roleid where m.member = r.oid order by 1) as member_of, array(with recursive above(roleid) as (select m.roleid from pg_auth_members m where m.member = r.oid union select m.roleid from pg_auth_members m join above on m.member = above.roleid) select g.rolname::text from above join pg_roles g on g.oid = above.roleid where g.oid <> r.oid and (g.rolsuper or g.rolcreatedb or g.rolreplication or g.rolbypassrls or g.rolname = current_user or g.rolname ~ '^pg_' or g.rolname ~ ${WORKSPACE_DATABASE_NAME.source}) order by 1) as reaches, array(select distinct g.rolname::text from pg_auth_members m join pg_roles g on g.oid = m.member where m.roleid = r.oid and m.set_option order by 1) as set_by from pg_roles r where r.rolname = any(${namesOf(names)})`,
+  );
+  return new Map(
+    rows.map((row) => [
+      row.name,
+      {
+        name: row.name,
+        superuser: row.superuser,
+        createdb: row.createdb,
+        createrole: row.createrole,
+        replication: row.replication,
+        bypassrls: row.bypassrls,
+        canLogin: row.can_login,
+        connectionLimit: row.connection_limit,
+        memberOf: row.member_of,
+        reaches: row.reaches,
+        setBy: row.set_by,
+      },
+    ]),
+  );
+}
+
+/** A database as the catalogue has it. */
+export interface DatabaseRights {
+  readonly name: string;
+  readonly owner: string;
+  /** Whether anyone may connect at all: a database being made is closed to everyone until `PUBLIC` is. */
+  readonly allowsConnections: boolean;
+  readonly template: boolean;
+  /** Whether every role of the server may connect, which is how a database is made: `PUBLIC` holds `CONNECT`. */
+  readonly publicConnects: boolean;
+}
+
+/** Every database of the server, as the catalogue has it: any role reads their names, and what `PUBLIC` holds on each. */
+export async function readDatabases(
+  control: ControlDatabase,
+): Promise<Map<string, DatabaseRights>> {
+  const { rows } = await controlDrizzleOf(control).execute<{
+    name: string;
+    owner: string;
+    allows_connections: boolean;
+    template: boolean;
+    public_connects: boolean;
+  }>(
+    sql`select d.datname as name, pg_get_userbyid(d.datdba) as owner, d.datallowconn as allows_connections, d.datistemplate as template, exists (select 1 from aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a where a.grantee = 0 and a.privilege_type = 'CONNECT') as public_connects from pg_database d order by 1`,
+  );
+  return new Map(
+    rows.map((row) => [
+      row.name,
+      {
+        name: row.name,
+        owner: row.owner,
+        allowsConnections: row.allows_connections,
+        template: row.template,
+        publicConnects: row.public_connects,
+      },
+    ]),
+  );
+}
+
+/**
+ * Which of the roles may connect to which of the databases, by whatever gives it: its own grant,
+ * a role it is a member of, `PUBLIC`, or owning the database. A role or a database that is not
+ * there is in no pair.
+ */
+export async function readConnects(
+  control: ControlDatabase,
+  roles: readonly string[],
+  databases: readonly string[],
+): Promise<{ readonly role: string; readonly database: string }[]> {
+  const { rows } = await controlDrizzleOf(control).execute<{ role: string; database: string }>(
+    sql`select r.rolname as role, d.datname as database from pg_roles r cross join pg_database d where r.rolname = any(${namesOf(roles)}) and d.datname = any(${namesOf(databases)}) and has_database_privilege(r.oid, d.oid, 'CONNECT') order by 1, 2`,
+  );
+  return rows;
+}
+
+/**
+ * Takes `CONNECT` on the control database from `PUBLIC`, which only its owner can: a workspace's
+ * role, as every role of the server, could otherwise open it. Whether it took is read from
+ * `readDatabases`.
+ */
+export async function closeControlDatabase(control: ControlDatabase): Promise<void> {
+  const db = controlDrizzleOf(control);
+  const { database } = await readControlServer(control);
+  await made("the control database could not be closed to every role", () =>
+    db.execute(sql`revoke connect on database ${sql.identifier(database)} from public`),
+  );
+}
+
+/**
+ * Makes a workspace's role, or brings the one there to its password and its limit: one that
+ * signs in, makes no database, is held to `connections` sessions at once, and may make roles,
+ * which on a server of `MIN_SERVER_VERSION` or later lets it manage those it made and no other.
+ * `verifier` is what the server keeps of the password, never the password: a server that logs
+ * its statements writes this one down whole.
+ */
+export async function makeWorkspaceRole(
+  control: ControlDatabase,
+  role: { readonly name: string; readonly verifier: string; readonly connections: number },
+): Promise<void> {
+  if (!VERIFIER.test(role.verifier)) {
+    throw new TypeError("not a password as the server keeps one");
+  }
+  if (!Number.isInteger(role.connections) || role.connections < 1) {
+    throw new TypeError("not a number of connections");
+  }
+  const db = controlDrizzleOf(control);
+  const limit = sql.raw(String(role.connections));
+  const password = sql.raw(`'${role.verifier}'`);
+  const there = (await readRoles(control, [role.name])).has(role.name);
+  // A role that is no superuser may not name the powers it does not hold on a role that is
+  // there, even to take them away: what the role holds is read back instead.
+  await made(
+    there ? "the workspace's role could not be changed" : "the workspace's role could not be made",
+    () =>
+      db.execute(
+        there
+          ? sql`alter role ${named(role.name)} with login connection limit ${limit} password ${password}`
+          : sql`create role ${named(role.name)} with login nosuperuser nocreatedb createrole noreplication nobypassrls connection limit ${limit} password ${password}`,
+      ),
+    role.verifier,
+  );
+}
+
+/**
+ * Makes a workspace's database, owned by its role and closed to `PUBLIC`, or brings the one there
+ * to that. It is made closed to everyone and opened only once `PUBLIC` holds nothing on it, so
+ * that no role of the server ever finds it open; only its owner may close it, so the control
+ * database's role acts as the owner for those statements and gives that up again at the end. A
+ * database of the name that another role owns is left as it is: `readDatabases` says so.
+ */
+export async function makeWorkspaceDatabase(control: ControlDatabase, name: string): Promise<void> {
+  const db = controlDrizzleOf(control);
+  const role = named(name);
+  // Whoever makes a database for another role, or acts as it, must be able to become it.
+  await made("the control database's role could not act for the workspace's", () =>
+    db.execute(sql`grant ${role} to current_user with set true, inherit false`),
+  );
+  let failed = false;
+  try {
+    const there = (await readDatabases(control)).get(name);
+    if (there === undefined) {
+      await made("the workspace's database could not be made", () =>
+        db.execute(sql`create database ${role} owner ${role} allow_connections false`),
+      );
+    } else if (there.owner !== name) {
+      return;
+    }
+    await made("the workspace's database could not be closed to every role", () =>
+      db.transaction(async (tx) => {
+        await tx.execute(sql`set local role ${role}`);
+        // Everything `PUBLIC` holds on it, not `CONNECT` alone: a role its owner lets in later
+        // then holds what the owner gave it, and nothing by being a role of the server.
+        await tx.execute(sql`revoke all on database ${role} from public`);
+        await tx.execute(sql`alter database ${role} allow_connections true`);
+      }),
+    );
+  } catch (error) {
+    failed = true;
+    throw error;
+  } finally {
+    // What stopped the making is what is said, and not a failure to give the role up after it:
+    // whether it was given up is read back all the same (`RoleRights.setBy`).
+    await made("the control database's role could not give the workspace's up", () =>
+      db.execute(sql`revoke ${role} from current_user`),
+    ).catch((error: unknown) => {
+      if (!failed) {
+        throw error;
+      }
+    });
+  }
+}

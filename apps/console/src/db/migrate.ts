@@ -28,10 +28,14 @@ interface Journal {
   readonly entries: readonly { readonly tag: string; readonly when: number }[];
 }
 
-function latestMigration(): { tag: string; when: number } | undefined {
-  const journal: Journal = JSON.parse(
-    readFileSync(`${MIGRATIONS_FOLDER}/meta/_journal.json`, "utf8"),
-  );
+/**
+ * The last migration this build ships: of the board's schema, or of the set in another folder,
+ * the control database's (ADR-0363).
+ */
+export function latestMigration(
+  folder: string = MIGRATIONS_FOLDER,
+): { tag: string; when: number } | undefined {
+  const journal: Journal = JSON.parse(readFileSync(`${folder}/meta/_journal.json`, "utf8"));
   return journal.entries.at(-1);
 }
 
@@ -77,6 +81,11 @@ export interface LockWait {
   readonly onWait?: ((holder: string | undefined) => void) | undefined;
   /** Ends the wait at once, with the signal's own reason. */
   readonly signal?: AbortSignal | undefined;
+  /**
+   * The lock's number, where it is not the board's migrations': the control database's set has
+   * one of its own (ADR-0363), so that neither run waits for the other.
+   */
+  readonly key?: number | undefined;
 }
 
 /**
@@ -90,36 +99,42 @@ export interface LockWait {
  */
 export async function takeMigrationLock(
   client: Client,
-  { waitMs = MIGRATION_LOCK_WAIT_MS, since = Date.now(), onWait, signal }: LockWait = {},
+  {
+    waitMs = MIGRATION_LOCK_WAIT_MS,
+    since = Date.now(),
+    onWait,
+    signal,
+    key = MIGRATION_LOCK_KEY,
+  }: LockWait = {},
 ): Promise<void> {
   for (let waits = false; ; waits = true) {
     signal?.throwIfAborted();
     const { rows } = await client.query<{ locked: boolean }>(
       "select pg_try_advisory_lock($1) as locked",
-      [MIGRATION_LOCK_KEY],
+      [key],
     );
     if (rows[0]?.locked === true) {
       return;
     }
     if (Date.now() - since >= waitMs) {
-      const holder = await lockHolder(client);
+      const holder = await lockHolder(client, key);
       throw new MigrationLockHeldError(
         `another run of the migrations held their lock for more than ${waitMs / 1000} s: ${holder === undefined ? "it ended just now, so try again" : `${holder}; try again once it has ended`}`,
       );
     }
     if (!waits) {
-      onWait?.(await lockHolder(client));
+      onWait?.(await lockHolder(client, key));
     }
     await sleep(MIGRATION_LOCK_RETRY_MS, undefined, { signal });
   }
 }
 
 /** Who holds the migrations' lock, for whoever reads why a run gave up: what to wait for, or to end. */
-async function lockHolder(client: Client): Promise<string | undefined> {
+async function lockHolder(client: Client, key: number): Promise<string | undefined> {
   // A lock of one number lies in the catalog as its two halves, the higher one zero here.
   const { rows } = await client.query<{ pid: number; name: string; since: Date | null }>(
     "select a.pid, a.application_name as name, a.backend_start as since from pg_locks l join pg_stat_activity a on a.pid = l.pid where l.locktype = 'advisory' and l.granted and l.classid = 0 and l.objid = $1 and l.objsubid = 1 and l.database = (select oid from pg_database where datname = current_database())",
-    [MIGRATION_LOCK_KEY],
+    [key],
   );
   const [holder] = rows;
   return holder === undefined

@@ -1,0 +1,434 @@
+import { randomBytes } from "node:crypto";
+import { hostOfLogin } from "@skillcdn/console/api";
+import type { WorkspacesConfig } from "../config/config.js";
+import { createDatabase } from "../db/client.js";
+import { recordOperatorAct } from "../db/control/audit.js";
+import type { ControlDatabase } from "../db/control/client.js";
+import {
+  ClusterRefusal,
+  closeControlDatabase,
+  type DatabaseRights,
+  MIN_SERVER_VERSION,
+  makeWorkspaceDatabase,
+  makeWorkspaceRole,
+  type RoleRights,
+  readConnects,
+  readControlServer,
+  readDatabases,
+  readRoles,
+} from "../db/control/cluster.js";
+import {
+  findWorkspaceRow,
+  insertWorkspaceRow,
+  listWorkspaceRows,
+  markWorkspaceMade,
+  newWorkspaceId,
+  reviseUnmadeWorkspace,
+  type WorkspaceRow,
+} from "../db/control/workspaces.js";
+import { migrateDatabase } from "../db/migrate.js";
+import { grantAdministrator } from "../db/queries/admins.js";
+import { ensureWorkspace } from "../db/queries/workspaces.js";
+import { scramVerifier } from "../plugins/sql.js";
+import { APP_NAME } from "../version.js";
+import {
+  drawWorkspaceKeys,
+  openDatabasePassword,
+  type Random,
+  workspaceDatabaseUrl,
+} from "./keys.js";
+
+// The making of a workspace (ADR-0364): a role and a database of its own at the control
+// database's server, carrying one name drawn at random, the database closed to every other role
+// of the server, the board's schema in it, and its first administrator listed. Nothing is taken
+// for done because its statement passed: PostgreSQL only warns of a grant or a revoke it could
+// not make, so every right is read back from the catalogue, and a workspace stays `making`, and
+// is served to nobody, until all of it holds. A run that stopped anywhere is finished by running
+// it again: every step brings a thing to what it must be, whoever ran it last.
+
+/** What a workspace is asked to be made with; each already read at the edge (`tenancy/admin.ts`). */
+export interface NewWorkspace {
+  /** What an operator calls it by. */
+  readonly slug: string;
+  /** What its board is called. */
+  readonly name: string;
+  /** The host its requests come to, as `workspaceHostOf` writes one. */
+  readonly host: string;
+  /** Its first administrator: a login at the git host, or an address at Google. */
+  readonly administrator: string;
+}
+
+/** Where the making stood when it stopped. */
+export type ProvisionStep =
+  "server" | "control" | "row" | "role" | "database" | "schema" | "administrator" | "separation";
+
+export type Provisioned =
+  | {
+      readonly outcome: "made";
+      readonly workspace: WorkspaceRow;
+      /** Whether a run before this one had left it half made. */
+      readonly resumed: boolean;
+      /** Whether its administrator signed in before (`granted`, `already`), or is let in at the first sign-in (`listed`). */
+      readonly administrator: "granted" | "already" | "listed";
+    }
+  /** Nothing was made or changed: what was asked cannot be, or the server is not one to make it at. */
+  | { readonly outcome: "refused"; readonly step: ProvisionStep; readonly said: string }
+  /** It stopped at a step, and the workspace is `making`: the same words, run again, go on from there. */
+  | {
+      readonly outcome: "failed";
+      readonly step: ProvisionStep;
+      readonly said: string;
+      readonly workspaceId: string;
+    };
+
+export interface ProvisionOptions {
+  readonly config: WorkspacesConfig;
+  readonly control: ControlDatabase;
+  readonly now: Date;
+  /** Random bytes, for the name and the secrets; a test's own where it must know the name. */
+  readonly random?: Random | undefined;
+}
+
+/** The step a making stopped at, with what to say of it. */
+class Stopped extends Error {
+  readonly step: ProvisionStep;
+
+  constructor(step: ProvisionStep, said: string) {
+    super(said);
+    this.step = step;
+  }
+}
+
+/** A name of the catalogue as a statement an owner is handed writes it. */
+const quoted = (name: string): string => `"${name.replaceAll('"', '""')}"`;
+
+/**
+ * What must hold of a workspace's role, or what does not. One just made is a member of nothing;
+ * one that has served may have made roles of its own, and is a member of those, which reach no
+ * further than it does: what is read of it then is that it reaches no role that holds more.
+ */
+function roleAmiss(
+  role: RoleRights | undefined,
+  connections: number,
+  fresh: boolean,
+): string | undefined {
+  if (role === undefined) {
+    return "its role is not there";
+  }
+  const amiss = [
+    role.canLogin ? undefined : "may not sign in",
+    role.superuser ? "is a superuser" : undefined,
+    role.createdb ? "may make databases" : undefined,
+    role.replication ? "may replicate" : undefined,
+    role.bypassrls ? "passes row security" : undefined,
+    role.connectionLimit === connections
+      ? undefined
+      : `is held to ${role.connectionLimit} connections, not ${connections}`,
+    fresh && role.memberOf.length > 0
+      ? `is a member of ${role.memberOf.length} other roles`
+      : undefined,
+    role.reaches.length === 0
+      ? undefined
+      : `is a member of ${role.reaches.length} roles that hold more than it may`,
+  ].filter((one) => one !== undefined);
+  return amiss.length === 0 ? undefined : `its role ${amiss.join(", ")}`;
+}
+
+/** What must hold of a workspace's database, or what does not. */
+function databaseAmiss(database: DatabaseRights | undefined, name: string): string | undefined {
+  if (database === undefined) {
+    return "its database is not there";
+  }
+  const amiss = [
+    database.owner === name ? undefined : "is another role's",
+    database.publicConnects ? "is open to every role of the server" : undefined,
+    database.allowsConnections ? undefined : "takes no connection",
+    database.template ? "is a template" : undefined,
+  ].filter((one) => one !== undefined);
+  return amiss.length === 0 ? undefined : `its database ${amiss.join(", ")}`;
+}
+
+/**
+ * What a workspace's role and database must be at the server, read from the catalogue, or what
+ * is not: for the making, and for the check an operator runs over all of them.
+ */
+export async function workspaceAmiss(
+  control: ControlDatabase,
+  name: string,
+  connections: number,
+  /** Whether it is being made, and its role has made nothing yet. */
+  fresh = false,
+): Promise<string[]> {
+  const role = (await readRoles(control, [name])).get(name);
+  const database = (await readDatabases(control)).get(name);
+  return [
+    roleAmiss(role, connections, fresh),
+    // Whoever may become the role acts as the owner of its database.
+    role !== undefined && role.setBy.length > 0
+      ? `${role.setBy.length} other roles may act as its role`
+      : undefined,
+    databaseAmiss(database, name),
+  ].filter((one) => one !== undefined);
+}
+
+/**
+ * Who may connect where they must not, among the workspaces the registry names: a workspace's
+ * role at the control database or at another's database. Each pair is a breach of the
+ * separation, whatever gave it.
+ */
+export async function strayConnects(
+  control: ControlDatabase,
+  controlDatabase: string,
+  names: readonly string[],
+): Promise<{ readonly role: string; readonly database: string }[]> {
+  if (names.length === 0) {
+    return [];
+  }
+  const pairs = await readConnects(control, names, [controlDatabase, ...names]);
+  return pairs.filter((pair) => pair.role !== pair.database);
+}
+
+/**
+ * Closes the control database to every role of the server but its own, where it is not closed,
+ * and answers what its owner runs where this role could not: a workspace's role, as every role,
+ * could otherwise open the registry of all of them.
+ */
+export async function controlClosed(
+  control: ControlDatabase,
+): Promise<{ readonly closed: true } | { readonly closed: false; readonly said: string }> {
+  const server = await readControlServer(control);
+  const open = async (): Promise<boolean> =>
+    (await readDatabases(control)).get(server.database)?.publicConnects !== false;
+  if (await open()) {
+    await closeControlDatabase(control);
+    if (await open()) {
+      return {
+        closed: false,
+        said: `the control database is open to every role of the server, and its own role may not close it: have its owner run: grant connect on database ${quoted(server.database)} to ${quoted(server.user)}; revoke connect on database ${quoted(server.database)} from public`,
+      };
+    }
+  }
+  return { closed: true };
+}
+
+/** The words of whatever stopped a step, never a statement: the database's own, or the error's. */
+function wordsOf(error: unknown): string {
+  if (error instanceof Stopped || error instanceof ClusterRefusal) {
+    return error.message;
+  }
+  // An error of the driver's carries the server's code and words; the ORM's quotes its statement.
+  for (let at: unknown = error, depth = 0; depth < 4; depth += 1) {
+    if (typeof at !== "object" || at === null) {
+      break;
+    }
+    if ("code" in at && typeof at.code === "string" && at instanceof Error && !("query" in at)) {
+      return `${at.code}, ${at.message.slice(0, 300)}`;
+    }
+    at = "cause" in at ? at.cause : undefined;
+  }
+  return error instanceof Error && !("query" in error)
+    ? error.message.slice(0, 300)
+    : "a statement failed";
+}
+
+/**
+ * Makes a workspace, or goes on making one a run before left `making`. Answers what came of it,
+ * and writes it to the operator's record either way.
+ */
+export async function provisionWorkspace(
+  options: ProvisionOptions,
+  asked: NewWorkspace,
+): Promise<Provisioned> {
+  const { config, control, now } = options;
+  const random = options.random ?? randomBytes;
+  const record = async (
+    outcome: "done" | "refused" | "failed",
+    workspaceId: string | undefined,
+    detail: Record<string, unknown>,
+  ): Promise<void> => {
+    await recordOperatorAct(control, {
+      act: "workspace new",
+      workspaceId,
+      outcome,
+      detail: { slug: asked.slug, host: asked.host, ...detail },
+      now,
+    });
+  };
+  const refused = async (step: ProvisionStep, said: string): Promise<Provisioned> => {
+    await record("refused", undefined, { step });
+    return { outcome: "refused", step, said };
+  };
+
+  // The server first: nothing is made at one the separation does not hold at.
+  const server = await readControlServer(control);
+  if (server.version < MIN_SERVER_VERSION) {
+    return refused(
+      "server",
+      "several workspaces need PostgreSQL 16 or later: on an older server a role that may make roles may change any other, and a workspace's role may make its own",
+    );
+  }
+  if (!server.superuser && !(server.createdb && server.createrole)) {
+    return refused(
+      "server",
+      `the control database's role may not make ${server.createrole ? "databases" : server.createdb ? "roles" : "roles and databases"}: have a superuser run: alter role ${quoted(server.user)} createdb createrole`,
+    );
+  }
+  const closed = await controlClosed(control);
+  if (!closed.closed) {
+    return refused("control", closed.said);
+  }
+
+  // Its row: found half made, or written now, before anything is made at the server, so that
+  // what a run leaves behind always has a row that says whose it is.
+  let row = await findWorkspaceRow(control, { slug: asked.slug });
+  const resumed = row !== undefined;
+  let password: string | undefined;
+  if (row === undefined) {
+    const keys = drawWorkspaceKeys(config, random);
+    const id = await newWorkspaceId(control);
+    const inserted = await insertWorkspaceRow(control, {
+      id,
+      slug: asked.slug,
+      name: asked.name,
+      host: asked.host,
+      // Drawn, never made of what was asked: a name at the server says nothing of whose it is.
+      databaseName: `cw_${random(8).toString("hex")}`,
+      databasePasswordSealed: keys.databasePasswordSealed,
+      secretSealed: keys.secretSealed,
+      blobPrefix: `w/${id}/`,
+      now,
+    });
+    if (inserted !== "inserted") {
+      return refused(
+        "row",
+        inserted === "slug_taken"
+          ? `a workspace is called ${asked.slug} already`
+          : `${asked.host} is another workspace's host`,
+      );
+    }
+    password = keys.databasePassword;
+    row = await findWorkspaceRow(control, { id });
+  } else if (row.state !== "making") {
+    return refused("row", `a workspace is called ${asked.slug} already, and it is ${row.state}`);
+  } else if (row.name !== asked.name || row.host !== asked.host) {
+    const revised = await reviseUnmadeWorkspace(control, row.id, {
+      name: asked.name,
+      host: asked.host,
+    });
+    if (revised !== "revised") {
+      return refused(
+        "row",
+        revised === "host_taken"
+          ? `${asked.host} is another workspace's host`
+          : `a workspace is called ${asked.slug} already`,
+      );
+    }
+    row = await findWorkspaceRow(control, { id: row.id });
+  }
+  if (row === undefined) {
+    throw new Error("the workspace's row is gone while it was being made");
+  }
+  const workspace = row;
+  const name = workspace.databaseName;
+
+  try {
+    password ??= openDatabasePassword(config, workspace);
+    if (password === undefined) {
+      throw new Stopped(
+        "row",
+        "what the control database keeps of its role's password does not open under the deployment's secret",
+      );
+    }
+    const opened = password;
+    const stop = (step: ProvisionStep, amiss: readonly string[]): void => {
+      if (amiss.length > 0) {
+        throw new Stopped(step, amiss.join("; "));
+      }
+    };
+    const at = async <T>(step: ProvisionStep, run: () => Promise<T>): Promise<T> => {
+      try {
+        return await run();
+      } catch (error) {
+        throw error instanceof Stopped ? error : new Stopped(step, wordsOf(error));
+      }
+    };
+
+    await at("role", async () => {
+      await makeWorkspaceRole(control, {
+        name,
+        verifier: scramVerifier(opened),
+        connections: config.control.connectionLimit,
+      });
+      const role = (await readRoles(control, [name])).get(name);
+      stop(
+        "role",
+        [roleAmiss(role, config.control.connectionLimit, true)].filter((one) => one !== undefined),
+      );
+    });
+    await at("database", async () => {
+      await makeWorkspaceDatabase(control, name);
+      stop("database", await workspaceAmiss(control, name, config.control.connectionLimit, true));
+    });
+    // As the workspace's own role, which is how every process will reach it: that it signs in
+    // with what the registry keeps, and may make its own schema, is proved by doing it.
+    const url = workspaceDatabaseUrl(config.control.url, name, opened);
+    const { latest } = await at("schema", () => migrateDatabase(url, { ca: config.database.ca }));
+    const administrator = await at("administrator", async () => {
+      const database = createDatabase({
+        connectionString: url,
+        ca: config.database.ca,
+        maxConnections: 1,
+        applicationName: `${APP_NAME}-admin`,
+      });
+      try {
+        const board = await ensureWorkspace(database, { name: workspace.name, now, rename: true });
+        const granted = await grantAdministrator(database, {
+          workspaceId: board.id,
+          host: hostOfLogin(asked.administrator),
+          login: asked.administrator,
+          now,
+        });
+        if (granted === "deactivated" || granted === "ambiguous") {
+          throw new Stopped(
+            "administrator",
+            granted === "deactivated"
+              ? `${asked.administrator} is deactivated in it`
+              : `two members of it carry ${asked.administrator}`,
+          );
+        }
+        return granted;
+      } finally {
+        await database.close();
+      }
+    });
+    await at("separation", async () => {
+      // Read once more, at the end: what the steps between could have undone is seen here.
+      stop("separation", await workspaceAmiss(control, name, config.control.connectionLimit, true));
+      const names = (await listWorkspaceRows(control)).map((one) => one.databaseName);
+      const stray = (await strayConnects(control, server.database, names)).filter(
+        (pair) => pair.role === name || pair.database === name,
+      );
+      stop(
+        "separation",
+        stray.map((pair) =>
+          pair.role === name
+            ? pair.database === server.database
+              ? "its role may connect to the control database"
+              : "its role may connect to another workspace's database"
+            : "another workspace's role may connect to its database",
+        ),
+      );
+    });
+    if (!(await markWorkspaceMade(control, workspace.id, { schemaVersion: latest, now }))) {
+      throw new Stopped("row", "another run made it, or took it away, meanwhile");
+    }
+    await record("done", workspace.id, { resumed, administrator });
+    const made = await findWorkspaceRow(control, { id: workspace.id });
+    return { outcome: "made", workspace: made ?? workspace, resumed, administrator };
+  } catch (error) {
+    const step = error instanceof Stopped ? error.step : "row";
+    const said = wordsOf(error);
+    await record("failed", workspace.id, { step, resumed, said });
+    return { outcome: "failed", step, said, workspaceId: workspace.id };
+  }
+}

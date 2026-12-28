@@ -1,0 +1,506 @@
+import { randomBytes } from "node:crypto";
+import process from "node:process";
+import { Client } from "pg";
+import { describe, expect, it } from "vitest";
+import { createDatabase } from "../db/client.js";
+import { listOperatorActs } from "../db/control/audit.js";
+import { WORKSPACE_DATABASE_NAME } from "../db/control/cluster.js";
+import { findWorkspaceRow, listWorkspaceRows } from "../db/control/workspaces.js";
+import { getSchemaStatus, latestMigration } from "../db/migrate.js";
+import { listAdministrators } from "../db/queries/admins.js";
+import { ensureWorkspace } from "../db/queries/workspaces.js";
+import { deploymentOf } from "../testing/workspaces.js";
+import { runWorkspaceAdmin } from "./admin.js";
+import { openWorkspaceKeys } from "./keys.js";
+import { provisionWorkspace } from "./provision.js";
+
+// The making of a workspace against a real server (ADR-0364), by a control database's role that
+// is no superuser, as a managed database's is none: what is made, that every right holds where
+// the catalogue is read by another, and that one workspace's role is refused wherever it is not
+// its own.
+
+const deployment = deploymentOf(process.env.TEST_DATABASE_URL);
+/** One whose role may make no database, and one whose role does not own its control database. */
+const weak = deploymentOf(process.env.TEST_DATABASE_URL, { createdb: false });
+const guest = deploymentOf(process.env.TEST_DATABASE_URL, { owner: false });
+const now = new Date("2026-12-28T09:00:00Z");
+/** A making runs every migration of the board, at a server every other test file works at. */
+const MAKING_MS = 120_000;
+
+/** What a connection as `url` is refused with, or nothing where it is let in. */
+async function refusalAt(url: string): Promise<string | undefined> {
+  const client = new Client({ connectionString: url, connectionTimeoutMillis: 5000 });
+  try {
+    await client.connect();
+    return undefined;
+  } catch (error) {
+    return typeof error === "object" && error !== null && "code" in error
+      ? String(error.code)
+      : "no code";
+  } finally {
+    await client.end().catch(() => {});
+  }
+}
+
+/** What a statement run as `url` is refused with, or nothing where it runs. */
+async function refusalOf(url: string, statement: string): Promise<string | undefined> {
+  const client = new Client({ connectionString: url });
+  await client.connect();
+  try {
+    await client.query(statement);
+    return undefined;
+  } catch (error) {
+    return typeof error === "object" && error !== null && "code" in error
+      ? String(error.code)
+      : "no code";
+  } finally {
+    await client.end();
+  }
+}
+
+/** The address of a database of the server, signed in as a workspace's role with what the registry keeps. */
+function addressOf(slugKeysUrl: string, database: string): string {
+  const url = new URL(slugKeysUrl);
+  url.pathname = `/${database}`;
+  return url.href;
+}
+
+describe("a workspace made by a role that is no superuser", () => {
+  it("is a role and a database of one name drawn at random, closed to every other role, with its schema and its administrator", {
+    timeout: MAKING_MS,
+  }, async () => {
+    const made = await provisionWorkspace(
+      { config: deployment.config, control: deployment.control, now },
+      {
+        slug: "acme",
+        name: "Acme Robotics",
+        host: "acme.console.example.com",
+        administrator: "ada",
+      },
+    );
+    expect(made).toMatchObject({ outcome: "made", resumed: false, administrator: "listed" });
+    if (made.outcome !== "made") {
+      return;
+    }
+    const row = made.workspace;
+    expect(row).toMatchObject({
+      slug: "acme",
+      name: "Acme Robotics",
+      host: "acme.console.example.com",
+      state: "active",
+      schemaVersion: latestMigration()?.tag,
+      blobPrefix: `w/${row.id}/`,
+      databaseUrlSealed: null,
+    });
+    // Nothing that was asked is in a name at the server.
+    expect(row.databaseName).toMatch(WORKSPACE_DATABASE_NAME);
+    expect(row.databaseName).not.toContain("acme");
+
+    // The catalogue, read by the server's superuser and not by the code that made it.
+    const { admin, controlRole, controlDatabase } = deployment;
+    const { rows: databases } = await admin.query(
+      "select pg_get_userbyid(d.datdba) as owner, d.datallowconn as open, exists (select 1 from aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a where a.grantee = 0) as public from pg_database d where d.datname = $1",
+      [row.databaseName],
+    );
+    expect(databases).toEqual([{ owner: row.databaseName, open: true, public: false }]);
+    const { rows: roles } = await admin.query(
+      "select rolsuper, rolcreatedb, rolreplication, rolbypassrls, rolcanlogin, rolconnlimit from pg_roles where rolname = $1",
+      [row.databaseName],
+    );
+    expect(roles).toEqual([
+      {
+        rolsuper: false,
+        rolcreatedb: false,
+        rolreplication: false,
+        rolbypassrls: false,
+        rolcanlogin: true,
+        rolconnlimit: deployment.config.control.connectionLimit,
+      },
+    ]);
+    // The role is a member of nothing, and whoever made it may not act as it nor inherits it.
+    const { rows: memberships } = await admin.query(
+      "select pg_get_userbyid(m.member) as member, m.set_option, m.inherit_option from pg_auth_members m where m.roleid = (select oid from pg_roles where rolname = $1) or m.member = (select oid from pg_roles where rolname = $1)",
+      [row.databaseName],
+    );
+    expect(memberships).toEqual([
+      { member: controlRole, set_option: false, inherit_option: false },
+    ]);
+    // The control database is closed to every role but its own.
+    const { rows: control } = await admin.query(
+      "select exists (select 1 from aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a where a.grantee = 0 and a.privilege_type = 'CONNECT') as public from pg_database d where d.datname = $1",
+      [controlDatabase],
+    );
+    expect(control).toEqual([{ public: false }]);
+
+    // What the registry keeps opens under the deployment's secret, and under no other.
+    expect(row.databasePasswordSealed).toMatch(/^v1\./);
+    expect(row.secretSealed).toMatch(/^v1\./);
+    const keys = openWorkspaceKeys(deployment.config, row);
+    expect(keys?.secret.length).toBeGreaterThanOrEqual(32);
+    expect(
+      openWorkspaceKeys(
+        deployment.configWith({ AUTH_SECRET: randomBytes(36).toString("base64url") }),
+        row,
+      ),
+    ).toBeUndefined();
+
+    // Its role signs in with it, to a board with this build's schema, its name and its administrator.
+    const board = createDatabase({ connectionString: keys?.databaseUrl ?? "", maxConnections: 1 });
+    try {
+      expect(await getSchemaStatus(board)).toMatchObject({ current: true });
+      const workspace = await ensureWorkspace(board, { name: "unused", now, rename: false });
+      expect(workspace.name).toBe("Acme Robotics");
+      expect(await listAdministrators(board, workspace.id)).toEqual({
+        people: [],
+        waiting: [{ host: "gh", login: "ada" }],
+      });
+    } finally {
+      await board.close();
+    }
+
+    // The operator's record says what was done, and holds no login and no secret.
+    const [act] = await listOperatorActs(deployment.control);
+    expect(act).toMatchObject({
+      act: "workspace new",
+      workspaceId: row.id,
+      outcome: "done",
+      operatorId: null,
+      detail: {
+        slug: "acme",
+        host: "acme.console.example.com",
+        resumed: false,
+        administrator: "listed",
+      },
+    });
+    expect(JSON.stringify(act)).not.toContain("ada");
+  });
+
+  it("refuses what is asked again under the same short name, or at another's host, and makes nothing", async () => {
+    const before = await listWorkspaceRows(deployment.control);
+    const again = await provisionWorkspace(
+      { config: deployment.config, control: deployment.control, now },
+      { slug: "acme", name: "Acme", host: "other.console.example.com", administrator: "ada" },
+    );
+    expect(again).toMatchObject({ outcome: "refused", step: "row" });
+    const elsewhere = await provisionWorkspace(
+      { config: deployment.config, control: deployment.control, now },
+      { slug: "initech", name: "Initech", host: "acme.console.example.com", administrator: "ada" },
+    );
+    expect(elsewhere).toMatchObject({
+      outcome: "refused",
+      step: "row",
+      said: "acme.console.example.com is another workspace's host",
+    });
+    expect(await listWorkspaceRows(deployment.control)).toEqual(before);
+    const { rows } = await deployment.admin.query(
+      "select count(*)::int as roles from pg_roles where rolname ~ '^cw_' and rolname = any($1)",
+      [before.map((row) => row.databaseName)],
+    );
+    expect(rows).toEqual([{ roles: before.length }]);
+  });
+});
+
+describe("the role of one workspace", () => {
+  it("is refused at another's database and at the control database, as is a role it makes itself", {
+    timeout: MAKING_MS,
+  }, async () => {
+    const acme = await findWorkspaceRow(deployment.control, { slug: "acme" });
+    const globex = await deployment.make("globex");
+    const keys = acme === undefined ? undefined : openWorkspaceKeys(deployment.config, acme);
+    if (acme === undefined || keys === undefined) {
+      throw new Error("the first workspace is not there");
+    }
+    const own = keys.databaseUrl;
+    expect(await refusalAt(own)).toBeUndefined();
+    expect(await refusalAt(addressOf(own, globex.databaseName))).toBe("42501");
+    expect(await refusalAt(addressOf(own, deployment.controlDatabase))).toBe("42501");
+
+    // A role may make roles of its own, and what it makes reaches no further than it does.
+    const made = `console_test_${deployment.run}_made`;
+    const password = randomBytes(18).toString("base64url");
+    deployment.dropLater("role", made);
+    expect(
+      await refusalOf(own, `create role "${made}" with login password '${password}'`),
+    ).toBeUndefined();
+    const asMade = (database: string): string => deployment.urlOf(database, made, password);
+    expect(await refusalAt(asMade(globex.databaseName))).toBe("42501");
+    expect(await refusalAt(asMade(deployment.controlDatabase))).toBe("42501");
+    expect(await refusalAt(asMade(acme.databaseName))).toBe("42501");
+
+    // Nor may it give itself, or what it made, more than it has.
+    for (const statement of [
+      `set role "${globex.databaseName}"`,
+      `grant "${globex.databaseName}" to "${acme.databaseName}"`,
+      `grant "${globex.databaseName}" to "${made}"`,
+      `grant "${deployment.controlRole}" to "${acme.databaseName}"`,
+      `alter role "${globex.databaseName}" with password '${password}'`,
+      `alter role "${acme.databaseName}" with createdb`,
+      `alter role "${acme.databaseName}" with connection limit 1000`,
+      `create role "console_test_${deployment.run}_super" with superuser`,
+      `create role "console_test_${deployment.run}_maker" with createdb`,
+      `create database "console_test_${deployment.run}_stray"`,
+      `drop database "${globex.databaseName}"`,
+      `alter database "${globex.databaseName}" owner to "${acme.databaseName}"`,
+    ]) {
+      expect(await refusalOf(own, statement), statement).toBe("42501");
+    }
+    // A grant it may not make only warns: what it holds after it is what counts.
+    await refusalOf(own, `grant connect on database "${globex.databaseName}" to "${made}"`);
+    await refusalOf(
+      own,
+      `grant connect on database "${deployment.controlDatabase}" to "${acme.databaseName}"`,
+    );
+    expect(await refusalAt(asMade(globex.databaseName))).toBe("42501");
+    expect(await refusalAt(addressOf(own, deployment.controlDatabase))).toBe("42501");
+    expect(await refusalAt(addressOf(own, globex.databaseName))).toBe("42501");
+  });
+});
+
+describe("a making that stops", () => {
+  it("leaves the workspace half made and served to nobody, and the same words again make it whole", {
+    timeout: MAKING_MS,
+  }, async () => {
+    const { admin, config, control } = deployment;
+    // A database of the name it will draw, which is another role's: the making stops at it.
+    const drawn = randomBytes(8);
+    const name = `cw_${drawn.toString("hex")}`;
+    deployment.dropLater("database", name);
+    await admin.query(`create database "${name}"`);
+    const random = (bytes: number): Buffer => (bytes === 8 ? drawn : randomBytes(bytes));
+    const words = ["workspace", "new", "hooli", "grace@example.com", "--name", "Hooli"];
+    const stopped = await runWorkspaceAdmin(
+      config,
+      [...words, "--host", "hooli.console.example.com"],
+      { control, random },
+    );
+    expect(stopped).toEqual({
+      refused: true,
+      said: expect.stringMatching(
+        /^hooli is half made, and served to nobody: it stopped at its database: its database is another role's.*Run the same words again once that is mended$/,
+      ),
+    });
+    const half = await findWorkspaceRow(control, { slug: "hooli" });
+    expect(half).toMatchObject({
+      state: "making",
+      databaseName: name,
+      schemaVersion: null,
+      host: "hooli.console.example.com",
+    });
+    expect((await listOperatorActs(control))[0]).toMatchObject({
+      act: "workspace new",
+      workspaceId: half?.id,
+      outcome: "failed",
+      detail: { slug: "hooli", step: "database", resumed: false },
+    });
+    // The check says it of the workspace, and finds the database of its name, which every role
+    // of the server may open, of the others' roles.
+    const checked = await runWorkspaceAdmin(config, ["workspace", "check"], { control });
+    expect(checked).toMatchObject({ refused: true });
+    const said = "said" in checked ? checked.said : "";
+    expect(said).toContain("hooli is half made, and served to nobody");
+    expect(said).toContain("  acme: its role may connect to the database of hooli");
+
+    // Mended, and asked again at another host: what was drawn is kept, the rest is as asked now.
+    await admin.query(`drop database "${name}"`);
+    const whole = await runWorkspaceAdmin(
+      config,
+      [...words, "--host", "hooli-labs.console.example.com"],
+      { control },
+    );
+    expect(whole).toEqual({
+      refused: false,
+      said: "hooli is made whole, and answers at hooli-labs.console.example.com: grace@example.com is let in, and made its administrator at the first sign-in",
+    });
+    const row = await findWorkspaceRow(control, { slug: "hooli" });
+    expect(row).toMatchObject({
+      id: half?.id,
+      state: "active",
+      databaseName: name,
+      host: "hooli-labs.console.example.com",
+      databasePasswordSealed: half?.databasePasswordSealed,
+      schemaVersion: latestMigration()?.tag,
+    });
+    const keys = row === undefined ? undefined : openWorkspaceKeys(config, row);
+    expect(await refusalAt(keys?.databaseUrl ?? "")).toBeUndefined();
+    // Once made, the same words are refused: nothing of a workspace that serves is made again.
+    expect(
+      await runWorkspaceAdmin(config, [...words, "--host", "hooli.console.example.com"], {
+        control,
+      }),
+    ).toEqual({ refused: true, said: "a workspace is called hooli already, and it is active" });
+  });
+});
+
+describe("the operator's words", () => {
+  it("say which workspaces there are", async () => {
+    const { config, control } = deployment;
+    const listed = await runWorkspaceAdmin(config, ["workspace", "list"], { control });
+    const tag = latestMigration()?.tag;
+    expect(listed).toEqual({
+      refused: false,
+      said: [
+        "workspaces:",
+        `  acme (Acme Robotics), acme.console.example.com, active, schema ${tag}`,
+        `  globex (globex), globex.console.example.com, active, schema ${tag}`,
+        `  hooli (Hooli), hooli-labs.console.example.com, active, schema ${tag}`,
+      ].join("\n"),
+    });
+    expect((await listOperatorActs(control))[0]).toMatchObject({
+      act: "workspace list",
+      outcome: "done",
+      workspaceId: null,
+      detail: { workspaces: 3 },
+    });
+  });
+
+  it("read back what keeps one workspace from another, and say what does not hold", {
+    timeout: MAKING_MS,
+  }, async () => {
+    const { admin, config, control, controlDatabase } = deployment;
+    const acme = await findWorkspaceRow(control, { slug: "acme" });
+    const globex = await findWorkspaceRow(control, { slug: "globex" });
+    if (acme === undefined || globex === undefined) {
+      throw new Error("the workspaces are not there");
+    }
+    const check = async (): Promise<{ refused: boolean; lines: string[] }> => {
+      const answered = await runWorkspaceAdmin(config, ["workspace", "check"], { control });
+      if (!("said" in answered)) {
+        throw new Error("the check was not read");
+      }
+      return { refused: answered.refused, lines: answered.said.split("\n") };
+    };
+    const holding = await check();
+    expect(holding.refused).toBe(false);
+    expect(holding.lines[0]).toBe(
+      "3 workspaces: each one's database is its own role's alone, and the control database is closed to them",
+    );
+    // What every role may still connect to is said, and is no breach: nothing of a workspace is there.
+    expect(holding.lines.join("\n")).toMatch(
+      /every role of the server, a workspace's among them, may connect to .*\bpostgres\b/,
+    );
+    expect((await listOperatorActs(control))[0]).toMatchObject({
+      act: "workspace check",
+      outcome: "done",
+      detail: { workspaces: 3, amiss: 0, behind: 0 },
+    });
+
+    // Each thing the separation rests on, undone by the server's superuser, is found and named.
+    const undone: [string, string, string][] = [
+      [
+        `grant connect on database "${acme.databaseName}" to public`,
+        `revoke connect on database "${acme.databaseName}" from public`,
+        "  acme: its database is open to every role of the server",
+      ],
+      [
+        `grant connect on database "${acme.databaseName}" to "${globex.databaseName}"`,
+        `revoke connect on database "${acme.databaseName}" from "${globex.databaseName}"`,
+        "  globex: its role may connect to the database of acme",
+      ],
+      [
+        `grant connect on database "${controlDatabase}" to "${globex.databaseName}"`,
+        `revoke connect on database "${controlDatabase}" from "${globex.databaseName}"`,
+        "  globex: its role may connect to the control database",
+      ],
+      [
+        `grant connect on database "${controlDatabase}" to public`,
+        `revoke connect on database "${controlDatabase}" from public`,
+        "  the control database is open to every role of the server",
+      ],
+      [
+        `alter role "${acme.databaseName}" with createdb`,
+        `alter role "${acme.databaseName}" with nocreatedb`,
+        "  acme: its role may make databases",
+      ],
+      [
+        `grant "${acme.databaseName}" to "${globex.databaseName}"`,
+        `revoke "${acme.databaseName}" from "${globex.databaseName}"`,
+        "  acme: 1 other roles may act as its role",
+      ],
+      [
+        `grant "${globex.databaseName}" to "${acme.databaseName}" with inherit false, set false`,
+        `revoke "${globex.databaseName}" from "${acme.databaseName}"`,
+        "  acme: its role is a member of 1 roles that hold more than it may",
+      ],
+      [
+        `grant pg_read_all_data to "${acme.databaseName}"`,
+        `revoke pg_read_all_data from "${acme.databaseName}"`,
+        "  acme: its role is a member of 1 roles that hold more than it may",
+      ],
+      [
+        `alter role "${acme.databaseName}" with connection limit -1`,
+        `alter role "${acme.databaseName}" with connection limit ${config.control.connectionLimit}`,
+        `  acme: its role is held to -1 connections, not ${config.control.connectionLimit}`,
+      ],
+    ];
+    for (const [undo, mend, line] of undone) {
+      await admin.query(undo);
+      try {
+        const found = await check();
+        expect(found.refused, undo).toBe(true);
+        expect(found.lines, undo).toContain(line);
+      } finally {
+        await admin.query(mend);
+      }
+    }
+    expect((await check()).refused).toBe(false);
+
+    // Under another secret than the one its values were sealed with, nothing of it opens.
+    const other = await runWorkspaceAdmin(
+      deployment.configWith({ AUTH_SECRET: randomBytes(36).toString("base64url") }),
+      ["workspace", "check"],
+      { control },
+    );
+    expect(other).toMatchObject({ refused: true });
+    expect("said" in other ? other.said : "").toContain(
+      "  acme: what the control database keeps sealed of it does not open under the deployment's secret",
+    );
+  });
+});
+
+describe("a server the making is refused at", () => {
+  it("makes nothing where the control database's role may make no database, and says what a superuser runs", async () => {
+    const { config, control, controlRole } = weak;
+    const refused = await provisionWorkspace(
+      { config, control, now },
+      { slug: "acme", name: "Acme", host: "acme.console.example.com", administrator: "ada" },
+    );
+    expect(refused).toEqual({
+      outcome: "refused",
+      step: "server",
+      said: `the control database's role may not make databases: have a superuser run: alter role "${controlRole}" createdb createrole`,
+    });
+    expect(await listWorkspaceRows(control)).toEqual([]);
+    expect((await listOperatorActs(control))[0]).toMatchObject({
+      act: "workspace new",
+      outcome: "refused",
+      workspaceId: null,
+      detail: { slug: "acme", step: "server" },
+    });
+  });
+
+  it("makes nothing while the control database is open to every role, and goes on once its owner closed it", {
+    timeout: MAKING_MS,
+  }, async () => {
+    const { admin, config, control, controlRole, controlDatabase } = guest;
+    const asked = {
+      slug: "acme",
+      name: "Acme",
+      host: "acme.console.example.com",
+      administrator: "ada",
+    };
+    const refused = await provisionWorkspace({ config, control, now }, asked);
+    expect(refused).toEqual({
+      outcome: "refused",
+      step: "control",
+      said: `the control database is open to every role of the server, and its own role may not close it: have its owner run: grant connect on database "${controlDatabase}" to "${controlRole}"; revoke connect on database "${controlDatabase}" from public`,
+    });
+    expect(await listWorkspaceRows(control)).toEqual([]);
+    // The owner's statements, as they were said.
+    await admin.query(`grant connect on database "${controlDatabase}" to "${controlRole}"`);
+    await admin.query(`revoke connect on database "${controlDatabase}" from public`);
+    expect(await provisionWorkspace({ config, control, now }, asked)).toMatchObject({
+      outcome: "made",
+      workspace: { slug: "acme", state: "active" },
+    });
+  });
+});

@@ -26,7 +26,14 @@ export type SealPurpose =
   /** A value of an agent account's secret store (ADR-0087), read back by the account alone. */
   | "agent-secret"
   /** The grant the Workspace's directory at Google is read with (ADR-0242), kept sealed in its row. */
-  | "directory-grant";
+  | "directory-grant"
+  /**
+   * What opens a workspace's database, where a deployment holds several (ADR-0363): its role's
+   * password, or its whole address where it is kept elsewhere, sealed in the control database.
+   */
+  | "workspace-database"
+  /** A workspace's own secret, which seals what its database keeps, sealed in the control database the same way. */
+  | "workspace-secret";
 
 const VERSION = "v1";
 const IV_BYTES = 12;

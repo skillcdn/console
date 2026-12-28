@@ -1,5 +1,5 @@
 import process from "node:process";
-import { ConfigError, loadConfig } from "./config/config.js";
+import { ConfigError, holdsWorkspaces, loadDeployment } from "./config/config.js";
 import { createLogger } from "./logger.js";
 import { migrateStep, ROLES, type Role, selectRole } from "./roles.js";
 
@@ -13,9 +13,9 @@ const EXIT_CONFIG = 78;
 const EXIT_FAILURE = 70;
 
 async function run(role: Role, args: readonly string[]): Promise<void> {
-  let config: ReturnType<typeof loadConfig>;
+  let config: ReturnType<typeof loadDeployment>;
   try {
-    config = loadConfig();
+    config = loadDeployment();
   } catch (error) {
     if (error instanceof ConfigError) {
       process.stderr.write(`${error.message}\n`);
@@ -26,6 +26,25 @@ async function run(role: Role, args: readonly string[]): Promise<void> {
   }
   const logger = createLogger({ level: config.logLevel, role });
   try {
+    if (holdsWorkspaces(config)) {
+      // A control database in place of the one database (ADR-0363): the roles' own steps over it.
+      const { runWorkspacesRole } = await import("./tenancy/roles.js");
+      const answered = await runWorkspacesRole(config, logger, role, args);
+      if ("usage" in answered) {
+        process.stderr.write(`usage: ${answered.usage}\n`);
+        process.exitCode = EXIT_USAGE;
+      } else if ("left" in answered) {
+        if (answered.left > 0) {
+          process.exitCode = EXIT_BROKEN;
+        }
+      } else if (answered.refused) {
+        process.stderr.write(`${answered.said}\n`);
+        process.exitCode = EXIT_BROKEN;
+      } else {
+        process.stdout.write(`${answered.said}\n`);
+      }
+      return;
+    }
     // Each role loads its own dependency graph, so `migrate` does not pay for the HTTP stack.
     if (role === "api") {
       const { runApi } = await import("./roles/api.js");

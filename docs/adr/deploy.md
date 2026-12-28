@@ -5,10 +5,11 @@ How the package is published and versioned is in [repository.md](repository.md),
 The order the database's feeds are read in is in [live-pages.md](live-pages.md).
 How these pages are kept is in [README.md](README.md).
 
-## ADR-0002: One image and one database, code tied to no cloud, and the main repository's toolchain
+## ADR-0002: One image, PostgreSQL and a store of files, code tied to no cloud, and the main repository's toolchain
 
 `apps/console` is the one deployable, built into one container image whose command selects the role; `migrate` is a role of its own, run before a version rolls out, and `api` can carry the worker's work for an install of one container.
-PostgreSQL is the only stateful dependency: whatever else must persist is a file behind the blob-store port, whose first implementation keeps the bytes in rows, so that the smallest install has one dependency.
+PostgreSQL is the only stateful dependency: whatever else must persist is a file behind the blob-store port, kept in rows, so that the smallest install has one dependency, or in a bucket with the S3 API where one is named.
+A console has one database; a deployment of several workspaces has one for each and one that names them, at one server ([ADR-0363](workspaces.md)).
 The code is tied to no cloud: configuration comes from the environment, and what is one cloud's own stands only in the configuration and behind a port that also has a self-hostable implementation; a deployment's own definitions stay outside the repository.
 The toolchain, the conventions and the default stack are the main repository's, revisited only for a need it does not have.
 Why: the console runs on a developer's machine and on a cloud alike, so one artifact is built and scanned; its builders, mostly agents across many sessions, already know the main repository's conventions.

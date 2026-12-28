@@ -61,6 +61,8 @@ A variable that is set to an empty value counts as unset; a value that does not 
 | `DATABASE_URL` | all | yes | **yes** | PostgreSQL connection string. |
 | `DATABASE_POOL_MAX` | `api` | no | no | Default `10` connections per process. The plugins' calls on `ctx` hold half of them at most, one at least ([ADR-0239](../docs/adr/plugins.md)). |
 | `DATABASE_CA` | all | no | no | The authority the database's certificate is checked against, as PEM, one certificate or a bundle, where the platform's authority is its own: the chain and the host name are verified, as `sslmode=verify-full` does. For a platform that hands a container no files; also as `DATABASE_CA_FILE`. With it, `DATABASE_URL` carries no `ssl` parameters of its own. |
+| `CONTROL_DATABASE_URL` | `migrate`, `admin` | no | **yes** | In place of `DATABASE_URL`, never beside it: the control database of a deployment that holds several workspaces ([Several workspaces](#several-workspaces)). With it `PUBLIC_URL` and `AUTH_SECRET` are required. Also as `CONTROL_DATABASE_URL_FILE`. |
+| `WORKSPACE_HOST_PATTERN`, `WORKSPACE_CONNECTION_LIMIT` | `admin` | no | no | Read only with `CONTROL_DATABASE_URL`: the host a new workspace is given where none is said, `{label}` standing for its short name (`{label}.console.example.com`), and how many connections a workspace's database user may hold at once, default `20`. |
 | `WORKSPACE_NAME` | `api`, `worker` | no | no | What the board is called, on its pages and wherever the console names itself. Conventionally the organization or the person it is for, then Console, as `SkillCDN Console` is named: `Acme Console`, `Jin Console`. Up to 100 characters, one line. Default `Console`. The workspace row is made at boot by whichever role comes first and renamed from here. |
 | `WORKER_IN_PROCESS` | `api` | no | no | Default `false`. `true` makes the `api` role carry the worker's work itself, for an install with one container and no `worker`; the plugins' hooks and jobs then run in the `api` role's plugin hosts, else in hosts the `worker` role spawns of its own, which needs `PLUGINS_DIR` set for it as well. |
 | `TASK_ARCHIVE_AFTER_DAYS` | `worker` (`api` with `WORKER_IN_PROCESS`) | no | no | Default `30`. How many days after a task was done or dropped, and last touched, the console puts it away ([ADR-0029](../docs/adr/board.md)): out of the board and the lists, open by its number. `0` never puts a task away. |
@@ -628,9 +630,34 @@ None is on by default: a console of one organization needs none of them.
   Say so in the privacy policy.
 - **Pictures from elsewhere** are fetched by the console ([ADR-0048](../docs/adr/documents-and-files.md)), so that a page shows no reader's address to an origin outside; nothing to set, but outbound HTTPS to public addresses must be open where the pictures are wanted, and closed, a page shows the picture's words instead.
 
+## Several workspaces
+
+One deployment may hold several workspaces, each a console of its own with its own people, board and files, where an operator serves more than one organization from one installation ([ADR-0363](../docs/adr/workspaces.md), [ADR-0364](../docs/adr/workspaces.md)).
+It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with `DATABASE_URL` is one console, and nothing here concerns it.
+
+- **The control database** is named in place of `DATABASE_URL`, never beside it.
+  It keeps which workspaces there are, the host each answers at, and, sealed under `AUTH_SECRET`, what opens each one's own database; and the record of what the operator did.
+  It keeps no person, no session, no token and nothing a workspace holds: those are in the workspace's database.
+- **A database and a user a workspace**, at the control database's server, both under one name drawn at random (`cw_` and sixteen digits), which says nothing of whose it is.
+  The database is its user's alone: every other user of the server is refused at it, another workspace's among them, and so is each workspace's user at the control database.
+- **The server** is PostgreSQL 18, as one console's is.
+  What keeps the workspaces apart asks for 16 or later, and an older server is refused: there, a user that may make roles may change any other.
+  The control database's user may make databases and roles (`ALTER ROLE <user> CREATEDB CREATEROLE;` by a superuser), and is no superuser.
+  It owns the control database, or its owner closes that database to the other users once; `admin workspace new` says the statements to run where it is open.
+- **`migrate`** brings the control database to the build's schema and closes it to every other user of the server; `migrate reseal` reads what it keeps sealed when `AUTH_SECRET` is rotated ([Rotating the secret](#rotating-the-secret)).
+- **`admin workspace new <slug> <login> [--name <name>] [--host <host>]`** makes a workspace: its database and user, the schema, and `<login>` listed as its first administrator.
+  Every right is read back from the server before the workspace is said made; one that stopped halfway is `making`, served to nobody, and the same words again finish it.
+- **`admin workspace list`** says which workspaces there are, and **`admin workspace check`** reads back, for each, what keeps it from the others, and says what does not hold; it ends with `1` then.
+- **Not with it:** `ADMINS`, the organization's app at the git host (`GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_ORG`), `GOOGLE_WORKSPACE_DOMAIN` and `PLUGINS_DIR` stop the process at boot.
+  Who is in a workspace is listed in it, so that no setting of the deployment lets anyone into all of them, and no plugin runs there yet.
+- **In this build** the `api`, the `worker` and `verify` do not run over a control database, and end with `78`: `migrate` and `admin workspace` keep the workspaces, which later builds serve.
+
+Run each of these with the settings the `api` runs with: the secret that seals what the control database keeps is among them.
+
 ## Process contract
 
 - Exit codes: `64` for a usage error (no role, an unknown one, or a word a role does not read), `78` for invalid configuration, `70` for a failure the process could not recover from, and `1` where `verify` found a transcript that does not hold, `migrate reseal` left a value under the secret before, or `admin` refused a grant or a revoke ([The first administrator](#the-first-administrator)).
+  `admin workspace` ends with `1` too, where it refused what was asked or found something that does not hold ([Several workspaces](#several-workspaces)).
 - `GET /healthz` is liveness.
   `GET /readyz` is readiness: the database reachable, the schema at least at the version this build ships, the workspace found, and not shutting down.
 - `SIGTERM` or `SIGINT`: readiness fails, the listener stops accepting, requests in flight finish, idle connections close, and the process exits within `SHUTDOWN_GRACE_SECONDS`; what is still open then is cut off.
@@ -641,6 +668,7 @@ None is on by default: a console of one organization needs none of them.
   the run going through and the next one building them ([ADR-0285](../docs/adr/deploy.md)), and with plugins in the image ends with `plugin upgrades applied`, which says how many steps ran (`steps`) and how many plugins are left behind their code (`failed`,
   their keys in `behind`), as an error where there is one; `migrate reseal` logs `sealed again`, and after it `the previous secret opened no value` where that secret opened none and some values open with neither ([Rotating the secret](#rotating-the-secret));
   `api` logs `serving the UI` (with a UI), `files go to the bucket` (with a bucket) and `api listening`, whose `signIn` lists the providers set.
+  Over a control database, `migrate` logs `control migrations applied`, then `the control database is closed to every role but its own`, or as a warning what its owner runs where it is not.
 
 ## Verifying a release
 

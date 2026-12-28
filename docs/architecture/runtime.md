@@ -41,6 +41,16 @@ What a role builds over its database is a unit ([ADR-0360](../adr/workspaces.md)
 The HTTP server, the loaded UI and the signal that ends the process are the process's own.
 A unit holds nothing in a module's scope, so a process can build several, each over a database of its own, and close one while the others serve.
 
+## Several workspaces in one deployment
+
+A deployment is one console over one database, unless it names a control database in place of it ([ADR-0363](../adr/workspaces.md)): then it holds several workspaces, each a console of its own.
+The control database keeps which workspaces there are, the host each answers at, and, sealed under the deployment's secret, what opens each one's database and its own secret; and the record of what the operator did, which is written once.
+It keeps no person, no session and no token.
+Each workspace has a database and a role of its own at the control database's server, under one name drawn at random, and is refused at every other ([ADR-0364](../adr/workspaces.md)); every right is read back from the catalogue before a workspace is said made.
+A process holds the registry in memory (`src/tenancy/registry.ts`): it finds a workspace by the host a request names, hears of a change on the control database's own channel, reads again on a timer, and goes on answering while the control database is away.
+The operator keeps the workspaces from the image: `migrate` brings the control database to the build's schema, and `admin workspace new`, `list` and `check` make one, list them and read back what keeps them apart ([deploy/README.md](../../deploy/README.md#several-workspaces)).
+The `api`, the `worker` and `verify` do not run over a control database yet: serving the workspaces, each as a unit of its own, is built on this.
+
 ## Data and storage
 
 PostgreSQL holds the workspace, the people, agent accounts among them, their teams, their sessions and the agents' tokens (hashed), an agent account's secrets (sealed), each with the host it belongs to, with the record of their accesses, the secrets offered to it (sealed while they wait) with what became of each,

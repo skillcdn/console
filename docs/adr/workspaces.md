@@ -13,3 +13,27 @@ A unit keeps what it opened in itself: a module keeps state only under the pool 
 Why: two workspaces in one process must share no connection, no cache and no timer, and one that is closed must leave nothing behind; a unit the roles themselves run is one whose start and shutdown every deployment tries.
 Rejected: a workspace's id carried through one pool and every query, where each query is a place one workspace's rows can be read for another; a process a workspace, which keeps a process for a workspace nobody is using; a second composition for several workspaces beside the roles' own, which would drift from it.
 Spec: [runtime.md](../architecture/runtime.md), "Runtime: one image, several roles".
+
+## ADR-0363: A deployment that holds several workspaces names a control database in place of its one database
+
+A deployment holds several workspaces where it names a control database in place of its one database, never beside it; without one it is a single console, configured and migrated as before.
+The control database is a registry and a record: which workspaces there are, the host each answers at, what opens each one's database and its own secret, sealed under the deployment's secret, and what an operator did, a row an act, which a trigger keeps from being changed or removed.
+It keeps no person, no session, no token and nothing a workspace holds.
+Its migrations are a set of their own, applied by `migrate` under a lock of their own.
+A process reads the registry once and answers from memory, sealed values still sealed; it reads again when told of a change and on a timer, and goes on answering while the control database is away.
+A request is routed by its host, read strictly, and a workspace keeps the host it was given.
+Why: a single console must not pay for a mode it does not use; a request must not wait on a second database, nor fail with it.
+Rejected: a list of workspaces in every board's database, which shows each the others; asking the control database at each request, which makes it every request's dependency; a path a workspace, where all share one origin and its cookies.
+Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deployment"; [deploy/README.md](../../deploy/README.md), "Several workspaces".
+
+## ADR-0364: A workspace is a database and a role of its own, under a name drawn at random, with every right read back
+
+Each workspace has a database at the control database's server and a role that owns it, both under one name drawn at random: a name at the server says nothing of whose it is, and nothing a person typed is ever part of one.
+`PUBLIC` holds nothing on that database, nor `CONNECT` on the control database, so a workspace's role is refused at every database but its own, and so is a role it makes itself.
+The role may make roles, which PostgreSQL 16 or later holds to those it made; an older server is refused.
+The control database's role is no superuser: it acts as the owner only to close the new database, and gives that up.
+No grant or revoke is taken for done, since PostgreSQL only warns of one it could not make: each is read back from the catalogue, and a workspace stays `making`, served to nobody, until all of it holds; the same words again finish it.
+An operator's check reads the same back of every workspace, and a process that serves them is to refuse one whose separation does not hold.
+Why: what keeps one workspace's rows from another's is the database's own refusal, which no query of the console can forget.
+Rejected: a schema a workspace with row security, where one missed policy shows another's rows; one role for every database, which any process could cross; names made of the workspace's own, which put what a person typed into statements.
+Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deployment"; [deploy/README.md](../../deploy/README.md), "Several workspaces".

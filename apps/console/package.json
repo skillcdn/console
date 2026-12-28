@@ -16,6 +16,7 @@
     "dev:plugins": "tsx src/testing/preview-console.ts",
     "dev:live": "tsx src/testing/preview-console.ts --live",
     "generate": "drizzle-kit generate",
+    "generate:control": "drizzle-kit generate --config drizzle-control.config.ts",
     "dev": "node --watch --env-file-if-exists=../../.env --enable-source-maps dist/main.js api",
     "dev:web": "vite --config web/vite.config.ts",
     "start": "node --env-file-if-exists=../../.env --enable-source-maps dist/main.js",
@@ -58,6 +59,7 @@
   "files": [
     "dist",
     "migrations",
+    "drizzle-control",
     "!dist/**/*.tsbuildinfo"
   ]
 }

@@ -1,0 +1,63 @@
+import { desc } from "drizzle-orm";
+import { type ControlDatabase, controlDrizzleOf } from "./client.js";
+import { type AuditOutcome, operatorAudit } from "./schema.js";
+
+// What an operator did to the deployment's workspaces (ADR-0363): written once, an act a row,
+// and never changed, which the table's own trigger holds. Names and counts, never a secret.
+
+/** The most characters of one string the record keeps of what was typed or answered. */
+const DETAIL_STRING_MAX = 300;
+
+export interface OperatorAct {
+  /** What was done, in the words that ask for it: `workspace new`, `workspace list`, `workspace check`. */
+  readonly act: string;
+  /** The workspace it was done to, where it was done to one. */
+  readonly workspaceId?: string | undefined;
+  readonly outcome: AuditOutcome;
+  /** What it was asked with and what came of it: short strings, numbers, flags and lists of them. */
+  readonly detail?: Readonly<Record<string, unknown>> | undefined;
+  readonly now: Date;
+}
+
+/** A value of the detail as it is kept: a string cut to its bound, a list to twenty of them. */
+function bounded(value: unknown): unknown {
+  if (typeof value === "string") {
+    return value.length > DETAIL_STRING_MAX ? `${value.slice(0, DETAIL_STRING_MAX)}...` : value;
+  }
+  if (Array.isArray(value)) {
+    return value.slice(0, 20).map(bounded);
+  }
+  return typeof value === "number" || typeof value === "boolean" || value === null
+    ? value
+    : undefined;
+}
+
+/** Writes what an operator did. The operator is nobody here: an act run from the image's `admin` role. */
+export async function recordOperatorAct(control: ControlDatabase, act: OperatorAct): Promise<void> {
+  const detail: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(act.detail ?? {})) {
+    const kept = bounded(value);
+    if (kept !== undefined) {
+      detail[key] = kept;
+    }
+  }
+  await controlDrizzleOf(control).insert(operatorAudit).values({
+    at: act.now,
+    act: act.act,
+    workspaceId: act.workspaceId,
+    outcome: act.outcome,
+    detail,
+  });
+}
+
+/** The latest acts, newest first. */
+export function listOperatorActs(
+  control: ControlDatabase,
+  limit = 100,
+): Promise<(typeof operatorAudit.$inferSelect)[]> {
+  return controlDrizzleOf(control)
+    .select()
+    .from(operatorAudit)
+    .orderBy(desc(operatorAudit.at), desc(operatorAudit.id))
+    .limit(limit);
+}

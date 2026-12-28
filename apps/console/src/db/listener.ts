@@ -54,8 +54,68 @@ const ANSWER_WITHIN_MS = 10_000;
  * when it asks for what is after its cursor; the nudge only says to ask now.
  */
 export function startEventListener(options: EventListenerOptions): EventListener {
-  const { connectionString, logger, onNudge, onAgentNudge } = options;
+  const { onNudge, onAgentNudge } = options;
   const onMissed = options.onMissed ?? (() => onNudge(""));
+  return startChannelListener({
+    connectionString: options.connectionString,
+    ca: options.ca,
+    logger: options.logger,
+    what: "events",
+    applicationName: "console-listener",
+    channels: onAgentNudge === undefined ? [EVENTS_CHANNEL] : [EVENTS_CHANNEL, AGENTS_CHANNEL],
+    onNotification: (channel, payload) => {
+      if (channel === AGENTS_CHANNEL) {
+        onAgentNudge?.(payload === "" ? undefined : payload);
+      } else {
+        onNudge(payload);
+      }
+    },
+    // Whatever was missed while connecting is found by asking now.
+    onListening: (again) => {
+      if (again) {
+        onMissed();
+      } else {
+        onNudge("");
+      }
+      onAgentNudge?.(undefined);
+    },
+    reconnectDelayMs: options.reconnectDelayMs,
+    askEveryMs: options.askEveryMs,
+    answerWithinMs: options.answerWithinMs,
+  });
+}
+
+/** A connection that listens on channels of one database, whatever they carry. */
+export interface ChannelListenerOptions {
+  readonly connectionString: string;
+  readonly ca?: string | undefined;
+  readonly logger: Logger;
+  /** What it listens for, as its lines in the log say it: `the <what> listener lost its connection`. */
+  readonly what: string;
+  /** What the connection calls itself in `pg_stat_activity`. */
+  readonly applicationName: string;
+  /** The channels, each a constant of the code: a name is written into the statement as it is. */
+  readonly channels: readonly string[];
+  /** Called on every notification, on no particular tick, with the channel and what it carried. */
+  readonly onNotification: (channel: string, payload: string) => void;
+  /**
+   * Called each time the connection listens: `again` where it had listened before and was lost,
+   * and notifications may have been missed.
+   */
+  readonly onListening: (again: boolean) => void;
+  readonly reconnectDelayMs?: number | undefined;
+  readonly askEveryMs?: number | undefined;
+  readonly answerWithinMs?: number | undefined;
+}
+
+/**
+ * Listens on the channels named and keeps listening, on a connection of its own: one that is
+ * lost is made again, with growing waits between attempts, and one that says nothing is asked
+ * whether it is there. The board's events are listened for through it, and the control
+ * database's changes where a deployment holds several workspaces (ADR-0363).
+ */
+export function startChannelListener(options: ChannelListenerOptions): EventListener {
+  const { connectionString, logger, what } = options;
   const firstDelay = options.reconnectDelayMs ?? 1000;
   const askEveryMs = options.askEveryMs ?? ASK_EVERY_MS;
   const answerWithinMs = options.answerWithinMs ?? ANSWER_WITHIN_MS;
@@ -76,17 +136,13 @@ export function startEventListener(options: EventListenerOptions): EventListener
     const next = new Client({
       connectionString,
       ssl: sslOf(options.ca),
-      application_name: "console-listener",
+      application_name: options.applicationName,
       connectionTimeoutMillis: answerWithinMs,
       query_timeout: answerWithinMs,
       keepAlive: true,
     });
     next.on("notification", (message) => {
-      if (message.channel === AGENTS_CHANNEL) {
-        onAgentNudge?.(message.payload === "" ? undefined : message.payload);
-      } else {
-        onNudge(message.payload ?? "");
-      }
+      options.onNotification(message.channel, message.payload ?? "");
     });
     const lost = (error?: unknown): void => {
       if (client !== next) {
@@ -96,7 +152,7 @@ export function startEventListener(options: EventListenerOptions): EventListener
       if (closed) {
         return;
       }
-      logger.warn({ err: error, retryInMs: delay }, "the events listener lost its connection");
+      logger.warn({ err: error, retryInMs: delay }, `the ${what} listener lost its connection`);
       clearTimeout(timer);
       timer = setTimeout(() => void connect(), delay);
       timer.unref();
@@ -124,14 +180,13 @@ export function startEventListener(options: EventListenerOptions): EventListener
     making = next;
     try {
       await next.connect();
-      await next.query(`listen ${EVENTS_CHANNEL}`);
-      if (onAgentNudge !== undefined) {
-        await next.query(`listen ${AGENTS_CHANNEL}`);
+      for (const channel of options.channels) {
+        await next.query(`listen ${channel}`);
       }
     } catch (error) {
       await next.end().catch(() => {});
       if (!closed) {
-        logger.warn({ err: error, retryInMs: delay }, "the events listener could not connect");
+        logger.warn({ err: error, retryInMs: delay }, `the ${what} listener could not connect`);
         timer = setTimeout(() => void connect(), delay);
         timer.unref();
         delay = Math.min(delay * 2, MAX_RECONNECT_DELAY_MS);
@@ -146,14 +201,9 @@ export function startEventListener(options: EventListenerOptions): EventListener
     client = next;
     delay = firstDelay;
     askLater();
-    // Whatever was missed while connecting is found by asking now.
-    if (before) {
-      onMissed();
-    } else {
-      onNudge("");
-    }
+    const again = before;
     before = true;
-    onAgentNudge?.(undefined);
+    options.onListening(again);
   };
   void connect();
 

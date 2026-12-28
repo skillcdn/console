@@ -1,0 +1,144 @@
+import { createRotation } from "../auth/secrets.js";
+import { ConfigError, type WorkspacesConfig } from "../config/config.js";
+import { createControlDatabase } from "../db/control/client.js";
+import { migrateControlDatabase } from "../db/control/migrate.js";
+import { resealControl } from "../db/control/reseal.js";
+import { MIGRATE_ROLE_LOCK_WAIT_MS } from "../db/migrate.js";
+import type { Logger } from "../logger.js";
+import type { AdminAnswer } from "../roles/admin.js";
+import { migrateStep, type Role } from "../roles.js";
+import { APP_NAME } from "../version.js";
+import { runWorkspaceAdmin } from "./admin.js";
+import { controlClosed } from "./provision.js";
+
+// The roles of the image where the deployment names a control database (ADR-0363): the same
+// words, each doing over the control database what it does over a console's one database.
+
+/**
+ * `migrate` there: brings the control database to this build's schema, under a lock of its own,
+ * and closes it to every role of the server but its own, where its role may. Safe to run again,
+ * and by several at once.
+ */
+export async function runControlMigrate(
+  config: WorkspacesConfig,
+  logger: Logger,
+  lockWaitMs: number = MIGRATE_ROLE_LOCK_WAIT_MS,
+): Promise<void> {
+  const { latest } = await migrateControlDatabase(config.control.url, {
+    ca: config.database.ca,
+    lock: {
+      waitMs: lockWaitMs,
+      onWait: (holder) => logger.info({ holder }, "waiting for the control migrations' lock"),
+    },
+  });
+  logger.info({ latest }, "control migrations applied");
+  const control = createControlDatabase({
+    connectionString: config.control.url,
+    ca: config.database.ca,
+    applicationName: `${APP_NAME}-migrate`,
+  });
+  try {
+    const closed = await controlClosed(control);
+    if (closed.closed) {
+      logger.info("the control database is closed to every role but its own");
+    } else {
+      // No workspace is made while it is open: said here, where a rollout's log is read.
+      logger.warn(closed.said);
+    }
+  } finally {
+    await control.close();
+  }
+}
+
+/**
+ * `migrate reseal` there (ADR-0127): seals again, under the deployment's current secret, what
+ * the control database keeps that only the secret before opens, a workspace's database password
+ * and its own secret, and says how many of each kind, as the step over a console's database
+ * does. `left` is how many values the secret before still opens alone.
+ */
+export async function runControlReseal(
+  config: WorkspacesConfig,
+  logger: Logger,
+  rowsAtATime?: number,
+): Promise<{ readonly left: number }> {
+  const previous = config.auth.previousSecret;
+  if (previous === undefined) {
+    throw new ConfigError([
+      "AUTH_SECRET_PREVIOUS: migrate reseal reads the secret before beside the current one, and this role was given none: run it with the settings the api runs with, while the rotation lasts",
+    ]);
+  }
+  const control = createControlDatabase({
+    connectionString: config.control.url,
+    ca: config.database.ca,
+    applicationName: `${APP_NAME}-migrate`,
+  });
+  try {
+    const counts = await resealControl(
+      control,
+      createRotation(config.auth.secret, previous),
+      rowsAtATime,
+    );
+    const sum = (of: (count: (typeof counts)[number]) => number): number =>
+      counts.reduce((total, count) => total + of(count), 0);
+    const resealed = sum((count) => count.resealed);
+    const left = sum((count) => count.left);
+    const said = {
+      resealed,
+      openedByPrevious: resealed + left,
+      unopened: sum((count) => count.unopened),
+      left,
+      kinds: Object.fromEntries(counts.map(({ kind, ...count }) => [kind, count] as const)),
+    };
+    if (said.left > 0) {
+      logger.error(said, "sealed again");
+    } else if (said.unopened > 0) {
+      logger.warn(said, "sealed again");
+    } else {
+      logger.info(said, "sealed again");
+    }
+    if (said.openedByPrevious === 0 && said.unopened > 0) {
+      logger.warn(
+        { unopened: said.unopened },
+        "the previous secret opened no value: unless an earlier run sealed the values again, check that AUTH_SECRET_PREVIOUS is the secret the deployment had, given in the same form, before it is taken out",
+      );
+    }
+    return { left: said.left };
+  } finally {
+    await control.close();
+  }
+}
+
+/** What a role answered: words it does not read, what an `admin` word said, or whether something was left undone. */
+export type WorkspacesRoleAnswer =
+  { readonly usage: string } | AdminAnswer | { readonly left: number };
+
+/**
+ * Runs a role of the image over a deployment that holds several workspaces. The steps that keep
+ * the control database run here; serving the workspaces, working for them and checking their
+ * transcripts are refused as a setting at fault until this build does them, and never done over
+ * the control database as if it were a board's.
+ */
+export async function runWorkspacesRole(
+  config: WorkspacesConfig,
+  logger: Logger,
+  role: Role,
+  args: readonly string[],
+): Promise<WorkspacesRoleAnswer> {
+  if (role === "migrate") {
+    const step = migrateStep(args);
+    if (step === undefined) {
+      return { usage: "console migrate [reseal]" };
+    }
+    if (step === "reseal") {
+      return runControlReseal(config, logger);
+    }
+    await runControlMigrate(config, logger);
+    return { left: 0 };
+  }
+  if (role === "admin") {
+    return runWorkspaceAdmin(config, args);
+  }
+  throw new ConfigError([
+    `CONTROL_DATABASE_URL: the ${role} role does not run over several workspaces in this build: migrate and admin workspace keep them, and a console is served over DATABASE_URL`,
+  ]);
+}

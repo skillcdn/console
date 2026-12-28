@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createRotation, createSecrets, type SealPurpose } from "../../auth/secrets.js";
 import type { Drizzle } from "../client.js";
+import { CONTROL_RESEALED_PURPOSES } from "../control/reseal.js";
 import { RESEALED_PURPOSES, resealKind, type SealedStore } from "./reseal.js";
 
 // The rotation's step without a database (ADR-0127): how one kind is read through and read
@@ -183,7 +184,12 @@ describe("the sealing of the app", () => {
         purposes.add(match[1] ?? "");
       }
     }
-    const kept: readonly SealPurpose[] = [...RESEALED_PURPOSES, "login"];
+    // What the control database keeps sealed is read by its own step (ADR-0363).
+    const kept: readonly SealPurpose[] = [
+      ...RESEALED_PURPOSES,
+      ...CONTROL_RESEALED_PURPOSES,
+      "login",
+    ];
     expect([...purposes].sort()).toEqual([...kept].sort());
   });
 });

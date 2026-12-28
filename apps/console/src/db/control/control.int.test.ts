@@ -1,0 +1,390 @@
+import { randomBytes } from "node:crypto";
+import process from "node:process";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createRotation, createSecrets } from "../../auth/secrets.js";
+import { deploymentOf } from "../../testing/workspaces.js";
+import { getSchemaStatus, MigrationLockHeldError } from "../migrate.js";
+import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../testing.js";
+import { listOperatorActs, recordOperatorAct } from "./audit.js";
+import { readMeta, SCHEMA_TARGET, writeMeta } from "./meta.js";
+import { getControlSchemaStatus, migrateControlDatabase } from "./migrate.js";
+import { CONTROL_RESEALED_PURPOSES, CONTROL_SEALED_KINDS, resealControl } from "./reseal.js";
+import {
+  CONTROL_CHANNEL,
+  findWorkspaceRow,
+  insertWorkspaceRow,
+  listWorkspaceRows,
+  markWorkspaceMade,
+  type NewWorkspaceRow,
+  newWorkspaceId,
+  reviseUnmadeWorkspace,
+  setWorkspaceState,
+} from "./workspaces.js";
+
+// The control database of a deployment that holds several workspaces (ADR-0363), against a real
+// server: its own set of migrations and their lock, what its tables refuse, the record that is
+// written once, and the rotation of what it keeps sealed. Its role is no superuser and owns it.
+
+const deployment = deploymentOf(process.env.TEST_DATABASE_URL);
+const empty = deploymentOf(process.env.TEST_DATABASE_URL, { migrated: false });
+const now = new Date("2026-12-28T09:00:00Z");
+const LATEST = "0000_control";
+/** What stands for a sealed value where a test opens none. */
+const SEALED = "v1.fixture";
+
+/** The code a statement is refused with, or nothing where it runs. */
+async function refusalOf(client: Client, statement: string): Promise<string | undefined> {
+  try {
+    await client.query(statement);
+    return undefined;
+  } catch (error) {
+    return typeof error === "object" && error !== null && "code" in error
+      ? String(error.code)
+      : "no code";
+  }
+}
+
+async function newRow(slug: string, over: Partial<NewWorkspaceRow> = {}): Promise<NewWorkspaceRow> {
+  const id = await newWorkspaceId(deployment.control);
+  return {
+    id,
+    slug,
+    name: slug,
+    host: `${slug}.console.example.com`,
+    databaseName: `cw_${randomBytes(8).toString("hex")}`,
+    databasePasswordSealed: SEALED,
+    secretSealed: SEALED,
+    blobPrefix: `w/${id}/`,
+    now,
+    ...over,
+  };
+}
+
+/** A session at the control database: its own role's, or the server's superuser's. */
+let own: Client;
+let superuser: Client;
+
+beforeAll(async () => {
+  own = new Client({ connectionString: deployment.config.control.url });
+  superuser = new Client({ connectionString: deployment.adminUrlOf(deployment.controlDatabase) });
+  await own.connect();
+  await superuser.connect();
+});
+
+afterAll(async () => {
+  await own?.end();
+  await superuser?.end();
+});
+
+describe("the migrations of the control database", () => {
+  it("are a set of their own, applied once by however many runs", async () => {
+    const url = empty.config.control.url;
+    expect(await getControlSchemaStatus(empty.control)).toEqual({
+      current: false,
+      expected: LATEST,
+    });
+    expect(await Promise.all([migrateControlDatabase(url), migrateControlDatabase(url)])).toEqual([
+      { latest: LATEST },
+      { latest: LATEST },
+    ]);
+    expect(await migrateControlDatabase(url)).toEqual({ latest: LATEST });
+    expect(await getControlSchemaStatus(empty.control)).toEqual({
+      current: true,
+      expected: LATEST,
+    });
+    const session = new Client({ connectionString: url });
+    await session.connect();
+    try {
+      const { rows: tables } = await session.query(
+        "select table_schema || '.' || table_name as name from information_schema.tables where table_schema in ('public', 'drizzle') order by 1",
+      );
+      expect(tables.map((table) => table.name)).toEqual([
+        "drizzle.__drizzle_control_migrations",
+        "public.meta",
+        "public.operator_audit",
+        "public.workspaces",
+      ]);
+      const { rows: applied } = await session.query(
+        "select count(*)::int as n from drizzle.__drizzle_control_migrations",
+      );
+      expect(applied).toEqual([{ n: 1 }]);
+    } finally {
+      await session.end();
+    }
+  });
+
+  it("wait for a lock of their own, and not for the board's", async () => {
+    const url = empty.config.control.url;
+    const holder = new Client({ connectionString: url, application_name: "console-test-holder" });
+    await holder.connect();
+    try {
+      // The board's migrations' lock, held at this database, is nothing to this set.
+      await holder.query("select pg_advisory_lock(5434002)");
+      expect(await migrateControlDatabase(url, { lock: { waitMs: 200 } })).toEqual({
+        latest: LATEST,
+      });
+      await holder.query("select pg_advisory_unlock(5434002)");
+      await holder.query("select pg_advisory_lock(5434003)");
+      const waited: (string | undefined)[] = [];
+      await expect(
+        migrateControlDatabase(url, {
+          lock: { waitMs: 200, onWait: (who) => void waited.push(who) },
+        }),
+      ).rejects.toBeInstanceOf(MigrationLockHeldError);
+      expect(waited).toEqual([expect.stringContaining("console-test-holder")]);
+    } finally {
+      await holder.end();
+    }
+    expect(await migrateControlDatabase(url, { lock: { waitMs: 200 } })).toEqual({
+      latest: LATEST,
+    });
+  });
+
+  it("are refused at a board's database, whose tables stay as they are", async () => {
+    let board: TestDatabase | undefined;
+    try {
+      board = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
+      await expect(migrateControlDatabase(board.connectionString)).rejects.toBeDefined();
+      expect(await getSchemaStatus(board.database)).toMatchObject({ current: true });
+      const session = new Client({ connectionString: board.connectionString });
+      await session.connect();
+      try {
+        const { rows } = await session.query(
+          "select (select count(*)::int from information_schema.tables where table_schema = 'public' and table_name in ('meta', 'operator_audit')) as made, (select count(*)::int from information_schema.columns where table_schema = 'public' and table_name = 'workspaces' and column_name in ('key', 'database_name')) as columns",
+        );
+        // The board's own table of the name is there with its own columns, and none of this set's.
+        expect(rows).toEqual([{ made: 0, columns: 1 }]);
+      } finally {
+        await session.end();
+      }
+    } finally {
+      await board?.drop();
+    }
+  });
+});
+
+describe("a workspace's row", () => {
+  it("is refused under a short name or a host another has, and tells of every change with its commit", async () => {
+    const { control } = deployment;
+    const listener = new Client({ connectionString: deployment.config.control.url });
+    await listener.connect();
+    const told: string[] = [];
+    listener.on("notification", (message) => {
+      if (message.channel === CONTROL_CHANNEL) {
+        told.push(message.payload ?? "");
+      }
+    });
+    await listener.query(`listen ${CONTROL_CHANNEL}`);
+    try {
+      const acme = await newRow("acme");
+      expect(await insertWorkspaceRow(control, acme)).toBe("inserted");
+      expect(
+        await insertWorkspaceRow(control, await newRow("acme", { host: "x.example.com" })),
+      ).toBe("slug_taken");
+      expect(await insertWorkspaceRow(control, await newRow("other", { host: acme.host }))).toBe(
+        "host_taken",
+      );
+      const globex = await newRow("globex");
+      expect(await insertWorkspaceRow(control, globex)).toBe("inserted");
+      expect(await findWorkspaceRow(control, { slug: "acme" })).toMatchObject({
+        id: acme.id,
+        state: "making",
+        schemaVersion: null,
+        createdAt: now,
+      });
+      expect((await findWorkspaceRow(control, { host: globex.host }))?.id).toBe(globex.id);
+      expect(await findWorkspaceRow(control, { slug: "nobody" })).toBeUndefined();
+      expect((await listWorkspaceRows(control)).map((row) => row.slug)).toEqual(["acme", "globex"]);
+
+      // Half made, it may be called otherwise; made, it keeps what it has.
+      expect(
+        await reviseUnmadeWorkspace(control, acme.id, { name: "Acme", host: globex.host }),
+      ).toBe("host_taken");
+      expect(
+        await reviseUnmadeWorkspace(control, acme.id, { name: "Acme", host: "acme.example.org" }),
+      ).toBe("revised");
+      expect(await markWorkspaceMade(control, acme.id, { schemaVersion: "0001_x", now })).toBe(
+        true,
+      );
+      expect(await markWorkspaceMade(control, acme.id, { schemaVersion: "0002_y", now })).toBe(
+        false,
+      );
+      expect(
+        await reviseUnmadeWorkspace(control, acme.id, { name: "Other", host: "other.example.org" }),
+      ).toBe("made");
+      await setWorkspaceState(control, acme.id, "suspended");
+      expect(await findWorkspaceRow(control, { id: acme.id })).toMatchObject({
+        name: "Acme",
+        host: "acme.example.org",
+        state: "suspended",
+        schemaVersion: "0001_x",
+        migratedAt: now,
+      });
+      // A round trip on the listening session: what was told before it has arrived.
+      await listener.query("select 1");
+      expect(told).toEqual([acme.id, globex.id, acme.id, acme.id, acme.id]);
+    } finally {
+      await listener.end();
+    }
+  });
+
+  it("is held to the states there are, to something that opens its database, and to names of its own", async () => {
+    const [row] = await listWorkspaceRows(deployment.control);
+    const id = row?.id ?? "";
+    expect(await refusalOf(own, `update workspaces set state = 'gone' where id = '${id}'`)).toBe(
+      "23514",
+    );
+    expect(
+      await refusalOf(
+        own,
+        `update workspaces set database_password_sealed = null where id = '${id}'`,
+      ),
+    ).toBe("23514");
+    expect(
+      await refusalOf(
+        own,
+        `update workspaces set database_name = (select database_name from workspaces where id <> '${id}' limit 1) where id = '${id}'`,
+      ),
+    ).toBe("23505");
+  });
+});
+
+describe("the operator's record", () => {
+  it("keeps what was done, bounded, and nothing that is neither a word nor a number", async () => {
+    const { control } = deployment;
+    const workspaceId = await newWorkspaceId(control);
+    await recordOperatorAct(control, {
+      act: "workspace new",
+      workspaceId,
+      outcome: "failed",
+      detail: {
+        slug: "acme",
+        step: "database",
+        resumed: false,
+        count: 3,
+        nothing: null,
+        long: "x".repeat(1000),
+        list: Array.from({ length: 30 }, (_, index) => `n${index}`),
+        nested: { secret: "never kept" },
+        made: () => "nor this",
+      },
+      now,
+    });
+    const [act] = await listOperatorActs(control, 1);
+    expect(act).toEqual({
+      id: expect.any(String),
+      at: now,
+      operatorId: null,
+      act: "workspace new",
+      workspaceId,
+      outcome: "failed",
+      detail: {
+        slug: "acme",
+        step: "database",
+        resumed: false,
+        count: 3,
+        nothing: null,
+        long: `${"x".repeat(300)}...`,
+        list: Array.from({ length: 20 }, (_, index) => `n${index}`),
+      },
+    });
+  });
+
+  it("is written once: no row of it is changed, removed or emptied, by its owner or by a superuser", async () => {
+    const before = await listOperatorActs(deployment.control);
+    expect(before.length).toBeGreaterThan(0);
+    for (const session of [own, superuser]) {
+      for (const statement of [
+        "update operator_audit set act = 'workspace list'",
+        "update operator_audit set detail = '{}'",
+        "delete from operator_audit",
+        "truncate operator_audit",
+        "truncate operator_audit, meta",
+      ]) {
+        expect(await refusalOf(session, statement), statement).toBe("23001");
+      }
+    }
+    expect(
+      await refusalOf(
+        own,
+        "insert into operator_audit (at, act, outcome) values (now(), 'x', 'won')",
+      ),
+    ).toBe("23514");
+    expect(await listOperatorActs(deployment.control)).toEqual(before);
+  });
+});
+
+describe("a fact of the deployment", () => {
+  it("is kept by its key, and written over", async () => {
+    const { control } = deployment;
+    expect(await readMeta(control, SCHEMA_TARGET)).toBeUndefined();
+    await writeMeta(control, SCHEMA_TARGET, "0001_x", now);
+    await writeMeta(control, SCHEMA_TARGET, "0002_y", new Date(now.getTime() + 1000));
+    expect(await readMeta(control, SCHEMA_TARGET)).toBe("0002_y");
+  });
+});
+
+describe("the rotation of the deployment's secret, over the control database", () => {
+  it("seals again what only the secret before opens, of every kind it keeps, and finds nothing the second time", async () => {
+    const { control } = deployment;
+    const before = randomBytes(36).toString("base64url");
+    const current = randomBytes(36).toString("base64url");
+    const old = createSecrets(before);
+    const fresh = createSecrets(current);
+    const rows = await listWorkspaceRows(control);
+    const [first, second] = rows;
+    if (first === undefined || second === undefined) {
+      throw new Error("the rows of the tests before are not there");
+    }
+    // One workspace wholly under the secret before, with an address and a secret before of its
+    // own; the other under the current one, but for a value neither secret opens.
+    await own.query(
+      "update workspaces set database_password_sealed = $2, database_url_sealed = $3, secret_sealed = $4, secret_previous_sealed = $5 where id = $1",
+      [
+        first.id,
+        old.seal("workspace-database", "the password"),
+        old.seal("workspace-database", "postgres://elsewhere.example.com/board"),
+        old.seal("workspace-secret", "the secret"),
+        old.seal("workspace-secret", "the secret before"),
+      ],
+    );
+    await own.query(
+      "update workspaces set database_password_sealed = $2, secret_sealed = $3 where id = $1",
+      [second.id, fresh.seal("workspace-database", "another password"), "v1.not-a-sealed-value"],
+    );
+    const counts = await resealControl(control, createRotation(current, before), 1);
+    expect(counts).toEqual([
+      { kind: "workspaceDatabasePasswords", values: 2, resealed: 1, unopened: 0, left: 0 },
+      { kind: "workspaceDatabaseAddresses", values: 1, resealed: 1, unopened: 0, left: 0 },
+      { kind: "workspaceSecrets", values: 2, resealed: 1, unopened: 1, left: 0 },
+      { kind: "workspaceSecretsBefore", values: 1, resealed: 1, unopened: 0, left: 0 },
+    ]);
+    expect(counts.map((count) => count.kind)).toEqual([...CONTROL_SEALED_KINDS]);
+    const after = await findWorkspaceRow(control, { id: first.id });
+    expect(fresh.open("workspace-database", after?.databasePasswordSealed ?? "")).toBe(
+      "the password",
+    );
+    expect(fresh.open("workspace-database", after?.databaseUrlSealed ?? "")).toBe(
+      "postgres://elsewhere.example.com/board",
+    );
+    expect(fresh.open("workspace-secret", after?.secretSealed ?? "")).toBe("the secret");
+    expect(fresh.open("workspace-secret", after?.secretPreviousSealed ?? "")).toBe(
+      "the secret before",
+    );
+    // A purpose opens only what was sealed for it.
+    expect(fresh.open("workspace-secret", after?.databasePasswordSealed ?? "")).toBeUndefined();
+    expect((await findWorkspaceRow(control, { id: second.id }))?.secretSealed).toBe(
+      "v1.not-a-sealed-value",
+    );
+    expect(
+      (await resealControl(control, createRotation(current, before))).map(
+        ({ resealed, left }) => resealed + left,
+      ),
+    ).toEqual([0, 0, 0, 0]);
+    expect([...CONTROL_RESEALED_PURPOSES].sort()).toEqual([
+      "workspace-database",
+      "workspace-secret",
+    ]);
+  });
+});

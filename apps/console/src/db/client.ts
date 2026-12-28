@@ -61,7 +61,11 @@ export function sslOf(
  */
 export const SESSION_OPTIONS = "-c jit=off";
 
-export function createDatabase(options: DatabaseOptions): Database {
+/**
+ * For this directory only: the pool every handle of it is made over, the board's and the control
+ * database's alike (ADR-0363), with the same bounds and the same deaf ear to a connection lost.
+ */
+export function openPool(options: DatabaseOptions): Pool {
   const maxConnections = options.maxConnections ?? 10;
   const pool = new Pool({
     connectionString: options.connectionString,
@@ -85,6 +89,12 @@ export function createDatabase(options: DatabaseOptions): Database {
   pool.on("connect", (client) => {
     client.on("error", () => {});
   });
+  return pool;
+}
+
+export function createDatabase(options: DatabaseOptions): Database {
+  const maxConnections = options.maxConnections ?? 10;
+  const pool = openPool(options);
 
   const database: Database = Object.freeze({
     maxConnections,

@@ -10,6 +10,7 @@ import { type PlaceHeaders, PROXY_HEADER_PRESETS } from "../http/client-place.js
 /** Variables that may arrive as `NAME_FILE`, so that container secret mounts work. */
 const SECRET_NAMES = [
   "DATABASE_URL",
+  "CONTROL_DATABASE_URL",
   "DATABASE_CA",
   "GITHUB_CLIENT_SECRET",
   "GITHUB_APP_PRIVATE_KEY",
@@ -52,6 +53,23 @@ const PLATFORM_URI_NAMES = [
 const PLATFORM_CREDENTIALS_ORIGIN = "http://169.254.170.2";
 /** Shorter than this, a secret is guessable enough to be a mistake. */
 const MIN_SECRET_LENGTH = 32;
+/**
+ * What is not read where the deployment holds several workspaces (ADR-0363), each a mistake
+ * there and not a setting: who is in a workspace is listed in it, so nothing of the deployment
+ * lets anyone into all of them, and no plugin runs yet.
+ */
+const NOT_WITH_WORKSPACES = [
+  "ADMINS",
+  "GITHUB_APP_ID",
+  "GITHUB_APP_PRIVATE_KEY",
+  "GITHUB_ORG",
+  "GOOGLE_WORKSPACE_DOMAIN",
+  "PLUGINS_DIR",
+] as const;
+/** What is read only where it does. */
+const WORKSPACES_NAMES = ["WORKSPACE_HOST_PATTERN", "WORKSPACE_CONNECTION_LIMIT"] as const;
+/** How many connections a workspace's role may hold at once, unless the deployment says. */
+const WORKSPACE_CONNECTION_LIMIT = 20;
 
 const integer = (fallback: number, min: number, max: number) =>
   z.coerce.number().int().min(min).max(max).default(fallback);
@@ -161,7 +179,25 @@ const environmentSchema = z.object({
     .optional(),
   REQUEST_ID_HEADER: headerName("x-request-id"),
 
-  DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, "must be a postgres:// connection string"),
+  DATABASE_URL: z
+    .string()
+    .regex(/^postgres(ql)?:\/\//, "must be a postgres:// connection string")
+    .optional(),
+  /** The control database of a deployment that holds several workspaces (ADR-0363), in place of DATABASE_URL. */
+  CONTROL_DATABASE_URL: z
+    .string()
+    .regex(/^postgres(ql)?:\/\//, "must be a postgres:// connection string")
+    .optional(),
+  WORKSPACE_HOST_PATTERN: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(
+      /^(?=.{1,200}$)\{label\}(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/,
+      "must be {label} and a domain after it, such as {label}.console.example.com",
+    )
+    .optional(),
+  WORKSPACE_CONNECTION_LIMIT: z.coerce.number().int().min(4).max(10_000).optional(),
   DATABASE_POOL_MAX: integer(10, 1, 200),
   DATABASE_CA: z
     .string()
@@ -472,6 +508,36 @@ export interface Config {
   };
 }
 
+/** The control database of a deployment that holds several workspaces (ADR-0363). */
+export interface ControlConfig {
+  /** Its address: the registry of the workspaces, and no board. */
+  readonly url: string;
+  /**
+   * The host a new workspace is given where none is said, `{label}` standing for its short name;
+   * unset, each is made with a host of its own. A workspace keeps the host it was given.
+   */
+  readonly hostPattern: string | undefined;
+  /** How many connections a workspace's role may hold at the database at once, every process together. */
+  readonly connectionLimit: number;
+}
+
+/**
+ * The configuration of a deployment that holds several workspaces (ADR-0363): a console's, but
+ * for the address of its one database, which every workspace has of its own, kept in the control
+ * database. Signing in is always configured there: its secret seals what the control database
+ * keeps.
+ */
+export interface WorkspacesConfig extends Omit<Config, "database" | "auth"> {
+  readonly database: Omit<Config["database"], "url">;
+  readonly auth: AuthConfig;
+  readonly control: ControlConfig;
+}
+
+/** Whether a deployment's configuration names a control database, and so several workspaces. */
+export function holdsWorkspaces(config: Config | WorkspacesConfig): config is WorkspacesConfig {
+  return "control" in config;
+}
+
 export class ConfigError extends Error {
   readonly problems: readonly string[];
 
@@ -623,10 +689,12 @@ function databaseCaOf(
   if (env.DATABASE_CA === undefined) {
     return undefined;
   }
-  const conflicting = [...env.DATABASE_URL.matchAll(/[?&](ssl[a-z]*)=/g)].map((match) => match[1]);
+  // One of the two addresses is set by here, and the authority is that server's either way.
+  const name = env.DATABASE_URL === undefined ? "CONTROL_DATABASE_URL" : "DATABASE_URL";
+  const conflicting = [...(env[name] ?? "").matchAll(/[?&](ssl[a-z]*)=/g)].map((match) => match[1]);
   if (conflicting.length > 0) {
     problems.push(
-      `DATABASE_URL: ${conflicting.join(", ")} cannot be set together with DATABASE_CA; remove them from the URL`,
+      `${name}: ${conflicting.join(", ")} cannot be set together with DATABASE_CA; remove them from the URL`,
     );
     return undefined;
   }
@@ -785,13 +853,78 @@ export function hostEnvironmentOf(environment: Environment): Record<string, stri
 }
 
 /**
- * Parses and validates the environment once, at boot. Problems name the variable and the rule,
- * never the value: a connection string or a secret must not end up in a log.
+ * The control database of a deployment that holds several workspaces, or none. It stands in
+ * place of the one database, never beside it, and with it signing in is configured, whose secret
+ * seals what the control database keeps; what would let anyone into every workspace at once is
+ * refused, and so is what is read only with it where it is not there.
+ */
+function controlOf(
+  env: z.infer<typeof environmentSchema>,
+  /** Whether signing in is configured, or was refused with its own reasons. */
+  signInRead: boolean,
+  problems: string[],
+): ControlConfig | undefined {
+  const given = (names: readonly (keyof typeof env)[]) =>
+    names.filter((name) => env[name] !== undefined && String(env[name]) !== "");
+  if (env.CONTROL_DATABASE_URL === undefined) {
+    const extras = given(WORKSPACES_NAMES);
+    if (extras.length > 0) {
+      problems.push(`${extras.join(", ")}: read only with CONTROL_DATABASE_URL set`);
+    }
+    return undefined;
+  }
+  const before = problems.length;
+  if (env.DATABASE_URL !== undefined) {
+    problems.push(
+      "DATABASE_URL, CONTROL_DATABASE_URL: set one of them: the database of one console, or the control database of several workspaces",
+    );
+  }
+  if (!signInRead) {
+    problems.push(`${SIGN_IN_NAMES.join(", ")}: required with CONTROL_DATABASE_URL`);
+  }
+  const refused = given(NOT_WITH_WORKSPACES);
+  if (refused.length > 0) {
+    problems.push(
+      `${refused.join(", ")}: not read with CONTROL_DATABASE_URL, where who is in a workspace is listed in it and no plugin runs`,
+    );
+  }
+  if (problems.length > before) {
+    return undefined;
+  }
+  return {
+    url: env.CONTROL_DATABASE_URL,
+    hostPattern: env.WORKSPACE_HOST_PATTERN,
+    connectionLimit: env.WORKSPACE_CONNECTION_LIMIT ?? WORKSPACE_CONNECTION_LIMIT,
+  };
+}
+
+/**
+ * The configuration of a console over its one database: `loadDeployment`, held to a deployment
+ * of one. One that names a control database is read by `loadDeployment` alone.
  */
 export function loadConfig(
   environment: Environment = process.env,
   readFile: (path: string) => string = (path) => readFileSync(path, "utf8"),
 ): Config {
+  const loaded = loadDeployment(environment, readFile);
+  if (holdsWorkspaces(loaded)) {
+    throw new ConfigError([
+      "CONTROL_DATABASE_URL: names the control database of several workspaces, where the configuration of one console was asked for",
+    ]);
+  }
+  return loaded;
+}
+
+/**
+ * Parses and validates the environment once, at boot: the configuration of a console over its
+ * one database, or, where a control database is named in its place, of a deployment that holds
+ * several workspaces (ADR-0363). Problems name the variable and the rule, never the value: a
+ * connection string or a secret must not end up in a log.
+ */
+export function loadDeployment(
+  environment: Environment = process.env,
+  readFile: (path: string) => string = (path) => readFileSync(path, "utf8"),
+): Config | WorkspacesConfig {
   const problems: string[] = [];
   const resolved = withSecretFiles(environment, readFile, problems);
   // An empty variable means "not set": compose files and shells produce those easily.
@@ -807,20 +940,27 @@ export function loadConfig(
       );
     }
   }
+  // One address is required: the one database's, unless a control database is named in its place.
+  if (present.DATABASE_URL === undefined && present.CONTROL_DATABASE_URL === undefined) {
+    problems.push("DATABASE_URL: required");
+  }
   if (!parsed.success || problems.length > 0) {
     throw new ConfigError(problems);
   }
   const env = parsed.data;
   const auth = authOf(env, problems);
+  // Nothing was amiss before signing in was read: what is now is its own, and said already.
+  const signInAmiss = problems.length > 0;
   const address = skillsAddressOf(env.SKILLS_ADDRESS, problems);
   const bucket = bucketOf(env, problems);
   const ca = databaseCaOf(env, problems);
+  const control = controlOf(env, auth !== undefined || signInAmiss, problems);
   if (problems.length > 0) {
     throw new ConfigError(problems);
   }
   const preset =
     env.PROXY_HEADERS === undefined ? undefined : PROXY_HEADER_PRESETS[env.PROXY_HEADERS];
-  return {
+  const said = {
     environment: env.NODE_ENV,
     logLevel: env.LOG_LEVEL,
     http: {
@@ -840,7 +980,6 @@ export function loadConfig(
       },
       requestIdHeader: env.REQUEST_ID_HEADER,
     },
-    database: { url: env.DATABASE_URL, poolMax: env.DATABASE_POOL_MAX, ca },
     workspace: { name: env.WORKSPACE_NAME },
     worker: {
       inProcess: env.WORKER_IN_PROCESS,
@@ -861,4 +1000,13 @@ export function loadConfig(
     },
     blobs: { bucket },
   };
+  const database = { poolMax: env.DATABASE_POOL_MAX, ca };
+  if (control !== undefined && auth !== undefined) {
+    return { ...said, auth, database, control };
+  }
+  if (env.DATABASE_URL === undefined) {
+    // Unreachable: no address at all, or a control database with something amiss, was refused above.
+    throw new ConfigError(["DATABASE_URL: required"]);
+  }
+  return { ...said, database: { url: env.DATABASE_URL, ...database } };
 }

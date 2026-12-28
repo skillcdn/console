@@ -1,0 +1,200 @@
+import { and, asc, eq, sql } from "drizzle-orm";
+import {
+  type ControlDatabase,
+  type ControlDrizzle,
+  type ControlTransaction,
+  controlDrizzleOf,
+} from "./client.js";
+import { controlWorkspaces, type WorkspaceState } from "./schema.js";
+
+// The workspaces of a deployment, as the control database keeps them (ADR-0363). What a row
+// keeps sealed comes and goes sealed: nothing here opens a value. Every change is told on the
+// control database's own channel with its commit, so that every process reads the registry
+// again.
+
+/** The channel a change of the registry is told on; the payload is the workspace's id. */
+export const CONTROL_CHANNEL = "control_changed";
+
+/** A workspace as its row has it, the sealed values still sealed. */
+export type WorkspaceRow = typeof controlWorkspaces.$inferSelect;
+
+/** What a new workspace's row is made of; it is `making` until `markWorkspaceMade`. */
+export interface NewWorkspaceRow {
+  readonly id: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly host: string;
+  readonly databaseName: string;
+  readonly databasePasswordSealed: string;
+  readonly secretSealed: string;
+  readonly blobPrefix: string;
+  readonly now: Date;
+}
+
+/** The code and the constraint of what the database refused, wherever the ORM wrapped it. */
+function refusalOf(error: unknown): { code: string; constraint: string | undefined } | undefined {
+  for (let at: unknown = error, depth = 0; depth < 4; depth += 1) {
+    if (typeof at !== "object" || at === null) {
+      return undefined;
+    }
+    if ("code" in at && typeof at.code === "string") {
+      return {
+        code: at.code,
+        constraint:
+          "constraint" in at && typeof at.constraint === "string" ? at.constraint : undefined,
+      };
+    }
+    at = "cause" in at ? at.cause : undefined;
+  }
+  return undefined;
+}
+
+/** Which of a workspace's own names another already has, where an insert or an update met one. */
+function takenOf(error: unknown): "slug_taken" | "host_taken" | undefined {
+  const refusal = refusalOf(error);
+  if (refusal?.code !== "23505") {
+    return undefined;
+  }
+  if (refusal.constraint === "workspaces_slug_key") {
+    return "slug_taken";
+  }
+  return refusal.constraint === "workspaces_host_key" ? "host_taken" : undefined;
+}
+
+const told = (handle: ControlDrizzle | ControlTransaction, id: string) =>
+  handle.execute(sql`select pg_notify(${CONTROL_CHANNEL}, ${id})`);
+
+/** Every workspace, by its short name. */
+export function listWorkspaceRows(control: ControlDatabase): Promise<WorkspaceRow[]> {
+  return controlDrizzleOf(control)
+    .select()
+    .from(controlWorkspaces)
+    .orderBy(asc(controlWorkspaces.slug));
+}
+
+/** One workspace by its short name, its host or its id, or nothing. */
+export async function findWorkspaceRow(
+  control: ControlDatabase,
+  by: { readonly slug: string } | { readonly host: string } | { readonly id: string },
+): Promise<WorkspaceRow | undefined> {
+  const [row] = await controlDrizzleOf(control)
+    .select()
+    .from(controlWorkspaces)
+    .where(
+      "slug" in by
+        ? eq(controlWorkspaces.slug, by.slug)
+        : "host" in by
+          ? eq(controlWorkspaces.host, by.host)
+          : eq(controlWorkspaces.id, by.id),
+    )
+    .limit(1);
+  return row;
+}
+
+/** An id for a workspace to be, drawn by the database as every id of it is, before its row: its files' prefix is made of it. */
+export async function newWorkspaceId(control: ControlDatabase): Promise<string> {
+  const { rows } = await controlDrizzleOf(control).execute<{ id: string }>(
+    sql`select uuidv7() as id`,
+  );
+  const id = rows[0]?.id;
+  if (id === undefined) {
+    throw new Error("the control database drew no id");
+  }
+  return id;
+}
+
+/** Writes the row of a workspace that is being made; refused where its short name or its host is another's. */
+export async function insertWorkspaceRow(
+  control: ControlDatabase,
+  row: NewWorkspaceRow,
+): Promise<"inserted" | "slug_taken" | "host_taken"> {
+  try {
+    await controlDrizzleOf(control).transaction(async (tx) => {
+      await tx.insert(controlWorkspaces).values({
+        id: row.id,
+        slug: row.slug,
+        name: row.name,
+        host: row.host,
+        databaseName: row.databaseName,
+        databasePasswordSealed: row.databasePasswordSealed,
+        secretSealed: row.secretSealed,
+        blobPrefix: row.blobPrefix,
+        state: "making",
+        createdAt: row.now,
+      });
+      await told(tx, row.id);
+    });
+    return "inserted";
+  } catch (error) {
+    const taken = takenOf(error);
+    if (taken === undefined) {
+      throw error;
+    }
+    return taken;
+  }
+}
+
+/**
+ * Calls a workspace that is still being made by another name and host, as a run that makes it
+ * again asks: nothing was served under the ones before. One that was made keeps its own.
+ */
+export async function reviseUnmadeWorkspace(
+  control: ControlDatabase,
+  id: string,
+  revised: { readonly name: string; readonly host: string },
+): Promise<"revised" | "host_taken" | "made"> {
+  try {
+    return await controlDrizzleOf(control).transaction(async (tx) => {
+      const changed = await tx
+        .update(controlWorkspaces)
+        .set({ name: revised.name, host: revised.host })
+        .where(and(eq(controlWorkspaces.id, id), eq(controlWorkspaces.state, "making")))
+        .returning({ id: controlWorkspaces.id });
+      if (changed.length === 0) {
+        return "made";
+      }
+      await told(tx, id);
+      return "revised";
+    });
+  } catch (error) {
+    if (takenOf(error) === "host_taken") {
+      return "host_taken";
+    }
+    throw error;
+  }
+}
+
+/**
+ * Says a workspace made: `active`, with the version its database was migrated to. Only one that
+ * is `making` is: answers whether it was.
+ */
+export async function markWorkspaceMade(
+  control: ControlDatabase,
+  id: string,
+  made: { readonly schemaVersion: string; readonly now: Date },
+): Promise<boolean> {
+  return controlDrizzleOf(control).transaction(async (tx) => {
+    const changed = await tx
+      .update(controlWorkspaces)
+      .set({ state: "active", schemaVersion: made.schemaVersion, migratedAt: made.now })
+      .where(and(eq(controlWorkspaces.id, id), eq(controlWorkspaces.state, "making")))
+      .returning({ id: controlWorkspaces.id });
+    if (changed.length === 0) {
+      return false;
+    }
+    await told(tx, id);
+    return true;
+  });
+}
+
+/** How a workspace stands, set as it is: for the stages that suspend one and take one away, and for a test. */
+export async function setWorkspaceState(
+  control: ControlDatabase,
+  id: string,
+  state: WorkspaceState,
+): Promise<void> {
+  await controlDrizzleOf(control).transaction(async (tx) => {
+    await tx.update(controlWorkspaces).set({ state }).where(eq(controlWorkspaces.id, id));
+    await told(tx, id);
+  });
+}

@@ -1,0 +1,117 @@
+import { randomBytes } from "node:crypto";
+import process from "node:process";
+import { pino } from "pino";
+import { describe, expect, it } from "vitest";
+import { ConfigError } from "../config/config.js";
+import { getControlSchemaStatus } from "../db/control/migrate.js";
+import { deploymentOf } from "../testing/workspaces.js";
+import { WORKSPACE_ADMIN_USAGE } from "./admin.js";
+import { runWorkspacesRole } from "./roles.js";
+
+// The roles of the image where the deployment names a control database (ADR-0363): what each
+// does over it, and that none treats it as a board's.
+
+const deployment = deploymentOf(process.env.TEST_DATABASE_URL, { migrated: false });
+
+/** A logger that keeps what it was told, a line an entry. */
+function logged(): { logger: pino.Logger; lines: Record<string, unknown>[] } {
+  const lines: Record<string, unknown>[] = [];
+  return {
+    lines,
+    logger: pino(
+      { level: "info" },
+      { write: (line: string) => void lines.push(JSON.parse(line) as Record<string, unknown>) },
+    ),
+  };
+}
+
+describe("the roles of a deployment that holds several workspaces", () => {
+  it("admin says the control database lacks its schema, before migrate ran", async () => {
+    const { logger } = logged();
+    expect(
+      await runWorkspacesRole(deployment.config, logger, "admin", ["workspace", "list"]),
+    ).toEqual({
+      refused: true,
+      said: "the control database is not reachable, or does not hold this build's schema yet (0000_control): run migrate first",
+    });
+  });
+
+  it("migrate brings the control database to this build's schema and closes it to every other role", async () => {
+    const { logger, lines } = logged();
+    const public_ = async (): Promise<boolean> =>
+      (
+        await deployment.admin.query(
+          "select exists (select 1 from aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a where a.grantee = 0 and a.privilege_type = 'CONNECT') as open from pg_database d where d.datname = $1",
+          [deployment.controlDatabase],
+        )
+      ).rows[0].open;
+    expect(await public_()).toBe(true);
+    expect(await runWorkspacesRole(deployment.config, logger, "migrate", [])).toEqual({ left: 0 });
+    expect(await getControlSchemaStatus(deployment.control)).toMatchObject({ current: true });
+    expect(await public_()).toBe(false);
+    expect(lines.map((line) => line.msg)).toEqual([
+      "control migrations applied",
+      "the control database is closed to every role but its own",
+    ]);
+    expect(lines[0]).toMatchObject({ latest: "0000_control" });
+    // Run again, it finds nothing to do.
+    expect(await runWorkspacesRole(deployment.config, logger, "migrate", [])).toEqual({ left: 0 });
+    expect(await runWorkspacesRole(deployment.config, logger, "migrate", ["everything"])).toEqual({
+      usage: "console migrate [reseal]",
+    });
+  });
+
+  it("admin reads the words of workspaces, and none of a single console's", async () => {
+    const { logger } = logged();
+    expect(
+      await runWorkspacesRole(deployment.config, logger, "admin", ["workspace", "list"]),
+    ).toEqual({
+      refused: false,
+      said: "no workspace yet: make the first with admin workspace new <slug> <login>",
+    });
+    for (const words of [["list"], ["grant", "ada"], ["revoke", "ada"], []]) {
+      expect(await runWorkspacesRole(deployment.config, logger, "admin", words)).toEqual({
+        usage: WORKSPACE_ADMIN_USAGE,
+      });
+    }
+  });
+
+  it("migrate reseal reads the secret before, and is a setting at fault without it", async () => {
+    const { logger, lines } = logged();
+    await expect(
+      runWorkspacesRole(deployment.config, logger, "migrate", ["reseal"]),
+    ).rejects.toBeInstanceOf(ConfigError);
+    const rotating = deployment.configWith({
+      AUTH_SECRET_PREVIOUS: randomBytes(36).toString("base64url"),
+    });
+    expect(await runWorkspacesRole(rotating, logger, "migrate", ["reseal"])).toEqual({ left: 0 });
+    expect(lines.at(-1)).toMatchObject({
+      msg: "sealed again",
+      resealed: 0,
+      left: 0,
+      kinds: {
+        workspaceDatabasePasswords: { values: 0 },
+        workspaceDatabaseAddresses: { values: 0 },
+        workspaceSecrets: { values: 0 },
+        workspaceSecretsBefore: { values: 0 },
+      },
+    });
+  });
+
+  it("refuses to serve, to work or to verify over the control database, as a setting at fault", async () => {
+    const { logger } = logged();
+    for (const role of ["api", "worker", "verify"] as const) {
+      const refused = runWorkspacesRole(deployment.config, logger, role, []);
+      await expect(refused).rejects.toBeInstanceOf(ConfigError);
+      await expect(refused).rejects.toThrow(
+        `the ${role} role does not run over several workspaces`,
+      );
+    }
+    // And made nothing there for it.
+    const { rows } = await deployment.admin.query(
+      "select count(*)::int as sessions from pg_stat_activity where datname = $1 and application_name in ('console-api', 'console-worker', 'console-listener')",
+      [deployment.controlDatabase],
+    );
+    expect(rows).toEqual([{ sessions: 0 }]);
+  });
+});
