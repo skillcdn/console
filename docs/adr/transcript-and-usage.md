@@ -10,7 +10,7 @@ How these pages are kept is in [README.md](README.md).
 Every session of an agent account's runner leaves a transcript: every event of the driver, a whole block each, numbered and append-only, with no route that edits or deletes one and no retention period.
 Only an erased account's go (ADR-0352).
 It lies in a schema of its own, without foreign keys: a row a session, which stays, and the events, the pictures and the long texts under the month the session began in, so that a month is moved alone with the database's and the bucket's own tools.
-The runner takes the account's secrets (ADR-0087) out of an event before it leaves the machine, and an administrator's seal, on the record, is the one way anything leaves it, and all the blob store ever removes.
+The runner takes the account's secrets (ADR-0087) out of an event before it leaves the machine, and an administrator's seal, on the record, is the one other way anything leaves it or the blob store.
 Its supervisors and the account read it, outside the board's feed; it records what the runner reported, and is no proof against an agent that deceives its recorder.
 Why: nobody sits at an agent account's screen, so its supervisors and a later audit read there what it did and was told; what becomes of audit data that grows without end is its operator's to decide.
 Rejected: a retention period, which deletes audit data on a schedule nobody chose; reading the product's own log files, a format and a path of the product's; the events on the board's own channel, which would wake every reader of every feed for each batch; a way to edit or delete an event, which an audit trail cannot allow.

@@ -69,6 +69,7 @@ their installs, grants, sealed secrets, records, events and the times their jobs
 There is no job queue yet: the worker runs its schedules on timers.
 The search over the documents is the database's own text search, on a column it keeps itself.
 Identifiers are UUIDv7, except that events are numbered, since the feed is read from a point on; timestamps are `timestamptz`; events are append-only, written in the transaction of the change they record, and the commit notifies every process that listens (`pg_notify`), which is how the feed is live without any state outside the database.
+One thing rewrites an event: an erasure, after which the lines that named its member name nobody ([ADR-0352](../adr/workspace.md)).
 Files a run hands in, files put in a comment or on a decision, and files attached to a document, go to the blob store under their content hash, and are read back at the project's one address for files, a decision's also at the decision's own,
 for whoever the decision reaches outside the project ([ADR-0068](../adr/decisions-and-notifications.md));
 one implementation of that port keeps the bytes in PostgreSQL, so that the smallest install has one dependency, and the other in a bucket through the S3 API, which the console signs its own requests to,
