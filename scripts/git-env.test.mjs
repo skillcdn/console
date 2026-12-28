@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -17,7 +18,7 @@ import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 // biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
-import { aCaller, BRANCH } from "./a-callers-git.mjs";
+import { aCaller, BRANCH, IGNORED } from "./a-callers-git.mjs";
 // biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
 import { ofAScratchFolder, ofItsFolder } from "./git-env.mjs";
 
@@ -124,6 +125,75 @@ test("a check that lists the checkout's files reads the checkout it is in, whate
     }
   } finally {
     caller.remove();
+  }
+});
+
+test("a caller's home goes on with the ignore list of whoever runs the tests, wherever their git finds it", () => {
+  // What a person has git leave out of every checkout, the swap file of an editor say, is in no
+  // list of the checkout itself. Were it read no longer under the invented home, a file it hides
+  // would be one more file there, and a check that lists files would say another thing under a
+  // caller than it says to that person: a test that compares the two would fail for them alone.
+  const HIDDEN = "scratch.*";
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), "git-env-person-")));
+  try {
+    // A checkout with two tests of the package not committed yet, one of them hidden by the list.
+    const checkout = join(folder, "checkout");
+    mkdirSync(join(checkout, "packages/console/src"), { recursive: true });
+    execFileSync("git", ["init", "--quiet"], { cwd: checkout, env: ofAScratchFolder() });
+    writeFileSync(join(checkout, "packages/console/src/kept.test.ts"), "// a test\n");
+    writeFileSync(join(checkout, "packages/console/src/scratch.test.ts"), "// a person's own\n");
+    const mocks = (env) =>
+      spawnSync(process.execPath, [join(SCRIPTS, "check-test-mocks.mjs")], {
+        cwd: checkout,
+        env,
+        encoding: "utf8",
+      });
+    /** Each makes the list in a home, and gives what the person's environment holds for it. */
+    const places = {
+      "by its place in their home": (home) => {
+        mkdirSync(join(home, ".config/git"), { recursive: true });
+        writeFileSync(join(home, ".config/git/ignore"), `${HIDDEN}\n`);
+        return {};
+      },
+      "by its place where their configuration is kept": (home) => {
+        mkdirSync(join(home, "kept/git"), { recursive: true });
+        writeFileSync(join(home, "kept/git/ignore"), `${HIDDEN}\n`);
+        return { XDG_CONFIG_HOME: join(home, "kept") };
+      },
+      "named by their configuration, from their home": (home) => {
+        writeFileSync(join(home, "own-list"), `${HIDDEN}\n`);
+        writeFileSync(join(home, ".gitconfig"), "[core]\n\texcludesFile = ~/own-list\n");
+        return {};
+      },
+    };
+    for (const [found, make] of Object.entries(places)) {
+      const home = join(folder, `home-${Object.keys(places).indexOf(found)}`);
+      mkdirSync(home);
+      // A person: this process's environment with that home, and nothing of git's but the list.
+      const person = { THEIRS: "kept" };
+      for (const [name, value] of Object.entries(process.env)) {
+        const left = name === "NODE_TEST_CONTEXT" || name === "XDG_CONFIG_HOME";
+        if (!left && !name.toUpperCase().startsWith("GIT_")) person[name] = value;
+      }
+      Object.assign(person, { HOME: home, USERPROFILE: home }, make(home));
+      const caller = aCaller(person);
+      try {
+        const alone = mocks(person);
+        assert.match(alone.stdout, /^test mocks: 1 files /, `${found}:\n${alone.stderr}`);
+        const under = mocks(caller.environment);
+        assert.equal(under.stdout, alone.stdout, `${found}, under a caller`);
+        // Both lists of the caller's home hold it, after what they name themselves.
+        for (const list of [".config/git/ignore", "ignored"]) {
+          assert.equal(readFileSync(join(caller.home, list), "utf8"), `${IGNORED}\n${HIDDEN}\n`);
+        }
+        // And the rest of the caller's environment is that person's.
+        assert.equal(caller.environment.THEIRS, "kept");
+      } finally {
+        caller.remove();
+      }
+    }
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
   }
 });
 

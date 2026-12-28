@@ -2,8 +2,9 @@
 // repository through the environment, and it reads a person's configuration and ignore list from
 // their home. A test that asks what a script does under such a caller makes one here: a
 // repository and a home in a folder of their own, and the environment a program that caller's
-// git starts is given.
-import { execFileSync } from "node:child_process";
+// git starts is given. What the person who runs the tests has git leave out of a checkout, the
+// invented home leaves out too: a test under it reads the checkout that person's own run reads.
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -16,8 +17,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 // biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
-import { ofAScratchFolder } from "./git-env.mjs";
+import { ofAScratchFolder, ofItsFolder } from "./git-env.mjs";
+
+/** The checkout these scripts are in: where a person's git is asked which list it reads. */
+const CHECKOUT = fileURLToPath(new URL("..", import.meta.url));
 
 /** What both ignore lists of the caller's home name: a file no test may lose to either. */
 export const IGNORED = "*.png";
@@ -25,12 +30,36 @@ export const IGNORED = "*.png";
 export const BRANCH = "elsewhere";
 
 /**
+ * A person's own ignore list, as their git finds it: the file their configuration names, or
+ * else `git/ignore` in the place of their configuration. Empty where there is none to read.
+ */
+function ignoredBy(person) {
+  const named = spawnSync("git", ["config", "--type=path", "--get", "core.excludesFile"], {
+    cwd: CHECKOUT,
+    env: ofItsFolder(person),
+    encoding: "utf8",
+  });
+  const home = person.HOME || person.USERPROFILE;
+  const place = person.XDG_CONFIG_HOME || (home ? join(home, ".config") : undefined);
+  const file =
+    named.status === 0 ? named.stdout.replace(/\r?\n$/, "") : place && join(place, "git/ignore");
+  try {
+    return file ? readFileSync(file, "utf8") : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
  * A caller: a repository with one file tracked and one not, and a home whose ignore list git
  * finds by its place (`.config/git/ignore`) and whose configuration names another, turns line
- * ends and names the first branch. Its environment is this process's, with that home and that
- * repository in it and nothing else of git's.
+ * ends and names the first branch. Both lists go on with the list of the person whose
+ * environment it is given, this process's unless a test names another: under the invented home
+ * theirs would be read no longer, and a file it hides would be one more file of the checkout.
+ * The caller's environment is that person's, with the home and the repository in it and
+ * nothing else of git's.
  */
-export function aCaller() {
+export function aCaller(person = process.env) {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), "a-callers-git-")));
   const root = join(folder, "repository");
   const home = join(folder, "home");
@@ -39,8 +68,9 @@ export function aCaller() {
   try {
     mkdirSync(root);
     mkdirSync(join(home, ".config/git"), { recursive: true });
-    writeFileSync(join(home, ".config/git/ignore"), `${IGNORED}\n`);
-    writeFileSync(join(home, "ignored"), `${IGNORED}\n`);
+    const ignored = `${IGNORED}\n${ignoredBy(person)}`;
+    writeFileSync(join(home, ".config/git/ignore"), ignored);
+    writeFileSync(join(home, "ignored"), ignored);
     writeFileSync(
       join(home, ".gitconfig"),
       [
@@ -64,7 +94,7 @@ export function aCaller() {
     throw error;
   }
   const environment = {};
-  for (const [name, value] of Object.entries(process.env)) {
+  for (const [name, value] of Object.entries(person)) {
     // Neither the run of tests this one is part of, nor a place that would stand in for the home.
     const left = name === "NODE_TEST_CONTEXT" || name === "XDG_CONFIG_HOME";
     if (!left && !name.toUpperCase().startsWith("GIT_")) environment[name] = value;
