@@ -12,6 +12,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+// biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
+import { ofItsFolder } from "./git-env.mjs";
 
 export const WARN_BYTES = 8 * 1024;
 export const FAIL_BYTES = 12 * 1024;
@@ -168,7 +170,7 @@ function main() {
   const files = execFileSync(
     "git",
     ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-    { encoding: "utf8" },
+    { env: ofItsFolder(), encoding: "utf8" },
   )
     .split("\0")
     .filter((file) => file.length > 0 && isChecked(file) && existsSync(file));

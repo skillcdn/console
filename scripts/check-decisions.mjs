@@ -10,6 +10,8 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { posix } from "node:path";
+// biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
+import { ofItsFolder } from "./git-env.mjs";
 
 const FOLDER = "docs/adr/";
 const README = `${FOLDER}README.md`;
@@ -32,7 +34,7 @@ const PLACEHOLDERS = new Set(["0000"]);
 const tracked = execFileSync(
   "git",
   ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-  { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+  { env: ofItsFolder(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
 )
   .split("\0")
   .filter((file) => file.length > 0 && existsSync(file))

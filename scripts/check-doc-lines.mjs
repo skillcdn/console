@@ -26,6 +26,8 @@ import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+// biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
+import { ofItsFolder } from "./git-env.mjs";
 
 /** The longest a line of prose may be, in characters, with what it is indented by. */
 export const PROSE_BOUND = 400;
@@ -91,7 +93,7 @@ export function documentFiles(paths = [], cwd = ROOT) {
   const tracked = execFileSync(
     "git",
     ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-    { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    { cwd: ROOT, env: ofItsFolder(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
   )
     .split("\0")
     .filter((file) => file.endsWith(".md") && existsSync(join(ROOT, file)))

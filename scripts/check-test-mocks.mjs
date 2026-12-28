@@ -6,6 +6,8 @@
 // test runner refuses it, and sends its writer to the top of the file, where it does this.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+// biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
+import { ofItsFolder } from "./git-env.mjs";
 
 const SOURCES = "packages/console/src/";
 /** Its files each have a world of their own. */
@@ -32,7 +34,7 @@ function main() {
   const files = execFileSync(
     "git",
     ["ls-files", "-z", "--cached", "--others", "--exclude-standard", SOURCES],
-    { encoding: "utf8" },
+    { env: ofItsFolder(), encoding: "utf8" },
   )
     .split("\0")
     .filter((file) => isChecked(file) && existsSync(file));
