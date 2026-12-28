@@ -6,7 +6,7 @@ import { listWorkspaceRows } from "../db/control/workspaces.js";
 import { getSchemaStatus } from "../db/migrate.js";
 import { APP_NAME } from "../version.js";
 import { openWorkspaceKeys } from "./keys.js";
-import { strayConnects, workspaceAmiss } from "./provision.js";
+import { databaseAmiss, saidNames, strayConnects, workspaceAmiss } from "./provision.js";
 
 // The check an operator runs over a deployment's workspaces (ADR-0364): what the separation
 // rests on, read back from the catalogue for every workspace the registry names, and what else
@@ -65,6 +65,11 @@ export async function checkWorkspaces(
       notes.push(
         `${row.slug} is half made, and served to nobody: admin workspace new with its name finishes it`,
       );
+      // What a making never leaves, whatever step it stopped at.
+      const left = databaseAmiss(databases.get(row.databaseName), row.databaseName, true);
+      if (left !== undefined) {
+        amiss.push(`${row.slug}: ${left}`);
+      }
       continue;
     }
     if (row.databaseUrlSealed !== null) {
@@ -112,12 +117,25 @@ export async function checkWorkspaces(
     }
   }
   const slugOf = new Map(rows.map((row) => [row.databaseName, row.slug]));
-  for (const pair of await strayConnects(control, server.database, names)) {
-    amiss.push(
-      pair.database === server.database
-        ? `${slugOf.get(pair.role) ?? pair.role}: its role may connect to the control database`
-        : `${slugOf.get(pair.role) ?? pair.role}: its role may connect to the database of ${slugOf.get(pair.database) ?? pair.database}`,
-    );
+  for (const pair of await strayConnects(control, server, names)) {
+    const whose = slugOf.get(pair.role);
+    const where =
+      pair.database === server.database ? undefined : (slugOf.get(pair.database) ?? pair.database);
+    if (whose !== undefined) {
+      amiss.push(
+        where === undefined
+          ? `${whose}: its role may connect to the control database`
+          : `${whose}: its role may connect to the database of ${where}`,
+      );
+    } else {
+      // A role the registry does not name: whatever made it, it is let in where nobody but the
+      // database's own role is.
+      amiss.push(
+        where === undefined
+          ? `the role ${saidNames([pair.role])} may connect to the control database`
+          : `${where}: the role ${saidNames([pair.role])} may connect to its database`,
+      );
+    }
   }
   const others = [...databases.values()]
     .filter(

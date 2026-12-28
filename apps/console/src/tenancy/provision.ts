@@ -12,9 +12,9 @@ import {
   makeWorkspaceDatabase,
   makeWorkspaceRole,
   type RoleRights,
-  readConnects,
   readControlServer,
   readDatabases,
+  readLetIn,
   readRoles,
 } from "../db/control/cluster.js";
 import { readSchemaTarget } from "../db/control/meta.js";
@@ -157,15 +157,25 @@ function roleAmiss(role: RoleRights | undefined, connections: number): string | 
   return amiss.length === 0 ? undefined : `its role ${amiss.join(", ")}`;
 }
 
-/** What must hold of a workspace's database, or what does not. */
-function databaseAmiss(database: DatabaseRights | undefined, name: string): string | undefined {
+/**
+ * What must hold of a workspace's database, or what does not. One still being made may not be
+ * there yet, and takes no connection until `PUBLIC` holds nothing on it: of that one, only what
+ * a making never leaves is amiss.
+ */
+export function databaseAmiss(
+  database: DatabaseRights | undefined,
+  name: string,
+  making = false,
+): string | undefined {
   if (database === undefined) {
-    return "its database is not there";
+    return making ? undefined : "its database is not there";
   }
   const amiss = [
     database.owner === name ? undefined : "is another role's",
-    database.publicConnects ? "is open to every role of the server" : undefined,
-    database.allowsConnections ? undefined : "takes no connection",
+    database.publicConnects && (database.allowsConnections || !making)
+      ? "is open to every role of the server"
+      : undefined,
+    database.allowsConnections || making ? undefined : "takes no connection",
     database.template ? "is a template" : undefined,
   ].filter((one) => one !== undefined);
   return amiss.length === 0 ? undefined : `its database ${amiss.join(", ")}`;
@@ -193,20 +203,31 @@ export async function workspaceAmiss(
 }
 
 /**
- * Who may connect where they must not, among the workspaces the registry names: a workspace's
- * role at the control database or at another's database. Each pair is a breach of the
- * separation, whatever gave it.
+ * Who may connect where they must not: at a workspace's database, anyone but its own role; at
+ * the control database, anyone but its owner and the role that asks. Read from what each
+ * database keeps of who is let in (`readLetIn`), so that a role the registry does not name, one
+ * a workspace's role made while it could or one that holds what a workspace's role holds, is
+ * found as another workspace's role is. Each pair is a breach of the separation, whatever gave
+ * it. `PUBLIC` is no pair: `workspaceAmiss` and `controlClosed` say it.
  */
 export async function strayConnects(
   control: ControlDatabase,
-  controlDatabase: string,
+  server: { readonly database: string; readonly user: string },
   names: readonly string[],
 ): Promise<{ readonly role: string; readonly database: string }[]> {
-  if (names.length === 0) {
-    return [];
+  const pairs: { role: string; database: string }[] = [];
+  for (const one of await readLetIn(control, [server.database, ...names])) {
+    for (const role of one.roles) {
+      const allowed =
+        one.database === server.database
+          ? role === one.owner || role === server.user
+          : role === one.database;
+      if (!allowed) {
+        pairs.push({ role, database: one.database });
+      }
+    }
   }
-  const pairs = await readConnects(control, names, [controlDatabase, ...names]);
-  return pairs.filter((pair) => pair.role !== pair.database);
+  return pairs;
 }
 
 /**
@@ -438,7 +459,7 @@ export async function provisionWorkspace(
       // Read once more, at the end: what the steps between could have undone is seen here.
       stop("separation", await workspaceAmiss(control, name, config.control.connectionLimit));
       const names = (await listWorkspaceRows(control)).map((one) => one.databaseName);
-      const stray = (await strayConnects(control, server.database, names)).filter(
+      const stray = (await strayConnects(control, server, names)).filter(
         (pair) => pair.role === name || pair.database === name,
       );
       stop(
@@ -448,7 +469,9 @@ export async function provisionWorkspace(
             ? pair.database === server.database
               ? "its role may connect to the control database"
               : "its role may connect to another workspace's database"
-            : "another workspace's role may connect to its database",
+            : names.includes(pair.role)
+              ? "another workspace's role may connect to its database"
+              : `the role ${saidNames([pair.role])} may connect to its database`,
         ),
       );
     });

@@ -337,13 +337,15 @@ describe("a making that stops", () => {
       outcome: "failed",
       detail: { slug: "hooli", step: "database", resumed: false },
     });
-    // The check says it of the workspace, and finds the database of its name, which every role
-    // of the server may open, of the others' roles.
+    // The check says it of the workspace, and of the database of its name, which is another
+    // role's and which every role of the server may open.
     const checked = await runWorkspaceAdmin(config, ["workspace", "check"], { control });
     expect(checked).toMatchObject({ refused: true });
     const said = "said" in checked ? checked.said : "";
     expect(said).toContain("hooli is half made, and served to nobody");
-    expect(said).toContain("  acme: its role may connect to the database of hooli");
+    expect(said).toContain(
+      "  hooli: its database is another role's, is open to every role of the server",
+    );
 
     // Mended, and asked again at another host: what was drawn is kept, the rest is as asked now.
     // A role that holds more than a workspace's may, as one made by a build before did, is
@@ -417,6 +419,8 @@ describe("the operator's words", () => {
     if (acme === undefined || globex === undefined) {
       throw new Error("the workspaces are not there");
     }
+    const helper = `console_test_${deployment.run}_helper`;
+    deployment.dropLater("role", helper);
     const check = async (): Promise<{ refused: boolean; lines: string[] }> => {
       const answered = await runWorkspaceAdmin(config, ["workspace", "check"], { control });
       if (!("said" in answered)) {
@@ -457,6 +461,28 @@ describe("the operator's words", () => {
         `grant connect on database "${controlDatabase}" to "${globex.databaseName}"`,
         `revoke connect on database "${controlDatabase}" from "${globex.databaseName}"`,
         "  globex: its role may connect to the control database",
+      ],
+      // A role the registry does not name is let in as any other is: one a workspace's role
+      // made while it could, or one that holds what a workspace's role holds.
+      [
+        `create role "${helper}" with login; grant connect on database "${globex.databaseName}" to "${helper}"`,
+        `revoke connect on database "${globex.databaseName}" from "${helper}"; drop role "${helper}"`,
+        `  globex: the role "${helper}" may connect to its database`,
+      ],
+      [
+        `create role "${helper}" with login; grant connect on database "${controlDatabase}" to "${helper}"`,
+        `revoke connect on database "${controlDatabase}" from "${helper}"; drop role "${helper}"`,
+        `  the role "${helper}" may connect to the control database`,
+      ],
+      [
+        `create role "${helper}" with login; grant "${globex.databaseName}" to "${helper}" with inherit true, set false`,
+        `drop role "${helper}"`,
+        `  globex: the role "${helper}" may connect to its database`,
+      ],
+      [
+        `create role "${helper}"; grant connect on database "${acme.databaseName}" to "${helper}"; grant "${helper}" to "${globex.databaseName}" with inherit true, set false`,
+        `revoke connect on database "${acme.databaseName}" from "${helper}"; drop role "${helper}"`,
+        "  globex: its role may connect to the database of acme",
       ],
       [
         `grant connect on database "${controlDatabase}" to public`,

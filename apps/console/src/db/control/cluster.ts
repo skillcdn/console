@@ -231,18 +231,37 @@ export async function readDatabases(
   );
 }
 
+/** Who is let in at a database, as the database itself keeps it. */
+export interface LetIn {
+  readonly database: string;
+  readonly owner: string;
+  /**
+   * Every role that may connect by something given to it, whoever it is: the roles `CONNECT`
+   * was granted to, the owner, and every role that inherits what one of those holds. Without
+   * the superusers, whom no right holds, and without `PUBLIC`, which `DatabaseRights` says.
+   */
+  readonly roles: readonly string[];
+}
+
 /**
- * Which of the roles may connect to which of the databases, by whatever gives it: its own grant,
- * a role it is a member of, `PUBLIC`, or owning the database. A role or a database that is not
- * there is in no pair.
+ * Who is let in at each of the databases named, read from the database's own list of rights and
+ * from who inherits what a role on it holds, and never asked of the roles somebody thought of:
+ * a role the registry does not name is let in as any other is. A database that is not there is
+ * not in the answer.
  */
-export async function readConnects(
+export async function readLetIn(
   control: ControlDatabase,
-  roles: readonly string[],
   databases: readonly string[],
-): Promise<{ readonly role: string; readonly database: string }[]> {
-  const { rows } = await controlDrizzleOf(control).execute<{ role: string; database: string }>(
-    sql`select r.rolname as role, d.datname as database from pg_roles r cross join pg_database d where r.rolname = any(${namesOf(roles)}) and d.datname = any(${namesOf(databases)}) and has_database_privilege(r.oid, d.oid, 'CONNECT') order by 1, 2`,
+): Promise<LetIn[]> {
+  if (databases.length === 0) {
+    return [];
+  }
+  const { rows } = await controlDrizzleOf(control).execute<{
+    database: string;
+    owner: string;
+    roles: string[];
+  }>(
+    sql`with recursive named as (select d.oid, d.datname, d.datdba, coalesce(d.datacl, acldefault('d', d.datdba)) as acl from pg_database d where d.datname = any(${namesOf(databases)})), holds(db, role) as (select n.oid, a.grantee from named n cross join lateral aclexplode(n.acl) a where a.privilege_type = 'CONNECT' and a.grantee <> 0 union select n.oid, n.datdba from named n union select h.db, m.member from holds h join pg_auth_members m on m.roleid = h.role where m.inherit_option) select n.datname::text as database, pg_get_userbyid(n.datdba)::text as owner, array(select distinct r.rolname::text from holds h join pg_roles r on r.oid = h.role where h.db = n.oid and not r.rolsuper order by 1) as roles from named n order by 1`,
   );
   return rows;
 }
