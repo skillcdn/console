@@ -20,7 +20,7 @@ import {
 } from "./discord-kept.js";
 import {
   type DiscordMessage,
-  discordAccountsOf,
+  discordAccountsAmong,
   discordMessageOf,
   discordToCome,
   discordWriterOf,
@@ -447,9 +447,10 @@ export async function raiseDiscordGathered(
       }
       // Each owed one there is taken by who wrote it (ADR-0354), and the latest that wakes is
       // raised: what someone outside wrote is held for the hand-over, or left.
+      const owed = saidTo.owed(place, owes);
       const taken = await discordWakesAmong(
         host,
-        saidTo.owed(place, owes),
+        owed.length > 0 ? owed : [latest],
         servers,
         reading,
         new Map(),
@@ -464,7 +465,6 @@ export async function raiseDiscordGathered(
       let has: boolean | "unread";
       try {
         has = await raiseDiscordWake(host, client, heard, servers, reading, state, {
-          judged: taken !== undefined,
           late: discordNow(host.now?.() ?? now) - heard.message.at >= LATE_FROM_MS,
           said: [...judged],
           met,
@@ -504,7 +504,10 @@ export async function raiseDiscordGathered(
     const who = await within(host, reading, (until) =>
       writersOf(
         host,
-        news.flatMap((one) => one.picked.flatMap((message) => discordAccountsOf(message, servers))),
+        discordAccountsAmong(
+          news.flatMap((one) => one.picked),
+          servers,
+        ),
         until,
       ),
     );

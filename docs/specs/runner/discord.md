@@ -123,9 +123,9 @@ and that Discord lets such a session go after a few minutes (its page on the gat
 - **Who wrote** is said by the account's id and never by a name, which is the account's own to write: `the account 600000000000000001`, with `through an app` for an app's bot, as an agent account's is, and after it what the console says of the account ([ADR-0164](../../adr/messenger.md)).
   What was posted through a webhook is an app's, in nobody's name (`an app (webhook 400000000000000001)`), and the console is asked of no account for it.
   An app's answer to a command is none of those, though Discord sends it through a webhook that has the app's own id: it is the app's bot speaking, an account as any other app's.
-  The console is asked of the writer as an account of the server the message was written in, which stands for the workspace there, and says who it is as it does of an account at any messenger.
-  A direct conversation is of no server: the writer is asked of as an account of each server the bot is in, five at the most, and what is said is what the first of them the console is told the accounts of says.
-  So an account the console knows by a later server than one it is told of without it is said to be no member the console knows.
+  The console is asked of the writer as an account of the server the message was written in, which stands for the workspace there, and of each other server the bot is in, twenty at the most with its own; a direct conversation is of no server, and its writer is asked of by the bot's servers alone.
+  Discord gives an account one id wherever it writes, so of what the console says of it as an account of each server, what says most is said: a supervisor of the agent's before another member, a member before `no member the console knows`, and that before nothing.
+  So a supervisor is said to be one in every server the bot is in, and in a direct conversation.
 - **A place is named** by ids alone, as a wake's key names it after the source's name: `discord:<channel>` for a channel, a direct conversation or a thread, and `discord:<channel>:<thread or message>` for a thread of a channel or a message of it.
   Anything spelled otherwise names no place: a name changes, and is said of nobody.
 

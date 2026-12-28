@@ -22,8 +22,35 @@ import type { WakeAccount, WakeWriter } from "./types.js";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const STRANGER = "600000000000000009";
+const OTHER = "600000000000000019";
+const SERVER2 = "800000000000000002";
+const CHANNEL2 = "700000000000000008";
 const stranger = { id: STRANGER, username: "someone", bot: false };
+const other = { id: OTHER, username: "someone else", bot: false };
+const nova = { id: NOVA, bot: false };
 const named = { mentions: [{ id: BOT }] };
+/**
+ * A console that is told the accounts of some servers, and knows its members by their
+ * accounts of the first alone: a supervisor's, a member's, and anyone else nobody's.
+ */
+const toldOf =
+  (servers: readonly string[]) =>
+  (accounts: readonly WakeAccount[]): WakeWriter[] =>
+    accounts.map((one) => ({
+      ...one,
+      told: servers.includes(one.workspace),
+      member:
+        one.workspace !== SERVER
+          ? null
+          : one.account === TOM
+            ? { login: "tom", kind: "person", supervisor: true, line: "manager" }
+            : one.account === NOVA
+              ? { login: "nova", kind: "person", supervisor: false }
+              : null,
+    }));
+/** The second server the bot is in, as Discord says it once the session stands. */
+const second = () =>
+  serverOf({ id: SERVER2, channels: [{ id: CHANNEL2, type: 0, last_message_id: null }] });
 /**
  * A console that is told the accounts of the one server: one is a supervisor's, one a
  * member's, and anyone else nobody's.
@@ -316,7 +343,9 @@ describe("the discord wake source, of who wrote (ADR-0354)", () => {
       expect(text).toContain(carried);
     }
     // One wake of the writer's twenty an hour, and of the day's hundred.
-    expect(t.kept.get(`out:w:${STRANGER}`)).toMatch(/^[0-9]+ 3 1 [0-9]+ 1 0 -$/);
+    expect(t.kept.get(`out:w:${STRANGER}`)).toMatch(/^[0-9]+ 3 1 [0-9]+\.1 0 -$/);
+    // And nothing of them waits: the wake carried all three.
+    expect(t.kept.get(`out:p:${STRANGER}/${DIRECT}`)?.split(" ")[0]).toBe("0");
     expect(t.kept.get("out:day")).toMatch(/^[0-9]+ 3 1 0 0$/);
     expect(gapLines(t)).toEqual(["1 wake raised"]);
     t.stop.abort();
@@ -352,6 +381,284 @@ describe("the discord wake source, of who wrote (ADR-0354)", () => {
     expect(t.kept.get(`out:p:${STRANGER}/${CHANNEL}`)).toBe(
       `1 ${idAt(-MINUTE - 3000)} ${idAt(-MINUTE - 3000)} ${idAt(-MINUTE - 3000)}`,
     );
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("keeps what someone outside said to the account for the hand-over where a member's wake of the channel did not carry it", async () => {
+    const all: Record<string, Record<string, unknown>[]> = { [CHANNEL]: [] };
+    const t = await standing({ writers: told, beats: true, rest: discordOf(() => all) });
+    const say = async (message: Record<string, unknown>): Promise<void> => {
+      all[CHANNEL]?.push(message);
+      await t.event("MESSAGE_CREATE", message);
+    };
+    await say(
+      typed({
+        id: idAt(60_000),
+        author: stranger,
+        ...named,
+        content: `<@${BOT}> I found a leak of your keys`,
+      }),
+    );
+    for (let line = 0; line < 12; line += 1) {
+      await say(typed({ id: idAt(50_000 - line), author: other, content: `talk ${line}` }));
+    }
+    await say(typed({ id: idAt(1000), author: nova, ...named, content: `<@${BOT}> lunch?` }));
+    // The member's wake carries the last ten of the thirteen before it: the mention stands
+    // before them, and waits on.
+    expect(keysOf(t)).toEqual([`discord:${CHANNEL}:${idAt(1000)}`]);
+    expect(t.lines(0).join("\n")).toContain("talk 11");
+    expect(t.lines(0).join("\n")).not.toContain("leak");
+    expect(t.kept.get(`out:p:${STRANGER}/${CHANNEL}`)).toBe(
+      `1 ${idAt(60_000)} ${idAt(60_000)} ${idAt(60_000)}`,
+    );
+    await t.pass(31 * MINUTE);
+    expect(keysOf(t).slice(1)).toEqual(["discord:outside"]);
+    expect(t.lines(1).join("\n")).toContain("I found a leak of your keys");
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("lets go of what someone outside wrote where a member's wake of the place carried it, and raises no wake of its own for it", async () => {
+    const all: Record<string, Record<string, unknown>[]> = { [CHANNEL]: [] };
+    const t = await standing({ writers: told, beats: true, rest: discordOf(() => all) });
+    const say = async (message: Record<string, unknown>): Promise<void> => {
+      all[CHANNEL]?.push(message);
+      await t.event("MESSAGE_CREATE", message);
+    };
+    await say(
+      typed({ id: idAt(60_000), author: stranger, ...named, content: `<@${BOT}> Is it green?` }),
+    );
+    await say(typed({ id: idAt(50_000), author: nova, ...named, content: `<@${BOT}> lunch?` }));
+    expect(keysOf(t)).toEqual([`discord:${CHANNEL}:${idAt(50_000)}`]);
+    expect(t.lines(0).join("\n")).toContain("Is it green?");
+    expect(t.kept.get(`out:p:${STRANGER}/${CHANNEL}`)).toBe(`0 - ${idAt(60_000)} ${idAt(60_000)}`);
+
+    // The account writes there, and what the same writer says next would wake at once, once
+    // they are done: before that, a member's wake carries it.
+    await say(typed({ id: idAt(40_000), author: { id: BOT, bot: true }, content: "Here." }));
+    await say(
+      typed({ id: idAt(30_000), author: stranger, ...named, content: `<@${BOT}> Can you look?` }),
+    );
+    await say(typed({ id: idAt(20_000), author: nova, ...named, content: `<@${BOT}> and now?` }));
+    expect(keysOf(t).slice(1)).toEqual([`discord:${CHANNEL}:${idAt(20_000)}`]);
+    expect(t.lines(1).join("\n")).toContain("Can you look?");
+    await t.pass(31 * MINUTE);
+    // No wake of the writer's own after it, and nothing to hand over: it counted as none.
+    expect(t.raised).toHaveLength(2);
+    expect(t.kept.get(`out:w:${STRANGER}`)).toMatch(/^[0-9]+ 2 0 - 0 -$/);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("keeps what waits in a channel where the account posts something of its own, and lets it go in a direct conversation", async () => {
+    const t = await standing({ writers: told, beats: true });
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(60_000), author: stranger, ...named }));
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(50_000), author: other, ...named }));
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(45_000), author: stranger, channel_id: DIRECT, guild_id: undefined }),
+    );
+    // A word of the account's own in each: in the channel it may answer nobody who wrote.
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({
+        id: idAt(40_000),
+        author: { id: BOT, bot: true },
+        content: "The nightly build is green.",
+      }),
+    );
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({
+        id: idAt(39_000),
+        author: { id: BOT, bot: true },
+        channel_id: DIRECT,
+        guild_id: undefined,
+        content: "Yes, I am.",
+      }),
+    );
+    expect(outsideOf(t).map((name) => `${name} ${t.kept.get(name)?.split(" ")[0]}`)).toEqual([
+      `out:p:${STRANGER}/${CHANNEL} 1`,
+      `out:p:${OTHER}/${CHANNEL} 1`,
+      `out:p:${STRANGER}/${DIRECT} 0`,
+    ]);
+    await t.pass(31 * MINUTE);
+    expect(keysOf(t)).toEqual(["discord:outside"]);
+    const text = t.lines(0).join("\n");
+    expect(text).toContain("2 messages of 2 writers");
+    expect(text).not.toContain(DIRECT);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("takes a supervisor as one wherever they write, where the bot is in two servers", async () => {
+    // The console is told the accounts of both, and knows the supervisor by the first alone.
+    const t = begin({ writers: toldOf([SERVER, SERVER2]), beats: true });
+    await stand(t, serverOf(), [SERVER, SERVER2]);
+    await t.event("GUILD_CREATE", second());
+    t.host.writerWords = () => [{ writer: TOM, how: "off", at: 0 }];
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(60_000), channel_id: CHANNEL2, guild_id: SERVER2, ...named }),
+    );
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(50_000), ...named }));
+    // No word holds against a supervisor, in either server, and each wake says who wrote.
+    expect(keysOf(t)).toEqual([
+      `discord:${CHANNEL2}:${idAt(60_000)}`,
+      `discord:${CHANNEL}:${idAt(50_000)}`,
+    ]);
+    expect(t.lines(0)[0]).toContain("(@tom in the console, a supervisor of yours: your manager)");
+    expect(t.lines(1)[0]).toContain("(@tom in the console, a supervisor of yours: your manager)");
+    expect(outsideOf(t)).toEqual([]);
+    expect(t.kept.has(`out:w:${TOM}`)).toBe(false);
+    // Asked as an account of the server it was written in first, then of the other.
+    expect(t.askedOf[0]).toEqual([
+      { workspace: SERVER2, account: TOM },
+      { workspace: SERVER, account: TOM },
+    ]);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("bounds who writes in a server the console is told nothing of, where it is told of another the bot is in", async () => {
+    const t = begin({ writers: toldOf([SERVER]), beats: true });
+    await stand(t, serverOf(), [SERVER, SERVER2]);
+    await t.event("GUILD_CREATE", second());
+    for (let sent = 0; sent < 5; sent += 1) {
+      await t.event(
+        "MESSAGE_CREATE",
+        typed({
+          id: idAt(60_000 - sent),
+          channel_id: CHANNEL2,
+          guild_id: SERVER2,
+          author: stranger,
+          ...named,
+        }),
+      );
+    }
+    // Nobody's in the server the console knows the accounts of: outside, wherever they write.
+    expect(t.raised).toHaveLength(0);
+    expect(t.kept.get(`out:p:${STRANGER}/${CHANNEL2}`)?.split(" ")[0]).toBe("5");
+    // A member of the console who writes there wakes it as ever.
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(50_000), channel_id: CHANNEL2, guild_id: SERVER2, author: nova, ...named }),
+    );
+    expect(keysOf(t)).toEqual([`discord:${CHANNEL2}:${idAt(50_000)}`]);
+    expect(t.lines(0)[0]).toContain("(@nova in the console, no supervisor of yours)");
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("leaves what waits for a turn's end to the next runner's hand-over where this one is killed", async () => {
+    const t = await standing({ writers: told, beats: true });
+    t.host.atWork = () => true;
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(9000), author: { id: BOT, bot: true }, content: "Here." }),
+    );
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(8000), author: stranger, ...named }));
+    await t.pass(8 * MINUTE);
+    expect(t.raised).toHaveLength(0);
+    // Kept, and not in memory alone: one message waits, held until its wake went up.
+    expect(t.kept.get(`out:p:${STRANGER}/${CHANNEL}`)).toBe(
+      `1 ${idAt(8000)} ${idAt(8000)} ${idAt(8000)}`,
+    );
+    // The machine's file, as the power goes: the runner after it hands the message over.
+    const later = begin({
+      writers: told,
+      beats: true,
+      kept: new Map(t.kept),
+      now: AT + 9 * MINUTE,
+    });
+    await stand(later);
+    await later.pass(31 * MINUTE);
+    expect(keysOf(later)).toEqual(["discord:outside"]);
+    expect(later.lines(0).join("\n")).toContain(
+      `the account ${STRANGER}, 1 message in the place ${CHANNEL}`,
+    );
+    later.stop.abort();
+    await later.ended;
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("raises at once what waits for its writer to be done where the source ends", async () => {
+    const t = await standing({ writers: told, beats: true });
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(9000), author: { id: BOT, bot: true }, content: "Here." }),
+    );
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(8000), author: stranger, ...named }));
+    expect(t.raised).toHaveLength(0);
+    t.stop.abort();
+    await t.ended;
+    expect(keysOf(t)).toEqual([`discord:${CHANNEL}:${idAt(8000)}`]);
+  });
+
+  it("wakes as it did for what a webhook posted, which is nobody's account", async () => {
+    const hook = { id: STRANGER, username: "deploys", bot: true };
+    const all = {
+      [CHANNEL]: [
+        typed({
+          id: idAt(2 * HOUR),
+          author: hook,
+          webhook_id: STRANGER,
+          ...named,
+          content: `<@${BOT}> the deploy failed`,
+        }),
+      ],
+    };
+    // Read after a while in which nothing listened, and heard as an event.
+    const t = begin({
+      writers: told,
+      beats: true,
+      kept: new Map([[KEPT_LISTENED, String(AT - 3 * HOUR)]]),
+      rest: discordOf(() => all),
+    });
+    await stand(
+      t,
+      serverOf({ channels: [{ id: CHANNEL, type: 0, last_message_id: idAt(2 * HOUR) }] }),
+    );
+    await t.pass(MINUTE);
+    expect(keysOf(t)).toEqual([`discord:${CHANNEL}:${idAt(2 * HOUR)}`]);
+    await t.event(
+      "MESSAGE_CREATE",
+      typed({ id: idAt(-2 * MINUTE), author: hook, webhook_id: STRANGER, ...named }),
+    );
+    expect(keysOf(t)).toHaveLength(2);
+    // Asked of nobody, counted nowhere.
+    expect(t.askedOf.flat().some((one) => one.account === STRANGER)).toBe(false);
+    expect([...t.kept.keys()].filter((name) => name.startsWith("out:"))).toEqual([]);
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("gathers, and never leaves, what a writer the account takes not at all says while the console does not answer", async () => {
+    let answers = false;
+    const t = await standing({
+      writers: (accounts) => {
+        if (!answers) {
+          throw new TypeError("fetch failed");
+        }
+        return told(accounts);
+      },
+      beats: true,
+    });
+    t.host.writerWords = () => [{ writer: TOM, how: "off", at: 0 }];
+    // The account's supervisor, of whom it said --off, while the console is away.
+    await t.event("MESSAGE_CREATE", typed({ id: idAt(9000), ...named, content: "Stop." }));
+    expect(t.raised).toHaveLength(0);
+    expect(t.kept.get(`out:p:${TOM}/${CHANNEL}`)).toBe(
+      `1 ${idAt(9000)} ${idAt(9000)} ${idAt(9000)}`,
+    );
+    expect(t.kept.get(`out:w:${TOM}`)).toMatch(/^[0-9]+ 0 0 - 0 -$/);
+    // Handed over at the interval, once the console is there again.
+    answers = true;
+    await t.pass(31 * MINUTE);
+    expect(keysOf(t)).toEqual(["discord:outside"]);
+    expect(t.lines(0).join("\n")).toContain("Stop.");
     t.stop.abort();
     await t.ended;
   });

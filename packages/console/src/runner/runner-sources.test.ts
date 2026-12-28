@@ -578,6 +578,54 @@ describe.concurrent("the runner", () => {
     ).not.toContainEqual(expect.anything());
   });
 
+  it("says with its heartbeat what outsiders wrote to the account at a wake source in a day, while the source listens, and names only what is spelled as an account (ADR-0354)", async ({
+    setup,
+  }) => {
+    const day = Date.UTC(2031, 2, 4);
+    const source: WakeSource = {
+      name: "chat",
+      async run(host, signal) {
+        host.outside?.({
+          day,
+          messages: 12,
+          wakes: 3,
+          left: 1,
+          waiting: 2,
+          most: [
+            { writer: "W1", messages: 7 },
+            { writer: "someone <b>else</b>", messages: 4 },
+            { writer: "W3", messages: 1 },
+          ],
+        });
+        host.stands("waiting", "no chat.token in the account's store");
+        await host.wait(60, signal);
+        host.stands("connected");
+        await host.wait(60_000, signal);
+      },
+    };
+    const { console } = setup({ sources: [source] });
+    await until("the source to be said connected", () =>
+      console.beats.some((beat) => beat.sources?.[0]?.state === "connected"),
+    );
+    const said = console.beats.flatMap((beat) => beat.sources ?? []);
+    expect(said.find((one) => one.state === "connected")?.outside).toEqual({
+      day: new Date(day).toISOString(),
+      messages: 12,
+      wakes: 3,
+      left: 1,
+      waiting: 2,
+      most: [
+        { writer: "W1", messages: 7 },
+        { writer: "W3", messages: 1 },
+      ],
+    });
+    // A source that does not listen says nothing of it: what it counted is of before.
+    expect(said.some((one) => one.state === "waiting")).toBe(true);
+    expect(
+      said.filter((one) => one.state !== "connected").map((one) => one.outside),
+    ).not.toContainEqual(expect.anything());
+  });
+
   it("says a wake source waits once it ended without an error, until it listens again (ADR-0144)", async ({
     setup,
   }) => {

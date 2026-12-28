@@ -15,6 +15,7 @@ import {
 } from "./discord-event.js";
 import { answeredAs, broughtAs, carriedAs, followedAs, judgedAs, toldAs } from "./discord-kept.js";
 import { discordMessageOf } from "./discord-message.js";
+import { discordTaken } from "./discord-outsiders.js";
 import { discordClient } from "./discord-rest.js";
 import { discordWakeOf, raiseDiscordWake } from "./discord-wake.js";
 import { KEPT_BEHIND } from "./messenger-gap.js";
@@ -641,8 +642,8 @@ describe("a wake from Discord, raised", () => {
     );
   });
 
-  it("asks of a direct conversation by each of the bot's servers, five at the most", async () => {
-    const servers = Array.from({ length: 7 }, (_, n) => `80000000000000000${n + 1}`);
+  it("asks of a direct conversation by each of the bot's servers, twenty at the most", async () => {
+    const servers = Array.from({ length: 22 }, (_, n) => String(800000000000000001n + BigInt(n)));
     const t = machine([], {
       writers: (accounts) =>
         accounts.map((one) => ({
@@ -656,7 +657,7 @@ describe("a wake from Discord, raised", () => {
     });
     await t.raise(direct(), servers);
     expect(t.askedOf).toEqual([
-      servers.slice(0, 5).map((workspace) => ({ workspace, account: TOM })),
+      servers.slice(0, 20).map((workspace) => ({ workspace, account: TOM })),
     ]);
     expect(t.lines()[0]).toBe(
       `# A direct message at Discord, from the account ${TOM} (@tom in the console, no supervisor of yours), in the conversation ${DIRECT}`,
@@ -788,12 +789,17 @@ describe("a wake from Discord, raised", () => {
 
   it("goes with nothing read where too many wait, or the source ended", async () => {
     for (const why of ["too_many_waiting", "stopped"]) {
-      const t = machine([typed({ id: idAt(60_000) })], { writers: () => [] });
+      const t = machine([typed({ id: idAt(60_000) })], { writers: () => [], now: AT });
+      // Who wrote is asked all the same where too many wait, in a wait of its own, by whoever
+      // takes the message before a wake is raised for it: whether it wakes at all goes by
+      // that (ADR-0354), and a flood is where that matters.
+      const asked = why === "stopped" ? [] : [[{ workspace: SERVER, account: TOM }]];
+      expect(await discordTaken(t.host, mention(), [SERVER], AbortSignal.abort(why))).toBe("wake");
+      expect(t.askedOf).toEqual(asked);
+      // The wake that follows asks nobody then, and reads nothing.
       await t.raise(mention(), [SERVER], AbortSignal.abort(why));
       expect(t.asked).toEqual([]);
-      // Who wrote is asked all the same where too many wait, in a wait of its own: whether
-      // the message wakes at all goes by it (ADR-0354), and a flood is where that matters.
-      expect(t.askedOf).toEqual(why === "stopped" ? [] : [[{ workspace: SERVER, account: TOM }]]);
+      expect(t.askedOf).toEqual(asked);
       expect(t.lines()[2]).toBe(`# What was said there before it could not be read (${why})`);
     }
   });

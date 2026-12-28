@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DISCORD_FLAG,
+  discordAccountsAmong,
   discordAccountsOf,
   discordKeyOf,
   discordMessageOf,
@@ -881,7 +882,7 @@ describe("who wrote", () => {
     expect(discordWriterOf(message, other)).toBe(`the account ${TOM}`);
   });
 
-  it("says, in a direct conversation, what the first server the console is told of says", async () => {
+  it("says, of what the console says of the account as one of each server, what says most", async () => {
     const direct = by({ id: TOM }, { guild_id: undefined });
     const servers = ["800000000000000001", "800000000000000002", "800000000000000003"];
     const asked: WakeAccount[][] = [];
@@ -900,10 +901,17 @@ describe("who wrote", () => {
       never,
     );
     expect(asked).toEqual([servers.map((workspace) => ({ workspace, account: TOM }))]);
+    // A supervisor is one wherever they write: the server that knows them counts, though one
+    // asked before it knows nobody by the account.
     expect(discordWriterOf(direct, writers, servers)).toBe(
+      `the account ${TOM} (@tom in the console, a supervisor of yours: your manager)`,
+    );
+    expect(discordWriterOf(direct, writers, servers.slice(0, 2))).toBe(
       `the account ${TOM} (no member the console knows)`,
     );
-    expect(discordWriterOf(direct, writers, servers.slice(2))).toBe(
+    expect(discordWriterOf(direct, writers, servers.slice(0, 1))).toBe(`the account ${TOM}`);
+    // Written in a server the console is told nothing of, the same is said.
+    expect(discordWriterOf(by({ id: TOM }, { guild_id: servers[0] }), writers, servers)).toBe(
       `the account ${TOM} (@tom in the console, a supervisor of yours: your manager)`,
     );
     // Asked with no server, nothing of a direct conversation's writer is said.
@@ -936,17 +944,41 @@ describe("who wrote", () => {
     }
   });
 
-  it("asks the console of the account as one of the server it wrote in", () => {
-    expect(discordAccountsOf(by({ id: TOM }), ["800000000000000009"])).toEqual([
+  it("asks the console of the account as one of the server it wrote in, then of each other the bot is in", () => {
+    const elsewhere = "800000000000000009";
+    const both = [
       { workspace: SERVER, account: TOM },
-    ]);
+      { workspace: elsewhere, account: TOM },
+    ];
+    expect(discordAccountsOf(by({ id: TOM }), [elsewhere])).toEqual(both);
+    // The message's own server first, wherever it stands among the bot's, and once.
+    expect(discordAccountsOf(by({ id: TOM }), [elsewhere, SERVER])).toEqual(both);
+    expect(discordAccountsOf(by({ id: TOM }))).toEqual([{ workspace: SERVER, account: TOM }]);
   });
 
-  it("asks of it as one of each server the bot is in, the first five, in a direct conversation", () => {
+  it("asks of several writers at once by the server each wrote in first, then by the next of each", () => {
+    const elsewhere = "800000000000000009";
+    const here = by({ id: TOM });
+    const there = by({ id: NOVA }, { guild_id: elsewhere });
+    const hook = by({ id: "400000000000000001", bot: true }, { webhook_id: "400000000000000001" });
+    expect(discordAccountsAmong([here, hook, there], [SERVER, elsewhere])).toEqual([
+      { workspace: SERVER, account: TOM },
+      { workspace: elsewhere, account: NOVA },
+      { workspace: elsewhere, account: TOM },
+      { workspace: SERVER, account: NOVA },
+    ]);
+    expect(discordAccountsAmong([], [SERVER])).toEqual([]);
+  });
+
+  it("asks of it as one of each server the bot is in, the first twenty, in a direct conversation", () => {
     const direct = by({ id: TOM }, { guild_id: undefined });
-    const servers = Array.from({ length: 8 }, (_, at) => String(800000000000000001n + BigInt(at)));
+    const servers = Array.from({ length: 23 }, (_, at) => String(800000000000000001n + BigInt(at)));
     expect(discordAccountsOf(direct, [...servers, "general", servers[0] ?? ""])).toEqual(
-      servers.slice(0, 5).map((workspace) => ({ workspace, account: TOM })),
+      servers.slice(0, 20).map((workspace) => ({ workspace, account: TOM })),
+    );
+    // In a server, its own and nineteen others.
+    expect(discordAccountsOf(by({ id: TOM }, { guild_id: servers[22] }), servers)).toEqual(
+      [servers[22], ...servers.slice(0, 19)].map((workspace) => ({ workspace, account: TOM })),
     );
     expect(discordAccountsOf(direct, ["general", "", "1"])).toEqual([]);
     expect(discordAccountsOf(direct)).toEqual([]);

@@ -1700,6 +1700,7 @@ function ownOf(payload: unknown):
       readonly thread: string;
       readonly ts: string;
       readonly direct: boolean;
+      readonly group: boolean;
     }
   | undefined {
   const parsed = payloadSchema.safeParse(payload);
@@ -1721,6 +1722,7 @@ function ownOf(payload: unknown):
         thread: event.thread_ts ?? event.ts,
         ts: event.ts,
         direct: event.channel_type === "im",
+        group: event.channel_type === "mpim",
       };
 }
 
@@ -2422,21 +2424,13 @@ async function raiseOf(
   heard: Heard,
   reading: AbortSignal,
   told?: Told,
-  judged = false,
 ): Promise<boolean | "unread"> {
   const message = carriedAs(heard.channel, heard.ts);
   if (toldAlready(host.kept, heard)) {
     return true;
   }
-  // Who wrote decides whether it wakes at once (ADR-0354): what is held for the hand-over, or
-  // left by the account's word, is nothing a wake is owed for. A read found it, of a gap or a
-  // gather's, so it waits for no writer to be done: it is one wake a place already.
-  if (!judged) {
-    const how = await takenOf(host, heard, reading);
-    if (how === "held" || how === "left") {
-      return true;
-    }
-  }
+  // Who wrote decided before this whether the message wakes (ADR-0354): whoever raises took
+  // it so (`takenOf`, `wakesAmong`), and nothing held for the hand-over or left comes here.
   const { parts, prior } = await within(host, reading, async (until) => {
     // Who wrote, as the console says it (ADR-0164), is asked beside the read of the conversation
     // and not after it: a messenger that does not answer costs the wake's first line nothing.
@@ -2531,19 +2525,52 @@ async function raiseOf(
     const place = broughtOf(heard);
     const was = host.kept.get(place);
     keep(host.kept, place, was !== undefined && before(heard.ts, was) ? was : heard.ts);
-    // What an outsider wrote there before it the wake carried: it waits for no hand-over.
-    if (host.now !== undefined) {
-      outsidersOf(host, OUTSIDE).brought(outsidePlace(heard), heard.ts);
+  }
+  // What the wake carried of what waited there, its own message among it, waits no more:
+  // those messages, and nothing written before the first of them (ADR-0354).
+  if (host.now !== undefined) {
+    const outside = outsidersOf(host, OUTSIDE);
+    const carried = [...prior.carried, heard.ts];
+    if (heard.thread !== undefined || heard.direct || heard.group) {
+      outside.brought(outsidePlace(heard), carried);
+    } else {
+      // Outside any thread, a message of a channel is kept by the thread it begins.
+      for (const ts of carried) {
+        outside.brought(`${heard.channel}:${ts}`, [ts]);
+      }
     }
   }
   return true;
 }
 
+/** A writer as the source names one for what the account says of it (ADR-0355): a member, or an app that posts in nobody's name, by the id Slack gives it. Never a conversation's. */
+const WRITER_ID = /^[UWB][A-Z0-9]{1,23}$/;
+
+/**
+ * An app that posts in nobody's name from another organization, in a channel shared with it,
+ * by its id: nobody the console can say anything of, and outside all the same, so that what
+ * it posts to the account is bounded as any outsider's is. Nothing for an app of the agent's
+ * own workspace, or where the message names no workspace: those wake as they always did.
+ */
+function appElsewhere(heard: Pick<Heard, "user" | "from" | "own">): string | undefined {
+  const app = heard.from.bot_id;
+  if (heard.user !== undefined || app === undefined || !WRITER_ID.test(app)) {
+    return undefined;
+  }
+  const theirs = workspaceOf(heard.from.user_team) ?? workspaceOf(heard.from.team);
+  const own = heard.own.filter((one) => one !== undefined);
+  return theirs !== undefined && own.length > 0 && !own.includes(theirs) ? app : undefined;
+}
+
+/** Whose message it is, for what outsiders write: the member's, or such an app's (`appElsewhere`). */
+const outsideWriter = (heard: Pick<Heard, "user" | "from" | "own">): string | undefined =>
+  heard.user ?? appElsewhere(heard);
+
 /** What is Slack's own in what the source keeps and says of what outsiders wrote (ADR-0354). */
 const OUTSIDE: OutsiderShape = {
   source: "slack",
   messenger: "Slack",
-  writer: (text) => MEMBER_ID.test(text),
+  writer: (text) => WRITER_ID.test(text),
   place: (text) => NAMED.test(text),
   message: (text) => KEPT_MOMENT.test(text),
   before,
@@ -2640,7 +2667,11 @@ async function guestOf(
  * Of an account the console knows nobody for, the messenger says the rest: one of another
  * workspace than the agent's own, and a guest of its own (`guestOf`), is outside; anyone else
  * is a full member of the workspace. An app that posts in nobody's name is nobody the console
- * can say anything of. Remembered for a while, so that a writer's next message asks nothing.
+ * can say anything of, and wakes as it did, but for one of another organization in a channel
+ * shared with it (`appElsewhere`), which is outside as a person of that organization is.
+ * Where the console did not answer, that is said apart (`unanswered`): it wakes as well, and
+ * the account's word leaves nothing of it. Remembered for a while, so that a writer's next
+ * message asks nothing.
  */
 async function standsOf(
   host: WakeHost,
@@ -2648,16 +2679,19 @@ async function standsOf(
   outside: Outsiders,
   until: AbortSignal,
 ): Promise<WriterStands> {
-  const writer = heard.user;
+  const writer = outsideWriter(heard);
   if (writer === undefined) {
     return "unknown";
+  }
+  if (heard.user === undefined) {
+    return "outsider";
   }
   const was = outside.stood(writer);
   if (was !== undefined) {
     return was;
   }
   if (until.aborted) {
-    return "unknown";
+    return "unanswered";
   }
   const account = accountOf(heard.from, heard.home);
   const own = heard.own.filter((one) => one !== undefined);
@@ -2689,7 +2723,7 @@ async function standsOf(
  * whatever waits behind this message: a writer nothing is known of would wake at once.
  */
 async function takenOf(host: WakeHost, heard: Heard, reading: AbortSignal): Promise<OutsiderTaken> {
-  const writer = heard.user;
+  const writer = outsideWriter(heard);
   if (writer === undefined || host.now === undefined) {
     return "wake";
   }
@@ -2740,13 +2774,16 @@ async function wakesAmong(
   for (const one of ones) {
     const how = await takenOf(host, one, reading);
     if (how === "held" || how === "left") {
-      quiet.set(carriedAs(one.channel, one.ts), how === "held" ? "gathered" : "left");
+      // What was said to others in a thread, past its writer's bound, is neither.
+      if (!one.waits) {
+        quiet.set(carriedAs(one.channel, one.ts), how === "held" ? "gathered" : "left");
+      }
       continue;
     }
     if (settled !== undefined) {
       outside.folded(settled);
     }
-    settled = how === "settle" ? one.user : undefined;
+    settled = how === "settle" ? outsideWriter(one) : undefined;
     wakes = one;
   }
   return { wakes };
@@ -2891,8 +2928,17 @@ interface Takes {
   readonly hear: (heard: Heard) => void;
   readonly join: (joined: Joined) => void;
   readonly note: (noted: Noted) => void;
-  /** The account's own message, where whoever takes remembers when it last wrote in a place. */
-  readonly own?: (place: string, moment: string) => void;
+  /**
+   * The account's own message, where whoever takes remembers when it last wrote in a place:
+   * the place as a wake's read keeps it, the moment, and `live`, the place as what outsiders
+   * write is kept by it (`outsidePlace`) with whether the account's word lets go of what
+   * waited there, which it does in a direct conversation and in a thread.
+   */
+  readonly own?: (
+    place: string,
+    moment: string,
+    live: { readonly place: string; readonly lets: boolean },
+  ) => void;
 }
 
 /**
@@ -2918,6 +2964,16 @@ function meet(
         thread: mine.thread === mine.ts ? undefined : mine.thread,
       }),
       mine.ts,
+      {
+        place: outsidePlace({
+          channel: mine.channel,
+          thread: mine.thread === mine.ts ? undefined : mine.thread,
+          ts: mine.ts,
+          direct: mine.direct,
+          group: mine.group,
+        }),
+        lets: mine.direct || mine.thread !== mine.ts,
+      },
     );
     if (!mine.direct) {
       follow(host.kept, host.listens(), mine.channel, mine.thread, mine.ts);
@@ -3704,20 +3760,14 @@ async function raiseGathered(
       const over = host.heard?.();
       let has: boolean | "unread";
       try {
-        has = await raiseOf(
-          host,
-          late ? lateOf(host, heard, false) : heard,
-          reading,
-          {
-            said: saidIn(place),
-            held: among.held(place),
-            ends: among.ends,
-            // Patient once: a read of what was said before that failed the last time too does
-            // not hold the wake back again.
-            patient: again.unread.get(place)?.unread !== true,
-          },
-          taken !== undefined,
-        );
+        has = await raiseOf(host, late ? lateOf(host, heard, false) : heard, reading, {
+          said: saidIn(place),
+          held: among.held(place),
+          ends: among.ends,
+          // Patient once: a read of what was said before that failed the last time too does
+          // not hold the wake back again.
+          patient: again.unread.get(place)?.unread !== true,
+        });
       } finally {
         over?.();
       }
@@ -4649,9 +4699,10 @@ function raisesOf(
           return true;
         }
         // Who wrote decides which message of the place wakes (ADR-0354): each owed one is
-        // taken as an event of it would have been, and the latest that wakes is raised. A
-        // place where only what waited stands is raised as it was.
-        const among = await wakesAmong(host, left.places.owed(place, owes), reading, left.quiet);
+        // taken as an event of it would have been, and the latest that wakes is raised. Where
+        // only what waited stands there, said to others in a thread, that one is taken so.
+        const owed = left.places.owed(place, owes);
+        const among = await wakesAmong(host, owed.length > 0 ? owed : [heard], reading, left.quiet);
         const wakes = among === undefined ? heard : among.wakes;
         if (wakes === undefined) {
           outcome.quiet = true;
@@ -4663,13 +4714,10 @@ function raisesOf(
         // The message's moment to the thousandth, as the watch is told it of a wake the
         // console did not take (`GapWatch.missed`): a message heard is known by it.
         const written = Math.floor(Number(wakes.ts) * 1000);
-        outcome.late = await raiseOf(
-          host,
-          lateOf(host, wakes, unheard(written)),
-          reading,
-          { said: left.places.woke(place), patient: !pass.last },
-          among !== undefined,
-        );
+        outcome.late = await raiseOf(host, lateOf(host, wakes, unheard(written)), reading, {
+          said: left.places.woke(place),
+          patient: !pass.last,
+        });
         return outcome.late === true;
       },
       // Whoever wrote sees that the agent has the message now, as with an event's (ADR-0170).
@@ -5529,7 +5577,7 @@ export const slack: WakeSource = {
           const place = broughtOf(heard);
           const said = watch.left()?.places.woke(place) ?? [];
           const told = { said, held: held(place), ends: [...ends], patient: false };
-          if (!(await raiseOf(host, heard, reading, told, true))) {
+          if (!(await raiseOf(host, heard, reading, told))) {
             watch.missed(Math.floor(Number(heard.ts) * 1000), unraisedOf(unraised, heard));
           }
         } finally {
@@ -5537,6 +5585,7 @@ export const slack: WakeSource = {
         }
       };
       const shown = !(heard.waits || toldAlready(host.kept, heard));
+      const talks = outsideWriter(heard);
       queue.hear(
         async (reading) => {
           // Who wrote decides whether it wakes (ADR-0354): what is held for the hand-over or
@@ -5553,7 +5602,11 @@ export const slack: WakeSource = {
           if (how === "settle" && outside !== undefined) {
             outside.settle(
               host,
-              { place: outsidePlace(heard), writer: heard.user ?? "" },
+              {
+                place: outsidePlace(heard),
+                writer: outsideWriter(heard) ?? "",
+                message: heard.ts,
+              },
               () => queue.hear(raise, shown),
               () => onTheWay.delete(awaited),
             );
@@ -5562,7 +5615,7 @@ export const slack: WakeSource = {
           await raise(reading);
         },
         // Nothing shows that the agent has a message of a writer whose last one was held.
-        shown && !(heard.user !== undefined && outside?.quiet(heard.user) === true),
+        shown && !(talks !== undefined && outside?.quiet(talks) === true),
       );
     };
     const join = (joined: Joined): void => {
@@ -5603,14 +5656,21 @@ export const slack: WakeSource = {
     // of the source each is in.
     const gatherHeld = gatherHeldOf(host.kept);
     // When the account last wrote in a place, as the connection hears it, the latest so many.
-    const own = (place: string, moment: string): void => {
+    const own = (
+      place: string,
+      moment: string,
+      live: { readonly place: string; readonly lets: boolean },
+    ): void => {
       const was = gatherHeld.own.get(place);
       heldLatest(gatherHeld.own, place, was !== undefined && before(moment, was) ? was : moment);
       // What a read after a gap holds of there from before it is let go at once, so that no
       // wake counts it: the account was there since.
       watch.left()?.places.own(place, moment);
-      // Whoever wrote there before is answered: what they write next wakes at once for a while.
-      outside?.own(placeAfter(place).replace(/:$/, ""), Number(moment) * 1000);
+      // Whoever wrote there before is answered: what they write next wakes at once for a
+      // while. A message of a channel outside any thread makes the thread it begins live,
+      // where an answer to it stands; and only in a direct conversation or a thread does the
+      // account's word let go of what waited there before it.
+      outside?.own(live.place, Number(moment) * 1000, live.lets);
     };
     const note = (noted: Noted): void => {
       if (!gathers) {
@@ -5765,7 +5825,7 @@ export const slack: WakeSource = {
     }
   },
   place: placeOf,
-  writer: (named) => (MEMBER_ID.test(named) ? named : undefined),
+  writer: (named) => (WRITER_ID.test(named) ? named : undefined),
   read: (host, where, options) => readOf(host, where, options),
   say: (host, where, options) => sayOf(host, where, options),
   show: (host, status, options) => showSlackStatus(host, SLACK_USER_TOKEN, status, options),

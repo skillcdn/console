@@ -659,12 +659,13 @@ export async function sweepDiscordGap(
           return true;
         }
         // Who wrote decides which message of the place wakes (ADR-0354): each owed one is
-        // taken as an event of it would have been, and the latest that wakes is raised. A
-        // place where only what waited stands is raised as it was.
+        // taken as an event of it would have been, and the latest that wakes is raised.
+        // Where only what waited stands there, said to others in a thread, that one is taken.
         const servers = [...state.servers.keys()];
+        const owed = left.places.owed(place, owes);
         const among = await discordWakesAmong(
           host,
-          left.places.owed(place, owes),
+          owed.length > 0 ? owed : [latest],
           servers,
           reading,
           left.quiet,
@@ -679,7 +680,6 @@ export async function sweepDiscordGap(
         // With the calls the pass began with, never the source's of now, which may be
         // another bot's by then: ended under the pass, they answer its read at no request.
         outcome.late = await raiseDiscordWake(host, client, heard, servers, reading, state, {
-          judged: among !== undefined,
           late: true,
           // Why it comes late is said only where the watch knows that nothing listened
           // then, and never of a message heard whose wake was not taken.

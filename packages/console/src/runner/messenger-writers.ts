@@ -50,6 +50,22 @@ export type Writers = (account: WakeAccount | undefined) => string;
 /** What is said where the console said nothing of anyone. */
 export const NO_WRITERS: Writers = () => "";
 
+/** What a line says of an account that is none of those the console is told of in a workspace. */
+const NO_MEMBER = " (no member the console knows)";
+
+/**
+ * Of what the console says of one account asked of as an account of several workspaces, what
+ * says most of it: a supervisor of the agent's before another member, a member before no
+ * member the console knows, and that before nothing. Whoever a messenger gives one id
+ * wherever they write, as Discord does across servers, is one person, and a supervisor
+ * wherever the console knows them as one.
+ */
+export function mostSaid(said: readonly string[]): string {
+  const rank = (one: string): number =>
+    one === "" ? 0 : one === NO_MEMBER ? 1 : one.includes(", a supervisor of yours") ? 3 : 2;
+  return said.reduce((most, one) => (rank(one) > rank(most) ? one : most), "");
+}
+
 /**
  * Asks the console who wrote (ADR-0164), of so many accounts at once, and answers what a line
  * says of each after the account:
@@ -107,7 +123,7 @@ export async function writersOf(
       known.set(
         keyOf(one),
         member === null
-          ? " (no member the console knows)"
+          ? NO_MEMBER
           : ` (${named}${member.kind === "agent" ? ", an agent account" : ""}, ${standsOf(member)})`,
       );
     }

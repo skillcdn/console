@@ -2949,8 +2949,13 @@ describe("how the account's own command reads what was said at Discord (ADR-0192
         { words: "Go on then." },
       ],
     });
-    // The messages, then the channel, for the server the console is asked by.
-    expect(at.called()).toEqual([`GET /channels/${CHANNEL}/messages`, `GET /channels/${CHANNEL}`]);
+    // The messages, then the channel, for the server the console is asked by, and the
+    // bot's servers, since an account is one in each of them.
+    expect(at.called()).toEqual([
+      `GET /channels/${CHANNEL}/messages`,
+      `GET /channels/${CHANNEL}`,
+      "GET /users/@me/guilds",
+    ]);
     expect(at.asked[0]?.query).toEqual({ limit: "20" });
     expect(at.asked[0]?.headers.authorization).toBe(`Bot ${TOKEN}`);
     expect(at.askedOf).toEqual([
@@ -3245,6 +3250,32 @@ describe("how the account's own command reads what was said at Discord (ADR-0192
         { words: `${"h".repeat(4000)}…` },
       ],
     });
+  });
+
+  it("says who wrote by what the console knows of the account in any server the bot is in", async () => {
+    const at = discordPlaces({ console: true });
+    // A channel of a server the console is told nothing of: it knows the writer by another.
+    const untold = "800000000000000002";
+    const there = "700000000000000042";
+    at.channels.set(there, { id: there, type: 0, guild_id: untold });
+    const hello = at.wrote(there, TOM, "Are you there?", 60);
+    expect(await read(at, there)).toMatchObject({
+      ok: true,
+      parts: [
+        {},
+        {
+          says: `1 minute ago, from the account ${TOM} (@tom in the console, a supervisor of yours: your manager), the message ${hello}`,
+        },
+        { words: "Are you there?" },
+      ],
+    });
+    // The place's own server first, then the others the bot is in.
+    expect(at.askedOf).toEqual([
+      [
+        { workspace: untold, account: TOM },
+        { workspace: SERVER, account: TOM },
+      ],
+    ]);
   });
 
   it("asks the console who wrote in a direct conversation by the servers the bot is in", async () => {

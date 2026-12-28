@@ -166,7 +166,8 @@ Seen at a real server: a message, a reply, a thread, private or not, or from a m
   With `--after`, it is the first of what was written after that message, and where more may follow, the first line names the command that reads on, `console agent messages <place> --after <the last message shown>`.
   Twelve thousand characters all together: of the latest the newest are kept, read onward the oldest, and the first line says what was left out.
   Only someone's words are shown, and only they count towards how many are asked for: where Discord's own messages stand among what came, the read goes on past them for as many as it lacks, three requests at the most.
-  Who wrote is asked of the console by the server the place is of ([ADR-0164](../../adr/messenger.md)), which a thread's own answer says and a channel is asked for; in a direct conversation by the servers the bot is in (`GET /users/@me/guilds`), five at the most; what cannot be learned of it costs the console's word alone.
+  Who wrote is asked of the console by the server the place is of ([ADR-0164](../../adr/messenger.md)), which a thread's own answer says and a channel is asked for, and by the bot's other servers (`GET /users/@me/guilds`), twenty at the most all together, as a wake's line is: what says most of an account is said.
+  What cannot be learned of it costs the console's word alone.
 
 Not said by Discord's documentation, and assumed:
 that a post's first message has the id of its thread;

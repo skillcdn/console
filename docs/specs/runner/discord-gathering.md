@@ -43,7 +43,7 @@ Written from Discord's documentation and tested against invented events and answ
     Then those few, the oldest first, each behind a line that says how long ago it was written, by Discord's clock, by which account as [a wake from Discord](discord-wake-text.md) says who wrote, under which id, that a thread was begun from it where Discord says one (`with a thread under it`), and where its words were cut.
     A thread begun from a message has the message's id at Discord, so the line names no second one: the thread is read as `discord:<channel>:<message>`.
     What hangs under a message is marked in its words and not carried.
-    Who wrote is asked of the console once for the whole wake, each as an account of the server its channel is of, as a session said it; where none did, as an account of the first few servers the bot is in.
+    Who wrote is asked of the console once for the whole wake, each as an account of the server its channel is of, as a session said it, and of the bot's other servers after those, as [a wake's line](discord.md#a-message-of-discord-as-the-source-reads-one) asks.
     A channel whose messages do not fit is said in its one line, which ends `none of them here`, and channels noted past those read are named by their ids (`Written in too, and not read for this wake: ...`) and noted no more: the next message there notes one again.
     Past the twenty it names, the line counts the others (`and 8 more, left for the next`), and those stay noted: a channel neither read nor named waits for the next interval, where it is among the first read.
   - **It wakes where a person wrote any of what is new, and waits where all of it was written through an app** (`waits`, [ADR-0214](../../adr/decisions-and-notifications.md)).

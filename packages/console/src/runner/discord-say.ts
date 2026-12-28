@@ -3,7 +3,7 @@ import { discordClientOf } from "./discord-gateway.js";
 import { discordKnew } from "./discord-kept.js";
 import {
   type DiscordMessage,
-  discordAccountsOf,
+  discordAccountsAmong,
   discordMessageOf,
   discordPlaceOf,
   discordSaidOf,
@@ -812,9 +812,10 @@ interface Who {
 /**
  * Asks the console who wrote these messages (ADR-0164), by the server the place is of, which
  * an answer of a read does not say: a thread's own answer says it, and a channel is asked for
- * it. A direct conversation is of no server, so the bot's servers are asked for, the first few.
- * Whatever of it cannot be learned costs the console's word alone: the lines are then as
- * Discord has them.
+ * it. The bot's servers are asked for besides: an account is one wherever it writes, so it is
+ * asked of as an account of each, the place's own first, and what says most of it is said, as
+ * in a wake's line (`discordAccountsAmong`, `discordWriterOf`). Whatever of it cannot be
+ * learned costs the console's word alone: the lines are then as Discord has them.
  */
 async function whoOf(
   host: Host,
@@ -836,15 +837,13 @@ async function whoOf(
     known = channel.channel;
   }
   const server = known.server;
-  let servers: readonly string[] = [];
-  if (server === undefined) {
-    const listed = await client.servers(ask);
-    servers = listed.ok ? listed.servers : [];
-  }
+  const listed = await client.servers(ask);
+  const servers = listed.ok ? listed.servers : [];
   const writers = await writersOf(
     host,
-    messages.flatMap((message) =>
-      discordAccountsOf({ author: message.author, server: message.server ?? server }, servers),
+    discordAccountsAmong(
+      messages.map((message) => ({ author: message.author, server: message.server ?? server })),
+      servers,
     ),
     ask.until,
   );

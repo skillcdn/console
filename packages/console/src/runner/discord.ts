@@ -155,7 +155,6 @@ export const discord: WakeSource = {
           reading,
           state,
           {
-            judged: true,
             // While a gap is read, what the wake carries of it that was said to the agent says
             // so: told by Discord's clock, as its answers to these calls say it.
             toAgent: (message) =>
@@ -203,7 +202,7 @@ export const discord: WakeSource = {
         if (how === "settle") {
           outside.settle(
             host,
-            { place: heard.where.id, writer },
+            { place: heard.where.id, writer, message: heard.message.id },
             () => queue.hear(raise, shown),
             () => undefined,
           );
@@ -417,8 +416,10 @@ export const discord: WakeSource = {
         if (read === undefined) {
           discordStateWrote(state, where.id, message.id);
           watch.left()?.places.own(where.id, message.id);
-          // What is written there wakes at once for a while: the account is in the conversation.
-          outside?.own(where.id, message.at);
+          // What is written there wakes at once for a while: the account is in the
+          // conversation. Only in a direct conversation or a thread does its word let go of
+          // what waited there before it: in a channel it may answer nobody who wrote.
+          outside?.own(where.id, message.at, where.direct || where.thread);
         }
         // A place nothing says the kind of may be a thread, and is one the account wrote in then.
         const unsure = state.begun.get(where.id)?.unsure === true;

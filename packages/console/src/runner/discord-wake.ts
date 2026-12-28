@@ -34,6 +34,7 @@ import {
 } from "./discord-kept.js";
 import {
   type DiscordMessage,
+  discordAccountsAmong,
   discordAccountsOf,
   discordMessageOf,
   discordSaidOf,
@@ -41,7 +42,7 @@ import {
   discordWriterOf,
   wordsAmong,
 } from "./discord-message.js";
-import { DISCORD_OUTSIDE, discordTaken } from "./discord-outsiders.js";
+import { DISCORD_OUTSIDE } from "./discord-outsiders.js";
 import {
   DISCORD_CHANNEL,
   type DiscordClient,
@@ -65,7 +66,7 @@ import {
   roomBefore,
   stretchOf,
 } from "./messenger-words.js";
-import { NO_WRITERS, type Writers, writersOf } from "./messenger-writers.js";
+import { mostSaid, NO_WRITERS, type Writers, writersOf } from "./messenger-writers.js";
 import type { WakeHost, WakePart } from "./types.js";
 
 // What a wake from Discord says (ADR-0322): the line of the source's own that names the kind of
@@ -218,8 +219,6 @@ interface Prior {
 
 /** What a wake is told of a read of a gap (ADR-0325), by whoever raises it. */
 export interface DiscordGapTold {
-  /** Whether whoever raises took the message already by who wrote it (`discordTaken`, ADR-0354): it is not taken twice. */
-  readonly judged?: boolean | undefined;
   /** The message reaches the agent late, read after a gap or by a gathering: its wake says so after its first line. */
   readonly late?: boolean | undefined;
   /**
@@ -524,16 +523,17 @@ async function beforeOf(
   const { who: first, joined } = await leading;
   const rest = await writersOf(
     host,
-    [...latest, ...theirs.values(), ...(answers === undefined ? [] : [answers])]
-      .filter((one) => !mine(one, me) && one.author?.id !== message.author?.id)
-      .flatMap((one) => discordAccountsOf(one, servers)),
+    discordAccountsAmong(
+      [...latest, ...theirs.values(), ...(answers === undefined ? [] : [answers])].filter(
+        (one) => !mine(one, me) && one.author?.id !== message.author?.id,
+      ),
+      servers,
+    ),
     until,
   );
   const who: Writers = (account) => first(account) || rest(account);
   const knownOf = (one: DiscordMessage): string =>
-    discordAccountsOf(one, servers)
-      .map((account) => who(account))
-      .find((said) => said !== "") ?? "";
+    mostSaid(discordAccountsOf(one, servers).map((account) => who(account)));
   const named = shown
     .map((one) => {
       const written = theirs.get(one);
@@ -752,15 +752,8 @@ export async function raiseDiscordWake(
   if (discordHas(host.kept, first, state?.awaited)) {
     return true;
   }
-  // Who wrote decides whether it wakes at once (ADR-0354): what is held for the hand-over, or
-  // left by the account's word, is nothing a wake is owed for. A read found it, of a gap or a
-  // gathering's, so it waits for no writer to be done.
-  if (gap.judged !== true) {
-    const how = await discordTaken(host, first, servers, reading);
-    if (how === "held" || how === "left") {
-      return true;
-    }
-  }
+  // Who wrote decided before this whether the message wakes (ADR-0354): whoever raises took
+  // it so (`discordTaken`, `discordWakesAmong`), and nothing held or left comes here.
   // By Discord's clock, which its message's moment is of, where an answer of its said it.
   const late =
     gap.late === true
@@ -934,14 +927,15 @@ export async function raiseDiscordWake(
   }
   if (prior.upTo !== undefined) {
     keepBrought(host.kept, where.id, prior.upTo);
-    // What an outsider wrote there before it the wake carried: it waits for no hand-over.
-    if (host.now !== undefined) {
-      outsidersOf(host, DISCORD_OUTSIDE).brought(where.id, prior.upTo);
-    }
   } else if (where.thread && !host.kept.has(broughtAs(where.id))) {
     // Nothing of the place was brought: a thread is kept by name all the same, which is how a
     // read after a gap finds it where no session names it any more (ADR-0325).
     keepDiscord(host.kept, broughtAs(where.id), NOTHING_BROUGHT);
+  }
+  // What the wake carried of what waited there, its own message among it, waits no more:
+  // those messages, and nothing that was written before the first of them (ADR-0354).
+  if (host.now !== undefined) {
+    outsidersOf(host, DISCORD_OUTSIDE).brought(where.id, [...prior.carried, message.id]);
   }
   return true;
 }

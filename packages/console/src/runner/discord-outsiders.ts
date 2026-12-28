@@ -38,13 +38,16 @@ export const DISCORD_OUTSIDE: OutsiderShape = {
  * what outsiders wrote; or it is left, with a count.
  *
  * Who wrote is what the console says of the account (`consoleStands`), asked as the wake's
- * first line asks it: as an account of the server the message was written in, and for a direct
- * conversation, which is of no server, as one of each server the bot is in, the first few. A
- * supervisor and a member wake at once; an account of a server the console is told the
- * accounts of that is nobody's is outside; and where the console says nothing, no plugin
- * telling it the accounts of the server or no answer in time, the message wakes as it always
- * did. So does what a webhook posted, which is nobody's account, and everything on a host that
- * says no moment, which hands nothing over.
+ * first line asks it (`discordAccountsOf`): as an account of the server the message was
+ * written in and of the bot's other servers, since Discord gives an account one id wherever
+ * it writes. The best answer counts, and is remembered by the account: a supervisor wakes at
+ * once wherever they write, and so does a member; an account that is nobody's in any server
+ * the console is told the accounts of is outside, also where it writes in a server the
+ * console is told nothing of; and where the console is told of none of them, no plugin
+ * telling it the accounts of any, the message wakes as it always did. Where the console did
+ * not answer in time it wakes as well, and is never left by the account's word
+ * (`unanswered`). What a webhook posted wakes as it did, which is nobody's account, and so
+ * does everything on a host that says no moment, which hands nothing over.
  */
 export async function discordTaken(
   host: WakeHost,
@@ -67,6 +70,8 @@ export async function discordTaken(
     if (was !== undefined) {
       return was;
     }
+    // As an account of the server it was written in and of the bot's other servers: the
+    // console's best answer of them counts, and is remembered by the account alone.
     const said = await consoleStands(host, discordAccountsOf(message, servers), [], until);
     const now: WriterStands = said === "stranger" ? "outsider" : said;
     outside.stands(author.id, now);
@@ -117,7 +122,10 @@ export async function discordWakesAmong(
   for (const one of ones) {
     const how = await discordTaken(host, one, servers, reading);
     if (how === "held" || how === "left") {
-      quiet.set(one.message.id, how === "held" ? "gathered" : "left");
+      // What was said to others in a thread, past its writer's bound, is neither.
+      if (!one.waits) {
+        quiet.set(one.message.id, how === "held" ? "gathered" : "left");
+      }
       continue;
     }
     if (settled !== undefined) {

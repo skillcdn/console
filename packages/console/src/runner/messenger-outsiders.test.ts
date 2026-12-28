@@ -15,6 +15,7 @@ import {
   OUTSIDERS_PLACES_MOST,
   OUTSIDERS_SETTLE_MOST_MS,
   OUTSIDERS_SETTLE_MS,
+  OUTSIDERS_WRITERS_MOST,
   type OutsiderShape,
   type OutsiderTaken,
   type OutsiderWritten,
@@ -189,6 +190,12 @@ describe("who wrote decides whether what is said to an agent account wakes it (A
       ["member", "gathered", "held"],
       ["colleague", "off", "left"],
       ["unknown", "now", "wake"],
+      // Where the console did not answer who wrote, the message wakes as well, and is never
+      // left by the account's word: a supervisor may be the writer, so it is gathered.
+      ["unanswered", undefined, "wake"],
+      ["unanswered", "now", "wake"],
+      ["unanswered", "gathered", "held"],
+      ["unanswered", "off", "held"],
       // Someone outside the console is gathered, unless the account takes them at once, and
       // then the wake waits for the writer to be done.
       ["outsider", undefined, "held"],
@@ -205,14 +212,59 @@ describe("who wrote decides whether what is said to an agent account wakes it (A
     }
   });
 
-  it("lets what is said to others in a thread the account follows wait as it did, at no turn of its own", () => {
-    const t = desk();
+  it("lets what is said to others in a thread the account follows wait as it did, at no turn of its own, so many an hour of one outsider", async () => {
+    const t = desk({ bounds: { hour: 3 } });
     expect(t.take("W1", "P1", "outsider", { waits: true })).toBe("wake");
     // Nothing is counted of it, and nothing waits to be handed over.
     expect(t.outside.counts()).toMatchObject({ messages: 0, wakes: 0, waiting: 0 });
     // By the account's word it is gathered or left all the same.
     t.says("W2", "gathered");
     expect(t.take("W2", "P1", "outsider", { waits: true })).toBe("held");
+    // Each is a signal the console counts and words put before the account: within the hour
+    // an outsider raises as many as it may cause wakes at once, and past them each is counted
+    // among what that writer wrote and raises nothing.
+    expect([2, 3, 4, 5].map(() => t.take("W1", "P1", "outsider", { waits: true }))).toEqual([
+      "wake",
+      "wake",
+      "left",
+      "left",
+    ]);
+    expect(t.outside.counts()).toMatchObject({
+      messages: 3,
+      wakes: 0,
+      left: 0,
+      waiting: 1,
+      most: [
+        { writer: "W1", messages: 2 },
+        { writer: "W2", messages: 1 },
+      ],
+    });
+    // One sent again past the bound is counted once.
+    const again = String(t.now());
+    expect(
+      t.outside.take({
+        writer: "W1",
+        place: "P1",
+        message: again,
+        stands: "outsider",
+        waits: true,
+        direct: false,
+        who: "the account W1",
+        where: "the thread P1",
+        words: "Again.",
+      }),
+    ).toBe("left");
+    expect(t.outside.counts().messages).toBe(3);
+    // What that writer says to the account itself wakes at once no more within the hour.
+    t.outside.own("P1", t.now());
+    expect(t.take("W1", "P1", "outsider")).toBe("held");
+    // A member's wait as they always did, however many.
+    for (let sent = 0; sent < 30; sent += 1) {
+      expect(t.take("W3", "P1", "member", { waits: true })).toBe("wake");
+    }
+    // The hour slides: a minute past it the writer raises again.
+    await t.pass(61 * MINUTE);
+    expect(t.take("W1", "P1", "outsider", { waits: true })).toBe("wake");
   });
 
   it("hands ten direct messages of someone outside over in one wake, all ten counted, each carried one with when it came", async () => {
@@ -310,8 +362,9 @@ describe("a conversation the account answered in wakes it at once for a while (A
   it("wakes for what is written where the account wrote within the hour, and gathers it again after", async () => {
     const t = desk();
     expect(t.take("W1", "P1", "outsider")).toBe("held");
-    // The account answers there: nothing waits there any more, and the place is live.
-    t.outside.own("P1", t.now());
+    // The account answers there, in a direct conversation: nothing that was written before
+    // its word waits there any more, and the place is live.
+    t.outside.own("P1", t.now(), true);
     expect(t.outside.counts().waiting).toBe(0);
     await t.pass(59 * MINUTE);
     expect(t.take("W1", "P1", "outsider")).toBe("settle");
@@ -337,8 +390,8 @@ describe("a conversation the account answered in wakes it at once for a while (A
     expect(taken.slice(OUTSIDERS_AN_HOUR)).toEqual(["held", "held", "held", "held", "held"]);
     // Another writer there has a bound of their own.
     expect(t.take("W2", "P1", "outsider")).toBe("settle");
-    // An hour on, in a place still live, the writer wakes it again.
-    await t.pass(HOUR);
+    // An hour on, counted by the minute, in a place still live, the writer wakes it again.
+    await t.pass(HOUR + MINUTE);
     t.outside.own("P1", t.now());
     expect(t.take("W1", "P1", "outsider")).toBe("settle");
   });
@@ -365,6 +418,27 @@ describe("a conversation the account answered in wakes it at once for a while (A
       hour: OUTSIDERS_AN_HOUR,
       day: OUTSIDERS_A_DAY,
     });
+  });
+
+  it("counts a writer's hour as it slides: never more wakes at once within any sixty minutes than the bound", async () => {
+    const t = desk({ bounds: { hour: 2 } });
+    t.says("W1", "now");
+    expect(t.take("W1", "P1", "outsider")).toBe("settle");
+    await t.pass(59 * MINUTE);
+    expect(t.take("W1", "P1", "outsider")).toBe("settle");
+    // An hour counted from the writer's first wake would end here and count anew: two more
+    // wakes within three minutes of the second. Sliding, the second counts for an hour of
+    // its own.
+    await t.pass(2 * MINUTE);
+    expect(t.take("W1", "P1", "outsider")).toBe("settle");
+    expect(t.take("W1", "P1", "outsider")).toBe("held");
+    await t.pass(MINUTE);
+    expect(t.take("W1", "P1", "outsider")).toBe("held");
+    // Sixty-one minutes after the second, that one counts no more.
+    await t.pass(58 * MINUTE);
+    expect(t.take("W1", "P1", "outsider")).toBe("settle");
+    // Kept by the minute, the minutes of the hour alone: counts, never a word.
+    expect(t.kept.get("out:w:W1")).toMatch(/^[0-9]+ 6 4 [0-9]+\.1,[0-9]+\.1 0 -$/);
   });
 
   it("wakes for outsiders so many times a day and no more, twenty writers and two hundred messages among them, while members wake as ever", async () => {
@@ -407,7 +481,7 @@ describe("an outsider's wake waits for its writer to be done, and breaks into no
     expect(t.take(writer, place, "outsider")).toBe("settle");
     t.outside.settle(
       t.host,
-      { place, writer },
+      { place, writer, message: String(t.now()) },
       () => said.push(`raised ${name}`),
       () => said.push(`dropped ${name}`),
     );
@@ -465,6 +539,73 @@ describe("an outsider's wake waits for its writer to be done, and breaks into no
     const ended = settling(t, "P3", "W1", "ended");
     t.outside.end();
     expect(ended).toEqual(["raised ended"]);
+  });
+
+  it("counts what a wake waits for as waiting until a wake carried it, so that a runner that is killed leaves it to the next one's hand-over", async () => {
+    const t = desk();
+    t.says("W1", "now");
+    t.work(true);
+    const said = settling(t, "P1", "W1", "one");
+    const message = String(t.now());
+    // Kept, and not in memory alone: one message waits there, and is held.
+    expect(t.kept.get("out:p:W1/P1")).toBe(`1 ${message} ${message} ${message}`);
+    expect(t.outside.counts()).toMatchObject({ waiting: 1, wakes: 1 });
+    // A hand-over leaves it to its wake while that waits.
+    await t.outside.handOver(t.host);
+    expect(t.raised).toHaveLength(0);
+    // The machine stops with the turn under way: the next runner goes by what was kept.
+    const after = desk({ kept: new Map(t.kept) });
+    await after.outside.handOver(after.host);
+    expect(after.lines(after.raised[0])[1]).toContain("the account W1, 1 message in the place P1");
+    // Where the wake went up, what it carried waits no more.
+    t.work(false);
+    await t.pass(OUTSIDERS_SETTLE_MS);
+    expect(said).toEqual(["raised one"]);
+    t.outside.brought("P1", [message]);
+    expect(t.outside.counts()).toMatchObject({ waiting: 0, wakes: 1 });
+    await t.outside.handOver(t.host);
+    expect(t.raised).toHaveLength(0);
+  });
+
+  it("keeps the earlier message of a burst waiting where the later wake did not carry it", async () => {
+    const t = desk();
+    t.says("W1", "now");
+    const first = settling(t, "P1", "W1", "first");
+    await t.pass(5000);
+    const second = settling(t, "P1", "W1", "second");
+    const latest = String(t.now());
+    await t.pass(OUTSIDERS_SETTLE_MS);
+    expect([first, second]).toEqual([["dropped first"], ["raised second"]]);
+    // The later wake's read failed, or reached less far: it carried its own message alone.
+    t.outside.brought("P1", [latest]);
+    expect(t.outside.counts()).toMatchObject({ messages: 2, wakes: 1, waiting: 1 });
+    await t.outside.handOver(t.host);
+    expect(t.text(t.raised[0])).toContain("Message 1 of W1.");
+    expect(t.text(t.raised[0])).not.toContain("Message 2 of W1.");
+  });
+
+  it("raises no wake that waits for a message another wake carried, or that the account answered in a thread since", async () => {
+    const t = desk();
+    t.says("W1", "now");
+    const carried = settling(t, "P1", "W1", "carried");
+    // A member's wake of the place went up meanwhile, and carried the message.
+    t.outside.brought("P1", [String(t.now())]);
+    await t.pass(MINUTE);
+    expect(carried).toEqual(["dropped carried"]);
+    expect(t.outside.counts()).toMatchObject({ messages: 1, wakes: 0, waiting: 0 });
+
+    // The account wrote in that thread after the message: it was there since.
+    const answered = settling(t, "P2", "W1", "answered");
+    t.outside.own("P2", t.now(), true);
+    await t.pass(MINUTE);
+    expect(answered).toEqual(["dropped answered"]);
+    expect(t.outside.counts()).toMatchObject({ messages: 2, wakes: 0, waiting: 0 });
+
+    // In a channel, where its word may answer nobody who wrote, the wake goes up.
+    const stands = settling(t, "P3", "W1", "stands");
+    t.outside.own("P3", t.now());
+    await t.pass(MINUTE);
+    expect(stands).toEqual(["raised stands"]);
   });
 
   it("hands over without waking while the agent is at work, and wakes for it once it is free and has not read it", async () => {
@@ -538,7 +679,7 @@ describe("what an account says of a writer, and what it is shown of the day (ADR
     expect(t.text(t.raised[1])).not.toContain("Left by your word");
   });
 
-  it("counts a message once however often it is heard, and owes a wake that did not go up", () => {
+  it("counts a message once however often it is heard, and raises no second wake for one that is held or waits for its own", () => {
     const t = desk();
     const again = (message: string, stands: WriterStands): OutsiderTaken =>
       t.outside.take({
@@ -555,24 +696,88 @@ describe("what an account says of a writer, and what it is shown of the day (ADR
     expect(again("1000", "outsider")).toBe("held");
     expect(again("1000", "outsider")).toBe("held");
     expect(t.outside.counts()).toMatchObject({ messages: 1, waiting: 1 });
-    // One that was to wake and whose wake the console did not take is raised when it is
-    // found again, and counted no second time.
+    // One that wakes once its writer is done is heard a second time, where a messenger sends
+    // two events of one message: counted once, and the one wake it waits for is its wake.
     t.says("W1", "now");
     expect(again("2000", "outsider")).toBe("settle");
-    expect(again("2000", "outsider")).toBe("wake");
-    expect(t.outside.counts()).toMatchObject({ messages: 2, wakes: 1 });
+    expect(again("2000", "outsider")).toBe("held");
+    expect(t.outside.counts()).toMatchObject({ messages: 2, wakes: 1, waiting: 2 });
+    // Its wake went up: heard again after, it is owed none.
+    t.outside.brought("P1", ["2000"]);
+    expect(again("2000", "outsider")).toBe("held");
+    expect(t.outside.counts()).toMatchObject({ messages: 2, wakes: 1, waiting: 1 });
+    // A member's wake that the console did not take is owed still.
+    expect(again("3000", "member")).toBe("wake");
+    expect(again("3000", "member")).toBe("wake");
   });
 
-  it("lets go of what a wake of the place carried, and of what the account answered", () => {
+  it("lets go of the messages a wake of the place carried, and of no other however long before it was written", async () => {
     const t = desk();
     t.take("W1", "P1", "outsider");
+    const first = String(t.now());
     t.take("W2", "P1", "outsider");
+    const second = String(t.now());
+    t.take("W1", "P1", "outsider");
+    const third = String(t.now());
     t.take("W3", "P2", "outsider");
-    // A member's word there woke the agent, and its wake read what was said before it.
-    t.outside.brought("P1", String(t.now()));
-    expect(t.outside.counts().waiting).toBe(1);
-    t.outside.own("P2", t.now());
-    expect(t.outside.counts().waiting).toBe(0);
+    // A member's word there woke the agent, and its wake carried the latest two of the
+    // place: the first stands before what it read.
+    t.outside.brought("P1", [second, third, String(t.now() + 1)]);
+    expect(t.outside.counts().waiting).toBe(2);
+    expect(t.kept.get("out:p:W1/P1")).toBe(`1 ${first} ${third} ${third}`);
+    expect(t.kept.get("out:p:W2/P1")).toBe(`0 - ${second} ${second}`);
+    await t.outside.handOver(t.host);
+    const text = t.text(t.raised[0]);
+    expect(text).toContain("Message 1 of W1.");
+    expect(text).not.toContain("Message 2 of W2.");
+    expect(text).not.toContain("Message 3 of W1.");
+  });
+
+  it("lets go, in a runner started again, of the one message that waits in a place, and of none where several wait and which a wake carried is not known", async () => {
+    const before = desk();
+    before.take("W1", "P1", "outsider");
+    const only = String(before.now());
+    before.take("W2", "P2", "outsider");
+    const first = String(before.now());
+    before.take("W2", "P2", "outsider");
+    before.take("W2", "P2", "outsider");
+    const latest = String(before.now());
+    // The next runner has the counts, and of each place the first and the latest: no more.
+    const t = desk({ kept: new Map(before.kept) });
+    t.outside.brought("P1", [only]);
+    expect(t.kept.get("out:p:W1/P1")).toBe(`0 - ${only} ${only}`);
+    // A wake that shows a thread's first message and its latest may stand after the one
+    // between: nothing is let go of what is not known one by one.
+    t.outside.brought("P2", [first, latest, "another"]);
+    expect(t.kept.get("out:p:W2/P2")).toBe(`3 ${first} ${latest} ${latest}`);
+    expect(t.outside.counts().waiting).toBe(3);
+    // The account's own word in a thread was written after all of them.
+    t.outside.own("P2", Number(latest) + 1, true);
+    expect(t.kept.get("out:p:W2/P2")).toBe(`0 - ${latest} ${latest}`);
+  });
+
+  it("lets go by the account's own word only in a direct conversation or a thread, and only of what was written before it", async () => {
+    const t = desk();
+    expect(t.take("W1", "P1", "outsider")).toBe("held");
+    expect(t.take("W2", "P1", "outsider")).toBe("held");
+    // In a channel its word may answer nobody who wrote: the place is live, and all waits on.
+    t.outside.own("P1", t.now());
+    expect(t.outside.counts().waiting).toBe(2);
+    expect(t.take("W3", "P1", "outsider")).toBe("settle");
+
+    // In a direct conversation or a thread the account was there since: what was written
+    // before its word waits no more, and what was written after it does.
+    const direct = desk();
+    direct.take("W1", "P1", "outsider");
+    const answered = direct.now();
+    direct.take("W1", "P1", "outsider");
+    direct.outside.own("P1", answered, true);
+    expect(direct.outside.counts().waiting).toBe(1);
+    await direct.outside.handOver(direct.host);
+    const text = direct.text(direct.raised[0]);
+    expect(text).toContain("1 message in the direct conversation P1");
+    expect(text).toContain("Message 2 of W1.");
+    expect(text).not.toContain("Message 1 of W1.");
   });
 
   it("says the day's counts: the messages, the wakes they caused, and who wrote most", async () => {
@@ -680,6 +885,66 @@ describe("what an account says of a writer, and what it is shown of the day (ADR
     expect(t.text(t.raised[0])).toContain("> Message 1 of W1.");
   });
 
+  it("carries in the next hand-over only what was noted while one went up", async () => {
+    let noting: (() => void) | undefined;
+    const t = desk({
+      takes: () => {
+        noting?.();
+        return true;
+      },
+    });
+    t.take("W1", "P1", "outsider");
+    t.take("W1", "P1", "outsider");
+    t.take("W1", "P1", "outsider");
+    // A fourth comes while the wake goes up.
+    noting = () => {
+      noting = undefined;
+      t.take("W1", "P1", "outsider");
+    };
+    await t.outside.handOver(t.host);
+    expect(t.outside.counts().waiting).toBe(1);
+    await t.outside.handOver(t.host);
+    const line = t.lines(t.raised[1])[1] ?? "";
+    expect(line).toContain("1 message in the direct conversation P1");
+    expect(line).not.toContain("of them here");
+    const text = t.text(t.raised[1]);
+    expect(text).toContain("Message 4 of W1.");
+    for (const handed of ["Message 1 of W1.", "Message 2 of W1.", "Message 3 of W1."]) {
+      expect(text).not.toContain(handed);
+    }
+  });
+
+  it("knows, in a runner started again, the one message noted while a hand-over went up, though another was heard there after it", async () => {
+    const before = desk();
+    before.take("W1", "P1", "outsider");
+    before.take("W1", "P1", "outsider");
+    let noting: (() => void) | undefined;
+    // The next runner has how many wait there, and not which.
+    const t = desk({
+      kept: new Map(before.kept),
+      takes: () => {
+        noting?.();
+        return true;
+      },
+    });
+    await t.pass(1000);
+    let noted = "";
+    noting = () => {
+      noting = undefined;
+      // One more is counted while the wake goes up, and after it one said to others in a
+      // thread the account follows, which is heard there and waits for no hand-over.
+      t.take("W1", "P1", "outsider");
+      noted = String(t.now());
+      t.take("W1", "P1", "outsider", { waits: true });
+    };
+    await t.outside.handOver(t.host);
+    const latest = String(t.now());
+    expect(t.kept.get("out:p:W1/P1")).toBe(`1 ${noted} ${latest} ${noted}`);
+    // A wake that carried it lets it go: the one that waits is the latest that was counted.
+    t.outside.brought("P1", [noted]);
+    expect(t.kept.get("out:p:W1/P1")).toBe(`0 - ${latest} ${noted}`);
+  });
+
   it("keeps what waits when the console did not take the hand-over, for the next", async () => {
     let takes = false;
     const t = desk({ takes: () => takes });
@@ -711,10 +976,10 @@ describe("what is kept of what outsiders wrote (ADR-0166, ADR-0354)", () => {
     const after = desk({ kept: new Map(kept) });
     expect(after.outside.handedAt()).toBe(T0);
     expect(after.outside.counts()).toMatchObject({ messages: 3, left: 1, waiting: 2 });
-    // The place the account wrote in is live still.
-    expect(after.take("W4", "P5", "outsider")).toBe("settle");
     await after.outside.handOver(after.host);
     expect(after.lines(after.raised[0])[1]).toContain("the account W1, 2 messages in the place P1");
+    // The place the account wrote in is live still.
+    expect(after.take("W4", "P5", "outsider")).toBe("settle");
 
     // A file of a command before this one holds none of these names: nothing is owed, and
     // the first message is taken as any.
@@ -728,6 +993,37 @@ describe("what is kept of what outsiders wrote (ADR-0166, ADR-0354)", () => {
     expect(older.kept.get("out:handed")).toBe(String(T0));
   });
 
+  it("keeps by name the latest writers, places and places of the account's own, so many of each, and remembers how so many writers stand", () => {
+    const t = desk();
+    const all = OUTSIDERS_WRITERS_MOST + 10;
+    for (let one = 1; one <= all; one += 1) {
+      t.take(`W${one}`, `P${one}`, "outsider");
+      t.outside.own(`P${one}`, t.now());
+    }
+    const names = (kind: string): string[] =>
+      [...t.kept.keys()].filter((name) => name.startsWith(kind));
+    expect(names("out:w:")).toHaveLength(OUTSIDERS_WRITERS_MOST);
+    expect(names("out:p:")).toHaveLength(OUTSIDERS_PLACES_MOST);
+    expect(names("out:o:")).toHaveLength(OUTSIDERS_PLACES_MOST);
+    // The oldest went and the latest stand; what waited under a place let go is counted on,
+    // unnamed.
+    for (const kind of ["out:w:W", "out:p:W1/P", "out:o:P"]) {
+      expect(t.kept.has(`${kind}1`), kind).toBe(false);
+    }
+    expect(t.kept.has(`out:w:W${all}`)).toBe(true);
+    expect(t.kept.has(`out:p:W${all}/P${all}`)).toBe(true);
+    expect(t.kept.has(`out:o:P${all}`)).toBe(true);
+    expect(t.kept.get("out:rest")).toBe("10");
+    expect(t.outside.counts().waiting).toBe(all);
+    // What the console said of a writer is remembered of the latest two thousand.
+    for (let one = 1; one <= 2001; one += 1) {
+      t.outside.stands(`W${one}`, "member");
+    }
+    expect(t.outside.stood("W1")).toBeUndefined();
+    expect(t.outside.stood("W2")).toBe("member");
+    expect(t.outside.stood("W2001")).toBe("member");
+  });
+
   it("holds every name to counts, moments and ids, whatever a file of the desk says", () => {
     const fits = (name: string, value: string) => outsidersKeptFits(SHAPE, name, value);
     // No name of these: said by whoever else keeps names.
@@ -738,8 +1034,12 @@ describe("what is kept of what outsiders wrote (ADR-0166, ADR-0354)", () => {
       ["out:rest", "12"],
       ["out:left", "3"],
       ["out:waited", "1900000000000"],
-      ["out:w:W1", "22342 10 2 1900000000000 2 0 -"],
-      ["out:w:W1", "22342 10 2 1900000000000 2 4 1900000000001"],
+      ["out:w:W1", "22342 10 2 - 0 -"],
+      ["out:w:W1", "22342 10 2 31666666.2,31666667.1 4 1900000000001"],
+      [
+        "out:w:W1",
+        `22342 10 2 ${Array.from({ length: 61 }, (_, at) => `${at + 1}.1`).join(",")} 0 -`,
+      ],
       ["out:p:W1/P1", "3 1900000000000 1900000000002 1900000000002"],
       ["out:p:W1/P1", "0 - 1900000000002 -"],
       ["out:o:P1", "1900000000000"],
@@ -752,10 +1052,18 @@ describe("what is kept of what outsiders wrote (ADR-0166, ADR-0354)", () => {
       ["out:day", "22342 10 2 1"],
       ["out:day", "22342 10 2 1 1 1"],
       ["out:day", "1e3 10 2 1 1"],
-      ["out:w:W1", "22342 10 2 1900000000000 2 0"],
-      ["out:w:W1", "22342 10 2 1900000000000 2 0 <script>"],
-      ["out:w:someone", "22342 10 2 1900000000000 2 0 -"],
-      ["out:w:", "22342 10 2 1900000000000 2 0 -"],
+      ["out:w:W1", "22342 10 2 - 0"],
+      ["out:w:W1", "22342 10 2 - 0 <script>"],
+      ["out:w:W1", "22342 10 2 - 0 - -"],
+      ["out:w:W1", "22342 10 2 soon 0 -"],
+      ["out:w:W1", "22342 10 2 31666666.2;31666667.1 0 -"],
+      ["out:w:W1", "22342 10 2 31666666.20000 0 -"],
+      [
+        "out:w:W1",
+        `22342 10 2 ${Array.from({ length: 62 }, (_, at) => `${at + 1}.1`).join(",")} 0 -`,
+      ],
+      ["out:w:someone", "22342 10 2 - 0 -"],
+      ["out:w:", "22342 10 2 - 0 -"],
       ["out:p:W1/P1", "3 1900000000000 - 1900000000002"],
       ["out:p:W1/P1", "many 1900000000000 1900000000002 -"],
       ["out:p:W1/P1", "3 1900000000000 1900000000002 - and more"],
@@ -774,7 +1082,7 @@ describe("what is kept of what outsiders wrote (ADR-0166, ADR-0354)", () => {
   it("goes by nothing that does not fit: a count that is none is no count, and a day that is another is yesterday's", async () => {
     const kept = new Map<string, string>([
       ["out:day", "not a day"],
-      ["out:w:W1", "99999999 5 5 0 0 0 -"],
+      ["out:w:W1", "99999999 5 5 - 0 -"],
       ["out:p:W1/P1", "what"],
       ["out:rest", "many"],
       ["out:handed", "never"],
@@ -824,17 +1132,20 @@ describe("what the console says of who wrote, for whether a message wakes at onc
         { ...OWN, told: true, member: { login: "mira", kind: "agent", supervisor: true } },
       ]),
     ).toBe("stranger");
-    // Nothing: no plugin tells the console the accounts there, it is not asked, it does not
-    // answer, or the wait is over.
+    // Nothing: no plugin tells the console the accounts there, or it is not asked.
     expect(await said(async () => [{ ...WRITER, told: false, member: null }])).toBe("unknown");
     expect(await said(async () => [])).toBe("unknown");
     expect(await said(undefined)).toBe("unknown");
+    // It did not answer, or the wait is over: another answer, which says nothing of who wrote.
     expect(
       await said(async () => {
         throw new TypeError("fetch failed");
       }),
-    ).toBe("unknown");
-    expect(await said(async () => [member(true)], AbortSignal.abort("stopped"))).toBe("unknown");
+    ).toBe("unanswered");
+    expect(await said(async () => [member(true)], AbortSignal.abort("stopped"))).toBe("unanswered");
+    expect(
+      await said(() => new Promise<WakeWriter[]>(() => undefined), AbortSignal.timeout(20)),
+    ).toBe("unanswered");
     // An answer of another account than was asked of says nothing of anyone.
     expect(
       await said(async () => [
@@ -849,6 +1160,39 @@ describe("what the console says of who wrote, for whether a message wakes at onc
     });
     expect(await consoleStands(host, [], [OWN], live())).toBe("unknown");
     expect(asked).toBe(0);
+  });
+
+  it("takes the best answer where one writer is asked of as an account of several workspaces", async () => {
+    // One account at a messenger that gives it one id wherever it writes, asked of as an
+    // account of two servers.
+    const HERE = { workspace: "600000000000000002", account: "600000000000000042" };
+    const THERE = { workspace: "600000000000000001", account: "600000000000000042" };
+    const known = (supervisor: boolean): WakeWriter["member"] => ({
+      login: "kim",
+      kind: "person",
+      supervisor,
+    });
+    const said = (here: Partial<WakeWriter>, there: Partial<WakeWriter>) =>
+      consoleStands(
+        hostOf(async () => [
+          { ...HERE, told: false, member: null, ...here },
+          { ...THERE, told: false, member: null, ...there },
+        ]),
+        [HERE, THERE],
+        [],
+        live(),
+      );
+    // A supervisor by one of them is a supervisor wherever they write.
+    expect(await said({ told: true }, { told: true, member: known(true) })).toBe("supervisor");
+    expect(
+      await said({ told: true, member: known(false) }, { told: true, member: known(true) }),
+    ).toBe("supervisor");
+    expect(await said({ told: true, member: known(true) }, {})).toBe("supervisor");
+    expect(await said({}, { told: true, member: known(false) })).toBe("member");
+    // Told the accounts of one of them, and this is nobody's: outside, whichever they write in.
+    expect(await said({}, { told: true })).toBe("stranger");
+    expect(await said({ told: true }, {})).toBe("stranger");
+    expect(await said({}, {})).toBe("unknown");
   });
 
   it("asks the console once for the message it takes and the wake that follows", async () => {

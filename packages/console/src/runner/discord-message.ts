@@ -2,7 +2,7 @@ import * as z from "zod/mini";
 import { firstOf, withoutForbiddenCodePoints } from "../text.js";
 import { isSnowflake, momentOfSnowflake, snowflakeOf } from "./discord-rest.js";
 import type { Said, Under } from "./messenger-words.js";
-import { NO_WRITERS, type Writers } from "./messenger-writers.js";
+import { mostSaid, NO_WRITERS, type Writers } from "./messenger-writers.js";
 import type { WakeAccount } from "./types.js";
 
 // A message of Discord as the `discord` wake source reads one (ADR-0322), from an event of the
@@ -44,8 +44,8 @@ const MAX_FIELDS = 25;
 const MAX_ANSWERS = 10;
 const MAX_COMPONENTS = 40;
 const MAX_COMPONENT_DEPTH = 4;
-/** By how many servers the console is asked who wrote in a direct conversation, which is of no server. */
-const MAX_SERVERS_ASKED = 5;
+/** By how many servers the console is asked who wrote a message: the one it was written in, and the others the bot is in. */
+const MAX_SERVERS_ASKED = 20;
 /** The most of the name an account shows that is read. */
 const MAX_NAME = 80;
 
@@ -603,8 +603,8 @@ export function wordsAmong(message: Pick<DiscordMessage, "shown">, own?: string)
  * agent account's is; and what was posted through a webhook as an app's, in nobody's name.
  * After the account stands what the console says of it (ADR-0164), by `writers`: what
  * `writersOf` answered whoever read the message, asked of `discordAccountsOf` with the same
- * servers. In a direct conversation it is what the console says of the account as one of the
- * first of those servers it is told the accounts of.
+ * servers: of what it says of the account as one of each server, what says most (`mostSaid`),
+ * so that a supervisor is said to be one wherever they write.
  */
 export function discordWriterOf(
   message: Pick<DiscordMessage, "author" | "server">,
@@ -618,19 +618,18 @@ export function discordWriterOf(
   if (author.webhook) {
     return `an app (webhook ${author.id})`;
   }
-  const known =
-    discordAccountsOf(message, servers)
-      .map((one) => writers(one))
-      .find((said) => said !== "") ?? "";
+  const known = mostSaid(discordAccountsOf(message, servers).map((one) => writers(one)));
   return `the account ${author.id}${author.bot ? " through an app" : ""}${known}`;
 }
 
 /**
  * The accounts the console is asked of to say who wrote a message (ADR-0164): the writer's, as
- * an account of the server the message was written in, which stands for the workspace there. A
- * direct conversation is of no server, so the same account is asked of as one of each server
- * the bot is in, the first few, and `discordWriterOf` says what the first the console is told
- * of says. A webhook is no account, and is asked of by nothing.
+ * an account of the server the message was written in, which stands for the workspace there,
+ * and as one of each other server the bot is in (`servers`), so many at the most. Discord
+ * gives an account one id wherever it writes, so whoever the console knows by one server is
+ * the same person in another, and in a direct conversation, which is of no server: the answer
+ * that says most counts (`mostSaid`, `consoleStands`). A webhook is no account, and is asked
+ * of by nothing.
  */
 export function discordAccountsOf(
   message: Pick<DiscordMessage, "author" | "server">,
@@ -640,11 +639,29 @@ export function discordAccountsOf(
   if (author === undefined || author.webhook) {
     return [];
   }
-  const asked =
-    message.server !== undefined
-      ? [message.server]
-      : [...new Set(servers.filter(isSnowflake))].slice(0, MAX_SERVERS_ASKED);
+  const asked = [
+    ...new Set([
+      ...(message.server === undefined ? [] : [message.server]),
+      ...servers.filter(isSnowflake),
+    ]),
+  ].slice(0, MAX_SERVERS_ASKED);
   return asked.map((workspace) => ({ workspace, account: author.id }));
+}
+
+/**
+ * The accounts asked of for several messages at once (`discordAccountsOf` of each), in the
+ * order that keeps what one asking takes for what says most: every writer as an account of
+ * its message's own server first, then each as one of the next server, and so on.
+ */
+export function discordAccountsAmong(
+  messages: readonly Pick<DiscordMessage, "author" | "server">[],
+  servers: readonly string[] = [],
+): WakeAccount[] {
+  const each = messages.map((one) => discordAccountsOf(one, servers));
+  const most = Math.max(0, ...each.map((one) => one.length));
+  return Array.from({ length: most }, (_, at) =>
+    each.flatMap((one) => (one[at] === undefined ? [] : [one[at]])),
+  ).flat();
 }
 
 /** Where a place is named, as a wake's key names it after the source's name: a channel, and a thread or a message of it. */
