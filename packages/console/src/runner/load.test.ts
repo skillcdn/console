@@ -1550,6 +1550,30 @@ describe("a look at the machine, by its system", () => {
       expect(read).toHaveLength(101 + 64);
       expect(read.slice(101, 103)).toEqual(["/proc/700/stat", "/proc/1001/stat"]);
     });
+
+    it("reads no more than those 64 of the line above one that ended, however long the line", async () => {
+      // The runner, and a hundred processes each started by the one before it, the last gone.
+      const line = Array.from({ length: 100 }, (_, at) => 1000 + at);
+      const above = (pid: number) => (pid === 1000 ? 700 : pid - 1);
+      const files: Record<string, string> = {
+        "/proc/meminfo": "MemAvailable: 1024 kB\n",
+        "/proc/700/stat": stat(700, 1, 1200, 0, 5000),
+        ...Object.fromEntries(
+          line.map((pid) => [`/proc/${pid}/stat`, stat(pid, above(pid), 100, 0, 8000 + pid)]),
+        ),
+      };
+      const listed = line.map((pid) => `502 ${pid} ${above(pid)} 4096 00:10:00 00:00:01 sh`);
+      const linux = machineOf(
+        "linux",
+        { ps: `502 700 1 61440 02:10:05 00:00:12 node\n${listed.join("\n")}\n` },
+        files,
+      );
+      delete files["/proc/1099/stat"];
+      await createLoadLook(linux.machine)();
+      const read = linux.reads.filter((path) => path.endsWith("/stat"));
+      expect(read).toHaveLength(101 + 64);
+      expect(read.slice(101, 103)).toEqual(["/proc/700/stat", "/proc/1000/stat"]);
+    });
   });
 
   it("reads every listed process's file where a listing names parents in a ring, and ends (ADR-0349)", async () => {
@@ -1575,8 +1599,39 @@ describe("a look at the machine, by its system", () => {
     linux.tick(300_000, 20);
     delete files["/proc/720/stat"];
     files["/proc/710/stat"] = stat(710, 720, 400, 0, 6000);
+    const again = [
+      "/proc/700/stat",
+      "/proc/710/stat",
+      "/proc/720/stat",
+      "/proc/710/stat",
+      "/proc/meminfo",
+    ];
     linux.reads.length = 0;
     expect((await look()).load.account).toMatchObject({ processes: 3, cpu: 1 });
+    expect(linux.reads).toEqual(again);
+  });
+
+  it("ends its second look in a ring as well, where one of it was handed something (ADR-0349)", async () => {
+    const files: Record<string, string> = {
+      "/proc/meminfo": "MemAvailable: 1024 kB\n",
+      "/proc/700/stat": stat(700, 1, 1200, 0, 5000),
+      "/proc/710/stat": stat(710, 720, 100, 0, 6000),
+    };
+    const ring =
+      "502 700 1 61440 02:10:05 00:00:12 node\n502 710 720 4096 01:00:00 00:00:01 bash\n502 720 710 4096 01:00:00 00:00:01 bash\n";
+    const linux = machineOf("linux", { ps: ring }, files);
+    const look = createLoadLook({
+      ...linux.machine,
+      read: async (path) => {
+        const read = await linux.machine.read(path);
+        if (path === "/proc/720/stat") {
+          // The other waited for it: all that is under the other is looked for again, itself too.
+          files["/proc/710/stat"] = stat(710, 720, 100, 100, 6000);
+        }
+        return read;
+      },
+    });
+    await look();
     expect(linux.reads).toEqual([
       "/proc/700/stat",
       "/proc/710/stat",
