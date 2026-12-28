@@ -203,6 +203,18 @@ export async function readControlServer(control: ControlDatabase): Promise<Contr
   return { ...server, superusers: [], ways: [], predefined: [], ...held[0] };
 }
 
+/**
+ * How many more connections the server takes from roles that are no superuser's, everything on it
+ * counted. A reading and no reservation: what a making asks first, so that a workspace is not
+ * begun at a server that has no room to serve it.
+ */
+export async function readFreeConnections(control: ControlDatabase): Promise<number> {
+  const { rows } = await controlDrizzleOf(control).execute<{ free: number }>(
+    sql`select (current_setting('max_connections')::int - current_setting('superuser_reserved_connections')::int - current_setting('reserved_connections')::int - coalesce(sum(numbackends), 0))::int as free from pg_stat_database`,
+  );
+  return Math.max(0, rows[0]?.free ?? 0);
+}
+
 /** A role as the catalogue has it. */
 export interface RoleRights {
   readonly name: string;

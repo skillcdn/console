@@ -6,6 +6,7 @@ import {
   type ControlTransaction,
   controlDrizzleOf,
 } from "./client.js";
+import { type Invited, spendInvitation } from "./invitations.js";
 import { SCHEMA_TARGET } from "./meta.js";
 import { controlMeta, controlWorkspaces, type WorkspaceState } from "./schema.js";
 
@@ -42,8 +43,19 @@ export interface NewWorkspaceRow {
    * as the workspace's own, which is kept beside it until they are sealed again.
    */
   readonly adopted?: { readonly from: string; readonly secretPreviousSealed: string } | undefined;
+  /** The set of limits it is in from the start; left out, the deployment's `default`. */
+  readonly limitSet?: string | null | undefined;
   readonly now: Date;
 }
+
+/** An invitation and whoever uses it: what a workspace made by one is made with (ADR-0368). */
+export interface InvitationUsed {
+  readonly id: string;
+  readonly by: Pick<Invited, "provider" | "accountId">;
+}
+
+/** Thrown to undo the writing of a row whose invitation makes no workspace any more. */
+class InvitationSpent extends Error {}
 
 /** The code and the constraint of what the database refused, wherever the ORM wrapped it. */
 function refusalOf(error: unknown): { code: string; constraint: string | undefined } | undefined {
@@ -117,11 +129,16 @@ export async function newWorkspaceId(control: ControlDatabase): Promise<string> 
   return id;
 }
 
-/** Writes the row of a workspace that is being made; refused where its short name or its host is another's. */
+/**
+ * Writes the row of a workspace that is being made; refused where its short name or its host is
+ * another's. One made by an invitation spends it with the same transaction, and is not written
+ * where the invitation made one already, was taken back or is over (`invitation_spent`).
+ */
 export async function insertWorkspaceRow(
   control: ControlDatabase,
   row: NewWorkspaceRow,
-): Promise<"inserted" | "slug_taken" | "host_taken"> {
+  invitation?: InvitationUsed,
+): Promise<"inserted" | "slug_taken" | "host_taken" | "invitation_spent"> {
   try {
     await controlDrizzleOf(control).transaction(async (tx) => {
       await tx.insert(controlWorkspaces).values({
@@ -135,13 +152,20 @@ export async function insertWorkspaceRow(
         secretPreviousSealed: row.adopted?.secretPreviousSealed,
         blobPrefix: row.blobPrefix,
         adoptedFrom: row.adopted?.from,
+        limitSet: row.limitSet ?? null,
         state: "making",
         createdAt: row.now,
       });
+      if (invitation !== undefined && !(await spendInvitation(tx, invitation, row.id, row.now))) {
+        throw new InvitationSpent();
+      }
       await told(tx, row.id);
     });
     return "inserted";
   } catch (error) {
+    if (error instanceof InvitationSpent) {
+      return "invitation_spent";
+    }
     const taken = takenOf(error);
     if (taken === undefined) {
       throw error;

@@ -103,12 +103,17 @@ Why: an operator can read a database with their own hands, and that is theirs to
 Rejected: an operator as an administrator of every workspace, a member nobody in it invited; entering a workspace in somebody's place; granting operators from a page, where one stolen session makes another.
 Spec: [deploy/README.md](../../deploy/README.md), "The operator's pages"; [security.md](../architecture/security.md).
 
-## ADR-0368: The front door has pages of its own, and every sign-in a cookie of its own
+## ADR-0368: The front door has pages of its own, lists somebody's workspaces, and makes one by an invitation
 
 A sign-in that ends at the front door ends on one of its pages, with what to do next: one that is over, a workspace nobody serves, a provider the deployment has not, a failure on the way.
 A browser holds a cookie for each sign-in it is in, named after its state and five at most, the oldest let go: two tabs that sign in to two workspaces each arrive at their own.
-Why: the front door's one cookie was the last tab's, so that the first was sent to the wrong workspace and the second was left on an answer for programs.
-Rejected: one cookie that holds every attempt, which two answers at once write over each other.
+Somebody there who asks for their workspaces, or follows an invitation, signs in to nothing: the provider says which account theirs is, and their browser keeps that, sealed, for half an hour.
+The list is `workspace_identities`, a provider and its own id for an account beside a workspace, written after an admission and brought every few minutes to what the workspace says of its members; it opens nothing.
+An invitation is a code kept as its hash, on a set of limits an operator names, spent in the transaction that writes the row of the workspace it makes; whoever spent it alone goes on with a making that stopped.
+Every code that opens nothing for somebody is answered the same.
+Why: people in several workspaces had no place to find them from; and a team starts without the operator at a terminal, while who may start one stays the operator's word.
+Rejected: one cookie that holds every attempt, which two answers at once write over each other; a session at the front door, one more thing to take; asking every workspace who is in it, which wakes them all; making a workspace for whoever comes.
+Known limits: whoever holds `AUTH_SECRET` seals such a word of who they are, as they seal everything; the codes tried are counted by each process.
 Spec: [runtime.md](../architecture/runtime.md); [deploy/README.md](../../deploy/README.md), "Several workspaces".
 
 ## ADR-0369: The image's roles work over every workspace of a deployment: one rollout, and jobs for the workspaces in use

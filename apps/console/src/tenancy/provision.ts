@@ -27,6 +27,7 @@ import {
   readRoles,
   WORKSPACE_DATABASE_NAME,
 } from "../db/control/cluster.js";
+import { isMadeByInvitation } from "../db/control/invitations.js";
 import {
   holdMakingLock,
   lockedOut,
@@ -36,6 +37,7 @@ import {
 import { readSchemaTarget } from "../db/control/meta.js";
 import {
   findWorkspaceRow,
+  type InvitationUsed,
   insertWorkspaceRow,
   markWorkspaceMade,
   newWorkspaceId,
@@ -80,6 +82,12 @@ export interface NewWorkspace {
   readonly host: string;
   /** Its first administrator: a login at the git host, or an address at Google. */
   readonly administrator: string;
+  /**
+   * The invitation that makes it (ADR-0368), with the set of limits the operator named for it.
+   * It makes one workspace, and goes on with that one alone: a workspace somebody else left half
+   * made under the same name is not its own to finish.
+   */
+  readonly invitation?: (InvitationUsed & { readonly limitSet: string | null }) | undefined;
 }
 
 /** Where the making stood when it stopped. */
@@ -761,7 +769,12 @@ async function makeWorkspace(
     act: "workspace new",
     workspaceId,
     outcome,
-    detail: { slug: asked.slug, host: asked.host, ...detail },
+    detail: {
+      slug: asked.slug,
+      host: asked.host,
+      ...(asked.invitation === undefined ? {} : { invited: true }),
+      ...detail,
+    },
     now,
   });
   const refused = async (step: ProvisionStep, said: string): Promise<Provisioned> => {
@@ -783,27 +796,39 @@ async function makeWorkspace(
   if (row === undefined) {
     const keys = drawWorkspaceKeys(config, random);
     const id = await newWorkspaceId(control);
-    const inserted = await insertWorkspaceRow(control, {
-      id,
-      slug: asked.slug,
-      name: asked.name,
-      host: asked.host,
-      databaseName: await drawWorkspaceName(control, random),
-      databasePasswordSealed: keys.databasePasswordSealed,
-      secretSealed: keys.secretSealed,
-      blobPrefix: `w/${id}/`,
-      now,
-    });
+    const inserted = await insertWorkspaceRow(
+      control,
+      {
+        id,
+        slug: asked.slug,
+        name: asked.name,
+        host: asked.host,
+        databaseName: await drawWorkspaceName(control, random),
+        databasePasswordSealed: keys.databasePasswordSealed,
+        secretSealed: keys.secretSealed,
+        blobPrefix: `w/${id}/`,
+        limitSet: asked.invitation?.limitSet,
+        now,
+      },
+      asked.invitation,
+    );
     if (inserted !== "inserted") {
       return refused(
         "row",
         inserted === "slug_taken"
           ? `a workspace is called ${asked.slug} already`
-          : `${asked.host} is another workspace's host`,
+          : inserted === "host_taken"
+            ? `${asked.host} is another workspace's host`
+            : "the invitation it was asked with makes no workspace any more",
       );
     }
     password = keys.databasePassword;
     row = await findWorkspaceRow(control, { id });
+  } else if (
+    asked.invitation !== undefined &&
+    !(await isMadeByInvitation(control, asked.invitation.id, row.id))
+  ) {
+    return refused("row", `a workspace is called ${asked.slug} already`);
   } else if (row.state !== "making") {
     return refused("row", `a workspace is called ${asked.slug} already, and it is ${row.state}`);
   } else if (row.adoptedFrom !== null) {

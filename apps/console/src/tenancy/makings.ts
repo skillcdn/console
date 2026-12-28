@@ -2,10 +2,10 @@ import type { WorkspacesConfig } from "../config/config.js";
 import { type ControlDatabase, controlAs } from "../db/control/client.js";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
 import type { Logger } from "../logger.js";
-import type { MakingAsked, MakingBegun } from "../operator/ports.js";
+import type { MakingBegun } from "../operator/ports.js";
 import type { Clock } from "../ports/clock.js";
 import type { Stop } from "../stop.js";
-import { type Provisioned, provisionWorkspace } from "./provision.js";
+import { type NewWorkspace, type Provisioned, provisionWorkspace } from "./provision.js";
 
 // The making of a workspace asked for from a page (ADR-0367): the same making as the operator's
 // word runs (`provision.ts`), begun in this process and watched from any. Whoever asked is
@@ -17,10 +17,10 @@ import { type Provisioned, provisionWorkspace } from "./provision.js";
 const PAGE_LOCK_WAIT_MS = 10_000;
 
 export interface Makings {
-  /** Begins a making in the name of an operator, or of nobody. */
+  /** Begins a making in the name of an operator, or of nobody: whoever was invited is no operator. */
   begin(
     operatorId: string | undefined,
-    asked: MakingAsked,
+    asked: NewWorkspace,
     ended?: (made: Provisioned) => Promise<void>,
   ): Promise<MakingBegun>;
   /** Resolves once the makings under way have ended, or the process's grace is `over`, whichever is first. */
@@ -53,7 +53,7 @@ export function createMakings(options: {
         )
           .then(async (made) => {
             if (made.outcome === "refused") {
-              resolve({ refused: made.said });
+              resolve({ refused: made.said, step: made.step });
             } else if (made.outcome === "failed") {
               logger.warn(
                 { workspace: made.workspaceId, step: made.step },

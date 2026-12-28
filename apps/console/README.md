@@ -277,8 +277,10 @@ src/
                  each sign-in it is in, ADR-0368), tickets.ts (the ticket it hands a workspace,
                  sealed and opened), operators.ts (`admin operator grant | list | revoke`),
                  makings.ts (a making begun from a page, its steps written as they are taken),
-                 figures.ts (a workspace in numbers, over one short connection) and
-                 operator-ports.ts (what operator/ is handed of all this)
+                 figures.ts (a workspace in numbers, over one short connection),
+                 operator-ports.ts (what operator/ is handed of all this), visitors.ts (whoever is
+                 signed in to nothing at the front door, ADR-0368) and front-routes.ts (what answers
+                 them under /front/v1: their workspaces, and the one an invitation makes)
   operator/      the pages of whoever operates such a deployment (ADR-0367): sessions.ts (their
                  sign-in at the front door), routes.ts (what answers under /operator/v1) and
                  ports.ts (what of a workspace it is handed: numbers, and no board)
@@ -431,7 +433,9 @@ Whom a request is made as is part of what a test of a permission says, so it is 
 - `src/operator/operator.int.test.ts` runs the operator's pages' routes as the image serves them ([ADR-0367](../../docs/adr/workspaces.md)): the grant from the image's words, the session, its twelve hours and its end with the grant;
   one answer for a stranger, a made-up cookie and a workspace's own administrator, a write from another origin refused, and the operator's cookie opening nothing at a workspace;
   no word written in a seeded workspace in any answer; and the limits, an administrator, a making watched to its end and a change of address, each in the record under the operator's login.
-  `src/tenancy/boundary.test.ts` follows the imports of `src/operator/` and fails where they reach a board's queries.
+- `src/tenancy/front-routes.int.test.ts` runs the front door for whoever is signed in to nothing, as the image serves it ([ADR-0368](../../docs/adr/workspaces.md)): a list of their own workspaces and of nobody else's, a word of who they are that opens nothing anywhere;
+  an invitation made, read once and taken back, one workspace of it whoever asks twice at once, a making gone on with by whoever began it alone, the labels that are not to be had, and a server with no room.
+- `src/tenancy/boundary.test.ts` follows the imports of `src/operator/` and fails where they reach a board's queries.
 - `src/db/control/control.int.test.ts` covers the control database ([ADR-0363](../../docs/adr/workspaces.md)): its own migrations and their lock, a board's database refused, the record no row of which is changed or removed, the rotation of what it keeps sealed, that of one workspace's secret compared with what its caller read,
   and the rollout's target: moved forward only, and what a rollout and a making wait for of each other;
   `src/config/workspaces.test.ts` the configuration of the mode, one database or a control database and never both, the form the control database's address is held to, and a single console read as before.
@@ -838,7 +842,7 @@ Not here yet: the job queue's own schema, which arrives with the first job.
 
 ### The control database
 
-Where a deployment holds several workspaces ([ADR-0363](../../docs/adr/workspaces.md)), a second database keeps the five tables below and no table of the board's; each workspace's own database holds the model above, whole.
+Where a deployment holds several workspaces ([ADR-0363](../../docs/adr/workspaces.md)), a second database keeps the seven tables below and no table of the board's; each workspace's own database holds the model above, whole.
 
 | Table | What a row is | Keys and indexes |
 |---|---|---|
@@ -846,6 +850,8 @@ Where a deployment holds several workspaces ([ADR-0363](../../docs/adr/workspace
 | `operator_audit` | What an operator did: the act, the workspace it was done to, how it ended (`done`, `refused`, `failed`) and names and counts of it (`detail`). Written once. | `(at)`, `(workspace_id, at)` |
 | `operators` | A login that operates the deployment ([ADR-0367](../../docs/adr/workspaces.md)): where it is one (`provider`), the account that first signed in with it, null until then, and when it was granted and taken back. | unique `(provider, lower(login))` and `(provider, account_id)`, each while it stands |
 | `operator_sessions` | An operator signed in at the front door: the hash of what their browser holds, and its end. | unique `token_hash` |
+| `workspace_identities` | That an account signs in to a workspace ([ADR-0368](../../docs/adr/workspaces.md)): the provider, and its own id for the account; no login and no name. Goes with the workspace. | `(provider, account_id, workspace_id)` |
+| `workspace_invitations` | An invitation to make a workspace ([ADR-0368](../../docs/adr/workspaces.md)): the hash of its code, its set of limits, the one login it is for where it is for one, its end, when it was taken back, and the workspace it made with the account that made it. | unique `code_hash` |
 | `meta` | A fact of the deployment by its key: the board's schema a rollout is bringing every workspace to (`schema_target`). | `key` |
 
 - `workspaces`: `database_name` is the workspace's database and the role that signs in to it, one name for both, the control database's role owning the database, `cw_` and sixteen hexadecimal digits drawn at random ([ADR-0364](../../docs/adr/workspaces.md)).
@@ -859,4 +865,8 @@ Where a deployment holds several workspaces ([ADR-0363](../../docs/adr/workspace
   `making_step`, `making_at` and `making_stopped_at` say how far its making is, when that step began, and when it stopped, null once it is made.
 - `operator_audit`: a trigger refuses every update, delete and truncate, its owner's and a superuser's alike.
   `workspace_id` references nothing, since the record outlives its workspace; `operator_id` is null for an act run from the image's `admin` role; `detail` never holds a secret, nor the login of anybody but an operator.
+- `workspace_identities`: a list to find a workspace by, and no membership.
+  A sign-in adds its row, and the worker brings a workspace's rows to what its own `people` say, at the start of its jobs and every five minutes while they run.
+- `workspace_invitations`: `workspace_id` references nothing, so that an invitation stays used where its workspace is taken away; it is written with that workspace's row, and with it who used it.
+  The worker removes a row a month after its end.
 - `operators`: a grant taken back stays as a row with its `revoked_at`, so that the record goes on naming who did what; its sessions are deleted with it.

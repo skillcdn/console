@@ -944,7 +944,21 @@ They are served from the image's own build (`front.html` in `WEB_ROOT`); an imag
   One that stopped says at which step and why, and is gone on with from the same page, or with `admin workspace new`.
   A stop of the process waits for a making under way within `SHUTDOWN_GRACE_MS`, and one cut off is half made, as an interrupted word leaves it.
 - **Changing** a workspace: its set of limits and its own, until a day or without end; its address, which its people then sign in at again; and an administrator named by login, where nobody who administers it can get in.
+- **Inviting** somebody to make a workspace of their own, under Invitations ([ADR-0368](../docs/adr/workspaces.md)): name the set of limits it is made in, the days the link is open, and the one login it is for where it is for one.
+  The link is shown once and kept as its hash; one that was lost is taken back, and another made.
+  Whoever opens it signs in, gives a name and a label, and is the first administrator of the workspace made while they watch, at the host `WORKSPACE_HOST_PATTERN` makes of the label: without that setting nobody is invited.
+  A link makes one workspace.
+  One that stopped half-way is gone on with by whoever began it, from the same link, or by an operator.
+  Labels somebody would take for the deployment itself (`www`, `api`, `admin` and the like) are refused as taken ones are, and so is one that begins with `xn--`; an operator may still use them.
+  Where the database server has fewer connections free than `WORKSPACE_CONNECTION_LIMIT`, the making is refused before anything is begun, and the link stays good: give the server room, and tell them.
 - **The record** of all of it, from the pages and from these words alike, is read there, and only ever added to.
+
+### The front door's pages
+
+`PUBLIC_URL` itself says what the address is, and leads whoever is in a workspace to `/workspaces`: they sign in, and find each workspace their account signs in to, with its address.
+A workspace is listed once somebody has signed in to it, and is off their list within minutes of their removal from it, or at the next pass of the `worker` where nobody uses the workspace; the menu of every workspace's pages leads there too.
+It lists and opens nothing: who is let in is each workspace's to say, at its own address.
+Serve the front door's host and every workspace's from the same image, as those pages are its files.
 
 ## Agent accounts at the console
 

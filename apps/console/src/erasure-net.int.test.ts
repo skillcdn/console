@@ -19,6 +19,7 @@ import { people } from "./db/schema.js";
 import { Archivist } from "./jobs/archivist.js";
 import { BoundsWatch } from "./jobs/bounds-watch.js";
 import { Eraser } from "./jobs/eraser.js";
+import { IdentityReport } from "./jobs/identity-report.js";
 import { OrganizationSync } from "./jobs/organization-sync.js";
 import { RunCloser } from "./jobs/run-closer.js";
 import { RunnerWatch } from "./jobs/runner-watch.js";
@@ -370,6 +371,10 @@ async function runJobs(): Promise<string[]> {
   // One bound is at what the workspace holds already, so that this pass has something to tell.
   await job("jobs/bounds-watch.ts", () =>
     new BoundsWatch({ ...common, workspaceId, quotas: quotasOf({ people: 1 }) }).sweep(),
+  );
+  // It writes no row here: what it says is the control database's to keep (ADR-0368).
+  await job("jobs/identity-report.ts", () =>
+    new IdentityReport({ ...common, workspaceId, tell: async () => undefined }).sweep(),
   );
   await job("jobs/organization-sync.ts", () =>
     new OrganizationSync({ ...common, organization, workspaceId }).sync(),

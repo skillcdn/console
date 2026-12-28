@@ -1,7 +1,11 @@
 import { hostOfLogin, isLoginAt } from "@skillcdn/console/api";
 import {
+  FRONT_PAGES,
   type OperatorAct,
   type OperatorFigures,
+  type OperatorInvitation,
+  type OperatorInvitations,
+  type OperatorMadeInvitation,
   type OperatorOneWorkspace,
   type OperatorRecord,
   type OperatorWorkspace,
@@ -9,15 +13,23 @@ import {
   operatorAdministratorSchema,
   operatorHostSchema,
   operatorLimitsSchema,
+  operatorNewInvitationSchema,
   operatorNewWorkspaceSchema,
 } from "@skillcdn/console/front-door/api";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import * as z from "zod";
+import { hashToken, newToken } from "../auth/secrets.js";
 import type { WorkspacesConfig } from "../config/config.js";
 import { boundTyped, DEFAULT_LIMIT_SET, limitsOf } from "../config/limit-sets.js";
 import { type ActRead, readOperatorActs } from "../db/control/audit.js";
 import { type ControlDatabase, controlAs } from "../db/control/client.js";
+import {
+  type InvitationRead,
+  listInvitations,
+  makeInvitation,
+  revokeInvitation,
+} from "../db/control/invitations.js";
 import { isMakingUnderWay } from "../db/control/making.js";
 import {
   changeWorkspaceHost,
@@ -47,6 +59,12 @@ import type { OperatorSessions, SignedInOperator } from "./sessions.js";
 const MAX_BODY_BYTES = 16 * 1024;
 const PAGE = 50;
 const RECORD_PAGE = 50;
+/** How many invitations are listed, the newest: those that ended long ago are removed (ADR-0368). */
+const INVITATIONS_LISTED = 200;
+/** What an invitation's code begins with, so that one found somewhere is known for what it is (`INVITATION_CODE`). */
+const INVITATION_PREFIX = "cns_w_";
+const DAY_MS = 24 * 60 * 60_000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 type OperatorEnv = AppEnv & { Variables: { operator: SignedInOperator } };
 type Asked = Context<OperatorEnv>;
@@ -163,6 +181,30 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
       schema: { version: row.schemaVersion, current: row.schemaVersion === building },
       createdAt: row.createdAt.toISOString(),
       lastActiveAt: row.lastActiveAt?.toISOString() ?? null,
+    };
+  };
+
+  /** An invitation as an operator reads one: never its code, and never which account used it. */
+  const invitationOf = ({ invitation: row, workspace }: InvitationRead): OperatorInvitation => {
+    const set = row.limitSet ?? DEFAULT_LIMIT_SET;
+    return {
+      id: row.id,
+      set,
+      known: sets.some(({ name }) => name === set),
+      login: row.forLogin,
+      createdAt: row.createdAt.toISOString(),
+      expiresAt: row.expiresAt.toISOString(),
+      standing:
+        row.revokedAt !== null
+          ? "revoked"
+          : row.workspaceId !== null
+            ? workspace?.state === "making"
+              ? "begun"
+              : "used"
+            : row.expiresAt.getTime() <= clock.now().getTime()
+              ? "over"
+              : "open",
+      workspace: workspace?.slug ?? null,
     };
   };
 
@@ -457,6 +499,65 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
           "workspace.administrator_refused",
           "That login could not be made an administrator from here. Somebody who administers the workspace does it on its People page.",
         );
+  });
+
+  app.get("/invitations", async (c) => {
+    const read = await listInvitations(control, INVITATIONS_LISTED);
+    return c.json({
+      items: read.map(invitationOf),
+      sets,
+      possible: config.control.hostPattern !== undefined,
+    } satisfies OperatorInvitations);
+  });
+
+  app.post("/invitations", async (c) => {
+    const body = operatorNewInvitationSchema.safeParse(await bodyOf(c));
+    if (!body.success) {
+      return invalid(c, "An invitation is a set of limits, and the days it is open.");
+    }
+    if (config.control.hostPattern === undefined) {
+      return refuse(
+        c,
+        "invitation.no_address",
+        "Whoever is invited chooses a label, and the deployment makes the address of it: set WORKSPACE_HOST_PATTERN first.",
+      );
+    }
+    const { set, days } = body.data;
+    if (!sets.some(({ name }) => name === set)) {
+      return refuse(c, "workspace.set_unknown", "The deployment names no such set of limits.");
+    }
+    const login = body.data.login?.trim();
+    if (login !== undefined && !isLoginAt(hostOfLogin(login), login)) {
+      return refuse(
+        c,
+        "workspace.login_invalid",
+        "An invitation is for a login at the git host, or an address at Google.",
+      );
+    }
+    const now = clock.now();
+    const code = newToken(INVITATION_PREFIX);
+    const row = await makeInvitation(theirs(c), {
+      codeHash: hashToken(code),
+      limitSet: set === DEFAULT_LIMIT_SET ? null : set,
+      meantFor: login === undefined ? undefined : { provider: hostOfLogin(login), login },
+      expiresAt: new Date(now.getTime() + days * DAY_MS),
+      now,
+    });
+    // Answered once and kept as its hash: whoever lost the link is made another.
+    return c.json(
+      {
+        invitation: invitationOf({ invitation: row, workspace: null }),
+        url: `${publicUrl}${FRONT_PAGES.invitation(code)}`,
+      } satisfies OperatorMadeInvitation,
+      201,
+    );
+  });
+
+  app.delete("/invitations/:id", async (c) => {
+    const id = c.req.param("id");
+    return UUID.test(id) && (await revokeInvitation(theirs(c), id, clock.now()))
+      ? c.body(null, 204)
+      : nothing(c);
   });
 
   app.get("/record", takes(recordQuery), async (c) => {

@@ -169,9 +169,11 @@ describe("the sealing of the app", () => {
         })),
       );
     expect(made.length).toBeGreaterThan(0);
+    // But for the word a visitor's own browser keeps of them for half an hour (ADR-0368): it is
+    // no row's, and by itself it says who somebody is, which a replaced secret says of nobody.
     expect(
       made.filter((one) => one.given !== "config.auth.secret, config.auth.previousSecret"),
-    ).toEqual([]);
+    ).toEqual([{ path: "tenancy/serve.ts", given: "config.auth.secret" }]);
   });
 
   it("seals for no purpose the rotation's step does not read, but a sign-in in flight", () => {
@@ -180,14 +182,15 @@ describe("the sealing of the app", () => {
       for (const match of file.text.matchAll(/\.seal\(\s*"([a-z-]+)"/g)) {
         purposes.add(match[1] ?? "");
       }
-      for (const match of file.text.matchAll(/sealJson\(\s*[A-Za-z]+,\s*"([a-z-]+)"/g)) {
+      for (const match of file.text.matchAll(/sealJson\(\s*[\w.#]+,\s*"([a-z-]+)"/g)) {
         purposes.add(match[1] ?? "");
       }
     }
     // What the control database keeps sealed is read by its own step (ADR-0363). A sign-in in
     // flight is a single console's, or the three of one through the front door (ADR-0362): what
     // the workspace and the front door each remember it by, and the ticket between them, none
-    // of which outlives ten minutes; and an operator's at the front door is one more (ADR-0367).
+    // of which outlives ten minutes; an operator's at the front door is one more (ADR-0367), and a
+    // visitor's another, with who they are then, for half an hour (ADR-0368).
     const kept: readonly SealPurpose[] = [
       ...RESEALED_PURPOSES,
       ...CONTROL_RESEALED_PURPOSES,
@@ -195,6 +198,8 @@ describe("the sealing of the app", () => {
       "workspace-login",
       "front-door-login",
       "operator-login",
+      "visitor-login",
+      "front-visitor",
       "workspace-ticket",
     ];
     expect([...purposes].sort()).toEqual([...kept].sort());

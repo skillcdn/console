@@ -200,6 +200,15 @@ export const FRONT_DOOR_REFUSALS = {
   "workspace.set_unknown": 400,
   "workspace.slug_invalid": 400,
   "workspace.slug_taken": 409,
+  "visitor.required": 401,
+  "invitation.unknown": 404,
+  "invitation.too_many": 429,
+  "invitation.name_invalid": 400,
+  "invitation.label_invalid": 400,
+  "invitation.label_taken": 409,
+  "invitation.no_address": 503,
+  "invitation.no_room": 503,
+  "invitation.not_now": 503,
 } as const;
 
 const STATUSES = { ...REFUSALS, ...FRONT_DOOR_REFUSALS };

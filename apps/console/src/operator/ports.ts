@@ -31,8 +31,9 @@ export interface MakingAsked {
   readonly administrator: string;
 }
 
-/** A making that began, and goes on whoever watches it; or why none did, in the server's words. */
-export type MakingBegun = { readonly begun: WorkspaceRow } | { readonly refused: string };
+/** A making that began, and goes on whoever watches it; or why none did, in the server's words, and at which step. */
+export type MakingBegun =
+  { readonly begun: WorkspaceRow } | { readonly refused: string; readonly step: string };
 
 /** What the operator's pages do that is done outside the control database, each in an operator's name. */
 export interface OperatorPorts {

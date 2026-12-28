@@ -123,6 +123,8 @@ describe("the migrations of the control database", () => {
         "public.operator_audit",
         "public.operator_sessions",
         "public.operators",
+        "public.workspace_identities",
+        "public.workspace_invitations",
         "public.workspaces",
       ]);
       const { rows: applied } = await session.query(

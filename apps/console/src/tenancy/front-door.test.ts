@@ -1,7 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { frontLoginPath } from "@skillcdn/console/front-door/api";
 import { pino } from "pino";
 import { describe, expect, it } from "vitest";
-import { createSecrets, pkceChallenge, sealJson } from "../auth/secrets.js";
+import { createSecrets, newToken, pkceChallenge, sealJson } from "../auth/secrets.js";
 import { holdsWorkspaces, loadDeployment, type WorkspacesConfig } from "../config/config.js";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
 import { createFixtureProvider, type FixtureProvider } from "../testing/fixture-provider.js";
@@ -9,6 +10,7 @@ import { ATTEMPTS_AT_MOST, attemptCookies } from "./attempts.js";
 import { createFrontDoor, type FrontDoorOptions } from "./front-door.js";
 import { openSignInTicket } from "./tickets.js";
 import { workspaceConfigOf } from "./unit-config.js";
+import { Visitors } from "./visitors.js";
 
 // The front door by itself, with no database anywhere (ADR-0362): what a stranger's request
 // costs it, whom it sends nowhere, how long it holds a workspace and when it has a ticket's row
@@ -83,6 +85,8 @@ interface DoorOptions {
   readonly take?: () => Promise<void>;
   /** The front door's own pages, where the image has them; left out, it has none. */
   readonly web?: FrontDoorOptions["web"];
+  /** Whether it lists somebody's workspaces for them; left out, it does not. */
+  readonly visited?: boolean;
 }
 
 /**
@@ -103,8 +107,14 @@ function door(rows: readonly WorkspaceRow[], options: DoorOptions = {}) {
   const issued: { workspace: string; id: string; expiresAt: Date }[] = [];
   const lines: Record<string, unknown>[] = [];
   const { now } = options;
+  const visitors = new Visitors({
+    secrets: createSecrets(config.auth.secret),
+    clock: { now: now ?? (() => new Date()) },
+    secure: true,
+  });
   const front = createFrontDoor({
     config,
+    visitors: options.visited === true ? { visitors, mount: () => undefined } : undefined,
     // All the front door is given of the workspaces: a look in memory, and no database.
     registry: {
       byId: (id) => {
@@ -144,7 +154,7 @@ function door(rows: readonly WorkspaceRow[], options: DoorOptions = {}) {
         peer === undefined ? undefined : { incoming: { socket: { remoteAddress: peer } } },
       ),
     );
-  return { config, provider, looked, inside, issued, lines, get, front };
+  return { config, provider, looked, inside, issued, lines, get, front, visitors };
 }
 
 /** A sign-in begun at a front door: the state it asked the provider with, and the cookie it set. */
@@ -629,6 +639,77 @@ describe("the front door, where it has pages (ADR-0368)", () => {
     );
     expect(answered.status).toBe(404);
     expect(await answered.json()).toMatchObject({ error: { code: "not_found" } });
+  });
+});
+
+describe("the front door, for somebody signed in to nothing (ADR-0368)", () => {
+  const code = newToken("cns_w_");
+  /** A sign-in begun at an address, as a browser on the front door's own page follows it. */
+  const beginAt = async (front: ReturnType<typeof door>["front"], path: string, site?: string) => {
+    const answered = await front.fetch(
+      new Request(`${FRONT_DOOR}${path}`, {
+        headers: { "sec-fetch-site": site ?? "same-origin" },
+      }),
+    );
+    const to = answered.headers.get("location") ?? "";
+    return {
+      to,
+      state: to.startsWith("/") ? "" : (new URL(to).searchParams.get("state") ?? ""),
+      cookie: (answered.headers.getSetCookie()[0] ?? "").split(";")[0] ?? "",
+    };
+  };
+
+  it("asks the provider who they are, and brings them back to the page they came from", async () => {
+    const { front, get, provider, visitors, issued } = door([], { visited: true });
+    for (const [begin, page] of [
+      [frontLoginPath("gh", "workspaces"), "/workspaces"],
+      [frontLoginPath("gh", "invitation", code), `/new?code=${code}`],
+    ] as const) {
+      const { state, cookie } = await beginAt(front, begin);
+      const back = `/auth/gh/callback?code=${provider.codeFor("bob", state)}&state=${state}`;
+      const answered = await get(back, cookie);
+      expect(answered.headers.get("location")).toBe(page);
+      const kept = answered.headers
+        .getSetCookie()
+        .find((one) => one.startsWith("__Host-console_visitor="));
+      expect(visitors.resolve(kept?.split(";")[0])).toEqual({
+        provider: "gh",
+        accountId: "1002",
+        login: "bob",
+      });
+      // Somebody who said no, or whose sign-in led nowhere, is back at the same page, as nobody.
+      for (const [query, said] of [
+        ["error=access_denied", "denied"],
+        ["error=server_error", "failed"],
+        ["code=made-up", "failed"],
+      ] as const) {
+        const again = await beginAt(front, begin);
+        const refused = await get(`/auth/gh/callback?${query}&state=${again.state}`, again.cookie);
+        const to = new URL(refused.headers.get("location") ?? "", FRONT_DOOR);
+        expect(to.searchParams.get("sign_in"), `${begin} ${query}`).toBe(said);
+        expect(to.pathname).toBe(new URL(page, FRONT_DOOR).pathname);
+        expect(to.searchParams.get("code")).toBe(page.includes("code=") ? code : null);
+        expect(refused.headers.getSetCookie().join()).not.toContain("console_visitor=v1");
+      }
+    }
+    expect(issued).toEqual([]);
+  });
+
+  it("begins none for another site's page, and carries along no code that has not a code's shape", async () => {
+    const { front } = door([], { visited: true });
+    const lured = await beginAt(front, frontLoginPath("gh", "invitation", code), "cross-site");
+    expect(lured).toEqual({ to: `/new?code=${code}`, state: "", cookie: "" });
+    const odd = "//evil.example/?x=1\r\nset-cookie: a=b";
+    const led = await beginAt(front, frontLoginPath("gh", "invitation", odd), "cross-site");
+    expect(led.to).toBe("/new");
+  });
+
+  it("has nothing of it where the deployment lists nobody's workspaces", async () => {
+    const { front } = door([]);
+    const answered = await front.fetch(
+      new Request(`${FRONT_DOOR}${frontLoginPath("gh", "workspaces")}`),
+    );
+    expect(answered.status).toBe(404);
   });
 });
 

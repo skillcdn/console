@@ -12,6 +12,9 @@ import {
   FRONT_SIGN_IN_PARAM,
   FRONT_SIGN_INS,
   type FrontMe,
+  type FrontSignIn,
+  INVITATION_CODE,
+  INVITATION_PARAM,
   OPERATOR_ROUTES,
 } from "@skillcdn/console/front-door/api";
 import type { WebRoot } from "@skillcdn/console/web";
@@ -49,6 +52,7 @@ import { attemptCookies } from "./attempts.js";
 import { workspaceOriginOf } from "./host.js";
 import type { WorkspaceRegistry } from "./registry.js";
 import { openSignInTicket, sealSignInTicket } from "./tickets.js";
+import type { Visitors } from "./visitors.js";
 
 // The front door of a deployment that holds several workspaces (ADR-0362): the origin of
 // PUBLIC_URL, which is the one address an identity provider knows to send people back to. A
@@ -64,7 +68,12 @@ import { openSignInTicket, sealSignInTicket } from "./tickets.js";
 // written there only once the provider said who signed in.
 //
 // The deployment's own pages are here too (ADR-0367): whoever operates it signs in by the same
-// flow to a session of this origin, which is no workspace's and opens none.
+// flow to a session of this origin, which is no workspace's and opens none. And whoever asks
+// which workspaces are theirs, or makes one by an invitation, is asked the same way who they are
+// and signed in to nothing (ADR-0368).
+
+/** What a route and those beside it stand under. */
+const prefixOf = (route: string): string => route.slice(0, route.lastIndexOf("/"));
 
 const WORKSPACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -81,6 +90,11 @@ const pendingSchema = z.object({
 });
 /** A sign-in begun on the front door's own pages, for whoever operates the deployment. */
 const operatorPendingSchema = z.object(attemptSchema);
+/** One begun by a visitor, with the code of the invitation they came with, where they did. */
+const visitorPendingSchema = z.object({
+  ...attemptSchema,
+  code: z.string().regex(INVITATION_CODE).optional(),
+});
 /** What the browser remembers of any sign-in while it is away. */
 type Attempt = z.infer<typeof operatorPendingSchema>;
 
@@ -95,6 +109,13 @@ export interface OperatorDoor {
 export interface HeldWorkspace {
   readonly unit: Pick<ApiUnit, "issueSignInTicket">;
   leave(): void;
+}
+
+/** What stands at the front door for whoever is signed in to nothing (ADR-0368). */
+export interface VisitorDoor {
+  readonly visitors: Visitors;
+  /** Registers what answers under `/front/v1`, which asks who is there itself (`frontRoutes`). */
+  readonly mount: (app: Hono<AppEnv>, prefix: string) => void;
 }
 
 export interface FrontDoorOptions {
@@ -114,6 +135,8 @@ export interface FrontDoorOptions {
   readonly logger: Logger;
   /** The front door for the deployment's operators; left out, nobody operates it through its pages. */
   readonly operators?: OperatorDoor | undefined;
+  /** The front door for its visitors; left out, nobody's workspaces are listed and nobody makes one there. */
+  readonly visitors?: VisitorDoor | undefined;
   /**
    * The front door's own pages; left out, it answers its API and a sign-in alone, and says a
    * sign-in that led nowhere without a page.
@@ -150,7 +173,7 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
   );
   const offered = [...providers.values()].map(({ key, label }) => ({ key, label }));
   const attempts = attemptCookies(origin.startsWith("https://"));
-  const { operators, web } = options;
+  const { operators, visitors, web } = options;
 
   const app = new Hono<AppEnv>();
   app.use(
@@ -254,6 +277,16 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
     return nowhere(c, FRONT_PAGES.root, "failed");
   };
 
+  /** The page a sign-in begun on the front door's own pages comes back to. */
+  const pageOf = (reason: FrontSignIn, code: string | undefined): string =>
+    reason === "operator"
+      ? FRONT_PAGES.operator
+      : reason === "workspaces"
+        ? FRONT_PAGES.workspaces
+        : code === undefined
+          ? FRONT_PAGES.new
+          : FRONT_PAGES.invitation(code);
+
   // A sign-in arriving. A workspace's comes by a redirect from another origin, so nothing a
   // browser says of where a navigation began can be asked of it; that a person pressed the
   // button is the workspace's to check before it sends them. What is asked here is answered only
@@ -265,14 +298,21 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
       return lost(c);
     }
     const reason = FRONT_SIGN_INS.find((one) => one === c.req.query(FRONT_SIGN_IN_PARAM));
-    if (reason !== undefined && operators !== undefined) {
+    if (reason !== undefined && (reason === "operator" ? operators : visitors) !== undefined) {
+      const typed = c.req.query(INVITATION_PARAM);
+      const code =
+        reason === "invitation" && typed !== undefined && INVITATION_CODE.test(typed)
+          ? typed
+          : undefined;
       const site = c.req.header("sec-fetch-site");
       if (site !== undefined && site !== "same-origin") {
         unkept(c);
-        return c.redirect(FRONT_PAGES.operator, 302);
+        return c.redirect(pageOf(reason, code), 302);
       }
       return leave(c, provider, (attempt, until) =>
-        sealJson(secrets, "operator-login", attempt, until),
+        reason === "operator"
+          ? sealJson(secrets, "operator-login", attempt, until)
+          : sealJson(secrets, "visitor-login", { ...attempt, code }, until),
       );
     }
     const workspace = servedOf(c.req.query(WORKSPACE_PARAM));
@@ -348,6 +388,34 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
     return c.redirect(FRONT_PAGES.operator, 302);
   };
 
+  /** The end of a visitor's sign-in: who the provider said they are, kept in their own browser alone. */
+  const visitorSignIn = async (
+    c: Context<AppEnv>,
+    door: VisitorDoor,
+    provider: IdentityProvider,
+    pending: z.infer<typeof visitorPendingSchema>,
+  ): Promise<Response> => {
+    const page = pageOf(pending.code === undefined ? "workspaces" : "invitation", pending.code);
+    const { code, error } = c.req.query();
+    if (code === undefined) {
+      return nowhere(c, page, error === "access_denied" ? "denied" : "failed");
+    }
+    const account = await accountOf(provider, code, pending.verifier);
+    if (account === undefined) {
+      return nowhere(c, page, "failed");
+    }
+    c.header(
+      "set-cookie",
+      door.visitors.begin({
+        provider: provider.key,
+        accountId: account.accountId,
+        login: account.login,
+      }),
+      { append: true },
+    );
+    return c.redirect(page, 302);
+  };
+
   // The provider's answer. Whatever it is, the browser goes back to where it came from, with a
   // ticket or a session, or with the word that there is none, and what remembered the attempt
   // here is forgotten. The attempt is found by the state the provider hands back, so the answer
@@ -362,7 +430,7 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
     if (taken !== undefined) {
       c.header("set-cookie", taken.forget, { append: true });
     }
-    const opened = (purpose: "front-door-login" | "operator-login"): unknown =>
+    const opened = (purpose: "front-door-login" | "operator-login" | "visitor-login"): unknown =>
       taken === undefined ? undefined : openJson(secrets, purpose, taken.value, clock.now());
     /** Whether an attempt is the one the provider answers: its own state, and the provider it was begun at. */
     const isAnswered = (attempt: { readonly provider: string; readonly state: string }): boolean =>
@@ -373,6 +441,13 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
       return isAnswered(asOperator.data)
         ? operatorSignIn(c, operators, provider, asOperator.data.verifier)
         : nowhere(c, FRONT_PAGES.operator, "failed");
+    }
+    const asVisitor = visitorPendingSchema.safeParse(opened("visitor-login"));
+    if (asVisitor.success && visitors !== undefined) {
+      const { code } = asVisitor.data;
+      return isAnswered(asVisitor.data)
+        ? visitorSignIn(c, visitors, provider, asVisitor.data)
+        : nowhere(c, pageOf(code === undefined ? "workspaces" : "invitation", code), "failed");
     }
     const attempt = pendingSchema.safeParse(opened("front-door-login"));
     const pending = attempt.success ? attempt.data : undefined;
@@ -446,18 +521,21 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
   app.get(FRONT_ROUTES.me, async (c) => {
     c.header("cache-control", "no-store");
     const signedIn = await operators?.sessions.resolve(c.req.header("cookie"));
+    const visitor = visitors?.visitors.resolve(c.req.header("cookie"));
     return c.json({
       signIn: offered,
       operator:
         signedIn === undefined
           ? null
           : { login: signedIn.operator.login, endsAt: signedIn.expiresAt.toISOString() },
+      visitor: visitor === undefined ? null : { login: visitor.login },
     } satisfies FrontMe);
   });
+  if (visitors !== undefined) {
+    visitors.mount(app, prefixOf(FRONT_ROUTES.workspaces));
+  }
   if (operators !== undefined) {
-    // Under what every route of the operator's stands under.
-    const { workspaces } = OPERATOR_ROUTES;
-    operators.mount(app, workspaces.slice(0, workspaces.lastIndexOf("/")));
+    operators.mount(app, prefixOf(OPERATOR_ROUTES.workspaces));
   }
   if (web !== undefined) {
     app.on(["GET", "HEAD"], "*", async (c) => (await web.respond(c.req.raw)) ?? c.notFound());
@@ -479,6 +557,10 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
       origin,
       workspace,
       providers: offered,
+      workspacesPage:
+        web === undefined || visitors === undefined
+          ? undefined
+          : `${origin}${FRONT_PAGES.workspaces}`,
       openTicket: (sealed, now) => openSignInTicket(secrets, workspace, sealed, now),
     }),
   };

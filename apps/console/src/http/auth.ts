@@ -388,6 +388,10 @@ export function registerAuth(app: Hono<AppEnv>, dependencies: AuthDependencies):
         version: dependencies.console.version,
         clientRange: dependencies.console.clientRange,
       },
+      // Where somebody finds their other workspaces, of a deployment that holds several (ADR-0368).
+      ...(auth?.throughFrontDoor?.workspacesPage === undefined
+        ? {}
+        : { workspacesUrl: auth.throughFrontDoor.workspacesPage }),
     };
   };
 

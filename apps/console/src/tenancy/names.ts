@@ -17,6 +17,41 @@ export const slugSchema = z
     "is lowercase letters, digits and hyphens, forty at most, a letter or a digit first and last",
   );
 
+/**
+ * The labels nobody who was invited is given, beside the front door's own: a name somebody would
+ * take for the deployment itself, or for where it writes from. An operator may still use one.
+ */
+const RESERVED_LABELS: ReadonlySet<string> = new Set([
+  "account",
+  "accounts",
+  "admin",
+  "api",
+  "app",
+  "auth",
+  "billing",
+  "console",
+  "docs",
+  "front",
+  "help",
+  "login",
+  "mail",
+  "operator",
+  "root",
+  "security",
+  "status",
+  "support",
+  "system",
+  "www",
+]);
+
+/**
+ * Whether a label is kept from whoever makes a workspace by an invitation: a reserved one, or one
+ * that begins as the letters of another script are written in a host (`xn--`), which a browser
+ * may show as a name that looks like somebody else's.
+ */
+export const isReservedLabel = (label: string): boolean =>
+  RESERVED_LABELS.has(label) || label.startsWith("xn--");
+
 /** What a board is called, as `WORKSPACE_NAME` reads one. */
 export const nameSchema = z
   .string()

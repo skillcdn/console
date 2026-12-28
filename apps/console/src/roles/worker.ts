@@ -8,6 +8,7 @@ import { BoardWakes } from "../jobs/board-wakes.js";
 import { BoundsWatch } from "../jobs/bounds-watch.js";
 import { DIRECTORY_SYNC_INTERVAL_MS } from "../jobs/directory-sync.js";
 import { ERASER_INTERVAL_MS, Eraser } from "../jobs/eraser.js";
+import { IdentityReport, type MemberAccount } from "../jobs/identity-report.js";
 import { Janitor } from "../jobs/janitor.js";
 import { RunCloser } from "../jobs/run-closer.js";
 import { RunnerWatch } from "../jobs/runner-watch.js";
@@ -101,6 +102,8 @@ export interface WorkerUnit {
 export interface WorkerUnitShared {
   /** The thread previews are drawn in, its maker's to close. Left out, the unit has one of its own. */
   readonly previewThread?: PreviewThread | undefined;
+  /** Told which accounts are in the workspace, whole, at every pass; left out, nobody asks. */
+  readonly tellAccounts?: ((accounts: readonly MemberAccount[]) => Promise<void>) | undefined;
   /** Aborted as the process is told to stop: a first pass begins no other sweep then (`stop.ts`). */
   readonly asked?: Stop["asked"] | undefined;
   /** When what still runs over the unit's pool is cut off, where its process is told to stop (`stop.ts`). */
@@ -120,9 +123,11 @@ export interface WorkerUnitShared {
 /**
  * Builds the jobs of one database and runs the first pass of each (ADR-0360). `shared` is what
  * the process made once: the thread previews are drawn in, where several units draw with one,
- * which is then its maker's to close, and what it read of the plugins; and, where the process is
- * told to stop, when: a first pass learns of it between two sweeps (`asked`), and what is under
- * way when the grace is over is cut off (`over`). One that cannot be built leaves nothing open.
+ * which is then its maker's to close, and what it read of the plugins; where the deployment
+ * holds several workspaces, who is told which accounts are in this one (ADR-0368); and, where the
+ * process is told to stop, when: a first pass learns of it between two sweeps (`asked`), and what
+ * is under way when the grace is over is cut off (`over`). One that cannot be built leaves
+ * nothing open.
  */
 export async function buildWorkerUnit(
   config: Config,
@@ -323,6 +328,23 @@ async function startWorkerUnit(
       () => directorySync.start(DIRECTORY_SYNC_INTERVAL_MS),
     );
   }
+  // Last, after whatever above let somebody in or out: which accounts are in, for the front door
+  // that lists somebody's workspaces for them (ADR-0368).
+  const identityReport =
+    shared.tellAccounts === undefined
+      ? undefined
+      : new IdentityReport({
+          database,
+          workspaceId: async () => (await workspace()).id,
+          tell: shared.tellAccounts,
+          logger,
+        });
+  if (identityReport !== undefined) {
+    await begin(
+      () => identityReport.sweep(),
+      () => identityReport.start(),
+    );
+  }
 
   return {
     passed: () => erased,
@@ -340,6 +362,7 @@ async function startWorkerUnit(
         sync?.close(),
         directorySync?.close(),
         endPlugins(plugins, streams?.close(), shared.plugins !== undefined),
+        identityReport?.close(),
       ]);
       await previews.close();
       await database.close();

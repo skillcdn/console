@@ -1,11 +1,12 @@
-import type {
-  MembershipSource,
-  PersonKind,
-  PersonRole,
-  PersonStatus,
-  ProviderKey,
-  RestAvatarParts,
-  RestHome,
+import {
+  isProviderKey,
+  type MembershipSource,
+  type PersonKind,
+  type PersonRole,
+  type PersonStatus,
+  type ProviderKey,
+  type RestAvatarParts,
+  type RestHome,
 } from "@skillcdn/console/api";
 import {
   and,
@@ -782,6 +783,32 @@ export async function findPersonOfAccount(
     )
     .limit(1);
   return row === undefined ? undefined : toPerson(row);
+}
+
+/**
+ * The accounts at a provider that are in the workspace now, by the provider's own ids: whoever
+ * signed in once and is still in. Nobody deactivated, erased, or listed and not signed in yet,
+ * and no agent account that signs in as itself.
+ */
+export async function listSignInAccounts(
+  database: Database,
+  workspaceId: string,
+): Promise<{ readonly provider: ProviderKey; readonly accountId: string }[]> {
+  const rows = await drizzleOf(database)
+    .select({ host: people.host, accountId: people.hostAccountId })
+    .from(people)
+    .where(
+      and(
+        eq(people.workspaceId, workspaceId),
+        eq(people.status, "active"),
+        isNull(people.erasedAt),
+        isNotNull(people.lastLoginAt),
+        isNotNull(people.hostAccountId),
+      ),
+    );
+  return rows.flatMap(({ host, accountId }) =>
+    accountId !== null && isProviderKey(host) ? [{ provider: host, accountId }] : [],
+  );
 }
 
 export async function findPerson(

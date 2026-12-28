@@ -4,6 +4,7 @@ import {
   index,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -12,7 +13,8 @@ import {
 
 // The control database of a deployment that holds several workspaces (ADR-0363): which
 // workspaces there are, where each one's database is and what opens it, who operates the
-// deployment, and what they did. No member of a workspace, no session of one, no token and
+// deployment, and what they did. Of a workspace's members, which accounts sign in to it by the
+// provider's own id for each, and no name (ADR-0368); no session of a workspace, no token and
 // nothing a workspace holds is kept here. One file on
 // purpose: drizzle-kit reads it directly (`drizzle-control.config.ts`), into `drizzle-control/`,
 // a set of migrations of its own. The data model is documented in the workspace's README.md.
@@ -104,6 +106,57 @@ export const controlWorkspaces = pgTable(
       "workspaces_database_check",
       sql`${table.databasePasswordSealed} is not null or ${table.databaseUrlSealed} is not null`,
     ),
+  ],
+);
+
+/**
+ * Which accounts sign in to which workspace (ADR-0368), so that the front door lists somebody's
+ * workspaces for them: a provider and its own id for the account, and no login, name or address.
+ * It opens nothing: who is let in is each workspace's to say. Written after an admission, and
+ * brought to what the workspace says of its members by the `worker`, so that whoever was
+ * removed or erased there is gone here.
+ */
+export const workspaceIdentities = pgTable(
+  "workspace_identities",
+  {
+    provider: text().notNull(),
+    accountId: text().notNull(),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => controlWorkspaces.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.provider, table.accountId, table.workspaceId] }),
+    index("workspace_identities_workspace_idx").on(table.workspaceId),
+  ],
+);
+
+/**
+ * An invitation to make a workspace (ADR-0368), which an operator hands to somebody as a link:
+ * its code as a hash, good once and until its end. `workspace_id` references nothing, so that an
+ * invitation stays used where its workspace is taken away.
+ */
+export const workspaceInvitations = pgTable(
+  "workspace_invitations",
+  {
+    id: id(),
+    codeHash: text().notNull(),
+    /** The set of limits its workspace is made in, by the name the deployment gave it; null for `default`. */
+    limitSet: text(),
+    /** The one login it is for, and the provider that login is at; null each for whoever has the link. */
+    forProvider: text(),
+    forLogin: text(),
+    createdAt: instant().notNull(),
+    expiresAt: instant().notNull(),
+    revokedAt: instant(),
+    /** The workspace it made, written with that workspace's row, and the account that made it: it alone goes on with a making that stopped. */
+    workspaceId: uuid(),
+    usedByProvider: text(),
+    usedByAccountId: text(),
+  },
+  (table) => [
+    uniqueIndex("workspace_invitations_code_hash_key").on(table.codeHash),
+    index("workspace_invitations_expires_idx").on(table.expiresAt),
   ],
 );
 

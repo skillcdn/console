@@ -244,6 +244,7 @@ describe("signing in as an operator", () => {
 describe("the operator's routes, for anybody else", () => {
   const paths = [
     OPERATOR_ROUTES.workspaces,
+    OPERATOR_ROUTES.invitations,
     OPERATOR_ROUTES.record,
     operatorWorkspacePath("acme"),
     operatorWorkspacePath("acme", "figures"),

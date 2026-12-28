@@ -2,6 +2,8 @@ import { systemClock } from "../adapters/system-clock.js";
 import type { Config, WorkspacesConfig } from "../config/config.js";
 import { SERVING_CONNECT_MS } from "../db/client.js";
 import { type ControlDatabase, createControlDatabase } from "../db/control/client.js";
+import { settleIdentities } from "../db/control/identities.js";
+import { sweepInvitations } from "../db/control/invitations.js";
 import { getControlSchemaStatus } from "../db/control/migrate.js";
 import { WORKSPACE_AWAKE_CHANNEL, type WorkspaceRow } from "../db/control/workspaces.js";
 import { startChannelListener } from "../db/listener.js";
@@ -50,6 +52,8 @@ export const PLUGIN_PASSES_AT_A_TIME = 4;
 const PLUGIN_PASS_WITHIN_MS = 10 * 60_000;
 /** How often it looks for a workspace that fell quiet, and for one whose jobs could not be started. */
 const LOOK_EVERY_MS = 30_000;
+/** How long after its end an invitation is kept, with the account that used it, for the record an operator reads (ADR-0368). */
+export const INVITATION_KEPT_MS = 30 * 24 * 60 * 60_000;
 /** How long a workspace whose jobs could not be started is left before they are tried again. */
 const TRY_AGAIN_AFTER_MS = 60_000;
 
@@ -78,6 +82,8 @@ export interface WorkspacesWorkerOptions {
    * the worker's work. Left out, one is opened here over a control database of its own.
    */
   readonly registry?: WorkspaceRegistry | undefined;
+  /** The control database's handle beside that registry, its owner's to close as well. */
+  readonly control?: ControlDatabase | undefined;
   /** The thread of previews a process has already, its own to close as well; one is made here where left out. */
   readonly previewThread?: PreviewThread | undefined;
   /**
@@ -146,6 +152,7 @@ export async function startWorkspacesWorker(
   const awakeForMs = options.awakeForMs ?? AWAKE_FOR_MS;
   const tryAgainAfterMs = options.tryAgainAfterMs ?? TRY_AGAIN_AFTER_MS;
 
+  /** The control database, where it was opened here and so is closed here. */
   let control: ControlDatabase | undefined;
   let registry: WorkspaceRegistry;
   let { plugins } = options;
@@ -188,6 +195,7 @@ export async function startWorkspacesWorker(
   } else {
     registry = options.registry;
   }
+  const kept = control ?? options.control;
   // The thread that draws previews is the process's own, and one for every workspace.
   const previewThread =
     options.previewThread ?? new PreviewThread({ worker: PREVIEW_WORKER, logger });
@@ -297,6 +305,15 @@ export async function startWorkspacesWorker(
       over,
       plugins: quiet ? undefined : plugins?.of(row),
       withoutPlugins: quiet || plugins === undefined,
+      // Which accounts are in it, for the list the front door shows somebody of their own
+      // workspaces (ADR-0368): the workspace says it, and only here is it known where it goes.
+      ...(kept === undefined
+        ? {}
+        : {
+            tellAccounts: async (accounts) => {
+              await settleIdentities(kept, row.id, accounts);
+            },
+          }),
     });
   };
 
@@ -453,6 +470,18 @@ export async function startWorkspacesWorker(
     !beginning.has(row.id) &&
     (!isAwake(row, clock.now().getTime()) || full());
 
+  /** Takes away the invitations that ended long enough ago; what fails is the next pass's work. */
+  const sweepOver = async (): Promise<void> => {
+    try {
+      const before = new Date(clock.now().getTime() - INVITATION_KEPT_MS);
+      if (kept !== undefined && (await sweepInvitations(kept, before)) > 0) {
+        logger.info("invitations that ended long ago were removed");
+      }
+    } catch (error) {
+      logger.warn({ err: error }, "the invitations that ended were not removed");
+    }
+  };
+
   /**
    * One pass of every job for each workspace whose jobs do not run, a few at a time, each pool
    * closed after its pass. An erasure under way is gone on with for as long as its job's pass may
@@ -469,6 +498,7 @@ export async function startWorkspacesWorker(
     if (inUse > 0) {
       logger.warn({ awakeAtMost: keepAtMost, passedOver: inUse }, NO_ROOM);
     }
+    const sweeping = sweepOver();
     passing = severalAtATime(quiet, WORKSPACES_AT_A_TIME, ({ id }) =>
       inLane(id, async () => {
         // Read again in its lane: one that woke meanwhile has its jobs running, or soon will.
@@ -494,7 +524,8 @@ export async function startWorkspacesWorker(
           logger.error({ err: error, slug: row.slug }, "a quiet workspace's pass failed");
         }
       }),
-    ).then(() => {
+    ).then(async () => {
+      await sweeping;
       passing = undefined;
     });
   };
@@ -579,6 +610,7 @@ export async function startWorkspacesWorker(
       // and after them what they were handed: the thread they draw with, and what told of the
       // workspaces, which a step may still read while it ends.
       await Promise.all([...lanes.values()]);
+      await passing;
       await Promise.all([
         ...[...units.keys()].map(shut),
         ...[...pluginPasses.values()].map(({ done }) => done),

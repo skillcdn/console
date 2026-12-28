@@ -85,6 +85,7 @@ export const BY_PLACE: Readonly<Record<string, Kind | { readonly is: string }>> 
   "/plugin-runtime/assets/": { is: "none.woff2" },
   "/auth/": { is: "gh" },
   "/operator/v1/workspaces/": { is: "acme" },
+  "/operator/v1/invitations/": { is: "00000000-0000-4000-8000-000000000000" },
 };
 
 /**
@@ -198,7 +199,16 @@ export const GIVEN: Readonly<Record<string, Given>> = {
     body: () => ({ host: "later.console.example.com" }),
   },
   "POST /operator/v1/workspaces/:slug/administrators": { body: () => ({ login: "bob" }) },
+  "POST /operator/v1/invitations": { body: () => ({ set: "default", days: 7 }) },
+  "DELETE /operator/v1/invitations/:id": NO_BODY,
   "POST /operator/v1/*": NO_BODY,
+  // --- And for whoever is signed in to nothing there, which a sign-in to a workspace is not.
+  "POST /front/v1/sign-out": NO_BODY,
+  "POST /front/v1/invitation": { body: () => ({ code: "none" }) },
+  "POST /front/v1/invitation/workspace": {
+    body: () => ({ code: "none", name: "Later", label: "later" }),
+  },
+  "POST /front/v1/*": NO_BODY,
   // --- What everyone's pages are made of.
   "GET /api/v1/changes": STREAM,
   "GET /api/v1/pictures": {

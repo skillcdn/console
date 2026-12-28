@@ -1,9 +1,11 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { loadWebRoot, type WebRoot, WebRootError } from "@skillcdn/console/web";
 import { systemClock } from "../adapters/system-clock.js";
+import { createSecrets } from "../auth/secrets.js";
 import { ConfigError, type WorkspacesConfig } from "../config/config.js";
 import { SERVING_CONNECT_MS } from "../db/client.js";
 import { createControlDatabase } from "../db/control/client.js";
+import { noteIdentity } from "../db/control/identities.js";
 import { getControlSchemaStatus } from "../db/control/migrate.js";
 import { noteWorkspaceActive } from "../db/control/workspaces.js";
 import { latestMigration } from "../db/migrate.js";
@@ -19,6 +21,7 @@ import { APP_NAME } from "../version.js";
 import { createFigures } from "./figures.js";
 import { createFront } from "./front.js";
 import { createFrontDoor, type FrontDoorOptions } from "./front-door.js";
+import { frontRoutes } from "./front-routes.js";
 import { frontDoorHostOf } from "./host.js";
 import { createMakings } from "./makings.js";
 import { operatorPorts } from "./operator-ports.js";
@@ -29,6 +32,7 @@ import {
 } from "./plugins.js";
 import { openRegistry, type RegistryOptions, type WorkspaceRegistry } from "./registry.js";
 import { createUnits, type UnitsOptions, WorkspaceUnserved } from "./units.js";
+import { Visitors } from "./visitors.js";
 import {
   startWorkspacesWorker,
   type WorkspacesWorker,
@@ -186,6 +190,15 @@ async function serveUntil(
     figures: createFigures({ config, logger, clock: systemClock, over: stop.over }),
     makings,
   });
+  // Whoever is signed in to nothing there (ADR-0368): the workspaces of their account, and the one
+  // an invitation makes for them, with the same making. Who they are is sealed in their own
+  // browser under the current secret alone, and by the one before nobody is taken for anybody.
+  const visitors = new Visitors({
+    secrets: createSecrets(config.auth.secret),
+    clock: systemClock,
+    secure: config.auth.publicUrl.startsWith("https://"),
+  });
+  const pages = await frontPagesOf(config, logger);
   // Where people sign in (ADR-0362): the deployment's own origin runs the provider's flow for
   // every workspace, and each unit is handed the reading of its own tickets and of no other's.
   // It knows the workspaces the registry has in memory, so none until that is read.
@@ -220,7 +233,13 @@ async function serveUntil(
         );
       },
     },
-    web: await frontPagesOf(config, logger),
+    visitors: {
+      visitors,
+      mount: (app, prefix) => {
+        app.route(prefix, frontRoutes({ config, control, visitors, makings, clock: systemClock }));
+      },
+    },
+    web: pages,
     providers: options.providers,
   });
   const units = createUnits({
@@ -228,7 +247,19 @@ async function serveUntil(
     logger,
     shared: { web, previewThread, over: stop.over },
     plugins: plugins?.of,
-    signIn: (workspace) => door.signInFor(workspace),
+    signIn: (workspace) => ({
+      ...door.signInFor(workspace),
+      // Written beside the sign-in, which waits for nothing of it: what is missed is written by
+      // the worker's next pass over the workspace.
+      arrived: (account) => {
+        noteIdentity(control, workspace, account).catch((error: unknown) => {
+          logger.warn(
+            { err: error, workspace },
+            "that an account signs in to a workspace was not written down",
+          );
+        });
+      },
+    }),
     noteActive: (id, now) => noteWorkspaceActive(control, id, now),
     databases: () => registry?.all().map((one) => one.databaseName) ?? [],
     ...options.units,
@@ -296,6 +327,7 @@ async function serveUntil(
       config,
       logger,
       registry,
+      control,
       previewThread,
       plugins,
       over: stop.over,

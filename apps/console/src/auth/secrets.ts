@@ -43,6 +43,10 @@ export type SealPurpose =
   | "front-door-login"
   /** The same for the sign-in of an operator of the deployment at the front door's own pages (ADR-0367), which is no workspace's. */
   | "operator-login"
+  /** The same again for somebody who asks the front door which workspaces are theirs, or makes one by an invitation (ADR-0368). */
+  | "visitor-login"
+  /** Which account the provider said such a visitor is, in their own browser for half an hour. */
+  | "front-visitor"
   /** The ticket the front door proves a sign-in to a workspace with (ADR-0362), under the deployment's secret, good for a minute. */
   | "workspace-ticket";
 

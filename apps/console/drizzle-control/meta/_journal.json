@@ -29,6 +29,13 @@
       "when": 1798503755088,
       "tag": "0003_operators",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798503815088,
+      "tag": "0004_visitors",
+      "breakpoints": true
     }
   ]
 }

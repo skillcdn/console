@@ -96,6 +96,13 @@ export interface FrontDoorSignIn {
    * front door issued: that is its row in this workspace's database, which the reading spends.
    */
   openTicket(sealed: string, now: Date): SignInTicket | undefined;
+  /** Where the front door lists somebody's workspaces for them (ADR-0368); left out where it does not. */
+  readonly workspacesPage?: string | undefined;
+  /**
+   * Told of the account whoever was just let in signs in with, for that list. It answers nothing
+   * and never throws: a sign-in waits for no list.
+   */
+  arrived?(account: { readonly provider: ProviderKey; readonly accountId: string }): void;
 }
 
 const pendingSchema = z.object({
@@ -136,6 +143,11 @@ export class TicketLogin {
 
   get #cookie(): ReturnType<typeof pendingCookie> {
     return pendingCookie(this.#options.secure);
+  }
+
+  /** Where the front door lists somebody's workspaces for them, where it does (ADR-0368). */
+  get workspacesPage(): string | undefined {
+    return this.#options.frontDoor.workspacesPage;
   }
 
   /** Whether the front door signs people in through this provider. */
@@ -254,11 +266,13 @@ export class TicketLogin {
       // record alone.
       return failed("refused", returnTo);
     }
+    const session = await this.#options.sessions.start(person, client, ticket.provider);
+    frontDoor.arrived?.({ provider: ticket.provider, accountId: ticket.account.accountId });
     return {
       // Checked when it was sealed, and again here: where a browser is sent never rests on the
       // seal alone.
       redirect: safeReturnTo(returnTo, origin),
-      cookies: [forget, await this.#options.sessions.start(person, client, ticket.provider)],
+      cookies: [forget, session],
     };
   }
 }
