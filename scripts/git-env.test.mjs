@@ -219,22 +219,36 @@ function callAt(text, open) {
 }
 
 test("no script here hands a git it starts its own environment", () => {
-  // The rule git-env.mjs states, read off every script and every test beside it: each start of
-  // git names its environment by one of the two functions, or by what a test made of one.
-  const starts = /\b(?:execFileSync|execFile|spawnSync|spawn)\(\s*"git"/g;
+  // The rule git-env.mjs states, read off every script and every test beside it. What is read
+  // is each start of a program by a function of node:child_process, whole: one whose program is
+  // git by its name, in any quotes, and one that hands a shell a line that begins with git.
+  // Each names its environment by one of the two functions, or by a SCRATCH that its file made
+  // with one. A line that comes to git later, and a name put together as a script runs, are
+  // not seen: this reads the sources, it does not run them.
+  const programs = /\b(?:exec|execSync|execFileSync|execFile|spawnSync|spawn)\(/g;
+  const byName = /^\(\s*["'`]git\b/;
+  const inALine = /["'`]git\s/;
   let read = 0;
   for (const file of readdirSync(SCRIPTS).filter((name) => name.endsWith(".mjs"))) {
     const source = readFileSync(join(SCRIPTS, file), "utf8");
-    for (const start of source.matchAll(starts)) {
+    for (const start of source.matchAll(programs)) {
+      const call = callAt(source, start.index + start[0].length - 1);
+      if (!byName.test(call) && !inALine.test(call)) continue;
       read += 1;
-      const call = callAt(source, start.index + start[0].indexOf("("));
       assert.match(
         call,
         /\benv: (?:ofItsFolder\(|ofAScratchFolder\(|SCRATCH\b)/,
         `${file}: ${call.slice(0, 80)}`,
       );
+      if (/\benv: SCRATCH\b/.test(call)) {
+        assert.match(
+          source,
+          /^const SCRATCH = ofAScratchFolder\(/m,
+          `${file}: its SCRATCH is not what ofAScratchFolder gives`,
+        );
+      }
     }
   }
   // The checks that list files, the packer, and the tests' own gits: none is passed over.
-  assert.ok(read >= 11, `${read} starts of git were read`);
+  assert.ok(read >= 13, `${read} starts of git were read`);
 });
