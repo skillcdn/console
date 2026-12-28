@@ -54,8 +54,13 @@ export interface CloudThread {
   readonly id: string;
   readonly model: string | undefined;
   readonly environment: string | undefined;
-  /** The words of each turn it was sent, in order, with how many pictures came with them. */
-  readonly turns: { readonly text: string; readonly pictures: number; readonly effort?: string }[];
+  /** The words of each turn it was sent, in order, with how many pictures came with them, and whether it completed. */
+  readonly turns: {
+    readonly text: string;
+    readonly pictures: number;
+    readonly effort?: string;
+    ended?: "well";
+  }[];
   /** Whether a turn runs in it. */
   active: boolean;
 }
@@ -91,6 +96,8 @@ export interface CloudCall {
   finish(text?: string): void;
   /** Fails the turn it holds, in these words. */
   fail(words: string): void;
+  /** Whether its turn is held: under way until the test ends it. */
+  holds: boolean;
 }
 
 /**
@@ -176,6 +183,7 @@ export function codexCloud(
       input: "",
       finish: () => undefined,
       fail: () => undefined,
+      holds: false,
     };
     calls.push(call);
     const refuse = (words: string, code = 1): void => {
@@ -303,11 +311,12 @@ export function codexCloud(
       if ("opens" in does) {
         return;
       }
-      mine.turns.push({
+      const turn: CloudThread["turns"][number] = {
         text,
         pictures: said.pictures.length,
         ...(effort === undefined ? {} : { effort }),
-      });
+      };
+      mine.turns.push(turn);
       mine.active = true;
       child.says({ type: "turn.started" });
       const completes = (messages: readonly string[]): void => {
@@ -323,6 +332,7 @@ export function codexCloud(
           });
         });
         mine.active = false;
+        turn.ended = "well";
         child.says({ type: "turn.completed", usage: NO_USAGE });
         child.exits(0);
       };
@@ -342,13 +352,16 @@ export function codexCloud(
       } else if ("prints" in does) {
         child.says(...does.prints);
         mine.active = false;
+        turn.ended = "well";
         child.says({ type: "turn.completed", usage: does.usage ?? NO_USAGE });
         child.exits(0);
       } else if ("stays" in does) {
         mine.active = false;
+        turn.ended = "well";
         child.says({ type: "turn.completed", usage: NO_USAGE });
       } else if ("holds" in does) {
         // The turn runs on the provider's side until the test ends it, whoever still reads.
+        call.holds = true;
         call.finish = (last = "done") => completes([last]);
         call.fail = (words) => {
           mine.active = false;
@@ -367,6 +380,7 @@ export function codexCloud(
     calls,
     threads,
     state,
+    scripted,
     /** What the next turns the provider takes do, in order; one that answers `ready` where none is said. */
     next: (...turns: CloudTurn[]): void => {
       scripted.push(...turns);

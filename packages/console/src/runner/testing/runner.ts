@@ -207,6 +207,10 @@ export type FakeSession = ReturnType<typeof fakeSession>;
 export type FakeConsole = ReturnType<typeof fakeConsole>;
 export type Made = ReturnType<typeof start>;
 
+/** The id of the session begun `index`th, a UUID however many there are. */
+const sessionId = (index: number): string =>
+  `0199c4d8-0000-7000-8000-${String(index).padStart(12, "0")}`;
+
 /** A console the test speaks for: what it was told, and what it sends. */
 export function fakeConsole() {
   const beats: RestRunnerHeartbeatInput[] = [];
@@ -395,7 +399,7 @@ export function fakeConsole() {
       }
       begun.push(input);
       says.sessions += 1;
-      const id = `0199c4d8-0000-7000-8000-00000000000${says.sessions}`;
+      const id = sessionId(says.sessions);
       kept.set(id, []);
       return sessionOf(id, input);
     },
@@ -472,14 +476,10 @@ export function fakeConsole() {
   };
   /** The events the console has of the session begun `index`th, as number, kind and text. */
   const events = (index = 1) =>
-    (kept.get(`0199c4d8-0000-7000-8000-00000000000${index}`) ?? []).map((event) => [
-      event.n,
-      event.kind,
-      event.text,
-    ]);
+    (kept.get(sessionId(index)) ?? []).map((event) => [event.n, event.kind, event.text]);
   /** What the runner's own lines of a name carry beside it, on the record of the session begun `index`th. */
   const lines = (name: RunnerLine, index = 1) =>
-    (kept.get(`0199c4d8-0000-7000-8000-00000000000${index}`) ?? []).flatMap(({ data = {} }) => {
+    (kept.get(sessionId(index)) ?? []).flatMap(({ data = {} }) => {
       const { line, ...facts } = data;
       return line === name ? [facts] : [];
     });

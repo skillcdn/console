@@ -1,7 +1,7 @@
 import { MAX_SIGNALS_PAGE_LIMIT } from "../limits.js";
 import type { RestSignal } from "../schemas.js";
 import { inHeader, wakePartsOf } from "../wake-text.js";
-import { countIn, type NumberRange, rangesNamed } from "./ranges.js";
+import { countIn, type NumberRange, rangesNamed, rangesOf } from "./ranges.js";
 import type { WakePart } from "./types.js";
 
 // How a wake's parts are written as the one text a signal carries, and read back: the
@@ -509,6 +509,37 @@ export function sleptOf(
 
 /** How many ranges of signals a word of the runner's names by their numbers before it counts the rest. */
 const MAX_UNSURE_NAMED = 40;
+
+/**
+ * What the agent is told of the signals a turn had begun with and was not done with as it ended
+ * (ADR-0384), ahead of them: that part of each may be done, whatever the agent had said by then.
+ * `above` stands in the conversation and is named there; `before` is said whole again, since the
+ * conversation that held it is let go, or holds a summary of it. Nothing where there is neither.
+ * Lines without a header of their own: whoever says them puts them under the runner's.
+ */
+export function unfinishedWords(
+  above: readonly RestSignal[],
+  before: readonly RestSignal[],
+): string | undefined {
+  const named = (signals: readonly RestSignal[]): string => {
+    const ranges = rangesOf(signals.map((signal) => signal.number));
+    const rest = countIn(ranges.slice(0, -MAX_UNSURE_NAMED));
+    return `${rangesNamed(ranges.slice(-MAX_UNSURE_NAMED))}${rest === 0 ? "" : ` and ${rest} before`}`;
+  };
+  const lines = [
+    ...(above.length === 0
+      ? []
+      : [
+          `Your turn ended before you were done with ${named(above)}, above in this conversation. Part of it may be done: look at what is, and go on with it.`,
+        ]),
+    ...(before.length === 0
+      ? []
+      : [
+          `A turn of yours had begun with ${named(before)} already, and ended before you were done. Part of it may be done: look at what is before you begin it again.`,
+        ]),
+  ];
+  return lines.length === 0 ? undefined : lines.join("\n");
+}
 
 /**
  * What the agent is told of the signals of which it is not known whether it took them

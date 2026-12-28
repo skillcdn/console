@@ -783,7 +783,7 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
     expect(anew).toContain("#1 · tell · Jane · 14:02]\nBegin.");
   });
 
-  it("names it while the turn that follows the limit is under way, and no more once a turn completed", async ({
+  it("names it while the turn that follows the limit is under way, and after that turn completed", async ({
     setup,
   }) => {
     // Named where the agent answers a supervisor's word tried ahead of the reset: the session
@@ -799,8 +799,8 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
     await until("what was kept", () => first.sent.length === 3);
     expect(first.sent[2]?.text).toContain(`${NAMED}: #1 `);
     expect(first.sent[2]?.text).not.toContain("Begin.");
-    // A turn that completed before it was handed over again: the agent was done with all it
-    // had, and what is handed over after is said whole, whatever the conversation holds.
+    // A turn that completed before it was handed over again was an end for what it was given,
+    // and not for this: the conversation holds it still, and it is named there.
     const done = setup();
     const second = await done.begun();
     second.emit(...STARTED, { type: "taken" }, limit(Date.now() + 60_000));
@@ -809,8 +809,10 @@ describe.concurrent("the runner, of what its agent's conversation holds (ADR-016
     await until("the supervisor's word", () => second.sent.length === 2);
     second.emit({ type: "taken" }, { type: "turn_completed" });
     await until("what was kept", () => second.sent.length === 3);
-    expect(second.sent[2]?.text).not.toContain(NAMED);
-    expect(second.sent[2]?.text).toContain("#1 · tell · Jane · 14:02]\nBegin.");
+    expect(second.sent[2]?.text).toContain(`${NAMED}: #1 `);
+    expect(second.sent[2]?.text).not.toContain("Begin.");
+    // The words of the limit went with the other's try: that it was not done is said here.
+    expect(second.sent[2]?.text).toContain("Your turn ended before you were done with #1, ");
   });
 
   it("hands no picture again with a signal it only names", async ({ setup }) => {

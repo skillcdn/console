@@ -47,3 +47,4 @@ What you sent yourself reads as your own: a wake you kept and your own reset sta
 Read above first.
 What your product had taken as the limit was reached, and you had not answered, stands above in the conversation: the runner names it by its numbers in one line and does not say it again; what reached you since follows whole.
 Where no such line stands, in a session begun since or under a product the runner cannot vouch for, everything is said whole.
+Where the runner says that your turn ended before you were done with a signal, part of it may be done already, whatever ended the turn: look at what is there before you go on.

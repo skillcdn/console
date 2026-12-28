@@ -44,15 +44,31 @@ One the product is not handed, for its kind, for a file its driver could not wri
 ## A message a turn began with
 
 A driver there says `taken` when the product says that a turn began with a message, and prints nothing of what the agent ran in that turn: no answer is not nothing done.
-What a turn began with is never handed over whole a second time by the runner, whatever ended the turn before the agent answered ([ADR-0384](../../adr/agent-sessions.md)).
+What a turn began with is said whole in that conversation no second time by the runner, and is left undone in silence neither ([ADR-0384](../../adr/agent-sessions.md)).
 
-- At a usage limit ([a-usage-limit.md](a-usage-limit.md)), and where the turn failed for the product's sign-in, the signal is kept for the agent to come back to, and the message that brings it back names it and does not say it:
+The runner writes down how each signal stands, by its number, as the product takes it and as its turn ends, in one place (`told` in `work/runner-state.json`):
+
+| It stands as | Once | And is then |
+|---|---|---|
+| nothing | it was not said yet | said whole |
+| `unanswered` | a turn began with it, and none that held it ended well | named, and not said again |
+| `before` | so, in a conversation let go since, or put in fewer words | said whole once more, with the word that a turn had begun with it |
+| `done` | the turn ended well, it was let go, or nothing tells whether it was taken | handed over no more |
+
+- **A turn that did not end well** left what it was given unanswered: at a usage limit ([a-usage-limit.md](a-usage-limit.md)), where the product's sign-in failed, and at any other failure in the product's words.
+  A remark the agent made in that turn is no answer, and changes nothing of it.
+- **It is kept for the agent to come back to**, and the message that brings it back says so under the runner's header and names it:
+  `Your turn ended before you were done with #8812, above in this conversation. Part of it may be done: look at what is, and go on with it.`, and
   `[console k3f9a2 · above in this conversation, handed to you before and not said again: #8812 (console agent signals me reads them)]`.
-  After a sign-in that failed, that message comes by itself at the end of the runner's cool-down, or at a supervisor's word, as after any product that could not go on.
-- It is named so in the session it was taken in, in one a supervisor's `restart` begins, and under a runner started after:
-  which of the signals the runner keeps stand in the conversation is written in `work/runner-state.json` (`above`), and read only by a runner that goes on in that conversation.
-- Where a later message was refused, by a product that did not start or was not signed in, only what the driver still held is the runner's to send again.
-- It is said whole again only where the conversation holds it no more: one let go at a reset or with a new day, one the driver began in place of a thread its provider has no more (`anew`), one the product put in fewer words.
+  At the end of a usage limit the words of the limit stand in place of the first.
+  After any other failure that message comes by itself at the end of the runner's cool-down, longer after each failure, or at a supervisor's word.
+- **It is named so wherever that conversation goes on**: in the session it was taken in, in one a supervisor's `restart` begins, after another signal was tried ahead of the limit's reset, and under a runner started after, however the one before ended.
+- **It is said whole again only where the conversation holds it no more**: one let go at a reset or with a new day, one the driver began in place of a thread its provider has no more (`anew`), one the product put in fewer words.
+  The runner then says ahead of it: `A turn of yours had begun with #8812 already, and ended before you were done. Part of it may be done: look at what is before you begin it again.`
+- **A new day or week begins one conversation**: where the turn its wake came with did not end well, the agent goes on in that one.
+- **The agent that was cut** is told of it again where the turn that brought it back did not end well, whatever it had said in it.
+- Where a later message was refused, by a product that did not start or was not signed in, only what the driver still held is the runner's to send again; and none that a turn ever began with is let go as one the product did not start with.
+- A supervisor's `restart`, `reset` or `stop` in a turn ends the runner's part in what that turn was given, as on any desk.
 
 A thread its provider has no more is found by the call that carries the message, which was written before: that one message names a signal the new thread does not hold, and the command in its line reads it.
 
@@ -116,7 +132,8 @@ What a runner leaves undone is done where the agent works, and the desk says how
   the question of the sign-in's end, the word of that end and the secret that carries no day in `runner-product.test.ts`;
   a newer command, a command too old and a `runner.json` that does not read in `runner-update.test.ts`;
   a process that passed a day and the machine that slept in `runner-machine.test.ts`; the long words of an update in `runner-changelog.test.ts`.
-- Of a message a turn began with, in `runner-codex-cloud.test.ts`, over the `codex-cloud` driver and its stand-in: named and not said again after a usage limit and after a sign-in that failed in the turn, in the session a `restart` begins and under a runner started after; said whole in a conversation begun since.
+- Of a message a turn began with, in `runner-codex-cloud.test.ts` and `runner-told.test.ts`, over the `codex-cloud` driver and its stand-in: each row and each line above;
+  and forty runs drawn from a seed, of signals, interrupts, restarts, resets, new days and runners that end, against a product that holds, fails, refuses and loses calls: no signal is lost, and none is whole twice in one conversation.
   The words of a usage limit and of a sign-in that ran out are invented: neither was seen of a real product that works away.
 - Of an unknown outcome, in `runner-away.test.ts`: on the record, delivered, kept across a restart, named once and owed until taken, as ranges however many;
   taken out of what was sent and of what the agent is at work with; the cool-down, which a supervisor's word does not wait for; the runner's own word owed again.

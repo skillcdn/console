@@ -210,7 +210,7 @@ describe.concurrent("a message whose turn began, under the codex-cloud driver", 
     expect(times(turns(), "ASK-B")).toBe(1);
   });
 
-  it("is sent no second time where its turn answered and then failed for the sign-in", async ({
+  it("is sent no second time where its turn said something and then failed for the sign-in, and is named as unfinished", async ({
     setup,
   }) => {
     const { world, driver, calls } = cloud();
@@ -224,11 +224,16 @@ describe.concurrent("a message whose turn began, under the codex-cloud driver", 
     });
     calls()[0]?.fail("unexpected status 401 Unauthorized");
     await until("the session to end", () => made.console.ended.length === 1);
-    // What comes next is handed over after the cool-down, without the message that turn began with.
+    // What comes next is handed over without the message that turn began with, with the word that
+    // brings the agent back after the cool-down or behind it.
     made.console.signal({ text: "ASK-B" });
-    await until("a second call", () => calls().length >= 2);
-    expect(calls()[1]?.input).toContain("ASK-B");
-    expect(calls()[1]?.input).not.toContain("DEPLOY-A");
+    const later = (): string[] => calls().flatMap((call, at) => (at === 0 ? [] : [call.input]));
+    await until("what came next", () => later().some((input) => input.includes("ASK-B")));
+    expect(later().join("\n")).not.toContain("DEPLOY-A");
+    // What the agent said on the way is no answer: the message stands open, and is named so.
+    expect(later()[0]).toContain(
+      "Your turn ended before you were done with #1, above in this conversation.",
+    );
   });
 });
 
@@ -279,7 +284,7 @@ describe.concurrent("a message whose turn began and was never answered, under th
     one.runner.stop();
     await one.done;
     const kept = runnerStateOf(JSON.stringify(one.saved.at(-1)));
-    expect(kept).toMatchObject({ kept: [1], above: [1] });
+    expect(kept).toMatchObject({ kept: [1], told: { unanswered: [[1, 1]] } });
     // The limit is over by the time the next runner starts: it brings the agent back at once.
     const next = cloud({}, first.world);
     const two = setup({
@@ -326,7 +331,7 @@ describe.concurrent("a message whose turn began and was never answered, under th
     });
     // The runner is gone here, as with its machine: the state stands as it was last written.
     const kept = runnerStateOf(JSON.stringify(one.saved.at(-1)));
-    expect(kept?.above).toBeUndefined();
+    expect(kept?.told).toEqual({ before: [[1, 1]] });
     const next = cloud({}, first.world);
     setup({
       ships: next.driver,
@@ -357,7 +362,9 @@ describe.concurrent("a message whose turn began and was never answered, under th
     expect(calls()[1]?.input).toContain(ABOVE);
     expect(times(turns(), "DEPLOY-A")).toBe(1);
     // And a runner started meanwhile would have known as much.
-    expect(made.saved.some((state) => state.above?.includes(1) === true)).toBe(true);
+    expect(
+      made.saved.some((state) => state.told?.unanswered?.some(([from]) => from === 1) === true),
+    ).toBe(true);
   });
 
   it("is named after its turn failed for the sign-in, in the session a supervisor's restart begins", async ({

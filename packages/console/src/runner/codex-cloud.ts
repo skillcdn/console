@@ -396,12 +396,13 @@ function sessionOf(
     return "ended";
   };
 
-  /** The product's usage limit stopped the agent: the runner keeps what was sent for its return, and the session waits. */
-  const limited = (why: string): Outcome => {
+  /** The agent cannot go on for now: the runner keeps what was sent for its return, what waits here among it, and the session stays. */
+  const waitsWith = (why: DriverEvent, reason: "usage_limit" | "crashed"): Outcome => {
     waiting = [];
-    emit(limitMet(why), { type: "cannot_go_on", state: "failed", reason: "usage_limit" });
+    emit(why, { type: "cannot_go_on", state: "failed", reason, messages: given });
     return "waits";
   };
+  const limited = (why: string): Outcome => waitsWith(limitMet(why), "usage_limit");
 
   /** Says once that the product printed something of a kind the driver has no reading for, a few kinds at the most. */
   const unread = (what: string, kind?: string): void => {
@@ -725,8 +726,8 @@ function sessionOf(
       if (saysUsageLimit(turn.failed)) {
         return limited(why);
       }
-      emit(turnFailed(why));
-      return "over";
+      // A failure in any other words is no answer either (ADR-0384).
+      return waitsWith(turnFailed(why), "crashed");
     }
     if (stopping) {
       // Ended by the session's own stop. A turn that began goes on where the product works.
@@ -886,8 +887,13 @@ function sessionOf(
             outcome = await call(messages);
           }
           if (outcome !== "active") {
-            if (outcome === "over" && waiting.length === 0 && !over && !stopping) {
-              emit({ type: "turn_completed", tokens: lastTokens, messages: given });
+            if (outcome === "over" && !over && !stopping) {
+              // An end for the messages that went in a call by now, and for none that waits.
+              emit({
+                type: "turn_completed",
+                tokens: lastTokens,
+                messages: given - waiting.length,
+              });
             }
             break;
           }

@@ -245,7 +245,9 @@ describe("the codex-cloud driver", () => {
     expect(call?.child.ended()).toBe(true);
     expect(folders.made).toBe(1);
     const [thread] = [...world.threads.values()];
-    expect(thread?.turns).toEqual([{ text: "Say ready.", pictures: 0, effort: "low" }]);
+    expect(thread?.turns).toEqual([
+      { text: "Say ready.", pictures: 0, effort: "low", ended: "well" },
+    ]);
     // The thread runs the model the call said, which the runner keeps with the conversation.
     expect(events.slice(1)).toEqual([
       { type: "conversation", id: thread?.id, model: "gpt-6-luna" },
@@ -269,13 +271,13 @@ describe("the codex-cloud driver", () => {
     world.next({ stays: true });
     await session.send(message("One."));
     await session.send(message("Two."));
-    await until("the second turn's end", () => count("turn_completed") === 1);
+    await until("the second turn's end", () => count("turn_completed") === 2);
     expect(calls()[0]?.child.killed).toEqual(["SIGTERM"]);
     expect(calls()[1]?.child.killed).toEqual([]);
     expect(calls().map((call) => call.input)).toEqual(["One.", "Two."]);
   });
 
-  it("ends a call that stays once the product said that its turn failed, and goes on with what waits", async () => {
+  it("ends a call that stays once the product said that its turn failed, and is there for what is sent next", async () => {
     const world = codexCloud({ environments: [ENVIRONMENT] });
     const stays: ReturnType<typeof fakeChild>[] = [];
     let turn = 0;
@@ -308,10 +310,23 @@ describe("the codex-cloud driver", () => {
     world.thread({ id: THREAD });
     await session.send(message("One."));
     await session.send(message("Two."));
-    await until("the second turn's end", () => count("turn_completed") === 1);
+    await until("the word that the turn failed", () => count("cannot_go_on") === 1);
     expect(stays[0]?.killed).toEqual(["SIGTERM"]);
     expect(events.some((event) => event.type === "event" && event.kind === "error")).toBe(true);
-    expect(calls().map((call) => call.input)).toEqual(["Two."]);
+    // A turn that failed is no answer, and no end of a turn (ADR-0384): what it began with and
+    // what waited behind it are the runner's again, and it says how many those are.
+    expect(events).toContainEqual({
+      type: "cannot_go_on",
+      state: "failed",
+      reason: "crashed",
+      messages: 2,
+    });
+    expect(count("turn_completed") + count("ended")).toBe(0);
+    await tick();
+    expect(calls()).toEqual([]);
+    await session.send(message("Two, again."));
+    await until("the next turn's end", () => count("turn_completed") === 1);
+    expect(calls().map((call) => call.input)).toEqual(["Two, again."]);
   });
 
   it("asks a call that stays to end, which a script in front of the program passes on, before it ends it by force", async () => {
@@ -342,7 +357,7 @@ describe("the codex-cloud driver", () => {
     world.next({ stays: true });
     await session.send(message("One."));
     await session.send(message("Two."));
-    await until("the second turn's end", () => count("turn_completed") === 1);
+    await until("the second turn's end", () => count("turn_completed") === 2);
     expect(calls()[0]?.child.killed).toEqual(["SIGTERM"]);
     expect(forced).toEqual([]);
     expect(calls().map((call) => call.input)).toEqual(["One.", "Two."]);
@@ -543,7 +558,7 @@ describe("the codex-cloud driver", () => {
     expect(named.turns).toEqual([]);
   });
 
-  it("takes what is sent during a turn as the next turn, and says the turn over when nothing waits", async () => {
+  it("takes what is sent during a turn as the next turn, and says of each turn that ended what it is an end for", async () => {
     const { world, session, events, calls, count } = started();
     world.next({ holds: true });
     await session.send(message("One."));
@@ -552,11 +567,16 @@ describe("the codex-cloud driver", () => {
     await session.send(message("Three."));
     expect(calls()).toHaveLength(1);
     calls()[0]?.finish("first");
-    await until("the last turn's end", () => count("turn_completed") === 1);
+    await until("the last turn's end", () => count("turn_completed") === 2);
     expect(calls()).toHaveLength(2);
     expect(calls()[1]?.input).toBe("Two.\n\nThree.");
     expect(count("taken")).toBe(3);
-    expect(events.at(-1)).toEqual({ type: "turn_completed", messages: 3, tokens: undefined });
+    // The first turn's end is one for the first message alone: the two that waited may yet be
+    // refused, and nobody is to count them as read.
+    expect(events.filter((event) => event.type === "turn_completed")).toEqual([
+      { type: "turn_completed", messages: 1, tokens: undefined },
+      { type: "turn_completed", messages: 3, tokens: undefined },
+    ]);
     const [thread] = [...world.threads.values()];
     expect(thread?.turns.map((turn) => turn.text)).toEqual(["One.", "Two.\n\nThree."]);
   });
@@ -573,7 +593,7 @@ describe("the codex-cloud driver", () => {
     expect(lines().filter((line) => line === "turn_goes_on")).toHaveLength(1);
     expect(calls()[0]?.child.killed).toEqual([]);
     calls()[0]?.finish();
-    await until("the next turn's end", () => count("turn_completed") === 1);
+    await until("the next turn's end", () => count("turn_completed") === 2);
     expect(calls()[1]?.input).toBe("Stop, and read this.");
   });
 
@@ -684,7 +704,7 @@ describe("the codex-cloud driver", () => {
     /** Words of the product's that the record carries. */
     readonly says: string;
     readonly line?: string;
-    readonly cannot?: "start" | "sign_in" | "usage_limit";
+    readonly cannot?: "start" | "sign_in" | "usage_limit" | "crashed";
     readonly ended: boolean;
     readonly taken: number;
     readonly unknown: number;
@@ -776,20 +796,22 @@ describe("the codex-cloud driver", () => {
       seen: true,
       start: { model: "no-such-model" },
       says: "The 'no-such-model' model is not supported",
+      cannot: "crashed",
       ended: false,
       taken: 1,
       unknown: 0,
-      completed: 1,
+      completed: 0,
     },
     {
       name: "a turn fails in the product's words",
       seen: false,
       turn: { fails: "The environment could not be made ready." },
       says: "The environment could not be made ready.",
+      cannot: "crashed",
       ended: false,
       taken: 1,
       unknown: 0,
-      completed: 1,
+      completed: 0,
     },
     {
       name: "the usage limit is reached before a turn",
@@ -1337,13 +1359,20 @@ describe("the codex-cloud driver", () => {
   });
 
   it("forgets what waited when the usage limit is reached: the runner keeps it", async () => {
-    const { world, session, calls, count } = started();
+    const { world, session, events, calls, count } = started();
     world.next({ holds: true });
     await session.send(message("One."));
     await until("the turn began", () => count("taken") === 1);
     await session.send(message("Two."));
     calls()[0]?.fail("You've hit your usage limit.");
     await until("the limit", () => count("cannot_go_on") === 1);
+    // It says how many messages it is said of: one handed over after it is none of them.
+    expect(events).toContainEqual({
+      type: "cannot_go_on",
+      state: "failed",
+      reason: "usage_limit",
+      messages: 2,
+    });
     await tick();
     // What waited is the runner's to send again: the driver sends it no second time by itself.
     expect(calls()).toHaveLength(1);

@@ -16,6 +16,7 @@ import {
   MAX_GROUP_SIGNALS,
   makeMark,
   sleptOf,
+  unfinishedWords,
   wakePartsOf,
   wakeTextOf,
 } from "./message.js";
@@ -942,6 +943,31 @@ describe("how an account writes at a team's chat, as its runner says it (ADR-024
     );
     expect(page.startsWith("# At a team's chat\n")).toBe(true);
     expect(page).toContain("\n- **Work that has a look is shown.**\n");
+  });
+});
+
+describe("what an agent is told of a turn that ended before it was done (ADR-0384)", () => {
+  it("names what stands above to go on with, and what is said again to look at first", () => {
+    const above = "Your turn ended before you were done with #4, above in this conversation.";
+    const before =
+      "A turn of yours had begun with #6-#8 already, and ended before you were done. Part of it may be done: look at what is before you begin it again.";
+    expect(unfinishedWords([signal(4)], [])).toBe(
+      `${above} Part of it may be done: look at what is, and go on with it.`,
+    );
+    expect(unfinishedWords([], [signal(6), signal(7), signal(8)])).toBe(before);
+    expect(unfinishedWords([signal(4)], [signal(6), signal(7), signal(8)])?.split("\n")).toEqual([
+      `${above} Part of it may be done: look at what is, and go on with it.`,
+      before,
+    ]);
+    expect(unfinishedWords([], [])).toBeUndefined();
+  });
+
+  it("names the newest of a great many, and counts the rest", () => {
+    // Every other number, so that each is a range of its own.
+    const many = Array.from({ length: 50 }, (_, index) => signal(2 * index + 1));
+    const words = unfinishedWords(many, []) ?? "";
+    expect(words).toContain("done with #21, #23,");
+    expect(words).toContain("#99 and 10 before, above in this conversation.");
   });
 });
 

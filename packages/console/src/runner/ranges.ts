@@ -2,6 +2,15 @@
 // its agent stays small however many they are, since those that come together are numbered
 // one after another.
 
+/**
+ * How a signal stands once a turn began with it (ADR-0384), one that was not said yet having
+ * none: `unanswered`, said in the conversation the agent goes on in, and no turn that held it
+ * ended well; `before`, so in a conversation let go since, or put in fewer words; `done`,
+ * nothing more of it is the agent's to hear from the runner.
+ */
+export const STANDINGS = ["unanswered", "before", "done"] as const;
+export type Standing = (typeof STANDINGS)[number];
+
 /** A range of numbers: from one up to another, both among them. */
 export type NumberRange = readonly [from: number, to: number];
 
@@ -42,6 +51,17 @@ export function rangesWithout(
     );
   }
   return left;
+}
+
+/** The numbers the ranges hold, one by one, no more of them than `most`: a file may say any range. */
+export function numbersIn(ranges: readonly NumberRange[], most: number): number[] {
+  const numbers: number[] = [];
+  for (const [from, to] of ranges) {
+    for (let number = from; number <= to && numbers.length < most; number += 1) {
+      numbers.push(number);
+    }
+  }
+  return numbers;
 }
 
 /** How many numbers the ranges hold. */

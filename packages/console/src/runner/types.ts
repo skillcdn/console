@@ -111,7 +111,9 @@ export type DriverEvent =
    * heartbeat's words. For a usage limit (`usage_limit`), `until` is when the product says the
    * limit resets, where it says: the runner brings the agent back then by itself. `exit` is how
    * the product's process ended, where that is all there is to say of why (ADR-0321): `ended`
-   * follows, and an agent that was at work is brought back for it.
+   * follows, and an agent that was at work is brought back for it. `messages` is how many of the
+   * session's messages were handed over by then, counted from its first, where the session goes
+   * on: one handed over after is another call's, under a desk away (ADR-0384).
    */
   | {
       readonly type: "cannot_go_on";
@@ -119,6 +121,7 @@ export type DriverEvent =
       readonly reason: AgentStateReason;
       readonly until?: number | undefined;
       readonly exit?: { readonly code: number | null; readonly signal: string | null } | undefined;
+      readonly messages?: number | undefined;
     }
   /**
    * How much of what the product's subscription allows is used, as the product said it: a

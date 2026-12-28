@@ -1,7 +1,7 @@
 import { parseVersion } from "../compat.js";
 import { MAX_RUNNER_LINE_LENGTH } from "../limits.js";
 import { type AtWork, CUT_BY, type Cut, type CutBy } from "../runner/cut.js";
-import { type NumberRange, rangesOf } from "../runner/ranges.js";
+import { type NumberRange, rangesOf, STANDINGS } from "../runner/ranges.js";
 import type { KeptBySource, RunnerState } from "../runner/runner.js";
 import { hasForbiddenCodePoint } from "../text.js";
 
@@ -163,7 +163,7 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
   const driver = "driver" in json ? json.driver : undefined;
   const limited = "limited" in json ? json.limited : undefined;
   const kept: unknown = "kept" in json ? json.kept : undefined;
-  const above: unknown = "above" in json ? json.above : undefined;
+  const told = recordOf("told" in json ? json.told : undefined);
   const began: unknown = "began" in json ? json.began : undefined;
   const chat: unknown = "chat" in json ? json.chat : undefined;
   const unknown: unknown = "unknown" in json ? json.unknown : undefined;
@@ -219,15 +219,17 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
             .slice(0, 50),
         }
       : {}),
-    // Of those, the ones the conversation kept holds already (ADR-0384): named to the agent,
-    // and said no second time.
-    ...(Array.isArray(above)
-      ? {
-          above: above
-            .filter((number): number is number => momentOf(number) !== undefined)
-            .slice(0, 50),
-        }
-      : {}),
+    // What the agent was told already (ADR-0384), by how it stands: ranges of signals' numbers.
+    ...(told === undefined
+      ? {}
+      : {
+          told: Object.fromEntries(
+            STANDINGS.flatMap((how) => {
+              const ranges = told[how];
+              return Array.isArray(ranges) ? [[how, rangesIn(ranges)]] : [];
+            }),
+          ),
+        }),
     // When the conversation kept began (ADR-0166): nothing for a file of before, or a number that
     // is none. One ahead of the machine's clock is the runner's to hold to it, which knows the time.
     ...(momentOf(began) === undefined ? {} : { began: momentOf(began) }),
