@@ -342,6 +342,12 @@ export interface RunnerState {
    */
   readonly kept?: readonly number[] | undefined;
   /**
+   * Of those, the ones the conversation kept holds already, under a desk away (ADR-0384): a
+   * turn began with each there, and was never answered. A runner started meanwhile names them
+   * to the agent as standing above, and says their words no second time.
+   */
+  readonly above?: readonly number[] | undefined;
+  /**
    * When the conversation the agent goes on with began, in milliseconds since the epoch
    * (ADR-0166): what it was handed before, it holds no more, and a wake source counts nothing
    * from before as brought. Left out by a runner of before, whose conversation is taken to hold
@@ -1417,6 +1423,8 @@ export function createRunner(options: RunnerOptions): Runner {
   const save = async (): Promise<void> => {
     const kept = keptOf();
     keptSaved = kept.join(",");
+    // Of what is kept, what the conversation holds already: a runner started after names it (ADR-0384).
+    const held = away ? kept.filter((number) => above.has(number)) : [];
     try {
       await options.state.save({
         delivered,
@@ -1426,6 +1434,7 @@ export function createRunner(options: RunnerOptions): Runner {
           ? {}
           : { limited: { since: limited.since, until: limited.until } }),
         ...(kept.length === 0 ? {} : { kept }),
+        ...(held.length === 0 ? {} : { above: held }),
         ...(began === 0 ? {} : { began }),
         ...(chatSaid === undefined ? {} : { chat: chatSaid }),
         ...(unknownSaid.size === 0 ? {} : { unknown: [...unknownSaid] }),
@@ -2771,8 +2780,12 @@ export function createRunner(options: RunnerOptions): Runner {
       await endsAtWork(target, atWork, atWork.ended);
     }
     // What was named as standing in the conversation was taken by this session's product: a
-    // session begun after is said it whole (ADR-0166).
-    above.clear();
+    // session begun after is said it whole (ADR-0166). Not under a desk away (ADR-0384): a
+    // turn began with it where the product works, and the session after goes on in that
+    // conversation by its name, so it is named there too, and never said a second time.
+    if (!away) {
+      above.clear();
+    }
     // What the product was handed and never took is sent again, by the console where the
     // runner itself ends and by the runner where the product had not started; else it is on
     // the record as never read.
@@ -4586,8 +4599,9 @@ export function createRunner(options: RunnerOptions): Runner {
           return;
         }
         // The agent is done with all it was handed: nothing of it is owed a second saying.
+        const named = above.size > 0;
         above.clear();
-        if (limited !== undefined) {
+        if (limited !== undefined || named) {
           // The turn the runner's own try began completed: whatever stopped the agent is over.
           limited = undefined;
           await persist();
@@ -4702,6 +4716,28 @@ export function createRunner(options: RunnerOptions): Runner {
             owed.delete(signal.number);
           }
           pending = [...again, ...pending];
+          // Under a desk away, what a turn began with and the agent never answered is not left
+          // undone in silence (ADR-0384): kept for the agent to come back to, as after a usage
+          // limit, and named as standing above where its driver vouches that it stands there.
+          const unanswered =
+            away && driver.can.holdsTaken === true && unread > 0
+              ? target.taken
+                  .slice(-unread)
+                  .flat()
+                  .filter((signal) => !target.summarized.has(signal.number))
+              : [];
+          if (unanswered.length > 0) {
+            for (const signal of unanswered) {
+              above.add(signal.number);
+            }
+            pending = [
+              ...unanswered.filter(
+                (signal) => !pending.some((one) => one.number === signal.number),
+              ),
+              ...pending,
+            ].sort((one, other) => one.number - other.number);
+            target.taken = [];
+          }
           // Sent again, and on the record when it is taken then.
           target.handed = [];
           // What was let go is on the record as that, and is delivered: it is sent no more.
@@ -5944,6 +5980,16 @@ export function createRunner(options: RunnerOptions): Runner {
       // again would otherwise read on from after them.
       for (const number of kept?.kept ?? []) {
         reread.add(number);
+      }
+      // Of those, what the conversation kept holds already, under a desk away (ADR-0384): a
+      // turn began with it there, so it is named as standing above, and its words are said
+      // no second time by this runner either.
+      if (away && holdsHanded()) {
+        for (const number of kept?.above ?? []) {
+          if (reread.has(number)) {
+            above.add(number);
+          }
+        }
       }
       for (const what of (kept?.unknown ?? []).slice(-MAX_UNKNOWN_SAID)) {
         unknownSaid.add(what);

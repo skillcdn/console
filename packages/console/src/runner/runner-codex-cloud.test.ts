@@ -232,6 +232,155 @@ describe.concurrent("a message whose turn began, under the codex-cloud driver", 
   });
 });
 
+// A turn that began holds what it was handed, whatever ended it before the agent answered: the
+// driver prints nothing of what the agent ran there, so no answer is not nothing done
+// (ADR-0384). The signal is kept for the agent to come back to, and named as standing above:
+// its words are in no later call, of this session, of one begun after, or of a runner started
+// after. The limit's words and the sign-in's are invented: neither was seen of the real command.
+describe.concurrent("a message whose turn began and was never answered, under the codex-cloud driver", () => {
+  const LIMIT = "You've hit your usage limit. Try again later.";
+  const ABOVE = "above in this conversation, handed to you before and not said again: #1";
+
+  it("is named and not said again after the usage limit, in the session a supervisor's restart begins", async ({
+    setup,
+  }) => {
+    const { world, driver, calls, turns } = cloud();
+    world.next({ fails: LIMIT });
+    const made = setup({
+      ships: driver,
+      config: { driver: "codex-cloud" },
+      coolDownMs: 60_000,
+      maxCoolDownMs: 60_000,
+    });
+    made.console.signal({ text: "DEPLOY-A" });
+    await until("the limit to be said", () => made.console.lines("limit_reached").length === 1);
+    made.console.signal({ kind: "restart", text: "" });
+    await until("a second call", () => calls().length === 2);
+    await turnsOver(made, 1);
+    const [thread] = [...world.threads.values()];
+    expect(calls()[1]?.args.slice(2, 4)).toEqual(["resume", thread?.id]);
+    expect(calls()[1]?.input).toContain(ABOVE);
+    expect(times(turns(), "DEPLOY-A")).toBe(1);
+  });
+
+  it("is named and not said again after the usage limit, by a runner started after", async ({
+    setup,
+  }) => {
+    const first = cloud();
+    first.world.next({ fails: LIMIT });
+    const one = setup({
+      ships: first.driver,
+      config: { driver: "codex-cloud" },
+      coolDownMs: 60_000,
+      maxCoolDownMs: 60_000,
+    });
+    one.console.signal({ text: "DEPLOY-A" });
+    await until("the limit to be said", () => one.console.lines("limit_reached").length === 1);
+    one.runner.stop();
+    await one.done;
+    const kept = runnerStateOf(JSON.stringify(one.saved.at(-1)));
+    expect(kept).toMatchObject({ kept: [1], above: [1] });
+    // The limit is over by the time the next runner starts: it brings the agent back at once.
+    const next = cloud({}, first.world);
+    const two = setup({
+      ships: next.driver,
+      config: { driver: "codex-cloud" },
+      coolDownMs: 20,
+      state: {
+        ...kept,
+        delivered: 1,
+        conversation: kept?.conversation,
+        limited: { since: Date.now() - 1000, until: Date.now() - 10 },
+      },
+      before: (at: FakeConsole) => {
+        at.says.delivered = 1;
+        at.signal({ text: "DEPLOY-A" });
+      },
+    });
+    await until("a call of the runner after", () => first.calls().length === 2);
+    await turnsOver(two, 1);
+    const [thread] = [...first.world.threads.values()];
+    expect(first.calls()[1]?.args.slice(2, 4)).toEqual(["resume", thread?.id]);
+    expect(first.calls()[1]?.input).toContain(ABOVE);
+    expect(times(first.turns(), "DEPLOY-A")).toBe(1);
+  });
+
+  it("is said whole in a conversation begun since, by a runner started between that one's thread and its turn", async ({
+    setup,
+  }) => {
+    const first = cloud();
+    // The limit in the first thread; then a reset, and a call that opens a second and says no more.
+    first.world.next({ fails: LIMIT }, { opens: true });
+    const one = setup({
+      ships: first.driver,
+      config: { driver: "codex-cloud" },
+      coolDownMs: 60_000,
+      maxCoolDownMs: 60_000,
+    });
+    one.console.signal({ text: "DEPLOY-A" });
+    await until("the limit to be said", () => one.console.lines("limit_reached").length === 1);
+    one.console.signal({ kind: "reset", text: "Anew." });
+    await until("the second thread to be kept", () => {
+      const [, second] = [...first.world.threads.values()];
+      return second !== undefined && one.saved.at(-1)?.conversation === second.id;
+    });
+    // The runner is gone here, as with its machine: the state stands as it was last written.
+    const kept = runnerStateOf(JSON.stringify(one.saved.at(-1)));
+    expect(kept?.above).toBeUndefined();
+    const next = cloud({}, first.world);
+    setup({
+      ships: next.driver,
+      config: { driver: "codex-cloud" },
+      coolDownMs: 20,
+      state: kept,
+      before: (at: FakeConsole) => {
+        at.says.delivered = kept?.delivered ?? 0;
+        at.signal({ text: "DEPLOY-A" });
+        at.signal({ kind: "reset", text: "Anew." });
+      },
+    });
+    await until("a call of the runner after", () => first.calls().length === 3);
+    // The thread begun since holds nothing of it: named as standing there, it would be in no turn.
+    expect(first.calls()[2]?.input).toContain("DEPLOY-A");
+    expect(first.calls()[2]?.input).not.toContain(ABOVE);
+  });
+
+  it("is named with the next message after its turn failed for the sign-in, which the cool-down's end brings by itself", async ({
+    setup,
+  }) => {
+    const { world, driver, calls, turns } = cloud();
+    world.next({ fails: "unexpected status 401 Unauthorized" });
+    const made = setup({ ships: driver, config: { driver: "codex-cloud" }, coolDownMs: 20 });
+    made.console.signal({ text: "DEPLOY-A" });
+    await until("a second call, by itself", () => calls().length === 2);
+    await turnsOver(made, 1);
+    expect(calls()[1]?.input).toContain(ABOVE);
+    expect(times(turns(), "DEPLOY-A")).toBe(1);
+    // And a runner started meanwhile would have known as much.
+    expect(made.saved.some((state) => state.above?.includes(1) === true)).toBe(true);
+  });
+
+  it("is named after its turn failed for the sign-in, in the session a supervisor's restart begins", async ({
+    setup,
+  }) => {
+    const { world, driver, calls, turns } = cloud();
+    world.next({ fails: "unexpected status 401 Unauthorized" });
+    const made = setup({
+      ships: driver,
+      config: { driver: "codex-cloud" },
+      coolDownMs: 60_000,
+      maxCoolDownMs: 60_000,
+    });
+    made.console.signal({ text: "DEPLOY-A" });
+    await until("the session to end", () => made.console.ended.length === 1);
+    made.console.signal({ kind: "restart", text: "" });
+    await until("a second call", () => calls().length === 2);
+    await turnsOver(made, 1);
+    expect(calls()[1]?.input).toContain(ABOVE);
+    expect(times(turns(), "DEPLOY-A")).toBe(1);
+  });
+});
+
 // What a cut had been handed is kept so that the agent is told it stands above, or is handed
 // it again (ADR-0321). A signal of which nothing tells is neither's (ADR-0384): it is named
 // as in doubt, and no word of the runner's says more of it.

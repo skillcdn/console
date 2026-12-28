@@ -163,6 +163,7 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
   const driver = "driver" in json ? json.driver : undefined;
   const limited = "limited" in json ? json.limited : undefined;
   const kept: unknown = "kept" in json ? json.kept : undefined;
+  const above: unknown = "above" in json ? json.above : undefined;
   const began: unknown = "began" in json ? json.began : undefined;
   const chat: unknown = "chat" in json ? json.chat : undefined;
   const unknown: unknown = "unknown" in json ? json.unknown : undefined;
@@ -214,6 +215,15 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
     ...(Array.isArray(kept)
       ? {
           kept: kept
+            .filter((number): number is number => momentOf(number) !== undefined)
+            .slice(0, 50),
+        }
+      : {}),
+    // Of those, the ones the conversation kept holds already (ADR-0384): named to the agent,
+    // and said no second time.
+    ...(Array.isArray(above)
+      ? {
+          above: above
             .filter((number): number is number => momentOf(number) !== undefined)
             .slice(0, 50),
         }

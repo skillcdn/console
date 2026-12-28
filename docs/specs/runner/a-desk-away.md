@@ -41,6 +41,21 @@ One the product is not handed, for its kind or for a file its driver could not w
 - Each of these names a command of `console`, which the agent runs where it works: the command is installed there and signed in as the account.
   The runner sees neither from its machine, and says nothing of it: a setup says it once ([the `codex-cloud` driver](the-codex-cloud-driver.md#signing-in-and-setting-a-machine-up)).
 
+## A message a turn began with
+
+A driver there says `taken` when the product says that a turn began with a message, and prints nothing of what the agent ran in that turn: no answer is not nothing done.
+What a turn began with is never handed over whole a second time by the runner, whatever ended the turn before the agent answered ([ADR-0384](../../adr/agent-sessions.md)).
+
+- At a usage limit ([a-usage-limit.md](a-usage-limit.md)), and where the turn failed for the product's sign-in, the signal is kept for the agent to come back to, and the message that brings it back names it and does not say it:
+  `[console k3f9a2 · above in this conversation, handed to you before and not said again: #8812 (console agent signals me reads them)]`.
+  After a sign-in that failed, that message comes by itself at the end of the runner's cool-down, or at a supervisor's word, as after any product that could not go on.
+- It is named so in the session it was taken in, in one a supervisor's `restart` begins, and under a runner started after:
+  which of the signals the runner keeps stand in the conversation is written in `work/runner-state.json` (`above`), and read only by a runner that goes on in that conversation.
+- Where a later message was refused, by a product that did not start or was not signed in, only what the driver still held is the runner's to send again.
+- It is said whole again only where the conversation holds it no more: one let go at a reset or with a new day, one the driver began in place of a thread its provider has no more (`anew`), one the product put in fewer words.
+
+A thread its provider has no more is found by the call that carries the message, which was written before: that one message names a signal the new thread does not hold, and the command in its line reads it.
+
 ## A message the product may have taken
 
 A driver that hands a message over in a call of its own may lose the call before the product says that a turn began with it.
@@ -100,6 +115,8 @@ What a runner leaves undone is done where the agent works, and the desk says how
   the question of the sign-in's end, the word of that end and the secret that carries no day in `runner-product.test.ts`;
   a newer command, a command too old and a `runner.json` that does not read in `runner-update.test.ts`;
   a process that passed a day and the machine that slept in `runner-machine.test.ts`; the long words of an update in `runner-changelog.test.ts`.
+- Of a message a turn began with, in `runner-codex-cloud.test.ts`, over the `codex-cloud` driver and its stand-in: named and not said again after a usage limit and after a sign-in that failed in the turn, in the session a `restart` begins and under a runner started after; said whole in a conversation begun since.
+  The words of a usage limit and of a sign-in that ran out are invented: neither was seen of a real product that works away.
 - Of an unknown outcome, in `runner-away.test.ts`: on the record, delivered, kept across a restart, named once and owed until taken, as ranges however many;
   taken out of what was sent and of what the agent is at work with; the cool-down, which a supervisor's word does not wait for; the runner's own word owed again.
   Under the `codex-cloud` stand-in, in `runner-codex-cloud.test.ts`: taken out of what a cut had been handed, and said by a session that was ended between the thread and the turn.

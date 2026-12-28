@@ -79,6 +79,7 @@ const EVERY: Whole<RunnerState> = {
   driver: "claude",
   limited: { since: 1_762_800_000_000, until: 1_762_803_600_000 },
   kept: [2, 3],
+  above: [2],
   began: 1_762_700_000_000,
   chat: 1_762_710_000_000,
   unknown: ['a line of the kind "tool_stream"'],
@@ -144,6 +145,10 @@ describe("what the runner kept between its own restarts, as its file says it", (
         [{ since: "soon", until: 9 }, undefined],
       ],
       kept: [
+        ["2", undefined],
+        [["2", -1, 3], [3]],
+      ],
+      above: [
         ["2", undefined],
         [["2", -1, 3], [3]],
       ],
