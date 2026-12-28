@@ -668,38 +668,102 @@ describe.concurrent("the model a thread was begun with, under the codex-cloud dr
 // A call that prints nothing and does not end holds nothing up for ever (ADR-0382): an
 // interrupt ends it, which the record says, and what it was handed is the runner's again.
 describe.concurrent("a call that names no thread, under the codex-cloud driver", () => {
-  it("is ended at a supervisor's interrupt, said on the record, and its signal handed over again", async ({
-    setup,
-  }) => {
-    const world = codexCloud({ environments: [ENVIRONMENT] });
-    let silent = true;
-    const { driver, calls } = cloud(
+  /** A driver whose n-th call of a turn opens and says nothing, as the real one does for half a minute. */
+  const slowAt = (nth: number, world = codexCloud({ environments: [ENVIRONMENT] })) => {
+    let turn = 0;
+    return cloud(
       {
-        // The first call of a turn is answered by nothing; the ones after as the command answers.
         spawn: (command, args, options) => {
           const child = world.spawn(command, args, options);
-          if (args[0] !== "exec" || !silent) {
+          if (args[0] !== "exec") {
             return child;
           }
-          silent = false;
-          return { ...child, end: () => undefined };
+          turn += 1;
+          return turn === nth ? { ...child, end: () => undefined } : child;
         },
       },
       world,
     );
-    const made = setup({ ships: driver, config: { driver: "codex-cloud" }, coolDownMs: 20 });
+  };
+
+  it("is ended at a supervisor's interrupt, and hands over at once what it carried, the supervisor's words first", async ({
+    setup,
+  }) => {
+    const { driver, calls, turns } = slowAt(1);
+    // A cool-down no test waits out: nothing here is left to one.
+    const made = setup({
+      ships: driver,
+      config: { driver: "codex-cloud" },
+      coolDownMs: 600_000,
+      maxCoolDownMs: 600_000,
+    });
     made.console.signal({ text: "Deploy it." });
     await until("the call", () => calls().length === 1);
-    made.console.signal({ kind: "interrupt", text: "Stop." });
-    await until("the line", () =>
-      made.console.record().some((line) => line.includes("ended at an interrupt")),
-    );
-    expect(calls()[0]?.child.killed).toEqual(["SIGTERM"]);
-    expect(made.console.lines("outcome_unknown")).toEqual([]);
-    // Nothing was sent, so nothing is counted: both are handed over after the cool-down.
+    made.console.signal({ kind: "interrupt", text: "Not that one: deploy the other." });
     await until("both to be taken", () => made.saved.at(-1)?.delivered === 2);
-    expect(calls()[1]?.input).toContain("Deploy it.");
-    expect(calls()[1]?.input).toContain("Stop.");
+    await made.console.turnOver();
+    expect(calls()).toHaveLength(2);
+    expect(calls()[0]?.child.killed).toEqual(["SIGTERM"]);
+    const words = calls()[1]?.input ?? "";
+    expect(words.indexOf("Not that one: deploy the other.")).toBeGreaterThan(-1);
+    expect(words.indexOf("Deploy it.")).toBeGreaterThan(
+      words.indexOf("Not that one: deploy the other."),
+    );
+    expect(times(turns(), "Deploy it.")).toBe(1);
+    // The record says what was done, in true words: the runner ended the call, the product
+    // refused nothing, and nothing of its version is guessed at.
+    expect(made.console.lines("call_interrupted")).toHaveLength(1);
+    expect(made.console.record().join("\n")).toContain("ended at an interrupt");
+    expect(made.console.lines("turn_refused")).toEqual([]);
+    expect(made.console.lines("version_untried")).toEqual([]);
+    expect(made.console.lines("outcome_unknown")).toEqual([]);
+    // One session, which never stood as failed.
+    expect(made.console.ended).toEqual([]);
+    expect(made.console.beats.some((beat) => beat.state === "failed")).toBe(false);
+  });
+
+  it("says nothing of the product's version where one that was not tried is interrupted so", async ({
+    setup,
+  }) => {
+    const at = slowAt(1);
+    const driver: Driver = { ...at.driver, product: { ...at.driver.product, tried: ["0.1.0"] } };
+    const made = setup({ ships: driver, config: { driver: "codex-cloud" }, coolDownMs: 600_000 });
+    made.console.signal({ text: "Deploy it." });
+    await until("the call", () => at.calls().length === 1);
+    made.console.signal({ kind: "interrupt", text: "Stop." });
+    await until("both to be taken", () => made.saved.at(-1)?.delivered === 2);
+    await made.console.turnOver();
+    expect(made.console.lines("call_interrupted")).toHaveLength(1);
+    expect(made.console.lines("version_untried")).toEqual([]);
+    expect(made.console.beats.some((beat) => beat.state === "failed")).toBe(false);
+  });
+
+  it("keeps a signal the runner's where the one more try a reset gave it is ended at an interrupt", async ({
+    setup,
+  }) => {
+    const world = codexCloud({ environments: [ENVIRONMENT] });
+    // The first call is refused, and the second, the try the reset gives, opens slowly.
+    const { driver, calls, turns } = slowAt(2, world);
+    world.next({ refuses: "Error: thread/start failed: gRPC failed: RpcStatus { code: 14, .. }" });
+    const made = setup({
+      ships: driver,
+      config: { driver: "codex-cloud" },
+      coolDownMs: 600_000,
+      maxCoolDownMs: 600_000,
+    });
+    made.console.signal({ text: "DEPLOY-A" });
+    await until("the refusal", () => made.console.ended.length === 1);
+    made.console.signal({ kind: "reset", text: "" });
+    await until("the try the reset gives", () => calls().length === 2);
+    made.console.signal({ kind: "interrupt", text: "WAIT-C" });
+    await until("a third call", () => calls().length === 3);
+    await turnsOver(made, 1);
+    // The runner ended that call itself: the product refused nothing a second time, so the
+    // signal is not let go, and reaches a turn once.
+    expect(made.console.lines("let_go_after_reset")).toEqual([]);
+    expect(calls()[2]?.input).toContain("WAIT-C");
+    expect(calls()[2]?.input).toContain("DEPLOY-A");
+    expect(times(turns(), "DEPLOY-A")).toBe(1);
   });
 });
 

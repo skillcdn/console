@@ -99,9 +99,15 @@ const OVER_MS = 10_000;
  * prints nothing and does not end holds every signal after it, for as long as the runner runs.
  */
 const OPEN_MS = 10 * 60_000;
-/** Why a call was ended that named no thread yet, where someone interrupted: the words of the record. */
+/**
+ * What the record says of a call the driver ended at an interrupt before it named a thread.
+ * The product refused nothing, and is not said to have: the driver ended the call itself.
+ */
 const INTERRUPTED =
-  "The call was ended at an interrupt, before the product named a conversation: nothing was sent.";
+  "The call was ended at an interrupt, before the product named a conversation: nothing was sent, and what it carried is handed over again.";
+/** Why a call was ended that named no thread in the time one is given: the words under the record's line. */
+const NOT_NAMED =
+  "The call named no conversation in the time a call is given for it, and was ended: nothing was sent.";
 /** How many kinds the driver says it has no reading for. */
 const MAX_UNKNOWN = 8;
 /**
@@ -191,6 +197,11 @@ type Outcome =
   | "active"
   /** The provider has the thread no more: a new one begins, with the same message. */
   | "anew"
+  /**
+   * The driver ended the call at an interrupt before it named a thread: nothing was sent and
+   * the product refused nothing, so what it carried is handed over again at once, with what waits.
+   */
+  | "interrupted"
   /** The session cannot go on, and said why. */
   | "ended"
   /** The session is being stopped. */
@@ -271,8 +282,8 @@ function sessionOf(
   /** The call under way, and whether the product said in it that a turn began. */
   let child: Child | undefined;
   let began = false;
-  /** Ends the call under way as one that named no thread, with why: nothing where it named one, or none is under way. */
-  let giveUp: ((why: string) => void) | undefined;
+  /** Ends the call under way as one that named no thread, at an interrupt or once its time is over: nothing where it named one, or none is under way. */
+  let giveUp: ((why: "interrupt" | "time") => void) | undefined;
   /** Whether the session is over, and whether it was told to end. */
   let over = false;
   let stopping = false;
@@ -609,8 +620,8 @@ function sessionOf(
     // A call that names no thread sent nothing, and is the driver's to end: once the time it
     // is given for that is over, or at an interrupt. One that named its thread is left alone,
     // whatever its turn takes.
-    let gaveUp: string | undefined;
-    const abandon = (why: string): void => {
+    let gaveUp: "interrupt" | "time" | undefined;
+    const abandon = (why: "interrupt" | "time"): void => {
       if (gaveUp === undefined && !turn.opened && child === mine) {
         gaveUp = why;
         void endCall(mine);
@@ -619,9 +630,7 @@ function sessionOf(
     giveUp = abandon;
     void Promise.race([mine.exited, host.wait(host.openMs)]).then((how) => {
       if (how === "timeout") {
-        abandon(
-          "The call named no conversation in the time a call is given for it, and was ended: nothing was sent.",
-        );
+        abandon("time");
       }
     });
     // The words on its standard input, and nothing after them: the turn begins when it closes.
@@ -703,10 +712,18 @@ function sessionOf(
       end("crashed");
       return "ended";
     }
+    if (gaveUp === "interrupt" && !turn.opened) {
+      // Ended here at an interrupt, before it named a thread: nothing was sent, and the
+      // product refused nothing. Said as that, and handed over again at once: no cool-down is
+      // the runner's to wait out, and a try a reset gave is not used up.
+      emit(lineEvent("call_interrupted", INTERRUPTED));
+      return "interrupted";
+    }
     if (gaveUp !== undefined && !turn.opened) {
-      // Ended here before it named a thread: nothing was sent, and the runner sends it again.
+      // It named no thread in the time one is given: nothing was sent, and the runner sends
+      // it again after its cool-down, as after a product that did not answer.
       return cannot(
-        errorLine("turn_refused", withWhy("The product refused the turn.", gaveUp)),
+        errorLine("turn_refused", withWhy("The product refused the turn.", NOT_NAMED)),
         "start",
       );
     }
@@ -788,8 +805,18 @@ function sessionOf(
         goesOnSaid = false;
         for (let tries = 0; ; tries += 1) {
           let outcome = await call(messages);
-          if (outcome === "anew") {
-            // Once: the call that begins a thread names none to go on with.
+          while ((outcome === "anew" || outcome === "interrupted") && !over && !stopping) {
+            if (outcome === "interrupted") {
+              // Handed over again at once with what waits: the words of whoever stopped the
+              // call first, as an interrupt's are read, then what it carried, then the rest.
+              const more = waiting.splice(0);
+              messages = [
+                ...more.filter((message) => message.priority === "now"),
+                ...messages,
+                ...more.filter((message) => message.priority !== "now"),
+              ];
+            }
+            // After `anew`, once: the call that begins a thread names none to go on with.
             outcome = await call(messages);
           }
           if (outcome !== "active") {
@@ -848,8 +875,8 @@ function sessionOf(
       waiting.push(message);
       if (message.priority === "now") {
         // A message to stop for, while a call names no thread yet: that call has sent nothing,
-        // and is ended as at an interrupt. What it carried and this message are the runner's again.
-        giveUp?.(INTERRUPTED);
+        // and is ended as at an interrupt. This message goes with what it carried, ahead of it.
+        giveUp?.("interrupt");
       }
       if (message.priority === "now" && child !== undefined && began && !goesOnSaid) {
         // Nothing here stops a turn there: said once, and the message is the next turn's.
@@ -867,8 +894,9 @@ function sessionOf(
       }
     },
     async interrupt() {
-      // A call that named no thread yet has sent nothing: it is ended, and the record says so.
-      giveUp?.(INTERRUPTED);
+      // A call that named no thread yet has sent nothing: it is ended, the record says so,
+      // and what it carried is handed over again.
+      giveUp?.("interrupt");
       if (child !== undefined && began && !goesOnSaid) {
         goesOnSaid = true;
         emit(

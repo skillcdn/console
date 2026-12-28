@@ -150,6 +150,7 @@ const SENTENCES: Readonly<
   turn_waits: (_, words) => words.turn_waits,
   turn_goes_on: (facts, words) =>
     facts.not("seen") ? words.turn_goes_on_unseen : words.turn_goes_on,
+  call_interrupted: (_, words) => words.call_interrupted,
   model_kept: (facts, words) => withAll([facts.word("model")], words.model_kept),
   session_kept: (_, words) => words.session_kept,
   turn_unheard: (_, words) => words.turn_unheard,

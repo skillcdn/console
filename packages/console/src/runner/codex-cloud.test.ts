@@ -3,6 +3,7 @@ import { runnerLine } from "../components/runner-line.js";
 import { KOREAN } from "../i18n/index.js";
 import { cloudArguments, createCodexCloudDriver } from "./codex-cloud.js";
 import type { DriverHost, Scratch } from "./registry.js";
+import { fakeChild } from "./testing/child.js";
 import { CLOUD_REFUSALS, type CloudTurn, codexCloud } from "./testing/codex-cloud.js";
 import type { DriverEvent, DriverMessage, DriverSession, Picture, StartOptions } from "./types.js";
 
@@ -34,6 +35,7 @@ const DESK = "/home/mira/desk";
 const FOLDER = "/tmp/console-runner-a1";
 const ENVIRONMENT = "env-desk-1";
 const PNG = new Uint8Array([137, 80, 78, 71]);
+const THREAD = "0199c4d8-0000-7000-8000-00000000aaaa";
 /** What every call ends with, before the dash that stands for the words on its standard input. */
 const READS = ["--json", "--skip-git-repo-check"];
 
@@ -1016,11 +1018,16 @@ describe("the codex-cloud driver", () => {
   });
 
   describe("a call that names no thread", () => {
-    /** The stand-in's command, which never answers a call of a turn: it prints nothing and does not end. */
-    const silent = (world: World): DriverHost["spawn"] => {
+    /** The stand-in's command, which never answers a call of a turn, or the first so many: it prints nothing and does not end. */
+    const silent = (world: World, turns = Number.POSITIVE_INFINITY): DriverHost["spawn"] => {
+      let turn = 0;
       return (command, args, options) => {
         const child = world.spawn(command, args, options);
-        return args[0] === "exec" ? { ...child, end: () => undefined } : child;
+        if (args[0] !== "exec") {
+          return child;
+        }
+        turn += 1;
+        return turn <= turns ? { ...child, end: () => undefined } : child;
       };
     };
 
@@ -1047,36 +1054,95 @@ describe("the codex-cloud driver", () => {
     });
 
     it.each([
-      ["an interrupt", (session: DriverSession) => session.interrupt()],
+      ["an interrupt", (session: DriverSession) => session.interrupt(), ["One."]],
       [
         "a message to stop for",
         (session: DriverSession) => session.send(message("Stop.", { priority: "now" })),
+        ["Stop.", "One."],
       ],
     ] as const)(
-      "is ended at %s, which is said, and its message is the runner's again",
-      async (_name, interrupts) => {
+      "is ended at %s, which is said in true words, and hands over at once what it carried, in the same session",
+      async (_name, interrupts, words) => {
         const world = codexCloud({ environments: [ENVIRONMENT] });
-        const { session, events, read, lines, count, calls } = started({
+        const { session, events, lines, count, calls } = started({
           on: world,
-          host: { spawn: silent(world) },
+          host: { spawn: silent(world, 1) },
         });
         await session.send(message("One."));
         await until("the call", () => calls().length === 1);
         await interrupts(session);
-        await read;
-        expect(calls()).toHaveLength(1);
+        await until("the turn's end", () => count("turn_completed") === 1);
+        expect(calls()).toHaveLength(2);
         expect(calls()[0]?.child.killed).toEqual(["SIGTERM"]);
-        expect(lines()).toEqual(["turn_refused"]);
+        // Ended here, and refused by nobody: the product is not said to have refused a turn,
+        // nothing asks a cool-down of the runner, and the session goes on.
+        expect(lines()).toEqual(["call_interrupted", "started"]);
         expect(events).toContainEqual(
           expect.objectContaining({
-            kind: "error",
+            kind: "status",
             text: expect.stringContaining(
               "ended at an interrupt, before the product named a conversation",
             ),
           }),
         );
+        expect(count("cannot_go_on")).toBe(0);
+        expect(count("ended")).toBe(0);
         expect(count("outcome_unknown")).toBe(0);
-        expect(events).toContainEqual({ type: "cannot_go_on", state: "failed", reason: "start" });
+        // The words of whoever stopped it first, then what the call carried.
+        expect(calls()[1]?.input).toBe(words.join("\n\n"));
+        expect(count("taken")).toBe(words.length);
+      },
+    );
+
+    // The product prints the thread before it asks for a turn, and a call that is asked to end
+    // may print it as it ends: from then on the message may have been sent (ADR-0384).
+    it.each([
+      ["its thread", [{ type: "thread.started", thread_id: THREAD }], "outcome_unknown"],
+      [
+        "its thread and its turn",
+        [{ type: "thread.started", thread_id: THREAD }, { type: "turn.started" }],
+        "ended",
+      ],
+      [
+        "a whole turn",
+        [
+          { type: "thread.started", thread_id: THREAD },
+          { type: "turn.started" },
+          { type: "turn.completed", usage: {} },
+        ],
+        "turn_completed",
+      ],
+    ] as const)(
+      "is never sent again where the call that was given up on printed %s as it ended",
+      async (_name, printed, then) => {
+        const world = codexCloud({ environments: [ENVIRONMENT] });
+        const turns: ReturnType<typeof fakeChild>[] = [];
+        const spawn: DriverHost["spawn"] = (command, args, options) => {
+          if (args[0] !== "exec") {
+            return world.spawn(command, args, options);
+          }
+          const child = fakeChild({
+            written: () => undefined,
+            closed: () => undefined,
+            // Asked to end, it prints what it had under way, and ends.
+            signalled: (signal) => {
+              child.says(...printed);
+              child.exits(null, signal);
+            },
+          });
+          turns.push(child);
+          return child.child;
+        };
+        const { session, count } = started({ on: world, host: { spawn } });
+        await session.send(message("One."));
+        await until("the call", () => turns.length === 1);
+        await session.interrupt();
+        await until(`the call's end to be heard (${then})`, () => count(then) === 1);
+        for (let turn = 0; turn < 20; turn += 1) {
+          await tick();
+        }
+        expect(turns).toHaveLength(1);
+        expect(count("taken")).toBe(printed.length > 1 ? 1 : 0);
       },
     );
 

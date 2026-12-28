@@ -3044,6 +3044,9 @@ export const en = {
           /** Once nothing here reads it any more. */
           turn_goes_on_unseen:
             "The turn goes on where the product works. What the agent does in the rest of it is missing here.",
+          /** A call the runner itself ended, before the product named a conversation: the product refused nothing. */
+          call_interrupted:
+            "The call was ended at an interrupt, before the product named a conversation. Nothing was sent, and what it carried is handed over again.",
           /** Under a product whose conversation keeps the model it began with. */
           model_kept: (model: string) =>
             `The product keeps the model a conversation began with. ${model} is taken once a new conversation begins.`,

@@ -43,6 +43,7 @@ const ENDS_A_TURN: Readonly<Record<RunnerLine, boolean>> = {
   // A turn where the product works, which the product goes on with whatever is done here.
   turn_waits: false,
   turn_goes_on: false,
+  call_interrupted: false,
   model_kept: false,
   session_kept: false,
   report_cut: false,

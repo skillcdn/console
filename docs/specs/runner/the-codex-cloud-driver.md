@@ -65,7 +65,9 @@ Read as the third, every signal of a desk whose `runner.json` names an environme
 - **The call names no thread.**
   A call that has printed no thread ten minutes after it began is ended, and is `The product refused the turn.` with why, `failed` with `start`: nothing was sent, and the runner tries again after its cool-down.
   The real product named a thread 27 to 36 seconds after a call began; a call that prints nothing and does not end was not seen.
-  An interrupt, or a message to stop for, ends such a call the same way, which the record says: what the call carried, and that message, are handed over again after the cool-down.
+  An interrupt, or a message to stop for, ends such a call too, and that is no refusal: the driver ended the call, the product refused nothing, and the record says so in a line of its own (`call_interrupted`).
+  What the call carried is handed over again at once, in the same session, in one call with what waits, the words of whoever stopped it first: no cool-down is waited out, the account does not stand as `failed`, nothing is said of the product's version, and a try that a reset gave is not used up.
+  A call that prints its thread as it is ended is no such call: from the thread on the message may have been sent, and it is never handed over again ([ADR-0384](../../adr/agent-sessions.md)).
   A call that named its thread is left alone, whatever its turn takes.
 - **Nobody is signed in to the product**: `Sign in with ChatGPT and reopen Codex to use Cloud.`, exit code 1, is `failed` with `sign_in`, said with the product's words.
   So is what the `codex` driver reads as a sign-in that ran out, before a turn or as a turn's failure; that was not seen here.

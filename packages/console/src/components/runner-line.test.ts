@@ -109,6 +109,9 @@ const WRITTEN: Readonly<Record<RunnerLine, readonly (readonly [Data, string, str
     [{}, "여기서는 멈출 수 없습니다", "nothing here stops one"],
     [{ seen: false }, "여기에 보이지 않습니다", "is missing here"],
   ],
+  call_interrupted: [
+    [{}, "호출에 담겼던 메시지는 다시 전달됩니다", "what it carried is handed over again"],
+  ],
   model_kept: [[{ model: "gpt-6-sol" }, "새 대화가 시작되면", "once a new conversation begins"]],
   session_kept: [[{}, "제품 페이지에서 정합니다", "chosen at the product's page, not from here"]],
   turn_unheard: [[{}, "더 기다리지 않습니다", "it is waited for no longer"]],
