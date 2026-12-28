@@ -1,11 +1,46 @@
 // What the check of invisible characters refuses and what it lets stand. Every character under
 // test is made from its number, so that this file holds none of them itself.
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import process from "node:process";
 import { test } from "node:test";
-// biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
-import { allowedIn, findingsOf, nameOf, unseenKind } from "./check-text-safety.mjs";
+import { fileURLToPath } from "node:url";
+import {
+  allowedIn,
+  findingsOf,
+  nameFindingsOf,
+  nameOf,
+  shownName,
+  unseenKind,
+  // biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
+} from "./check-text-safety.mjs";
 
 const of = (...codePoints) => String.fromCodePoint(...codePoints);
+const SCRIPT = fileURLToPath(new URL("./check-text-safety.mjs", import.meta.url));
+
+/** A folder of git's with these files in it, none of them tracked yet; removed by who made it. */
+function folderOf(files) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "text-safety-")));
+  execFileSync("git", ["init", "--quiet"], { cwd: root });
+  for (const [name, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, name)), { recursive: true });
+    writeFileSync(join(root, name), content);
+  }
+  return root;
+}
+/** The check itself, run as `pnpm check` runs it, in a folder: its exit code and what it wrote. */
+function checkOf(files, before = () => {}) {
+  const root = folderOf(files);
+  try {
+    before(root);
+    return spawnSync(process.execPath, [SCRIPT], { cwd: root, encoding: "utf8" });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
 
 test("lets stand what a reader sees", () => {
   const seen = [
@@ -39,8 +74,12 @@ test("refuses every kind of character a reader does not see", () => {
     [0x115f, "a filler that shows nothing"],
     [0x1160, "a filler that shows nothing"],
     [0x17b4, "a filler that shows nothing"],
+    [0x17b5, "a filler that shows nothing"],
     [0x180b, "a variation selector"],
+    [0x180c, "a variation selector"],
+    [0x180d, "a variation selector"],
     [0x180e, "a format character"],
+    [0x180f, "a variation selector"],
     [0x200b, "a zero-width character"],
     [0x200c, "a zero-width character"],
     [0x200d, "a zero-width character"],
@@ -65,6 +104,8 @@ test("refuses every kind of character a reader does not see", () => {
     [0xfe0f, "a variation selector"],
     [0xfeff, "a byte order mark"],
     [0xffa0, "a filler that shows nothing"],
+    [0xfff0, "a character set aside to show nothing"],
+    [0xfff8, "a character set aside to show nothing"],
     [0xfff9, "a format character"],
     [0xfffb, "a format character"],
     [0xfffd, "what bytes that are no UTF-8 are read as"],
@@ -74,8 +115,12 @@ test("refuses every kind of character a reader does not see", () => {
     [0xe0001, "a tag character"],
     [0xe0041, "a tag character"],
     [0xe007f, "a tag character"],
+    [0xe0080, "a character set aside to show nothing"],
+    [0xe00ff, "a character set aside to show nothing"],
     [0xe0100, "a variation selector"],
     [0xe01ef, "a variation selector"],
+    [0xe01f0, "a character set aside to show nothing"],
+    [0xe0fff, "a character set aside to show nothing"],
   ];
   for (const [codePoint, kind] of unseen) {
     assert.equal(unseenKind(codePoint), kind, nameOf(codePoint));
@@ -85,6 +130,19 @@ test("refuses every kind of character a reader does not see", () => {
       nameOf(codePoint),
     );
   }
+});
+
+test("refuses every character Unicode has a reader leave out, assigned yet or not", () => {
+  // Every code point there is, so that a range between two that are refused is refused too.
+  const leftOut = /\p{Default_Ignorable_Code_Point}|\p{Cf}/u;
+  const passed = [];
+  for (let codePoint = 0; codePoint <= 0x10ffff; codePoint += 1) {
+    if (codePoint >= 0xd800 && codePoint <= 0xdfff) continue;
+    if (leftOut.test(of(codePoint)) && unseenKind(codePoint) === undefined) {
+      passed.push(nameOf(codePoint));
+    }
+  }
+  assert.deepEqual(passed, []);
 });
 
 test("lets a tab, a line feed and a carriage return stand, and nothing else below a space", () => {
@@ -161,4 +219,82 @@ test("lets a released changelog keep the selector it was written with, and nothi
   ]) {
     assert.equal(allowedIn(file).size, 0, file);
   }
+});
+
+test("reads a file's name as it reads a text, and writes it so that the character shows", () => {
+  assert.deepEqual(nameFindingsOf("docs/a-page.md"), []);
+  assert.deepEqual(nameFindingsOf("docs/한국어 문서.md"), []);
+  const name = `docs/a${of(0x200b)}b.md`;
+  assert.deepEqual(nameFindingsOf(name), [{ codePoint: 0x200b, kind: "a zero-width character" }]);
+  assert.equal(shownName(name), "docs/a<U+200B>b.md");
+  // What ends a line in a text is seen there; in a name it is not.
+  assert.deepEqual(
+    nameFindingsOf("a\tb\nc").map(({ codePoint }) => codePoint),
+    [0x09, 0x0a],
+  );
+  assert.equal(shownName("a\tb"), "a<U+0009>b");
+  // No file may hold one in its name: what stands in a released changelog stands in its text.
+  assert.equal(nameFindingsOf(`packages/console/CHANGELOG${of(0xfe0f)}.md`).length, 1);
+});
+
+test("the check itself passes a folder that is clean, and counts the texts it read", () => {
+  const run = checkOf({
+    "README.md": "# A page\n",
+    "src/a.ts": 'const sign = "\\ufe0f";\n',
+    "docs/한국어.md": "한국어 문서\r\n",
+    // Bytes that are no text are not read: a picture holds every byte there is.
+    "docs/picture.png": Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x1b, 0xef, 0xb8, 0x8f]),
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /^text safety: 3 files clean\n$/);
+});
+
+test("the check itself fails for one character in a new file, and names the file and the line", () => {
+  // Not tracked yet: caught before the commit that would make it so.
+  const fresh = checkOf({
+    "README.md": "# A page\n",
+    "docs/page.md": `one\ntwo ${of(0x1f6e0, 0xfe0f)}\n`,
+  });
+  assert.equal(fresh.status, 1);
+  assert.match(fresh.stderr, /^ {2}docs\/page\.md:2: U\+FE0F, a variation selector$/m);
+  assert.equal(fresh.stdout, "");
+  // Tracked: the same.
+  const tracked = checkOf({ "skills/a/SKILL.md": `a joiner ${of(0x200d)}\n` }, (root) =>
+    execFileSync("git", ["add", "--all"], { cwd: root }),
+  );
+  assert.equal(tracked.status, 1);
+  assert.match(tracked.stderr, /^ {2}skills\/a\/SKILL\.md:1: U\+200D, a zero-width character$/m);
+});
+
+test("the check itself reads names, of a file whose bytes are no text too", () => {
+  const text = checkOf({ [`docs/a${of(0x200b)}b.md`]: "a clean page\n" });
+  assert.equal(text.status, 1);
+  assert.match(
+    text.stderr,
+    /^ {2}docs\/a<U\+200B>b\.md: its name holds U\+200B, a zero-width character$/m,
+  );
+  const picture = checkOf({ [`a${of(0xe0041)}.png`]: Buffer.from([0x89, 0x50, 0x4e, 0x47]) });
+  assert.equal(picture.status, 1);
+  assert.match(picture.stderr, /a<U\+E0041>\.png: its name holds U\+E0041, a tag character/);
+});
+
+test("the check itself passes over what git ignores and what is gone, and keeps the one exception", () => {
+  const ignored = checkOf({
+    ".gitignore": "build/\n",
+    "build/out.md": `made ${of(0xfe0f)}\n`,
+    "README.md": "# A page\n",
+  });
+  assert.equal(ignored.status, 0, ignored.stderr);
+  // Tracked and taken out of the working tree: a deletion not committed yet holds nothing.
+  const gone = checkOf({ "README.md": "# A page\n", "old.md": `was ${of(0xfe0f)}\n` }, (root) => {
+    execFileSync("git", ["add", "--all"], { cwd: root });
+    rmSync(join(root, "old.md"));
+  });
+  assert.equal(gone.status, 0, gone.stderr);
+  const released = (text) => checkOf({ "packages/console/CHANGELOG.md": text });
+  assert.equal(released(`an entry with ${of(0x26a0, 0xfe0f)}\n`).status, 0);
+  const more = released(`an entry with ${of(0x26a0, 0xfe0f)} and ${of(0x200d)}\n`);
+  assert.equal(more.status, 1);
+  assert.doesNotMatch(more.stderr, /U\+FE0F/);
+  assert.match(more.stderr, /CHANGELOG\.md:1: U\+200D/);
 });

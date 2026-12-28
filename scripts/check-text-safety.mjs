@@ -1,11 +1,12 @@
-// Fails when a tracked text file, or a new one not ignored, contains a control character or one
-// a reader does not see: a zero-width character, a bidirectional override, a byte order mark, a
-// variation selector, a tag, a soft hyphen, a filler, any other format character. Such
-// characters make a file read differently from what it holds, tools that write files sometimes
-// decode an escape sequence into one, and what the pack serves is read by programs that refuse
-// a page with one in it: a directory of AI apps turned the console's connection down for two
-// selectors behind an emoji. New files are read too, so that the check catches one before the
-// commit that would make it tracked.
+// Fails when a tracked file, or a new one not ignored, holds in its text or in its name a control
+// character or one a reader does not see: a zero-width character, a bidirectional override, a
+// byte order mark, a variation selector, a tag, a soft hyphen, a filler, any other format
+// character, any character Unicode has a reader leave out. Such characters make a file read
+// differently from what it holds, tools that write files sometimes decode an escape sequence
+// into one, and a program that reads everything the pack serves may refuse a page with one in
+// it. New files are read too, so that the check catches one before the commit that would make
+// it tracked. A name is read as a text is, of every file, one whose bytes are no text among
+// them: the pack lists names.
 //
 // Where such a character is data, an emoji the product sends with its selector, a test of one,
 // the source writes it as an escape ("\ufe0f"), which a reader sees. A document names it by its
@@ -29,6 +30,10 @@ const ALLOWED = new Map([
 ]);
 
 const FORMAT = /\p{Cf}/u;
+// What Unicode has a reader leave out where no picture is drawn for it. The category of format
+// characters does not hold all of it: a number not assigned yet is in no category, and the
+// ranges beside the tags and the selectors are set aside for more of their kind.
+const LEFT_OUT = /\p{Default_Ignorable_Code_Point}/u;
 
 /** What a character a reader does not see is, in a word, or nothing for one that may stand. */
 export function unseenKind(codePoint) {
@@ -93,6 +98,9 @@ export function unseenKind(codePoint) {
   ) {
     return "a format character";
   }
+  if (LEFT_OUT.test(String.fromCodePoint(codePoint))) {
+    return "a character set aside to show nothing";
+  }
   return undefined;
 }
 
@@ -127,6 +135,33 @@ export function allowedIn(file) {
   return ALLOWED.get(file) ?? new Set();
 }
 
+/**
+ * Every character of a file's name that a reader does not see, in the order it stands. What ends
+ * a line or sets a column is seen in a text and not in a name, and no name is excepted.
+ */
+export function nameFindingsOf(file) {
+  const findings = [];
+  for (const character of file) {
+    const codePoint = character.codePointAt(0) ?? 0;
+    const kind = codePoint <= 0x1f ? "a control character" : unseenKind(codePoint);
+    if (kind !== undefined) {
+      findings.push({ codePoint, kind });
+    }
+  }
+  return findings;
+}
+
+/** A name as a refusal writes it: each character a reader does not see as its number. */
+export function shownName(file) {
+  const unseen = new Set(nameFindingsOf(file).map(({ codePoint }) => codePoint));
+  return [...file]
+    .map((character) => {
+      const codePoint = character.codePointAt(0) ?? 0;
+      return unseen.has(codePoint) ? `<${nameOf(codePoint)}>` : character;
+    })
+    .join("");
+}
+
 function main() {
   const files = execFileSync(
     "git",
@@ -134,10 +169,19 @@ function main() {
     { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
   )
     .split("\0")
-    .filter((file) => file.length > 0 && !BINARY.test(file));
+    .filter((file) => file.length > 0);
 
   const said = [];
+  let read = 0;
   for (const file of files) {
+    const shown = shownName(file);
+    for (const finding of nameFindingsOf(file)) {
+      said.push(`${shown}: its name holds ${nameOf(finding.codePoint)}, ${finding.kind}`);
+    }
+    if (BINARY.test(file)) {
+      continue;
+    }
+    read += 1;
     let text;
     try {
       text = readFileSync(file, "utf8");
@@ -149,19 +193,19 @@ function main() {
       throw error;
     }
     for (const finding of findingsOf(text, allowedIn(file))) {
-      said.push(`${file}:${finding.line}: ${nameOf(finding.codePoint)}, ${finding.kind}`);
+      said.push(`${shown}:${finding.line}: ${nameOf(finding.codePoint)}, ${finding.kind}`);
     }
   }
 
   if (said.length > 0) {
     process.stderr.write(
       `control or invisible characters found:\n  ${said.join("\n  ")}\n` +
-        "Take each out. Where one is data, write it in the source as an escape, which a reader sees; " +
+        "Take each out, of a text or of a name. Where one is data, write it in the source as an escape, which a reader sees; " +
         "a file whose bytes are no text is a type for the list at the head of scripts/check-text-safety.mjs.\n",
     );
     return 1;
   }
-  process.stdout.write(`text safety: ${files.length} files clean\n`);
+  process.stdout.write(`text safety: ${read} files clean\n`);
   return 0;
 }
 

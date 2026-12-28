@@ -14,7 +14,7 @@ Read it when a tool fails here as nothing in the code explains, and add what you
   In tests, build such characters with `String.fromCodePoint`.
   A script handed to an interpreter on its standard input from a shell loses a level of backslashes on the way: a `\b` meant for a regular expression arrived as a backspace, and the code read as right and matched nothing.
   Write such an edit to a file first, or make it with the editor's own tool.
-- An emoji typed or pasted often carries a variation selector (U+FE0F) behind it, which nobody sees and `pnpm check:text` refuses: a directory of AI apps turned the console's connection down for two of them in pages the pack serves.
+- An emoji typed or pasted often carries a variation selector (U+FE0F) behind it, which nobody sees and `pnpm check:text` refuses, in a text and in a file's name: a program that reads everything the pack serves may refuse a page with one in it.
   In a document, write the sign without it or say it in words; in a source file where the selector is data, write the escape (`"\ufe0f"`).
 - The secret scan in CI (gitleaks) reads the whole history, and a test fixture shaped like a private key (`-----BEGIN ... PRIVATE KEY-----` with a body) trips it in every commit it is in; so does an invented secret written as a literal beside a name that says what it is (`client_secret: "0123...ef"`, `const CLIENT_SECRET = "..."`).
   Build such a fixture from parts, or make the key and draw the secret when the test runs; a finding that slipped into the history is named by its fingerprint in `.gitleaksignore`, since `main` is never rewritten.

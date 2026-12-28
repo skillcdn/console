@@ -34,7 +34,7 @@ The everyday ones, `pnpm check`, the local PostgreSQL and the tests of one works
 | Build / typecheck / test | `pnpm build` · `pnpm typecheck` · `pnpm test` |
 | Lint and format | `pnpm lint` · `pnpm lint:fix` |
 | Record what a change means to the published package | `pnpm changeset` (writes `.changeset/<name>.md`; a file written by hand does the same) |
-| No control or invisible characters in tracked files, new files included, a variation selector behind an emoji among them (part of `pnpm check`) | `pnpm check:text` |
+| No control or invisible characters in tracked files or their names, new files included, a variation selector behind an emoji among them (part of `pnpm check`) | `pnpm check:text` |
 | The files an agent is handed without asking stay within their size, and the index of the architecture with them (part of `pnpm check`; ADR-0212) | `pnpm check:agents` |
 | The documentation is written a sentence to a line: a line of prose within 400 characters, a row of a table within 500; `--write <path>` breaks the paragraphs of a file (part of `pnpm check`) | `pnpm check:lines` |
 | Every decision cited stands in one heading of a page of `docs/adr/`, an entry and a page stay within their size, and a `Spec:` line names a section that is there; `node scripts/check-decisions.mjs --next` prints the number a new one takes (part of `pnpm check`; ADR-0303) | `pnpm check:decisions` |
