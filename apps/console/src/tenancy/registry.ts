@@ -19,8 +19,11 @@ import { normalizeHost } from "./host.js";
 // control database is away, the workspaces in memory go on being found, and what changed
 // meanwhile is read when it is back.
 
-/** How often the registry is read whole, whatever was told. */
-const REFRESH_EVERY_MS = 30_000;
+/**
+ * How often the registry is read whole, whatever was told: the longest a process the control
+ * database answers goes on with a reading older than a change it was not told of.
+ */
+export const REGISTRY_REFRESH_EVERY_MS = 30_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** A workspace that is in the registry now and was not, was and is not, or stands otherwise than it did. */
@@ -204,7 +207,7 @@ export async function openRegistry(options: RegistryOptions): Promise<WorkspaceR
     askEveryMs: options.askEveryMs,
     answerWithinMs: options.answerWithinMs,
   });
-  const timer = setInterval(refreshLater, options.refreshEveryMs ?? REFRESH_EVERY_MS);
+  const timer = setInterval(refreshLater, options.refreshEveryMs ?? REGISTRY_REFRESH_EVERY_MS);
   timer.unref();
 
   return {

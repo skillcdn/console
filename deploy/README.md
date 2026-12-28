@@ -726,7 +726,12 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
 - **A workspace's own secret** seals what its database keeps, and is rotated by itself, `AUTH_SECRET` staying as it is, in three steps and in this order.
   `admin workspace rotate <slug>` turns it: a new secret is drawn, and the one it had is kept beside it, so that every value still opens.
   A minute later, once every process has read the registry again, `migrate reseal --workspace <slug>` seals the workspace's values again under the new secret, and logs `sealed again` with `left` as it does for one console ([Rotating the secret](#rotating-the-secret)).
-  `admin workspace rotate <slug> --forget` then keeps the secret before no more; it seals again whatever was written under that secret meanwhile, and refuses while a value still opens with it alone.
+  `admin workspace rotate <slug> --forget` ends the rotation: the secret before is kept no more.
+  A value sealed under a secret that is forgotten opens under nothing, so the word keeps that secret wherever it cannot show that nobody writes under it.
+  It refuses for five minutes after the turn, whatever is asked: a process the control database answers reads the turn within half a minute.
+  Then it seals again, itself, what the secret before still opens, and where that was anything it says how many and keeps the secret: run it again a few minutes later, and it forgets once a sealing finds none.
+  What it cannot know is a process that has not read the control database since the turn: one the control database does not answer goes on with what it read, and seals under the secret before for as long.
+  See that every process of the deployment reaches the control database, or restart it, before these words.
   No other workspace's secret or value is read by any of the three.
 - **`verify --workspace <slug> [<month>...]`** checks the transcript of the workspace named, as `verify` checks one console's; without the name it is a usage error (`64`).
 - **`admin list`, `admin grant <login>` and `admin revoke <login>`** keep who administers the workspace `--workspace <slug>` names ([The first administrator](#the-first-administrator)), and are a usage error without it.

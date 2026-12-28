@@ -1,4 +1,4 @@
-import { desc } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import {
   type ControlDatabase,
   type ControlDrizzle,
@@ -77,4 +77,25 @@ export function listOperatorActs(
     .from(operatorAudit)
     .orderBy(desc(operatorAudit.at), desc(operatorAudit.id))
     .limit(limit);
+}
+
+/** When an act was last done to a workspace, as the record has it; nothing where it holds none. */
+export async function lastDoneAt(
+  control: ControlDatabase,
+  act: string,
+  workspaceId: string,
+): Promise<Date | undefined> {
+  const [row] = await controlDrizzleOf(control)
+    .select({ at: operatorAudit.at })
+    .from(operatorAudit)
+    .where(
+      and(
+        eq(operatorAudit.workspaceId, workspaceId),
+        eq(operatorAudit.act, act),
+        eq(operatorAudit.outcome, "done"),
+      ),
+    )
+    .orderBy(desc(operatorAudit.at), desc(operatorAudit.id))
+    .limit(1);
+  return row?.at;
 }

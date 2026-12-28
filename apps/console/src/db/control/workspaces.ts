@@ -244,11 +244,13 @@ export async function noteWorkspaceMigrated(
  * Begins a rotation of a workspace's own secret (ADR-0369): the secret it has becomes the one
  * before, and `next`, sealed already, the one it has. Only where no secret before is kept, and
  * the secret is still the one the caller read (`was`): a rotation under way is finished first.
+ * What the operator's record says of it (`done`) is written with it or not at all: the record
+ * is where the end of the rotation reads when it began.
  */
 export async function beginWorkspaceRotation(
   control: ControlDatabase,
   id: string,
-  rotation: { readonly was: string; readonly next: string },
+  rotation: { readonly was: string; readonly next: string; readonly done: OperatorAct },
 ): Promise<boolean> {
   return controlDrizzleOf(control).transaction(async (tx) => {
     const changed = await tx
@@ -265,6 +267,7 @@ export async function beginWorkspaceRotation(
     if (changed.length === 0) {
       return false;
     }
+    await writeOperatorAct(tx, rotation.done);
     await told(tx, id);
     return true;
   });

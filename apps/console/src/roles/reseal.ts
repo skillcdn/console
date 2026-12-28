@@ -19,14 +19,15 @@ import { APP_NAME } from "../version.js";
  * the one the deployment had opens nothing, and answers `left: 0` as a finished rotation does:
  * where it opened none while some values open with neither, a second line says so in words, so
  * that the answer is not read as leave to take the real one out, with every value it seals.
- * Never a value, never a secret.
+ * Never a value, never a secret. It answers `left`, and how many values this run sealed again
+ * (`resealed`): whoever asks whether anybody still writes under the secret before reads that.
  */
 export async function runReseal(
   config: Config,
   logger: Logger,
   /** How many rows are read at a time; the step's own number unless a test says otherwise. */
   rowsAtATime?: number,
-): Promise<{ readonly left: number }> {
+): Promise<{ readonly left: number; readonly resealed: number }> {
   const secret = config.auth?.secret;
   const previous = config.auth?.previousSecret;
   if (secret === undefined || previous === undefined) {
@@ -71,7 +72,7 @@ export async function runReseal(
         "the previous secret opened no value: unless an earlier run sealed the values again, check that AUTH_SECRET_PREVIOUS is the secret the deployment had, given in the same form, before it is taken out",
       );
     }
-    return { left: said.left };
+    return { left: said.left, resealed };
   } finally {
     await database.close();
   }
