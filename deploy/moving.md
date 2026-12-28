@@ -50,14 +50,13 @@ On the smallest install ([README.md](README.md#the-smallest-install-and-a-closed
    Who is in the workspace is written down in it, by their accounts at the provider, and signs in with the same ones.
    Where the files are objects, put them in a bucket of your own under a prefix, and name both in the settings ([The bucket](README.md#the-bucket)).
    `WORKSPACE_NAME` is what the board is called from now on.
-2. **Restore the copy** in place of the empty board the installation made, with nobody's ownership in it:
+2. **Restore the copy** beside the empty board the installation made, in whose place it comes, and leave the console stopped until it has the secret:
 
    ```sh
-   docker compose stop api
-   docker compose exec -T postgres psql -U console -d postgres -c 'ALTER DATABASE console RENAME TO console_before'
-   docker compose exec -T postgres createdb -U console -T template0 console
-   docker compose exec -T postgres pg_restore -U console -d console --no-owner --no-privileges --exit-on-error < console-backup-acme.dump
+   ./restore.sh --no-start --copy console-backup-acme.dump
    ```
+
+   The board that was live is kept, as after every restore ([upgrading.md](upgrading.md#restoring-a-backup)), and all of the copy belongs to this console, whichever role it was read as.
 
 3. **Give the console the workspace's secret** as the one before its own, and seal everything again under its own:
 
@@ -71,7 +70,7 @@ On the smallest install ([README.md](README.md#the-smallest-install-and-a-closed
 4. **Take the line out** of `.env` again, `AUTH_SECRET_PREVIOUS`, and run `./install.sh` once more.
    The secret that came along opens nothing of this console any more.
 5. **See that it is all there** before anything is removed: a person signs in and finds their work, a file opens, an agent account reads a secret of its own.
-   Then remove the empty board, `docker compose exec -T postgres dropdb -U console console_before`, and the three files.
+   Then remove the empty board, with the command step 2 ended with, and the three files.
 
 At the address the workspace had, everybody stays signed in, and the commands and the runners go on without being told.
 At another, people sign in again; a token goes on working, and a command or a runner is connected to the new address.

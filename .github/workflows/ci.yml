@@ -212,6 +212,10 @@ jobs:
           node-version-file: .nvmrc
       - name: Move an installation up from the release before, and back where that is promised
         run: node deploy/test-installation.mjs upgrade --image skillcdn-console:ci
+      # A restore never loses the board that is live (deploy/README.md, "Testing a restore"): the
+      # script is refused, stopped after each of its steps and undone, on an installation of its own.
+      - name: Restore a backup beside the live board, whatever stops it
+        run: node deploy/test-restore.mjs --image skillcdn-console:ci
       # The two scripts of an installation (ADR-0092), on the image just built: a bundle made of
       # what this host has, and an installation made from it with nothing fetched.
       - name: A bundle is made, and the smallest install comes up from it offline
@@ -222,6 +226,7 @@ jobs:
           POSTGRES_PASSWORD=ci-example-only docker compose -f deploy/compose.yaml pull --quiet postgres
           deploy/bundle.sh --image skillcdn-console:ci --no-pull --no-command "$bundle"
           (cd "$bundle" && sha256sum -c --quiet SHA256SUMS)
+          test -x "$bundle/restore.sh"
           grep -qx 'image=skillcdn-console:ci' "$bundle/VERSION"
           grep -q '^database_image=postgres:[0-9.]*$' "$bundle/VERSION"
           "$bundle/install.sh" --offline

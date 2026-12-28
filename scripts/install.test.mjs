@@ -195,7 +195,9 @@ function shell(folder, argv, more = {}) {
         cwd: `${folder}/deploy`,
         env: { ...env, RIG_LOG: `${folder}.log`, ...more },
         encoding: "utf8",
-        timeout: 120_000,
+        // What bounds a run that hangs, and no measure of one that is slow: a run is a hundred
+        // programs one after the other, on a machine that may be busy with a whole check.
+        timeout: 300_000,
       },
       (error, stdout, stderr) => {
         const status = error === null ? 0 : typeof error.code === "number" ? error.code : -1;
@@ -514,7 +516,8 @@ describe("install.sh, moving between releases", { concurrency: 8, skip }, () => 
     const refused = await run(folder, ["--release", "0.8.3"]);
     assert.equal(refused.status, 1, refused.said);
     assert.match(refused.said, /0\.8\.3 is a release before 0\.9\.0/);
-    assert.match(refused.said, /--release 0\.8\.3 --no-start/);
+    // The board of the backup first, and the files that know it after.
+    assert.match(refused.said, /restore\.sh --no-start .*install\.sh --release 0\.8\.3 --no-start/);
     assert.match(refused.said, /upgrading\.md, "Moving back"/);
     assert.deepEqual(state(folder), at("0.9.1"));
     assert.deepEqual(asked(folder, "pull"), []);
@@ -560,7 +563,11 @@ describe("install.sh, moving between releases", { concurrency: 8, skip }, () => 
     const told = from(failed.said, "install: the console did not start, and is stopped.");
     assert.match(told.join("\n"), /0\.8\.3, which ran before\. It is a release before 0\.9\.0/);
     assert.match(told.join("\n"), /upgrading\.md, "Moving back"/);
-    assert.equal(told.at(-1), "    ./install.sh --release 0.8.3 --no-start");
+    assert.deepEqual(told.slice(-3, -1), [
+      "    ./restore.sh --no-start <the folder of the backup>",
+      "    ./install.sh --release 0.8.3 --no-start",
+    ]);
+    assert.match(told.at(-1), /^ {4}\(cd \S+ && docker compose up -d\)$/);
   });
 
   test("a checkout of a branch moves like one of a tag: what the remote's branch holds is not the operator's", async () => {

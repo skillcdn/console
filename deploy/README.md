@@ -12,16 +12,18 @@ A deployment's own registry, pipeline, infrastructure definitions, DNS, TLS and 
 | [`compose.yaml`](compose.yaml) | The smallest install: the image next to PostgreSQL on one machine, the worker inside the api, the files in the database, the packs read from a directory. For a trial, one machine, or a closed network ([below](#the-smallest-install-and-a-closed-network)). |
 | [`install.sh`](install.sh) | Makes the smallest install on one host: the settings file with a database password of its own making, the image of the release, written there by its digest, `compose.yaml` brought up and waited for ([Installing with the script](#installing-with-the-script)). With `--offline`, from a bundle and nothing else; with `--verify`, only on an image the release workflow built ([Verifying a release](#verifying-a-release)); with `--update`, to a newer release. |
 | [`bundle.sh`](bundle.sh) | Makes the bundle an installation without internet is made from: the images, these files, the command for the agents' machines, and the digest of every file ([An installation without internet](#an-installation-without-internet)). With `--verify`, only of an image the release workflow built. |
+| [`restore.sh`](restore.sh) | Restores a backup of the smallest install beside the board that is live, which it puts aside and never removes, and undoes that ([upgrading.md](upgrading.md#restoring-a-backup)). |
 | [`upgrading.md`](upgrading.md) | For whoever keeps an installation: what it holds, the backup, the way to a newer release and the way back, restoring a backup, a new host. |
 | [`moving.md`](moving.md) | For whoever operates several workspaces, and whoever leaves one: a workspace copied out with everything in it, and a console of its own started on the copy. |
 | [`test-installation.mjs`](test-installation.mjs) | Moves an installation with work in it from the release before to an image, and back where that is promised, and holds it to what it kept ([Testing a move between releases](#testing-a-move-between-releases)). |
+| [`test-restore.mjs`](test-restore.mjs) | Holds `restore.sh` to losing no board, on an installation of its own: where it must refuse, stopped after each of its steps, and undone ([Testing a restore](#testing-a-restore)). |
 | [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Lint, build, typecheck, tests (integration tests run against a PostgreSQL service container), a secret scan, and an image build that is then exercised, an installation of the release before moved up to it |
 | [`../.github/workflows/release.yml`](../.github/workflows/release.yml) | Versions and publishes `@skillcdn/console` from the pending changesets: a pull request that bumps the version and the changelog, and, once it is merged and the checks of that commit passed, a publish through the registry's trusted publishing, with provenance and no stored secret ([ADR-0007](../docs/adr/repository.md)); the version's major and minor are SkillCDN's ([ADR-0034](../docs/adr/repository.md)). |
 
 Two files need more than their rows:
 
 - [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml): exit codes, `migrate`, readiness, the page, the license and the console's own pack in the image, non-root user, clean shutdown, and then a bundle made of that image and the smallest install brought up from it with nothing fetched, and refused where the bundle's digests are missing, a file differs or a verified image is asked for.
-  Before the bundle, an installation of the release before, with work in it, is moved up to the image ([Testing a move between releases](#testing-a-move-between-releases)).
+  Before the bundle, an installation of the release before, with work in it, is moved up to the image ([Testing a move between releases](#testing-a-move-between-releases)), and a backup is restored under it ([Testing a restore](#testing-a-restore)).
   It needs no secrets.
   On `main` every commit has a run of its own, which no later push cancels, since a release waits for the run of its commit; on any other ref a newer push cancels the run before it ([ADR-0343](../docs/adr/deploy.md)).
 - [`../.github/workflows/release.yml`](../.github/workflows/release.yml): It publishes only from a commit whose checks passed, which it waits for ([Building a release](#building-a-release)).
@@ -251,9 +253,10 @@ POSTGRES_PASSWORD=... docker compose -f deploy/compose.yaml up -d
 ```
 
 Nothing of the smallest install backs itself up.
-What it holds is the database's volume, the settings file and the packs' directory, and a backup is three commands, run in `deploy/` while the console runs:
+What it holds is the database's volume, the settings file and the packs' directory, and a backup is three commands, run in `deploy/` while the console runs, in a shell whose files their owner alone reads:
 
 ```sh
+umask 077
 docker compose exec -T postgres pg_dump -U console -d console --format=custom > console-backup.dump
 docker compose exec -T postgres pg_dumpall -U console --roles-only --no-role-passwords > console-backup-roles.sql
 cp -p .env console-backup.env
@@ -325,7 +328,7 @@ deploy/bundle.sh                 # writes ./skillcdn-console-bundle
 deploy/bundle.sh --verify        # the same, only if the release workflow built the image
 ```
 
-The bundle holds the images, the console's of that release and the database's, saved together; `compose.yaml`, `install.sh`, this file, [`upgrading.md`](upgrading.md), [`moving.md`](moving.md), `.env.example` and the license; the command for the agents' machines, `@skillcdn/console` of the same release with everything it depends on, as a cache npm installs from;
+The bundle holds the images, the console's of that release and the database's, saved together; `compose.yaml`, `install.sh`, `restore.sh`, this file, [`upgrading.md`](upgrading.md), [`moving.md`](moving.md), `.env.example` and the license; the command for the agents' machines, `@skillcdn/console` of the same release with everything it depends on, as a cache npm installs from;
 `VERSION`, which names what was taken along, the release, the console's image with the digest it was pulled under and what verified it, and the database's image; and `SHA256SUMS`, the digest of every file.
 `--platform linux/arm64` takes the images of another platform than the machine's, `--image` another console image with `--no-pull` for one this host built, `--no-command` leaves the command out, and `--verify` makes the bundle only of an image the release workflow built ([Verifying a release](#verifying-a-release)).
 Nothing of an installation's own is in a bundle: no settings, no secret, no pack.
@@ -887,7 +890,7 @@ The move from 0.8 to 0.9 is the last made in one sitting: a console of 0.9 takes
 
 Going back to the image before is promised from 0.9.0 on: an installation runs any release of its line, and any of the line before, on the database as it now is, and what the later release wrote that the earlier does not know is left as it is ([upgrading.md](upgrading.md#moving-back)).
 CI moves an installation up to the image of every change, and back again where the release before is 0.9.0 or later ([Testing a move between releases](#testing-a-move-between-releases)).
-To a release before 0.9.0 nothing is promised: roll forward, or restore the backup taken before the move under that release ([upgrading.md](upgrading.md#moving-back)).
+To a release before 0.9.0 nothing is promised: roll forward, or restore the backup taken before the move and take the files of that release after it ([upgrading.md](upgrading.md#moving-back)).
 Under such a release each desk's `runner.json` says again how its account runs, its driver and its wake sources among it: whoever took those keys out of it since writes them back by hand ([an agent account's settings](../docs/specs/runner/settings.md)).
 A console that goes back within its line, or to the line before, needs no command moved: it takes the commands of the line after its own as it takes those of the line before.
 A hand is asked for where a console goes back past the floor a newer command names, a release having raised it, and where one goes back to a release before 0.9.0: that command refuses the console as too old, and an agent account's runner installs a newer command by itself and never an older one.
@@ -924,6 +927,20 @@ The release before is the newest version of the changelog that the registry of t
 What it starts carries the name of its run and is removed however it ends; it publishes no port but on the loopback, and touches no installation of the host.
 CI runs it in the image job on every change, so a change whose migrations lose a row or a value of what this installation holds, or that the release before cannot run beside, fails before it is merged or released.
 The moves an operator makes by hand, with the scripts, are [upgrading.md](upgrading.md).
+
+## Testing a restore
+
+[`test-restore.mjs`](test-restore.mjs) makes an installation of its own from the files of the checkout, takes its backup with the commands of [upgrading.md](upgrading.md#a-backup), read out of that page, writes to the board after it, and runs [`restore.sh`](restore.sh).
+It runs it where it must refuse: a backup cut short or spoiled, a `psql` open in the database before or meanwhile, a console elsewhere that signs in again, a database put aside by hand.
+It restores a workspace's copy with the commands of [moving.md](moving.md).
+It stops the script after every step that changes something, by a signal and by a kill, and runs it again; and it undoes it.
+Each time it asks the database which board is live and whether the other is there whole.
+
+```sh
+node deploy/test-restore.mjs --image skillcdn-console           # all of it; or name parts: refuses copy signals kills undo
+```
+
+It needs docker, Node.js 24 and bash, touches no installation of the host, and removes what it made however it ends; CI runs it in the image job on every change.
 
 ## Repository settings checklist
 

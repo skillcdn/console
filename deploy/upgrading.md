@@ -86,7 +86,7 @@ It stops with nothing changed, and says which of these it met:
 Nothing that was kept was removed: the database, the files and the settings are there, and whatever part of a `migrate` was applied, the release that ran before runs on it where that release is 0.9.0 or later ([Moving back](#moving-back)).
 Why is in what the script printed above its last lines, and in `docker compose logs migrate api`.
 Either what those lines name is mended and the script run again, which goes on from where `migrate` stopped; or the installation goes back to the release that ran before, with the command the script prints, `./install.sh --release 0.9.0` say.
-To a release before 0.9.0 that command takes the files without a start, and the backup is restored under them, as [Moving back](#moving-back) says.
+To a release before 0.9.0 it prints the three commands, the first of which restores the backup, as [Moving back](#moving-back) says.
 
 A run that went well ends by naming the release that answers, read from the running console:
 
@@ -142,53 +142,56 @@ An installation with an image of its own names the image of before, `--image <th
 What moving back costs beside the console, the commands on the agents' machines and the plugins in the image, is in the [rollout contract](README.md#rollout-contract).
 
 To a release two lines back, or before 0.9.0, nothing is promised, and the script starts no release before 0.9.0: named one, it stops and says so.
-The way back there is the backup taken before the move, restored under the files of that release, which are taken without a start:
+The way back there is the backup taken before the move, restored first, by the script of the files that are here, and the files of that release taken after it:
 
 ```sh
+./restore.sh --no-start <the folder of the backup>
 ./install.sh --release 0.8.3 --no-start
+docker compose up -d
 ```
 
-The files are those of 0.8.3 then and the settings name its image, while the console still runs the release gone back from.
-The script of 0.8.3 ends this run with a command that brings the console up, `docker compose up -d`: leave it until the backup is restored, since it starts 0.8.3 on the database the later release migrated.
-[Restoring a backup](#restoring-a-backup) goes on from there with its own commands, in the same directory: the script its last command runs is that of 0.8.3 by then, and starts 0.8.3 on the restored database.
-Forward again from those files is the one move by hand, [above](#moving-to-a-newer-release).
+The first line leaves the console stopped with the board of the backup under it ([Restoring a backup](#restoring-a-backup)), the second takes the files of 0.8.3 and names its image in the settings, and the third starts it, which nothing does before the board it knows is there.
+Those files have no `restore.sh`: to have the later board back, move the files forward by hand, [above](#moving-to-a-newer-release), and undo the restore with the script that is there again.
 
 ## Restoring a backup
 
-A backup is restored into a database that holds nothing, and the database that is there is put aside, never written over: it is the only copy of what was written since the backup until the restored one is seen to be right.
+```sh
+./restore.sh <the folder of the backup>
+```
+
+The folder is the one that holds `console-backup.dump` and `console-backup-roles.sql`, `.` where they still lie beside `compose.yaml`.
 Say first, to whoever works on the board, from when the board will be: what was written after the backup is not in it.
+The host needs the room for a second board, since the one that is live is kept.
+
+[`restore.sh`](restore.sh) never writes over the board that is live, which is the only copy of what was written since the backup:
+
+1. It reads the backup whole, and stops at one that was cut short or is none.
+   It stops too, naming who, while somebody else is signed in to the database, with a `psql` say: a database that is held open cannot change its name.
+2. It restores the backup into a database of its own, `console_restoring`, while the console goes on, and makes the roles this host lacks.
+   Then it holds each table to the number of rows the backup says it has.
+3. It stops the console and changes two names in one transaction: what was live becomes `console_before_<moment>`, and the restored board `console`, which is the name the console opens.
+4. It runs `./install.sh`: the `migrate` of that brings a backup of an earlier release to the release of the files, and the console, as it starts, gives each plugin's role its password again.
+   With `--offline` it starts the console as an installation without internet does, and with `--no-start` it leaves it stopped.
+
+Whatever goes wrong before the names are changed leaves the board that was live as it was, with its console running again, and the script says so.
+It is run again after anything that stopped it, a host that went down among them: it begins anew, or finds the restored board live already and starts its console.
+Pointed again at a backup the live board was restored from, it restores nothing a second time unless it is told `--again`.
+The copy of a workspace that becomes a console of its own is restored by the same script, `--copy` and its file named ([moving.md](moving.md)).
+
+The board that was live before comes back with one command, for as long as it is there:
 
 ```sh
-docker compose stop api
-docker compose exec -T postgres psql -U console -d postgres -c 'ALTER DATABASE console RENAME TO console_before'
-docker compose exec -T postgres createdb -U console -T template0 console
-docker compose exec -T postgres psql -U console -d postgres --quiet < console-backup-roles.sql
-docker compose exec -T postgres pg_restore -U console -d console --exit-on-error < console-backup.dump
-./install.sh
+./restore.sh --undo
 ```
 
-1. The console stops, so that nothing is written and nothing holds the database open.
-2. The database that is there is put aside under another name, and an empty one is made from `template0`, which holds nothing of this installation.
-3. The roles' file answers `ERROR:  role "console" already exists`, and the same for every role the host has: that is expected, and the roles it lacks are made.
-4. `pg_restore` ends with `0`, or the restore has failed and is undone, below.
-   Pointed at a database that holds something it stops at its first statement, `schema "drizzle" already exists`, and has changed nothing.
-   Without the owners (`--no-owner`) a plugin's tables would be the console's, and the plugin's role is refused its own table.
-5. The script starts the console: the `migrate` it runs first brings a backup of an earlier release to the release of the files, and the console, as it starts, gives each plugin's role its password again.
+It changes the names back the same way, and what was written on the restored board since is kept as `console_restored_<moment>`.
+Where no database is named `console`, as a restore made by hand can leave it, it gives the board that was live last its name back.
 
-A restore that failed, or that is given up while the database put aside is still there, is undone by removing the new database and giving the old one its name back:
+Prove the restored board before anything is removed: the script names the release that answers, a person signs in and finds their work, a file opens, an agent account reads a secret of its own.
+Only then is the room given back, with the command the script ends with, which it never runs itself:
 
 ```sh
-docker compose stop api
-docker compose exec -T postgres dropdb -U console console
-docker compose exec -T postgres psql -U console -d postgres -c 'ALTER DATABASE console_before RENAME TO console'
-./install.sh
-```
-
-Otherwise prove it, before anything is removed: the script names the release that answers, a person signs in and finds their work, a file opens, an agent account reads a secret of its own.
-Only then:
-
-```sh
-docker compose exec -T postgres dropdb -U console console_before
+docker compose exec -T postgres dropdb -U console console_before_<moment>
 ```
 
 A backup taken before `AUTH_SECRET` was replaced opens with the secret of then: it is given as `AUTH_SECRET_PREVIOUS` beside the one of now, and sealed again as [Rotating the secret](README.md#rotating-the-secret) says from its second step.
@@ -200,7 +203,8 @@ A bucket is restored by the store's own means; objects written after the backup 
 2. Put the settings in place before the script first runs, `cp -p console-backup.env .env` beside `compose.yaml`: the script keeps the settings it finds, and says so.
 3. Run the script as the installation was first made, with `--offline` from a bundle and `--image` for an image of the organization's own.
    The console that answers is empty.
-4. [Restore the backup](#restoring-a-backup) into it.
+4. [Restore the backup](#restoring-a-backup): `./restore.sh <the folder of the backup>`, with `--offline` where the script of step 3 was given it.
+   What it puts aside here is the empty board.
 5. Where the origin people use is the same, nothing is registered again; where it changed, the provider is given the new callback and `--url` the new origin ([Signing in](README.md#signing-in)).
 
 Without the settings of the old host the same steps end in a console that holds the whole board and opens nothing that was sealed, with signing in registered anew: see `AUTH_SECRET` [above](#what-an-installation-holds).

@@ -377,7 +377,7 @@ move_files() {
     # Named, any release is gone to but one before the first whose way back is promised: such a
     # console is not started on a database a later one has migrated without its operator saying so.
     if $start && newer "$promised" "$wanted"; then
-      fail "$wanted is a release before $promised, and nothing is promised of it on the database as a later release left it: it is not started here. The way there is the backup taken before the move. Take the files alone, with $0 --release $wanted --no-start, and restore the backup under them (upgrading.md, \"Moving back\"). Nothing was changed"
+      fail "$wanted is a release before $promised, and nothing is promised of it on the database as a later release left it: it is not started here. The way there is the backup taken before the move, restored first with $(dirname "$0")/restore.sh --no-start <its folder>, and the files taken after it with $0 --release $wanted --no-start (upgrading.md, \"Moving back\"). Nothing was changed"
     fi
   else
     # Unnamed, the newest release of the line the installation is on: the line of what runs,
@@ -734,8 +734,10 @@ not_started() {
       echo "    $0 --release <its version>"
     elif newer "$promised" "$ran"; then
       echo "    $0"
-      echo "  Or go back to $ran, which ran before. It is a release before $promised, so its files are taken without a start, and the backup taken before the move is restored under them (upgrading.md, \"Moving back\"):"
+      echo "  Or go back to $ran, which ran before. It is a release before $promised, so the backup taken before the move is restored first, and its files are taken after it (upgrading.md, \"Moving back\"):"
+      echo "    $(dirname "$0")/restore.sh --no-start <the folder of the backup>"
       echo "    $0 --release $ran --no-start"
+      echo "    (cd $here && docker compose up -d)"
     else
       echo "    $0"
       echo "  Or go back to $ran, which ran before:"

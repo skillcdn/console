@@ -89,7 +89,8 @@
         "packages/console/src/cli/main.ts",
         "**/*.int.test.ts",
         "**/*.browser.test.ts",
-        "scripts/**/*.mjs"
+        "scripts/**/*.mjs",
+        "deploy/*.mjs"
       ],
       "linter": {
         "rules": {

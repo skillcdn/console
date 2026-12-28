@@ -149,12 +149,12 @@ out=$(cd "$out" && pwd)
 
 # These files, as the installation runs them, with the guide to what comes after the first
 # install. The settings file is the installation's own.
-for file in compose.yaml install.sh README.md upgrading.md moving.md; do
+for file in compose.yaml install.sh restore.sh README.md upgrading.md moving.md; do
   cp "$here/$file" "$out/$file"
 done
 cp "$here/../.env.example" "$out/.env.example"
 cp "$here/../LICENSE" "$here/../NOTICE" "$out/"
-chmod +x "$out/install.sh"
+chmod +x "$out/install.sh" "$out/restore.sh"
 
 echo "saving the images"
 # shellcheck disable=SC2086
