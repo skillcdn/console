@@ -6,6 +6,7 @@ Codex at work on its provider's machines, spoken to by the product's own binary,
 A session starts no process.
 A message is one call of that command, which begins a thread there or goes on with one, prints what the agent says as JSON, a line each, and ends with the turn.
 The desk's repository is checked out where the agent works, by the environment the account keeps at the provider: the runner's machine holds `runner.json` and the binary's sign-in, and nothing the agent works on.
+That environment is the account's to make ready: `runner.json` names it, and the `console` command is installed in it and signed in as the account, since every message names commands of it and nothing on the runner's machine reaches there.
 
 The driver ships **outside what a version of 0.9 promises to keep**.
 It was written from one build of the binary, an alpha of its maker's (0.180.0-alpha.5.1), and from what that build did when it was run signed in, on Windows (2026-12-28): its name, its keys in `runner.json`, its lines on the record and what it reads may change in a patch release, with the product.
@@ -23,7 +24,9 @@ What was seen and what was not is [at the end of this page](#what-was-seen-run-a
   The runner goes on with the thread named while it keeps no conversation of its own; once the product named that thread to it, the runner keeps it as any other.
   A reset, a supervisor's or the account's own, and a new day or week where `conversation` says so, begin a new thread in the same environment, as the message after one tells the agent: `session` says where a conversation begins, and not what it is for ever.
   Each is one word, and is handed to the command as one.
-  Left out, a thread begins in the environment the product chooses by itself.
+  Left out, a thread begins in the environment the product chooses by itself, which is no place to work.
+  In the one real turn that was run so, its file system was read-only (`mkdir: cannot create directory 'work': Read-only file system`): the agent wrote no file, and so could not run the command its messages name for a signal's files.
+  Nothing refuses a `runner.json` that names none, since what the product chooses is its own to change: the setup says it in a note.
 - **The conversation** is the thread: its id is the first thing the command prints (`thread.started`), the runner keeps it, and the next session goes on with it.
   A thread keeps the environment and the model it began with, and the product refuses either beside `resume`, so the driver says neither there.
 - **A thread the provider keeps no more** is said in the transcript with the product's reason, and a new one begins with the same message, as under the `codex` driver:
@@ -120,6 +123,7 @@ Read as the third, every signal of a desk whose `runner.json` names an environme
 
 The binary signs itself in on the runner's machine, as under the `codex` driver, and renews its sign-in by itself: the runner holds no credential of the provider's.
 `console agent setup --driver codex-cloud` looks for the `codex` command, and for no browser; a setup that is told no driver never chooses this one.
+It says once, as a note, what it cannot see from the runner's machine and stops for none of it: that `runner.json` is to name the environment, and that the `console` command is needed where the agent works, installed and signed in as the account.
 
 ## What the command refuses
 

@@ -37,6 +37,8 @@ One the product is not handed, for its kind or for a file its driver could not w
   It is told that the machine it works on may be a new one, with nothing kept but what was pushed to its desk's repository, and never that its last command may be what cut it.
   Where what the turn had been handed follows again, it is told that what the conversation holds above already reached it before the cut.
 - A stretch the runner did not run in is said as the sleep of the machine the runner is on, which is not the one the agent works on.
+- Each of these names a command of `console`, which the agent runs where it works: the command is installed there and signed in as the account.
+  The runner sees neither from its machine, and says nothing of it: a setup says it once ([the `codex-cloud` driver](the-codex-cloud-driver.md#signing-in-and-setting-a-machine-up)).
 
 ## A message the product may have taken
 

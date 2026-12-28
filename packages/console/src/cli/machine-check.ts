@@ -33,6 +33,12 @@ interface Product {
    * binary another driver runs, which a setup that was told none never takes for the first.
    */
   readonly named?: true | undefined;
+  /**
+   * What the place the product works in needs, for a driver whose product works on a machine
+   * the runner cannot reach (ADR-0381): a setup sees none of it from here, says it once as a
+   * note, and stops for none of it.
+   */
+  readonly elsewhere?: string | undefined;
 }
 
 export const PRODUCTS: readonly Product[] = [
@@ -85,6 +91,9 @@ export const PRODUCTS: readonly Product[] = [
       win32: "a build of it for Windows that is a program on the PATH",
     },
     named: true,
+    // A thread begun with no environment named was read-only in the one real turn run so.
+    elsewhere:
+      "Codex works on its provider's machines under this driver. Name the environment it works in as cloud.environment in the desk's runner.json: with none the product chooses one, and in the one turn that was tried so the agent could write no file there. The console command is needed there too, installed and signed in as the agent account: the agent's messages name its commands.",
   },
 ];
 
@@ -287,6 +296,9 @@ export async function lookAtMachine(
         `No browser for ${name}: its driver starts it with none of the kind ${wanted.browser}, so the desk names none. A Chrome with no window is "headless" there.`,
       );
     }
+  }
+  if (found?.product.elsewhere !== undefined) {
+    notes.push(found.product.elsewhere);
   }
   if (found !== undefined) {
     notes.push(
