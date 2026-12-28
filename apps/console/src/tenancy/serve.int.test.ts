@@ -46,10 +46,10 @@ let ada: string;
 let at = Date.now();
 let serving: Serving;
 
-/** The sessions the server holds at a workspace's database, by who and what each called itself. */
+/** The sessions the server holds at a workspace's database, by who and what each called itself; its own vacuum there is none. */
 async function sessionsAt(database: string): Promise<{ role: string; name: string }[]> {
   const { rows } = await deployment.admin.query<{ role: string; name: string }>(
-    "select usename::text as role, application_name as name from pg_stat_activity where datname = $1 and application_name <> 'console-test' order by 2, 1",
+    "select usename::text as role, application_name as name from pg_stat_activity where datname = $1 and backend_type = 'client backend' and application_name <> 'console-test' order by 2, 1",
     [database],
   );
   return rows;

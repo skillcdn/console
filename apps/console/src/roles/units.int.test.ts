@@ -33,7 +33,7 @@ const nameOf = (testDatabase: TestDatabase): string =>
 /** The sessions the server holds at a database, by what each called itself. */
 async function sessionsAt(testDatabase: TestDatabase): Promise<string[]> {
   const { rows } = await admin.query<{ name: string }>(
-    "select application_name as name from pg_stat_activity where datname = $1 order by 1",
+    "select application_name as name from pg_stat_activity where datname = $1 and backend_type = 'client backend' order by 1",
     [nameOf(testDatabase)],
   );
   return rows.map((row) => row.name);
