@@ -154,6 +154,10 @@ const SENTENCES: Readonly<
   pictures_refused: (_, words) => words.pictures_refused,
   model_kept: (facts, words) => withAll([facts.word("model")], words.model_kept),
   session_kept: (_, words) => words.session_kept,
+  session_not_used: (facts, words) =>
+    withAll([facts.word("named"), facts.word("session")], (named, session) =>
+      words.session_not_used(named, session, facts.moment("since")),
+    ),
   turn_unheard: (_, words) => words.turn_unheard,
   report_cut: (facts, words) => withAll([facts.count("left")], words.report_cut),
   subagent_over: (facts, words) => named(words.subagent_over, facts.word("over")),

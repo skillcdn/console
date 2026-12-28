@@ -16,7 +16,7 @@ interface Driver {
   /**
    * Starts the product: resuming the conversation before where `resume` is given, with a model and an effort where they are.
    * `fresh` says that the conversation before was let go, at a reset or with a new day, and none named since: a driver whose settings name a conversation to begin from begins a new one all the same.
-   * `begunWith` is the model the conversation to go on with was begun with, where its driver said one as it named the conversation.
+   * `begunWith` is the model the conversation to go on with was begun with, where its driver said one as it named the conversation; `begunAt` is when that conversation was begun, where the runner knows.
    */
   start(options: StartOptions): DriverSession;
   /**

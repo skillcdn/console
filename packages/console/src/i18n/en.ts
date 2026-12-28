@@ -3056,6 +3056,9 @@ export const en = {
           /** Under a product whose session is made at its own page: nothing of it is chosen from here. */
           session_kept:
             "The conversation is the session the account's settings name, with the model it runs there. A new conversation or another model is chosen at the product's page, not from here.",
+          /** Under a product whose session the settings name, where the runner goes on with another it keeps. */
+          session_not_used: (named: string, session: string, since: string | undefined) =>
+            `The account's settings name the session ${named}, which is not the one in use. ${since === undefined ? `The conversation goes on in ${session}.` : `The conversation has gone on in ${session} since ${since}.`} The session named is taken up only where the runner keeps no conversation and let none go, as at a first start.`,
           /** Under a product whose own session says through the console when a turn of its is over. */
           turn_unheard:
             "Nothing was heard of the turn from where the product works. Whether it is over is not known, and it is waited for no longer. A session reports its turns once its desk has the hooks of a desk away.",

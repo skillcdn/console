@@ -239,6 +239,8 @@ function sessionOf(
     readonly scratch: DriverHost["scratch"];
     /** Whether the product refused a picture as a file, of whichever session of the driver, and what says that it did. */
     readonly pictures: { refused(): boolean; refuse(): void };
+    /** Whether it was not said yet, by whichever session of the driver, that this conversation is in use and the one the settings name is not. */
+    readonly notUsed: (conversation: string) => boolean;
     readonly environment: string | undefined;
     /** The thread the account's settings name: where its conversation begins, while the runner keeps none. */
     readonly named: string | undefined;
@@ -920,6 +922,21 @@ function sessionOf(
   };
   // Nothing is started: the session is open, and says what it runs with.
   emit(runs());
+  if (known !== undefined && host.named !== undefined && known !== host.named) {
+    // The settings name a thread and the runner goes on with the one it keeps: said, so that
+    // whoever named it does not look for the agent there.
+    if (host.notUsed(known)) {
+      const since =
+        options.begunAt === undefined ? undefined : new Date(options.begunAt).toISOString();
+      emit(
+        lineEvent(
+          "session_not_used",
+          `The account's settings name a session of the product's, ${host.named}, that is not the one in use: the conversation goes on in ${known}${since === undefined ? "" : `, since ${since}`}. The one named is taken up only where the runner keeps no conversation and let none go, as at a first start.`,
+          { named: host.named, session: known, ...(since === undefined ? {} : { since }) },
+        ),
+      );
+    }
+  }
 
   return {
     events: events(),
@@ -1005,6 +1022,8 @@ export function createCodexCloudDriver(host: DriverHost): Driver {
   // Whether the product refused a picture as a file: of the driver, since the session it was
   // refused in is over by then, and for as long as this runner runs.
   let refused = false;
+  // The conversations of which it was said that they are in use and the one named is not.
+  const inUse = new Set<string>();
   return {
     name: "codex-cloud",
     product: { name: "Codex", tried: TRIED },
@@ -1037,6 +1056,7 @@ export function createCodexCloudDriver(host: DriverHost): Driver {
               refused = true;
             },
           },
+          notUsed: (conversation) => !inUse.has(conversation) && inUse.add(conversation).size > 0,
           environment: word(host.cloud?.environment),
           named: word(host.cloud?.session),
           holdMs: host.timing?.holdMs ?? HOLD_MS,

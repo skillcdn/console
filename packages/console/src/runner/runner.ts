@@ -2659,6 +2659,7 @@ export function createRunner(options: RunnerOptions): Runner {
         resume,
         ...(fresh ? { fresh: true } : {}),
         ...(resume === undefined || begunWith === undefined ? {} : { begunWith }),
+        ...(resume === undefined || began === 0 ? {} : { begunAt: beganBy() }),
         // Neither is the runner's to say of a product that works elsewhere (ADR-0381): what runs
         // unasked there is its environment's own, and so is its browser.
         permissions: away ? undefined : config.permissions,

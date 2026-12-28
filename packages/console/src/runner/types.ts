@@ -283,6 +283,11 @@ export interface StartOptions {
    */
   readonly begunWith?: string | null | undefined;
   /**
+   * When the conversation to go on with began, in milliseconds since the epoch (ADR-0166),
+   * where the runner knows: for a driver that says of a conversation which one it is.
+   */
+  readonly begunAt?: number | undefined;
+  /**
    * The permission mode the product is started in, in the product's own word, as `runner.json`
    * names it; the driver's own for a run nobody attends where nothing names one.
    */

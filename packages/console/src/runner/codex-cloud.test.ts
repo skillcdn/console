@@ -431,6 +431,64 @@ describe("the codex-cloud driver", () => {
     expect(named.turns).toEqual([]);
   });
 
+  it("says once, of a thread the account's settings name and the runner does not go on with, which one is in use and since when", async () => {
+    const world = codexCloud();
+    const named = world.thread();
+    const kept = world.thread();
+    const at = started({
+      on: world,
+      host: { cloud: { session: named.id } },
+      start: { resume: kept.id, begunAt: Date.UTC(2026, 11, 28, 9, 30) },
+    });
+    await until("the line", () => at.lines().length === 1);
+    expect(at.events).toContainEqual(
+      expect.objectContaining({
+        kind: "status",
+        text: `The account's settings name a session of the product's, ${named.id}, that is not the one in use: the conversation goes on in ${kept.id}, since 2026-12-28T09:30:00.000Z. The one named is taken up only where the runner keeps no conversation and let none go, as at a first start.`,
+        data: {
+          line: "session_not_used",
+          named: named.id,
+          session: kept.id,
+          since: "2026-12-28T09:30:00.000Z",
+        },
+      }),
+    );
+    // Once, for as long as the runner runs: a session after says it no more.
+    const said: string[] = [];
+    const next = at.driver.start({
+      cwd: DESK,
+      env: {},
+      model: null,
+      effort: null,
+      resume: kept.id,
+    });
+    void (async () => {
+      for await (const event of next.events) {
+        said.push(event.type === "event" ? String(event.data?.line) : event.type);
+      }
+    })();
+    await next.send(message("Go on."));
+    await until("the turn's end", () => said.includes("turn_completed"));
+    expect(said).not.toContain("session_not_used");
+  });
+
+  it.each([
+    ["the runner goes on with the thread the settings name", (id: string) => ({ resume: id })],
+    ["the runner keeps no conversation", () => ({ resume: undefined })],
+    ["the conversation before was let go", () => ({ resume: undefined, fresh: true })],
+  ] as const)("says nothing of a thread that is not used where %s", async (_name, start) => {
+    const world = codexCloud({ environments: [ENVIRONMENT] });
+    const named = world.thread();
+    const at = started({
+      on: world,
+      host: { cloud: { environment: ENVIRONMENT, session: named.id } },
+      start: start(named.id),
+    });
+    await at.session.send(message("Go on."));
+    await until("the turn's end", () => at.count("turn_completed") === 1);
+    expect(at.lines()).not.toContain("session_not_used");
+  });
+
   it("begins a thread where the conversation before was let go, whatever thread the account's settings name", async () => {
     const world = codexCloud({ environments: [ENVIRONMENT] });
     const named = world.thread();

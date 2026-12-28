@@ -611,6 +611,40 @@ describe.concurrent("a conversation that runner.json names, under the codex-clou
     expect(calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "--env", ENVIRONMENT]);
     expect(named.turns).toEqual([]);
   });
+
+  it("is said on the record not to be the one in use where the runner keeps another, once, with that one and since when", async ({
+    setup,
+  }) => {
+    const world = codexCloud({ environments: [ENVIRONMENT] });
+    const named = world.thread({ environment: ENVIRONMENT });
+    const kept = world.thread({ environment: ENVIRONMENT });
+    const { driver, calls } = cloud(
+      { cloud: { environment: ENVIRONMENT, session: named.id } },
+      world,
+    );
+    const began = Date.UTC(2026, 10, 2, 8, 0);
+    const made = setup({
+      ships: driver,
+      config: { driver: "codex-cloud" },
+      state: { delivered: 0, conversation: kept.id, driver: "codex-cloud", began },
+    });
+    made.console.signal({ text: "First." });
+    await turnsOver(made, 1);
+    expect(calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "resume", kept.id]);
+    expect(made.console.lines("session_not_used")).toEqual([
+      expect.objectContaining({
+        named: named.id,
+        session: kept.id,
+        since: new Date(began).toISOString(),
+      }),
+    ]);
+    // A session begun after says it no more.
+    made.console.signal({ kind: "restart", text: "" });
+    made.console.signal({ text: "Second." });
+    await until("a second session", () => made.console.begun.length === 2);
+    await turnsOver(made, 2);
+    expect(made.console.lines("session_not_used")).toHaveLength(1);
+  });
 });
 
 // The signals in doubt are kept and named as ranges (ADR-0384): those that waited together are

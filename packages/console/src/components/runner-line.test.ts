@@ -115,6 +115,18 @@ const WRITTEN: Readonly<Record<RunnerLine, readonly (readonly [Data, string, str
   pictures_refused: [[{}, "그림 없이 다시 전달합니다", "is handed over again without them"]],
   model_kept: [[{ model: "gpt-6-sol" }, "새 대화가 시작되면", "once a new conversation begins"]],
   session_kept: [[{}, "제품 페이지에서 정합니다", "chosen at the product's page, not from here"]],
+  session_not_used: [
+    [
+      { named: "thread-1", session: "thread-2" },
+      "대화는 thread-2 세션에서 이어지고 있습니다. 지정된 세션은",
+      "The conversation goes on in thread-2. The session named",
+    ],
+    [
+      { named: "thread-1", session: "thread-2", since: "2026-12-28T09:30:00.000Z" },
+      "부터 thread-2 세션에서 이어지고 있습니다",
+      "The conversation has gone on in thread-2 since",
+    ],
+  ],
   turn_unheard: [[{}, "더 기다리지 않습니다", "it is waited for no longer"]],
   report_cut: [[{ left: 12 }, "12건 더 있습니다", "no room for 12 more"]],
   subagent_over: [

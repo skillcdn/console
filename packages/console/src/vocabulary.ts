@@ -369,6 +369,7 @@ export const RUNNER_LINES = [
   "pictures_refused",
   "model_kept",
   "session_kept",
+  "session_not_used",
   "turn_unheard",
   "report_cut",
   "subagent_over",
