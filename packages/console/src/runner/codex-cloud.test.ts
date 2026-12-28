@@ -1192,6 +1192,72 @@ describe("the codex-cloud driver", () => {
       },
     );
 
+    it("is ended at a message to stop for, and hands over what it carried and all that waited beside it", async () => {
+      const world = codexCloud({ environments: [ENVIRONMENT] });
+      const { session, count, calls } = started({
+        on: world,
+        host: { spawn: silent(world, 1) },
+      });
+      await session.send(message("One."));
+      await until("the call", () => calls().length === 1);
+      await session.send(message("Two."));
+      await session.send(message("Three."));
+      await session.send(message("Stop.", { priority: "now" }));
+      await until("the turn's end", () => count("turn_completed") === 1);
+      // The runner was told of none of them that it is to be sent again: one left out here
+      // would be read by nobody.
+      expect(calls()).toHaveLength(2);
+      expect(calls()[1]?.input).toBe("Stop.\n\nOne.\n\nTwo.\n\nThree.");
+      expect(count("taken")).toBe(4);
+      expect(count("cannot_go_on")).toBe(0);
+    });
+
+    // Words that name the step that asks for a turn leave open whether one was asked for, and
+    // who ended the call says nothing of that: it is never made again by itself (ADR-0384).
+    it.each([
+      ["at an interrupt", {}, (session: DriverSession) => session.interrupt()],
+      ["for its time", { openMs: 5 }, async () => undefined],
+    ] as const)(
+      "is never sent again where the call that was ended %s named the step that asks for a turn",
+      async (_name, timing, ends) => {
+        const world = codexCloud({ environments: [ENVIRONMENT] });
+        const turns: ReturnType<typeof fakeChild>[] = [];
+        const words =
+          "Error: turn/start failed: gRPC failed; request outcome may be unknown: RpcStatus { code: 1, .. } (code -32000)";
+        const spawn: DriverHost["spawn"] = (command, args, options) => {
+          if (args[0] !== "exec" || turns.length > 0) {
+            return world.spawn(command, args, options);
+          }
+          const child = fakeChild({
+            written: () => undefined,
+            closed: () => undefined,
+            signalled: () => {
+              child.writes(words);
+              child.exits(1);
+            },
+          });
+          turns.push(child);
+          return child.child;
+        };
+        const { session, events, count, calls, lines } = started({
+          on: world,
+          host: { spawn, timing },
+        });
+        await session.send(message("One."));
+        await until("the call", () => turns.length === 1);
+        await ends(session);
+        await until("the word that nothing tells", () => count("outcome_unknown") === 1);
+        expect(events).toContainEqual({ type: "outcome_unknown", what: words });
+        // Said to be neither ended here with nothing sent nor refused, and tried no second time.
+        expect(lines()).toEqual([]);
+        expect(count("taken") + count("cannot_go_on") + count("ended")).toBe(0);
+        // The session stays, and takes what is sent next.
+        await session.send(message("Two."));
+        await until("the turn's end", () => count("turn_completed") === 1);
+        expect(calls().map((call) => call.input)).toEqual(["Two."]);
+      },
+    );
+
     // The product prints the thread before it asks for a turn, and a call that is asked to end
     // may print it as it ends: from then on the message may have been sent (ADR-0384).
     it.each([
@@ -1776,6 +1842,33 @@ describe("the codex-cloud driver", () => {
       expect(calls()).toHaveLength(1);
       expect(count("unshown")).toBe(0);
       expect(events).toContainEqual({ type: "cannot_go_on", state: "failed", reason });
+      expect(session.images?.()).toBe(true);
+    });
+
+    // The pictures are read before a thread is opened: words of a picture from a call that
+    // opened one, or that name the step that asks for a turn, are no refusal of the pictures,
+    // and the message may have been sent (ADR-0384).
+    it.each([
+      ["whose thread was open", { lost: CLOUD_REFUSALS.brokenPicture }],
+      [
+        "that names the step that asks for a turn",
+        { refuses: `Error: turn/start failed\n${CLOUD_REFUSALS.notAPicture}` },
+      ],
+      [
+        "that names that step in words that were never seen",
+        { refuses: "Error: turn/start failed: something of the product's own went wrong" },
+      ],
+    ] as const)("are no reason to send a message again after a call %s", async (_name, turn) => {
+      const { world, session, calls, count, lines } = started();
+      world.next(turn);
+      await session.send(message("Look.", { images: [png("a.png")], unshown: "Not shown." }));
+      await until("the word that nothing tells", () => count("outcome_unknown") === 1);
+      for (let turns = 0; turns < 20; turns += 1) {
+        await tick();
+      }
+      expect(calls()).toHaveLength(1);
+      expect(count("unshown") + count("taken") + count("cannot_go_on")).toBe(0);
+      expect(lines()).not.toContain("pictures_refused");
       expect(session.images?.()).toBe(true);
     });
 

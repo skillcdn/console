@@ -764,14 +764,17 @@ function sessionOf(
       end("crashed");
       return "ended";
     }
-    if (gaveUp === "interrupt" && !turn.opened) {
+    // Words that name the step that asks for a turn leave open whether one was asked for: such a
+    // call is never made again by itself, whoever ended it.
+    const asked = TURN_ASKED.test(written);
+    if (gaveUp === "interrupt" && !turn.opened && !asked) {
       // Ended here at an interrupt, before it named a thread: nothing was sent, and the
       // product refused nothing. Said as that, and handed over again at once: no cool-down is
       // the runner's to wait out, and a try a reset gave is not used up.
       emit(lineEvent("call_interrupted", INTERRUPTED));
       return "interrupted";
     }
-    if (gaveUp !== undefined && !turn.opened) {
+    if (gaveUp !== undefined && !turn.opened && !asked) {
       // It named no thread in the time one is given: nothing was sent, and the runner sends
       // it again after its cool-down, as after a product that did not answer.
       return cannot(
@@ -806,7 +809,7 @@ function sessionOf(
     if (
       !turn.opened &&
       pictures.length > 0 &&
-      !TURN_ASKED.test(written) &&
+      !asked &&
       (unread ||
         PICTURE_REFUSED.test(written) ||
         // A form nobody has seen: the product printed nothing, and its words are of nothing
@@ -824,7 +827,7 @@ function sessionOf(
       leaveOut(messages.flatMap((message) => [...message.images]));
       return "unshown";
     }
-    if (!turn.opened && !TURN_ASKED.test(written)) {
+    if (!turn.opened && !asked) {
       // It printed no thread, whatever else it printed: a turn is asked for on an open thread alone,
       // so none was, and the message is the runner's to send again. Its words say why, an
       // argument it does not take or a thread it could not open among them.

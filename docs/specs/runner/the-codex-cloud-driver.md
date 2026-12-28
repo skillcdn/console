@@ -49,7 +49,7 @@ What it had printed by then tells, in three ways ([ADR-0384](../../adr/agent-ses
 
 Each was seen with the real product, the command ended by the trial at that point and the thread asked afterwards what it had been told.
 Ended before it printed anything, the message had not reached the thread; ended the moment the thread was printed, it had not; ended 450 ms after that, before `turn.started`, it had.
-A call that printed no thread and names the step that asks for a turn (`turn/start`) in its last words is read as the third row all the same; none was seen.
+A call that printed no thread and names the step that asks for a turn (`turn/start`) in its last words is read as the third row all the same, one the driver itself ended at an interrupt or once its time was over among them; none was seen.
 The thread printed is a `thread.started` line of that call, and no other line: a notice of the command's own on its standard output, of which none was seen, opens nothing.
 
 What the product says of an environment or a thread it could not open reads `request outcome may be unknown`, and is the second row: it says so of the thread, no turn was asked for, and nothing was sent.
