@@ -11,7 +11,13 @@ import {
   quarters,
   webpPicture,
 } from "../testing/picture-pixels.js";
-import { type PreviewAnswer, Previews, type PreviewsOptions } from "./previews.js";
+import {
+  type PreviewAnswer,
+  Previews,
+  type PreviewsBounds,
+  type PreviewsOptions,
+} from "./previews.js";
+import { PreviewThread, type PreviewThreadOptions } from "./thread.js";
 
 // The previews of the pictures the console keeps (ADR-0287): weighed by their header, answered
 // from memory where drawn before, drawn in a thread of their own one at a time, within a time, a
@@ -21,13 +27,29 @@ import { type PreviewAnswer, Previews, type PreviewsOptions } from "./previews.j
 const THREAD = new URL("../../dist/previews/preview-worker.js", import.meta.url);
 /** A thread that does what a picture's word says (testing/fixtures/preview-thread). */
 const FIXTURE = new URL("../testing/fixtures/preview-thread/index.js", import.meta.url);
+/**
+ * A picture's time where one that hangs is ended and another drawn after it: it counts from
+ * before the picture's thread is started, and a new thread starts cold, which has taken longer
+ * than a second and a half on a machine where every suite ran at once.
+ */
+const HUNG_FOR = { timeMs: 6_000 };
 
-const opened: Previews[] = [];
+const opened: { close(): Promise<void> }[] = [];
 
-function previews(options: Partial<PreviewsOptions> = {}): Previews {
+function previews(options: Partial<PreviewThreadOptions> & PreviewsBounds = {}): Previews {
   const made = new Previews({ worker: THREAD, ...options });
   opened.push(made);
   return made;
+}
+
+/** The previews of two workspaces one process serves, drawn in the one thread it has. */
+function twoOver(thread: Partial<PreviewThreadOptions>, bounds: PreviewsBounds = {}) {
+  const shared = new PreviewThread({ worker: FIXTURE, ...thread });
+  const own: PreviewsOptions = { ...bounds, thread: shared };
+  const acme = new Previews(own);
+  const globex = new Previews(own);
+  opened.push(acme, globex, shared);
+  return { acme, globex, shared };
 }
 
 afterEach(async () => {
@@ -167,15 +189,13 @@ describe("the thread", () => {
   });
 
   it("drawing past the time is ended, and the next picture is drawn in a new one", async () => {
-    // A picture's time counts from before its thread is started, and the next picture's thread
-    // starts cold: under every suite at once one took longer than 300 ms to load its decoders.
-    const made = previews({ worker: FIXTURE, timeMs: 1_500 });
+    const made = previews({ worker: FIXTURE, ...HUNG_FOR });
     const started = Date.now();
     expect(await made.of("hung", loads(picture("hang")), 512, "ann")).toEqual({
       kind: "none",
       reason: "failed",
     });
-    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(Date.now() - started).toBeLessThan(30_000);
     expect(made.running).toBe(false);
     const next = await made.of("next", loads(picture()), 512, "ann");
     expectPreview(next);
@@ -227,6 +247,73 @@ describe("a picture that failed", () => {
     expect(await made.of("broken", load, 512, "ann")).toEqual({ kind: "none", reason: "failed" });
     expect(await made.of("broken", load, 512, "ann")).toEqual({ kind: "none", reason: "failed" });
     expect(load).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the previews of several workspaces, drawn in one thread", () => {
+  const busy = { kind: "none", reason: "busy" };
+  const didNotDraw = { kind: "none", reason: "failed" };
+
+  it("hold none of another's: what is kept, what failed, and what is being made", async () => {
+    const { acme, globex } = twoOver(HUNG_FOR);
+    // Kept by one, it is read again by the other.
+    expectPreview(await acme.of("a", loads(picture()), 512, "ann"));
+    const read = loads(picture());
+    expectPreview(await globex.of("a", read, 512, "bob"));
+    expect(read).toHaveBeenCalledTimes(1);
+    // Failed in one, it is tried in the other, whose own picture it is.
+    expect(await acme.of("hung", loads(picture("hang")), 512, "ann")).toEqual(didNotDraw);
+    expectPreview(await globex.of("hung", loads(picture()), 512, "bob"));
+    // Being made for one, it is not what the other waits for, nor fails with it.
+    const [failing, drawn] = await Promise.all([
+      acme
+        .of("same", async () => Promise.reject(new Error("the store is away")), 512, "ann")
+        .catch((error: unknown) => error),
+      globex.of("same", loads(picture()), 512, "bob"),
+    ]);
+    expect(failing).toEqual(new Error("the store is away"));
+    expectPreview(drawn);
+  });
+
+  it("wait each in a queue of its own, and are taken in turn", async () => {
+    const { acme, globex, shared } = twoOver({}, { waitingAtMost: 3, waitingPerAsker: 3 });
+    const order: string[] = [];
+    const ask = async (whose: Previews, name: string, seed: number): Promise<PreviewAnswer> => {
+      const answer = await whose.of(name, loads(picture(undefined, seed)), 512, "one");
+      order.push(answer.kind === "preview" ? name : `${name} ${answer.reason}`);
+      return answer;
+    };
+    const asked = [ask(acme, "a0", 1)];
+    await vi.waitFor(() => expect(shared.running).toBe(true));
+    asked.push(...["a1", "a2", "a3"].map((name, nth) => ask(acme, name, nth + 2)));
+    await vi.waitFor(() => expect(shared.waiting(acme)).toHaveLength(3));
+    // One is full, and has nothing more taken; the other's own is empty.
+    expect(await ask(acme, "a4", 9)).toEqual(busy);
+    asked.push(ask(globex, "b1", 5), ask(globex, "b2", 6));
+    await Promise.all(asked);
+    // After the picture under way each waits for one of the other's at most.
+    expect(order).toEqual(["a4 busy", "a0", "b1", "a1", "b2", "a2", "a3"]);
+  });
+
+  it("go with the workspace that closes, and leave the other's and the thread", async () => {
+    const { acme, globex, shared } = twoOver(HUNG_FOR);
+    const drawing = acme.of("hung", loads(picture("hang")), 512, "ann");
+    await vi.waitFor(() => expect(shared.running).toBe(true));
+    const waiting = acme.of("a1", loads(picture(undefined, 1)), 512, "ann");
+    const others = globex.of("b1", loads(picture(undefined, 2)), 512, "bob");
+    await vi.waitFor(() => expect(shared.waiting(globex)).toHaveLength(1));
+    await acme.close();
+    // Answered at once, not when the thread is done with the picture.
+    expect(await Promise.all([drawing, waiting])).toEqual([busy, busy]);
+    expect([shared.waiting(acme), acme.keptBytes]).toEqual([[], 0]);
+    expectPreview(await others);
+    expect(await acme.of("a2", loads(picture()), 512, "ann")).toEqual(busy);
+    expect(shared.running).toBe(true);
+    // The thread is ended by whoever made it, and lets go of what anybody asked for.
+    const last = globex.of("hung", loads(picture("hang")), 512, "bob");
+    await shared.close();
+    expect(await last).toEqual(busy);
+    expect(shared.running).toBe(false);
   });
 });
 

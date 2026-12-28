@@ -24,7 +24,7 @@ import { neighboursOf, unservedAt, unservedOver } from "./unserved.js";
 // requests: with every workspace taking another's place none is served. What only streams hold is
 // in use as well until it has stood a while, since a page whose stream ends opens it again.
 
-/** How much of pictures from elsewhere a unit keeps in memory, one of many in its process. */
+/** How much of pictures from elsewhere a unit keeps in memory, and how much of previews, one of many in its process. */
 const UNIT_PICTURE_CACHE_BYTES = 8 * 1024 * 1024;
 /** How long a workspace that could not be built is refused before it is tried again. */
 const FAILED_FOR_MS = 10_000;
@@ -98,7 +98,7 @@ export interface UnitsOptions {
   readonly logger: Logger;
   readonly clock?: Clock | undefined;
   /** What the process made once for every unit: the UI's build, the thread of previews. */
-  readonly shared?: Pick<ApiUnitShared, "web" | "previews"> | undefined;
+  readonly shared?: Pick<ApiUnitShared, "web" | "previewThread"> | undefined;
   /**
    * What the unit of one workspace, named by its id, signs people in with: the front door and
    * the reading of that workspace's own tickets (ADR-0362). Asked each time a unit is built.
@@ -325,6 +325,7 @@ export function createUnits(options: UnitsOptions): Units {
         // one signs in whoever it has written down, and writes nothing else.
         suspended: row.state === "suspended",
         pictureCacheBytes: UNIT_PICTURE_CACHE_BYTES,
+        previewCacheBytes: UNIT_PICTURE_CACHE_BYTES,
         before: admit(row, log),
       });
       log.info("a workspace's unit is built");

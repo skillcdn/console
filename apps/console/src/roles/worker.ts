@@ -13,6 +13,7 @@ import { TranscriptArchivist } from "../jobs/transcript-archivist.js";
 import type { Logger } from "../logger.js";
 import type { BlobStore } from "../ports/blob-store.js";
 import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
+import type { PreviewThread } from "../previews/thread.js";
 import { organizationPackOf } from "../skills.js";
 import { shutdownSignal, untilStopped } from "../stop.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
@@ -82,13 +83,13 @@ export interface WorkerUnit {
 
 /**
  * Builds the jobs of one database and runs the first pass of each (ADR-0360). `shared` is what
- * the process made once: the thread of previews, where several units draw with one, which is
- * then its maker's to close. One that cannot be built leaves nothing open.
+ * the process made once: the thread previews are drawn in, where several units draw with one,
+ * which is then its maker's to close. One that cannot be built leaves nothing open.
  */
 export async function buildWorkerUnit(
   config: Config,
   logger: Logger,
-  shared: { readonly previews?: Previews | undefined } = {},
+  shared: { readonly previewThread?: PreviewThread | undefined } = {},
 ): Promise<WorkerUnit> {
   const database = createDatabase({
     connectionString: config.database.url,
@@ -97,16 +98,16 @@ export async function buildWorkerUnit(
     applicationName: `${APP_NAME}-worker`,
   });
   // The plugins' previews of pictures, drawn in a thread of this process (ADR-0287).
-  const previews = shared.previews ?? new Previews({ worker: PREVIEW_WORKER, logger });
-  const closePreviews = async (): Promise<void> => {
-    if (shared.previews === undefined) {
-      await previews.close();
-    }
-  };
+  const previews = new Previews({
+    ...(shared.previewThread === undefined
+      ? { worker: PREVIEW_WORKER }
+      : { thread: shared.previewThread }),
+    logger,
+  });
   try {
-    return await startWorkerUnit(config, logger, database, previews, closePreviews);
+    return await startWorkerUnit(config, logger, database, previews);
   } catch (error) {
-    await closePreviews();
+    await previews.close();
     await database.close();
     throw error;
   }
@@ -118,7 +119,6 @@ async function startWorkerUnit(
   logger: Logger,
   database: Database,
   previews: Previews,
-  closePreviews: () => Promise<void>,
 ): Promise<WorkerUnit> {
   const workspace = workspaceResolver(database, systemClock, config.workspace.name);
   // Made when something first needs it, so that a store that is not there yet holds no start
@@ -252,7 +252,7 @@ async function startWorkerUnit(
       await directorySync?.close();
       await streams?.close();
       await plugins?.stop();
-      await closePreviews();
+      await previews.close();
       await database.close();
     },
   };

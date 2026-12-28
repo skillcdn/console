@@ -11,7 +11,8 @@ import {
   type WorkspaceRow,
 } from "../db/control/workspaces.js";
 import { latestMigration } from "../db/migrate.js";
-import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
+import { PREVIEW_WORKER } from "../previews/previews.js";
+import { PreviewThread } from "../previews/thread.js";
 import type { buildWorkerUnit } from "../roles/worker.js";
 import { answered, workspacesOf } from "../testing/workspaces.js";
 import { drawWorkspaceKeys, openWorkspaceKeys } from "./keys.js";
@@ -148,7 +149,7 @@ function standIn(fails: readonly string[] = []) {
   const build: typeof buildWorkerUnit = async (config, _logger, shared = {}) => {
     const { name } = config.workspace;
     begun.push(name);
-    const thread = shared.previews;
+    const thread = shared.previewThread;
     if (thread !== undefined && !threads.has(thread)) {
       // The thread of previews the process made, with its end said among the others'.
       const close = thread.close.bind(thread);
@@ -364,7 +365,7 @@ describe("the worker's starts, over many workspaces", { timeout: WORKING_MS }, (
     expect(lines.some((line) => line.slug === "base")).toBe(false);
     // One thread of previews for all of them, the process's own.
     expect(jobs.threads.size).toBe(1);
-    expect([...jobs.threads][0]).toBeInstanceOf(Previews);
+    expect([...jobs.threads][0]).toBeInstanceOf(PreviewThread);
   });
 
   it("closes without building what still waited, after what was being built, and leaves none of it open", async () => {
@@ -452,7 +453,7 @@ describe("the worker's starts, over many workspaces", { timeout: WORKING_MS }, (
     const registry = await registryOpened();
     const jobs = standIn();
     const { logger, lines } = logged();
-    const previews = new Previews({ worker: PREVIEW_WORKER, logger });
+    const previewThread = new PreviewThread({ worker: PREVIEW_WORKER, logger });
     let worker: WorkspacesWorker | undefined;
     let most = 0;
     let looks = 0;
@@ -462,7 +463,7 @@ describe("the worker's starts, over many workspaces", { timeout: WORKING_MS }, (
         control: { ...deployment.config.control, awakeAtMost: 2 },
       },
       registry,
-      previews,
+      previewThread,
       logger,
       build: jobs.build,
       // Read at every look and as each step is decided: how many are kept is counted at each.
@@ -508,10 +509,10 @@ describe("the worker's starts, over many workspaces", { timeout: WORKING_MS }, (
     expect(most).toBe(2);
     await worker.close();
     // The thread of previews it was handed is its owner's to close, as the registry is.
-    expect([...jobs.threads]).toEqual([previews]);
+    expect([...jobs.threads]).toEqual([previewThread]);
     expect(jobs.events).not.toContain("previews");
     expect(registry.all().length).toBeGreaterThan(0);
-    await previews.close();
+    await previewThread.close();
   });
 
   it("goes on with the erasures of a workspace in use that has no room, until there is room for it", async () => {

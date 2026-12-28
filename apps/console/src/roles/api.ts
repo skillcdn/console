@@ -60,6 +60,7 @@ import type { PictureSource } from "../ports/picture-source.js";
 import type { PackConnector, PackSource } from "../ports/skill-source.js";
 import type { WorkspaceDirectory } from "../ports/workspace-directory.js";
 import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
+import type { PreviewThread } from "../previews/thread.js";
 import { organizationPackOf, Skills, type SkillsConfig } from "../skills.js";
 import { shutdownSignal, untilStopped } from "../stop.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
@@ -533,10 +534,13 @@ export interface ApiUnitShared {
    */
   readonly frontDoor?: FrontDoorSignIn | undefined;
   /**
-   * The previews of pictures (ADR-0287). Left out, the unit has a thread of its own and ends it
-   * as it closes; one given is its maker's to close, after the units that draw with it.
+   * The thread previews of pictures are drawn in (ADR-0287), which takes the units that draw
+   * with it in turn. Left out, the unit has one of its own and ends it as it closes; one given
+   * is its maker's to close, after them. What is kept, what failed and what waits is the unit's.
    */
-  readonly previews?: Previews | undefined;
+  readonly previewThread?: PreviewThread | undefined;
+  /** How many bytes of previews the unit keeps in memory. Left out, a console's own share. */
+  readonly previewCacheBytes?: number | undefined;
   /**
    * Whether people sign in somewhere else and arrive at the unit signed in (ADR-0361), as in a
    * deployment that holds several workspaces: the unit keeps sessions and tokens and asks no
@@ -608,21 +612,22 @@ export async function buildApiUnit(
     maxConnections: config.database.poolMax,
     applicationName: `${APP_NAME}-api`,
   });
-  // One thread of previews for the pages and the plugins (ADR-0287), started by the first picture
-  // drawn: the process's where it shares one among its units, else this unit's own.
-  const previews = shared.previews ?? new Previews({ worker: PREVIEW_WORKER, logger });
-  const closePreviews = async (): Promise<void> => {
-    if (shared.previews === undefined) {
-      await previews.close();
-    }
-  };
+  // The previews for the pages and the plugins (ADR-0287), drawn in one thread that the first
+  // picture starts: the process's where it shares one among its units, else this unit's own.
+  const previews = new Previews({
+    ...(shared.previewThread === undefined
+      ? { worker: PREVIEW_WORKER }
+      : { thread: shared.previewThread }),
+    logger,
+    cacheBytes: shared.previewCacheBytes,
+  });
   try {
     await shared.before?.(database);
-    return await wireApiUnit(config, logger, shared, database, previews, closePreviews);
+    return await wireApiUnit(config, logger, shared, database, previews);
   } catch (error) {
     // A unit that is not built holds nothing: the process goes on to build another without a
     // pool or a thread that nobody closes.
-    await closePreviews();
+    await previews.close();
     await database.close();
     throw error;
   }
@@ -635,7 +640,6 @@ async function wireApiUnit(
   shared: ApiUnitShared,
   database: Database,
   previews: Previews,
-  closePreviews: () => Promise<void>,
 ): Promise<ApiUnit> {
   const userAgent = `${APP_NAME}/${APP_VERSION}`;
   const { frontDoor } = shared;
@@ -788,7 +792,7 @@ async function wireApiUnit(
       await directorySync?.close();
       await streams?.close();
       await plugins?.stop();
-      await closePreviews();
+      await previews.close();
       await database.close();
     },
   };

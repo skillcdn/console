@@ -6,7 +6,8 @@ import { WORKSPACE_AWAKE_CHANNEL, type WorkspaceRow } from "../db/control/worksp
 import { startChannelListener } from "../db/listener.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
-import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
+import { PREVIEW_WORKER } from "../previews/previews.js";
+import { PreviewThread } from "../previews/thread.js";
 import { buildWorkerUnit, type WorkerUnit } from "../roles/worker.js";
 import { shutdownSignal, untilStopped } from "../stop.js";
 import { APP_NAME } from "../version.js";
@@ -64,7 +65,7 @@ export interface WorkspacesWorkerOptions {
    */
   readonly registry?: WorkspaceRegistry | undefined;
   /** The thread of previews a process has already, its own to close as well; one is made here where left out. */
-  readonly previews?: Previews | undefined;
+  readonly previewThread?: PreviewThread | undefined;
   /** Builds a workspace's jobs and runs the first pass of each: the worker's unit, unless a test says otherwise. */
   readonly build?: typeof buildWorkerUnit | undefined;
   readonly awakeForMs?: number | undefined;
@@ -153,7 +154,8 @@ export async function startWorkspacesWorker(
     registry = options.registry;
   }
   // The thread that draws previews is the process's own, and one for every workspace.
-  const previews = options.previews ?? new Previews({ worker: PREVIEW_WORKER, logger });
+  const previewThread =
+    options.previewThread ?? new PreviewThread({ worker: PREVIEW_WORKER, logger });
   const keepAtMost = config.control.awakeAtMost;
 
   /** The workspaces whose jobs run by their timers, with the row each was built from. */
@@ -223,7 +225,7 @@ export async function startWorkspacesWorker(
       return undefined;
     }
     said.delete(row.id);
-    return build(unit, logger.child({ slug: row.slug }), { previews });
+    return build(unit, logger.child({ slug: row.slug }), { previewThread });
   };
 
   /** Runs a step for a workspace after whatever is under way for it; never rejects. */
@@ -451,8 +453,8 @@ export async function startWorkspacesWorker(
       // workspaces, which a step may still read while it ends.
       await Promise.all([...lanes.values()]);
       await Promise.all([...units.keys()].map(shut));
-      if (options.previews === undefined) {
-        await previews.close();
+      if (options.previewThread === undefined) {
+        await previewThread.close();
       }
       await listener.close();
       if (control !== undefined) {

@@ -2,7 +2,7 @@ import process from "node:process";
 import { REST_ROUTES } from "@skillcdn/console/api";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
-import { Previews } from "../previews/previews.js";
+import { PreviewThread } from "../previews/thread.js";
 import { buildApiUnit } from "../roles/api.js";
 import type { buildWorkerUnit } from "../roles/worker.js";
 import { atWorkspace, plantedAt, plantFor } from "../testing/workspace-jobs.js";
@@ -145,7 +145,7 @@ describe("an api that carries the worker's work for the workspaces it serves", (
       });
       const build: typeof buildWorkerUnit = async (config, _logger, shared) => {
         events.push(`built ${config.workspace.name}`);
-        threads.work = shared?.previews;
+        threads.work = shared?.previewThread;
         if (events.length === 1) {
           await held;
         }
@@ -159,7 +159,7 @@ describe("an api that carries the worker's work for the workspaces it serves", (
         worker: { quietPassEveryMs: 20, lookEveryMs: 20, build },
         units: {
           build: (config, logger, shared) => {
-            threads.serve = shared?.previews;
+            threads.serve = shared?.previewThread;
             return buildApiUnit(config, logger, shared);
           },
         },
@@ -169,7 +169,7 @@ describe("an api that carries the worker's work for the workspaces it serves", (
         await ready(serving);
         await vi.waitFor(() => expect(events.length).toBeGreaterThan(0), WAIT);
         expect((await serving.ask(acme.host, REST_ROUTES.me)).status).toBe(200);
-        expect(threads.work).toBeInstanceOf(Previews);
+        expect(threads.work).toBeInstanceOf(PreviewThread);
         expect(threads.serve).toBe(threads.work);
         const stopped = serving.stop().then(() => {
           ended = true;

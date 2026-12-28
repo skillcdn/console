@@ -12,6 +12,7 @@ import { type Config, ConfigError, loadConfig } from "../config/config.js";
 import { AGENTS_CHANNEL } from "../db/queries/agent-runners.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
 import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
+import { PreviewThread } from "../previews/thread.js";
 import { gatewayOf } from "../testing/gateway.js";
 import { type ApiUnit, buildApiUnit, runApi } from "./api.js";
 import { buildWorkerUnit, runWorker } from "./worker.js";
@@ -70,10 +71,10 @@ afterAll(async () => {
 describe("two units of the api role in one process", () => {
   it("answer each from its own database, and one closed leaves the other serving and no connection behind", async () => {
     // The thread of previews is the process's here, as where it holds several units.
-    const previews = new Previews({ worker: PREVIEW_WORKER, logger: silent });
-    const closed = vi.spyOn(previews, "close");
-    const one = await buildApiUnit(configOf(acme, "Acme"), silent, { previews });
-    const other = await buildApiUnit(configOf(globex, "Globex"), silent, { previews });
+    const previewThread = new PreviewThread({ worker: PREVIEW_WORKER, logger: silent });
+    const closed = vi.spyOn(previewThread, "close");
+    const one = await buildApiUnit(configOf(acme, "Acme"), silent, { previewThread });
+    const other = await buildApiUnit(configOf(globex, "Globex"), silent, { previewThread });
     try {
       expect(await workspaceOf(one)).toBe("Acme");
       expect(await workspaceOf(other)).toBe("Globex");
@@ -106,7 +107,7 @@ describe("two units of the api role in one process", () => {
     } finally {
       other.drain();
       await other.close();
-      await previews.close();
+      await previewThread.close();
     }
     await vi.waitFor(async () => expect(await sessionsAt(globex)).toEqual([]), 10_000);
   });

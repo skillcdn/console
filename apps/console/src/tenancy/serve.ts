@@ -6,7 +6,8 @@ import { getControlSchemaStatus } from "../db/control/migrate.js";
 import { noteWorkspaceActive } from "../db/control/workspaces.js";
 import { startServer } from "../http/server.js";
 import type { Logger } from "../logger.js";
-import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
+import { PREVIEW_WORKER } from "../previews/previews.js";
+import { PreviewThread } from "../previews/thread.js";
 import { checkSkillsDirectory, webRootOf } from "../roles/api.js";
 import { shutdownSignal, untilStopped } from "../stop.js";
 import { APP_NAME } from "../version.js";
@@ -98,8 +99,9 @@ export async function runWorkspacesApi(
     ca: config.database.ca,
     applicationName: `${APP_NAME}-api`,
   });
-  // One thread of previews for every unit (ADR-0287), started by the first picture drawn.
-  const previews = new Previews({ worker: PREVIEW_WORKER, logger });
+  // One thread of previews for every unit (ADR-0287), started by the first picture drawn, which
+  // takes the workspaces in turn; the previews themselves are each unit's own.
+  const previewThread = new PreviewThread({ worker: PREVIEW_WORKER, logger });
   let registry: WorkspaceRegistry | undefined;
   /** The worker's work, where this process carries it: over the same registry, from when that is read. */
   let worker: WorkspacesWorker | undefined;
@@ -126,7 +128,7 @@ export async function runWorkspacesApi(
   const units = createUnits({
     config,
     logger,
-    shared: { web, previews },
+    shared: { web, previewThread },
     signIn: (workspace) => door.signInFor(workspace),
     noteActive: (id, now) => noteWorkspaceActive(control, id, now),
     databases: () => registry?.all().map((one) => one.databaseName) ?? [],
@@ -194,7 +196,7 @@ export async function runWorkspacesApi(
       config,
       logger,
       registry,
-      previews,
+      previewThread,
       ...options.worker,
     });
   });
@@ -231,7 +233,7 @@ export async function runWorkspacesApi(
     await worker?.close();
     await registry?.close();
     await units.close();
-    await previews.close();
+    await previewThread.close();
     await control.close();
     throw error;
   }
@@ -261,7 +263,7 @@ export async function runWorkspacesApi(
   await units.close();
   await jobsEnded;
   await registry?.close();
-  await previews.close();
+  await previewThread.close();
   await control.close();
   logger.info("shutdown complete");
 }
