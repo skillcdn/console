@@ -140,6 +140,16 @@ const unserved = async (entering: Promise<unknown>): Promise<WorkspaceUnserved> 
   throw new Error("expected the workspace not to be served");
 };
 
+/** Lets what is under way go on for a moment. */
+const rest = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5));
+
+/** The warnings among the lines a test read. */
+const warned = (lines: readonly Record<string, unknown>[]): Record<string, unknown>[] =>
+  lines.filter((line) => line.level === 40);
+
+const CROWDED =
+  "more workspaces are in use at once than this process keeps (WORKSPACES_AWAKE_AT_MOST): one is closed for another, or waits for a place and may be refused";
+
 /** Waits until a unit has been told to let its streams go, and has closed or not yet. */
 const did = (built: Built | undefined, what: readonly string[]): Promise<void> =>
   vi.waitFor(() => expect(built?.did).toEqual(what), { timeout: 20_000 });
@@ -413,38 +423,256 @@ describe("a workspace's unit", () => {
     const [acme, globex, initech, umbrella] = ["acme", "globex", "initech", "umbrella"].map(
       (slug) => rowOf(slug),
     ) as [WorkspaceRow, WorkspaceRow, WorkspaceRow, WorkspaceRow];
-    (await units.enter(acme)).leave();
-    pass(10);
     (await units.enter(globex)).leave();
     pass(10);
-    // Acme is used again: Globex is now the one unused the longest.
+    (await units.enter(acme)).leave();
+    pass(60_000);
+    (await units.enter(initech)).leave();
+    expect(builds.map((built) => built.did)).toEqual([["drain", "close"], [], []]);
+    expect([...units.awake()].sort()).toEqual([acme.id, initech.id].sort());
+    // Unused for a minute, it is no loss to anyone.
+    expect(warned(lines)).toEqual([]);
+
+    // Acme is used again: Initech is now the one unused the longest, though asked a moment ago.
+    pass(10);
     (await units.enter(acme)).leave();
     pass(10);
-    const third = await units.enter(initech);
-    await did(builds[1], ["drain", "close"]);
-    expect(builds.map((built) => built.did)).toEqual([[], ["drain", "close"], []]);
-    expect([...units.awake()].sort()).toEqual([acme.id, initech.id].sort());
-    expect(lines.filter((line) => line.level === 40)).toEqual([]);
-
-    // Both in use: the one used the longest ago is let go all the same, and closes once its
-    // request has left.
-    pass(10);
-    const first = await units.enter(acme);
-    pass(10);
-    const fourth = await units.enter(umbrella);
+    (await units.enter(umbrella)).leave();
     expect([...units.awake()].sort()).toEqual([acme.id, umbrella.id].sort());
-    await did(builds[2], ["drain"]);
-    expect(lines.filter((line) => line.level === 40)).toMatchObject([
-      {
-        awakeAtMost: 2,
-        msg: "more workspaces are asked something of at once than this process keeps (WORKSPACES_AWAKE_AT_MOST): one in use is closed for another",
-      },
-    ]);
-    third.leave();
-    await did(builds[2], ["drain", "close"]);
-    first.leave();
-    fourth.leave();
+    expect(warned(lines)).toMatchObject([{ awakeAtMost: 2, open: 2, waiting: 1, msg: CROWDED }]);
     await units.close();
+  });
+
+  it("is never closed for another while a request is its: the other waits, and is let in once one has left", async () => {
+    const { units, builds, pass, lines } = unitsOf({
+      config: configOf({ WORKSPACES_AWAKE_AT_MOST: "2" }),
+    });
+    const [acme, globex, initech] = [rowOf("acme"), rowOf("globex"), rowOf("initech")];
+    const first = await units.enter(acme);
+    const second = await units.enter(globex);
+    pass(60_000);
+    let letIn = 0;
+    const others = [initech, initech].map(async (row) => {
+      const entered = await units.enter(row);
+      letIn += 1;
+      return entered;
+    });
+    await rest();
+    expect({ letIn, awake: [...units.awake()].sort() }).toEqual({
+      letIn: 0,
+      awake: [acme.id, globex.id].sort(),
+    });
+    expect(warned(lines)).toMatchObject([{ awakeAtMost: 2, open: 2, waiting: 1, msg: CROWDED }]);
+    second.leave();
+    for (const entered of await Promise.all(others)) {
+      expect(entered.unit).toBe(builds[2]?.unit);
+      entered.leave();
+    }
+    expect(builds.map((built) => built.did)).toEqual([[], ["drain", "close"], []]);
+    first.leave();
+    await units.close();
+  });
+
+  it("is refused a place that does not come free in time, and tried again by the next request", async () => {
+    const { units, builds, lines } = unitsOf({
+      config: configOf({ WORKSPACES_AWAKE_AT_MOST: "1" }),
+      placeWaitedMs: 30,
+    });
+    const [acme, globex] = [rowOf("acme"), rowOf("globex")];
+    const held = await units.enter(acme);
+    const refused = await Promise.all([1, 2, 3].map(() => unserved(units.enter(globex))));
+    expect(refused.map((one) => [one.reason, one.retryAfterSeconds])).toEqual([
+      ["crowded", 1],
+      ["crowded", 1],
+      ["crowded", 1],
+    ]);
+    // Said once in a while, however many are refused.
+    await unserved(units.enter(globex));
+    expect(warned(lines)).toHaveLength(1);
+    held.leave();
+    (await units.enter(globex)).leave();
+    expect(builds.map((built) => built.did)).toEqual([["drain", "close"], []]);
+    await units.close();
+  });
+
+  it("is never one of more than the process keeps, with those being built and being closed", async () => {
+    let open = 0;
+    let most = 0;
+    const { units, builds } = unitsOf({
+      config: configOf({ WORKSPACES_AWAKE_AT_MOST: "3" }),
+      build: async () => {
+        open += 1;
+        most = Math.max(most, open);
+        await rest();
+        return {
+          fetch: () => new Response("ok"),
+          signIn: [],
+          drain: () => undefined,
+          issueSignInTicket: async () => undefined,
+          close: async () => {
+            await rest();
+            open -= 1;
+          },
+        };
+      },
+    });
+    const rows = Array.from({ length: 40 }, (_, nth) => rowOf(`team-${nth}`));
+    let answered = 0;
+    await Promise.all(
+      Array.from({ length: 400 }, async (_, nth) => {
+        const entered = await units.enter(rows[nth % rows.length] as WorkspaceRow);
+        await rest();
+        entered.leave();
+        answered += 1;
+      }),
+    );
+    expect({ answered, most }).toEqual({ answered: 400, most: 3 });
+    expect(builds).toEqual([]);
+    await units.close();
+    expect(open).toBe(0);
+  });
+
+  it("that streams alone hold is closed for another once it has stood a minute, and not before", async () => {
+    const { units, builds, pass } = unitsOf({
+      config: configOf({ WORKSPACES_AWAKE_AT_MOST: "1" }),
+      placeWaitedMs: 500,
+    });
+    const [acme, globex] = [rowOf("acme"), rowOf("globex")];
+    const page = await units.enter(acme);
+    page.streams();
+    page.streams();
+    pass(59_999);
+    expect((await unserved(units.enter(globex))).reason).toBe("crowded");
+    pass(1);
+    // A request beside the stream has it in use, however long it stood.
+    const asked = await units.enter(acme);
+    expect((await unserved(units.enter(globex))).reason).toBe("crowded");
+    asked.leave();
+    const other = units.enter(globex);
+    await did(builds[0], ["drain"]);
+    page.leave();
+    (await other).leave();
+    expect(builds[0]?.did).toEqual(["drain", "close"]);
+    await units.close();
+  });
+
+  it("nobody uses goes before one that streams hold, however long ago that was used", async () => {
+    const { units, builds, pass } = unitsOf({
+      config: configOf({ WORKSPACES_AWAKE_AT_MOST: "2" }),
+    });
+    const page = await units.enter(rowOf("acme"));
+    page.streams();
+    pass(120_000);
+    (await units.enter(rowOf("globex"))).leave();
+    (await units.enter(rowOf("initech"))).leave();
+    expect(builds.map((built) => built.did)).toEqual([[], ["drain", "close"], []]);
+    page.leave();
+    await units.close();
+  });
+
+  it("that could not be built takes no other's place until it is found that it can be", async () => {
+    let away = true;
+    const looked: string[] = [];
+    const { units, builds, pass } = unitsOf({
+      config: configOf({ WORKSPACES_AWAKE_AT_MOST: "2" }),
+      failedForMs: 10_000,
+      fails: () => away && builds.length === 1,
+      look: async (_config, row) => {
+        looked.push(row.databaseName);
+        return away ? { reason: "unreachable", said: {} } : undefined;
+      },
+    });
+    const [acme, globex, initech] = [rowOf("acme"), rowOf("globex"), rowOf("initech")];
+    (await units.enter(acme)).leave();
+    expect((await unserved(units.enter(globex))).reason).toBe("failed");
+    away = false;
+    (await units.enter(initech)).leave();
+    away = true;
+    // Both places are taken now, by two that nobody uses at the moment.
+    for (let round = 0; round < 3; round += 1) {
+      pass(10_000);
+      expect((await unserved(units.enter(globex))).reason).toBe("unreachable");
+    }
+    expect(looked).toEqual([globex, globex, globex].map((row) => row.databaseName));
+    expect(builds.map((built) => built.did)).toEqual([[], []]);
+    away = false;
+    pass(10_000);
+    (await units.enter(globex)).leave();
+    expect(builds.map((built) => built.did)).toEqual([["drain", "close"], [], []]);
+    await units.close();
+  });
+
+  it("that could not be built is not asked about for longer than a place is waited for, with many of them away", async () => {
+    const gate = gateOf();
+    const looked: string[] = [];
+    let built = false;
+    const { units, builds, pass } = unitsOf({
+      config: configOf({ WORKSPACES_AWAKE_AT_MOST: "1" }),
+      failedForMs: 10_000,
+      placeWaitedMs: 5_000,
+      fails: () => !built,
+      look: async (_config, row) => {
+        looked.push(row.databaseName);
+        await gate.wait();
+        return { reason: "unreachable", said: {} };
+      },
+    });
+    const away = ["one", "two", "three", "four", "five"].map((slug) => rowOf(slug));
+    for (const row of away) {
+      expect((await unserved(units.enter(row))).reason).toBe("failed");
+    }
+    built = true;
+    (await units.enter(rowOf("acme"))).leave();
+    pass(10_000);
+    // Four are asked about at once, and each waits as long as a connection may.
+    const asked = away.map((row) => unserved(units.enter(row)));
+    await rest();
+    expect(looked).toEqual(away.slice(0, 4).map((row) => row.databaseName));
+    pass(5_000);
+    gate.open();
+    expect((await Promise.all(asked)).map((refused) => refused.reason)).toEqual([
+      "unreachable",
+      "unreachable",
+      "unreachable",
+      "unreachable",
+      "crowded",
+    ]);
+    expect(looked).toHaveLength(4);
+    // Nothing of acme's was given up for any of them.
+    expect(builds.map((one) => one.did)).toEqual([[]]);
+    await units.close();
+  });
+
+  it("is not built for a workspace that changed or went away while it waited for a place", async () => {
+    const { units, builds } = unitsOf({ config: configOf({ WORKSPACES_AWAKE_AT_MOST: "1" }) });
+    const [acme, globex, initech] = [rowOf("acme"), rowOf("globex"), rowOf("initech")];
+    const held = await units.enter(acme);
+    const gone = unserved(units.enter(globex));
+    const changed = unserved(units.enter(initech));
+    await rest();
+    units.changed([{ id: globex.id, before: globex, after: undefined }]);
+    const after = { ...initech, name: "Initech again" };
+    units.changed([{ id: initech.id, before: initech, after }]);
+    expect((await gone).reason).toBe("retired");
+    expect((await changed).reason).toBe("retired");
+    // Neither is held against it, and neither place stays asked for.
+    const next = units.enter(after);
+    held.leave();
+    (await next).leave();
+    expect(builds.map((built) => built.config.workspace.name)).toEqual(["acme", "Initech again"]);
+    await units.close();
+  });
+
+  it("is refused at once to those that wait for a place when the process ends", async () => {
+    const { units, builds } = unitsOf({ config: configOf({ WORKSPACES_AWAKE_AT_MOST: "1" }) });
+    const held = await units.enter(rowOf("acme"));
+    const waiting = unserved(units.enter(rowOf("globex")));
+    await rest();
+    units.drain();
+    expect((await waiting).reason).toBe("draining");
+    held.leave();
+    await units.close();
+    expect(builds).toHaveLength(1);
   });
 
   it("that could not be built is refused for a while without another try, then tried again", async () => {

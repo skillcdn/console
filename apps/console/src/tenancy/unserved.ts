@@ -1,5 +1,5 @@
-import type { WorkspacesConfig } from "../config/config.js";
-import type { Database } from "../db/client.js";
+import type { Config, WorkspacesConfig } from "../config/config.js";
+import { createDatabase, type Database } from "../db/client.js";
 import { WORKSPACE_DATABASE_NAME } from "../db/control/cluster.js";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
 import { getSchemaStatus } from "../db/migrate.js";
@@ -93,6 +93,30 @@ export function neighboursOf(options: {
       }
     },
   };
+}
+
+/**
+ * The same as {@link unservedOver}, asked on a connection of its own that is closed after: of a
+ * workspace this process holds no pool to.
+ */
+export async function unservedAt(
+  config: WorkspacesConfig,
+  row: Pick<WorkspaceRow, "databaseName" | "databaseUrlSealed">,
+  unit: Pick<Config, "database">,
+  applicationName: string,
+  neighbours?: Neighbours,
+): ReturnType<typeof unservedOver> {
+  const database = createDatabase({
+    connectionString: unit.database.url,
+    ca: unit.database.ca,
+    maxConnections: 1,
+    applicationName,
+  });
+  try {
+    return await unservedOver(config, row, database, neighbours);
+  } finally {
+    await database.close();
+  }
 }
 
 /**

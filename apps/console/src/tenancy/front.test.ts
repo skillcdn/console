@@ -159,23 +159,29 @@ function frontOf(
     readonly ready?: boolean;
     readonly frontDoor?: (request: Request) => Response;
     readonly unread?: boolean;
+    readonly unit?: ApiUnit["fetch"];
   } = {},
 ) {
   const entered: string[] = [];
   const left: string[] = [];
+  const streams: string[] = [];
   const units: Units = {
     enter:
       over.enter ??
       (async (found) => {
         entered.push(found.id);
         const unit: ApiUnit = {
-          fetch: () => new Response(`board of ${found.slug}`),
+          fetch: over.unit ?? (() => new Response(`board of ${found.slug}`)),
           signIn: [],
           drain: () => undefined,
           issueSignInTicket: async () => undefined,
           close: async () => undefined,
         };
-        return { unit, leave: () => void left.push(found.id) };
+        return {
+          unit,
+          streams: () => void streams.push(found.id),
+          leave: () => void left.push(found.id),
+        };
       }),
     changed: () => undefined,
     sweep: async () => undefined,
@@ -215,7 +221,7 @@ function frontOf(
       }),
       init.peer === undefined ? undefined : { incoming: { socket: { remoteAddress: init.peer } } },
     );
-  return { front, ask, entered, left };
+  return { front, ask, entered, left, streams };
 }
 
 const NOTHING = { error: { code: "not_found", message: "There is nothing at this path." } };
@@ -348,6 +354,23 @@ describe("routing by host", () => {
     expect((await ask("127.0.0.1")).status).toBe(404);
   });
 
+  it("says which requests are answered by a stream, and says it before they have left", async () => {
+    const asked = frontOf([acme], {
+      unit: (request) =>
+        new Response("", {
+          headers: {
+            "content-type": request.url.endsWith("/stream")
+              ? "text/event-stream; charset=utf-8"
+              : "application/json",
+          },
+        }),
+    });
+    await asked.ask("acme.console.example.com", "/api/v1/me");
+    expect([asked.streams, asked.left]).toEqual([[], [acme.id]]);
+    await asked.ask("acme.console.example.com", "/api/v1/events/stream");
+    expect([asked.streams, asked.left]).toEqual([[acme.id], [acme.id, acme.id]]);
+  });
+
   it("lets what a unit throws through, having let the request go", async () => {
     const left: string[] = [];
     const { ask } = frontOf([acme], {
@@ -361,6 +384,7 @@ describe("routing by host", () => {
           issueSignInTicket: async () => undefined,
           close: async () => undefined,
         },
+        streams: () => undefined,
         leave: () => void left.push(found.id),
       }),
     });

@@ -195,7 +195,11 @@ export function createFront(options: FrontOptions): Front {
     // a stream as long as it stays open; with no connection to ask, until the answer is made.
     const waits = whenEnded(env, entered.leave);
     try {
-      return await entered.unit.fetch(request, env as never);
+      const answered = await entered.unit.fetch(request, env as never);
+      if (answered.headers.get("content-type")?.startsWith("text/event-stream") === true) {
+        entered.streams();
+      }
+      return answered;
     } catch (error) {
       entered.leave();
       throw error;

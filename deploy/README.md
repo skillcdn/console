@@ -738,7 +738,9 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   Behind a proxy named in `TRUSTED_PROXIES`, `X-Forwarded-Host` says the host where the proxy sends one, and `Host` where it sends none: a proxy that passes `Host` on unchanged needs nothing more ([Behind a reverse proxy](#behind-a-reverse-proxy)).
   A name that is no workspace's, and a workspace being made, is answered `404`; one that cannot be served, `503` with `Retry-After`, and why is in the log by the workspace's id.
 - **What a process keeps of a workspace** is opened when someone asks something of it and closed `WORKSPACE_IDLE_SECONDS` after the last request or open stream: `WORKSPACE_POOL_MAX` connections to its database and one that listens.
-  A process keeps `WORKSPACES_AWAKE_AT_MOST` workspaces open at once, and closes the one unused the longest for another.
+  A process keeps `WORKSPACES_AWAKE_AT_MOST` workspaces open at once and never more, and closes the one unused the longest for another.
+  One that pages and runners only listen to counts as in use until it has been open a minute; past that it may be closed for another, and they connect again.
+  Where every one is in use, another workspace waits five seconds and is then answered `503` with `retry-after`, and the log warns once a minute, "more workspaces are in use at once than this process keeps", with `open` and `waiting`: give the process more, or run another process.
   A process that does the worker's work holds up to four connections to the database of each workspace whose jobs it runs, and an `api` that does it (`WORKER_IN_PROCESS`) holds them beside those it serves with.
   Every process of the deployment holds its own: what all of them may hold at one workspace's database, `WORKSPACE_POOL_MAX` plus one for each `api` and four for each that does the worker's work, stays under `WORKSPACE_CONNECTION_LIMIT`, and the workspaces in use at once times that, under what the server takes.
 - **The probes** `/healthz` and `/readyz` are answered at any host and open no workspace.

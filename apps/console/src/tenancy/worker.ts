@@ -1,6 +1,5 @@
 import { systemClock } from "../adapters/system-clock.js";
 import type { Config, WorkspacesConfig } from "../config/config.js";
-import { createDatabase } from "../db/client.js";
 import { type ControlDatabase, createControlDatabase } from "../db/control/client.js";
 import { getControlSchemaStatus } from "../db/control/migrate.js";
 import { WORKSPACE_AWAKE_CHANNEL, type WorkspaceRow } from "../db/control/workspaces.js";
@@ -14,7 +13,7 @@ import { APP_NAME } from "../version.js";
 import { openRegistry, type WorkspaceRegistry } from "./registry.js";
 import { atMost, severalAtATime } from "./several.js";
 import { workspaceConfigOf } from "./unit-config.js";
-import { neighboursOf, unservedOver } from "./unserved.js";
+import { neighboursOf, unservedAt } from "./unserved.js";
 
 // The worker's work over a deployment that holds several workspaces (ADR-0369), which the
 // `worker` role does, or an `api` that carries it (`WORKER_IN_PROCESS`). A workspace's jobs are
@@ -205,22 +204,11 @@ export async function startWorkspacesWorker(
   /**
    * What stops a workspace's jobs, asked of its own database before every start and every pass,
    * whatever its row says, on a connection that is closed after: the same as stops it from being
-   * served (`unservedOver`). A job is code that writes: it is not run through a session that
+   * served (`unservedAt`). A job is code that writes: it is not run through a session that
    * reaches further than its workspace, nor over a schema the build is ahead of.
    */
-  const stoppedBy = async (row: WorkspaceRow, unit: Config): ReturnType<typeof unservedOver> => {
-    const database = createDatabase({
-      connectionString: unit.database.url,
-      ca: unit.database.ca,
-      maxConnections: 1,
-      applicationName: `${APP_NAME}-worker`,
-    });
-    try {
-      return await unservedOver(config, row, database, neighbours);
-    } finally {
-      await database.close();
-    }
-  };
+  const stoppedBy = (row: WorkspaceRow, unit: Config): ReturnType<typeof unservedAt> =>
+    unservedAt(config, row, unit, `${APP_NAME}-worker`, neighbours);
 
   /** A workspace's jobs, built and passed once; nothing, and why said, where it gets none. Rejects where they cannot be built. */
   const open = async (row: WorkspaceRow): Promise<WorkerUnit | undefined> => {

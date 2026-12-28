@@ -6,14 +6,23 @@ import type { WorkspaceRow } from "../db/control/workspaces.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import { type ApiUnit, type ApiUnitShared, buildApiUnit } from "../roles/api.js";
+import { APP_NAME } from "../version.js";
 import type { RegistryChange } from "./registry.js";
+import { atMost } from "./several.js";
 import { workspaceConfigOf } from "./unit-config.js";
-import { neighboursOf, unservedOver } from "./unserved.js";
+import { neighboursOf, unservedAt, unservedOver } from "./unserved.js";
 
 // The workspaces a process serves (ADR-0360): a unit each, built the first time someone asks
 // something of the workspace and closed once nobody has for a while, so that a process holds the
 // pools of those in use and of no other. This is the one place that holds them: a request is
 // handed the unit of the workspace its host named, counted while it lasts, and never another's.
+//
+// It keeps so many at most (`WORKSPACES_AWAKE_AT_MOST`), those being built and being closed among
+// them: the number a deployment's connections are counted by, and at no moment passed. A
+// workspace past that is given the place of the one unused the longest. Where every one is in
+// use it waits its turn for a few seconds, and is then refused, rather than cut another's
+// requests: with every workspace taking another's place none is served. What only streams hold is
+// in use as well until it has stood a while, since a page whose stream ends opens it again.
 
 /** How much of pictures from elsewhere a unit keeps in memory, one of many in its process. */
 const UNIT_PICTURE_CACHE_BYTES = 8 * 1024 * 1024;
@@ -23,8 +32,16 @@ const FAILED_FOR_MS = 10_000;
 const SWEEP_EVERY_MS = 15_000;
 /** How often at most a workspace is written down as asked something of. */
 const NOTE_EVERY_MS = 60_000;
-/** How often at most it is said that more workspaces are asked for at once than the process keeps. */
+/** How long a workspace waits for a place where the process keeps as many as it may. */
+const PLACE_WAITED_MS = 5_000;
+/** How long a unit stands before it may be closed for another workspace while streams alone hold it. */
+const STREAMS_STAND_MS = 60_000;
+/** How lately used a unit is whose closing for another says that the process keeps too few. */
+const LATELY_MS = 60_000;
+/** How often at most it is said that more workspaces are in use at once than the process keeps. */
 const CROWDED_SAID_EVERY_MS = 60_000;
+/** How many workspaces that could not be built are looked at at once before one is given a place. */
+const LOOKED_AT_A_TIME = 4;
 
 /**
  * Why a workspace is not served for now. For the log and for how long to wait: an answer says
@@ -41,12 +58,17 @@ export type UnservedReason =
   | "schema"
   /** Its unit could not be built for another reason. */
   | "failed"
+  /** The process keeps as many units as it may, and none came free for this one in time. */
+  | "crowded"
   /** Its unit was taken away while the request waited for it. */
   | "retired"
   /** The process is shutting down. */
   | "draining"
   /** The process has not read the registry of workspaces yet, and cannot say whose a host is. */
   | "unread";
+
+/** What says nothing of the workspace itself, and is not held against its next request. */
+const PASSING: ReadonlySet<UnservedReason> = new Set(["crowded", "retired", "draining", "unread"]);
 
 /** A workspace that is not served for now, and after how many seconds it is worth asking again. */
 export class WorkspaceUnserved extends Error {
@@ -65,6 +87,8 @@ export class WorkspaceUnserved extends Error {
 /** A request let into a workspace's unit. */
 export interface Entered {
   readonly unit: ApiUnit;
+  /** Called where the request's answer is a stream, which stays open for as long as a page does. */
+  streams(): void;
   /** Called once the request has ended: its answer sent whole, or its connection gone. More than once is once. */
   leave(): void;
 }
@@ -97,19 +121,23 @@ export interface UnitsOptions {
   /** How often what nobody uses is looked for; `0` for never, where a test calls `sweep` itself. */
   readonly sweepEveryMs?: number | undefined;
   readonly failedForMs?: number | undefined;
+  readonly placeWaitedMs?: number | undefined;
+  /** Asks a workspace that could not be built whether it can be now, on a connection of its own. */
+  readonly look?: typeof unservedAt | undefined;
 }
 
 export interface Units {
   /**
    * Lets a request into the unit of the workspace its host named, building it where none is
-   * built: one build however many ask at once. Rejects with {@link WorkspaceUnserved}.
+   * built: one build however many ask at once, and never more units open at once than the
+   * process keeps. Rejects with {@link WorkspaceUnserved}.
    */
   enter(row: WorkspaceRow): Promise<Entered>;
   /** What the registry found changed: a unit built with what no longer holds is taken away. */
   changed(changes: readonly RegistryChange[]): void;
   /** Closes the units nobody asked anything of for long enough; resolves once they are closed. */
   sweep(): Promise<void>;
-  /** The workspaces whose unit is built or being built, by id. */
+  /** The workspaces whose unit is built or being built, by id; not those that wait for a place. */
   awake(): readonly string[];
   /** Begins the end: no request is let in from here on, and every unit lets its streams go. */
   drain(): void;
@@ -173,14 +201,27 @@ function sameUnit(before: WorkspaceRow, after: WorkspaceRow): boolean {
 /** Whether a workspace in this state has a unit at all. */
 const served = (row: WorkspaceRow): boolean => row.state === "active" || row.state === "suspended";
 
+/** A unit's place among as many as the process keeps: asked for, held, and given back at its end. */
+interface Place {
+  state: "asked" | "held" | "over";
+  /** Ends the wait for it: with the place, or with why there is none. Nothing where none waits. */
+  turn: ((none?: UnservedReason) => void) | undefined;
+}
+
 interface Entry {
   readonly row: WorkspaceRow;
+  readonly place: Place;
   readonly built: Promise<ApiUnit>;
   /** The unit, once it is built. */
   unit: ApiUnit | undefined;
   /** Whether it was told to let its streams go. */
   drained: boolean;
+  /** The requests that are its, those that wait for it among them. */
   inFlight: number;
+  /** How many of them are answered by a stream. */
+  streams: number;
+  /** When it was built. */
+  builtAt: number;
   lastUsed: number;
   /** Called when nothing is in flight any more, by whoever waits to close it. */
   quiet: (() => void) | undefined;
@@ -194,10 +235,19 @@ export function createUnits(options: UnitsOptions): Units {
   const clock = options.clock ?? systemClock;
   const build = options.build ?? buildApiUnit;
   const failedForMs = options.failedForMs ?? FAILED_FOR_MS;
+  const placeWaitedMs = options.placeWaitedMs ?? PLACE_WAITED_MS;
+  const look = options.look ?? unservedAt;
+  const looking = atMost(LOOKED_AT_A_TIME);
+  const { awakeAtMost } = config.control;
+  /** The unit of each workspace that has one, is having it built, or waits for a place for it. */
   const entries = new Map<string, Entry>();
+  /** How many units are open: being built, built, or being closed. */
+  let open = 0;
+  /** The places waited for, the one asked for first at the head. */
+  const line: Place[] = [];
   /** The units taken out of the map and not yet closed. */
   const closing = new Set<Promise<void>>();
-  /** The workspaces that could not be built, why, and until when that is believed. */
+  /** The workspaces that could not be built, why, and until when that is believed; kept until one is. */
   const failures = new Map<string, { readonly reason: UnservedReason; readonly until: number }>();
   /** When each workspace was last written down as asked something of. */
   const noted = new Map<string, number>();
@@ -220,9 +270,7 @@ export function createUnits(options: UnitsOptions): Units {
     },
   });
 
-  /** What the unit's maker reads over its own pool before anything is wired on it. */
-  const admit = (row: WorkspaceRow, log: Logger) => async (database: Database) => {
-    const stopped = await unservedOver(config, row, database, neighbours);
+  const refuse = (stopped: Awaited<ReturnType<typeof unservedOver>>, log: Logger): void => {
     if (stopped !== undefined) {
       // A workspace that is not held apart is a fault to mend; one away or behind, a state that passes.
       log[stopped.reason === "separation" ? "error" : "warn"](
@@ -233,8 +281,11 @@ export function createUnits(options: UnitsOptions): Units {
     }
   };
 
-  const construct = async (row: WorkspaceRow): Promise<ApiUnit> => {
-    const log = logger.child({ workspace: row.id });
+  /** What the unit's maker reads over its own pool before anything is wired on it. */
+  const admit = (row: WorkspaceRow, log: Logger) => async (database: Database) =>
+    refuse(await unservedOver(config, row, database, neighbours), log);
+
+  const configured = (row: WorkspaceRow, log: Logger): Config => {
     const own = unitConfigOf(config, row);
     if (own === undefined) {
       log.error(
@@ -242,6 +293,27 @@ export function createUnits(options: UnitsOptions): Units {
       );
       throw new WorkspaceUnserved("keys", Math.ceil(failedForMs / 1000));
     }
+    return own;
+  };
+
+  /**
+   * Whether a workspace that could not be built can be now, asked before it is given a place
+   * another would have to make: one that stays away takes nothing from those that are served.
+   * With many of them away, one whose turn comes no sooner than a place would is not asked.
+   */
+  const lookAt = (row: WorkspaceRow, asked: number): Promise<void> =>
+    looking(async () => {
+      if (now() - asked >= placeWaitedMs) {
+        throw new WorkspaceUnserved("crowded", Math.ceil(placeWaitedMs / 1000));
+      }
+      const log = logger.child({ workspace: row.id });
+      const own = configured(row, log);
+      refuse(await look(config, row, own, `${APP_NAME}-api`, neighbours), log);
+    });
+
+  const construct = async (row: WorkspaceRow): Promise<ApiUnit> => {
+    const log = logger.child({ workspace: row.id });
+    const own = configured(row, log);
     try {
       const unit = await build(own, log, {
         ...options.shared,
@@ -294,8 +366,8 @@ export function createUnits(options: UnitsOptions): Units {
 
   /**
    * Takes a unit out of the map, so that no new request finds it, and closes it once those in
-   * flight have ended or the grace has passed. Whoever asks for the workspace next has a new one
-   * built.
+   * flight have ended or the grace has passed; its place is held until then. Whoever asks for
+   * the workspace next has a new one built.
    */
   const retire = (entry: Entry, why: string): Promise<void> => {
     if (entries.get(entry.row.id) === entry) {
@@ -304,6 +376,7 @@ export function createUnits(options: UnitsOptions): Units {
     if (entry.retired !== undefined) {
       return entry.retired;
     }
+    forgo(entry.place, "retired");
     const end = (async () => {
       let unit: ApiUnit;
       try {
@@ -322,54 +395,137 @@ export function createUnits(options: UnitsOptions): Units {
       }
     })().finally(() => {
       closing.delete(end);
+      giveBack(entry.place);
     });
     closing.add(end);
     entry.retired = end;
     return end;
   };
 
-  /** Makes room for one more where the process keeps as many as it may: the longest unused goes. */
-  const makeRoom = (): void => {
-    while (entries.size >= config.control.awakeAtMost) {
-      let oldest: Entry | undefined;
-      let oldestIdle: Entry | undefined;
-      for (const entry of entries.values()) {
-        if (oldest === undefined || entry.lastUsed < oldest.lastUsed) {
-          oldest = entry;
-        }
-        if (
-          entry.inFlight === 0 &&
-          (oldestIdle === undefined || entry.lastUsed < oldestIdle.lastUsed)
-        ) {
-          oldestIdle = entry;
-        }
+  /** Says that the process keeps too few, once in a while, with how many there are. */
+  const sayCrowded = (at: number): void => {
+    if (crowdedSaidAt === undefined || at - crowdedSaidAt >= CROWDED_SAID_EVERY_MS) {
+      crowdedSaidAt = at;
+      logger.warn(
+        { awakeAtMost, open, waiting: line.length },
+        "more workspaces are in use at once than this process keeps (WORKSPACES_AWAKE_AT_MOST): one is closed for another, or waits for a place and may be refused",
+      );
+    }
+  };
+
+  /** The unit to close for another workspace: the longest unused of those nobody uses, or of those that streams alone have held for a while. */
+  const toClose = (at: number): Entry | undefined => {
+    let out: Entry | undefined;
+    for (const entry of entries.values()) {
+      const held = entry.inFlight > 0;
+      if (
+        entry.unit === undefined ||
+        (held && (entry.inFlight > entry.streams || at - entry.builtAt < STREAMS_STAND_MS))
+      ) {
+        continue;
       }
-      const out = oldestIdle ?? oldest;
+      const outHeld = out !== undefined && out.inFlight > 0;
+      if (
+        out === undefined ||
+        (outHeld && !held) ||
+        (outHeld === held && entry.lastUsed < out.lastUsed)
+      ) {
+        out = entry;
+      }
+    }
+    return out;
+  };
+
+  /**
+   * Hands the places that are free to those that wait, in the order they came, and has a unit
+   * closed for each that waits still, where one may be. Run whenever one of these may have
+   * changed: a place asked for or given back, a request that ended.
+   */
+  const settle = (): void => {
+    while (open < awakeAtMost && line.length > 0) {
+      line[0]?.turn?.();
+    }
+    if (line.length === 0) {
+      return;
+    }
+    let staying = 0;
+    for (const entry of entries.values()) {
+      staying += entry.place.state === "held" ? 1 : 0;
+    }
+    // Those on their way out make room already.
+    for (let short = line.length - (open - staying); short > 0; short -= 1) {
+      const at = now();
+      const out = toClose(at);
+      if (out === undefined || at - out.lastUsed < LATELY_MS) {
+        sayCrowded(at);
+      }
       if (out === undefined) {
         return;
-      }
-      if (oldestIdle === undefined) {
-        const at = now();
-        if (crowdedSaidAt === undefined || at - crowdedSaidAt >= CROWDED_SAID_EVERY_MS) {
-          crowdedSaidAt = at;
-          logger.warn(
-            { awakeAtMost: config.control.awakeAtMost },
-            "more workspaces are asked something of at once than this process keeps (WORKSPACES_AWAKE_AT_MOST): one in use is closed for another",
-          );
-        }
       }
       void retire(out, "room");
     }
   };
 
+  /** Waits until a place is this one's, for a bounded while. */
+  const placed = (place: Place): Promise<void> =>
+    new Promise((resolve, reject) => {
+      if (place.state === "over") {
+        reject(new WorkspaceUnserved("retired", 1));
+        return;
+      }
+      const end = setTimeout(() => forgo(place, "crowded"), placeWaitedMs);
+      place.turn = (none) => {
+        clearTimeout(end);
+        place.turn = undefined;
+        line.splice(line.indexOf(place), 1);
+        if (none === undefined) {
+          place.state = "held";
+          open += 1;
+          resolve();
+        } else {
+          reject(
+            new WorkspaceUnserved(none, none === "crowded" ? Math.ceil(placeWaitedMs / 1000) : 1),
+          );
+        }
+      };
+      line.push(place);
+      settle();
+    });
+
+  /** Ends the wait for a place that is not held yet, and has it never be. */
+  const forgo = (place: Place, why: UnservedReason): void => {
+    if (place.state === "asked") {
+      place.state = "over";
+      place.turn?.(why);
+    }
+  };
+
+  /** Gives a place back, once nothing is open in it. */
+  const giveBack = (place: Place): void => {
+    if (place.state === "held") {
+      place.state = "over";
+      open -= 1;
+      settle();
+    }
+  };
+
   const begin = (row: WorkspaceRow): Entry => {
-    makeRoom();
+    const place: Place = { state: "asked", turn: undefined };
+    // A place that is free is taken at once, not a turn of the loop later: whoever is told that
+    // the workspace changed, or that the process ends, then finds a unit being built, and closes it.
+    const held =
+      failures.has(row.id) && open >= awakeAtMost
+        ? lookAt(row, now()).then(() => placed(place))
+        : placed(place);
     const entry: Entry = {
       row,
-      built: construct(row),
+      place,
+      built: held.then(() => construct(row)),
       unit: undefined,
       drained: false,
       inFlight: 0,
+      streams: 0,
+      builtAt: 0,
       lastUsed: now(),
       quiet: undefined,
       retired: undefined,
@@ -377,7 +533,9 @@ export function createUnits(options: UnitsOptions): Units {
     entries.set(row.id, entry);
     entry.built.then(
       (unit) => {
+        failures.delete(row.id);
         entry.unit = unit;
+        entry.builtAt = now();
         if (draining) {
           drainOf(entry);
         }
@@ -387,10 +545,12 @@ export function createUnits(options: UnitsOptions): Units {
         if (entries.get(row.id) === entry) {
           entries.delete(row.id);
         }
-        failures.set(row.id, {
-          reason: error instanceof WorkspaceUnserved ? error.reason : "failed",
-          until: now() + failedForMs,
-        });
+        const reason = error instanceof WorkspaceUnserved ? error.reason : "failed";
+        if (!PASSING.has(reason)) {
+          failures.set(row.id, { reason, until: now() + failedForMs });
+        }
+        forgo(place, reason);
+        giveBack(place);
       },
     );
     return entry;
@@ -423,11 +583,6 @@ export function createUnits(options: UnitsOptions): Units {
     for (const entry of entries.values()) {
       if (entry.inFlight === 0 && at - entry.lastUsed >= config.control.idleMs) {
         ends.push(retire(entry, "idle"));
-      }
-    }
-    for (const [id, until] of failures) {
-      if (until.until <= at) {
-        failures.delete(id);
       }
     }
     for (const [id, last] of noted) {
@@ -469,23 +624,32 @@ export function createUnits(options: UnitsOptions): Units {
         if (failed !== undefined && failed.until > at) {
           throw new WorkspaceUnserved(failed.reason, Math.ceil((failed.until - at) / 1000));
         }
-        failures.delete(row.id);
         entry = begin(row);
       }
       const held = entry;
       held.inFlight += 1;
       held.lastUsed = at;
       let left = false;
+      let streaming = false;
+      const streams = (): void => {
+        if (!left && !streaming) {
+          streaming = true;
+          held.streams += 1;
+          settle();
+        }
+      };
       const leave = (): void => {
         if (left) {
           return;
         }
         left = true;
         held.inFlight -= 1;
+        held.streams -= streaming ? 1 : 0;
         held.lastUsed = now();
         if (held.inFlight === 0) {
           held.quiet?.();
         }
+        settle();
       };
       let unit: ApiUnit;
       try {
@@ -501,7 +665,7 @@ export function createUnits(options: UnitsOptions): Units {
         throw new WorkspaceUnserved("retired", 1);
       }
       note(row, at);
-      return { unit, leave };
+      return { unit, streams, leave };
     },
     changed(changes) {
       for (const change of changes) {
@@ -524,14 +688,16 @@ export function createUnits(options: UnitsOptions): Units {
       }
     },
     sweep,
-    awake: () => [...entries.keys()],
+    awake: () =>
+      [...entries.values()].filter((one) => one.place.state === "held").map((one) => one.row.id),
     drain() {
       draining = true;
       if (timer !== undefined) {
         clearInterval(timer);
       }
-      // One still being built is told as soon as it is.
+      // One still being built is told as soon as it is, and one that waits for a place gets none.
       for (const entry of entries.values()) {
+        forgo(entry.place, "draining");
         drainOf(entry);
       }
     },
