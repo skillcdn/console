@@ -56,6 +56,7 @@ Read it when a tool fails here as nothing in the code explains, and add what you
   With four worktrees there, or one beside a build cache grown to twenty thousand files (`.turbo/cache`), the pack passes the indexer's limit of files, `docs/start.md` is served no more, and `pnpm check` of the main checkout fails with `start_missing` while each worktree's own check passes.
   Run the main checkout's check in a worktree as well, or once the others are removed.
 - SkillCDN's indexer reads the links of a document no further than two thousand of a kind (to Markdown files, to pictures, to other files), and those of a file of a skill no further than two hundred files of a kind; past either, `pnpm check` fails with one index issue (`reference_limit`, named near the end of what `pnpm exec skillcdn check` prints, with the bound that was passed and the mend).
+- Vitest takes the word behind `-u` as its value, so `vitest run -u src/surface.test.ts` loses the file and runs every test there is: `--update` goes last, behind the files, and `pnpm surface:write` writes the records of `surface/`.
 - `error-words.test.ts` reads every quoted dotted word in `apps/console/src` as an error's code, which must have its words in the language packs: a file's name or a secret's written so (`"index.ts"`, `"git.token"`) fails it.
   Keep such a word out of a quoted literal, or in `src/testing/preview-*.ts`, which the test leaves out.
 - A row the database dates (`defaultNow()`) carries the day the test runs on, and whatever the injected clock dates carries the day the test says.
