@@ -154,23 +154,39 @@ interface WriterKept {
  * counted in the minute it was raised in, so that the hour slides. The minutes of an hour and
  * the one before them are held, sixty-one, however many a desk lets a writer cause: within any
  * sixty minutes, never more than the desk's bound.
+ *
+ * Kept as the first of those minutes and two digits for each from there on (`29763123:0100000a`,
+ * to the base of thirty-six): the whole hour is within what a runner's file holds under one
+ * name, two hundred characters, whichever minutes were counted in.
  */
 type Hour = readonly (readonly [minute: number, count: number])[];
 const HOUR_MINUTES = 60;
-const HOUR_SAID = /^(?:-|[0-9]{1,9}\.[0-9]{1,4}(?:,[0-9]{1,9}\.[0-9]{1,4}){0,60})$/;
+const HOUR_SAID = /^(?:-|[0-9]{1,9}:(?:[0-9a-z]{2}){1,61})$/;
+/** As many as two digits say: more than a desk may let a writer cause within the hour. */
+const MINUTE_MOST = 36 ** 2 - 1;
 
-const hourOf = (text: string): Hour | undefined =>
-  !HOUR_SAID.test(text)
-    ? undefined
-    : text === NONE
-      ? []
-      : text.split(",").map((one) => {
-          const [minute = "0", count = "0"] = one.split(".");
-          return [Number(minute), Number(count)] as const;
-        });
+const hourOf = (text: string): Hour | undefined => {
+  if (!HOUR_SAID.test(text)) {
+    return undefined;
+  }
+  const [first = "", counts = ""] = text.split(":");
+  return (counts.match(/../g) ?? []).flatMap((count, at) => {
+    const many = Number.parseInt(count, 36);
+    return many === 0 ? [] : [[Number(first) + at, many] as const];
+  });
+};
 
-const hourSaid = (hour: Hour): string =>
-  hour.length === 0 ? NONE : hour.map(([minute, count]) => `${minute}.${count}`).join(",");
+const hourSaid = (hour: Hour): string => {
+  const [first] = hour[0] ?? [];
+  const [last] = hour.at(-1) ?? [];
+  if (first === undefined || last === undefined) {
+    return NONE;
+  }
+  const counts = new Map(hour);
+  return `${first}:${Array.from({ length: last - first + 1 }, (_, at) =>
+    (counts.get(first + at) ?? 0).toString(36).padStart(2, "0"),
+  ).join("")}`;
+};
 
 /** The minutes of it that count still at a minute: that one and the sixty before it. */
 const hourWithin = (hour: Hour, minute: number): Hour =>
@@ -188,7 +204,7 @@ const hourWith = (hour: Hour, minute: number, by: 1 | -1): Hour => {
       latest[1] -= 1;
     }
   } else if (latest !== undefined && latest[0] === minute) {
-    latest[1] = Math.min(9999, latest[1] + 1);
+    latest[1] = Math.min(MINUTE_MOST, latest[1] + 1);
   } else {
     within.push([minute, 1]);
   }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_RUNNER_LINE_LENGTH } from "../limits.js";
+import { outsidersOf } from "../runner/messenger-outsiders.js";
 import type { RunnerState } from "../runner/runner.js";
 import { keptBySourceOf, keptFileOf, MAX_KEPT_NAMES, runnerStateOf } from "./runner-files.js";
 
@@ -61,6 +62,50 @@ describe("what a wake source kept, as its file says it", () => {
     const written = keptBySourceOf(keptFileOf(many));
     expect(written).toHaveLength(MAX_KEPT_NAMES);
     expect(written?.[0]).toEqual([`carried:C0OPS:${3000}`, "said"]);
+  });
+
+  it("reads back what is kept of someone outside who wrote in every minute of an hour, however much a desk lets them", () => {
+    // The longest a line of a writer gets (ADR-0354): an id as long as any messenger's, every
+    // minute counted in, and counts of many digits.
+    const kept = new Map<string, string>();
+    const writer = "9".repeat(19);
+    let now = Date.UTC(2031, 2, 4, 9, 0, 0);
+    const outside = outsidersOf(
+      {
+        kept,
+        now: () => now,
+        outsiders: () => ({ hour: 600, day: 10_000 }),
+        writerWords: () => [{ writer, how: "now", at: 0 }],
+      },
+      {
+        source: "chat",
+        messenger: "Chat",
+        writer: (text) => /^[0-9]{19}$/.test(text),
+        place: (text) => /^[0-9]{19}$/.test(text),
+        message: (text) => /^[0-9]{19}$/.test(text),
+        before: (one, other) => one < other,
+        writtenAt: () => now,
+        who: (one) => one,
+        where: (one) => one,
+      },
+    );
+    for (let at = 0; at < 70 * 9; at += 1) {
+      now += at % 9 === 0 ? 60_000 : 1;
+      outside.take({
+        writer,
+        place: writer,
+        message: String(10n ** 18n + BigInt(at)),
+        stands: "outsider",
+        waits: false,
+        direct: true,
+        who: "Someone",
+        where: "a direct conversation",
+        words: "Hello.",
+      });
+    }
+    // Sixty-one minutes of nine wakes each, and no more minutes than count.
+    expect(kept.get(`out:w:${writer}`)).toMatch(/^[0-9]+ 630 630 [0-9]+:(?:09){61} 0 -$/);
+    expect(keptBySourceOf(keptFileOf([...kept]))).toEqual([...kept]);
   });
 });
 

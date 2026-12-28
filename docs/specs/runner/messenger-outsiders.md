@@ -94,7 +94,8 @@ It holds for `slack` and `discord` alike, through one module (`messenger-outside
   The account's own word ends the wait of what was written before it in a direct conversation and in a thread, where the account was since; its message in a channel or a group conversation, which may answer nobody, ends none.
   A wake that waited for a message so let go is raised no more.
 - **What is kept.**
-  Counts, ids and moments under names that begin `out:`, among what the source keeps: the day's counts, a line a writer, with its wakes of the last hour by the minute, and a line a writer's place, the latest hundred and fifty of each.
+  Counts, ids and moments under names that begin `out:`, among what the source keeps: the day's counts, a line a writer, with its wakes of the last hour by the minute, two digits each, and a line a writer's place, the latest hundred and fifty of each.
+  Each line is within the two hundred characters the runner reads back of its file, a whole hour of wakes among them, so a runner started again keeps every bound.
   No word of a message is kept: the beginnings a hand-over carries are held in memory, so a runner started again hands over the counts and where to read.
   A message a messenger sends twice is counted once.
 

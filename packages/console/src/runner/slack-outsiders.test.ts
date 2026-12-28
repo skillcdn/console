@@ -712,7 +712,7 @@ describe("the slack wake source, of who wrote (ADR-0354)", () => {
       expect(text).toContain(carried);
     }
     // One wake of the writer's twenty an hour, and of the day's hundred.
-    expect(one.host.kept.get(`out:w:${GUEST}`)).toMatch(/^[0-9]+ 3 1 [0-9]+\.1 0 -$/);
+    expect(one.host.kept.get(`out:w:${GUEST}`)).toMatch(/^[0-9]+ 3 1 [0-9]+:01 0 -$/);
     // And nothing of them waits: the wake carried all three.
     expect(one.host.kept.get(`out:p:${GUEST}/D0GUEST`)?.split(" ")[0]).toBe("0");
     expect(one.host.kept.get("out:day")).toMatch(/^[0-9]+ 3 1 0 0$/);

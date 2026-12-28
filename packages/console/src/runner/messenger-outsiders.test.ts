@@ -438,7 +438,7 @@ describe("a conversation the account answered in wakes it at once for a while (A
     await t.pass(58 * MINUTE);
     expect(t.take("W1", "P1", "outsider")).toBe("settle");
     // Kept by the minute, the minutes of the hour alone: counts, never a word.
-    expect(t.kept.get("out:w:W1")).toMatch(/^[0-9]+ 6 4 [0-9]+\.1,[0-9]+\.1 0 -$/);
+    expect(t.kept.get("out:w:W1")).toMatch(/^[0-9]+ 6 4 [0-9]+:01(?:00)*01 0 -$/);
   });
 
   it("wakes for outsiders so many times a day and no more, twenty writers and two hundred messages among them, while members wake as ever", async () => {
@@ -1035,11 +1035,8 @@ describe("what is kept of what outsiders wrote (ADR-0166, ADR-0354)", () => {
       ["out:left", "3"],
       ["out:waited", "1900000000000"],
       ["out:w:W1", "22342 10 2 - 0 -"],
-      ["out:w:W1", "22342 10 2 31666666.2,31666667.1 4 1900000000001"],
-      [
-        "out:w:W1",
-        `22342 10 2 ${Array.from({ length: 61 }, (_, at) => `${at + 1}.1`).join(",")} 0 -`,
-      ],
+      ["out:w:W1", "22342 10 2 31666666:0201 4 1900000000001"],
+      ["out:w:W1", `22342 10 2 1:${"01".repeat(61)} 0 -`],
       ["out:p:W1/P1", "3 1900000000000 1900000000002 1900000000002"],
       ["out:p:W1/P1", "0 - 1900000000002 -"],
       ["out:o:P1", "1900000000000"],
@@ -1056,12 +1053,9 @@ describe("what is kept of what outsiders wrote (ADR-0166, ADR-0354)", () => {
       ["out:w:W1", "22342 10 2 - 0 <script>"],
       ["out:w:W1", "22342 10 2 - 0 - -"],
       ["out:w:W1", "22342 10 2 soon 0 -"],
-      ["out:w:W1", "22342 10 2 31666666.2;31666667.1 0 -"],
-      ["out:w:W1", "22342 10 2 31666666.20000 0 -"],
-      [
-        "out:w:W1",
-        `22342 10 2 ${Array.from({ length: 62 }, (_, at) => `${at + 1}.1`).join(",")} 0 -`,
-      ],
+      ["out:w:W1", "22342 10 2 31666666.2,31666667.1 0 -"],
+      ["out:w:W1", "22342 10 2 31666666:020 0 -"],
+      ["out:w:W1", `22342 10 2 1:${"01".repeat(62)} 0 -`],
       ["out:w:someone", "22342 10 2 - 0 -"],
       ["out:w:", "22342 10 2 - 0 -"],
       ["out:p:W1/P1", "3 1900000000000 - 1900000000002"],
