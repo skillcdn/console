@@ -12,6 +12,7 @@ import { eq } from "drizzle-orm";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { agentSettings } from "../schema.js";
+import { tellAgent } from "./changes.js";
 import { type Actor, recordEvent } from "./events.js";
 import type { PersonRecord } from "./people.js";
 
@@ -131,6 +132,8 @@ async function write(
       data: { login: account.login, handle: account.handle, fields: ["settings"] },
       now,
     });
+    // A page of the account that is open elsewhere shows them as they are now.
+    await tellAgent(tx, account.id);
   }
   return toRecord(row ?? before);
 }

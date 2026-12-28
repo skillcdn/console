@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
+import type { AgentSettings } from "../agent-settings.js";
 import {
   type RestAgent,
   type RestAgentRunner,
@@ -7,7 +8,7 @@ import {
   WAKE_SOURCE_REASONS,
 } from "../api.js";
 import { ENGLISH, KOREAN } from "../i18n/index.js";
-import { drawer, drawn, drawnIn, metersOf, nothing, textOf } from "../testing/drawing.js";
+import { count, drawer, drawn, drawnIn, metersOf, nothing, textOf } from "../testing/drawing.js";
 import { aRunner, aSession, aStanding, HEARD, idOf } from "../testing/fixtures.js";
 import {
   AgentJobList,
@@ -15,11 +16,14 @@ import {
   AgentMachineUse,
   AgentMachineUseAt,
   AgentRunnerFacts,
+  AgentRunSettings,
   AgentSessionList,
   AgentSessionsMore,
   AgentStateBadge,
   runnerMeasured,
   SessionOlder,
+  settingFieldsOf,
+  settingsChangeOf,
 } from "./agent-page.js";
 
 const drawAgentStateBadge = drawer(AgentStateBadge, { state: null, full: true });
@@ -799,5 +803,165 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     // A day nobody outside wrote in has no line.
     const none = { ...outside, messages: 0, wakes: 0, left: 0, waiting: 0, most: [] };
     expect(textOf(drawn(facts(none)))).not.toContain("outside the console");
+  });
+});
+
+describe("how an agent account runs, as the console keeps it (ADR-0385)", () => {
+  const drawRunSettings = drawer(AgentRunSettings, {
+    settings: {},
+    who: "supervisor",
+    onSave: nothing,
+  });
+  const KEPT: AgentSettings = {
+    runs: "hosted",
+    driver: "codex",
+    conversation: "daily",
+    wake: ["console", "slack"],
+    gather: { every: 30, outsiders: { hour: 5 } },
+    cloud: { environment: "env_1" },
+    status: false,
+    secrets: { env: { GH_TOKEN: "github.token" }, files: { "keys/deploy.json": "deploy.key" } },
+  };
+
+  it("shows a setting nobody said as its default, and nothing to save", () => {
+    const plain = drawRunSettings({});
+    expect(plain).toContain('<option value="machine" selected="">On a machine</option>');
+    expect(plain).toContain('<option value="claude" selected="">Claude Code</option>');
+    expect(plain).toContain('<option value="continuous" selected="">Goes on</option>');
+    // No source beside the console's own, and every number left to its source: the field
+    // shows what that is, and holds nothing.
+    expect(plain).not.toContain('checked=""');
+    expect(plain).toMatch(
+      /<input [^>]*class="sc-input" type="number"[^>]*placeholder="60" value=""/,
+    );
+    expect(plain).toMatch(/placeholder="100" value=""/);
+    expect(textOf(plain)).toContain("Status at a messenger Shown in the usual words");
+    expect(textOf(plain)).toContain("Secrets handed to a session None");
+    // An account that runs on a machine is told nothing of one the console runs.
+    expect(plain).not.toContain("Nothing runs an account at the console yet");
+    // Where a product works that works on its provider's machines is asked of such a one alone.
+    expect(textOf(plain)).not.toContain("In the cloud Environment");
+    expect(textOf(drawRunSettings({ settings: { driver: "codex-cloud" } }))).toContain(
+      "In the cloud Environment",
+    );
+    expect(plain).toMatch(/<button[^>]*disabled=""[^>]*>Save</);
+  });
+
+  it("shows what is kept, and of an account the console is to run that nothing runs it there yet", () => {
+    const kept = drawRunSettings({ settings: KEPT });
+    expect(kept).toContain('<option value="hosted" selected="">At the console</option>');
+    expect(kept).toContain("Nothing runs an account at the console yet.");
+    expect(kept).toContain('<option value="codex" selected="">Codex</option>');
+    expect(kept).toContain('<option value="daily" selected="">New every day</option>');
+    expect(kept).toContain('<input type="checkbox" checked=""/>Slack');
+    expect(kept).toContain('<input type="checkbox"/>Discord');
+    expect(kept).toMatch(/placeholder="60" value="30"/);
+    expect(kept).toMatch(/placeholder="20" value="5"/);
+    expect(kept).toContain('value="env_1"');
+    expect(textOf(kept)).toContain("Status at a messenger Not shown");
+    // The secrets by their names, never a value: which variable and which file each is handed as.
+    expect(textOf(kept)).toContain(
+      "Secrets handed to a session GH_TOKEN: github.token, work/keys/deploy.json: deploy.key",
+    );
+    expect(textOf(drawRunSettings({ settings: { status: { after: 10 } } }))).toContain(
+      "Status at a messenger In words of its own",
+    );
+    // A driver or a source the package ships none of stays there to choose, and to take back.
+    const own = drawRunSettings({ settings: { driver: "house", wake: ["console", "pager"] } });
+    expect(own).toContain('<option value="house" selected="">house</option>');
+    expect(own).toContain('<input type="checkbox" checked=""/>pager');
+  });
+
+  it("offers each what is theirs to say: the account all but what bounds cost and where it runs", () => {
+    const off = (html: string) => count(html, 'disabled=""');
+    // A supervisor changes every field here; nothing is changed yet, so the one thing off is Save.
+    expect(off(drawRunSettings({ who: "supervisor" }))).toBe(1);
+    // The account reads where it runs and the four bounds, and changes the rest.
+    const own = drawRunSettings({ who: "account" });
+    expect(off(own)).toBe(6);
+    expect(own).toMatch(/<select [^>]*disabled=""[^>]*><option value="machine"/);
+    expect(count(own, 'type="number"')).toBe(4);
+    expect(own).not.toMatch(/<input [^>]*type="number"(?![^>]*disabled="")[^>]*>/);
+    expect(own).not.toMatch(/<fieldset [^>]*disabled/);
+    // While something is sent, nothing is changed.
+    expect(off(drawRunSettings({ busy: true }))).toBe(9);
+  });
+
+  it("holds a name the provider gives to what the settings take of one, and says what that is", () => {
+    const wrong = drawRunSettings({
+      settings: { cloud: { environment: "env 1", repository: "web" } } as unknown as AgentSettings,
+    });
+    expect(count(wrong, 'aria-invalid="true"')).toBe(2);
+    expect(textOf(wrong)).toContain("Letters, digits, dots, hyphens and underscores, as the");
+    expect(textOf(wrong)).toContain("Written as owner/name.");
+  });
+
+  it("is said in Korean too", () => {
+    const korean = drawnIn(
+      KOREAN,
+      <AgentRunSettings settings={KEPT} who="supervisor" onSave={nothing} />,
+    );
+    for (const word of [
+      "실행 위치",
+      "Codex",
+      "매일 새로 시작",
+      "콘솔 외에 깨우는 곳",
+      "아직 콘솔에서 계정을 실행하지 않습니다.",
+      "표시 안 함",
+      "저장",
+    ]) {
+      expect(korean).toContain(word);
+    }
+    expect(korean).not.toContain("How it runs");
+  });
+
+  it("says of a change every key it is of, whole, and the default where nothing is left", () => {
+    const fields = settingFieldsOf(KEPT);
+    expect(fields).toEqual({
+      runs: "hosted",
+      driver: "codex",
+      conversation: "daily",
+      wake: "slack",
+      gatherEvery: "30",
+      outsidersEvery: "",
+      outsidersHour: "5",
+      outsidersDay: "",
+      cloudEnvironment: "env_1",
+      cloudSession: "",
+      cloudRepository: "",
+    });
+    expect(settingFieldsOf({})).toMatchObject({
+      runs: "machine",
+      driver: "claude",
+      conversation: "continuous",
+      wake: "",
+    });
+    // Nothing changed, nothing said: what another changed meanwhile stays.
+    expect(settingsChangeOf(fields, {})).toEqual({});
+    expect(settingsChangeOf({ ...fields, driver: "claude" }, { driver: "claude" })).toEqual({
+      driver: "claude",
+    });
+    // A source more, with the console's own; the last one taken back is the default again.
+    expect(
+      settingsChangeOf({ ...fields, wake: "slack,discord" }, { wake: "slack,discord" }),
+    ).toEqual({ wake: ["console", "slack", "discord"] });
+    expect(settingsChangeOf({ ...fields, wake: "" }, { wake: "" })).toEqual({ wake: null });
+    // One bound changed says the whole of what is gathered, the others as they stand.
+    expect(settingsChangeOf({ ...fields, outsidersDay: "40" }, { outsidersDay: "40" })).toEqual({
+      gather: { every: 30, outsiders: { hour: 5, day: 40 } },
+    });
+    expect(
+      settingsChangeOf(
+        { ...fields, gatherEvery: "", outsidersHour: "" },
+        { gatherEvery: "", outsidersHour: "" },
+      ),
+    ).toEqual({ gather: null });
+    // A name is said without the room around it, and the last one cleared is the default again.
+    expect(
+      settingsChangeOf({ ...fields, cloudSession: " s-1 " }, { cloudSession: " s-1 " }),
+    ).toEqual({ cloud: { environment: "env_1", session: "s-1" } });
+    expect(settingsChangeOf({ ...fields, cloudEnvironment: "" }, { cloudEnvironment: "" })).toEqual(
+      { cloud: null },
+    );
   });
 });

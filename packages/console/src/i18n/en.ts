@@ -265,7 +265,7 @@ export const en = {
     "agent.setting_supervised":
       "What bounds cost, and where the account runs, is for a supervisor of the account to say.",
     "agent.settings_changed":
-      "The settings were changed since they were read. Read them again, and say the change anew.",
+      "The settings were changed since they were read. See how they are now, and make the change again.",
     "agent.settings_too_large": "An account's settings name a few things: these are too many.",
     "setup.not_found":
       "No setup has that code: it was never made, its day has passed, or the account's command has signed in already.",
@@ -3587,6 +3587,54 @@ export const en = {
           revoke: "Revoke",
           loading: "Reading the approved sign-ins",
           couldNotLoad: "The approved sign-ins could not be read.",
+        },
+        // How the account runs, as the console keeps it (ADR-0385).
+        runs: {
+          title: "How it runs",
+          where: "Runs",
+          places: { machine: "On a machine", hosted: "At the console" } as Readonly<
+            Record<string, string>
+          >,
+          hostedWaits: "Nothing runs an account at the console yet.",
+          driver: "Product",
+          drivers: {
+            claude: "Claude Code",
+            codex: "Codex",
+            acp: "Another, over ACP",
+            "claude-cloud": "Claude Code, in the cloud",
+            "codex-cloud": "Codex, in the cloud",
+          } as Readonly<Record<string, string>>,
+          conversation: "Conversation",
+          conversations: {
+            continuous: "Goes on",
+            daily: "New every day",
+            weekly: "New every week",
+          } as Readonly<Record<string, string>>,
+          wake: "Woken from, beside the console",
+          sources: { slack: "Slack", discord: "Discord" } as Readonly<Record<string, string>>,
+          cloud: "In the cloud",
+          cloudEnvironment: "Environment",
+          cloudSession: "Session",
+          cloudRepository: "Repository",
+          cloudName:
+            "Letters, digits, dots, hyphens and underscores, as the product's page gives it.",
+          cloudSessionName: "The session's name, or its address at the product's page.",
+          cloudRepositoryName: "Written as owner/name.",
+          gathered: "How often messages reach it",
+          gatherEvery: "Handed over, every (minutes)",
+          outsidersEvery: "From outsiders, every (minutes)",
+          outsidersHour: "Wakes by one outsider, an hour",
+          outsidersDay: "Wakes by all outsiders, a day",
+          status: "Status at a messenger",
+          statusOff: "Not shown",
+          statusOwn: "In words of its own",
+          statusPlain: "Shown in the usual words",
+          secrets: "Secrets handed to a session",
+          secretsNone: "None",
+          intro:
+            "A change is taken within half a minute, once no turn is under way. The status and the secrets are changed with console agent settings.",
+          save: "Save",
+          couldNotLoad: "The settings could not be read.",
         },
         hours: {
           title: "Its day",

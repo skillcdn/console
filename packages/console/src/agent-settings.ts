@@ -92,6 +92,19 @@ export const MAX_GATHER_EVERY = 24 * 60;
 export const MAX_OUTSIDERS_AN_HOUR = 600;
 export const MAX_OUTSIDERS_A_DAY = 10_000;
 
+// What a page offers to choose from and shows where nothing is said. The runner's modules and
+// its wake sources are the word on each (`runner/modules.ts`), which a page does not load: a test
+// there holds these to them.
+/** The drivers the package ships, the one an account runs with where none is named first. */
+export const SHIPPED_DRIVERS = ["claude", "codex", "acp", "claude-cloud", "codex-cloud"] as const;
+/** The wake sources the package ships beside the console's own. */
+export const SHIPPED_WAKE_SOURCES = ["slack", "discord"] as const;
+/** What a source gathers by where the settings say nothing: minutes, and the wakes of outsiders. */
+export const GATHERED_UNLESS_SAID = {
+  every: 60,
+  outsiders: { every: 30, hour: 20, day: 100 },
+} as const;
+
 const statusAfter = z
   .int("is a whole number of seconds")
   .check(

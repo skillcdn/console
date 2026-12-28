@@ -13,6 +13,22 @@ import {
 } from "react";
 import { machineInUse, machineMeasured, partOf } from "../agent-machines.js";
 import {
+  AGENT_CONVERSATIONS,
+  AGENT_RUNS,
+  type AgentSettingKey,
+  type AgentSettings,
+  agentSettingsSchema,
+  GATHERED_UNLESS_SAID,
+  MAX_GATHER_EVERY,
+  MAX_OUTSIDERS_A_DAY,
+  MAX_OUTSIDERS_AN_HOUR,
+  MIN_GATHER_EVERY,
+  maySetSetting,
+  type RestAgentSettingsInput,
+  SHIPPED_DRIVERS,
+  SHIPPED_WAKE_SOURCES,
+} from "../agent-settings.js";
+import {
   coresWords,
   lengthParts,
   machineUseTone,
@@ -68,9 +84,10 @@ import { type Messages, useLanguage, useWords } from "../i18n/index.js";
 import { listenPlaceOf, listensInOrder } from "../listen-kind.js";
 import type { SecretApprovalAsked } from "../router.js";
 import { placeHrefOf } from "../services.js";
+import { useChanging } from "./changed.js";
 import { FigureTable } from "./charts.js";
 import { useClock } from "./clock.js";
-import { Field, wrongSoFar } from "./field.js";
+import { Field, unlessTold, wrongSoFar } from "./field.js";
 import { isPicture } from "./files.js";
 import { Markdown } from "./markdown.js";
 import { RECORD_PAGE_SIZE, SHORT_PAGE_SIZE, ShowMore, useMoreWords, usePaged } from "./paged.js";
@@ -4282,5 +4299,329 @@ export function AgentSecretAccessList(props: AgentSecretAccessListProps) {
       )}
       <p className="sc-field-hint">{words.intro}</p>
     </div>
+  );
+}
+
+/**
+ * The fields of the form over an account's settings (ADR-0385), each as its field holds it: a
+ * choice by its word, a number as it is typed, the empty text for one left to its default.
+ */
+export interface SettingFields {
+  readonly runs: string;
+  readonly driver: string;
+  readonly conversation: string;
+  /** The wake sources beside the console's own, with commas between them. */
+  readonly wake: string;
+  readonly gatherEvery: string;
+  readonly outsidersEvery: string;
+  readonly outsidersHour: string;
+  readonly outsidersDay: string;
+  readonly cloudEnvironment: string;
+  readonly cloudSession: string;
+  readonly cloudRepository: string;
+}
+
+const numberText = (value: number | undefined): string => (value === undefined ? "" : `${value}`);
+
+/** What the form shows of the settings as the console keeps them: a key left out as its default. */
+export function settingFieldsOf(settings: AgentSettings): SettingFields {
+  return {
+    runs: settings.runs ?? "machine",
+    driver: settings.driver ?? SHIPPED_DRIVERS[0],
+    conversation: settings.conversation ?? "continuous",
+    wake: (settings.wake ?? []).filter((source) => source !== "console").join(","),
+    gatherEvery: numberText(settings.gather?.every),
+    outsidersEvery: numberText(settings.gather?.outsiders?.every),
+    outsidersHour: numberText(settings.gather?.outsiders?.hour),
+    outsidersDay: numberText(settings.gather?.outsiders?.day),
+    cloudEnvironment: settings.cloud?.environment ?? "",
+    cloudSession: settings.cloud?.session ?? "",
+    cloudRepository: settings.cloud?.repository ?? "",
+  };
+}
+
+/** The entries of `words` that say something, or `null` where none does: a key back at its default. */
+function saidOf(words: Readonly<Record<string, unknown>>): Record<string, unknown> | null {
+  const said = Object.entries(words).filter(([, value]) => value !== undefined && value !== null);
+  return said.length === 0 ? null : Object.fromEntries(said);
+}
+
+const sourcesOf = (wake: string): readonly string[] => (wake === "" ? [] : wake.split(","));
+
+/**
+ * What the changed fields of the form make of the settings: every key one of them is of, said
+ * whole as the form now holds it, and `null` where nothing is left of it, its default again. A
+ * key no changed field is of is not said, so that what another changed meanwhile stays.
+ */
+export function settingsChangeOf(
+  fields: SettingFields,
+  changed: Partial<SettingFields>,
+): RestAgentSettingsInput["settings"] {
+  const has = (...names: readonly (keyof SettingFields)[]) => names.some((name) => name in changed);
+  const number = (text: string) => (text.trim() === "" ? undefined : Number(text));
+  const word = (text: string) => (text.trim() === "" ? undefined : text.trim());
+  const sources = sourcesOf(fields.wake);
+  // What the fields hold is the console's to take or refuse, by the one schema both read.
+  return {
+    ...(has("runs") ? { runs: fields.runs } : {}),
+    ...(has("driver") ? { driver: fields.driver } : {}),
+    ...(has("conversation") ? { conversation: fields.conversation } : {}),
+    ...(has("wake") ? { wake: sources.length === 0 ? null : ["console", ...sources] } : {}),
+    ...(has("gatherEvery", "outsidersEvery", "outsidersHour", "outsidersDay")
+      ? {
+          gather: saidOf({
+            every: number(fields.gatherEvery),
+            outsiders: saidOf({
+              every: number(fields.outsidersEvery),
+              hour: number(fields.outsidersHour),
+              day: number(fields.outsidersDay),
+            }),
+          }),
+        }
+      : {}),
+    ...(has("cloudEnvironment", "cloudSession", "cloudRepository")
+      ? {
+          cloud: saidOf({
+            environment: word(fields.cloudEnvironment),
+            session: word(fields.cloudSession),
+            repository: word(fields.cloudRepository),
+          }),
+        }
+      : {}),
+  } as RestAgentSettingsInput["settings"];
+}
+
+export interface AgentRunSettingsProps {
+  /** The account's settings as the console keeps them. */
+  readonly settings: AgentSettings;
+  /**
+   * Who looks: the account itself, or one who supervises it. Each is offered the fields that
+   * are theirs to say, and reads the rest (ADR-0385).
+   */
+  readonly who: "account" | "supervisor";
+  readonly busy?: boolean | undefined;
+  /** Says what was changed: every key whole, `null` for its default again. */
+  readonly onSave: (settings: RestAgentSettingsInput["settings"]) => void;
+}
+
+/**
+ * How an agent account runs, as the console keeps it (ADR-0385): where, by which driver, how
+ * its conversation goes on, what wakes it beside the console, what is gathered for it and where
+ * a product works that works on its provider's machines, each changed here; how it stands at a
+ * messenger and which secrets a session is handed, read here and said with the command.
+ */
+export function AgentRunSettings(props: AgentRunSettingsProps) {
+  const words = useWords().agents.page.settings.runs;
+  const { settings, who } = props;
+  const stands = settingFieldsOf(settings);
+  const form = useChanging(stands);
+  const fields = form.here;
+  const changed = form.laidOn(stands);
+  const off = (key: AgentSettingKey) => props.busy === true || !maySetSetting(who, key);
+  const sources = sourcesOf(fields.wake);
+  const choice = (
+    name: "runs" | "driver" | "conversation",
+    label: string,
+    options: readonly string[],
+    named: Readonly<Record<string, string>>,
+    hint?: string,
+  ) => (
+    <Field label={label} problem={undefined} hint={hint}>
+      {(field) => (
+        <select
+          {...field}
+          className="sc-input"
+          value={fields[name]}
+          disabled={off(name)}
+          onChange={(event) => form.change({ [name]: event.target.value })}
+        >
+          {/* What is kept stays choosable where the package ships none of that name. */}
+          {[...new Set([...options, stands[name], fields[name]])].map((value) => (
+            <option key={value} value={value}>
+              {named[value] ?? value}
+            </option>
+          ))}
+        </select>
+      )}
+    </Field>
+  );
+  const minutes = (
+    name: "gatherEvery" | "outsidersEvery" | "outsidersHour" | "outsidersDay",
+    label: string,
+    bounds: { readonly unlessSaid: number; readonly least: number; readonly most: number },
+  ) => (
+    <Field label={label} problem={undefined}>
+      {(field) => (
+        <input
+          {...field}
+          className="sc-input"
+          type="number"
+          inputMode="numeric"
+          step={1}
+          min={bounds.least}
+          max={bounds.most}
+          placeholder={`${bounds.unlessSaid}`}
+          value={fields[name]}
+          disabled={off("gather")}
+          onChange={(event) => form.change({ [name]: event.target.value })}
+        />
+      )}
+    </Field>
+  );
+  /** A name the provider gives, held to what the settings take of one before it is sent. */
+  const named = (
+    name: "cloudEnvironment" | "cloudSession" | "cloudRepository",
+    key: "environment" | "session" | "repository",
+    label: string,
+    wrong: string,
+  ) => {
+    const value = fields[name].trim();
+    const problem =
+      value === "" || agentSettingsSchema.safeParse({ cloud: { [key]: value } }).success
+        ? undefined
+        : wrong;
+    return (
+      <Field label={label} problem={problem}>
+        {(field) => (
+          <input
+            {...field}
+            ref={unlessTold(problem)}
+            className="sc-input"
+            autoComplete="off"
+            spellCheck={false}
+            value={fields[name]}
+            disabled={off("cloud")}
+            onChange={(event) => form.change({ [name]: event.target.value })}
+          />
+        )}
+      </Field>
+    );
+  };
+  // Only a product that works on its provider's machines is told where: the fields stand for
+  // its driver, and where something is kept in them all the same.
+  const elsewhere =
+    fields.driver.endsWith("-cloud") ||
+    settings.cloud !== undefined ||
+    "cloudEnvironment" in changed ||
+    "cloudSession" in changed ||
+    "cloudRepository" in changed;
+  const handed = [
+    ...Object.entries(settings.secrets?.env ?? {}),
+    ...Object.entries(settings.secrets?.files ?? {}).map(
+      ([file, secret]) => [`work/${file}`, secret] as const,
+    ),
+  ];
+  return (
+    <form
+      className="sc-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        props.onSave(settingsChangeOf(fields, changed));
+      }}
+    >
+      <div className="sc-form-part">
+        <div className="sc-field-row">
+          {choice(
+            "runs",
+            words.where,
+            AGENT_RUNS,
+            words.places,
+            fields.runs === "hosted" ? words.hostedWaits : undefined,
+          )}
+          {choice("driver", words.driver, SHIPPED_DRIVERS, words.drivers)}
+          {choice("conversation", words.conversation, AGENT_CONVERSATIONS, words.conversations)}
+        </div>
+        <fieldset className="sc-field" disabled={off("wake")}>
+          <legend className="sc-field-label">{words.wake}</legend>
+          <div className="sc-toggle-chips">
+            {[...new Set([...SHIPPED_WAKE_SOURCES, ...sourcesOf(stands.wake), ...sources])].map(
+              (source) => (
+                <label key={source} className="sc-toggle-chip">
+                  <input
+                    type="checkbox"
+                    checked={sources.includes(source)}
+                    onChange={(event) =>
+                      form.change({
+                        wake: (event.target.checked
+                          ? [...sources, source]
+                          : sources.filter((kept) => kept !== source)
+                        ).join(","),
+                      })
+                    }
+                  />
+                  {(words.sources as Readonly<Record<string, string>>)[source] ?? source}
+                </label>
+              ),
+            )}
+          </div>
+        </fieldset>
+      </div>
+      {elsewhere && (
+        <section className="sc-form-part" aria-label={words.cloud}>
+          <h3 className="sc-eyebrow">{words.cloud}</h3>
+          <div className="sc-field-row">
+            {named("cloudEnvironment", "environment", words.cloudEnvironment, words.cloudName)}
+            {named("cloudSession", "session", words.cloudSession, words.cloudSessionName)}
+            {named(
+              "cloudRepository",
+              "repository",
+              words.cloudRepository,
+              words.cloudRepositoryName,
+            )}
+          </div>
+        </section>
+      )}
+      <section className="sc-form-part" aria-label={words.gathered}>
+        <h3 className="sc-eyebrow">{words.gathered}</h3>
+        <div className="sc-field-row">
+          {minutes("gatherEvery", words.gatherEvery, {
+            unlessSaid: GATHERED_UNLESS_SAID.every,
+            least: MIN_GATHER_EVERY,
+            most: MAX_GATHER_EVERY,
+          })}
+          {minutes("outsidersEvery", words.outsidersEvery, {
+            unlessSaid: GATHERED_UNLESS_SAID.outsiders.every,
+            least: MIN_GATHER_EVERY,
+            most: MAX_GATHER_EVERY,
+          })}
+          {minutes("outsidersHour", words.outsidersHour, {
+            unlessSaid: GATHERED_UNLESS_SAID.outsiders.hour,
+            least: 0,
+            most: MAX_OUTSIDERS_AN_HOUR,
+          })}
+          {minutes("outsidersDay", words.outsidersDay, {
+            unlessSaid: GATHERED_UNLESS_SAID.outsiders.day,
+            least: 0,
+            most: MAX_OUTSIDERS_A_DAY,
+          })}
+        </div>
+      </section>
+      <dl className="sc-person-facts">
+        <div className="sc-person-fact">
+          <dt>{words.status}</dt>
+          <dd>
+            {settings.status === false
+              ? words.statusOff
+              : settings.status === undefined
+                ? words.statusPlain
+                : words.statusOwn}
+          </dd>
+        </div>
+        <div className="sc-person-fact">
+          <dt>{words.secrets}</dt>
+          <dd>
+            {handed.length === 0
+              ? words.secretsNone
+              : handed.map(([to, secret]) => `${to}: ${secret}`).join(", ")}
+          </dd>
+        </div>
+      </dl>
+      <p className="sc-field-hint">{words.intro}</p>
+      <div className="sc-form-actions">
+        <Button type="submit" disabled={props.busy === true || Object.keys(changed).length === 0}>
+          {words.save}
+        </Button>
+      </div>
+    </form>
   );
 }

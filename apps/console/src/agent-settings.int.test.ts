@@ -2,14 +2,17 @@ import {
   agentPath,
   MAX_AGENT_SETTINGS_LENGTH,
   REST_ROUTES,
+  restAgentSchema,
   restAgentSettingsSchema,
   restEventsSchema,
   restRunnerHeartbeatSchema,
   restTokenCreatedSchema,
 } from "@skillcdn/console/api";
 import { sql } from "drizzle-orm";
+import { Client } from "pg";
 import { beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
+import { EVENTS_CHANNEL } from "./db/queries/events.js";
 import { agentSettings } from "./db/schema.js";
 import { type As, apiOf, bearer, boardOf, errorOf, fromPages } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
@@ -262,6 +265,27 @@ describe("an agent account's settings are the console's (ADR-0385)", () => {
       revision: read.revision + 1,
     });
     expect(fresh.status).toBe(200);
+  });
+
+  it("tells whoever has the account's page open of a change, and of none that changes nothing", async () => {
+    const listener = new Client({ connectionString: h.testDatabase.connectionString });
+    await listener.connect();
+    const heard: (string | undefined)[] = [];
+    listener.on("notification", (message) => heard.push(message.payload));
+    await listener.query(`listen ${EVENTS_CHANNEL}`);
+    try {
+      const page = `agent:${(await readAs(restAgentSchema, alice, agentPath("mira"))).person.id}`;
+      const told = () => heard.filter((name) => name === page);
+      // As the test before left it, said again: nothing changed, and nobody is told.
+      expect((await kept(alice, "mira")).settings.conversation).toBe("weekly");
+      await changed(alice, "mira", { conversation: "weekly" });
+      await changed(alice, "mira", { conversation: "daily" });
+      await expect.poll(told).toHaveLength(1);
+      await changed(bearer(command), "me", { conversation: "weekly" });
+      await expect.poll(told).toHaveLength(2);
+    } finally {
+      await listener.end();
+    }
   });
 
   it("refuses what does not read, and keeps nothing of it", async () => {

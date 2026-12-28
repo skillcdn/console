@@ -32,6 +32,7 @@ import {
   AgentMachineUse,
   AgentMachineUseAt,
   AgentRunnerFacts,
+  AgentRunSettings,
   AgentSecretAccessList,
   AgentSecretList,
   AgentSecretOfferForm,
@@ -1084,6 +1085,50 @@ function AgentListens(props: {
   );
 }
 
+/**
+ * How the account runs, as the console keeps it (ADR-0385): read and changed by whoever
+ * supervises it and by the account itself, each for the settings that are theirs to say.
+ */
+function AgentRuns(props: {
+  readonly client: ConsoleClient;
+  readonly handle: string;
+  readonly who: "account" | "supervisor";
+}) {
+  const words = useWords().agents.page.settings.runs;
+  const { client, handle } = props;
+  const { busy, error, act } = useAction();
+  const read = useCallback(
+    (signal: AbortSignal) => client.agentSettings(handle, signal),
+    [client, handle],
+  );
+  const found = useRead(keeperOf(client), read, { on: agentName(handle) });
+  const kept = found.value;
+  return (
+    <section className="sc-panel" aria-label={words.title}>
+      <h2 className="sc-section-title">{words.title}</h2>
+      {error !== undefined && <Callout tone="danger">{error}</Callout>}
+      {kept === undefined ? (
+        found.failed !== undefined && <p className="sc-field-hint">{words.couldNotLoad}</p>
+      ) : (
+        <AgentRunSettings
+          settings={kept.settings}
+          who={props.who}
+          busy={busy}
+          onSave={(settings) =>
+            void act(async () => {
+              // The keys that were changed, each whole: refused where the settings were said
+              // anew since this page read them, which it then shows as they are.
+              await client
+                .setAgentSettings(handle, { settings, revision: kept.revision })
+                .finally(found.again);
+            })
+          }
+        />
+      )}
+    </section>
+  );
+}
+
 /** What is kept of the agent: its runner, where it is signed in and where it listens, what it runs with, its secrets by name, its persona. */
 function AgentSettings(props: {
   readonly client: ConsoleClient;
@@ -1315,6 +1360,7 @@ function AgentSettings(props: {
             }
           />
         </section>
+        <AgentRuns client={client} handle={handle} who="supervisor" />
         {/* What the runner measured of its machine, and the jobs it runs by itself, each a
             section of its own where the runner said any (ADR-0298). */}
         {runnerMeasured(agent.runner) && (
@@ -1542,9 +1588,13 @@ export function AgentPage(props: AgentPageProps) {
           {tab === "settings" && props.approval !== undefined && (
             <Callout tone="info">{words.settings.approvals.supervisors}</Callout>
           )}
-          {/* Where it listens is the account's own to read too, signed in as itself (ADR-0209). */}
+          {/* How it runs and where it listens are the account's own to read too, signed in as
+              itself (ADR-0385, ADR-0209). */}
           {tab === "settings" && props.me === person.id && !props.viaToken && (
-            <AgentListens client={client} handle={handle} services={props.services} />
+            <>
+              <AgentRuns client={client} handle={handle} who="account" />
+              <AgentListens client={client} handle={handle} services={props.services} />
+            </>
           )}
           {/* The address a supervisor seeds a secret at is the one an agent hands to whoever
               has one for it (ADR-0184): whoever supervises it not offers one there. */}
