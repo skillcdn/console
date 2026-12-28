@@ -2,21 +2,14 @@
 // test is made from its number, so that this file holds none of them itself.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+// biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
+import { aCaller } from "./a-callers-git.mjs";
 import {
   allowedIn,
   findingsOf,
@@ -391,42 +384,24 @@ test("the check itself refuses a name that is no UTF-8, and takes one for gone b
 /** Marks the run of this file that the test below starts, which starts none itself. */
 const UNDER = "CONSOLE_TEST_UNDER_A_CALLERS_GIT";
 
-test("under the GIT_DIR of a caller, this file passes and leaves the caller's repository as it was", {
+test("under the git and the home of a caller, this file passes and leaves the caller's as it was", {
   skip: process.env[UNDER] === "1",
 }, () => {
-  // git hands a hook, and a command a rebase runs, its repository in the environment. A
-  // repository made here stands for that caller's: one file tracked, one not.
-  const callers = realpathSync(mkdtempSync(join(tmpdir(), "text-safety-callers-")));
+  // git hands a hook, and a command a rebase runs, its repository in the environment, and it
+  // reads a person's configuration and ignore list from their home. Every test of this file is
+  // run once more as that caller's hook would run it: no scratch folder loses a file to the
+  // home's ignore lists, and nothing of the caller's is changed.
+  const caller = aCaller();
   try {
-    const git = (...argv) =>
-      execFileSync("git", argv, { cwd: callers, env: SCRATCH, encoding: "utf8" });
-    git("init", "--quiet");
-    writeFileSync(join(callers, "tracked.md"), "a page\n");
-    git("add", "tracked.md");
-    writeFileSync(join(callers, "untracked.md"), "another\n");
-    const stateOf = () => ({
-      index: git("ls-files", "--stage"),
-      configuration: readFileSync(join(callers, ".git/config"), "utf8"),
-      files: readdirSync(callers).sort(),
-    });
-    const before = stateOf();
-    const environment = Object.fromEntries(
-      Object.entries(process.env).filter(([name]) => name !== "NODE_TEST_CONTEXT"),
-    );
+    const before = caller.held();
     const run = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], {
-      env: {
-        ...environment,
-        [UNDER]: "1",
-        GIT_DIR: join(callers, ".git"),
-        GIT_WORK_TREE: callers,
-        GIT_INDEX_FILE: join(callers, ".git/index"),
-      },
+      env: { ...caller.environment, [UNDER]: "1" },
       encoding: "utf8",
       timeout: 300_000,
     });
-    assert.deepEqual(stateOf(), before, "its index, its configuration and its files");
+    assert.deepEqual(caller.held(), before, "its index, its configuration, its files and its home");
     assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
   } finally {
-    rmSync(callers, { recursive: true, force: true });
+    caller.remove();
   }
 });

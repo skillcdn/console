@@ -32,13 +32,20 @@ export function ofItsFolder(environment = process.env) {
 /**
  * The environment of a git that acts on a scratch folder a test made: nothing of git's from the
  * caller at all, and neither the user's configuration nor the system's, so that a line-end
- * setting, an ignore list or a hook of the machine's changes nothing of what a test sees. The
- * path that stands for no file is the same word on every system: git reads it itself.
+ * setting, an ignore list or a hook of the machine's changes nothing of what a test sees. git
+ * finds a person's ignore list and attributes by their place in the home as well, with no
+ * configuration that names them, so that place is shut too. The path that stands for no file
+ * is the same word on every system: git reads it itself.
  */
 export function ofAScratchFolder(environment = process.env) {
   const own = {};
   for (const [name, value] of Object.entries(environment)) {
     if (!name.toUpperCase().startsWith("GIT_")) own[name] = value;
   }
-  return { ...own, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
+  return {
+    ...own,
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    XDG_CONFIG_HOME: "/dev/null",
+  };
 }

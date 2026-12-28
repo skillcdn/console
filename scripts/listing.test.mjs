@@ -27,6 +27,8 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { crc32 } from "node:zlib";
 // biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
+import { aCaller } from "./a-callers-git.mjs";
+// biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
 import { ofAScratchFolder, ofItsFolder } from "./git-env.mjs";
 // biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
 import { entriesOf, OUTPUT, zipOf } from "./pack-listing.mjs";
@@ -1049,43 +1051,25 @@ test("the repository's marketplace lists the plugin where it is, and its page sa
 /** Marks the run of this file that the test below starts, which starts none itself. */
 const UNDER = "CONSOLE_TEST_UNDER_A_CALLERS_GIT";
 
-test("under the GIT_DIR of a caller, this file passes and leaves the caller's repository as it was", {
+test("under the git and the home of a caller, this file passes and leaves the caller's as it was", {
   skip: process.env[UNDER] === "1",
 }, () => {
-  // git hands a hook, and a command a rebase runs, its repository in the environment. A
-  // repository made here stands for that caller's: one file tracked, one not.
-  const callers = realpathSync(mkdtempSync(join(tmpdir(), "listing-callers-")));
+  // git hands a hook, and a command a rebase runs, its repository in the environment, and it
+  // reads a person's configuration and ignore list from their home. Every test of this file is
+  // run once more as that caller's hook would run it: no scratch folder loses a file to the
+  // home's ignore lists, and nothing of the caller's is changed.
+  const caller = aCaller();
   try {
-    const git = (...argv) =>
-      execFileSync("git", argv, { cwd: callers, env: SCRATCH, encoding: "utf8" });
-    git("init", "--quiet");
-    writeFileSync(join(callers, "tracked.md"), "a page\n");
-    git("add", "tracked.md");
-    writeFileSync(join(callers, "untracked.md"), "another\n");
-    const stateOf = () => ({
-      index: git("ls-files", "--stage"),
-      configuration: readFileSync(join(callers, ".git/config"), "utf8"),
-      files: readdirSync(callers).sort(),
-    });
-    const before = stateOf();
-    const environment = Object.fromEntries(
-      Object.entries(process.env).filter(([name]) => name !== "NODE_TEST_CONTEXT"),
-    );
+    const before = caller.held();
     const run = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], {
-      env: {
-        ...environment,
-        [UNDER]: "1",
-        GIT_DIR: join(callers, ".git"),
-        GIT_WORK_TREE: callers,
-        GIT_INDEX_FILE: join(callers, ".git/index"),
-      },
+      env: { ...caller.environment, [UNDER]: "1" },
       encoding: "utf8",
       timeout: 300_000,
     });
-    assert.deepEqual(stateOf(), before, "its index, its configuration and its files");
+    assert.deepEqual(caller.held(), before, "its index, its configuration, its files and its home");
     assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
   } finally {
-    rmSync(callers, { recursive: true, force: true });
+    caller.remove();
   }
 });
 
