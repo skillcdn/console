@@ -82,7 +82,12 @@ const TURN_ASKED = /\bturn\/start\b/i;
 const HOLD_MS: readonly number[] = [5_000, 10_000, 20_000, 60_000];
 /** For how long in all: past it the message is the runner's again, to try after its cool-down. */
 const HOLD_AT_MOST_MS = 2 * 3_600_000;
-/** How long a call that was told to end is given before it is ended for good. */
+/**
+ * How long a call that was asked to end is given before it is ended by force. Asked first,
+ * always: the command may be a script in front of the program, as a registry installs it,
+ * which passes on what it is asked and cannot pass on that it was ended by force. The program
+ * then stays with the output open, and the call is read to no end.
+ */
 const END_MS = 2_000;
 /** How long a call is given to end by itself once it said its turn over, before it is ended. */
 const OVER_MS = 10_000;
@@ -266,6 +271,14 @@ function sessionOf(
     waiting = [];
     emit({ type: "ended", how });
     void folder?.remove();
+  };
+
+  /** Ends a call: asked first, and by force where it has not ended a while after. */
+  const endCall = async (mine: Child): Promise<void> => {
+    mine.kill("SIGTERM");
+    if ((await Promise.race([mine.exited, wait(END_MS)])) === "timeout") {
+      mine.kill("SIGKILL");
+    }
   };
 
   /** The session cannot go on: said once, with why, and the session is over. */
@@ -459,7 +472,7 @@ function sessionOf(
           leaving = true;
           void Promise.race([mine.exited, wait(host.overMs)]).then((how) => {
             if (how === "timeout") {
-              mine.kill("SIGKILL");
+              void endCall(mine);
             }
           });
         }
@@ -695,10 +708,7 @@ function sessionOf(
       const mine = child;
       if (mine !== undefined) {
         // Its input is closed already, and a call in a turn ends with the turn alone: it is told.
-        mine.kill("SIGTERM");
-        if ((await Promise.race([mine.exited, wait(END_MS)])) === "timeout") {
-          mine.kill("SIGKILL");
-        }
+        await endCall(mine);
       }
       // What the call's end says is said before the session's.
       await pumping?.catch(() => undefined);

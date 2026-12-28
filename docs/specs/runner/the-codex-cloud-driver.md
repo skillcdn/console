@@ -75,6 +75,7 @@ Read as the third, every signal of a desk whose `runner.json` names an environme
   A turn in which the agent ran a command printed its messages alone: the record of a session under this driver holds what the agent says, and not the commands it ran or the files it changed.
 - **`turn.completed`** ends the turn, and the driver says the turn over once nothing waits.
   The command ends with its turn; one that stays is ended ten seconds after, so that the next message is not kept behind it, which was not seen.
+  A call is ended by being asked to, and by force two seconds after where it has not: the command may be a script in front of the program, as a registry installs it, which passes on what it is asked and cannot pass on that it was ended by force.
   The counts it carried were zero in every turn that was run: the driver then says no count, never zero ([ADR-0391](../../adr/transcript-and-usage.md)), and says nothing of an allowance, of which the runner then knows nothing.
 - **`turn.failed`** after a turn began is said in the product's words, and the turn is over; a model the provider does not have fails a turn so.
 - **Anything else** the command prints is read by its shape and never run: a line or an item of a kind the driver has no reading for is said once ([ADR-0182](../../adr/runner.md)), a few kinds at the most, and an id that is no plain word is not kept.

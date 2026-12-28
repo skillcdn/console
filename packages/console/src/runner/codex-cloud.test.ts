@@ -261,8 +261,42 @@ describe("the codex-cloud driver", () => {
     await session.send(message("One."));
     await session.send(message("Two."));
     await until("the second turn's end", () => count("turn_completed") === 1);
-    expect(calls()[0]?.child.killed).toEqual(["SIGKILL"]);
+    expect(calls()[0]?.child.killed).toEqual(["SIGTERM"]);
     expect(calls()[1]?.child.killed).toEqual([]);
+    expect(calls().map((call) => call.input)).toEqual(["One.", "Two."]);
+  });
+
+  it("asks a call that stays to end, which a script in front of the program passes on, before it ends it by force", async () => {
+    const world = codexCloud({ environments: [ENVIRONMENT] });
+    const forced: string[] = [];
+    const { session, calls, count } = started({
+      on: world,
+      host: {
+        timing: { holdMs: [1], holdAtMostMs: 600_000, overMs: 5 },
+        // The command as a registry installs it, a script that starts the program: asked to
+        // end, it tells the program. Ended by force it is gone at once, and the program stays
+        // with the output open, which nothing then reads to its end.
+        spawn: (command, args, options) => {
+          const child = world.spawn(command, args, options);
+          return {
+            ...child,
+            kill: (signal) => {
+              if (signal === "SIGKILL") {
+                forced.push(signal);
+              } else {
+                child.kill(signal);
+              }
+            },
+          };
+        },
+      },
+    });
+    world.next({ stays: true });
+    await session.send(message("One."));
+    await session.send(message("Two."));
+    await until("the second turn's end", () => count("turn_completed") === 1);
+    expect(calls()[0]?.child.killed).toEqual(["SIGTERM"]);
+    expect(forced).toEqual([]);
     expect(calls().map((call) => call.input)).toEqual(["One.", "Two."]);
   });
 
