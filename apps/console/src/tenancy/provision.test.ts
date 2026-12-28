@@ -1,6 +1,9 @@
+import { createServer } from "node:net";
 import { describe, expect, it } from "vitest";
+import { createControlDatabase } from "../db/control/client.js";
 import type { ControlServer } from "../db/control/cluster.js";
-import { serverRefusal } from "./provision.js";
+import { findWorkspaceRow } from "../db/control/workspaces.js";
+import { serverRefusal, wordsOf } from "./provision.js";
 
 // What a server and the control database's role on it must be before anything is made there
 // (ADR-0364), from what the catalogue says of them.
@@ -44,5 +47,41 @@ describe("a server a workspace is made at", () => {
     expect(serverRefusal({ ...server, createdb: false, createrole: false })).toBe(
       said("roles and databases"),
     );
+  });
+});
+
+describe("the words of what stopped a step", () => {
+  it("say that a server did not answer in time, as they say that it refused, and never the statement", async () => {
+    // It takes a connection and says nothing, as a server that hangs or is overrun does.
+    const silent = createServer((socket) => void socket.resume());
+    await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+    const address = silent.address();
+    if (address === null || typeof address === "string") {
+      throw new Error("no port was taken");
+    }
+    const said = async (): Promise<string> => {
+      const control = createControlDatabase({
+        connectionString: `postgres://fixture:fixture@127.0.0.1:${address.port}/fixture`,
+      });
+      try {
+        return wordsOf(
+          await findWorkspaceRow(control, { slug: "acme" }).catch((error: unknown) => error),
+        );
+      } finally {
+        await control.close();
+      }
+    };
+    try {
+      expect(await said()).toBe("Connection terminated due to connection timeout");
+    } finally {
+      await new Promise((resolve) => silent.close(resolve));
+    }
+    expect(await said()).toBe(`ECONNREFUSED, connect ECONNREFUSED 127.0.0.1:${address.port}`);
+  });
+
+  it("are the general ones where nothing but the statement is known", () => {
+    const failed = Object.assign(new Error("Failed query: select 1"), { query: "select 1" });
+    expect(wordsOf(failed)).toBe("a statement failed");
+    expect(wordsOf("what is no error")).toBe("a statement failed");
   });
 });

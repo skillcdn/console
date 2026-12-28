@@ -312,19 +312,19 @@ export function wordsOf(error: unknown): string {
   if (error instanceof Stopped || error instanceof ClusterRefusal) {
     return error.message;
   }
-  // An error of the driver's carries the server's code and words; the ORM's quotes its statement.
-  for (let at: unknown = error, depth = 0; depth < 4; depth += 1) {
-    if (typeof at !== "object" || at === null) {
-      break;
+  // An error of the driver's carries the server's code and words, or, where no server answered in
+  // time, words alone. The ORM's quotes its statement, and is passed over for what caused it.
+  let words: string | undefined;
+  for (let at: unknown = error, depth = 0; depth < 4 && at instanceof Error; depth += 1) {
+    if (!("query" in at)) {
+      if ("code" in at && typeof at.code === "string") {
+        return `${at.code}, ${at.message.slice(0, 300)}`;
+      }
+      words ??= at.message.slice(0, 300);
     }
-    if ("code" in at && typeof at.code === "string" && at instanceof Error && !("query" in at)) {
-      return `${at.code}, ${at.message.slice(0, 300)}`;
-    }
-    at = "cause" in at ? at.cause : undefined;
+    at = at.cause;
   }
-  return error instanceof Error && !("query" in error)
-    ? error.message.slice(0, 300)
-    : "a statement failed";
+  return words ?? "a statement failed";
 }
 
 /**

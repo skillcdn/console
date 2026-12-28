@@ -328,7 +328,7 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   its database copied from `template0` while another's role sits at `template1`, and read the moment it is there, closed until `PUBLIC` holds nothing on it;
   a making that stops, left `making` and finished by the same words, under a corrected login too, which is then the one listed; two at once, of which one makes; the deployment's own host refused;
   a server it is refused at, a superuser's role among them; and the words `admin workspace list` and `check`, the check finding each thing undone, a role the registry does not name let in among them.
-  `src/tenancy/provision.test.ts` holds what a server must be before anything is made at it, `src/tenancy/keys.test.ts` the address made for a workspace from the control database's,
+  `src/tenancy/provision.test.ts` holds what a server must be before anything is made at it, and that one which does not answer in time is told as that; `src/tenancy/keys.test.ts` the address made for a workspace from the control database's,
   and `src/db/control/cluster.test.ts` that a refused statement is said by the server's code and words, never by the statement or what it carries of a password.
   `src/tenancy/registry.int.test.ts` covers the registry a process holds: by host, on a change told, on its timer, thousands of hosts that name nobody answered with no query, and the control database away and back;
   `src/tenancy/host.test.ts` the host a request names, and `src/tenancy/admin.test.ts` the operator's words, each with what a stranger could write; `src/tenancy/roles.int.test.ts` the image's roles over a control database.
