@@ -9,7 +9,6 @@ import {
   COLOR_NAMES,
   CONSOLE_LANGUAGES,
   type ColorName,
-  hasForbiddenCodePoint,
   isIconName,
   LIST_LIMIT,
   type PluginState,
@@ -26,6 +25,7 @@ import {
   type RestPluginSetting,
   type RestPlugins,
   type RestRulesPlugin,
+  takenText,
 } from "@skillcdn/console/api";
 import {
   type ArgDescription,
@@ -239,13 +239,7 @@ const unconsentedOf = (
   (manifest?.capabilities ?? []).filter((capability) => !install.consent.includes(capability));
 
 const noticePeople = z.array(z.uuid()).max(MAX_NOTICE_PEOPLE).optional();
-const noticeLine = (max: number) =>
-  z
-    .string()
-    .trim()
-    .min(1)
-    .max(max)
-    .refine((text) => !hasForbiddenCodePoint(text), "holds control characters");
+const noticeLine = (max: number) => z.string().trim().min(1).max(max).superRefine(takenText());
 const noticeOccasion = noticeLine(MAX_NOTICE_OCCASION_LENGTH).optional();
 /** It stands in the address of the notice's page, where a dot or two are no name. */
 const noticeItem = noticeLine(MAX_NOTICE_ITEM_LENGTH)

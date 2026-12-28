@@ -934,7 +934,14 @@ export {
   setupGuideText,
   setupSentenceOf,
 } from "./setup-guide.js";
-export { hasForbiddenCodePoint } from "./text.js";
+export {
+  firstOf,
+  hasForbiddenCodePoint,
+  type TextProblem,
+  takenText,
+  textProblem,
+  textProblemWords,
+} from "./text.js";
 export {
   AGENT_STATE_REASONS,
   AGENT_STATES,

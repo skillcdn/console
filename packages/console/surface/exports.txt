@@ -337,6 +337,7 @@ entry ./api
 ./api fillTemplate
 ./api filledSettings
 ./api findIcons
+./api firstOf
 ./api folderOf
 ./api foldersAbove
 ./api formatRange
@@ -689,9 +690,12 @@ entry ./api
 ./api shownAgent
 ./api shownAgentName
 ./api signInPath
+./api takenText
 ./api taskFollowToKeep
 ./api taskTold
 ./api taskToldByDefault
+./api textProblem
+./api textProblemWords
 ./api type AgentReport
 ./api type AgentRuns
 ./api type AgentSettingKey
@@ -1061,6 +1065,7 @@ entry ./api
 ./api type TaskPriority
 ./api type TaskState
 ./api type TaskVerdict
+./api type TextProblem
 ./api type Through
 ./api type TranscriptKind
 ./api type TranscriptPictureType

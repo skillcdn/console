@@ -1,4 +1,4 @@
-import type { ClientPolicy } from "@skillcdn/console/api";
+import type { ClientPolicy, RestError } from "@skillcdn/console/api";
 import type { WebRoot } from "@skillcdn/console/web";
 import { Hono } from "hono";
 import type { Database } from "../db/client.js";
@@ -28,6 +28,7 @@ import type { LiveFeed } from "./live-feed.js";
 import { registerPackNotesRest } from "./pack-notes-rest.js";
 import type { PictureCache } from "./pictures.js";
 import { registerPluginsRest } from "./plugins-rest.js";
+import type { Problem } from "./problem.js";
 import type { Quotas } from "./quotas.js";
 import { type AppEnv, requestContext } from "./request-context.js";
 import { registerRest } from "./rest.js";
@@ -86,8 +87,10 @@ export interface AppDependencies {
   };
 }
 
-export function errorBody(code: RefusalCode, message: string) {
-  return { error: { code, message } };
+/** What the console refuses with: the code, and the words, or the whole of what is wrong with what was sent. */
+export function errorBody(code: RefusalCode, said: string | Problem): RestError {
+  const { message, character } = typeof said === "string" ? { message: said } : said;
+  return { error: { code, message, ...(character === undefined ? {} : { character }) } };
 }
 
 /**

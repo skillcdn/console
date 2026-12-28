@@ -71,6 +71,8 @@ export const ko: Messages = {
     loading: "불러오는 중",
     tryAgain: "다시 시도",
     somethingWentWrong: "문제가 생겼습니다. 다시 시도하세요.",
+    unseenCharacter: (codePoint, line, at) =>
+      `보이지 않는 문자(${codePoint})가 ${line === 1 ? "" : `${line}번째 줄 `}${at}번째 글자에 있습니다. 지우고 다시 시도하세요.`,
     couldNotReach: "콘솔에 연결할 수 없습니다",
     loadingWorkspace: "워크스페이스를 불러오는 중",
     loadingProject: "프로젝트를 불러오는 중",

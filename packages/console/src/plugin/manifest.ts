@@ -7,7 +7,7 @@ import {
   MAX_PROJECT_KEY_LENGTH,
   MAX_PROJECT_NAME_LENGTH,
 } from "../limits.js";
-import { firstOf, hasForbiddenCodePoint, withoutForbiddenCodePoints } from "../text.js";
+import { firstOf, takenText, withoutForbiddenCodePoints } from "../text.js";
 import { PLUGIN_WIDGET_SIZE_NAMES, type PluginWidgetSizeName } from "./bridge.js";
 import { isPluginCapability } from "./capabilities.js";
 import {
@@ -264,11 +264,7 @@ const key = z
   );
 
 const line = (max: number) =>
-  z.string().check(
-    z.minLength(1),
-    z.maxLength(max),
-    z.refine((value) => !hasForbiddenCodePoint(value), "must not contain control characters"),
-  );
+  z.string().check(z.minLength(1), z.maxLength(max), z.superRefine(takenText()));
 
 const packagePath = z.string().check(
   z.maxLength(200),

@@ -91,7 +91,8 @@ const HIDDEN: readonly (readonly [string, string])[] = [
   ["Ask\u200bDana", "a zero-width space"],
   ["Ask\tDana", "a tab"],
   ["Ask \ufe0f Dana", "a variation selector after a space"],
-  ["Ask\ufe0f\ufe0f", "a second variation selector"],
+  ["Ask\ufe0f Dana", "a variation selector after a letter"],
+  ["Ask \u2764\ufe0f\ufe0f", "a second variation selector"],
 ];
 
 /** Words with nothing in them a reader sees. */

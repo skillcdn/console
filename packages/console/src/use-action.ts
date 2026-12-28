@@ -8,7 +8,14 @@ import { useWords } from "./i18n/index.js";
 
 /** The pack's words for what the server answered, or nothing for a failure it has none for. */
 export function wordsForFailure(error: unknown, pack: Messages): string | undefined {
-  if (!(error instanceof ApiError) || !Object.hasOwn(pack.errors, error.code)) {
+  if (!(error instanceof ApiError)) {
+    return undefined;
+  }
+  if (error.character !== undefined) {
+    const { codePoint, line, at } = error.character;
+    return pack.common.unseenCharacter(codePoint, line, at);
+  }
+  if (!Object.hasOwn(pack.errors, error.code)) {
     return undefined;
   }
   return (pack.errors as Readonly<Record<string, string>>)[error.code];

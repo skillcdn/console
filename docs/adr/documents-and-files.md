@@ -1,6 +1,6 @@
 # Decisions: documents and files
 
-A project's documents, the discussion on a task and the files put on the board, what is kept of a picture handed in and the preview drawn of it, and a picture a page names from elsewhere.
+A project's documents, the discussion on a task and the files put on the board, the characters a text may hold, what is kept of a picture handed in and the preview drawn of it, and a picture a page names from elsewhere.
 The files of a decision are in [decisions-and-notifications.md](decisions-and-notifications.md), the files of a tell in [agent-sessions.md](agent-sessions.md), and the transcript a session's pictures are kept in is in [transcript-and-usage.md](transcript-and-usage.md).
 The rules of a board, which are pages kept as documents are, are in [agent-instructions.md](agent-instructions.md); the blob store and its bucket are in [deploy.md](deploy.md), and the addresses of the pages in [pages.md](pages.md).
 How these pages are kept is in [README.md](README.md).
@@ -27,6 +27,18 @@ Why: a remark, a question that is no decision or a screenshot otherwise goes int
 Rejected: comments as reports on a run, since a person has no run; files uploaded before the comment that names them, which leaves files nothing refers to; a comment first and its files one by one after it, which shows it before its pictures and tells the board nothing of them.
 Open: whether a comment may be corrected or taken back, and whether an agent's comment counts as its run being heard from.
 Spec: [rest/tasks-and-goals.md](../specs/rest/tasks-and-goals.md), "`GET .../tasks/<id or number>/comments` and `POST .../tasks/<id or number>/comments`"; [rest/runs-and-files.md](../specs/rest/runs-and-files.md), "`POST .../runs/<id>/files` and `GET /api/v1/projects/<key>/files/<id>`"; [agents.md](../architecture/agents.md), "How agents take part".
+
+## ADR-0358: A text that holds a character which hides is refused by its name and its place, and an emoji joined from several is one picture
+
+Every text the console is sent is held to one rule, by what Unicode says of its characters (`text.ts`): a control character, half of one and any a reader's program leaves out are refused, but for those a picture or a language is spelled with.
+U+200D is taken between two emoji, in a text somebody reads and in no title, name or other line that is compared; in any text, one variation selector after what Unicode gives it a meaning for, an emoji, a Han ideograph or a Mongolian letter, the tags of a region's flag, one soft hyphen after a character one sees, and Hangul's fillers.
+A refusal says which character and where, as a reader counts, and a page says it in its reader's language.
+What a messenger brings is cleaned by the same rule and never refused for it; what was kept before is read as it stands.
+Why: a phone writes a family with a joiner, and a whole comment was refused for one; tags, and a selector beside each letter, spell a sentence that an agent reads and a person is not shown.
+Still carried: under three bits an emoji, by whether it is joined to the next and which selector it has; six letters a black flag; a byte a Han ideograph; a bit a letter, by a soft hyphen; and Hangul's fillers, in any number and drawn as a gap.
+Rejected: Unicode's list of joined emoji, which a newer phone is ahead of; a joiner wherever it stands, by which two names read alike; taking the character out of what a member sends, which keeps other words than they wrote.
+Open: Persian and several scripts of India are spelled with joiners between letters, which are refused as they were.
+Spec: [rest.md](../specs/rest.md), "Conventions"; [rest/refusals.md](../specs/rest/refusals.md).
 
 ## ADR-0263, ADR-0268, ADR-0278, ADR-0281: A picture handed in is kept without what is written beside its image, a transcript's too
 

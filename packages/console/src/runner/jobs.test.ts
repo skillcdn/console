@@ -350,6 +350,9 @@ describe("the jobs of a runner", () => {
     expect(shownPlain("a\u0000b\u009bc\u202ed\u200be\ud800f")).toBe(
       "a\uFFFDb\uFFFDc\uFFFDd\uFFFDe\uFFFDf",
     );
+    // Pictures joined into one are one; a joiner between letters hides, and so do tags.
+    const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+    expect(shownPlain(`${family} ok\u200Day\u{E0069}`)).toBe(`${family} ok\uFFFDay\uFFFD`);
   });
 
   it.each([

@@ -1,7 +1,7 @@
 import { getEventListeners, once } from "node:events";
 import { describe, expect } from "vitest";
 import { ApiError } from "../client.js";
-import type { RestSignal } from "../schemas.js";
+import { type RestSignal, restRunnerWakeSchema } from "../schemas.js";
 import { type OutsiderShape, outsidersOf, writerDigest } from "./messenger-outsiders.js";
 import type { KeptBySource } from "./runner.js";
 import {
@@ -766,6 +766,24 @@ describe.concurrent("the runner", () => {
     };
     await expect(raise("C1/6")).rejects.toThrow("could not be reached");
     console.client.raiseWake = failing;
+  });
+
+  it("raises a wake whole but for a character the console takes in no text (ADR-0358)", async ({
+    setup,
+  }) => {
+    const { source, host } = listening();
+    const { console } = setup({ sources: [source] });
+    const chat = await host();
+    const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+    // As one arrives where a cut or a redaction left the half of what was one picture.
+    expect(
+      await chat.raise({ key: "C1/1", text: `Said ${family}\u200B, and \u{1F468}\u200D` }),
+    ).toBe(true);
+    const text = console.raised[0]?.text ?? "";
+    expect(text).toContain(`Said ${family}, and \u{1F468}`);
+    expect(restRunnerWakeSchema.safeParse({ kind: "wake", ...console.raised[0] }).success).toBe(
+      true,
+    );
   });
 
   it("gives a wake source its clock, and the interval the desk says it gathers by (ADR-0216)", async ({

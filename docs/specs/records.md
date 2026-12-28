@@ -29,7 +29,8 @@ records/
 A key is lowercase letters, digits and hyphens, beginning with a letter or a digit, and it is the folder's name.
 A day is written `2026-11-15`.
 An address begins with `https://`.
-Everything else a person reads there is text, and is shown as text: a line (a title, a label, where an item was used) has no line break in it, and no text holds a control character or one that makes a string look like another.
+Everything else a person reads there is text, and is shown as text: a line (a title, a label, where an item was used) has no line break in it, and no text holds a character the console takes in none ([rest.md](rest.md)).
+An entry that holds one is left out of the page, which says of the file that an entry is not as the format says, and where; the check names the character and its place.
 A key of a file the format does not name is read past by the schemas, so that a page built on an older format still reads a newer file, and said by the check, since a field spelled wrong is otherwise taken as left out.
 
 ## `index.json`

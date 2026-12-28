@@ -1,6 +1,5 @@
 import {
   CONSOLE_LANGUAGES,
-  hasForbiddenCodePoint,
   isDocumentPath,
   languagesFirst,
   MAX_BODY_LENGTH,
@@ -22,6 +21,7 @@ import {
   restTaskInputSchema,
   restTaskPatchSchema,
   TASK_STATES,
+  takenText,
 } from "@skillcdn/console/api";
 import {
   CONSOLE_REFUSALS,
@@ -122,14 +122,9 @@ const READ_LIMIT = PLUGIN_LIST_LIMIT;
 /** An id as the console keeps one: what plugin code names otherwise is refused here, before a query. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** A text a plugin writes on the board, as the API takes any: within the bound, with no control characters. */
+/** A text a plugin writes on the board, as the API takes any: within the bound, and with no character that hides (ADR-0358). */
 const boardText = (max: number, { atLeast = 1, multiline = false } = {}) =>
-  z
-    .string()
-    .trim()
-    .min(atLeast)
-    .max(max)
-    .refine((text) => !hasForbiddenCodePoint(text, multiline), "holds control characters");
+  z.string().trim().min(atLeast).max(max).superRefine(takenText(multiline));
 
 const decisionAskSchema = z.object({
   question: boardText(MAX_QUESTION_LENGTH),

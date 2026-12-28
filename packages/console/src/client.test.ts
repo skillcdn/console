@@ -235,6 +235,26 @@ describe("createClient", () => {
     ]);
   });
 
+  it("hands on the character a text was refused for, where the console names one", async () => {
+    const character = { codePoint: "U+200B", line: 2, at: 4 };
+    const answers = [
+      { error: { code: "request.invalid", message: "body: holds one", character } },
+      { error: { code: "request.invalid", message: "body: is too long" } },
+    ];
+    const client = createClient({
+      baseUrl: "https://console.test",
+      fetch: async () => new Response(JSON.stringify(answers.shift()), { status: 400 }),
+    });
+    const ask = () => client.project("web").comment("1", { body: "x" });
+    const [first, second] = [
+      await ask().catch((error) => error),
+      await ask().catch((error) => error),
+    ];
+    expect(first).toMatchObject({ status: 400, code: "request.invalid", character });
+    expect(second).toMatchObject({ code: "request.invalid", message: "body: is too long" });
+    expect(second.character).toBeUndefined();
+  });
+
   it("names where the window hears what changes, and narrows a read of the feed and of the board", async () => {
     const { send, calls } = fakeFetch({
       "GET https://console.test/api/v1/projects/web/events?after=0&task=0199c4d8-0000-7000-8000-000000000010":

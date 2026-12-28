@@ -183,7 +183,7 @@ describe("the discord wake source, of who wrote (ADR-0354)", () => {
 
   it("hands over what a stranger typed without a character the console takes in no text, and a file alone by its mark", async () => {
     const t = await standing({ writers: told, beats: true });
-    // A family joined by U+200D and a space of no width: neither shows, and the console takes neither.
+    // A family joined by U+200D, which stays one picture, and a space of no width, which hides.
     await t.event(
       "MESSAGE_CREATE",
       typed({
@@ -218,7 +218,7 @@ describe("the discord wake source, of who wrote (ADR-0354)", () => {
         text: lines.join("\n"),
       }).success,
     ).toBe(true);
-    expect(lines).toContain(`> <@${BOT}> hello \u{1F468}\u{1F469}\u{1F467}`);
+    expect(lines).toContain(`> <@${BOT}> hello \u{1F468}\u200D\u{1F469}\u200D\u{1F467}`);
     expect(lines).toContain("> [file plan.pdf (900000000000000001), not carried in this wake]");
     t.stop.abort();
     await t.ended;

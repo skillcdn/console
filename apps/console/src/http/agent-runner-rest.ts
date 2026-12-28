@@ -102,6 +102,7 @@ import {
 } from "./kept-pictures.js";
 import type { LiveFeed } from "./live-feed.js";
 import { previewAsked, previewQuery, previewResponse, readOnce } from "./preview-response.js";
+import { type Problem, problemOf } from "./problem.js";
 import { askedOf, takes } from "./query.js";
 import { type Quotas, tooManyStreams } from "./quotas.js";
 import type { AppEnv } from "./request-context.js";
@@ -238,18 +239,8 @@ export function registerAgentRunnerRest(
     maxSize: MAX_FILE_BYTES + MAX_BODY_BYTES,
     onError: (c) => c.json(errorBody("request.too_large", "The request body is too large."), 413),
   });
-  const invalid = (c: Context<AppEnv>, message: string): Response =>
-    c.json(errorBody("request.invalid", message), 400);
-  const problemOf = (
-    issues: readonly { readonly path?: PropertyKey[]; readonly message: string }[],
-  ): string => {
-    const issue = issues[0];
-    if (issue === undefined) {
-      return "The request is not readable.";
-    }
-    const path = (issue.path ?? []).map(String).join(".");
-    return path.length === 0 ? issue.message : `${path}: ${issue.message}`;
-  };
+  const invalid = (c: Context<AppEnv>, problem: string | Problem): Response =>
+    c.json(errorBody("request.invalid", problem), 400);
   /** A page of a record: from before a number on, a bounded number of lines; or nothing for what does not read. */
   const pageOf = (
     c: Context<AppEnv>,

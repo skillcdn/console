@@ -1,4 +1,5 @@
 import { MAX_SIGNAL_LENGTH } from "./limits.js";
+import { firstOf } from "./text.js";
 
 // A wake as the one text a signal carries (ADR-0163, ADR-0166): the lines of whoever raised it,
 // a wake source or the console itself, apart from what someone else wrote, so that no word of a
@@ -26,12 +27,6 @@ const SAYS = "#";
 const WORDS = ">";
 /** What a wake's text ends on where its parts came to more than a signal carries. */
 const WAKE_CUT = "The wake came to more than a signal carries, and was cut here";
-
-/** The first `most` characters of a text, never half of a character that takes two. */
-function firstOf(text: string, most: number): string {
-  const last = text.charCodeAt(most - 1);
-  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? most - 1 : most);
-}
 
 /**
  * What someone wrote, a line each behind `>`. A line break of any spelling ends a line, so that

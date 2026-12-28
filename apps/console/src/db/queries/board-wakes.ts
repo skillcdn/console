@@ -1,5 +1,6 @@
 import {
   AGENT_STATE_REASONS,
+  firstOf,
   isDirectoryFailure,
   type NotificationKind,
   notificationKindFor,
@@ -76,7 +77,7 @@ export interface BoardTelling {
 /** A line of the board inside a sentence of the console's: on one line, and bounded. */
 const said = (text: string, most = 200): string => {
   const line = text.replaceAll(/\s+/g, " ").trim();
-  return line.length > most ? `${line.slice(0, most - 1)}…` : line;
+  return line.length > most ? `${firstOf(line, most - 1)}…` : line;
 };
 
 /**
@@ -136,12 +137,9 @@ function wordsWake(
     body.length > MAX_WAKE_COMMENT
       ? `, cut here after ${MAX_WAKE_COMMENT} of its ${body.length} characters`
       : "";
-  const end = body.charCodeAt(MAX_WAKE_COMMENT - 1);
-  // Never half of a character that takes two.
-  const most = end >= 0xd800 && end <= 0xdbff ? MAX_WAKE_COMMENT - 1 : MAX_WAKE_COMMENT;
   return wakeTextOf([
     { says: `${first}${cut}` },
-    { words: cut === "" ? body : `${body.slice(0, most)}…` },
+    { words: cut === "" ? body : `${firstOf(body, MAX_WAKE_COMMENT)}…` },
     { says: last(cut !== "") },
     ...(answer === undefined ? [] : [{ says: answer }]),
   ]);

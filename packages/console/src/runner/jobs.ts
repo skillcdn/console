@@ -1,6 +1,6 @@
 import * as z from "zod/mini";
 import { MAX_RUNNER_JOB_COMMAND_LENGTH, MAX_RUNNER_JOB_SKIPPED } from "../limits.js";
-import { hasForbiddenCodePoint } from "../text.js";
+import { firstOf, withoutForbiddenCodePoints } from "../text.js";
 import { RUNNER_JOB_ENDS, type RunnerJobEnd, type RunnerJobWake } from "../vocabulary.js";
 import type { RunnerJob } from "./config.js";
 import { fenced } from "./message.js";
@@ -99,21 +99,14 @@ export const jobsKeptFile = (kept: JobsKept): string => `${JSON.stringify({ jobs
  * carried on.
  */
 export function shownPlain(text: string): string {
-  const lines = text.toWellFormed().replaceAll("\r\n", "\n").replaceAll("\r", "\n");
-  if (!hasForbiddenCodePoint(lines, true)) {
-    return lines;
-  }
-  let shown = "";
-  for (const character of lines) {
-    shown += hasForbiddenCodePoint(character, true) ? SHOWN_INSTEAD : character;
-  }
-  return shown;
+  const lines = text.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+  return withoutForbiddenCodePoints(lines, true, SHOWN_INSTEAD);
 }
 
 /** A whole text with the account's secrets out, within `most` characters. */
 const boundedLine = (redact: Redactor, text: string, most: number): string => {
   const out = redact(text);
-  return out.length <= most ? out : `${out.slice(0, most - 1)}${CUT_MARK}`;
+  return out.length <= most ? out : `${firstOf(out, most - 1)}${CUT_MARK}`;
 };
 
 /** A job's command in a line, as the console is told it: the account's secrets out, cut to a bound. */

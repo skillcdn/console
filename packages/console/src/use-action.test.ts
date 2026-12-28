@@ -17,6 +17,27 @@ describe("what a failure says to a person", () => {
     expect(errorWords(failure)).toBe(en.errors["person.invalid_manager"]);
   });
 
+  it("names a character that does not show and its place, in their language, with the line past the first", () => {
+    const refused = (line: number, at: number) =>
+      new ApiError(400, "request.invalid", "body: holds a character that does not show", {
+        codePoint: "U+200B",
+        line,
+        at,
+      });
+    expect(errorWords(refused(1, 12), "fallback", ko)).toBe(
+      "보이지 않는 문자(U+200B)가 12번째 글자에 있습니다. 지우고 다시 시도하세요.",
+    );
+    expect(errorWords(refused(3, 4), "fallback", ko)).toBe(
+      "보이지 않는 문자(U+200B)가 3번째 줄 4번째 글자에 있습니다. 지우고 다시 시도하세요.",
+    );
+    expect(errorWords(refused(1, 12), "fallback", en)).toBe(
+      "There is a character that does not show (U+200B) at character 12. Remove it and try again.",
+    );
+    expect(errorWords(refused(3, 4), "fallback", en)).toBe(
+      "There is a character that does not show (U+200B) at character 4 of line 3. Remove it and try again.",
+    );
+  });
+
   it("falls back where the pack has no words: a code it does not know, or no answer at all", () => {
     expect(errorWords(new ApiError(400, "plugin.hr.over_limit", "Ten days."), "fallback", ko)).toBe(
       "fallback",

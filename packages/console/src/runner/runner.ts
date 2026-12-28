@@ -5878,7 +5878,9 @@ export function createRunner(options: RunnerOptions): Runner {
         // what someone else wrote, and a text with no line of the source's as words whole, so
         // that no word of a message reads as a line of the source's when the signal returns.
         const parts = "parts" in raised ? raised.parts : [{ words: raised.text }];
-        const text = wakeTextOf(parts);
+        // Cleaned once more as it is now, cut and put together: the console takes a wake whole or
+        // not at all, and none is lost for one character that does not show (ADR-0358).
+        const text = withoutForbiddenCodePoints(wakeTextOf(parts), true);
         // On its way to the agent from here, which the source shows (ADR-0170): until the
         // stream brings it back, or the console did not take it.
         const underWay: { readonly at: number; number: number | undefined } = {

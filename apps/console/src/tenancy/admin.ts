@@ -1,4 +1,4 @@
-import { hasForbiddenCodePoint } from "@skillcdn/console/api";
+import { hasForbiddenCodePoint, takenText } from "@skillcdn/console/api";
 import * as z from "zod";
 import { systemClock } from "../adapters/system-clock.js";
 import type { WorkspacesConfig } from "../config/config.js";
@@ -64,7 +64,7 @@ const nameSchema = z
   .trim()
   .min(1, "is empty")
   .max(100, "is longer than 100 characters")
-  .refine((value) => !hasForbiddenCodePoint(value), "holds control characters");
+  .superRefine(takenText());
 
 export type WorkspaceStep =
   | { readonly step: "list" }

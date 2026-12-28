@@ -579,7 +579,7 @@ describe("the slack wake source, of who wrote (ADR-0354)", () => {
       member: TOKEN,
       now: clock.now,
       arrives: [
-        // A family joined by U+200D and a space of no width: neither shows, and the console takes neither.
+        // A family joined by U+200D, which stays one picture, and a space of no width, which hides.
         event(dm(GUEST, 1, { text: "hello \u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200B" })),
         // A message passed on, with no word typed beside it.
         event(
@@ -604,7 +604,7 @@ describe("the slack wake source, of who wrote (ADR-0354)", () => {
         text,
       }).success,
     ).toBe(true);
-    expect(text).toContain("> hello \u{1F468}\u{1F469}\u{1F467}");
+    expect(text).toContain("> hello \u{1F468}\u200D\u{1F469}\u200D\u{1F467}");
     expect(text).toContain("> [a message passed on, not carried in this wake]");
     expect(text).not.toContain("The plan, as it stood.");
   });

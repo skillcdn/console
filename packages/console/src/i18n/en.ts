@@ -109,6 +109,9 @@ export const en = {
     loading: "Loading",
     tryAgain: "Try again",
     somethingWentWrong: "Something went wrong. Try again.",
+    /** What a text was refused for: a character nobody sees, by its code point, and where it is, counted from one. */
+    unseenCharacter: (codePoint: string, line: number, at: number) =>
+      `There is a character that does not show (${codePoint}) at character ${at}${line === 1 ? "" : ` of line ${line}`}. Remove it and try again.`,
     couldNotReach: "The console could not be reached",
     loadingWorkspace: "Loading the workspace",
     loadingProject: "Loading the project",

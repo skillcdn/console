@@ -243,9 +243,9 @@ describe("the format of a desk's records (ADR-0117)", () => {
     expect(readRecords(recordsItemsSchema, JSON.stringify(sly))).toEqual({
       ok: false,
       problems: [
-        "[0].title is one line, with no control character",
-        "[1].title is one line, with no control character",
-        "[2].note holds a control character",
+        "[0].title holds a character that does not show, U+000A, at character 4",
+        "[1].title holds a character that does not show, U+202E, at character 5",
+        "[2].note holds a character that does not show, U+001B, at character 7",
       ],
     });
     // A file of nothing but problems says the first of them, and how many more.

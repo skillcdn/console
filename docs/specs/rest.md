@@ -73,11 +73,18 @@ Read the conventions below, then the page of the resource at hand.
   The command holds the console to a floor of its own the same way, and refuses a console below it itself, as `console.outdated`, in this same form.
   A request that names no command, a browser's, a script's, is held to nothing.
 - Request bodies are JSON, at most 256 KiB, and parsed once with the package's input schema.
-  Text is trimmed where it is a line, bounded everywhere (`MAX_TITLE_LENGTH` and the rest of `@skillcdn/console/api`), and refused when it carries control or invisible characters.
+  Text is trimmed where it is a line, bounded everywhere (`MAX_TITLE_LENGTH` and the rest of `@skillcdn/console/api`), and refused where it holds a character the console takes in no text ([ADR-0358](../adr/documents-and-files.md)):
+  a control character, half of a character, or one that is not shown, a space of no width, a mark of direction or a tag among them.
+  Not shown and taken all the same are one variation selector directly after what Unicode gives it a meaning for (U+FE0E and U+FE0F after an emoji or a pictograph held for one, the bases of a keycap among them; U+FE00 to U+FE0D and U+E0100 to U+E01EF after a Han ideograph; Mongolian's own after its letters),
+  the tags of a region's flag (a black flag, three to six letters or digits, and the tag that ends them), one soft hyphen directly after a character one sees, and the fillers of Hangul.
+  A text somebody reads, a body, a comment, a note, a report or a signal, takes line breaks and tabs too, and U+200D where it joins two emoji into one; a line, a title or a name, takes none of these.
+  What was kept before a rule is answered as it stands.
   Links are `https` URLs only.
 - Errors have `{ "error": { "code": "...", "message": "..." } }`.
   Every code and when it is answered is under [The refusals](rest/refusals.md), or beside its route where one subject alone answers it: an agent account with its runner, secrets and sessions, a team, a member's address and manager, the workspace's settings, a note on the pack.
   The code is stable; the message is in English, for whoever reads the API by hand or through the command.
-  The pages never show it: they read the code in the language pack, `errors`, and a test holds every code the server can answer to having words in every pack, so that a person meets a failure in their own language ([ADR-0012](../adr/pages.md)).
+  A text refused for a character says which and where, in the message (`body: holds a character that does not show, U+200B, at character 4 of line 2`) and as `character` beside it, `{ "codePoint": "U+200B", "line": 2, "at": 4 }`:
+  the line and the character of it counted from one, each character once as a reader counts it.
+  The pages never show the message: they say the `character` in their reader's language, and read any other failure's code in the language pack, `errors`, and a test holds every code the server can answer to having words in every pack, so that a person meets a failure in their own language ([ADR-0012](../adr/pages.md)).
 - The plugins' routes, under `/api/v1/plugins`, are in [plugins.md](plugins.md) with their refusals; every event carries `plugin`, the key of the plugin that caused it, or `null` for the console's own doing.
 - What belongs to a project is under `/api/v1/projects/<key>`, for whoever may see the project; what changes it needs a member (with a session from the console's own pages, or a token), what configures it an owner, the same way.

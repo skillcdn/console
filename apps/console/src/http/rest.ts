@@ -342,6 +342,7 @@ import { filenameParameters, imageTypeOf } from "./kept-pictures.js";
 import type { LiveFeed } from "./live-feed.js";
 import type { PictureCache } from "./pictures.js";
 import { previewAsked, previewQuery, previewResponse, readOnce } from "./preview-response.js";
+import { type Issue, type Problem, problemOf } from "./problem.js";
 import { askedOf, takes } from "./query.js";
 import { feedUnsettled, type Quotas, tooManyStreams } from "./quotas.js";
 import type { AppEnv } from "./request-context.js";
@@ -623,7 +624,7 @@ interface ParseResult<T> {
   readonly success: boolean;
   readonly data?: T;
   readonly error?: {
-    readonly issues: readonly { readonly path?: PropertyKey[]; readonly message: string }[];
+    readonly issues: readonly Issue[];
   };
 }
 
@@ -636,16 +637,6 @@ interface InProject extends Caller {
   readonly scope: Scope;
   /** Who the change is attributed to: the person, as the agent when they act with a token. */
   readonly actor: Actor;
-}
-
-/** The first thing wrong with what was sent, for a person. */
-function firstProblem(result: ParseResult<unknown>): string {
-  const issue = result.error?.issues[0];
-  if (issue === undefined) {
-    return "The request is not readable.";
-  }
-  const path = (issue.path ?? []).map(String).join(".");
-  return path.length === 0 ? issue.message : `${path}: ${issue.message}`;
 }
 
 /** Who a change is attributed to: the person, and the agent they act as when with a token. */
@@ -729,8 +720,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     return caller instanceof Response ? caller : caller.person;
   };
 
-  const invalid = (c: Context<AppEnv>, message: string): Response =>
-    c.json(errorBody("request.invalid", message), 400);
+  const invalid = (c: Context<AppEnv>, problem: string | Problem): Response =>
+    c.json(errorBody("request.invalid", problem), 400);
 
   /** Whether an address is one of this console's own: of the origin its people use, where it names one. */
   const ofThisConsole = (address: string): boolean => {
@@ -860,7 +851,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     const parsed = schema.safeParse(json);
     return parsed.success && parsed.data !== undefined
       ? parsed.data
-      : invalid(c, firstProblem(parsed));
+      : invalid(c, problemOf(parsed.error?.issues));
   };
 
   /**
@@ -1017,7 +1008,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       ...(typeof label === "string" ? { label } : {}),
     });
     if (!parsed.success || parsed.data === undefined) {
-      return invalid(c, firstProblem(parsed));
+      return invalid(c, problemOf(parsed.error?.issues));
     }
     if (part.size === 0) {
       return invalid(c, "file: the file is empty.");
@@ -1067,7 +1058,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         ...(type.length === 0 ? {} : { contentType: type }),
       });
       if (!parsed.success || parsed.data === undefined) {
-        return invalid(c, firstProblem(parsed));
+        return invalid(c, problemOf(parsed.error?.issues));
       }
       if (part.size === 0) {
         return invalid(c, `file: ${parsed.data.name} is empty.`);
@@ -1102,7 +1093,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       body: typeof bodyPart === "string" ? bodyPart : "",
     });
     if (!parsedBody.success) {
-      return invalid(c, firstProblem(parsedBody));
+      return invalid(c, problemOf(parsedBody.error?.issues));
     }
     const files = filePartsOf(c, form, MAX_FILES_PER_COMMENT, "comment");
     if (files instanceof Response) {
@@ -1135,7 +1126,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     }
     const parsed = restDecisionInputSchema.safeParse(json);
     if (!parsed.success || parsed.data === undefined) {
-      return invalid(c, firstProblem(parsed));
+      return invalid(c, problemOf(parsed.error?.issues));
     }
     const files = filePartsOf(c, form, MAX_FILES_PER_DECISION, "decision");
     if (files instanceof Response) {
@@ -1865,7 +1856,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   app.get(REST_ROUTES.projects, takes(projectsQuery), async (c) => {
     const query = askedOf(c, projectsQuery);
     if (!query.success) {
-      return invalid(c, firstProblem(query));
+      return invalid(c, problemOf(query.error?.issues));
     }
     const person = await asking(c);
     if (person instanceof Response) {
@@ -2088,7 +2079,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   app.get(REST_ROUTES.decisions, takes(myDecisionsQuery), async (c) => {
     const query = askedOf(c, myDecisionsQuery);
     if (!query.success) {
-      return invalid(c, firstProblem(query));
+      return invalid(c, problemOf(query.error?.issues));
     }
     const person = await asking(c);
     if (person instanceof Response) {
@@ -2123,7 +2114,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   app.get(REST_ROUTES.notifications, takes(notificationsQuery), async (c) => {
     const query = askedOf(c, notificationsQuery);
     if (!query.success) {
-      return invalid(c, firstProblem(query));
+      return invalid(c, problemOf(query.error?.issues));
     }
     const person = await asking(c);
     if (person instanceof Response) {
@@ -2286,7 +2277,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   app.get(`${REST_ROUTES.decisions}/:id`, takes(decisionQuery), async (c) => {
     const query = askedOf(c, decisionQuery);
     if (!query.success) {
-      return invalid(c, firstProblem(query));
+      return invalid(c, problemOf(query.error?.issues));
     }
     const person = await asking(c);
     if (person instanceof Response) {
@@ -2502,7 +2493,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   app.get(REST_ROUTES.events, takes(eventsQuery), async (c) => {
     const query = askedOf(c, eventsQuery);
     if (!query.success) {
-      return invalid(c, firstProblem(query));
+      return invalid(c, problemOf(query.error?.issues));
     }
     const person = await asking(c);
     if (person instanceof Response) {
@@ -2537,7 +2528,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   app.get(REST_ROUTES.changes, takes(changesQuery), async (c) => {
     const query = askedOf(c, changesQuery);
     if (!query.success) {
-      return invalid(c, firstProblem(query));
+      return invalid(c, problemOf(query.error?.issues));
     }
     const caller = await askingCaller(c);
     if (caller instanceof Response) {
@@ -3258,7 +3249,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   app.get(`${PROJECT}/tasks`, takes(tasksQuery), async (c) => {
     const query = askedOf(c, tasksQuery);
     if (!query.success) {
-      return invalid(c, firstProblem(query));
+      return invalid(c, problemOf(query.error?.issues));
     }
     const found = await reading(c);
     if (found instanceof Response) {
@@ -3596,7 +3587,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   app.get(`${PROJECT}/decisions`, takes(decisionsQuery), async (c) => {
     const query = askedOf(c, decisionsQuery);
     if (!query.success) {
-      return invalid(c, firstProblem(query));
+      return invalid(c, problemOf(query.error?.issues));
     }
     const found = await reading(c);
     if (found instanceof Response) {
@@ -3694,7 +3685,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   app.get(`${PROJECT}/decisions/:id`, takes(decisionQuery), async (c) => {
     const query = askedOf(c, decisionQuery);
     if (!query.success) {
-      return invalid(c, firstProblem(query));
+      return invalid(c, problemOf(query.error?.issues));
     }
     const found = await reading(c);
     if (found instanceof Response) {
@@ -3820,7 +3811,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   app.get(`${PROJECT}/runs`, takes(runsQuery), async (c) => {
     const query = askedOf(c, runsQuery);
     if (!query.success) {
-      return invalid(c, firstProblem(query));
+      return invalid(c, problemOf(query.error?.issues));
     }
     const found = await reading(c);
     if (found instanceof Response) {
@@ -4091,7 +4082,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   app.get(`${PROJECT}/goals`, takes(goalsQuery), async (c) => {
     const query = askedOf(c, goalsQuery);
     if (!query.success) {
-      return invalid(c, firstProblem(query));
+      return invalid(c, problemOf(query.error?.issues));
     }
     const found = await reading(c);
     if (found instanceof Response) {
@@ -4988,7 +4979,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   app.get(`${PROJECT}/docs`, takes(documentsQuery), async (c) => {
     const query = askedOf(c, documentsQuery);
     if (!query.success) {
-      return invalid(c, firstProblem(query));
+      return invalid(c, problemOf(query.error?.issues));
     }
     const found = await reading(c);
     if (found instanceof Response) {
@@ -5233,7 +5224,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   app.get(`${PROJECT}/events`, takes(eventsQuery), async (c) => {
     const query = askedOf(c, eventsQuery);
     if (!query.success) {
-      return invalid(c, firstProblem(query));
+      return invalid(c, problemOf(query.error?.issues));
     }
     const found = await reading(c);
     if (found instanceof Response) {

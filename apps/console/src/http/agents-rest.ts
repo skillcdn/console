@@ -73,6 +73,7 @@ import {
   sessionRequired,
   signInRequired,
 } from "./auth.js";
+import { type Problem, problemOf } from "./problem.js";
 import { askedOf, takes } from "./query.js";
 import type { AppEnv } from "./request-context.js";
 import { restAgent, restPerson, restSession } from "./rest-shapes.js";
@@ -122,18 +123,6 @@ function personaOf(input: {
   }
   const avatarSeed = input.avatarSeed ?? freshSeed();
   return { avatarSeed, avatarParts: rollAvatar(avatarSeed) };
-}
-
-/** The first thing wrong with what was sent, for a person. */
-function problemOf(
-  issues: readonly { readonly path?: PropertyKey[]; readonly message: string }[],
-): string {
-  const issue = issues[0];
-  if (issue === undefined) {
-    return "The request is not readable.";
-  }
-  const path = (issue.path ?? []).map(String).join(".");
-  return path.length === 0 ? issue.message : `${path}: ${issue.message}`;
 }
 
 /** Who a change is attributed to: the person, and the agent they act as when with a token. */
@@ -208,8 +197,8 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
     visible: personVisibleTo(person, settings),
     supervises: supervises(person),
   });
-  const invalid = (c: Context<AppEnv>, message: string): Response =>
-    c.json(errorBody("request.invalid", message), 400);
+  const invalid = (c: Context<AppEnv>, problem: string | Problem): Response =>
+    c.json(errorBody("request.invalid", problem), 400);
   const notFound = (c: Context<AppEnv>): Response =>
     c.json(errorBody("agent.not_found", "The agent account was not found."), 404);
   /** The handle in the path, or nothing for text that is not one. */

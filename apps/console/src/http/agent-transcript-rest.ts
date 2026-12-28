@@ -72,6 +72,7 @@ import type { Access } from "./auth.js";
 import { imageTypeOf, type KeptPictureType, pictureResponse } from "./kept-pictures.js";
 import type { LiveFeed } from "./live-feed.js";
 import { previewAsked, previewQuery, previewResponse, readOnce } from "./preview-response.js";
+import { type Problem, problemOf } from "./problem.js";
 import { askedOf, takes } from "./query.js";
 import { type Quotas, tooManyStreams } from "./quotas.js";
 import type { AppEnv } from "./request-context.js";
@@ -215,20 +216,10 @@ export function registerAgentTranscriptRest(
       maxSize,
       onError: (c) => c.json(errorBody("request.too_large", "The request body is too large."), 413),
     });
-  const invalid = (c: Context<AppEnv>, message: string): Response =>
-    c.json(errorBody("request.invalid", message), 400);
+  const invalid = (c: Context<AppEnv>, problem: string | Problem): Response =>
+    c.json(errorBody("request.invalid", problem), 400);
   const noSuchSession = (c: Context<AppEnv>): Response =>
     c.json(errorBody("transcript.session_not_found", WORDS["transcript.session_not_found"]), 404);
-  const problemOf = (
-    issues: readonly { readonly path?: PropertyKey[]; readonly message: string }[],
-  ): string => {
-    const issue = issues[0];
-    if (issue === undefined) {
-      return "The request is not readable.";
-    }
-    const path = (issue.path ?? []).map(String).join(".");
-    return path.length === 0 ? issue.message : `${path}: ${issue.message}`;
-  };
   /** What went wrong, as the API says it; anything that is neither the transcript's own nor the store's is thrown on. */
   const failure = (c: Context<AppEnv>, error: unknown): Response => {
     if (error instanceof TranscriptError) {

@@ -342,10 +342,10 @@ describe("the words after admin, where a deployment holds several workspaces", (
     });
     expect(asked("--name", "   ")).toEqual({ usage: "a workspace's name is empty" });
     expect(asked("--name", "Acme\u0007")).toEqual({
-      usage: "a workspace's name holds control characters",
+      usage: "a workspace's name holds a character that does not show, U+0007, at character 5",
     });
     expect(asked("--name", "Acme\u202e")).toEqual({
-      usage: "a workspace's name holds control characters",
+      usage: "a workspace's name holds a character that does not show, U+202E, at character 5",
     });
     // A name is what a board is called, and goes to no statement: what a short name may not hold, it may.
     expect(asked("--name", 'Acme\'s "Robots"; --')).toMatchObject({

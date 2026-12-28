@@ -100,7 +100,7 @@ import { MAX_NOTIFICATION_PROJECTS_OFF, MAX_NOTIFICATIONS_READ } from "./notific
 import { PLUGIN_WIDGET_SIZE_NAMES } from "./plugin/manifest.js";
 import { isSecretHost } from "./secret-host.js";
 import { isSecretName } from "./secret-name.js";
-import { hasForbiddenCodePoint } from "./text.js";
+import { takenText } from "./text.js";
 import {
   AGENT_STATE_REASONS,
   AGENT_STATES,
@@ -152,21 +152,13 @@ import {
 } from "./vocabulary.js";
 import { outsideHref, publicWordsProblem } from "./workspace-lines.js";
 
-/** A line of text a person wrote: trimmed, bounded, and free of characters that hide. */
+/** A line of text a person wrote: trimmed, bounded, and free of characters that hide (ADR-0358). */
 const line = (maxLength: number) =>
-  z.string().check(
-    z.trim(),
-    z.minLength(1),
-    z.maxLength(maxLength),
-    z.refine((value) => !hasForbiddenCodePoint(value), "must not contain control characters"),
-  );
+  z.string().check(z.trim(), z.minLength(1), z.maxLength(maxLength), z.superRefine(takenText()));
 
-/** A text of a few lines: bounded, with its line breaks, and otherwise the same rule. */
+/** A text of a few lines somebody reads: bounded, with its line breaks and its joined emoji, and otherwise the same rule. */
 const paragraphs = (maxLength: number) =>
-  z.string().check(
-    z.maxLength(maxLength),
-    z.refine((value) => !hasForbiddenCodePoint(value, true), "must not contain control characters"),
-  );
+  z.string().check(z.maxLength(maxLength), z.superRefine(takenText(true)));
 
 /** A body in Markdown. */
 const body = paragraphs(MAX_BODY_LENGTH);
@@ -178,12 +170,9 @@ const body = paragraphs(MAX_BODY_LENGTH);
  * among them, which an address has no use for.
  */
 const link = (protocol: RegExp) =>
-  z.string().check(
-    z.trim(),
-    z.maxLength(MAX_URL_LENGTH),
-    z.refine((value) => !hasForbiddenCodePoint(value), "must not contain control characters"),
-    z.url({ protocol }),
-  );
+  z
+    .string()
+    .check(z.trim(), z.maxLength(MAX_URL_LENGTH), z.superRefine(takenText()), z.url({ protocol }));
 
 /** A link a person adds to a task: the web, over https, and nothing that runs. */
 const url = link(/^https$/);
@@ -2651,12 +2640,9 @@ export type RestPackNotes = z.infer<typeof restPackNotesSchema>;
 
 /** What a note's text is: a few sentences, with their line breaks, and something in them. */
 const packNoteText = (maxLength: number) =>
-  z.string().check(
-    z.trim(),
-    z.minLength(1),
-    z.maxLength(maxLength),
-    z.refine((value) => !hasForbiddenCodePoint(value, true), "must not contain control characters"),
-  );
+  z
+    .string()
+    .check(z.trim(), z.minLength(1), z.maxLength(maxLength), z.superRefine(takenText(true)));
 
 /**
  * Whether a note may be on this path: a path of the pack from its root, as the pack's own
@@ -2745,8 +2731,15 @@ export const restAgentHoursSchema = z.object({
 });
 export type RestAgentHours = z.infer<typeof restAgentHoursSchema>;
 
-/** The accounts an agent account holds elsewhere (ADR-0089): what it is called at each, by service. */
-export const restAgentElsewhereSchema = z.record(elsewhereService, elsewhereName);
+/**
+ * The accounts an agent account holds elsewhere (ADR-0089), as they are read: what it is called
+ * at each, by service. The names are held to a line's rule where they are sent, not here, so that
+ * one kept before the rule was stricter is read as it stands.
+ */
+export const restAgentElsewhereSchema = z.record(
+  elsewhereService,
+  z.string().check(z.minLength(1), z.maxLength(MAX_ELSEWHERE_NAME_LENGTH)),
+);
 export type RestAgentElsewhere = z.infer<typeof restAgentElsewhereSchema>;
 
 /**
@@ -4698,6 +4691,12 @@ export const restErrorSchema = z.object({
     code: z.string(),
     /** For a person, in English. */
     message: z.string(),
+    /**
+     * With `request.invalid`, where a text was refused for a character that does not show
+     * (ADR-0358): which one, and where it stands as a reader counts, the line and the character
+     * of it, each from one. What the pages say it in their reader's language from.
+     */
+    character: z.optional(z.object({ codePoint: z.string(), line: count, at: count })),
   }),
 });
 export type RestError = z.infer<typeof restErrorSchema>;

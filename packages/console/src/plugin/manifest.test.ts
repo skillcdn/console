@@ -156,8 +156,8 @@ describe("parsePluginManifest", () => {
   it("needs an English name within the bound", () => {
     expect(problemsOf({ name: { ko: "연차" } })).toEqual(["name: needs an English text under en"]);
     expect(problemsOf({ name: { en: "x".repeat(41) } })[0]).toMatch(/^name\.en: /);
-    expect(problemsOf({ name: { en: `a${String.fromCodePoint(0x200b)}b` } })[0]).toMatch(
-      /control characters/,
+    expect(problemsOf({ name: { en: `a${String.fromCodePoint(0x200b)}b` } })[0]).toBe(
+      "name.en: holds a character that does not show, U+200B, at character 2",
     );
   });
 

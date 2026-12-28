@@ -21,7 +21,10 @@ import {
   restTasksSchema,
   restTokenCreatedSchema,
 } from "@skillcdn/console/api";
+import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
+import { drizzleOf } from "./db/client.js";
+import { tasks } from "./db/schema.js";
 import { apiOf, bearer, boardOf, errorOf, formOf, workIn } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { createHarness, SIGN_IN_URL } from "./testing/harness.js";
@@ -845,6 +848,65 @@ describe("the discussion on a task", () => {
         })
       ).status,
     ).toBe(404);
+  });
+
+  it("keeps a picture joined from several, and says of a character nobody sees which it is and where (ADR-0358)", async () => {
+    const task = await createTask(alice, { title: "Invite the families" });
+    const at = `${IN}/tasks/${task.id}/comments`;
+    const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+    const said = `Bring them all ${family}\nand fly \u{1F3F3}\uFE0F\u200D\u{1F308}`;
+    await sendAs(restCommentSchema, alice, "POST", at, { body: said }, 201);
+    expect((await readAs(restCommentsSchema, bob, at)).items[0]?.body).toBe(said);
+    // Refused by its name and its place, as a reader counts: in words, and as they are.
+    const refused = await send(alice, "POST", at, { body: `Hello\n${family} pay\u200Dpal` });
+    expect(refused.status).toBe(400);
+    expect(restErrorSchema.parse(await refused.json())).toEqual({
+      error: {
+        code: "request.invalid",
+        message: "body: holds a character that does not show, U+200D, at character 5 of line 2",
+        character: { codePoint: "U+200D", line: 2, at: 5 },
+      },
+    });
+    // A title is compared with others, and takes no joiner.
+    const titled = await send(alice, "PATCH", `${IN}/tasks/${task.id}`, { title: `Us ${family}` });
+    expect(restErrorSchema.parse(await titled.json()).error).toMatchObject({
+      message: "title: holds a character that does not show, U+200D, at character 4",
+      character: { codePoint: "U+200D", line: 1, at: 4 },
+    });
+    // Any other refusal names none.
+    const empty = await send(alice, "POST", at, { body: "" });
+    expect(restErrorSchema.parse(await empty.json()).error).not.toHaveProperty("character");
+  });
+
+  it("keeps a comment whose first words end within a picture where the feed cuts them", async () => {
+    const task = await createTask(alice, { title: "Tell the feed" });
+    const at = `${IN}/tasks/${task.id}/comments`;
+    const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+    for (const before of [138, 137, 136, 135]) {
+      const body = `${"x".repeat(before)}${family} and more`;
+      await sendAs(restCommentSchema, alice, "POST", at, { body }, 201);
+      const history = await readAs(restEventsSchema, alice, `${IN}/events?task=${task.id}`);
+      expect(history.items.at(-1)?.data.excerpt, String(before)).toBe(`${"x".repeat(before)}…`);
+    }
+  });
+
+  it("reads what was written before a rule as it stands, and asks for the character only where it is written again", async () => {
+    const task = await createTask(alice, { title: "Written before" });
+    const hidden = `Ship it.\u{E0067}\u{E006F}`;
+    await drizzleOf(h.database)
+      .update(tasks)
+      .set({ title: hidden, body: hidden })
+      .where(eq(tasks.id, task.id));
+    const at = `${IN}/tasks/${task.id}`;
+    expect(await readAs(restTaskSchema, bob, at)).toMatchObject({ title: hidden, body: hidden });
+    // A change of anything else goes through, and leaves it.
+    expect((await send(alice, "PATCH", at, { priority: "high" })).status).toBe(200);
+    const again = await send(alice, "PATCH", at, { body: `${hidden} Now.` });
+    expect(restErrorSchema.parse(await again.json()).error.character).toEqual({
+      codePoint: "U+E0067",
+      line: 1,
+      at: 8,
+    });
   });
 
   it("refuses a form with too many files, an empty file, or one over the limit, keeping nothing of it", async () => {

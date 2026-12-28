@@ -22,6 +22,7 @@ import {
   restArchiveTasksInputSchema,
   restArtifactInputSchema,
   restCategoryInputSchema,
+  restCommentInputSchema,
   restDecisionInputSchema,
   restDecisionPatchSchema,
   restDecisionSchema,
@@ -42,7 +43,9 @@ import {
   restProjectInputSchema,
   restProjectPatchSchema,
   restProjectSchema,
+  restReportInputSchema,
   restRulesInputSchema,
+  restRunEndInputSchema,
   restRunnerWakeSchema,
   restSignalInputSchema,
   restSignalSchema,
@@ -909,5 +912,77 @@ describe("a note on the pack (ADR-0178)", () => {
         false,
       );
     }
+  });
+});
+
+describe("a picture joined from several, and what hides (ADR-0358)", () => {
+  const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+  const said = `Thanks ${family}!`;
+  const options = [{ label: "Yes" }, { label: "No" }];
+
+  it.each([
+    ["a task's body", restTaskInputSchema, (text: string) => ({ title: "t", body: text })],
+    ["a comment", restCommentInputSchema, (text: string) => ({ body: text })],
+    [
+      "a verdict's words",
+      restVerdictInputSchema,
+      (text: string) => ({ verdict: "back", words: text }),
+    ],
+    ["a report of a run", restReportInputSchema, (text: string) => ({ body: text })],
+    [
+      "the summary of a run",
+      restRunEndInputSchema,
+      (text: string) => ({ status: "finished", summary: text }),
+    ],
+    [
+      "a decision's body",
+      restDecisionInputSchema,
+      (text: string) => ({ question: "q", body: text, options }),
+    ],
+    [
+      "the note of an answer",
+      restAnswerInputSchema,
+      (text: string) => ({ option: "1", note: text }),
+    ],
+    ["a document", restDocumentInputSchema, (text: string) => ({ title: "t", body: text })],
+    ["the rules", restRulesInputSchema, (text: string) => ({ body: text })],
+    ["a signal", restSignalInputSchema, (text: string) => ({ kind: "tell", text })],
+    [
+      "a wake a runner raises",
+      restRunnerWakeSchema,
+      (text: string) => ({ kind: "wake", source: "messenger", key: "k", text }),
+    ],
+    ["a note on the pack", restPackNoteInputSchema, (text: string) => ({ body: text })],
+    [
+      "what a project is for",
+      restProjectInputSchema,
+      (text: string) => ({ key: "web", name: "n", description: text }),
+    ],
+  ])("is taken in %s, which is read, and nothing hides there", (_, schema, of) => {
+    expect(schema.safeParse(of(said))).toMatchObject({ success: true });
+    const hidden = schema.safeParse(of(`Thanks\u{E0067}\u{E006F} ${family}`));
+    expect(hidden.error?.issues).toMatchObject([
+      {
+        message: "holds a character that does not show, U+E0067, at character 6",
+        params: { character: { codePoint: "U+E0067", line: 1, at: 6 } },
+      },
+    ]);
+  });
+
+  it.each([
+    ["a task's title", restTaskInputSchema, (text: string) => ({ title: text })],
+    ["a project's name", restProjectInputSchema, (text: string) => ({ key: "web", name: text })],
+    ["a category's name", restCategoryInputSchema, (text: string) => ({ key: "web", name: text })],
+    [
+      "the words of an option",
+      restDecisionInputSchema,
+      (text: string) => ({ question: "q", options: [{ label: text }, { label: "No" }] }),
+    ],
+    ["a person's title", restPersonPatchSchema, (text: string) => ({ title: text })],
+    ["a token's name", restTokenInputSchema, (text: string) => ({ name: text })],
+  ])("is not taken in %s, which is compared, where a flag is", (_, schema, of) => {
+    expect(schema.safeParse(of(said)).success).toBe(false);
+    const flag = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
+    expect(schema.safeParse(of(`Our ${flag} \u2764\uFE0F`))).toMatchObject({ success: true });
   });
 });

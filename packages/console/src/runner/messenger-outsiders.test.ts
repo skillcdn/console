@@ -831,8 +831,10 @@ describe("what an account says of a writer, and what it is shown of the day (ADR
 
   it("hands over no character the console takes in no text, whatever a writer typed", async () => {
     const t = desk();
-    // A family joined by U+200D, a mark of direction, a null and a bell: none of them shows.
-    const typed = "Hello \u{1F468}\u200D\u{1F469}\u200D\u{1F467} there\u202E\u0000\u0007.";
+    // A family joined by U+200D, which is one picture and stays one; a mark of direction, a null,
+    // a bell and a sentence in tags, of which nothing shows.
+    const typed =
+      "Hello \u{1F468}\u200D\u{1F469}\u200D\u{1F467} there\u202E\u0000\u0007.\u{E0067}\u{E006F}";
     t.take("W1", "P1", "outsider", { words: typed });
     await t.outside.handOver(t.host);
     const text = t.text(t.raised[0]);
@@ -844,7 +846,7 @@ describe("what an account says of a writer, and what it is shown of the day (ADR
         text,
       }).success,
     ).toBe(true);
-    expect(text).toContain("> Hello \u{1F468}\u{1F469}\u{1F467} there.");
+    expect(text).toContain("> Hello \u{1F468}\u200D\u{1F469}\u200D\u{1F467} there.");
   });
 
   it("hands over once more as counts and places alone what the console refuses as it is written, and lets it go either way", async () => {

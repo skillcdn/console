@@ -1,5 +1,6 @@
 import {
   type ArtifactKind,
+  firstOf,
   MAX_RUNS_PER_TASK,
   type RunEnding,
   type RunStatus,
@@ -307,7 +308,7 @@ export function excerptOf(body: string): string {
     return "";
   }
   const words = line.replaceAll(/\s+/g, " ");
-  return words.length > EXCERPT_LENGTH ? `${words.slice(0, EXCERPT_LENGTH - 1)}…` : words;
+  return words.length > EXCERPT_LENGTH ? `${firstOf(words, EXCERPT_LENGTH - 1)}…` : words;
 }
 
 /**

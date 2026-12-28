@@ -7,7 +7,7 @@ Below are those a project's board, its files and any route answers; those of one
 
 | Status | `code` | When |
 |---|---|---|
-| 400 | `request.invalid` | A query parameter or the body does not parse; the message names the first field at fault. |
+| 400 | `request.invalid` | A query parameter or the body does not parse; the message names the first field at fault, and `character` which character of a text was not taken and where it stands ([rest.md](../rest.md)). |
 | 400 | `project.invalid_address` | The skills address is not one, as the standard spells them. |
 | 400 | `project.pack_token_refused` | The deployment does not serve the project's pack to the pack token given, or the project names no pack ([ADR-0028](../../adr/pack.md)). |
 | 400 | `project.invalid_icon` | The image for the mark is not a PNG, a JPEG, a GIF or a WebP, by its first bytes. |

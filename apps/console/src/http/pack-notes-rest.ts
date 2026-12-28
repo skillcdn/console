@@ -41,6 +41,7 @@ import type { Clock } from "../ports/clock.js";
 import { statusOf } from "../refusals.js";
 import { errorBody } from "./app.js";
 import { type Access, type AccessCaller, foreignOrigin, signInRequired } from "./auth.js";
+import { type Issue, type Problem, problemOf } from "./problem.js";
 import { askedOf, takes } from "./query.js";
 import type { AppEnv } from "./request-context.js";
 import { restPerson } from "./rest-shapes.js";
@@ -111,8 +112,8 @@ export function registerPackNotesRest(
     maxSize: MAX_BODY_BYTES,
     onError: (c) => c.json(errorBody("request.too_large", "The request body is too large."), 413),
   });
-  const invalid = (c: Context<AppEnv>, message: string): Response =>
-    c.json(errorBody("request.invalid", message), 400);
+  const invalid = (c: Context<AppEnv>, problem: string | Problem): Response =>
+    c.json(errorBody("request.invalid", problem), 400);
   const noSuchNote = (c: Context<AppEnv>): Response =>
     c.json(errorBody("note.not_found", "The note was not found."), 404);
   const failure = (c: Context<AppEnv>, error: unknown): Response => {
@@ -132,7 +133,13 @@ export function registerPackNotesRest(
   };
   const bodyOf = async <T>(
     c: Context<AppEnv>,
-    schema: { safeParse: (data: unknown) => { success: boolean; data?: T } },
+    schema: {
+      safeParse: (data: unknown) => {
+        success: boolean;
+        data?: T;
+        error?: { issues: readonly Issue[] };
+      };
+    },
     problem: string,
   ): Promise<T | Response> => {
     let json: unknown;
@@ -142,7 +149,12 @@ export function registerPackNotesRest(
       return invalid(c, "The request body is not readable JSON.");
     }
     const parsed = schema.safeParse(json);
-    return parsed.success && parsed.data !== undefined ? parsed.data : invalid(c, problem);
+    if (parsed.success && parsed.data !== undefined) {
+      return parsed.data;
+    }
+    // What is wrong in a few words of the route's, but for a character nobody sees, which is named.
+    const found = problemOf(parsed.error?.issues);
+    return invalid(c, found.character === undefined ? problem : found);
   };
   /** What the asker reads of the notes and sees of the people they name, by the policy. */
   const readerOf = (caller: AccessCaller, settings: WorkspaceSettings): PackNoteReader => ({

@@ -307,6 +307,7 @@ import {
   restWritersSchema,
 } from "./schemas.js";
 import { readSse } from "./sse.js";
+import type { TextProblem } from "./text.js";
 import type { GoalState, TaskState } from "./vocabulary.js";
 
 // The client of the console's REST API: what the default console and a custom one talk to the
@@ -389,12 +390,15 @@ export class ApiError extends Error {
   readonly status: number;
   /** The stable code from the error body, `network` or `invalid_response`. */
   readonly code: string;
+  /** Where a text was refused for a character that does not show (ADR-0358): which, and where it stands. */
+  readonly character: TextProblem | undefined;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, character?: TextProblem) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
+    this.character = character;
   }
 }
 
@@ -1435,9 +1439,11 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
     if (status === 401 && !ofWho) {
       tell(signedOut, undefined);
     }
-    return parsed.success
-      ? new ApiError(status, parsed.data.error.code, parsed.data.error.message)
-      : new ApiError(status, "invalid_response", INVALID);
+    if (!parsed.success) {
+      return new ApiError(status, "invalid_response", INVALID);
+    }
+    const { code, message, character } = parsed.data.error;
+    return new ApiError(status, code, message, character);
   };
   /** What a response holds as JSON; nothing where that is not what it holds. */
   const bodyOf = (response: Response): Promise<unknown> => response.json().catch(() => undefined);

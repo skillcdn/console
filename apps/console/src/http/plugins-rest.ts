@@ -65,6 +65,7 @@ import { statusOf } from "../refusals.js";
 import { errorBody } from "./app.js";
 import { type Access, administratorRequired, foreignOrigin, signInRequired } from "./auth.js";
 import type { PictureCache } from "./pictures.js";
+import { type Issue, type Problem, problemOf } from "./problem.js";
 import { askedOf, takes } from "./query.js";
 import { feedUnsettled } from "./quotas.js";
 import type { AppEnv } from "./request-context.js";
@@ -322,8 +323,8 @@ export function registerPluginsRest(
     }
     return configuresPlugins(caller.person) ? caller : administratorRequired(c);
   };
-  const invalid = (c: Context<AppEnv>, message: string): Response =>
-    c.json(errorBody("request.invalid", message), 400);
+  const invalid = (c: Context<AppEnv>, problem: string | Problem): Response =>
+    c.json(errorBody("request.invalid", problem), 400);
   const notFound = (c: Context<AppEnv>): Response =>
     c.json(errorBody("plugin.not_found", "No plugin has this key."), 404);
   /** The plugin's key in the path, or nothing for text that is not one. */
@@ -341,7 +342,7 @@ export function registerPluginsRest(
       safeParse: (data: unknown) => {
         success: boolean;
         data?: T;
-        error?: { issues: readonly { path?: PropertyKey[]; message: string }[] };
+        error?: { issues: readonly Issue[] };
       };
     },
   ): Promise<T | Response> => {
@@ -355,16 +356,7 @@ export function registerPluginsRest(
     if (parsed.success && parsed.data !== undefined) {
       return parsed.data;
     }
-    const issue = parsed.error?.issues[0];
-    const path = (issue?.path ?? []).map(String).join(".");
-    return invalid(
-      c,
-      issue === undefined
-        ? "The request is not readable."
-        : path.length === 0
-          ? issue.message
-          : `${path}: ${issue.message}`,
-    );
+    return invalid(c, problemOf(parsed.error?.issues));
   };
   /** A refusal of the plugins, in the console's form, with the status its code has. */
   const failure = (c: Context<AppEnv>, error: unknown): Response => {

@@ -1,5 +1,5 @@
 import * as z from "zod/mini";
-import { hasForbiddenCodePoint } from "./text.js";
+import { hasForbiddenCodePoint, takenText } from "./text.js";
 
 // A desk's records (ADR-0117, docs/specs/records.md): what its member made and what became of
 // it, as plain JSON files under `records/` that an agent writes with its file tools. The format
@@ -152,15 +152,10 @@ const itemId = z
     z.maxLength(MAX_RECORD_KEY_LENGTH),
     z.regex(RECORD_ID, "is letters, digits and hyphens"),
   );
-const line = z.string().check(
-  z.minLength(1),
-  z.maxLength(MAX_RECORD_LINE_LENGTH),
-  z.refine((value) => !hasForbiddenCodePoint(value), "is one line, with no control character"),
-);
-const text = z.string().check(
-  z.maxLength(MAX_RECORD_TEXT_LENGTH),
-  z.refine((value) => !hasForbiddenCodePoint(value, true), "holds a control character"),
-);
+const line = z
+  .string()
+  .check(z.minLength(1), z.maxLength(MAX_RECORD_LINE_LENGTH), z.superRefine(takenText()));
+const text = z.string().check(z.maxLength(MAX_RECORD_TEXT_LENGTH), z.superRefine(takenText(true)));
 const day = z.string().check(z.refine(isRecordDay, "is a day, written as 2026-11-15"));
 const link = z
   .string()
