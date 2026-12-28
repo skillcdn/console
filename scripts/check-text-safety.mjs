@@ -12,7 +12,7 @@
 // the source writes it as an escape ("\ufe0f"), which a reader sees. A document names it by its
 // number (U+FE0F) or leaves it out.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 // biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
@@ -178,6 +178,11 @@ function main() {
   const said = [];
   let read = 0;
   for (const file of files) {
+    // Tracked and gone from the working tree, deleted or renamed and not committed yet: it holds
+    // nothing, and its name is a name no longer, so that a name mended by renaming passes.
+    if (lstatSync(file, { throwIfNoEntry: false }) === undefined) {
+      continue;
+    }
     const shown = shownName(file);
     for (const finding of nameFindingsOf(file)) {
       said.push(`${shown}: its name holds ${nameOf(finding.codePoint)}, ${finding.kind}`);
@@ -190,7 +195,7 @@ function main() {
     try {
       text = readFileSync(file, "utf8");
     } catch (error) {
-      // Tracked and gone from the working tree: a deletion not committed yet holds nothing.
+      // Gone since it was listed: the same.
       if (error?.code === "ENOENT") {
         continue;
       }

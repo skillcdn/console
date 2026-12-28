@@ -8,6 +8,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -325,6 +326,13 @@ test("the check itself passes over what git ignores and what is gone, and keeps 
     rmSync(join(root, "old.md"));
   });
   assert.equal(gone.status, 0, gone.stderr);
+  // A name mended by renaming the file: the name git still lists is no file's any longer.
+  const renamed = checkOf({ [`docs/a${of(0x200b)}b.md`]: "a clean page\n" }, (root) => {
+    git(root, "add", "--all");
+    renameSync(join(root, `docs/a${of(0x200b)}b.md`), join(root, "docs/ab.md"));
+  });
+  assert.equal(renamed.status, 0, renamed.stderr);
+  assert.match(renamed.stdout, /^text safety: 1 files clean\n$/);
   const released = (text) => checkOf({ "packages/console/CHANGELOG.md": text });
   assert.equal(released(`an entry with ${of(0x26a0, 0xfe0f)}\n`).status, 0);
   const more = released(`an entry with ${of(0x26a0, 0xfe0f)} and ${of(0x200d)}\n`);
