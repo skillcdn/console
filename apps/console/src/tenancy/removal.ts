@@ -25,7 +25,6 @@ import { APP_NAME, APP_VERSION } from "../version.js";
 import { adoptionStands } from "./adopt.js";
 import { halfMade } from "./half-made.js";
 import { wordsOf } from "./provision.js";
-import { REGISTRY_REFRESH_EVERY_MS } from "./registry.js";
 
 // The taking away of a workspace (ADR-0370): served to nobody first, then its database, its
 // roles, its files and its row, in that order, so that the registry names it for as long as
@@ -41,6 +40,13 @@ const STATEMENT_MS = 600_000;
 
 /** How long the server may take to let its session in: an operator waits for it, and no request does. */
 const CONNECT_MS = 15_000;
+
+/**
+ * How long after its database is gone the last file of a workspace may still arrive. A process
+ * begins to write one only while the database answers it (`roles/api.ts`), and gives the bucket
+ * so long to take it; as long again for a bucket that takes one the process has given up.
+ */
+const LAST_FILE_MS = 2 * BUCKET_TIMEOUT_MS;
 
 /** How long the server may take to drop the database before it is said what it may be waiting for. */
 const DROP_SAID_AFTER_MS = 5_000;
@@ -59,10 +65,10 @@ export interface RemovalOptions {
   /** How long it waits for a making at the deployment to end, before it says so. */
   readonly lockWaitMs?: number | undefined;
   /**
-   * How long after the workspace was shut a file may still arrive, handed in by a request that
-   * was let in before; the reading's, the grace's and the bucket's bounds together unless said.
+   * Waits so long for the last file a request may still be writing, between the two times the
+   * files are looked for; what a test has happen meanwhile, where it says.
    */
-  readonly settleMs?: number | undefined;
+  readonly settle?: ((ms: number) => Promise<unknown>) | undefined;
   /** Awaited after each step has ended, where a test stops it. */
   readonly afterStep?: ((step: RemovalStep) => Promise<void>) | undefined;
 }
@@ -204,7 +210,6 @@ async function takeAway(
     await after("state");
     step = "sessions";
     await shutWorkspaceDatabase(server, name);
-    const shutAt = Date.now();
     await after("sessions");
     step = "database";
     const saying = setTimeout(
@@ -216,6 +221,7 @@ async function takeAway(
     } finally {
       clearTimeout(saying);
     }
+    const goneAt = Date.now();
     await after("database");
     step = "roles";
     roles = await dropWorkspaceRoles(server, name);
@@ -239,19 +245,14 @@ async function takeAway(
       };
       await empty();
       if (row.state !== "making") {
-        // A file handed in by a request that was let in before the workspace was shut is written
-        // before the request finds its database gone: looked for once the last of them has ended.
-        const settleMs =
-          options.settleMs ??
-          REGISTRY_REFRESH_EVERY_MS + config.http.shutdownGraceMs + BUCKET_TIMEOUT_MS;
-        const left = shutAt + settleMs - Date.now();
-        if (left > 0) {
-          logger.info(
-            { slug, seconds: Math.ceil(left / 1000) },
-            "waiting for the last file a request may still be writing",
-          );
-          await sleep(left);
-        }
+        // One begun before the database was gone is written before its request finds it so:
+        // looked for again once the last of them must have ended.
+        const left = Math.max(0, goneAt + LAST_FILE_MS - Date.now());
+        logger.info(
+          { slug, seconds: Math.ceil(left / 1000) },
+          "waiting for the last file a request may still be writing",
+        );
+        await (options.settle ?? sleep)(left);
         await empty();
       }
     }

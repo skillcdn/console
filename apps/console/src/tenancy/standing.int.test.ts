@@ -98,18 +98,33 @@ describe("a workspace that is served while the operator's words change it", () =
     // One whose request was let in, and whose last bytes come once the workspace is gone: nothing
     // is asked of the database between them and the bucket.
     const late = upload("gone", token, comments, "late");
+    // And one whose last bytes come as soon as the database is gone, which the process that has
+    // the request may not have heard of yet.
+    const early = upload("gone", token, comments, "early");
     await sleep(1_500);
+    let answered: number | undefined;
     const gone = await removeWorkspace(
       {
         config: deployment.config,
         control: deployment.control,
         logger,
         now: new Date(),
-        settleMs: 0,
+        settle: () => Promise.resolve(),
+        afterStep: async (step) => {
+          if (step === "database") {
+            early.finish();
+            answered = (await early.answered).status;
+          }
+        },
       },
       "gone",
     );
-    expect(gone).toMatchObject({ refused: false });
+    expect(gone).toMatchObject({
+      refused: false,
+      // The one that came in whole, and no other.
+      said: expect.stringContaining("1 file in the bucket"),
+    });
+    expect(answered).toBe(503);
     await vi.waitFor(
       async () =>
         expect((await serving.ask(hostOf("gone"), REST_ROUTES.me)).json()).toEqual({
@@ -165,5 +180,7 @@ function upload(
     request.on("error", reject);
     request.write(begins);
   });
+  // Where the test ended before it asked, the server going is no failure of its own.
+  answered.catch(() => {});
   return { answered, finish: () => void request?.end(ends) };
 }

@@ -489,16 +489,23 @@ export async function blobStoreOf(
  * The files' store of a unit, which keeps nothing more once the unit has ended. A request that is
  * still being read when its unit is closed is not cut off, and what it hands in would be written
  * for a workspace that is taken away already: a file no row names and nobody finds (ADR-0370).
+ * Where `stands` is given it is asked right before each file is written, so that none is begun
+ * once the workspace's database is gone, whether or not this process has heard of that: whoever
+ * takes the workspace away drops the database first, and looks for files again once whatever was
+ * begun before must have ended.
  */
-function storeUntilClosed(store: BlobStore): BlobStore & { close(): void } {
+function storeUntilClosed(
+  store: BlobStore,
+  stands: (() => Promise<boolean>) | undefined,
+): BlobStore & { close(): void } {
   let closed = false;
   return {
-    put: (bytes, now, shelf) =>
-      closed
-        ? Promise.reject(
-            new BlobStoreError("unavailable", "the workspace was closed while the file came in"),
-          )
-        : store.put(bytes, now, shelf),
+    async put(bytes, now, shelf) {
+      if (closed || (stands !== undefined && !(await stands()))) {
+        throw new BlobStoreError("unavailable", "the workspace was closed while the file came in");
+      }
+      return store.put(bytes, now, shelf);
+    },
     get: (sha256, shelf) => store.get(sha256, shelf),
     remove: (sha256, shelf) => store.remove(sha256, shelf),
     close() {
@@ -633,7 +640,11 @@ async function wireApiUnit(
   const signInElsewhere = shared.signInElsewhere === true || frontDoor !== undefined;
   const providers = signInElsewhere ? [] : identityProvidersOf(config.auth, userAgent);
   const organization = organizationOf(config, userAgent);
-  const blobs = storeUntilClosed(await blobStoreOf(config, database, logger, userAgent));
+  const blobs = storeUntilClosed(
+    await blobStoreOf(config, database, logger, userAgent),
+    // One console's database is dropped by nothing the console runs.
+    signInElsewhere ? () => database.ping() : undefined,
+  );
   const plugins =
     config.plugins.dir === undefined
       ? undefined

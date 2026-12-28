@@ -41,7 +41,7 @@ const remove = (slug: string, over: Partial<RemovalOptions> = {}) =>
       control: deployment.control,
       logger,
       now: new Date(),
-      settleMs: 0,
+      settle: () => Promise.resolve(),
       ...over,
     },
     slug,
@@ -426,34 +426,30 @@ describe("taking a workspace away", () => {
     expect(beyondTheRecord(await found(row))).toEqual([]);
   }, 120_000);
 
-  it("finds a file that arrives after the workspace was shut, from a request let in before", async () => {
+  it("finds a file that arrives after the files were looked for, from a request let in before", async () => {
     const row = await deployment.make("late");
     await furnish(row);
-    let shut: (() => void) | undefined;
-    const isShut = new Promise<void>((resolve) => {
-      shut = resolve;
-    });
-    const arriving = isShut.then(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 700));
-      const config = workspaceConfigOf(deployment.config, row);
-      if (config?.blobs.bucket !== undefined) {
-        await createBucketStore(config.blobs.bucket, {
-          logger,
-          userAgent: "console-test/0",
-        }).put(new TextEncoder().encode("late"), new Date());
-      }
-    });
+    const waited: number[] = [];
     expect(
       await remove("late", {
-        settleMs: 2_500,
-        afterStep: async (step) => {
-          if (step === "roles") {
-            shut?.();
+        // While it waits for the last of them, the last of them arrives.
+        settle: async (ms) => {
+          waited.push(ms);
+          expect(await keysUnder(at, `${files}${row.blobPrefix}`)).toEqual([]);
+          const config = workspaceConfigOf(deployment.config, row);
+          if (config?.blobs.bucket !== undefined) {
+            await createBucketStore(config.blobs.bucket, {
+              logger,
+              userAgent: "console-test/0",
+            }).put(new TextEncoder().encode("late"), new Date());
           }
         },
       }),
     ).toMatchObject({ said: expect.stringContaining("5 files in the bucket"), refused: false });
-    await arriving;
+    // As long as the bucket is given to take a file, and as long again, from the drop on.
+    expect(waited).toHaveLength(1);
+    expect(waited[0]).toBeGreaterThan(60_000);
+    expect(waited[0]).toBeLessThanOrEqual(120_000);
     expect(beyondTheRecord(await found(row))).toEqual([]);
   }, 60_000);
 
