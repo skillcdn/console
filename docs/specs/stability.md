@@ -137,12 +137,16 @@ Three things come sooner than that.
 ## How it is held
 
 - **The names** a program, an agent account, a plugin and an operator go by are written down, one a line, in `surface/` of the workspace that declares them.
-  `packages/console/surface/` holds the commands with their forms, options and exit codes, the variables the command and the runner read, the keys of `runner.json` with the modules and the skills, and the manifest, the capabilities, the bridge and the refusals of a plugin;
+  `packages/console/surface/` holds the commands with their forms, options and exit codes, the variables the command and the runner read, the keys of `runner.json` with the modules and the skills;
+  and of a plugin the manifest, the capabilities, the members of `ctx`, the bridge and the refusals, with every name the entry points for `/api` and `/plugin` export.
   `apps/console/surface/` holds the routes of the API, and the roles, the exit codes and the variables of the image.
+  Beside a key stand the words it takes and its bounds, where a schema says them.
   A test prints each from what the code declares and fails where the two differ; `pnpm surface:write` writes the records again.
 - **What was released is held to.**
   The step that versions a release writes the records and the two floors as they stand into `scripts/surface-baseline.json`, once a version, and from then on `pnpm check` refuses a line that release was made with and a record no longer holds,
   whoever wrote the record again, unless a pending changeset begins `Breaking:`, `Security:` or `Forced:` ([ADR-0342](../adr/repository.md)).
+  The same goes for a new line that asks for more than was asked: a key that must be there now, or a bound where there was none.
+  A bound that is wider passes, and what takes all it took in another form is said so in `scripts/surface-widened.json`, with a sentence of why that a person reads.
   0.9.0 is the first release so written down: before it there is none to hold anything to, and nothing is refused.
 - **What passes over the REST API** is every schema of the package, held to a snapshot both ways: what a side of an earlier release could no longer read or send fails `pnpm check` ([versions](versions.md#the-contract-held-to-a-snapshot)).
   It is taken again where a floor moves, and until 0.9.0 is published another change of that release may take it again, under a changeset that begins `Breaking:`.

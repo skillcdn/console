@@ -47,6 +47,12 @@ const PROMISE = "docs/specs/stability.md";
 const GUIDE = ".changeset/README.md";
 /** Where the records of the names a release keeps are, a workspace each (ADR-0340). */
 const SURFACES = ["packages/console/surface", "apps/console/surface"];
+/**
+ * The lines that say something else since the last release and take all they took, where this
+ * check cannot see it for itself: a line of the baseline and one sentence of why. Read beside
+ * the baseline, and emptied by the step that writes it.
+ */
+const WIDENED = "scripts/surface-widened.json";
 /** The records as the last release left them, written by the step that versions a release. */
 const BASELINE = "scripts/surface-baseline.json";
 const RECORD = "node scripts/check-version-line.mjs --record";
@@ -418,15 +424,127 @@ export function skippedProblems({ version, next, floors, releases }) {
 export const namesOf = (text) =>
   linesOf(text).filter((line) => line.trim() !== "" && !line.startsWith("#"));
 
+/** What a line says of a name beside that it is there: that it must be, a word it takes, a bound, a pattern, what stands where it is left out. */
+const REQUIRED = / \(required\)$/;
+const BOUND = /^(.+) (at least|at most|above) (-?\d+(?:\.\d+)?)( [a-z]+)?$/;
+const MATCHES = /^(.+?) matches (.+)$/;
+const WORD = /^(\S+(?: \S+)*?) = /;
+
+/** Whether a record has a line for a name: the name, or the key whose items, names or values it speaks of. */
+function stands(name, lines) {
+  let key = name;
+  while (!lines.has(key) && !lines.has(`${key} (required)`)) {
+    const shorter = key.replace(/(?:\[\]|\.\*|\.<name>)$/, "");
+    if (shorter === key) {
+      return false;
+    }
+    key = shorter;
+  }
+  return true;
+}
+
+/** The numbers a pattern counts by, and the pattern without them. */
+function countsOf(pattern) {
+  const counts = [];
+  const rest = pattern.replace(/\{(\d+),(\d*)\}/g, (_, least, most) => {
+    counts.push([Number(least), most === "" ? Number.POSITIVE_INFINITY : Number(most)]);
+    return "{}";
+  });
+  return { counts, rest };
+}
+
+/** Whether a pattern takes all that one before took, as far as is seen: it differs in counts alone, none of them narrower. */
+function patternTakes(now, before) {
+  const [a, b] = [countsOf(now), countsOf(before)];
+  return (
+    a.rest === b.rest &&
+    a.counts.every(([least, most], at) => least <= b.counts[at][0] && most >= b.counts[at][1])
+  );
+}
+
 /**
- * What the records lost since the last release (ADR-0341): the baseline holds every record as
- * that release left it, and a line of it that a record no longer holds is something a release
- * keeps taken away, or named anew. It passes where a pending changeset says so, with
- * `Breaking:`, `Security:` or `Forced:`; which of the lines the changeset speaks of is not read
- * here, and a person reads that. `records` holds the names of each record as it stands, by its
- * path. Before the first version of the promise there is no release to hold anything to.
+ * Whether a line gone from a record took nothing away with it: a key that had to be there and
+ * may be left out now, a bound or a pattern that takes all it took, or one no longer set.
  */
-export function surfaceProblems({ baseline, records, version, changesets }) {
+export function widened(line, now) {
+  if (REQUIRED.test(line)) {
+    return now.has(line.replace(REQUIRED, ""));
+  }
+  const bound = BOUND.exec(line);
+  if (bound !== null) {
+    const [, name, kind, value, unit = ""] = bound;
+    const same = [...now]
+      .map((one) => BOUND.exec(one))
+      .filter(
+        (one) => one !== null && one[1] === name && one[2] === kind && (one[4] ?? "") === unit,
+      );
+    return same.length === 0
+      ? stands(name, now)
+      : same.every((one) =>
+          kind === "at most" ? Number(one[3]) >= Number(value) : Number(one[3]) <= Number(value),
+        );
+  }
+  const matches = MATCHES.exec(line);
+  if (matches !== null) {
+    const same = [...now].map((one) => MATCHES.exec(one)).filter((one) => one?.[1] === matches[1]);
+    return same.length === 0
+      ? stands(matches[1], now)
+      : same.every((one) => patternTakes(one[2], matches[2]));
+  }
+  return false;
+}
+
+/**
+ * Whether a line that is new in a record takes something away by being there: a key or a
+ * variable that must be there now where whoever wrote before could not know it, or a bound, a
+ * pattern or a closed list on a name that had none.
+ */
+export function narrows(line, kept) {
+  if (REQUIRED.test(line)) {
+    const name = line.replace(REQUIRED, "");
+    const path = name.split(" ").at(-1) ?? "";
+    if (path.startsWith("?")) {
+      // A parameter of a route's query: asked for anew where the route itself is not new.
+      return !kept.has(name) && stands(name.slice(0, -path.length).trim(), kept);
+    }
+    const parent = path.includes(".") ? path.slice(0, path.lastIndexOf(".")) : undefined;
+    // With the name itself kept, its line without the mark is gone, which is said of that line.
+    return (
+      !kept.has(name) &&
+      (parent === undefined || stands(`${name.slice(0, -path.length)}${parent}`, kept))
+    );
+  }
+  const bound = BOUND.exec(line);
+  const name = bound?.[1] ?? MATCHES.exec(line)?.[1] ?? WORD.exec(line)?.[1];
+  if (name === undefined || name.endsWith(" left out") || !stands(name, kept)) {
+    return false;
+  }
+  const form =
+    bound === null ? `${name}${MATCHES.test(line) ? " matches " : " = "}` : `${name} ${bound[2]} `;
+  return ![...kept].some((one) => one.startsWith(form));
+}
+
+/** A few lines as a sentence shows them. */
+function shownOf(lines) {
+  const more = lines.length > 5 ? `, and ${lines.length - 5} more` : "";
+  return `${lines
+    .slice(0, 5)
+    .map((line) => `\`${line}\``)
+    .join(", ")}${more}`;
+}
+
+/**
+ * What the records lost since the last release (ADR-0342): the baseline holds every record as
+ * that release left it. A line of it that a record no longer holds is something a release keeps
+ * taken away, or named anew, unless it was a bound that is wider now; and a new line that asks
+ * for more than was asked, a variable that must be set, a bound where there was none, takes
+ * something away as well. Both pass where a pending changeset says so, with `Breaking:`,
+ * `Security:` or `Forced:`; which of the lines the changeset speaks of is not read here, and a
+ * person reads that. `records` holds the names of each record as it stands, by its path;
+ * `noted` the lines said to take all they took. Before the first version of the promise there
+ * is no release to hold anything to.
+ */
+export function surfaceProblems({ baseline, records, version, changesets, noted = {} }) {
   const from = baseline?.from ?? TOGETHER_FROM;
   if (compareVersions(version, from) < 0) {
     return baseline?.version === undefined
@@ -441,20 +559,31 @@ export function surfaceProblems({ baseline, records, version, changesets }) {
     ];
   }
   const said = changesets.some(({ marks }) => marks.some((mark) => TAKES_AWAY.includes(mark)));
-  if (said) {
-    return [];
-  }
+  const how = `What a release keeps is taken away, named anew or narrowed at a line's first release under \`Breaking:\`, announced a line ahead with \`Deprecated:\`, or at once under \`Security:\` or \`Forced:\` where it could not wait (${PROMISE}); no pending changeset says any of the three. \`pnpm surface:write\` writes a record again and does not make this pass`;
   const problems = [];
-  for (const [path, kept] of Object.entries(baseline.records ?? {})) {
+  const unused = new Set(Object.keys(noted));
+  for (const [path, lines] of Object.entries(baseline.records ?? {})) {
     const now = new Set(records.get(path) ?? []);
-    const gone = kept.filter((line) => !now.has(line));
-    if (gone.length > 0) {
-      const shown = gone.slice(0, 5).map((line) => `\`${line}\``);
-      const more = gone.length > shown.length ? `, and ${gone.length - shown.length} more` : "";
+    const kept = new Set(lines);
+    const gone = lines.filter((line) => !now.has(line) && !widened(line, now));
+    for (const line of gone) unused.delete(line);
+    const lost = gone.filter((line) => !Object.hasOwn(noted, line));
+    if (lost.length > 0 && !said) {
       problems.push(
-        `${path} no longer holds ${gone.length === 1 ? "a line" : `${gone.length} lines`} that ${version} was released with (${shown.join(", ")}${more}). What a release keeps is taken away, or named anew, at a line's first release under \`Breaking:\`, announced a line ahead with \`Deprecated:\`, or at once under \`Security:\` or \`Forced:\` where it could not wait (${PROMISE}); no pending changeset says any of the three. \`pnpm surface:write\` writes a record again and does not make this pass: put the line back, keeping the name of before beside the new one`,
+        `${path} no longer holds ${lost.length === 1 ? "a line" : `${lost.length} lines`} that ${version} was released with (${shownOf(lost)}). ${how}: put the line back, keeping the name of before beside the new one; or, where what stands in its place takes all it took, say so in ${WIDENED}, the line with one sentence of why`,
       );
     }
+    const asked = [...now].filter((line) => !kept.has(line) && narrows(line, kept));
+    if (asked.length > 0 && !said) {
+      problems.push(
+        `${path} asks for more than ${version} did (${shownOf(asked)}): who has what that release took would be refused. ${how}: let the new one be left out, with what stood before as its default`,
+      );
+    }
+  }
+  for (const line of unused) {
+    problems.push(
+      `${WIDENED} names \`${line}\`, and no such line of ${version} is gone from its record: take the entry out`,
+    );
   }
   return problems;
 }
@@ -504,6 +633,7 @@ function record() {
     return;
   }
   writeFileSync(BASELINE, text);
+  writeFileSync(WIDENED, "{}\n");
   process.stdout.write(
     `version line: ${BASELINE} holds the ${Object.keys(records).length} records and the floors of ${version}\n`,
   );
@@ -599,7 +729,10 @@ function main() {
   problems.push(...announcementProblems({ changesets, version, next, releases }));
   problems.push(...floorProblems({ floors, version, next, changesets, was: baseline?.floors }));
   problems.push(...skippedProblems({ version, next, floors, releases }));
-  problems.push(...surfaceProblems({ baseline, records: recordsNow(), version, changesets }));
+  const noted = existsSync(WIDENED) ? read(WIDENED) : {};
+  problems.push(
+    ...surfaceProblems({ baseline, records: recordsNow(), version, changesets, noted }),
+  );
 
   if (problems.length > 0) {
     process.stderr.write(

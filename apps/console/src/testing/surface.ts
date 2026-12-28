@@ -11,7 +11,8 @@ const SAID =
   "What the code declares is no longer what its record says. Where the change is meant, take " +
   "the record again with `pnpm surface:write` and commit it with the change. A line added is an " +
   "addition. A line gone, renamed or narrowed takes away something a release keeps: it is " +
-  "announced first and taken away at a line's first release, as docs/specs/stability.md says";
+  "announced first and taken away at a line's first release, as docs/specs/stability.md says, and " +
+  "`pnpm check` holds the record to the last release whoever wrote it again";
 
 /** Compares `lines`, under what the record is of, with `surface/<name>.txt` of this workspace. */
 export async function expectRecorded(

@@ -1,113 +1,295 @@
 # The contract of a plugin as the package declares it (src/plugin): the keys of
-# console-plugin.json as its schema takes them, a key of a list's items under [] and of a
-# map under *; the capabilities a manifest may ask for, those with a parameter by their
-# prefix; the majors of pluginApi this console serves; the parts definePlugin takes; what
-# a frame may ask of the page over the bridge; and what a call on a plugin is refused
-# with, by code and status.
+# console-plugin.json as its schema takes them, a key of a list's items under [], of a map
+# under * and the map's own keys as <name>, with the words a key takes and the bounds of
+# its value; the capabilities a manifest may ask for, those with a parameter by their
+# prefix; the majors of pluginApi this console serves; the parts definePlugin takes; the
+# members of the ctx a call is handed, and those of a collection's records; what a frame
+# may ask of the page over the bridge; and what a call on a plugin is refused with, by
+# code and status.
 
 console-plugin.json agentNote
+console-plugin.json agentNote.* at least 1 characters
+console-plugin.json agentNote.* at most 200 characters
+console-plugin.json agentNote.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json board
+console-plugin.json board left out = {"needs":"none"}
 console-plugin.json board.defaults
 console-plugin.json board.defaults.color
+console-plugin.json board.defaults.color matches ^[a-z]{1,20}$
 console-plugin.json board.defaults.description (required)
+console-plugin.json board.defaults.description.* at least 1 characters
+console-plugin.json board.defaults.description.* at most 500 characters
+console-plugin.json board.defaults.description.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json board.defaults.glyph
+console-plugin.json board.defaults.glyph matches ^[a-z][a-z0-9-]{0,39}$
 console-plugin.json board.defaults.key (required)
+console-plugin.json board.defaults.key at most 40 characters
+console-plugin.json board.defaults.key matches ^[a-z][a-z0-9-]*$
 console-plugin.json board.defaults.name (required)
+console-plugin.json board.defaults.name.* at least 1 characters
+console-plugin.json board.defaults.name.* at most 100 characters
+console-plugin.json board.defaults.name.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json board.needs (required)
-console-plugin.json board.needs = "required" | "optional" | "none"
+console-plugin.json board.needs = "none"
+console-plugin.json board.needs = "optional"
+console-plugin.json board.needs = "required"
 console-plugin.json capabilities
+console-plugin.json capabilities at most 50 entries
+console-plugin.json capabilities left out = []
+console-plugin.json capabilities[] at most 300 characters
 console-plugin.json console
+console-plugin.json console matches ^[\sA-Za-z0-9.^~<>=|*x-]{1,100}$
 console-plugin.json dataVersion
+console-plugin.json dataVersion above 0
+console-plugin.json dataVersion left out = 1
 console-plugin.json defaultRole
+console-plugin.json defaultRole matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json description (required)
+console-plugin.json description.* at least 1 characters
+console-plugin.json description.* at most 200 characters
+console-plugin.json description.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json grants
+console-plugin.json grants left out = {}
 console-plugin.json grants.*.roles (required)
+console-plugin.json grants.*.roles at least 1 entries
+console-plugin.json grants.*.roles at most 10 entries
+console-plugin.json grants.*.roles[] matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json grants.*.why (required)
+console-plugin.json grants.*.why.* at least 1 characters
+console-plugin.json grants.*.why.* at most 200 characters
+console-plugin.json grants.*.why.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
+console-plugin.json grants.<name> matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json key (required)
+console-plugin.json key matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json menu
 console-plugin.json menu.group (required)
+console-plugin.json menu.group matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json menu.name
+console-plugin.json menu.name.* at least 1 characters
+console-plugin.json menu.name.* at most 40 characters
+console-plugin.json menu.name.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json menu.order
+console-plugin.json menu.order at least 0
+console-plugin.json menu.order at most 1000
 console-plugin.json migrations
+console-plugin.json migrations at most 200 characters
+console-plugin.json migrations matches ^(?!\/)(?!\.\.(?:\/|$))(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$
 console-plugin.json name (required)
+console-plugin.json name.* at least 1 characters
+console-plugin.json name.* at most 40 characters
+console-plugin.json name.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json notices
+console-plugin.json notices at most 20 entries
+console-plugin.json notices left out = []
 console-plugin.json notices[].action
+console-plugin.json notices[].action.* at least 1 characters
+console-plugin.json notices[].action.* at most 40 characters
+console-plugin.json notices[].action.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json notices[].capability
+console-plugin.json notices[].capability at most 300 characters
 console-plugin.json notices[].command
+console-plugin.json notices[].command matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json notices[].description (required)
+console-plugin.json notices[].description.* at least 1 characters
+console-plugin.json notices[].description.* at most 200 characters
+console-plugin.json notices[].description.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json notices[].glyph
+console-plugin.json notices[].glyph matches ^[a-z][a-z0-9-]{0,39}$
 console-plugin.json notices[].image
+console-plugin.json notices[].image at most 200 characters
 console-plugin.json notices[].key (required)
+console-plugin.json notices[].key matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json notices[].name (required)
+console-plugin.json notices[].name.* at least 1 characters
+console-plugin.json notices[].name.* at most 40 characters
+console-plugin.json notices[].name.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json notices[].page
+console-plugin.json notices[].page matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json notices[].roles
+console-plugin.json notices[].roles at most 10 entries
+console-plugin.json notices[].roles[] matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json notices[].tell
+console-plugin.json notices[].tell left out = true
 console-plugin.json notices[].to
-console-plugin.json notices[].to = "everyone" | "administrators" | "named"
+console-plugin.json notices[].to = "administrators"
+console-plugin.json notices[].to = "everyone"
+console-plugin.json notices[].to = "named"
+console-plugin.json notices[].to left out = "everyone"
 console-plugin.json notices[].tone
-console-plugin.json notices[].tone = "todo" | "info" | "warning"
+console-plugin.json notices[].tone = "info"
+console-plugin.json notices[].tone = "todo"
+console-plugin.json notices[].tone = "warning"
+console-plugin.json notices[].tone left out = "todo"
 console-plugin.json optionalCapabilities
+console-plugin.json optionalCapabilities at most 50 entries
+console-plugin.json optionalCapabilities left out = []
+console-plugin.json optionalCapabilities[] at most 300 characters
 console-plugin.json pages
+console-plugin.json pages at most 12 entries
+console-plugin.json pages left out = []
 console-plugin.json pages[].capability
+console-plugin.json pages[].capability at most 300 characters
 console-plugin.json pages[].key (required)
+console-plugin.json pages[].key matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json pages[].level (required)
-console-plugin.json pages[].level = "workspace" | "project"
+console-plugin.json pages[].level = "project"
+console-plugin.json pages[].level = "workspace"
 console-plugin.json pages[].name (required)
+console-plugin.json pages[].name.* at least 1 characters
+console-plugin.json pages[].name.* at most 40 characters
+console-plugin.json pages[].name.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json pages[].roles
+console-plugin.json pages[].roles at most 10 entries
+console-plugin.json pages[].roles[] matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json pages[].wide
 console-plugin.json pluginApi (required)
+console-plugin.json pluginApi above 0
 console-plugin.json requires
+console-plugin.json requires left out = {}
+console-plugin.json requires.* matches ^[\sA-Za-z0-9.^~<>=|*x-]{1,100}$
+console-plugin.json requires.<name> matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json roles
+console-plugin.json roles left out = {}
 console-plugin.json roles.*.description (required)
+console-plugin.json roles.*.description.* at least 1 characters
+console-plugin.json roles.*.description.* at most 200 characters
+console-plugin.json roles.*.description.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json roles.*.follows
 console-plugin.json roles.*.follows = "reports"
 console-plugin.json roles.*.name (required)
+console-plugin.json roles.*.name.* at least 1 characters
+console-plugin.json roles.*.name.* at most 40 characters
+console-plugin.json roles.*.name.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
+console-plugin.json roles.<name> matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json server (required)
+console-plugin.json server at most 200 characters
+console-plugin.json server matches ^(?!\/)(?!\.\.(?:\/|$))(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$
 console-plugin.json settingGroups
+console-plugin.json settingGroups at most 10 entries
+console-plugin.json settingGroups left out = []
 console-plugin.json settingGroups[].description
+console-plugin.json settingGroups[].description.* at least 1 characters
+console-plugin.json settingGroups[].description.* at most 200 characters
+console-plugin.json settingGroups[].description.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json settingGroups[].key (required)
+console-plugin.json settingGroups[].key matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json settingGroups[].name (required)
+console-plugin.json settingGroups[].name.* at least 1 characters
+console-plugin.json settingGroups[].name.* at most 40 characters
+console-plugin.json settingGroups[].name.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json settings
+console-plugin.json settings at most 50 entries
+console-plugin.json settings left out = []
 console-plugin.json settings[].default
 console-plugin.json settings[].description
+console-plugin.json settings[].description.* at least 1 characters
+console-plugin.json settings[].description.* at most 200 characters
+console-plugin.json settings[].description.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json settings[].group
+console-plugin.json settings[].group matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json settings[].hosts
+console-plugin.json settings[].hosts at most 20 entries
+console-plugin.json settings[].hosts[] at most 300 characters
 console-plugin.json settings[].key (required)
+console-plugin.json settings[].key matches ^[a-z][a-zA-Z0-9]{0,31}$
 console-plugin.json settings[].keyed
 console-plugin.json settings[].keyed.max (required)
+console-plugin.json settings[].keyed.max at least 1
+console-plugin.json settings[].keyed.max at most 1000
 console-plugin.json settings[].max
 console-plugin.json settings[].min
 console-plugin.json settings[].name (required)
+console-plugin.json settings[].name.* at least 1 characters
+console-plugin.json settings[].name.* at most 40 characters
+console-plugin.json settings[].name.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json settings[].of
-console-plugin.json settings[].of = "text" | "markdown" | "number" | "boolean" | "enum" | "day" | "time" | "person" | "project"
+console-plugin.json settings[].of = "boolean"
+console-plugin.json settings[].of = "day"
+console-plugin.json settings[].of = "enum"
+console-plugin.json settings[].of = "markdown"
+console-plugin.json settings[].of = "number"
+console-plugin.json settings[].of = "person"
+console-plugin.json settings[].of = "project"
+console-plugin.json settings[].of = "text"
+console-plugin.json settings[].of = "time"
 console-plugin.json settings[].options
+console-plugin.json settings[].options at least 1 entries
+console-plugin.json settings[].options at most 50 entries
 console-plugin.json settings[].options[].name (required)
+console-plugin.json settings[].options[].name.* at least 1 characters
+console-plugin.json settings[].options[].name.* at most 40 characters
+console-plugin.json settings[].options[].name.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json settings[].options[].value (required)
+console-plugin.json settings[].options[].value at least 1 characters
+console-plugin.json settings[].options[].value at most 64 characters
 console-plugin.json settings[].required
 console-plugin.json settings[].type (required)
-console-plugin.json settings[].type = "text" | "markdown" | "number" | "boolean" | "enum" | "day" | "time" | "person" | "project" | "secret" | "list"
+console-plugin.json settings[].type = "boolean"
+console-plugin.json settings[].type = "day"
+console-plugin.json settings[].type = "enum"
+console-plugin.json settings[].type = "list"
+console-plugin.json settings[].type = "markdown"
+console-plugin.json settings[].type = "number"
+console-plugin.json settings[].type = "person"
+console-plugin.json settings[].type = "project"
+console-plugin.json settings[].type = "secret"
+console-plugin.json settings[].type = "text"
+console-plugin.json settings[].type = "time"
 console-plugin.json settings[].use
 console-plugin.json settings[].use = "verify"
 console-plugin.json skills
+console-plugin.json skills at most 200 characters
+console-plugin.json skills matches ^(?!\/)(?!\.\.(?:\/|$))(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$
 console-plugin.json store
 console-plugin.json store.homepage
+console-plugin.json store.homepage at most 2048 characters
 console-plugin.json store.icon
+console-plugin.json store.icon at most 200 characters
+console-plugin.json store.icon matches ^(?!\/)(?!\.\.(?:\/|$))(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$
 console-plugin.json store.keywords
+console-plugin.json store.keywords at most 10 entries
+console-plugin.json store.keywords[] at least 1 characters
+console-plugin.json store.keywords[] at most 40 characters
 console-plugin.json store.repository
+console-plugin.json store.repository at most 2048 characters
 console-plugin.json web
+console-plugin.json web at most 200 characters
+console-plugin.json web matches ^(?!\/)(?!\.\.(?:\/|$))(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$
 console-plugin.json widgets
+console-plugin.json widgets at most 4 entries
+console-plugin.json widgets left out = []
 console-plugin.json widgets[].capability
+console-plugin.json widgets[].capability at most 300 characters
 console-plugin.json widgets[].defaultSize
-console-plugin.json widgets[].defaultSize = "small" | "medium" | "large" | "wide" | "full"
+console-plugin.json widgets[].defaultSize = "full"
+console-plugin.json widgets[].defaultSize = "large"
+console-plugin.json widgets[].defaultSize = "medium"
+console-plugin.json widgets[].defaultSize = "small"
+console-plugin.json widgets[].defaultSize = "wide"
 console-plugin.json widgets[].key (required)
+console-plugin.json widgets[].key matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json widgets[].name (required)
+console-plugin.json widgets[].name.* at least 1 characters
+console-plugin.json widgets[].name.* at most 40 characters
+console-plugin.json widgets[].name.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json widgets[].place (required)
-console-plugin.json widgets[].place = "home:top" | "home:bottom"
+console-plugin.json widgets[].place = "home:bottom"
+console-plugin.json widgets[].place = "home:top"
 console-plugin.json widgets[].roles
+console-plugin.json widgets[].roles at most 10 entries
+console-plugin.json widgets[].roles[] matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json widgets[].size
-console-plugin.json widgets[].size = "third" | "half" | "full"
+console-plugin.json widgets[].size = "full"
+console-plugin.json widgets[].size = "half"
+console-plugin.json widgets[].size = "third"
 console-plugin.json widgets[].sizes
-console-plugin.json widgets[].sizes[] = "small" | "medium" | "large" | "wide" | "full"
+console-plugin.json widgets[].sizes at least 1 entries
+console-plugin.json widgets[].sizes at most 5 entries
+console-plugin.json widgets[].sizes[] = "full"
+console-plugin.json widgets[].sizes[] = "large"
+console-plugin.json widgets[].sizes[] = "medium"
+console-plugin.json widgets[].sizes[] = "small"
+console-plugin.json widgets[].sizes[] = "wide"
 
 capability board:decisions
 capability board:documents
@@ -142,6 +324,102 @@ definePlugin onDisable
 definePlugin onEnable
 definePlugin queries
 definePlugin upgrades
+
+ctx.caller
+ctx.console
+ctx.console.accounts
+ctx.console.accounts.list()
+ctx.console.accounts.put()
+ctx.console.accounts.remove()
+ctx.console.comments
+ctx.console.comments.file()
+ctx.console.comments.get()
+ctx.console.decisions
+ctx.console.decisions.answer()
+ctx.console.decisions.ask()
+ctx.console.decisions.file()
+ctx.console.decisions.get()
+ctx.console.decisions.list()
+ctx.console.documents
+ctx.console.documents.list()
+ctx.console.documents.read()
+ctx.console.documents.write()
+ctx.console.notices
+ctx.console.notices.clear()
+ctx.console.notices.list()
+ctx.console.notices.show()
+ctx.console.notifications
+ctx.console.notifications.settings()
+ctx.console.people
+ctx.console.people.get()
+ctx.console.people.granted()
+ctx.console.people.list()
+ctx.console.projects
+ctx.console.projects.get()
+ctx.console.projects.list()
+ctx.console.projects.members()
+ctx.console.runs
+ctx.console.runs.file()
+ctx.console.runs.get()
+ctx.console.runs.list()
+ctx.console.tasks
+ctx.console.tasks.comment()
+ctx.console.tasks.create()
+ctx.console.tasks.get()
+ctx.console.tasks.list()
+ctx.console.tasks.update()
+ctx.console.teams
+ctx.console.teams.get()
+ctx.console.teams.list()
+ctx.console.workspace()
+ctx.endpoints
+ctx.endpoints.url()
+ctx.events
+ctx.events.emit()
+ctx.fetch()
+ctx.language
+ctx.log
+ctx.log.error()
+ctx.log.info()
+ctx.log.warn()
+ctx.now()
+ctx.plugin
+ctx.plugin.board
+ctx.plugin.capabilities
+ctx.plugin.dataVersion
+ctx.plugin.grants
+ctx.plugin.key
+ctx.plugin.projects
+ctx.plugin.settings
+ctx.plugin.version
+ctx.plugins
+ctx.plugins.get()
+ctx.records()
+ctx.records().aggregate()
+ctx.records().archive()
+ctx.records().create()
+ctx.records().files()
+ctx.records().get()
+ctx.records().link()
+ctx.records().links()
+ctx.records().list()
+ctx.records().restore()
+ctx.records().search()
+ctx.records().unlink()
+ctx.records().update()
+ctx.records().versions()
+ctx.secrets
+ctx.secrets.forget()
+ctx.secrets.has()
+ctx.secrets.keys()
+ctx.secrets.move()
+ctx.secrets.sign()
+ctx.secrets.status()
+ctx.secrets.verify()
+ctx.signal
+ctx.sql
+ctx.sql.query()
+ctx.sql.transaction()
 
 bridge version 1
 bridge method command

@@ -104,6 +104,7 @@ Spec: [versions.md](../specs/versions.md), "The changelog's marks" and "The line
 
 The step that versions a release writes the surface records (ADR-0340) and the two floors as they stand into `scripts/surface-baseline.json`, once a version.
 From 0.9.0 on `pnpm check` refuses a line of the baseline that a record no longer holds, and a floor above the baseline's, unless a pending changeset begins `Breaking:`, `Security:` or `Forced:`; a baseline that is not of the package's version is refused too.
+So is a new line that asks for more, a key that must be there or a bound where there was none; a wider bound passes, and a line that takes all it took in another form is named with a sentence of why in `scripts/surface-widened.json`.
 What is added is written down at the next release, and kept from then on.
 Why: a record is written again by one command, so a name dropped in a patch passed every check with the record beside it, and people and agents push to `main` with nobody reading the diff first; what was released is the one thing a change cannot write anew.
 Rejected: the package of the last release from the registry, or a tag of it, which a check without a network or a history cannot read; asking which of the lines a changeset speaks of, which no form of an entry says for sure; a list of names that may go, which would be the mark a second time.

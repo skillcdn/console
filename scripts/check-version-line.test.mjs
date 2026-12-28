@@ -20,9 +20,11 @@ const {
   lowestFloor,
   markProblems,
   namesOf,
+  narrows,
   nextVersion,
   skippedProblems,
   surfaceProblems,
+  widened,
 } = check;
 
 /** A changeset as its file is written: the bump, then its words. */
@@ -716,6 +718,77 @@ describe("what was released is the baseline", () => {
     more.set("packages/console/surface/exports.txt", ["./api restTaskSchema"]);
     assert.deepEqual(at(more, [patch]), []);
     assert.deepEqual(at(kept, []), []);
+  });
+
+  it("lets a bound be widened, and refuses one narrowed", () => {
+    const wider = (before, after) => widened(before, new Set(after));
+    assert.equal(wider("a.json jobs at most 10 entries", ["a.json jobs at most 20 entries"]), true);
+    assert.equal(wider("a.json jobs at most 10 entries", ["a.json jobs at most 5 entries"]), false);
+    assert.equal(wider("a.json after at least 5", ["a.json after at least 1"]), true);
+    assert.equal(wider("a.json after at least 5", ["a.json after at least 9"]), false);
+    // No longer set, with the key still there; and gone with its key.
+    assert.equal(wider("a.json args[] at most 400 characters", ["a.json args"]), true);
+    assert.equal(wider("a.json args[] at most 400 characters", ["a.json other"]), false);
+    // Two bounds of one name are told apart by what they count.
+    assert.equal(
+      wider("a.json args at most 40 entries", ["a.json args", "a.json args at most 9 characters"]),
+      true,
+    );
+    const name = "a.json jobs[].name matches ";
+    assert.equal(wider(`${name}^[a-z][a-z-]{0,31}$`, [`${name}^[a-z][a-z-]{0,63}$`]), true);
+    assert.equal(wider(`${name}^[a-z][a-z-]{0,31}$`, [`${name}^[a-z][a-z-]{0,15}$`]), false);
+    assert.equal(wider(`${name}^[a-z][a-z-]{0,31}$`, [`${name}^[a-z]{0,31}$`]), false);
+    assert.equal(wider("a.json key (required)", ["a.json key"]), true);
+    assert.equal(wider("a.json key", ["a.json key (required)"]), false);
+    assert.equal(wider('LOG_LEVEL = "trace"', ["LOG_LEVEL", 'LOG_LEVEL = "info"']), false);
+    assert.equal(wider("a.json wake left out = 1", ["a.json wake left out = 2"]), false);
+  });
+
+  it("refuses a new line that asks for more than was asked", () => {
+    const kept = new Set([
+      "PORT",
+      "LOG_LEVEL",
+      'LOG_LEVEL = "info"',
+      "a.json jobs",
+      "a.json jobs[].name (required)",
+      "a.json product.args at most 40 entries",
+      "a.json product.args",
+      "GET /api/v1/things",
+      "GET /api/v1/things ?limit",
+    ]);
+    const asks = (line) => narrows(line, kept);
+    assert.equal(asks("DATABASE_REGION (required)"), true);
+    assert.equal(asks("a.json jobs[].host (required)"), true);
+    assert.equal(asks("GET /api/v1/things ?since (required)"), true);
+    assert.equal(asks("GET /api/v1/things ?limit at most 5"), true);
+    assert.equal(asks("GET /api/v1/things ?limit matches ^x$"), true);
+    assert.equal(asks("PORT at most 9000"), true);
+    assert.equal(asks('PORT = "80"'), true);
+    assert.equal(asks("a.json product.args[] at most 10 characters"), true);
+    assert.equal(asks("a.json jobs[].name matches ^x$"), true);
+    // What is new with its own parent, may be left out, or was bounded so before, asks nothing of who wrote before.
+    assert.equal(asks("a.json cloud.place (required)"), false);
+    assert.equal(asks("GET /api/v1/others ?since (required)"), false);
+    assert.equal(asks("a.json cloud"), false);
+    assert.equal(asks("a.json cloud.place at most 10 characters"), false);
+    assert.equal(asks('LOG_LEVEL = "debug"'), false);
+    assert.equal(asks("a.json product.args at most 50 entries"), false);
+    assert.equal(asks("PORT left out = 80"), false);
+  });
+
+  it("refuses a variable that must be set now, and a line noted to take all it took passes, once", () => {
+    const more = new Map([...kept, [image, [...baseline.records[image], "REGION (required)"]]]);
+    const asked = at(more, [patch]);
+    assert.equal(asked.length, 1);
+    assert.match(asked[0], /asks for more than 0\.9\.0 did \(`REGION \(required\)`\)/);
+
+    const other = new Map([...kept, [plugin, ["capability outbound:fetch"]]]);
+    const noted = { "capability outbound:webrtc": "outbound:fetch takes what it took." };
+    const pass = { baseline, version: "0.9.0", changesets: [patch] };
+    assert.deepEqual(surfaceProblems({ ...pass, records: other, noted }), []);
+    const idle = surfaceProblems({ ...pass, records: kept, noted });
+    assert.equal(idle.length, 1);
+    assert.match(idle[0], /surface-widened\.json names .* is gone from its record/);
   });
 
   it("refuses a record that is gone whole", () => {

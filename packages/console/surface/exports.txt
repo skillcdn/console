@@ -1,0 +1,1359 @@
+# What a program imports of the package and a release keeps (package.json, exports): the
+# entry points @skillcdn/console/api and @skillcdn/console/plugin with those under it,
+# and the names each exports, a type marked as one. The other entry points change in any
+# release and are not written here.
+
+entry ./api
+./api ADDED_RULES_HEADING
+./api AGENT_CONVERSATIONS
+./api AGENT_RUNS
+./api AGENT_SETTING_KEYS
+./api AGENT_STATES
+./api AGENT_STATE_REASONS
+./api ARTIFACT_KINDS
+./api AUTH_ROUTES
+./api AVATAR_BOX
+./api AVATAR_CLOSE_MOST
+./api AVATAR_CLOSE_UNDER
+./api AVATAR_FILL_MOST
+./api AVATAR_PLAIN_UNDER
+./api AVATAR_SETS
+./api AVATAR_SET_1
+./api AVATAR_VEINS
+./api ApiError
+./api CATEGORY_COLORS
+./api CHANGE_NAMES
+./api CLAIM_PATH
+./api CLIENT_POLICY
+./api CLIENT_PRODUCT
+./api CLIENT_RANGE_HEADER
+./api COLOR_NAMES
+./api CONNECT_AS
+./api CONNECT_CODE_ALPHABET
+./api CONNECT_CODE_LENGTH
+./api CONSOLE_AT_LEAST
+./api CONSOLE_LANGUAGES
+./api CONSOLE_RULES
+./api COUNT_LIMIT
+./api DEFAULT_DAY_START
+./api DEFAULT_PACK_ROUND
+./api DEFAULT_PAGE_LIMIT
+./api DEFAULT_PROPOSALS
+./api DEFAULT_TOKEN_DAYS
+./api DIRECTORY_FAILURES
+./api DIRECTORY_STATES
+./api DOCUMENT_PATH
+./api ERASED_AGENT
+./api ERASED_LOGIN
+./api EVENTS_PAGE_LIMIT
+./api EVENT_KINDS
+./api FIRST_SIGN_INS
+./api GLANCE_ROWS
+./api GLYPHS
+./api GOAL_STATES
+./api ICON_GRID
+./api ICON_GROUP_LIST
+./api ICON_NAMES
+./api INVITATION_DAYS
+./api LINK_SOURCES
+./api LIST_LIMIT
+./api MAX_AGENT_CONVERSATIONS_FOLLOWED
+./api MAX_AGENT_ELSEWHERE
+./api MAX_AGENT_FOLLOWED
+./api MAX_AGENT_LENGTH
+./api MAX_AGENT_LISTENED
+./api MAX_AGENT_REPORTS_PER_HOUR
+./api MAX_AGENT_SECRETS
+./api MAX_AGENT_SECRET_BYTES
+./api MAX_AGENT_SECRET_NAME_LENGTH
+./api MAX_AGENT_SESSIONS_PER_HOUR
+./api MAX_AGENT_SETTINGS_LENGTH
+./api MAX_AGENT_STATE_CHANGES_PER_HOUR
+./api MAX_AGENT_WRITERS
+./api MAX_ARTIFACTS_PER_RUN
+./api MAX_AVATAR_PIXELS
+./api MAX_BODY_DIFF_LENGTH
+./api MAX_BODY_DIFF_LINE_LENGTH
+./api MAX_BODY_LENGTH
+./api MAX_CATEGORIES
+./api MAX_CATEGORY_KEY_LENGTH
+./api MAX_CATEGORY_NAME_LENGTH
+./api MAX_COMMENTS_PER_TASK
+./api MAX_COMMENT_MENTIONS
+./api MAX_DECIDERS
+./api MAX_DECISIONS_PER_PROJECT
+./api MAX_DOCUMENTS_PER_PROJECT
+./api MAX_DOCUMENT_LENGTH
+./api MAX_DOCUMENT_PATH_LENGTH
+./api MAX_DOCUMENT_SEGMENT_LENGTH
+./api MAX_ELSEWHERE_NAME_LENGTH
+./api MAX_FILES_PER_COMMENT
+./api MAX_FILES_PER_DECISION
+./api MAX_FILES_PER_DOCUMENT
+./api MAX_FILE_BYTES
+./api MAX_FILE_NAME_LENGTH
+./api MAX_GOALS_PER_PROJECT
+./api MAX_HANDLE_LENGTH
+./api MAX_LANGUAGE_TAG_LENGTH
+./api MAX_LFS_POINTER_BYTES
+./api MAX_LINKS
+./api MAX_LINK_LABEL_LENGTH
+./api MAX_LOGIN_LENGTH
+./api MAX_MESSENGERS
+./api MAX_NOTE_LENGTH
+./api MAX_NOTIFICATIONS_PAGE
+./api MAX_NOTIFICATIONS_READ
+./api MAX_NOTIFICATION_PROJECTS_OFF
+./api MAX_OPTIONS
+./api MAX_OPTION_LABEL_LENGTH
+./api MAX_OWN_RESETS_PER_HOUR
+./api MAX_OWN_WAKES
+./api MAX_OWN_WAKES_PER_HOUR
+./api MAX_OWN_WAKE_DAYS
+./api MAX_PACK_NOTES_OPEN_BY_ONE
+./api MAX_PACK_NOTES_PAGE_LIMIT
+./api MAX_PACK_NOTES_PER_HOUR
+./api MAX_PACK_NOTE_LENGTH
+./api MAX_PACK_NOTE_OUTCOME_LENGTH
+./api MAX_PACK_NOTE_PATH_LENGTH
+./api MAX_PERSON_NAME_LENGTH
+./api MAX_PERSON_TITLE_LENGTH
+./api MAX_PLUGIN_GRANTS
+./api MAX_PLUGIN_SECRET_LENGTH
+./api MAX_PROJECTS_PER_WORKSPACE
+./api MAX_PROJECT_DESCRIPTION_LENGTH
+./api MAX_PROJECT_ICON_BYTES
+./api MAX_PROJECT_KEY_LENGTH
+./api MAX_PROJECT_NAME_LENGTH
+./api MAX_PROJECT_SYMBOL_LENGTH
+./api MAX_PROPOSALS
+./api MAX_QUESTION_LENGTH
+./api MAX_RECORD_COLLECTIONS
+./api MAX_RECORD_FIELDS
+./api MAX_RECORD_FILE_BYTES
+./api MAX_RECORD_ITEMS
+./api MAX_RECORD_ITEM_FILES
+./api MAX_RECORD_KEY_LENGTH
+./api MAX_RECORD_LINE_LENGTH
+./api MAX_RECORD_LINKS
+./api MAX_RECORD_METRICS
+./api MAX_RECORD_METRIC_ROWS
+./api MAX_RECORD_PATH_LENGTH
+./api MAX_RECORD_RATIOS
+./api MAX_RECORD_STATUSES
+./api MAX_RECORD_TEXT_LENGTH
+./api MAX_RECORD_URL_LENGTH
+./api MAX_RECORD_USES
+./api MAX_REPORTS_PER_RUN
+./api MAX_REPORT_BYTES
+./api MAX_REPORT_EVENTS
+./api MAX_REPORT_TEXT_LENGTH
+./api MAX_RULES_LENGTH
+./api MAX_RUNNER_LASTING
+./api MAX_RUNNER_LINE_LENGTH
+./api MAX_RUNNER_OFFERS
+./api MAX_RUNNER_PROGRAM_LENGTH
+./api MAX_RUNNER_SOURCES
+./api MAX_RUNNER_USAGE_WINDOWS
+./api MAX_RUNNER_WAKES_PER_HOUR
+./api MAX_RUNS_PER_TASK
+./api MAX_SEAL_REASON_LENGTH
+./api MAX_SEARCH_LENGTH
+./api MAX_SECRET_APPROVALS
+./api MAX_SECRET_FILE_BYTES
+./api MAX_SECRET_HOST_LENGTH
+./api MAX_SECRET_LENGTH
+./api MAX_SECRET_OFFERS_BY_ONE
+./api MAX_SECRET_OFFERS_KEPT
+./api MAX_SECRET_OFFERS_WAITING
+./api MAX_SECRET_OFFER_NOTE_LENGTH
+./api MAX_SERVICE_PARAMETERS
+./api MAX_SERVICE_VALUE_LENGTH
+./api MAX_SESSIONS_PAGE_LIMIT
+./api MAX_SIGNALS_PAGE_LIMIT
+./api MAX_SIGNAL_ATTACHMENTS
+./api MAX_SIGNAL_KEY_LENGTH
+./api MAX_SIGNAL_LENGTH
+./api MAX_SKILLS_ADDRESS_LENGTH
+./api MAX_STREAMS
+./api MAX_STREAMS_PER_PERSON
+./api MAX_SUMMARY_LENGTH
+./api MAX_TASKS_PER_PROJECT
+./api MAX_TEAMS
+./api MAX_TEAM_KEY_LENGTH
+./api MAX_TEAM_NAME_LENGTH
+./api MAX_TITLE_LENGTH
+./api MAX_TOKENS_PER_PERSON
+./api MAX_TOKEN_DAYS
+./api MAX_TOKEN_NAME_LENGTH
+./api MAX_TRANSCRIPT_ATTACHMENTS
+./api MAX_TRANSCRIPT_BATCH
+./api MAX_TRANSCRIPT_BATCH_BYTES
+./api MAX_TRANSCRIPT_EVENTS_PER_HOUR
+./api MAX_TRANSCRIPT_FACTS
+./api MAX_TRANSCRIPT_FACT_LENGTH
+./api MAX_TRANSCRIPT_FACT_NAME_LENGTH
+./api MAX_TRANSCRIPT_FILES_PER_MINUTE
+./api MAX_TRANSCRIPT_PAGE_LIMIT
+./api MAX_TRANSCRIPT_TEXT_BYTES
+./api MAX_TURNS_PAGE_LIMIT
+./api MAX_URL_LENGTH
+./api MAX_USAGE_WINDOW_NAME_LENGTH
+./api MAX_VERSIONS_PER_DOCUMENT
+./api MAX_WORKERS
+./api MAX_WORKSPACE_LINE_LENGTH
+./api MAX_WRITERS_ASKED
+./api MEMBERSHIP_SOURCES
+./api MIN_HANDLE_LENGTH
+./api MIN_OPTIONS
+./api MOVED_SETTING_KEYS
+./api NOTIFICATIONS_KEPT_DAYS
+./api NOTIFICATIONS_PAGE
+./api NOTIFICATION_DEFAULTS
+./api NOTIFICATION_KINDS
+./api ONBOARDING_KEY
+./api OPEN_GOAL_STATES
+./api OPEN_TASK_STATES
+./api OPTION_KEY_PATTERN
+./api OWN_SETTING_KEYS
+./api OWN_WAKE_KEY
+./api PACK_CONNECT_ENDINGS
+./api PACK_NOTES_PAGE_LIMIT
+./api PACK_NOTE_STATES
+./api PAST_SIGN_INS_LISTED
+./api PEOPLE_VISIBILITIES
+./api PERSONA_NAMES
+./api PERSON_HEADER
+./api PERSON_KINDS
+./api PERSON_ROLES
+./api PERSON_STATUSES
+./api PLUGIN_COMMAND_OUTCOMES
+./api PLUGIN_STATES
+./api PREVIEW_EDGES
+./api PROJECT_COLLECTIONS
+./api PROJECT_ICON_TYPES
+./api PROJECT_ROLES
+./api PROJECT_RULES_TEMPLATE
+./api PROJECT_VISIBILITIES
+./api PROVIDER_KEYS
+./api RECORDS_COLLECTION_FILE
+./api RECORDS_DIR
+./api RECORDS_FILES_DIR
+./api RECORDS_INDEX_FILE
+./api RECORDS_ITEMS_FILE
+./api RECORDS_METRICS_FILE
+./api RECORDS_USES_FILE
+./api RECORD_FIELD_KINDS
+./api RECORD_METRIC_UNITS
+./api RECORD_PREVIEW_KINDS
+./api RECORD_RATIO_FORMS
+./api REPORT_EVENT_KINDS
+./api RESERVED_HANDLES
+./api RESERVED_PROJECT_KEYS
+./api REST_ROUTES
+./api RETURN_TO_PARAM
+./api RULES_LANGUAGE_PLACEHOLDER
+./api RULES_PATH
+./api RULES_SOURCES
+./api RULES_TITLE
+./api RUNNER_LINES
+./api RUNNER_SOURCE
+./api RUNNER_WAKES
+./api RUN_ENDINGS
+./api RUN_STATUSES
+./api SECONDS_AWAY_AT_MOST
+./api SECRET_ACCESSES
+./api SECRET_OFFER_DAYS
+./api SECRET_OFFER_STATES
+./api SERVICE_KINDS
+./api SERVICE_PROVIDERS
+./api SERVICE_ROLES
+./api SESSIONS_PAGE_LIMIT
+./api SESSION_DEVICES
+./api SESSION_ENDS
+./api SESSION_KINDS
+./api SETUP_INSTALL
+./api SIGNALS_PAGE_LIMIT
+./api SIGNAL_KINDS
+./api SIGNAL_SENDERS
+./api SIGNAL_SOURCES
+./api SIGN_IN_ENDS
+./api SIGN_IN_FAILURES
+./api SIGN_IN_PARAM
+./api SIGN_IN_TOLD_DAYS
+./api SKILLS_STATUSES
+./api SUPERVISED_SETTING_KEYS
+./api TASK_FOLLOW_STATES
+./api TASK_KINDS_OF
+./api TASK_PRIORITIES
+./api TASK_STATES
+./api TASK_VERDICTS
+./api TRANSCRIPT_COMPACTED_WORDS
+./api TRANSCRIPT_CONSOLE_DAYS
+./api TRANSCRIPT_INLINE_BYTES
+./api TRANSCRIPT_KINDS
+./api TRANSCRIPT_PAGE_LIMIT
+./api TRANSCRIPT_PICTURE_TYPES
+./api TRANSCRIPT_READ_DAYS
+./api TURNS_PAGE_LIMIT
+./api TURN_ENDS
+./api TURN_OVER_LINES
+./api USAGE_KEPT_MS
+./api USAGE_LIMIT_WINDOW_MS
+./api USAGE_NEAR
+./api USAGE_SAID_TOGETHER_MS
+./api VERSION_HEADER
+./api WAKE_SOURCE_REASONS
+./api WAKE_SOURCE_STATES
+./api WEEK_STARTS
+./api WRITER_HOWS
+./api addedRulesOf
+./api agentAddressOf
+./api agentLabel
+./api agentLoginOf
+./api agentPath
+./api agentReportSchema
+./api agentSettingsSchema
+./api avatarDataUrl
+./api avatarPixels
+./api avatarScanlines
+./api avatarSetOf
+./api categoryPath
+./api changedSettings
+./api checkRecords
+./api clientRange
+./api clientVersionOf
+./api commonRange
+./api compareVersions
+./api connectPath
+./api consoleRange
+./api createClient
+./api decisionFilePath
+./api decisionPath
+./api describeService
+./api deskRemoteOf
+./api documentPathsIn
+./api fillRules
+./api fillTemplate
+./api filledSettings
+./api findIcons
+./api folderOf
+./api foldersAbove
+./api formatRange
+./api formatVersion
+./api guideServicesOf
+./api hasForbiddenCodePoint
+./api hostOfLogin
+./api iconElement
+./api iconPlace
+./api iconStep
+./api inRange
+./api isConnectCode
+./api isDirectoryFailure
+./api isDocumentPath
+./api isDomain
+./api isFolderPath
+./api isHandle
+./api isIconName
+./api isLfsPointer
+./api isLoginAt
+./api isPreviewEdge
+./api isProviderKey
+./api isRecordDay
+./api isRecordFilePath
+./api isRecordLink
+./api isRecordPreviewPath
+./api isSecretHost
+./api isSecretName
+./api isSignInFailure
+./api isWriterId
+./api judgeClient
+./api judgeConsole
+./api languageNameOf
+./api languagesFirst
+./api loginPath
+./api maySetSetting
+./api mentionsKept
+./api messengersOf
+./api messengersProblem
+./api nameOf
+./api namedServicesOf
+./api normalizeConnectCode
+./api notificationKindFor
+./api notificationSettingsOf
+./api notificationWaits
+./api onboardingOf
+./api onboardingTitle
+./api parseRange
+./api parseVersion
+./api personTokensPath
+./api personWorkPath
+./api placesFile
+./api pluginPath
+./api pngFile
+./api previewBytesAtMost
+./api projectColorOf
+./api projectGlyphOf
+./api projectIconPath
+./api projectPath
+./api projectSymbolOf
+./api proposeAgents
+./api readRecords
+./api recordsCollectionSchema
+./api recordsFieldSchema
+./api recordsIndexSchema
+./api recordsItemSchema
+./api recordsItemsSchema
+./api recordsMetricRowSchema
+./api recordsMetricSchema
+./api recordsMetricsSchema
+./api recordsRatioSchema
+./api recordsStatusSchema
+./api recordsUseSchema
+./api recordsUsesSchema
+./api restAgentChoiceSchema
+./api restAgentConversationSchema
+./api restAgentElsewhereSchema
+./api restAgentHoursSchema
+./api restAgentInputSchema
+./api restAgentInvitationMadeSchema
+./api restAgentInvitationSchema
+./api restAgentInvitationStateSchema
+./api restAgentPatchSchema
+./api restAgentProposalSchema
+./api restAgentProposalsSchema
+./api restAgentReportInputSchema
+./api restAgentReportKeptSchema
+./api restAgentRunnerSchema
+./api restAgentSchema
+./api restAgentSecretAccessSchema
+./api restAgentSecretAccessesSchema
+./api restAgentSecretApprovalInputSchema
+./api restAgentSecretApprovalSchema
+./api restAgentSecretApprovalsSchema
+./api restAgentSecretHostInputSchema
+./api restAgentSecretInputSchema
+./api restAgentSecretOfferInputSchema
+./api restAgentSecretOfferSchema
+./api restAgentSecretOfferTakeInputSchema
+./api restAgentSecretOffersSchema
+./api restAgentSecretSchema
+./api restAgentSecretValueSchema
+./api restAgentSecretsSchema
+./api restAgentSessionEndInputSchema
+./api restAgentSessionInputSchema
+./api restAgentSessionSchema
+./api restAgentSessionsSchema
+./api restAgentSettingsInputSchema
+./api restAgentSettingsMovedInputSchema
+./api restAgentSettingsSchema
+./api restAgentSetupSchema
+./api restAgentSignInsSchema
+./api restAgentStateSchema
+./api restAgentTurnSchema
+./api restAgentTurnsSchema
+./api restAgentUsageWindowSchema
+./api restAgentWorkSchema
+./api restAgentsSchema
+./api restAnswerInputSchema
+./api restArchiveTasksInputSchema
+./api restArchivedTasksSchema
+./api restArtifactInputSchema
+./api restArtifactSchema
+./api restAvatarPartsSchema
+./api restBacklinkSchema
+./api restCategoriesSchema
+./api restCategoryInputSchema
+./api restCategoryPatchSchema
+./api restCategorySchema
+./api restChangesSchema
+./api restClaimInputSchema
+./api restClaimSchema
+./api restCommentFileSchema
+./api restCommentInputSchema
+./api restCommentSchema
+./api restCommentsSchema
+./api restConnectInputSchema
+./api restConnectRequestSchema
+./api restConnectionSchema
+./api restDecisionBriefSchema
+./api restDecisionDecidersSchema
+./api restDecisionFileSchema
+./api restDecisionInputSchema
+./api restDecisionOptionSchema
+./api restDecisionPatchSchema
+./api restDecisionSchema
+./api restDecisionsSchema
+./api restDocumentFileSchema
+./api restDocumentInputSchema
+./api restDocumentLinkSchema
+./api restDocumentSchema
+./api restDocumentSummarySchema
+./api restDocumentsSchema
+./api restDrawnPictureSchema
+./api restErasedSchema
+./api restErrorSchema
+./api restEventDataSchema
+./api restEventSchema
+./api restEventsSchema
+./api restFileInputSchema
+./api restFileSchema
+./api restGlanceGoalSchema
+./api restGlanceTaskSchema
+./api restGoalInputSchema
+./api restGoalPatchSchema
+./api restGoalSchema
+./api restGoalsSchema
+./api restHomeSchema
+./api restHomeTileSchema
+./api restListenSchema
+./api restListensInputSchema
+./api restListensSchema
+./api restListingInputSchema
+./api restListingSchema
+./api restManagerSchema
+./api restMePatchSchema
+./api restMeSchema
+./api restMemberDirectoriesSchema
+./api restMemberInputSchema
+./api restMemberPatchSchema
+./api restMemberSchema
+./api restMembersSchema
+./api restMentionSchema
+./api restMyDecisionsSchema
+./api restNotificationSchema
+./api restNotificationSettingsInputSchema
+./api restNotificationSettingsSchema
+./api restNotificationsReadInputSchema
+./api restNotificationsReadSchema
+./api restNotificationsSchema
+./api restOrganizationSchema
+./api restOutsiderEraseInputSchema
+./api restOutsiderErasedSchema
+./api restOwnResetInputSchema
+./api restOwnWakeInputSchema
+./api restOwnWakeRaisedSchema
+./api restOwnWakeSchema
+./api restOwnWakesSchema
+./api restPackConnectSchema
+./api restPackConnectStartedSchema
+./api restPackNoteCloseInputSchema
+./api restPackNoteInputSchema
+./api restPackNoteLeftSchema
+./api restPackNoteSchema
+./api restPackNotesSchema
+./api restPackRefusalSchema
+./api restPackTokenInputSchema
+./api restPastSessionSchema
+./api restPath
+./api restPeopleSchema
+./api restPersonFoundSchema
+./api restPersonPatchSchema
+./api restPersonSchema
+./api restPersonWorkBriefSchema
+./api restPersonWorkSchema
+./api restPlaceSchema
+./api restPluginArgSchema
+./api restPluginCommandInputSchema
+./api restPluginConsentPatchSchema
+./api restPluginDetailSchema
+./api restPluginEnableInputSchema
+./api restPluginEventSchema
+./api restPluginEventsSchema
+./api restPluginFileHandleSchema
+./api restPluginGrantInputSchema
+./api restPluginGrantSchema
+./api restPluginGrantsSchema
+./api restPluginInvocationSchema
+./api restPluginInvokeInputSchema
+./api restPluginJobSchema
+./api restPluginNoticeCloseInputSchema
+./api restPluginNoticeSchema
+./api restPluginOperationSchema
+./api restPluginPageSchema
+./api restPluginPurgeInputSchema
+./api restPluginRecordPageSchema
+./api restPluginRecordReadSchema
+./api restPluginRecordSchema
+./api restPluginRecordVersionSchema
+./api restPluginRecordVersionsSchema
+./api restPluginSchema
+./api restPluginSecretInputSchema
+./api restPluginSecretKeySchema
+./api restPluginSettingSchema
+./api restPluginSettingsPatchSchema
+./api restPluginWidgetSchema
+./api restPluginsSchema
+./api restProjectGlanceSchema
+./api restProjectIconSchema
+./api restProjectInputSchema
+./api restProjectPatchSchema
+./api restProjectRulesSchema
+./api restProjectSchema
+./api restProjectsSchema
+./api restProviderSchema
+./api restReachedDecisionSchema
+./api restReportInputSchema
+./api restReportSchema
+./api restRulesInputSchema
+./api restRulesPluginSchema
+./api restRulesSchema
+./api restRunBriefSchema
+./api restRunBriefsSchema
+./api restRunEndInputSchema
+./api restRunInputSchema
+./api restRunSchema
+./api restRunnerHeartbeatInputSchema
+./api restRunnerHeartbeatSchema
+./api restRunnerWakeSchema
+./api restRunsSchema
+./api restSessionSchema
+./api restSessionsSchema
+./api restSignalInputSchema
+./api restSignalSchema
+./api restSignalsSchema
+./api restSkillBrowseSchema
+./api restSkillCodeSchema
+./api restSkillFileSchema
+./api restSkillFindSchema
+./api restSkillLoadSchema
+./api restSkillRowsSchema
+./api restSkillSchema
+./api restSkillsSchema
+./api restTaskBriefSchema
+./api restTaskBriefsSchema
+./api restTaskChangesSchema
+./api restTaskCountsSchema
+./api restTaskFollowInputSchema
+./api restTaskFollowSchema
+./api restTaskInputSchema
+./api restTaskLinkSchema
+./api restTaskPatchSchema
+./api restTaskSchema
+./api restTasksSchema
+./api restTeamInputSchema
+./api restTeamMemberInputSchema
+./api restTeamPatchSchema
+./api restTeamSchema
+./api restTeamsSchema
+./api restTokenCreatedSchema
+./api restTokenInputSchema
+./api restTokenSchema
+./api restTokensSchema
+./api restTranscriptBatchInputSchema
+./api restTranscriptBatchSchema
+./api restTranscriptEventInputSchema
+./api restTranscriptEventSchema
+./api restTranscriptEventsSchema
+./api restTranscriptFileSchema
+./api restTranscriptSealInputSchema
+./api restTranscriptTextSchema
+./api restTurnSignalSchema
+./api restVerdictInputSchema
+./api restVerdictSchema
+./api restVersionSchema
+./api restVersionSummarySchema
+./api restVersionsSchema
+./api restWorkBriefSchema
+./api restWorkSchema
+./api restWorkspacePackConnectSchema
+./api restWorkspacePatchSchema
+./api restWorkspaceSchema
+./api restWorkspaceServiceSchema
+./api restWorkspaceServicesSchema
+./api restWriterSchema
+./api restWritersInputSchema
+./api restWritersSchema
+./api rollAvatar
+./api rulesPath
+./api rulesWith
+./api saysTurnOver
+./api secretHostOf
+./api secretOfFile
+./api secretOfText
+./api serviceAccountOf
+./api serviceAsKept
+./api serviceAsTyped
+./api serviceNamesOf
+./api serviceProblem
+./api serviceProblemOf
+./api serviceProviderOf
+./api serviceShapeOf
+./api servicesAnswerOf
+./api settingAt
+./api settingWith
+./api setupCommandOf
+./api setupGuideOf
+./api setupGuideText
+./api setupSentenceOf
+./api shownAgent
+./api shownAgentName
+./api signInPath
+./api taskFollowToKeep
+./api taskTold
+./api taskToldByDefault
+./api type AgentReport
+./api type AgentRuns
+./api type AgentSettingKey
+./api type AgentSettings
+./api type AgentState
+./api type AgentStateReason
+./api type ArtifactKind
+./api type AvatarAccent
+./api type AvatarBody
+./api type AvatarColor
+./api type AvatarLayer
+./api type AvatarOutline
+./api type AvatarPoint
+./api type AvatarRamp
+./api type AvatarSet
+./api type AvatarShape
+./api type AvatarSurface
+./api type CategoryColor
+./api type ChangeName
+./api type ChosenNotifications
+./api type ClientJudgement
+./api type ClientOptions
+./api type ClientPolicy
+./api type ClientVerdict
+./api type ClientWrite
+./api type ColorName
+./api type CommentInput
+./api type CommentMention
+./api type ConnectAs
+./api type ConsoleClient
+./api type ConsoleLanguage
+./api type DirectoryFailure
+./api type DirectoryState
+./api type DocumentFilter
+./api type EventFilter
+./api type EventKind
+./api type FetchLike
+./api type FileRead
+./api type FileUpload
+./api type FirstSignIn
+./api type GlyphShape
+./api type GlyphTag
+./api type GoalFilter
+./api type GoalState
+./api type GuideService
+./api type IconGroup
+./api type IconName
+./api type IconSection
+./api type LinkSource
+./api type MembershipSource
+./api type NameableMember
+./api type NamedService
+./api type NotificationKind
+./api type NotificationKinds
+./api type NotificationSettings
+./api type OnboardingInput
+./api type PackClient
+./api type PackConnectEnding
+./api type PackNoteState
+./api type Page
+./api type PeopleVisibility
+./api type PersonKind
+./api type PersonRole
+./api type PersonStatus
+./api type PersonaName
+./api type PluginCommandOutcome
+./api type PluginState
+./api type PreviewEdge
+./api type ProjectClient
+./api type ProjectCollection
+./api type ProjectIconType
+./api type ProjectRole
+./api type ProjectVisibility
+./api type ProposeOptions
+./api type ProviderKey
+./api type RecordsCheck
+./api type RecordsCollection
+./api type RecordsFiles
+./api type RecordsIndex
+./api type RecordsItem
+./api type RecordsMetricRow
+./api type RecordsProblem
+./api type RecordsRead
+./api type RecordsUse
+./api type RestAgent
+./api type RestAgentChoice
+./api type RestAgentConversation
+./api type RestAgentElsewhere
+./api type RestAgentHours
+./api type RestAgentInput
+./api type RestAgentInvitation
+./api type RestAgentInvitationMade
+./api type RestAgentInvitationState
+./api type RestAgentPatch
+./api type RestAgentProposal
+./api type RestAgentProposals
+./api type RestAgentReportInput
+./api type RestAgentReportKept
+./api type RestAgentRunner
+./api type RestAgentSecret
+./api type RestAgentSecretAccess
+./api type RestAgentSecretAccesses
+./api type RestAgentSecretApproval
+./api type RestAgentSecretApprovalInput
+./api type RestAgentSecretApprovals
+./api type RestAgentSecretHostInput
+./api type RestAgentSecretInput
+./api type RestAgentSecretOffer
+./api type RestAgentSecretOfferInput
+./api type RestAgentSecretOfferTakeInput
+./api type RestAgentSecretOffers
+./api type RestAgentSecretValue
+./api type RestAgentSecrets
+./api type RestAgentSession
+./api type RestAgentSessionEndInput
+./api type RestAgentSessionInput
+./api type RestAgentSessions
+./api type RestAgentSettings
+./api type RestAgentSettingsInput
+./api type RestAgentSettingsMovedInput
+./api type RestAgentSetup
+./api type RestAgentSignIns
+./api type RestAgentState
+./api type RestAgentTurn
+./api type RestAgentTurns
+./api type RestAgentUsageWindow
+./api type RestAgentWork
+./api type RestAgents
+./api type RestAnswerInput
+./api type RestArchiveTasksInput
+./api type RestArchivedTasks
+./api type RestArtifact
+./api type RestArtifactInput
+./api type RestAvatarParts
+./api type RestBacklink
+./api type RestCategories
+./api type RestCategory
+./api type RestCategoryInput
+./api type RestCategoryPatch
+./api type RestChanges
+./api type RestClaim
+./api type RestClaimInput
+./api type RestComment
+./api type RestCommentFile
+./api type RestCommentInput
+./api type RestComments
+./api type RestConnectInput
+./api type RestConnectRequest
+./api type RestConnection
+./api type RestDecision
+./api type RestDecisionBrief
+./api type RestDecisionDeciders
+./api type RestDecisionFile
+./api type RestDecisionInput
+./api type RestDecisionOption
+./api type RestDecisionPatch
+./api type RestDecisions
+./api type RestDocument
+./api type RestDocumentFile
+./api type RestDocumentInput
+./api type RestDocumentLink
+./api type RestDocumentSummary
+./api type RestDocuments
+./api type RestDrawnPicture
+./api type RestErased
+./api type RestError
+./api type RestEvent
+./api type RestEventData
+./api type RestEvents
+./api type RestFile
+./api type RestFileInput
+./api type RestGlanceGoal
+./api type RestGlanceTask
+./api type RestGoal
+./api type RestGoalInput
+./api type RestGoalPatch
+./api type RestGoals
+./api type RestHome
+./api type RestHomeTile
+./api type RestListen
+./api type RestListens
+./api type RestListensInput
+./api type RestListing
+./api type RestListingInput
+./api type RestManager
+./api type RestMe
+./api type RestMePatch
+./api type RestMember
+./api type RestMemberDirectories
+./api type RestMemberInput
+./api type RestMemberPatch
+./api type RestMembers
+./api type RestMention
+./api type RestMyDecisions
+./api type RestNotification
+./api type RestNotificationSettings
+./api type RestNotificationSettingsInput
+./api type RestNotifications
+./api type RestNotificationsRead
+./api type RestNotificationsReadInput
+./api type RestOrganization
+./api type RestOutsiderEraseInput
+./api type RestOutsiderErased
+./api type RestOwnResetInput
+./api type RestOwnWake
+./api type RestOwnWakeInput
+./api type RestOwnWakeRaised
+./api type RestOwnWakes
+./api type RestPackConnect
+./api type RestPackConnectStarted
+./api type RestPackNote
+./api type RestPackNoteCloseInput
+./api type RestPackNoteInput
+./api type RestPackNoteLeft
+./api type RestPackNotes
+./api type RestPackRefusal
+./api type RestPackTokenInput
+./api type RestPastSession
+./api type RestPeople
+./api type RestPerson
+./api type RestPersonFound
+./api type RestPersonPatch
+./api type RestPersonWork
+./api type RestPersonWorkBrief
+./api type RestPlace
+./api type RestPlugin
+./api type RestPluginArg
+./api type RestPluginCommandInput
+./api type RestPluginConsentPatch
+./api type RestPluginDetail
+./api type RestPluginEnableInput
+./api type RestPluginEvent
+./api type RestPluginEvents
+./api type RestPluginFileHandle
+./api type RestPluginGrant
+./api type RestPluginGrantInput
+./api type RestPluginGrants
+./api type RestPluginInvocation
+./api type RestPluginInvokeInput
+./api type RestPluginJob
+./api type RestPluginNotice
+./api type RestPluginNoticeCloseInput
+./api type RestPluginOperation
+./api type RestPluginPage
+./api type RestPluginPurgeInput
+./api type RestPluginRecord
+./api type RestPluginRecordPage
+./api type RestPluginRecordRead
+./api type RestPluginRecordVersion
+./api type RestPluginRecordVersions
+./api type RestPluginSecretInput
+./api type RestPluginSecretKey
+./api type RestPluginSetting
+./api type RestPluginSettingsPatch
+./api type RestPluginWidget
+./api type RestPlugins
+./api type RestProject
+./api type RestProjectGlance
+./api type RestProjectIcon
+./api type RestProjectInput
+./api type RestProjectPatch
+./api type RestProjectRules
+./api type RestProjects
+./api type RestProvider
+./api type RestReachedDecision
+./api type RestReport
+./api type RestReportInput
+./api type RestRules
+./api type RestRulesInput
+./api type RestRulesPlugin
+./api type RestRun
+./api type RestRunBrief
+./api type RestRunBriefs
+./api type RestRunEndInput
+./api type RestRunInput
+./api type RestRunnerHeartbeat
+./api type RestRunnerHeartbeatInput
+./api type RestRunnerWake
+./api type RestRuns
+./api type RestSession
+./api type RestSessions
+./api type RestSignal
+./api type RestSignalInput
+./api type RestSignals
+./api type RestSkill
+./api type RestSkillBrowse
+./api type RestSkillCode
+./api type RestSkillFile
+./api type RestSkillFind
+./api type RestSkillLoad
+./api type RestSkillRows
+./api type RestSkills
+./api type RestTask
+./api type RestTaskBrief
+./api type RestTaskBriefs
+./api type RestTaskChanges
+./api type RestTaskCounts
+./api type RestTaskFollow
+./api type RestTaskFollowInput
+./api type RestTaskInput
+./api type RestTaskLink
+./api type RestTaskPatch
+./api type RestTasks
+./api type RestTeam
+./api type RestTeamInput
+./api type RestTeamMemberInput
+./api type RestTeamPatch
+./api type RestTeams
+./api type RestToken
+./api type RestTokenCreated
+./api type RestTokenInput
+./api type RestTokens
+./api type RestTranscriptBatch
+./api type RestTranscriptBatchInput
+./api type RestTranscriptEvent
+./api type RestTranscriptEventInput
+./api type RestTranscriptEvents
+./api type RestTranscriptFile
+./api type RestTranscriptSealInput
+./api type RestTranscriptText
+./api type RestTurnSignal
+./api type RestVerdict
+./api type RestVerdictInput
+./api type RestVersion
+./api type RestVersionSummary
+./api type RestVersions
+./api type RestWork
+./api type RestWorkBrief
+./api type RestWorkspace
+./api type RestWorkspacePackConnect
+./api type RestWorkspacePatch
+./api type RestWorkspaceService
+./api type RestWorkspaceServices
+./api type RestWriter
+./api type RestWriters
+./api type RestWritersInput
+./api type RulesSource
+./api type RunEnding
+./api type RunFilter
+./api type RunStatus
+./api type RunnerLine
+./api type RunnerWake
+./api type SecretAccess
+./api type SecretFileRefusal
+./api type SecretOfferState
+./api type ServiceContext
+./api type ServiceItem
+./api type ServiceNames
+./api type ServiceProblem
+./api type ServiceProvider
+./api type ServiceRole
+./api type SessionDevice
+./api type SessionEnd
+./api type SessionKind
+./api type SetupGuide
+./api type SetupGuideSection
+./api type SetupGuideStep
+./api type SetupRole
+./api type SignInEnd
+./api type SignInFailure
+./api type SignalKind
+./api type SignalSender
+./api type SignalSource
+./api type SkillsStatus
+./api type TaskFilter
+./api type TaskFollowState
+./api type TaskPriority
+./api type TaskState
+./api type TaskVerdict
+./api type Through
+./api type TranscriptKind
+./api type TranscriptPictureType
+./api type TurnEnd
+./api type TurnWaker
+./api type UsageReading
+./api type Version
+./api type VersionRange
+./api type WakePart
+./api type WakeSourceReason
+./api type WakeSourceState
+./api type WeekStart
+./api unseenSince
+./api usageDrawnOn
+./api usageLimitWindow
+./api usageNear
+./api usageSaidTogether
+./api usageStanding
+./api usageWindowName
+./api usageWindowOf
+./api usedHundredths
+./api userAgentOf
+./api wakePartsOf
+./api wakeTextOf
+./api wakerOfSource
+
+entry ./plugin
+./plugin ANSWER_PATH
+./plugin ARG_TYPES
+./plugin CAPABILITY_WORDS
+./plugin CONSOLE_REFUSALS
+./plugin CURRENT_PLUGIN_API
+./plugin DEFAULT_PLUGIN_MEMORY_MB
+./plugin FORBIDDEN_BUILTINS
+./plugin MAX_MESSENGER_ACCOUNTS
+./plugin MAX_MESSENGER_ID_LENGTH
+./plugin MAX_NOTICE_ITEMS
+./plugin MAX_NOTICE_ITEM_LENGTH
+./plugin MAX_NOTICE_OCCASION_LENGTH
+./plugin MAX_NOTICE_PEOPLE
+./plugin MAX_NOTICE_VALUES
+./plugin MAX_NOTICE_VALUE_LENGTH
+./plugin MAX_PLUGIN_ABOUT_LENGTH
+./plugin MAX_PLUGIN_AGENT_NOTE_LENGTH
+./plugin MAX_PLUGIN_ARGV_WORDS
+./plugin MAX_PLUGIN_ARGV_WORD_LENGTH
+./plugin MAX_PLUGIN_CAPABILITIES
+./plugin MAX_PLUGIN_COLLECTIONS
+./plugin MAX_PLUGIN_COMMAND_FILES
+./plugin MAX_PLUGIN_DESCRIPTION_LENGTH
+./plugin MAX_PLUGIN_ENDPOINTS
+./plugin MAX_PLUGIN_ENDPOINT_BODY_BYTES
+./plugin MAX_PLUGIN_EVENT_BYTES
+./plugin MAX_PLUGIN_GRANTS_ASKED
+./plugin MAX_PLUGIN_INDEXES
+./plugin MAX_PLUGIN_KEY_LENGTH
+./plugin MAX_PLUGIN_MESSAGE_BYTES
+./plugin MAX_PLUGIN_NAME_LENGTH
+./plugin MAX_PLUGIN_NOTICES
+./plugin MAX_PLUGIN_OPERATIONS
+./plugin MAX_PLUGIN_OPTIONS
+./plugin MAX_PLUGIN_OUTBOUND_BYTES
+./plugin MAX_PLUGIN_PAGES
+./plugin MAX_PLUGIN_RECORDS
+./plugin MAX_PLUGIN_RECORD_BYTES
+./plugin MAX_PLUGIN_RECORD_VERSIONS
+./plugin MAX_PLUGIN_RETENTION_DAYS
+./plugin MAX_PLUGIN_ROLES
+./plugin MAX_PLUGIN_SECRET_KEYS
+./plugin MAX_PLUGIN_SETTINGS
+./plugin MAX_PLUGIN_SETTING_GROUPS
+./plugin MAX_PLUGIN_SQL_ROWS
+./plugin MAX_PLUGIN_WIDGETS
+./plugin MIN_PLUGIN_JOB_INTERVAL_MS
+./plugin OUTBOUND_WEBRTC
+./plugin PLUGIN_API_MAJORS
+./plugin PLUGIN_BOARD_NEEDS
+./plugin PLUGIN_CAPABILITIES
+./plugin PLUGIN_CAPABILITY_PREFIXES
+./plugin PLUGIN_COLOR_PATTERN
+./plugin PLUGIN_COMMAND_MS
+./plugin PLUGIN_ENDPOINT_MS
+./plugin PLUGIN_EVENTS_KEPT
+./plugin PLUGIN_EVENT_DAYS
+./plugin PLUGIN_GLYPH_PATTERN
+./plugin PLUGIN_HOOK_MS
+./plugin PLUGIN_HOOK_RETRIES
+./plugin PLUGIN_JOB_MS
+./plugin PLUGIN_KEY_PATTERN
+./plugin PLUGIN_LIFECYCLE_MS
+./plugin PLUGIN_LIST_LIMIT
+./plugin PLUGIN_LOG_LINES_PER_MINUTE
+./plugin PLUGIN_MENU_GROUPS
+./plugin PLUGIN_NOTICE_AUDIENCES
+./plugin PLUGIN_NOTICE_TONES
+./plugin PLUGIN_OUTBOUND_MS
+./plugin PLUGIN_OUTBOUND_PER_MINUTE
+./plugin PLUGIN_OWN_REFUSAL_STATUS
+./plugin PLUGIN_PAGE_LEVELS
+./plugin PLUGIN_QUERY_MS
+./plugin PLUGIN_REFUSALS
+./plugin PLUGIN_SECRET_KEY_PATTERN
+./plugin PLUGIN_SETTING_TYPES
+./plugin PLUGIN_SQL_CONNECTIONS
+./plugin PLUGIN_SQL_STATEMENT_MS
+./plugin PLUGIN_WEBHOOKS_PER_MINUTE
+./plugin PLUGIN_WIDGET_PLACES
+./plugin PLUGIN_WIDGET_SIZES
+./plugin PLUGIN_WIDGET_SIZE_CELLS
+./plugin PLUGIN_WIDGET_SIZE_NAMES
+./plugin PREVIEW_EDGES
+./plugin PluginDefinitionError
+./plugin PluginError
+./plugin PluginRefusal
+./plugin REMOVED_GLOBALS
+./plugin RESERVED_COMMAND_NAMES
+./plugin RESERVED_PAGE_KEYS
+./plugin RESERVED_PLUGIN_KEYS
+./plugin SETTING_KEY_PATTERN
+./plugin TIME_OF_DAY
+./plugin WITHHELD_MARK
+./plugin WITHHOLD_PER_REQUEST
+./plugin arg
+./plugin argProblem
+./plugin argUsage
+./plugin argValueFromWord
+./plugin argsProblem
+./plugin asObject
+./plugin asSubject
+./plugin asTopic
+./plugin asWay
+./plugin capabilitiesAsked
+./plugin capabilityWords
+./plugin compareTriples
+./plugin defineCollection
+./plugin defineCommand
+./plugin defineEndpoint
+./plugin definePlugin
+./plugin defineQuery
+./plugin describePlugin
+./plugin descriptionProblems
+./plugin durationMs
+./plugin forbiddenImportsIn
+./plugin forbiddingResolve
+./plugin formatTriple
+./plugin hardenThread
+./plugin isCalendarDay
+./plugin isForbiddenBuiltin
+./plugin isPluginCapability
+./plugin isPluginDefinition
+./plugin isPluginError
+./plugin isPluginKey
+./plugin isPluginRefusal
+./plugin isPluginSecretKey
+./plugin isPreviewEdge
+./plugin isQueryFile
+./plugin legacyWidgetSize
+./plugin lineRangeFrom
+./plugin localizedText
+./plugin markAnswerPath
+./plugin noticeTextWith
+./plugin noticeValueOf
+./plugin noticeValuesIn
+./plugin outboundAllows
+./plugin ownRefusalCode
+./plugin parseArgv
+./plugin parseLooseVersion
+./plugin parsePluginManifest
+./plugin placesFile
+./plugin pluginManifestSchema
+./plugin previewBytesAtMost
+./plugin readAnswerPath
+./plugin removedGlobalsIn
+./plugin satisfiesRange
+./plugin type ApiDefinition
+./plugin type ArgDefinition
+./plugin type ArgDefinitions
+./plugin type ArgDescription
+./plugin type ArgType
+./plugin type ArgValue
+./plugin type ArgsOf
+./plugin type CapabilityWords
+./plugin type CollectionDescription
+./plugin type CollectionInput
+./plugin type CommandDefinition
+./plugin type CommandInput
+./plugin type CommandResult
+./plugin type ConsoleRefusalCode
+./plugin type EndpointAuth
+./plugin type EndpointDefinition
+./plugin type EndpointDescription
+./plugin type EndpointInput
+./plugin type HardenedThread
+./plugin type HookHandler
+./plugin type JobDefinition
+./plugin type Lifecycle
+./plugin type Localized
+./plugin type ManifestParse
+./plugin type OperationDescription
+./plugin type ParsedArgv
+./plugin type PluginBoard
+./plugin type PluginBoardNeeds
+./plugin type PluginCapability
+./plugin type PluginDefinition
+./plugin type PluginDescription
+./plugin type PluginFileHandle
+./plugin type PluginManifest
+./plugin type PluginMenu
+./plugin type PluginMenuGroup
+./plugin type PluginNotice
+./plugin type PluginNoticeAudience
+./plugin type PluginNoticeTone
+./plugin type PluginPage
+./plugin type PluginPageLevel
+./plugin type PluginParts
+./plugin type PluginPersonRef
+./plugin type PluginProjectRef
+./plugin type PluginRefusalCode
+./plugin type PluginRole
+./plugin type PluginSetting
+./plugin type PluginSettingGroup
+./plugin type PluginSettingType
+./plugin type PluginWidget
+./plugin type PluginWidgetPlace
+./plugin type PluginWidgetSize
+./plugin type PluginWidgetSizeName
+./plugin type PreviewEdge
+./plugin type QueryDefinition
+./plugin type QueryFile
+./plugin type QueryInput
+./plugin type Triple
+./plugin type UpgradeDefinition
+./plugin type WithheldAnswer
+./plugin validateWithhold
+./plugin versionOfDependency
+./plugin widgetSizesOf
+./plugin withholdAnswer
+./plugin withinConsent
+./plugin z
+
+entry ./plugin/web
+./plugin/web BRIDGE_EVENT_KINDS
+./plugin/web BRIDGE_METHODS
+./plugin/web MAX_BRIDGE_PATH_LENGTH
+./plugin/web MAX_BRIDGE_TITLE_LENGTH
+./plugin/web PLUGIN_BRIDGE_VERSION
+./plugin/web PluginBridgeError
+./plugin/web applyTheme
+./plugin/web asObject
+./plugin/web asSubject
+./plugin/web asTopic
+./plugin/web asWay
+./plugin/web connect
+./plugin/web isBridgePath
+./plugin/web isBridgeToFrame
+./plugin/web isBridgeToPage
+./plugin/web type BridgeCommandResult
+./plugin/web type BridgeError
+./plugin/web type BridgeEventKind
+./plugin/web type BridgeFile
+./plugin/web type BridgeInit
+./plugin/web type BridgeMethod
+./plugin/web type BridgePerson
+./plugin/web type BridgeToFrame
+./plugin/web type BridgeToPage
+./plugin/web type ConnectOptions
+./plugin/web type FrameDocument
+./plugin/web type FrameMessageEvent
+./plugin/web type FrameRecordsQuery
+./plugin/web type FrameWindow
+./plugin/web type LinkTarget
+./plugin/web type PersonPicture
+./plugin/web type PluginFrame
+./plugin/web type PluginFrameContext
+./plugin/web type PluginRecord
+./plugin/web type RecordPage
+./plugin/web type RecordVersion
+
+entry ./plugin/web/react
+./plugin/web/react sharedConnection
+./plugin/web/react type PluginFrame
+./plugin/web/react type PluginFrameContext
+./plugin/web/react type UsePlugin
+./plugin/web/react usePlugin
+
+entry ./plugin/build
+./plugin/build NOTICES_FILE
+./plugin/build type BundleMetafile
+./plugin/build writeNotices
+
+entry ./plugin/testing
+./plugin/testing createTestContext
+./plugin/testing type LoggedLine
+./plugin/testing type TestConsoleOptions
+./plugin/testing type TestContext
+./plugin/testing type TestContextOptions
