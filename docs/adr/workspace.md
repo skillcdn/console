@@ -19,15 +19,15 @@ Spec: [rest/people-and-teams.md](../specs/rest/people-and-teams.md), "`GET /api/
 ## ADR-0352: An administrator erases a member who is out: what says who they were goes, what they wrote stays
 
 A member taken out is erased by an administrator, for good.
-Their row stays as an anchor, marked erased and holding nothing that says who they were, and everything they wrote stays under it, called a removed member in each reader's words.
-What was kept for them goes, and an agent account's secrets, signals, machines and transcript with it, which amends ADR-0086: a session at a time, so that every other session's chain still verifies, by the request and then by the worker until none is left.
-What the console itself wrote of them names nobody afterwards: the feed's lines, rewritten this once, what it told other accounts, and the name of the agent they acted through.
-An event says whom it is about by id, in its data beside the login, and is rewritten by that; a line with no id is rewritten by the login only while no other member carries it.
-What writes for a member asks again whether they are in, under a lock on their row, so that nothing is written for them once they are erased.
+Their row stays as an anchor that says nothing of who they were, and what they wrote stays under it, by a removed member in each reader's words.
+What was kept for them goes, and an agent account's secrets, signals, machines and transcript with it, which amends ADR-0086: whole sessions, so that every other one's chain still verifies.
+What the console itself wrote names nobody afterwards: the feed's lines, rewritten this once, what it told other accounts, and the agent they acted through.
+An erasure is a job of short steps, each its own transaction, that can always be asked again and always gets further: the first marks the member and keeps their names for the steps alone, the request goes on for seconds and the worker until all is done, and nobody else waits.
+A name goes by the id beside it, a run's agent by whose run it was; by its text only while no other member carries it, or else it stays and the answer says so.
+What writes for a member asks again whether they are in, under a lock on their row.
 A member who is in is refused, since taking out is where the last person who administers is kept; nobody erases themselves or whoever supervises them.
-The same account signing in again is a stranger, let in by whatever lets anyone in.
-Why: people from outside the organization come in and ask to be forgotten, and what they wrote is the team's work, which would lose its thread with its author's row; a login is the provider's to give again, so only an id says whose a line is.
-Rejected: deleting the row, which every task and comment refers to; erasing a member who is in, in one act, an easier mistake than two; searching texts for their name, which finds some and promises all; a column for whom an event is about, since one line names several members; an advisory lock against the writers, which any role of the database may take.
+Why: people from outside come in and ask to be forgotten, and what they wrote is the team's work; a login is the provider's to give again, so only an id says whose a line is.
+Rejected: deleting the row, which every task and comment refers to; erasing a member who is in, an easier mistake than two acts; searching texts for a name, which finds some and promises all; one transaction over all of it, which holds up sign-ins and ends at a timeout; an advisory lock, which any role of the database may take.
 Spec: [rest/erasing-a-member.md](../specs/rest/erasing-a-member.md), "`POST /api/v1/people/<id>/erase`".
 
 ## ADR-0353: An erased account's handle stays taken by its digest, and a plugin that hears the console is told of every erasure

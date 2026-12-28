@@ -49,6 +49,10 @@ import {
   workspaces,
 } from "./db/schema.js";
 import { apiOf, bearer, boardOf, errorOf, wakesOf } from "./testing/api.js";
+import {
+  columnsSaying as columnsSayingIn,
+  rowsNaming as rowsNamingIn,
+} from "./testing/everything.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { tinyPng } from "./testing/picture-bytes.js";
 
@@ -145,104 +149,13 @@ const letGo = async (as: string, id: string) => {
 
 // ---- The search --------------------------------------------------------------------------
 
-/** A month's table of the transcript under its parent's name: `events_2031_04` is `events`. */
-const tableOf = (name: string): string => name.replace(/_[0-9]{4}_[0-9]{2}$/, "");
-
-/** Every column of the console's own tables, of the board's schema and the transcript's, with its type. */
-async function columnsOfEverything(): Promise<
-  { schema: string; table: string; column: string; type: string }[]
-> {
-  const found = await db().execute<{ schema: string; table: string; column: string; type: string }>(
-    sql`
-    select n.nspname as schema, c.relname as "table", a.attname as "column",
-           format_type(a.atttypid, a.atttypmod) as type
-    from pg_attribute a
-    join pg_class c on c.oid = a.attrelid
-    join pg_namespace n on n.oid = c.relnamespace
-    where n.nspname in ('public', 'transcript') and c.relkind = 'r'
-      and a.attnum > 0 and not a.attisdropped
-    order by 1, 2, a.attnum`,
-  );
-  return found.rows;
-}
-
 /** A test that fills every table, or reads every column of every table, has longer than the others. */
 const LONG = 120_000;
 
-/** The same columns, a table at a time: a search asks each table once. */
-async function tablesOfEverything(): Promise<
-  { schema: string; table: string; columns: { column: string; type: string }[] }[]
-> {
-  const tables = new Map<
-    string,
-    { schema: string; table: string; columns: { column: string; type: string }[] }
-  >();
-  for (const { schema, table, column, type } of await columnsOfEverything()) {
-    const key = `${schema}.${table}`;
-    const one = tables.get(key) ?? { schema, table, columns: [] };
-    one.columns.push({ column, type });
-    tables.set(key, one);
-  }
-  return [...tables.values()];
-}
-
-/** How many rows name the id, by the column that names it: `public.comments.author_id`. */
-async function rowsNaming(id: string): Promise<Map<string, number>> {
-  const counts = new Map<string, number>();
-  for (const { schema, table, columns } of await tablesOfEverything()) {
-    const ids = columns.filter(({ type }) => type === "uuid");
-    if (ids.length === 0) {
-      continue;
-    }
-    const counted = await db().execute<Record<string, number>>(
-      sql`select ${sql.join(
-        ids.map(
-          ({ column }, at) =>
-            sql`(count(*) filter (where ${sql.identifier(column)} = ${id}::uuid))::int as ${sql.identifier(`c${at}`)}`,
-        ),
-        sql`, `,
-      )} from ${sql.identifier(schema)}.${sql.identifier(table)}`,
-    );
-    ids.forEach(({ column }, at) => {
-      const rows = counted.rows[0]?.[`c${at}`] ?? 0;
-      if (rows > 0) {
-        const key = `${schema}.${tableOf(table)}.${column}`;
-        counts.set(key, (counts.get(key) ?? 0) + rows);
-      }
-    });
-  }
-  return counts;
-}
-
-/** The columns that hold any of the words, whatever their case, as `public.events.data: <word>`: text, JSON and lists alike, read as text. */
-async function columnsSaying(words: readonly string[]): Promise<string[]> {
-  const found: string[] = [];
-  for (const { schema, table, columns } of await tablesOfEverything()) {
-    const cells = columns
-      .filter(({ type }) => type !== "bytea" && type !== "tsvector")
-      .flatMap(({ column }, at) =>
-        words.map((word, nth) => ({ column, word, as: `c${at}_${nth}` })),
-      );
-    if (cells.length === 0) {
-      continue;
-    }
-    const said = await db().execute<Record<string, boolean>>(
-      sql`select ${sql.join(
-        cells.map(
-          ({ column, word, as }) =>
-            sql`coalesce(bool_or(position(lower(${word}) in lower(${sql.identifier(column)}::text)) > 0), false) as ${sql.identifier(as)}`,
-        ),
-        sql`, `,
-      )} from ${sql.identifier(schema)}.${sql.identifier(table)}`,
-    );
-    for (const { column, word, as } of cells) {
-      if (said.rows[0]?.[as] === true) {
-        found.push(`${schema}.${tableOf(table)}.${column}: ${word}`);
-      }
-    }
-  }
-  return found;
-}
+/** How many rows name the id, by the column that names it. */
+const rowsNaming = (id: string) => rowsNamingIn(h.database, id);
+/** The columns that hold any of the words. */
+const columnsSaying = (words: readonly string[]) => columnsSayingIn(h.database, words);
 
 /** The columns that refer to a member by the database's own word, `references people`, and the transcript's, which refers to nothing. */
 async function columnsOfMembers(): Promise<string[]> {
@@ -340,6 +253,9 @@ const GOES = [
   "transcript.files.person_id",
 ] as const;
 
+/** What names a member for as long as their erasure settles, and says no name of theirs by then: `erasure-edges.int.test.ts` sees it go. */
+const SETTLES = ["public.erasures.person_id"] as const;
+
 /** The columns that name a member without the database's word for it, found by the search alone. */
 const UNDECLARED = [
   "public.agent_secret_approvals.person_id",
@@ -376,7 +292,9 @@ describe("what the search goes by", () => {
     // A new column that refers to a member is named here until the erasure knows it: add it to
     // what stays or to what goes, and where it goes, to `erasePerson` and to what is filled
     // below. One that is no more is taken out of the lists.
-    const known = [...STAYS, ...GOES].filter((key) => key !== "public.people.id").sort();
+    const known = [...STAYS, ...GOES, ...SETTLES]
+      .filter((key) => key !== "public.people.id")
+      .sort();
     expect(await columnsOfMembers()).toEqual(known);
   });
 });

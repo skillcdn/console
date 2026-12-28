@@ -6,11 +6,12 @@ import {
   count,
   desc,
   eq,
+  getTableName,
   gt,
   inArray,
-  isNotNull,
   isNull,
   lt,
+  lte,
   ne,
   notInArray,
   or,
@@ -18,7 +19,7 @@ import {
   sql,
 } from "drizzle-orm";
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
-import { type BlobStore, isMonth } from "../../ports/blob-store.js";
+import { type BlobStore, BlobStoreError, isMonth } from "../../ports/blob-store.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import {
   agentAccounts,
@@ -40,6 +41,8 @@ import {
   documentFiles,
   documents,
   documentVersions,
+  type ErasureStep,
+  erasures,
   events,
   goals,
   listings,
@@ -65,36 +68,43 @@ import {
   workspacePackConnects,
   workspaces,
 } from "../schema.js";
+import { settledEnd } from "./event-order.js";
 import { type Actor, recordEvent } from "./events.js";
 import { forgetDirectoryGrantOf } from "./member-directories.js";
 import { lockedPerson, PersonError, type PersonRecord, personColumns, toPerson } from "./people.js";
+import { TAKEN_OVER } from "./runs.js";
 
 // Erasing a member (ADR-0352, ADR-0353): what says who they were goes, and what they wrote
-// stays, attributed to the row that is left. Two steps, each safe to run again: the member's
-// row and everything kept for them, in one transaction with the event; then what is finished
-// after it, for an agent account its transcript, a session at a time, since its bytes may lie in
-// a store that is not the database. The second step is the request's to begin and the worker's
-// to end: nothing of it waits for anyone to ask again.
+// stays, attributed to the row that is left. An erasure is a job of short steps, each a
+// transaction of its own, that can always be asked again and always gets further. The first is
+// `erasePerson`: from its commit on the member is erased, whatever becomes of the rest. The rest
+// is `goOnWithErasure`, for as long as its caller has time: the request that erased them for a
+// few seconds, then the worker. How far it is stands in the row of `erasures`, and nothing of it
+// waits for anyone to ask again.
 
 /** What an erased agent account's handle is kept as, so that the handle stays taken (ADR-0353). */
 export const handleDigest = (handle: string): string =>
   createHash("sha256").update(handle).digest("hex");
 
-/** How many lines of the feed one statement of the rewriting reads, so that none runs long however long the feed is. */
-const FEED_WINDOW = 50_000;
-
 /**
- * For how long after an erasure whatever a request under way wrote for the member is looked
- * for again: longer than any request lasts.
+ * How long after an erasure the lines written since are read, and what is kept for the member
+ * looked for once more: longer than any request lasts that was under way meanwhile.
  */
-export const ERASURE_SETTLES_MS = 86_400_000;
+export const ERASURE_SETTLES_MS = 3_600_000;
 
-/**
- * How far before the line `person.erased` a line may stand that was written while the erasure
- * ran and was not there yet when the erasure read the feed: lines are numbered when they are
- * written, and seen when their transaction ends.
- */
-const FEED_TAIL = 1000;
+/** How much one step of an erasure takes on, so that none runs long however much there is; a test makes them small. */
+export interface ErasureSizes {
+  /** Lines of the feed read by one transaction. */
+  readonly lines: number;
+  /** Rows of any other table read, rewritten or removed by one. */
+  readonly rows: number;
+  /** Long texts and pictures looked up in a month of the transcript at once. */
+  readonly found: number;
+  /** Of those, removed from the store side by side, and then let go by one transaction. */
+  readonly removed: number;
+}
+
+const SIZES: ErasureSizes = { lines: 20_000, rows: 5000, found: 1000, removed: 8 };
 
 /**
  * Every column that keeps the name of the agent an act came through, beside the column that
@@ -135,19 +145,45 @@ export interface ErasedPerson {
   readonly now: boolean;
 }
 
+/** Whether the database ended a transaction over a lock: a deadlock it broke, or a lock not had for as long as the pool waits. */
+function metALock(error: unknown): boolean {
+  for (let at: unknown = error, depth = 0; depth < 4; depth += 1) {
+    if (typeof at !== "object" || at === null) {
+      return false;
+    }
+    if ("code" in at && (at.code === "40P01" || at.code === "55P03")) {
+      return true;
+    }
+    at = "cause" in at ? at.cause : undefined;
+  }
+  return false;
+}
+
 /**
- * What is kept for a member, a table at a time: rows that would go with the row itself. Safe
- * to run again, which is how what a request under way wrote for them meanwhile goes too.
- * Answers the agent accounts whose word of a writer went with it.
+ * Runs a transaction of the erasure, and once more where it met another over a lock: that one is
+ * through by then. Not after the signal, where there is one: whoever stops waits for one try.
+ */
+async function onceAgain<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (!metALock(error) || signal?.aborted === true) {
+      throw error;
+    }
+    return await work();
+  }
+}
+
+/**
+ * What is kept for a member, a table at a time: rows that would go with the row itself, and few
+ * enough of each for one transaction (`KEPT_IN_NUMBERS` is the rest). Safe to run again, which is
+ * how what a request under way wrote for them meanwhile goes too. Answers the agent accounts
+ * whose word of a writer went with it.
  */
 async function forgetKept(tx: Transaction, personId: string): Promise<string[]> {
   await tx.delete(sessions).where(eq(sessions.personId, personId));
   await tx.delete(tokens).where(eq(tokens.personId, personId));
   await tx.delete(connectRequests).where(eq(connectRequests.approvedById, personId));
-  await tx
-    .delete(notifications)
-    .where(or(eq(notifications.personId, personId), eq(notifications.aboutId, personId)));
-  await tx.delete(taskFollows).where(eq(taskFollows.personId, personId));
   await tx.delete(projectMembers).where(eq(projectMembers.personId, personId));
   await tx.delete(teamMembers).where(eq(teamMembers.personId, personId));
   // How an agent account of the workspace took them as a writer at a messenger (ADR-0355): its
@@ -166,14 +202,12 @@ async function forgetKept(tx: Transaction, personId: string): Promise<string[]> 
   await tx.delete(packConnects).where(eq(packConnects.startedById, personId));
   await tx.delete(workspacePackConnects).where(eq(workspacePackConnects.startedById, personId));
   await tx.delete(pluginGrants).where(eq(pluginGrants.personId, personId));
-  await tx.delete(pluginNotices).where(eq(pluginNotices.personId, personId));
   await tx.delete(pluginUploads).where(eq(pluginUploads.personId, personId));
   await tx.delete(listings).where(eq(listings.personId, personId));
-  // An agent account's own: its runner and where it runs, what woke it, what it was told,
-  // what it holds elsewhere, its secrets with their record and what was offered to it.
+  // An agent account's own: its runner and where it runs, what woke it, what it holds
+  // elsewhere, its secrets and what was offered to it.
   await tx.delete(agentRunners).where(eq(agentRunners.personId, personId));
   await tx.delete(agentWakes).where(eq(agentWakes.personId, personId));
-  await tx.delete(agentSignals).where(eq(agentSignals.personId, personId));
   await tx.delete(agentReports).where(eq(agentReports.personId, personId));
   await tx.delete(agentInvitations).where(eq(agentInvitations.personId, personId));
   await tx.delete(agentAccounts).where(eq(agentAccounts.personId, personId));
@@ -183,10 +217,22 @@ async function forgetKept(tx: Transaction, personId: string): Promise<string[]> 
   // And what it was set to run with: the names of its secrets and of what its provider keeps for it.
   await tx.delete(agentSettings).where(eq(agentSettings.personId, personId));
   await tx.delete(agentSecretOffers).where(eq(agentSecretOffers.personId, personId));
-  await tx.delete(agentSecretAccesses).where(eq(agentSecretAccesses.personId, personId));
   await tx.delete(agentSecrets).where(eq(agentSecrets.personId, personId));
   return [...new Set(heard.rows.map((row) => row.person_id))];
 }
+
+/**
+ * What is kept for a member in any number: what they were told and what they follow, and for an
+ * agent account what it was sent and the record of its secrets. No page shows it once they are
+ * erased, so it is removed after them, so many rows a transaction.
+ */
+const KEPT_IN_NUMBERS: readonly (readonly [PgTable, (personId: string) => SQL | undefined])[] = [
+  [notifications, (id) => or(eq(notifications.personId, id), eq(notifications.aboutId, id))],
+  [taskFollows, (id) => eq(taskFollows.personId, id)],
+  [pluginNotices, (id) => eq(pluginNotices.personId, id)],
+  [agentSignals, (id) => eq(agentSignals.personId, id)],
+  [agentSecretAccesses, (id) => eq(agentSecretAccesses.personId, id)],
+];
 
 /** A column by the name the database has it under, which is the schema's in snake case. */
 const columnOf = (column: AnyPgColumn): ReturnType<typeof sql.identifier> =>
@@ -198,101 +244,146 @@ const literally = (name: string): string => name.replace(/[.*+?^${}()|[\]\\]/g, 
 /** A name as the console's own messages write it after `@`: without spaces or brackets. */
 const spoken = (name: string): string => name.replaceAll(/[\s[\]]+/g, "");
 
+/** An erasure as its row has it, for the step that holds it. */
+type Erasure = typeof erasures.$inferSelect;
+/** Where a step leaves its erasure. */
+type Moved = Partial<Pick<Erasure, "step" | "feedAt" | "reached" | "login" | "handle">>;
+
+/** What the member was called by, told apart by whether the name is read as theirs or another member carries it too. */
+function namesOf(at: Erasure): { readonly theirs: string[]; readonly shared: string[] } {
+  const names: { readonly name: string | null; readonly shared: boolean }[] = [
+    { name: at.login, shared: at.loginShared },
+    { name: at.handle, shared: at.handleShared },
+  ];
+  const of = (shared: boolean): string[] =>
+    names.flatMap((one) => (one.name !== null && one.shared === shared ? [one.name] : []));
+  return { theirs: of(false), shared: of(true) };
+}
+
+/** Notes on the member's row that words of the console's were left, where `found` finds any: what the erasure answers from then on. */
+async function noteLeft(tx: Transaction, at: Erasure, found: SQL): Promise<void> {
+  await tx.execute(sql`
+    update ${people} set erased_feed_left = true
+    where id = ${at.personId}::uuid and erased_feed_left is null and exists (${found})`);
+}
+
+/** The order of an account's signals from its beginning, before any. */
+const NO_SIGNAL = "00000000-0000-0000-0000-000000000000/0";
+
 /**
  * What the console itself wrote to other accounts about the member (ADR-0352): a secret they
  * offered, put in a store or took out, a sign-in they approved, an account that reports to the
  * reader and failed or whose sign-in ends, what they did on the board. Those are the console's
  * words and no member's (a signal of the `board` or of the `console`, whoever's act it tells
  * of), so what they call the member by goes: `@login` and `@handle` as whole words in the text,
- * and for a message about the account itself, which says its handle bare too, the handle in the
- * text and in the key. A signal a member wrote, their own or a messenger's, is theirs and is
- * left as written.
+ * and for a message about the account itself, which its key says and which says the handle bare
+ * too, the handle in the text and in the key. A signal a member wrote, their own or a
+ * messenger's, is theirs and is left as written.
+ *
+ * A name another member carries is not read as this one's: `@gus` may be either's, so it is left
+ * as written and noted. A key is an account's whoever else is called so, since no two accounts
+ * have one handle.
  */
-async function forgetInSignals(
-  tx: Transaction,
-  input: {
-    readonly workspaceId: string;
-    readonly login: string;
-    readonly handle: string | undefined;
-  },
-): Promise<void> {
-  const names = [input.login, ...(input.handle === undefined ? [] : [input.handle])]
-    .map(spoken)
-    .filter((name) => name.length > 0);
-  if (names.length === 0) {
-    return;
-  }
+async function forgetInSignals(tx: Transaction, at: Erasure, sizes: ErasureSizes): Promise<Moved> {
+  const from = at.reached ?? NO_SIGNAL;
+  const place = (reached: string): SQL => {
+    const [person = "", number = ""] = reached.split("/");
+    return sql`(${person}::uuid, ${Number(number)}::integer)`;
+  };
+  const [edge] = await tx
+    .select({ personId: agentSignals.personId, number: agentSignals.number })
+    .from(agentSignals)
+    .where(sql`(${agentSignals.personId}, ${agentSignals.number}) > ${place(from)}`)
+    .orderBy(asc(agentSignals.personId), asc(agentSignals.number))
+    .offset(sizes.rows - 1)
+    .limit(1);
+  const upTo = edge === undefined ? undefined : `${edge.personId}/${edge.number}`;
+  const here = sql`(s.person_id, s.number) > ${place(from)}
+    ${upTo === undefined ? sql`` : sql`and (s.person_id, s.number) <= ${place(upTo)}`}
+    and s.source in ('board', 'console')
+    and s.person_id in (select p.id from ${people} as p where p.workspace_id = ${at.workspaceId}::uuid)`;
   // A whole word: nothing of a name or an address before it, and nothing of one after it.
   const before = "(^|[^[:alnum:]_.@-])";
   const after = "(?![[:alnum:]_-]|\\.[[:alnum:]])";
-  const either = names.map(literally).join("|");
-  const called = `${before}@(${either})${after}`;
-  const about = input.handle ?? input.login;
-  const bare = `${before}@?(${literally(spoken(about))})${after}`;
+  const called = (names: readonly string[]): string =>
+    `${before}@(${names.map((name) => literally(spoken(name))).join("|")})${after}`;
+  const says = (names: readonly string[]): SQL =>
+    sql`(${sql.join(
+      names.map((name) => sql`strpos(lower(s.text), lower(${`@${spoken(name)}`})) > 0`),
+      sql` or `,
+    )})`;
+  const { theirs, shared } = namesOf(at);
   const put = `\\1${ERASED_LOGIN}`;
-  const keys = [`agent:${about}`, `sign-in:${about}`];
-  const keyed = sql`s.key in (${keys[0]}, ${keys[1]})`;
-  const said = sql.join(
-    names.map((name) => sql`strpos(lower(s.text), lower(${`@${name}`})) > 0`),
-    sql` or `,
-  );
+  const keyed =
+    at.handle === null
+      ? sql`false`
+      : sql`s.key in (${`agent:${at.handle}`}, ${`sign-in:${at.handle}`})`;
+  const bare =
+    at.handle === null
+      ? sql`s.text`
+      : sql`regexp_replace(s.text, ${`${before}@?(${literally(spoken(at.handle))})${after}`}, ${put}, 'gi')`;
+  const own = sql`case when ${keyed} then ${bare} else s.text end`;
   await tx.execute(sql`
     update ${agentSignals} as s set
-      text = regexp_replace(
-        case when ${keyed} then regexp_replace(s.text, ${bare}, ${put}, 'gi') else s.text end,
-        ${called}, ${put}, 'gi'
-      ),
+      text = ${theirs.length === 0 ? own : sql`regexp_replace(${own}, ${called(theirs)}, ${put}, 'gi')`},
       key = case when ${keyed} then split_part(s.key, ':', 1) || ':' || ${ERASED_LOGIN} else s.key end
-    where s.source in ('board', 'console')
-      and s.person_id in (select p.id from ${people} as p where p.workspace_id = ${input.workspaceId}::uuid)
-      and (${keyed} or ${said})`);
+    where ${here} and (${keyed} ${theirs.length === 0 ? sql`` : sql`or ${says(theirs)}`})`);
+  if (shared.length > 0) {
+    await noteLeft(
+      tx,
+      at,
+      sql`select 1 from ${agentSignals} as s where ${here} and ${says(shared)} and s.text ~* ${called(shared)}`,
+    );
+  }
+  // The last step that reads by a name: from here on nothing says what they were called.
+  return upTo === undefined
+    ? { step: "labels", reached: null, login: null, handle: null }
+    : { reached: upTo };
 }
 
 /**
- * Rewrites the lines of the feed that name the member so that they name nobody (ADR-0352), from
- * the line after `after` on. The one rewriting of the feed there is: its numbers, its kinds and
- * its times stay as they were written.
+ * Rewrites the lines of the feed numbered `from` to `to` that name the member so that they name
+ * nobody (ADR-0352). The one rewriting of the feed there is: its numbers, its kinds and its times
+ * stay as they were written.
  *
  * A line says whom it is about by id (`personId`, or `memberId` for a project's member;
  * `managerId`; `deciderIds`, in the order of `deciders`), and is found by that: its `login`,
  * `manager` or decider becomes `ERASED_LOGIN`, and its `handle` and an `account` at a messenger
  * are taken out. A line with no id, one of before the console said it or one about a login
- * nobody had signed in with, is found by the login, and only where `login` is given, which is
- * where no other member carries it: otherwise nothing says whose the line is, and it is left. A
- * line that says the handle is the account's whatever else it says, since a handle is never
- * given twice. A plugin command's argument that is the login or the handle, with or without
- * `@`, goes the same way. And the name of the agent the member acted through, in the line's own
- * column and in what a run's line says, becomes `ERASED_AGENT`.
+ * nobody had signed in with, is found by the login, and only `byName`, for the lines of before
+ * they were erased, and where no other member carries it: otherwise nothing says whose the line
+ * is, and it is left and noted. A line that says the handle is the account's whatever else it
+ * says, since a handle is never given twice. A plugin command's argument that is the login or the
+ * handle, with or without `@`, goes the same way, and is left the same way.
+ *
+ * The name of the agent the member acted through becomes `ERASED_AGENT`: in the line's own
+ * column, where the act was theirs, and in what a line says of a run, where the run was theirs,
+ * whoever ended it or took it over: the line of a run the member took from somebody names that
+ * member's agent, who may still be here. And the summary the console gave a run that was taken
+ * over said by which agent, until 0.9: the member's goes from the runs they took.
  */
-async function rewriteFeed(
+async function rewriteLines(
   tx: Transaction,
-  input: {
-    readonly workspaceId: string;
-    readonly personId: string;
-    /** The login they carried, where it reads the lines that say no id; `null` reads by id alone. */
-    readonly login: string | null;
-    readonly handle: string | null;
-    /**
-     * When they were let go, where the login reads lines: a line about a listing written since
-     * says a login an administrator let in after they left, which is that administrator's word
-     * and stays with the listing.
-     */
-    readonly leftAt: Date | null;
-    readonly after: number;
-  },
+  at: Erasure,
+  range: { readonly from: number; readonly to: number; readonly byName: boolean },
 ): Promise<void> {
-  const { workspaceId, personId, login, handle } = input;
+  const { workspaceId, personId } = at;
+  const { theirs: own, shared } = range.byName ? namesOf(at) : { theirs: [], shared: [] };
+  const login = range.byName && !at.loginShared ? at.login : null;
+  const handle = range.byName ? at.handle : null;
+  // A line about a listing written since they were let go says a login an administrator let in
+  // after they left, which is that administrator's word and stays with the listing.
   const listedSince =
-    input.leftAt === null
+    at.leftAt === null
       ? sql`false`
-      : sql`(e.kind in ('person.listed', 'person.unlisted', 'person.role_changed') and e.created_at >= ${input.leftAt.toISOString()}::timestamptz)`;
+      : sql`(e.kind in ('person.listed', 'person.unlisted', 'person.role_changed') and e.created_at >= ${at.leftAt.toISOString()}::timestamptz)`;
+  const here = sql`e.workspace_id = ${workspaceId}::uuid and e.id >= ${range.from} and e.id <= ${range.to}`;
   const nobody = sql`to_jsonb(${ERASED_LOGIN}::text)`;
-  const names = JSON.stringify([
-    ...(handle === null ? [] : [handle, `@${handle}`]),
-    ...(login === null ? [] : [login, `@${login}`]),
-  ]);
-  const named = (value: SQL): SQL =>
-    sql`lower(${value}) in (select lower(names.n) from jsonb_array_elements_text(${names}::jsonb) as names(n))`;
+  const named = (value: SQL, names: readonly string[]): SQL =>
+    sql`lower(${value}) in (select lower(names.n) from jsonb_array_elements_text(${JSON.stringify(
+      names.flatMap((name) => [name, `@${name}`]),
+    )}::jsonb) as names(n))`;
+  const text = sql`#>> '{}'`;
   // Each is `false`, never unknown, where the line does not say: an unknown would drop a key.
   const subject = sql`coalesce(
     e.data ->> 'personId' = ${personId}
@@ -311,7 +402,20 @@ async function rewriteFeed(
   const args = sql`case when e.kind = 'plugin.command' and jsonb_typeof(e.data -> 'args') = 'object' then e.data -> 'args' else '{}'::jsonb end`;
   const listed = (value: SQL): SQL =>
     sql`case when jsonb_typeof(${value}) = 'array' then ${value} else '[]'::jsonb end`;
-  const theirs = sql`e.actor_id = ${personId}::uuid`;
+  /** Whether an argument of a plugin's command is one of the names, or a list with one in it. */
+  const argued = (names: readonly string[]): SQL => sql`exists (
+        select 1 from jsonb_each(${args}) as arg(key, value)
+        where (jsonb_typeof(arg.value) = 'string' and ${named(sql`arg.value ${text}`, names)})
+          or exists (
+            select 1 from jsonb_array_elements(${listed(sql`arg.value`)}) as item(value)
+            where jsonb_typeof(item.value) = 'string' and ${named(sql`item.value ${text}`, names)}
+          )
+      )`;
+  const act = sql`(e.actor_id is not null and e.actor_id = ${personId}::uuid)`;
+  // Whose agent a line's words name: the run's owner's, never whoever ended the run.
+  const ran = sql`case when e.run_id is null then ${act} else exists (
+      select 1 from ${runs} as r where r.id = e.run_id and r.person_id = ${personId}::uuid
+    ) end`;
   const touched = sql`(
       ((e.data ? 'login' or e.data ? 'handle' or e.data ? 'account') and ${subject})
       or (e.data ? 'manager' and ${manager})
@@ -319,18 +423,9 @@ async function rewriteFeed(
         select 1 from jsonb_array_elements_text(${deciders}) with ordinality as one(login, place)
         where ${decider(sql`one.login`, sql`one.place - 1`)}
       )
-      or exists (
-        select 1 from jsonb_each(${args}) as arg(key, value)
-        where (jsonb_typeof(arg.value) = 'string' and ${named(sql`arg.value #>> '{}'`)})
-          or exists (
-            select 1 from jsonb_array_elements(${listed(sql`arg.value`)}) as item(value)
-            where jsonb_typeof(item.value) = 'string' and ${named(sql`item.value #>> '{}'`)}
-          )
-      )
-      or (${theirs} and (
-        (e.agent is not null and e.agent <> ${ERASED_AGENT})
-        or (e.data ? 'agent' and e.data ->> 'agent' <> ${ERASED_AGENT})
-      ))
+      ${own.length === 0 ? sql`` : sql`or ${argued(own)}`}
+      or (${act} and e.agent is not null and e.agent <> ${ERASED_AGENT})
+      or (e.data ? 'agent' and e.data ->> 'agent' <> ${ERASED_AGENT} and ${ran})
     )`;
   const rewritten = sql`(
       select coalesce(
@@ -339,11 +434,11 @@ async function rewriteFeed(
           case
             when each.key = 'login' and ${subject} then ${nobody}
             when each.key = 'manager' and ${manager} then ${nobody}
-            when each.key = 'agent' and ${theirs} then to_jsonb(${ERASED_AGENT}::text)
+            when each.key = 'agent' and ${ran} then to_jsonb(${ERASED_AGENT}::text)
             when each.key = 'deciders' and jsonb_typeof(each.value) = 'array' then (
               select coalesce(
                 jsonb_agg(
-                  case when ${decider(sql`one.value #>> '{}'`, sql`one.place - 1`)}
+                  case when ${decider(sql`one.value ${text}`, sql`one.place - 1`)}
                     then ${nobody} else one.value end
                   order by one.place
                 ),
@@ -356,12 +451,12 @@ async function rewriteFeed(
                 jsonb_object_agg(
                   arg.key,
                   case
-                    when jsonb_typeof(arg.value) = 'string' and ${named(sql`arg.value #>> '{}'`)}
+                    when jsonb_typeof(arg.value) = 'string' and ${named(sql`arg.value ${text}`, own)}
                       then ${nobody}
                     when jsonb_typeof(arg.value) = 'array' then (
                       select coalesce(
                         jsonb_agg(
-                          case when jsonb_typeof(item.value) = 'string' and ${named(sql`item.value #>> '{}'`)}
+                          case when jsonb_typeof(item.value) = 'string' and ${named(sql`item.value ${text}`, own)}
                             then ${nobody} else item.value end
                           order by item.place
                         ),
@@ -383,92 +478,258 @@ async function rewriteFeed(
       )
       from jsonb_each(e.data) as each(key, value)
     )`;
-  let from = input.after;
-  for (;;) {
-    // A window of the workspace's lines by their numbers, read from the index alone.
-    const [edge] = await tx
-      .select({ id: events.id })
-      .from(events)
-      .where(and(eq(events.workspaceId, workspaceId), gt(events.id, from)))
-      .orderBy(asc(events.id))
-      .offset(FEED_WINDOW - 1)
-      .limit(1);
-    const upTo = edge === undefined ? sql`` : sql`and e.id <= ${edge.id}`;
-    await tx.execute(sql`
-      update ${events} as e set
-        data = ${rewritten},
-        agent = case when ${theirs} and e.agent is not null then ${ERASED_AGENT}::text else e.agent end
-      where e.workspace_id = ${workspaceId}::uuid and e.id > ${from} ${upTo} and ${touched}`);
-    if (edge === undefined) {
-      return;
-    }
-    from = edge.id;
+  await tx.execute(sql`
+    update ${events} as e set
+      data = ${rewritten},
+      agent = case when ${act} and e.agent is not null then ${ERASED_AGENT}::text else e.agent end
+    where ${here} and ${touched}`);
+  await tx.execute(sql`
+    update ${runs} as r set summary = ${TAKEN_OVER}
+    from ${events} as e
+    where ${here} and e.kind = 'run.taken_over' and ${act}
+      and r.id = e.run_id and r.summary like 'Taken over by %'`);
+  if (shared.length === 0) {
+    return;
   }
-}
-
-/** Whether a line of the feed says the login and no id, so that nothing says whose it is. */
-async function feedSaysLogin(
-  tx: Transaction,
-  input: {
-    readonly workspaceId: string;
-    readonly login: string;
-    readonly handle: string | null;
-    readonly leftAt: Date | null;
-  },
-): Promise<boolean> {
-  const { workspaceId, login, handle } = input;
-  const names = JSON.stringify([login, `@${login}`]);
-  const named = (value: SQL): SQL =>
-    sql`lower(${value}) in (select lower(names.n) from jsonb_array_elements_text(${names}::jsonb) as names(n))`;
-  const found = await tx.execute(
-    sql`select e.id from ${events} as e where e.workspace_id = ${workspaceId}::uuid and (
+  // What is still there under a name somebody else carries: a login with no id beside it, and an argument.
+  const left = at.loginShared
+    ? sql`(
         (
-          not (e.data ? 'personId') and not (e.data ? 'memberId')
-          and not (
-            e.kind in ('person.listed', 'person.unlisted', 'person.role_changed')
-            and e.created_at >= ${(input.leftAt ?? new Date(8.64e15)).toISOString()}::timestamptz
-          )
-          and lower(e.data ->> 'login') = lower(${login})
-          and (${handle}::text is null or e.data ->> 'handle' is distinct from ${handle}::text)
+          not (e.data ? 'personId') and not (e.data ? 'memberId') and not ${listedSince}
+          and lower(e.data ->> 'login') = lower(${at.login})
         )
-        or (not (e.data ? 'managerId') and lower(e.data ->> 'manager') = lower(${login}))
+        or (not (e.data ? 'managerId') and lower(e.data ->> 'manager') = lower(${at.login}))
         or (
           not (e.data ? 'deciderIds') and exists (
-            select 1 from jsonb_array_elements_text(
-              case when jsonb_typeof(e.data -> 'deciders') = 'array' then e.data -> 'deciders' else '[]'::jsonb end
-            ) as one(login)
-            where lower(one.login) = lower(${login})
+            select 1 from jsonb_array_elements_text(${deciders}) as one(login)
+            where lower(one.login) = lower(${at.login})
           )
         )
-        or exists (
-          select 1 from jsonb_each(
-            case when e.kind = 'plugin.command' and jsonb_typeof(e.data -> 'args') = 'object' then e.data -> 'args' else '{}'::jsonb end
-          ) as arg(key, value)
-          where (jsonb_typeof(arg.value) = 'string' and ${named(sql`arg.value #>> '{}'`)})
-            or exists (
-              select 1 from jsonb_array_elements(
-                case when jsonb_typeof(arg.value) = 'array' then arg.value else '[]'::jsonb end
-              ) as item(value)
-              where jsonb_typeof(item.value) = 'string' and ${named(sql`item.value #>> '{}'`)}
-            )
+        or ${argued(shared)}
+      )`
+    : argued(shared);
+  await noteLeft(tx, at, sql`select 1 from ${events} as e where ${here} and ${left}`);
+}
+
+/** What a step is handed beside its erasure. */
+interface StepInput {
+  readonly now: Date;
+  /** The feed's settled end, for a step that reads it. */
+  readonly end: number | undefined;
+  readonly sizes: ErasureSizes;
+}
+
+/**
+ * The lines of before the erasure, a window of them from the newest down, since the newest are
+ * what the pages show. It begins once every line numbered below `person.erased` is there for
+ * good, or never will be (ADR-0125): a line is numbered when it is written and seen when its
+ * transaction ends, so before that a window could be read with a line still to appear in it.
+ */
+async function readFeedBack(
+  tx: Transaction,
+  at: Erasure,
+  { end, sizes }: StepInput,
+): Promise<Moved | undefined> {
+  if (at.feedAt > at.line && (end === undefined || end < at.line)) {
+    return undefined;
+  }
+  const [edge] = await tx
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.workspaceId, at.workspaceId), lt(events.id, at.feedAt)))
+    .orderBy(desc(events.id))
+    .offset(sizes.lines - 1)
+    .limit(1);
+  await rewriteLines(tx, at, { from: edge?.id ?? 0, to: at.feedAt - 1, byName: true });
+  return edge === undefined ? { step: "signals", feedAt: at.line } : { feedAt: edge.id };
+}
+
+/** The lines written since the erasure, by a request that had read the member before it: each says their id. */
+async function readLinesSince(
+  tx: Transaction,
+  at: Erasure,
+  { end, sizes }: StepInput,
+): Promise<Moved | undefined> {
+  if (end === undefined || end < at.feedAt) {
+    return undefined;
+  }
+  const [edge] = await tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(eq(events.workspaceId, at.workspaceId), gt(events.id, at.feedAt), lte(events.id, end)),
+    )
+    .orderBy(asc(events.id))
+    .offset(sizes.lines - 1)
+    .limit(1);
+  const to = edge?.id ?? end;
+  await rewriteLines(tx, at, { from: at.feedAt + 1, to, byName: false });
+  return edge === undefined ? { step: "labels_again", feedAt: to } : { feedAt: to };
+}
+
+/** One batch of what is read by the member's id and by nothing else; answers how many rows it took. */
+interface Batch {
+  /** What `reached` says of it: a name, so that a list that grew between two versions skips none. */
+  readonly name: string;
+  readonly take: (tx: Transaction, at: Erasure, rows: number) => Promise<number>;
+}
+
+const BATCHES: readonly Batch[] = [
+  ...KEPT_IN_NUMBERS.map(
+    ([table, of]): Batch => ({
+      name: getTableName(table),
+      take: async (tx, at, rows) => {
+        const gone = await tx.execute(
+          sql`delete from ${table} where ctid in (select ctid from ${table} where ${of(at.personId)} limit ${rows})`,
+        );
+        return gone.rowCount ?? 0;
+      },
+    }),
+  ),
+  // The name of the agent they acted through, beside what they did (`AGENT_LABELS`): apart from
+  // the member's own row, which another writer of these tables may hold while it waits for one.
+  ...AGENT_LABELS.map(
+    ([table, by, agent]): Batch => ({
+      name: `${getTableName(table)}.${agent.name}`,
+      take: async (tx, at, rows) => {
+        const said = await tx.execute(
+          sql`update ${table} set ${columnOf(agent)} = ${ERASED_AGENT}::text where ctid in (
+            select ctid from ${table} where ${by} = ${at.personId}::uuid and ${agent} <> ${ERASED_AGENT} limit ${rows}
+          )`,
+        );
+        return said.rowCount ?? 0;
+      },
+    }),
+  ),
+  // Whom a comment named is kept with what they were called by: that is taken out, and the
+  // words stay as they were written.
+  {
+    name: `${getTableName(comments)}.mentions`,
+    take: async (tx, at, rows) => {
+      const said = await tx.execute(sql`
+        update ${comments} as c set mentions = (
+          select coalesce(jsonb_agg(one.value order by one.ordinality), '[]'::jsonb)
+          from jsonb_array_elements(c.mentions) with ordinality as one(value, ordinality)
+          where one.value ->> 'id' <> ${at.personId}
         )
-      ) limit 1`,
-  );
-  return found.rows.length > 0;
+        where c.id in (
+          select o.id from ${comments} as o
+          where o.workspace_id = ${at.workspaceId}::uuid
+            and o.mentions @> ${JSON.stringify([{ id: at.personId }])}::jsonb
+          limit ${rows}
+        )`);
+      return said.rowCount ?? 0;
+    },
+  },
+];
+
+/**
+ * One batch, then the next: the first of the list with rows to take ends the step, so that a
+ * transaction holds the rows of one table alone, and those that find none are passed in one.
+ */
+async function takeBatch(
+  tx: Transaction,
+  at: Erasure,
+  { sizes }: StepInput,
+  then: ErasureStep,
+): Promise<Moved> {
+  const from = BATCHES.findIndex((one) => one.name === at.reached);
+  for (const [index, batch] of BATCHES.entries()) {
+    if (index < from) {
+      continue;
+    }
+    const taken = await batch.take(tx, at, sizes.rows);
+    const next = taken >= sizes.rows ? batch : BATCHES[index + 1];
+    if (taken > 0 && next !== undefined) {
+      return { reached: next.name };
+    }
+  }
+  return { step: then, reached: null };
+}
+
+/** What each step does within its transaction, and where that leaves the erasure; nothing where it waits. */
+const STEPS: Readonly<
+  Record<
+    ErasureStep,
+    (tx: Transaction, at: Erasure, input: StepInput) => Promise<Moved | undefined>
+  >
+> = {
+  feed: readFeedBack,
+  signals: (tx, at, { sizes }) => forgetInSignals(tx, at, sizes),
+  labels: (tx, at, input) => takeBatch(tx, at, input, "settling"),
+  settling: async (tx, at, { now }) => {
+    if (now < at.settlesAt) {
+      return undefined;
+    }
+    await forgetKept(tx, at.personId);
+    return { step: "lines_since" };
+  },
+  lines_since: readLinesSince,
+  labels_again: (tx, at, input) => takeBatch(tx, at, input, "records"),
+  records: async () => undefined,
+};
+
+/** The steps after which nothing of the member is left but what a request under way may still write. */
+const UNDER_WAY: readonly ErasureStep[] = ["feed", "signals", "labels"];
+
+/**
+ * One step of an erasure in a transaction of its own, under the lock on the erasure's row and
+ * nothing of the member's or of the workspace's: whoever else is at it goes on, and this one
+ * stops. Answers whether there is more to do at once.
+ */
+async function takeStep(
+  database: Database,
+  input: {
+    readonly personId: string;
+    readonly now: Date;
+    readonly sizes: ErasureSizes;
+    readonly signal: AbortSignal;
+  },
+): Promise<boolean> {
+  const { personId, now, sizes, signal } = input;
+  const db = drizzleOf(database);
+  const [stands] = await db
+    .select({ step: erasures.step, feedAt: erasures.feedAt, line: erasures.line })
+    .from(erasures)
+    .where(eq(erasures.personId, personId))
+    .limit(1);
+  if (stands === undefined) {
+    return false;
+  }
+  // Asked before the transaction, since it is asked of the feed's own lock: once as the lines of
+  // before begin, and at each window of those since.
+  const reads =
+    stands.step === "lines_since" || (stands.step === "feed" && stands.feedAt > stands.line);
+  const end = reads ? await settledEnd(database, "console") : undefined;
+  const step = (): Promise<boolean> =>
+    db.transaction(async (tx) => {
+      const [at] = await tx
+        .select()
+        .from(erasures)
+        .where(eq(erasures.personId, personId))
+        .for("update", { skipLocked: true });
+      const moved =
+        at === undefined ? undefined : await STEPS[at.step](tx, at, { now, end, sizes });
+      if (moved === undefined) {
+        return false;
+      }
+      await tx.update(erasures).set(moved).where(eq(erasures.personId, personId));
+      return true;
+    });
+  return await onceAgain(step, signal);
 }
 
 /**
  * Erases a member who is out already, and tells the board (ADR-0352). Everything that says who
  * they were is taken off their row, which stays as what their tasks, comments, reports,
- * decisions and pages are attributed to; everything kept for them goes: their sessions and past
- * sign-ins, their tokens, their memberships, what they follow, what they were told, the logins
- * let in under their name before they left, an account at a messenger, a grant they gave for
- * the Workspace's directory, and for an agent account its runner, its secrets, its signals and
- * what it listens to. The feed's own lines that named them are rewritten to name nobody
- * (`rewriteFeed`), what the console wrote of them to other accounts likewise
- * (`forgetInSignals`), the name of the agent they acted through goes from beside what they did
- * (`AGENT_LABELS`), and a comment that named them no longer says whom it named; what a text
- * says is left as written.
+ * decisions and pages are attributed to; and what is theirs alone goes: their sessions and past
+ * sign-ins, their tokens, their memberships, the logins let in under their name before they left,
+ * an account at a messenger, a grant they gave for the Workspace's directory, and for an agent
+ * account its runner, its secrets and what it listens to. From this transaction on every writer
+ * refuses the member and no page draws who they were. What the feed and the console's messages
+ * say in words, the name of the agent they acted through beside what they did, and what is kept
+ * for them in any number are the steps after it (`goOnWithErasure`), which read by the names this
+ * one keeps for them alone; what a text of a member says is left as written.
  *
  * A member who is in is refused (`person.still_in`): they are let go first, which is where the
  * last person who administers is kept. One erased already is answered as they stand, and
@@ -477,7 +738,8 @@ async function feedSaysLogin(
  * Under the lock on the workspace's row, which holds every other change of its people and no
  * other write, and then the member's own row, held against every writer that asks whether they
  * are in (`stillIn`): a write for them that was under way ends before anything here is removed,
- * and one that comes after is refused.
+ * and one that comes after is refused. It is short, and what it would wait for is waited for
+ * before it holds anything of the workspace's.
  */
 export async function erasePerson(
   database: Database,
@@ -489,9 +751,15 @@ export async function erasePerson(
   },
 ): Promise<ErasedPerson> {
   const { workspaceId, actor, personId, now } = input;
+  const db = drizzleOf(database);
   /** The accounts whose word of the member as a writer went: their runners read their words again. */
   let heard: string[] = [];
-  const erased = await drizzleOf(database).transaction(async (tx): Promise<ErasedPerson> => {
+  // A write for the member that is under way is waited for here, by a statement that holds
+  // nothing else: the member is out, so none begins after it but what others write to them.
+  await onceAgain(() =>
+    db.select({ id: people.id }).from(people).where(eq(people.id, personId)).for("update"),
+  );
+  const erase = async (tx: Transaction): Promise<ErasedPerson> => {
     const person = await lockedPerson(tx, workspaceId, personId, "erased");
     const [held] = await tx
       .select({ erasedAt: people.erasedAt, deactivatedAt: people.deactivatedAt })
@@ -528,53 +796,23 @@ export async function erasePerson(
       .set({ packKeeperId: null })
       .where(and(eq(workspaces.id, workspaceId), eq(workspaces.packKeeperId, personId)));
     await forgetDirectoryGrantOf(tx, { workspaceId, personId, actor, now });
-    await forgetInSignals(tx, { workspaceId, login: person.login, handle: person.handle });
-
-    // Two members may carry one login, since a login is the provider's to give again: a line
-    // that says no id is read by the login only where nobody else carries it.
+    // Two members may carry one name: a login is the provider's to give again, two providers
+    // give theirs apart, and a handle may be somebody's login. Asked once, while the names are
+    // there and nobody's changes: what the console wrote of one of them is told by an id or not
+    // at all.
     const handle = person.handle ?? null;
-    const [other] = await tx
-      .select({ id: people.id })
+    const said = (name: SQL | string): SQL =>
+      sql`lower(regexp_replace(${name}, '[[:space:]\\[\\]]+', '', 'g'))`;
+    const carried = (name: string | null): SQL<boolean> =>
+      name === null
+        ? sql<boolean>`false`
+        : sql<boolean>`coalesce(bool_or(${said(sql`${people.login}`)} = ${said(sql`${name}::text`)} or ${said(sql`${people.handle}`)} = ${said(sql`${name}::text`)}), false)`;
+    const [others] = await tx
+      .select({ login: carried(person.login), handle: carried(handle) })
       .from(people)
       .where(
-        and(
-          eq(people.workspaceId, workspaceId),
-          ne(people.id, personId),
-          sql`lower(${people.login}) = lower(${person.login})`,
-        ),
-      )
-      .limit(1);
-    const feedLeft =
-      other !== undefined &&
-      (await feedSaysLogin(tx, {
-        workspaceId,
-        login: person.login,
-        handle,
-        leftAt: held.deactivatedAt,
-      }));
-    await rewriteFeed(tx, {
-      workspaceId,
-      personId,
-      login: other === undefined ? person.login : null,
-      handle,
-      leftAt: held.deactivatedAt,
-      after: 0,
-    });
-    for (const [table, by, agent] of AGENT_LABELS) {
-      await tx.execute(
-        sql`update ${table} set ${columnOf(agent)} = ${ERASED_AGENT}::text where ${by} = ${personId}::uuid and ${agent} is not null`,
+        and(eq(people.workspaceId, workspaceId), ne(people.id, personId), isNull(people.erasedAt)),
       );
-    }
-    // Whom a comment named is kept with what they were called by: that is taken out, and the
-    // words stay as they were written.
-    await tx.execute(sql`
-      update ${comments} as c set mentions = (
-        select coalesce(jsonb_agg(one.value order by one.ordinality), '[]'::jsonb)
-        from jsonb_array_elements(c.mentions) with ordinality as one(value, ordinality)
-        where one.value ->> 'id' <> ${personId}
-      )
-      where c.workspace_id = ${workspaceId}::uuid
-        and c.mentions @> ${JSON.stringify([{ id: personId }])}::jsonb`);
 
     const [row] = await tx
       .update(people)
@@ -596,8 +834,7 @@ export async function erasePerson(
         lastLoginAt: null,
         outOfDirectoryAt: null,
         erasedAt: now,
-        erasedHandle: person.handle === undefined ? null : handleDigest(person.handle),
-        erasedFeedLeft: feedLeft ? true : null,
+        erasedHandle: handle === null ? null : handleDigest(handle),
         updatedAt: now,
       })
       .where(eq(people.id, personId))
@@ -605,35 +842,54 @@ export async function erasePerson(
     if (row === undefined) {
       throw new PersonError("person.not_found");
     }
-    // Last, so that the feed's order is held for no longer than the insert takes.
-    await recordEvent(tx, {
+    // Late, so that the feed's order is held for no longer than two inserts take.
+    const line = await recordEvent(tx, {
       workspaceId,
       kind: "person.erased",
       actor,
       data: { personId },
       now,
     });
+    await tx.insert(erasures).values({
+      personId,
+      workspaceId,
+      login: person.login,
+      handle,
+      loginShared: others?.login ?? false,
+      handleShared: others?.handle ?? false,
+      leftAt: held.deactivatedAt,
+      line,
+      step: "feed",
+      feedAt: line + 1,
+      settlesAt: new Date(now.getTime() + ERASURE_SETTLES_MS),
+    });
     return { person: toPerson(row), erasedAt: now, now: true };
-  });
+  };
+  const erased = await onceAgain(() => db.transaction(erase));
   if (heard.length > 0) {
     // As after a word of the account's own. Apart from the erasure, which holds the member's
     // row to its end and so takes no lock a runner's own write may hold while it waits for
-    // that row; a count that is not raised leaves a runner its words until it next reads them.
-    await drizzleOf(database)
-      .update(agentRunners)
-      .set({ listens: sql`${agentRunners.listens} + 1`, updatedAt: now })
-      .where(inArray(agentRunners.personId, heard));
+    // that row; a count that is not raised leaves a runner its words until it next reads them,
+    // which is no reason to say that the member was not erased.
+    await onceAgain(() =>
+      db
+        .update(agentRunners)
+        .set({ listens: sql`${agentRunners.listens} + 1`, updatedAt: now })
+        .where(inArray(agentRunners.personId, heard)),
+    ).catch(() => undefined);
   }
   return erased;
 }
 
-/** How an erasure stands (ADR-0352), read from the member's row and what is left of their sessions: the same whoever asks, and however often. */
+/** How an erasure stands (ADR-0352), read from the database alone: the same whoever asks, and however often. */
 export interface ErasureStanding {
   readonly erasedAt: Date;
+  /** Whether a step is still to come that takes away something that was there when they were erased. */
+  readonly going: boolean;
   /** The months of the transcript that were not with the database when the sessions were removed. */
   readonly monthsAway: readonly string[];
-  /** Whether lines of the feed that say their login were left as written. */
-  readonly feedLeft: boolean;
+  /** Whether words of the console's that say their login or handle were left as written, since another member carries that name. */
+  readonly namesLeft: boolean;
   /** How many sessions of the account are still to be removed. */
   readonly sessionsLeft: number;
 }
@@ -643,57 +899,68 @@ export async function erasureOf(
   database: Database,
   personId: string,
 ): Promise<ErasureStanding | undefined> {
-  const handle = drizzleOf(database);
-  const [row] = await handle
+  const db = drizzleOf(database);
+  const [row] = await db
     .select({
       erasedAt: people.erasedAt,
       monthsAway: people.erasedMonthsAway,
-      feedLeft: people.erasedFeedLeft,
+      namesLeft: people.erasedFeedLeft,
+      step: erasures.step,
     })
     .from(people)
+    .leftJoin(erasures, eq(erasures.personId, people.id))
     .where(eq(people.id, personId))
     .limit(1);
   if (row === undefined || row.erasedAt === null) {
     return undefined;
   }
-  const [left] = await handle
+  const [left] = await db
     .select({ count: count() })
     .from(transcriptSessions)
     .where(eq(transcriptSessions.personId, personId));
+  const sessionsLeft = left?.count ?? 0;
   return {
     erasedAt: row.erasedAt,
+    going: sessionsLeft > 0 || (row.step !== null && UNDER_WAY.includes(row.step)),
     monthsAway: [...(row.monthsAway ?? [])].sort(),
-    feedLeft: row.feedLeft === true,
-    sessionsLeft: left?.count ?? 0,
+    namesLeft: row.namesLeft === true,
+    sessionsLeft,
   };
 }
 
+/** Whether a session of the member is left: for a statement over `erasures`. */
+const recordsLeft = sql`exists (select 1 from ${transcriptSessions} where ${transcriptSessions.personId} = ${erasures.personId})`;
+
 /**
- * The erased members whose erasure is not finished: those with a session left, oldest first,
- * then those erased so lately that a request under way may still have written for them, `atMost`
- * of each.
+ * Takes up the erasure that has waited longest for a pass, and says so on its row: one that has
+ * something to do now, and none of `passed`. Several processes take one each.
  */
-export async function unfinishedErasures(
+export async function nextErasure(
   database: Database,
-  input: { readonly now: Date; readonly atMost: number },
-): Promise<string[]> {
+  input: { readonly now: Date; readonly passed: readonly string[] },
+): Promise<string | undefined> {
   const db = drizzleOf(database);
-  const oldest = (which: SQL | undefined) =>
-    db
-      .select({ id: people.id })
-      .from(people)
-      .where(and(isNotNull(people.erasedAt), which))
-      .orderBy(asc(people.erasedAt), asc(people.id))
-      .limit(input.atMost);
-  // Those with records left first, and so many of each: an erasure that only settles, which a
-  // day of them may be many of, takes no place of one whose records wait to be removed.
-  const withRecords = await oldest(
-    sql`exists (select 1 from ${transcriptSessions} where ${transcriptSessions.personId} = ${people.id})`,
-  );
-  const settling = await oldest(
-    gt(people.erasedAt, new Date(input.now.getTime() - ERASURE_SETTLES_MS)),
-  );
-  return [...new Set([...withRecords, ...settling].map((row) => row.id))];
+  return await db.transaction(async (tx) => {
+    const [next] = await tx
+      .select({ personId: erasures.personId })
+      .from(erasures)
+      .where(
+        and(
+          or(sql`${erasures.step} <> 'settling'`, lte(erasures.settlesAt, input.now), recordsLeft),
+          input.passed.length === 0 ? undefined : notInArray(erasures.personId, [...input.passed]),
+        ),
+      )
+      .orderBy(sql`${erasures.triedAt} asc nulls first`, asc(erasures.personId))
+      .limit(1)
+      .for("update", { skipLocked: true });
+    if (next !== undefined) {
+      await tx
+        .update(erasures)
+        .set({ triedAt: input.now })
+        .where(eq(erasures.personId, next.personId));
+    }
+    return next?.personId;
+  });
 }
 
 /** The three tables of a month of the transcript, by name, where they are in the database. */
@@ -718,168 +985,249 @@ async function monthTables(
     : undefined;
 }
 
-/**
- * Finishes the erasure of a member (ADR-0352): what the first step could not do in its
- * transaction, and what a request under way wrote for them while it ran. Asked by the request
- * that erased them, for as many sessions as a request may take, and by the worker until nothing
- * is left; safe to run at once from both, and again.
- *
- * Within `ERASURE_SETTLES_MS` of the erasure, the rows kept for them are removed again and the
- * end of the feed is read again by their id, in one transaction.
- *
- * Then the transcript of an agent account: every session of it, with its events, the records of
- * its pictures, and the bytes of its long texts and pictures where nothing else of the month
- * names the same bytes, which is asked once for the whole session. A session at a time, at most
- * `atMost` of them, each in a transaction of its own under the session's lock, and the bytes
- * before the rows are let go, as a seal takes them: a store that refuses throws, that session
- * is left as it was while the others are removed, the asking throws once they are, and the next
- * one tries it again. A month's tables are written by
- * name, so that a month the console put away, detached and still in the database, is reached as
- * one that is attached is. A month whose tables are not in the database, moved elsewhere by
- * whoever keeps it, is written on the member's row in the transaction that removes the
- * session's row, the only other record of it: what the month holds of the account is theirs to
- * remove where they keep it. Nobody else's session is read or written, so every other session
- * holds to its chain as before (ADR-0090).
- */
-export async function finishErasure(
-  database: Database,
-  blobs: BlobStore,
-  input: { readonly personId: string; readonly now: Date; readonly atMost: number },
-): Promise<{ readonly sessions: number }> {
-  const { personId, now } = input;
-  const handle = drizzleOf(database);
-  const [member] = await handle
-    .select({ workspaceId: people.workspaceId, erasedAt: people.erasedAt })
-    .from(people)
-    .where(eq(people.id, personId))
-    .limit(1);
-  if (member === undefined || member.erasedAt === null) {
-    return { sessions: 0 };
+/** Waits for work until the signal: nothing where the signal came first, and what is under way ends by itself. */
+async function whileThereIsTime<T>(work: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
+  if (signal.aborted) {
+    return undefined;
   }
-  if (now.getTime() - member.erasedAt.getTime() < ERASURE_SETTLES_MS) {
-    await handle.transaction(async (tx) => {
-      await forgetKept(tx, personId);
-      const [line] = await tx
-        .select({ id: events.id })
-        .from(events)
-        .where(
-          and(
-            eq(events.workspaceId, member.workspaceId),
-            eq(events.kind, "person.erased"),
-            sql`${events.data} ->> 'personId' = ${personId}`,
-          ),
-        )
-        .orderBy(desc(events.id))
-        .limit(1);
-      if (line !== undefined) {
-        await rewriteFeed(tx, {
-          workspaceId: member.workspaceId,
-          personId,
-          login: null,
-          handle: null,
-          leftAt: null,
-          after: Math.max(0, line.id - FEED_TAIL),
-        });
-      }
-    });
+  let stop: () => void = () => undefined;
+  const over = new Promise<undefined>((resolve) => {
+    stop = () => resolve(undefined);
+    signal.addEventListener("abort", stop, { once: true });
+  });
+  try {
+    return await Promise.race([work, over]);
+  } finally {
+    signal.removeEventListener("abort", stop);
   }
+}
 
-  const tablesOf = new Map<string, Awaited<ReturnType<typeof monthTables>>>();
+/** Texts as the rows of a subquery. */
+const amongst = (texts: readonly string[]): SQL =>
+  sql`(select jsonb_array_elements_text(${JSON.stringify(texts)}::jsonb))`;
+
+/**
+ * Removes the transcript of an erased agent account, a month at a time, the oldest first: the
+ * bytes of its long texts and pictures where no other account's session of the month names the
+ * same bytes, then its events, the records of its pictures and its sessions' rows. The bytes are
+ * asked for with no transaction open, and what named them is let go once they are gone, a few at
+ * a time: what was removed stays removed however the asking ends, and the next begins with what
+ * is left. It ends with the signal, and with a store that is `unavailable`, which would be asked
+ * in vain once a text. Bytes a store that is there refuses to remove are passed over with what
+ * names them and hold nothing else back. Either is answered, and the next asking tries again.
+ *
+ * A month's tables are written by name, so that a month the console put away, detached and still
+ * in the database, is reached as one that is attached is. A month whose tables are not in the
+ * database, moved elsewhere by whoever keeps it, is written on the member's row in the
+ * transaction that removes the sessions' rows, the only other record of it: what the month holds
+ * of the account is theirs to remove where they keep it. Nobody else's session is read or
+ * written, so every other session holds to its chain as before (ADR-0090).
+ */
+async function removeRecords(
+  database: Database,
+  input: {
+    readonly personId: string;
+    readonly blobs: () => Promise<BlobStore>;
+    readonly signal: AbortSignal;
+    readonly sizes: ErasureSizes;
+  },
+): Promise<{ readonly sessions: number; readonly refusal: unknown }> {
+  const { personId, signal, sizes } = input;
+  const db = drizzleOf(database);
   let removed = 0;
-  // The sessions this asking could not remove: passed over, so that one whose bytes the store
-  // refuses does not hold back the rest, and told of once every other is done.
-  const refused: string[] = [];
   let refusal: unknown;
-  while (removed + refused.length < input.atMost) {
-    const rows = await handle
-      .select({ id: transcriptSessions.id, month: transcriptSessions.month })
+  /** The months this asking is through with, some of whose bytes the store refused to remove, and those bytes. */
+  const passed: string[] = [];
+  let refused: string[] = [];
+  while (!signal.aborted) {
+    const [oldest] = await db
+      .select({ month: transcriptSessions.month })
       .from(transcriptSessions)
       .where(
         and(
           eq(transcriptSessions.personId, personId),
-          refused.length === 0 ? undefined : notInArray(transcriptSessions.id, refused),
+          passed.length === 0 ? undefined : notInArray(transcriptSessions.month, passed),
         ),
       )
-      .orderBy(asc(transcriptSessions.startedAt), asc(transcriptSessions.id))
-      .limit(Math.min(50, input.atMost - removed - refused.length));
-    if (rows.length === 0) {
+      .orderBy(asc(transcriptSessions.month))
+      .limit(1);
+    if (oldest === undefined) {
       break;
     }
-    for (const session of rows) {
-      if (!tablesOf.has(session.month)) {
-        tablesOf.set(session.month, await monthTables(database, session.month));
-      }
-      const tables = tablesOf.get(session.month);
-      const done = handle.transaction(async (tx) => {
-        const [held] = await tx
-          .select({ id: transcriptSessions.id })
-          .from(transcriptSessions)
-          .where(eq(transcriptSessions.id, session.id))
-          .for("update");
-        if (held === undefined) {
-          // Removed meanwhile, by the worker or by another asking.
-          return;
-        }
-        if (tables === undefined) {
+    const { month } = oldest;
+    const ofMonth = and(
+      eq(transcriptSessions.personId, personId),
+      eq(transcriptSessions.month, month),
+    );
+    const tables = await monthTables(database, month);
+    if (tables === undefined) {
+      removed += await onceAgain(() =>
+        db.transaction(async (tx) => {
           await tx.execute(sql`
             update ${people} set erased_months_away = (
               select array_agg(distinct one.month order by one.month)
-              from unnest(coalesce(erased_months_away, '{}'::text[]) || array[${session.month}]::text[]) as one(month)
+              from unnest(coalesce(erased_months_away, '{}'::text[]) || array[${month}]::text[]) as one(month)
             )
             where id = ${personId}::uuid`);
-        } else {
-          // The names are constants and a month checked above, never input.
-          const eventsOf = sql.raw(`"transcript"."${tables.events}"`);
-          const filesOf = sql.raw(`"transcript"."${tables.files}"`);
-          const blobsOf = sql.raw(`"transcript"."${tables.blobs}"`);
-          // The bytes this session names and no other session of the month does, asked once:
-          // the same bytes may be what another session says too, and those stay.
-          const alone = await tx.execute<{ sha256: string }>(sql`
-            with named as (
-              select text_sha256 as sha256 from ${eventsOf}
-              where session_id = ${session.id}::uuid and text_sha256 is not null
-              union
-              select sha256 from ${filesOf} where session_id = ${session.id}::uuid
-            )
-            select named.sha256 from named
-            where not exists (
-                select 1 from ${eventsOf} as other
-                where other.text_sha256 = named.sha256 and other.session_id <> ${session.id}::uuid
-              )
-              and not exists (
-                select 1 from ${filesOf} as other
-                where other.sha256 = named.sha256 and other.session_id <> ${session.id}::uuid
-              )`);
-          await tx.execute(sql`delete from ${eventsOf} where session_id = ${session.id}::uuid`);
-          await tx.execute(sql`delete from ${filesOf} where session_id = ${session.id}::uuid`);
-          const hashes = alone.rows.map((row) => row.sha256);
-          // The store first, wherever it keeps them, and before the rows are let go for good:
-          // a store that refuses throws, and nothing above stands. Then the month's own table
-          // of bytes, which the store reaches only while the month is attached; in this order,
-          // since the store deletes on a connection of its own and would wait for this one.
-          for (const sha256 of hashes) {
-            await blobs.remove(sha256, { transcript: session.month });
-          }
-          if (hashes.length > 0) {
-            await tx.execute(sql`
-              delete from ${blobsOf}
-              where month = ${session.month}
-                and sha256 in (select jsonb_array_elements_text(${JSON.stringify(hashes)}::jsonb))`);
-          }
-        }
-        await tx.delete(transcriptSessions).where(eq(transcriptSessions.id, session.id));
-      });
-      try {
-        await done;
-        removed += 1;
-      } catch (error) {
-        refused.push(session.id);
-        refusal ??= error;
-      }
+          return (await tx.delete(transcriptSessions).where(ofMonth)).rowCount ?? 0;
+        }),
+      );
+      continue;
     }
+    // The names are constants and a month checked above, never input.
+    const eventsOf = sql.raw(`"transcript"."${tables.events}"`);
+    const filesOf = sql.raw(`"transcript"."${tables.files}"`);
+    const blobsOf = sql.raw(`"transcript"."${tables.blobs}"`);
+    const mine = sql`(select s.id from ${transcriptSessions} as s where s.person_id = ${personId}::uuid and s.month = ${month})`;
+    // The bytes the account's sessions name and nobody else's of the month does: the same bytes
+    // may be what another account said too, and those stay.
+    const alone = await db.execute<{ sha256: string }>(sql`
+      with named as (
+        select text_sha256 as sha256 from ${eventsOf}
+        where session_id in ${mine} and text_sha256 is not null
+        union
+        select sha256 from ${filesOf} where session_id in ${mine}
+      )
+      select named.sha256 from named
+      where named.sha256 not in ${amongst(refused)}
+        and not exists (
+          select 1 from ${eventsOf} as other
+          where other.text_sha256 = named.sha256 and other.session_id not in ${mine}
+        )
+        and not exists (
+          select 1 from ${filesOf} as other
+          where other.sha256 = named.sha256 and other.session_id not in ${mine}
+        )
+      limit ${sizes.found}`);
+    if (alone.rows.length > 0) {
+      const store = await input.blobs();
+      for (let at = 0; at < alone.rows.length; at += sizes.removed) {
+        const some = alone.rows.slice(at, at + sizes.removed).map((row) => row.sha256);
+        // The store first, wherever it keeps them, and before the rows that name them.
+        const asked = await whileThereIsTime(
+          Promise.allSettled(some.map((sha256) => store.remove(sha256, { transcript: month }))),
+          signal,
+        );
+        if (asked === undefined) {
+          return { sessions: removed, refusal };
+        }
+        const gone = some.filter((_, index) => asked[index]?.status === "fulfilled");
+        refused = [...refused, ...some.filter((sha256) => !gone.includes(sha256))];
+        await onceAgain(() =>
+          db.transaction(async (tx) => {
+            await tx.execute(
+              sql`delete from ${eventsOf} where session_id in ${mine} and text_sha256 in ${amongst(gone)}`,
+            );
+            await tx.execute(
+              sql`delete from ${filesOf} where session_id in ${mine} and sha256 in ${amongst(gone)}`,
+            );
+            // The month's own table of bytes, which the store reaches only while the month is attached.
+            await tx.execute(
+              sql`delete from ${blobsOf} where month = ${month} and sha256 in ${amongst(gone)}`,
+            );
+          }),
+        );
+        const reasons = asked.flatMap((one) => (one.status === "rejected" ? [one.reason] : []));
+        const away = reasons.find(
+          (one) => one instanceof BlobStoreError && one.kind === "unavailable",
+        );
+        refusal ??= away ?? reasons[0];
+        if (away !== undefined) {
+          return { sessions: removed, refusal };
+        }
+      }
+      continue;
+    }
+    const rest = await db.execute(sql`
+      delete from ${eventsOf} where ctid in (
+        select ctid from ${eventsOf}
+        where session_id in ${mine} and (text_sha256 is null or text_sha256 not in ${amongst(refused)})
+        limit ${sizes.rows}
+      )`);
+    if ((rest.rowCount ?? 0) >= sizes.rows) {
+      continue;
+    }
+    removed += await onceAgain(() =>
+      db.transaction(async (tx) => {
+        // Under the sessions' own rows, as whatever writes to one holds it: a write that was
+        // under way ends first, and what it wrote goes with the few rows still there.
+        await tx.execute(
+          sql`select s.id from ${transcriptSessions} as s where s.id in ${mine} for update`,
+        );
+        await tx.execute(
+          sql`delete from ${eventsOf} where session_id in ${mine} and (text_sha256 is null or text_sha256 not in ${amongst(refused)})`,
+        );
+        await tx.execute(
+          sql`delete from ${filesOf} where session_id in ${mine} and sha256 not in ${amongst(refused)}`,
+        );
+        const gone = await tx.execute(sql`
+          delete from ${transcriptSessions} as s
+          where s.person_id = ${personId}::uuid and s.month = ${month}
+            and not exists (select 1 from ${eventsOf} as e where e.session_id = s.id)
+            and not exists (select 1 from ${filesOf} as f where f.session_id = s.id)`);
+        return gone.rowCount ?? 0;
+      }),
+    );
+    passed.push(month);
+    refused = [];
   }
-  if (refused.length > 0) {
-    throw refusal;
+  return { sessions: removed, refusal };
+}
+
+/**
+ * Goes on with the erasure of a member until nothing is left to do or the signal comes, a step
+ * at a time (ADR-0352): asked by the request that erased them, for as long as a request may
+ * take, and by the worker. Safe to ask from both at once, and again. What it did stays done
+ * however it ends. The signal is looked at between two steps, and one step is short.
+ *
+ * Answers how many sessions of an agent account went, and what kept it from getting further, if
+ * anything did: a store that refused, or the database. The names in the feed and the records are
+ * told apart: one that cannot go on holds the other back in nothing.
+ */
+export async function goOnWithErasure(
+  database: Database,
+  input: {
+    readonly personId: string;
+    readonly now: Date;
+    /** Where the bytes of files are, asked for when a session has any to remove. */
+    readonly blobs: () => Promise<BlobStore>;
+    readonly signal: AbortSignal;
+    readonly sizes?: Partial<ErasureSizes> | undefined;
+  },
+): Promise<{ readonly sessions: number; readonly refusal: unknown }> {
+  const { personId, now, blobs, signal } = input;
+  const sizes = { ...SIZES, ...input.sizes };
+  const db = drizzleOf(database);
+  // Never of a member who is in, whatever asks.
+  const [member] = await db
+    .select({ erasedAt: people.erasedAt })
+    .from(people)
+    .where(eq(people.id, personId))
+    .limit(1);
+  if (member === undefined || member.erasedAt === null) {
+    return { sessions: 0, refusal: undefined };
   }
-  return { sessions: removed };
+  let refusal: unknown;
+  let sessions = 0;
+  try {
+    while (!signal.aborted && (await takeStep(database, { personId, now, sizes, signal }))) {
+      // The next step.
+    }
+  } catch (error) {
+    refusal = error;
+  }
+  try {
+    const records = await removeRecords(database, { personId, blobs, signal, sizes });
+    sessions = records.sessions;
+    refusal ??= records.refusal;
+  } catch (error) {
+    refusal ??= error;
+  }
+  // Through: nothing says any more that the member's erasure was under way.
+  await db
+    .delete(erasures)
+    .where(
+      and(eq(erasures.personId, personId), eq(erasures.step, "records"), sql`not ${recordsLeft}`),
+    );
+  return { sessions, refusal };
 }

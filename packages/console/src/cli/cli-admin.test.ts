@@ -160,16 +160,17 @@ describe("configuring, as the person", () => {
     const stands = {
       person: anchor,
       erasedAt: WHEN,
-      records: "gone",
+      stands: "gone",
+      sessionsLeft: 0,
       monthsAway: [],
-      feedLeft: false,
+      namesLeft: false,
     };
     const { calls, cli, refuses } = fakeConsole({
       "GET /api/v1/people?login=bob": peopleOf(out),
       "GET /api/v1/people?login=erin": peopleOf(PERSON),
       [erase]: [
-        { body: { ...stands, records: "going" } },
-        { body: { ...stands, monthsAway: ["2031-03"], feedLeft: true } },
+        { body: { ...stands, stands: "going", sessionsLeft: 2 } },
+        { body: { ...stands, monthsAway: ["2031-03"], namesLeft: true } },
       ],
       [`POST /api/v1/people/${PERSON.id}/erase`]: refusalOf(
         409,
@@ -184,18 +185,18 @@ describe("configuring, as the person", () => {
     expect(calls.filter((call) => call.key === erase)).toHaveLength(1);
     // What is still being removed is said, with the way to see how it stands.
     expect(erased.out()).toBe(
-      `Erased for good: member ${BOB.id}, ${WHEN}. What they wrote stays under that id.\nIts conversation records are still being removed, and the console goes on by itself until none is left. Ask again with that id to see how it stands.\n`,
+      `Erased for good: member ${BOB.id}, ${WHEN}. What they wrote stays under that id.\nNot everything is gone yet: older lines of the feed may still name them, and 2 of their conversation records are left. The console goes on by itself until nothing is left. Ask again with that id to see how it stands.\n`,
     );
     expect(erased.out()).not.toMatch(/bob|Bob Example/);
     // By the id the erasure answered, where nobody finds them by a name any more.
     const again = await cli(`person erase ${BOB.id} --for-good`);
     expect(calls.filter((call) => call.key === erase)).toHaveLength(2);
-    // Asked again, how it stands now: the records gone, a month not reached, lines left.
-    expect(again.out()).not.toContain("still being removed");
+    // Asked again, how it stands now: nothing under way, a month not reached, words left.
+    expect(again.out()).not.toContain("Not everything is gone yet");
     expect(again.out()).toContain(
       "The records of 2031-03 are no longer in the console's database and were not reached: whoever keeps those months removes them there.",
     );
-    expect(again.out()).toContain("Another member carries the same login");
+    expect(again.out()).toContain("Another member carries the same login or handle");
     // A member who is in is refused by the console, and the command says what to do first.
     const refused = await cli("person erase erin --for-good", { exit: EXIT.failed });
     expect(refused.err()).toContain("person.still_in");

@@ -146,6 +146,7 @@ async function working(
         const unit = await buildWorkerUnit(config, logger, shared);
         built.push(name);
         return {
+          passed: () => unit.passed(),
           close: async () => {
             await unit.close();
             stopped.push(name);
@@ -309,6 +310,45 @@ describe("the worker, over the workspaces of a deployment", () => {
     }
     // Back, it gets the pass it missed.
     await vi.waitFor(async () => expect(await planted(quiet)).toBe(0), within);
+  });
+
+  it("waits for the erasures of a quiet workspace's pass, and no longer once it wakes or the worker stops", {
+    timeout: WORKING_MS,
+  }, async () => {
+    const [awake, quiet, held] = await Promise.all(["awake", "quiet", "held"].map(rowOf));
+    if (awake === undefined || quiet === undefined || held === undefined) {
+      throw new Error("the workspaces are not there");
+    }
+    for (const slug of ["awake", "quiet", "held"]) {
+      await used(slug, "never");
+    }
+    // Units whose erasures go on until the test says that they are through (ADR-0352).
+    const through = new Map<string, () => void>();
+    const closed: string[] = [];
+    const { worker } = await working({
+      build: async (config) => {
+        const name = new URL(config.database.url).pathname.slice(1);
+        const passed = new Promise<void>((resolve) => through.set(name, resolve));
+        return { passed: () => passed, close: async () => void closed.push(name) };
+      },
+      lookEveryMs: 50,
+      // One pass each: nobody has a second while this looks.
+      quietPassEveryMs: 2 * WORKING_MS,
+    });
+    await vi.waitFor(() => expect(through.size).toBe(3), within);
+    expect(closed).toEqual([]);
+    through.get(held.databaseName)?.();
+    await vi.waitFor(() => expect(closed).toEqual([held.databaseName]), within);
+    // One that wakes gets its jobs at once, its pass ended for them. Told until it is heard:
+    // units as quick as these are there before the worker listens.
+    await vi.waitFor(async () => {
+      await registry.query("select pg_notify($1, $2)", [WORKSPACE_AWAKE_CHANNEL, quiet.id]);
+      expect(worker.awake()).toEqual([quiet.id]);
+    }, within);
+    expect(closed).toEqual([held.databaseName, quiet.databaseName]);
+    // And the worker stops without the erasures of the third, which the next pass goes on with.
+    await worker.close();
+    expect(closed.slice(2).sort()).toEqual([awake.databaseName, quiet.databaseName].sort());
   });
 
   it("runs no job for a workspace that is not held apart from the others, until it is, and goes on for the others", {

@@ -168,9 +168,10 @@ describe("what the page says once a member was erased", () => {
   const erased = (over: Partial<RestErased> = {}): RestErased => ({
     person: GONE,
     erasedAt: HEARD,
-    records: "gone",
+    stands: "gone",
+    sessionsLeft: 0,
     monthsAway: [],
-    feedLeft: false,
+    namesLeft: false,
     ...over,
   });
   const note = drawer(ErasedNote, { onDone: nothing });
@@ -183,31 +184,48 @@ describe("what the page says once a member was erased", () => {
     expect(done).not.toContain(GONE.id);
   });
 
-  it("says what is still being removed, by the member's id, the months not reached and the lines left", () => {
+  it("says what is still being removed, by the member's id, how many records are left, the months not reached and the words left", () => {
     const left = note({
-      erased: erased({ records: "going", monthsAway: ["2031-03", "2031-04"], feedLeft: true }),
+      erased: erased({
+        stands: "going",
+        sessionsLeft: 3,
+        monthsAway: ["2031-03", "2031-04"],
+        namesLeft: true,
+      }),
     });
     expect(left).toContain('class="sc-callout sc-callout-warning"');
     const text = textOf(left);
-    expect(text).toContain("still being removed");
+    expect(text).toContain("older activity may still name them");
+    expect(text).toContain("Conversation records still to be removed: 3");
     expect(text).toContain(`id: ${GONE.id}`);
     expect(text).toContain("The conversation records of 2031-03, 2031-04 are no longer in");
-    expect(text).toContain("Another member carries the same login");
+    expect(text).toContain("Another member goes by the same login or handle");
     // Each alone, where the others do not hold.
-    expect(textOf(note({ erased: erased({ monthsAway: ["2031-03"] }) }))).not.toContain(
-      "still being removed",
-    );
-    expect(textOf(note({ erased: erased({ feedLeft: true }) }))).not.toContain("2031");
+    const away = textOf(note({ erased: erased({ monthsAway: ["2031-03"] }) }));
+    expect(away).not.toContain("Not everything is gone yet");
+    expect(away).not.toContain("still to be removed");
+    expect(textOf(note({ erased: erased({ namesLeft: true }) }))).not.toContain("2031");
+    const lines = textOf(note({ erased: erased({ stands: "going" }) }));
+    expect(lines).toContain("Not everything is gone yet");
+    expect(lines).not.toContain("still to be removed");
   });
 
   it("says it in the reader's language, with neither token of the console", () => {
     const korean = note(
-      { erased: erased({ records: "going", monthsAway: ["2031-03"], feedLeft: true }) },
+      {
+        erased: erased({
+          stands: "going",
+          sessionsLeft: 3,
+          monthsAway: ["2031-03"],
+          namesLeft: true,
+        }),
+      },
       KOREAN,
     );
     const text = textOf(korean);
     expect(text).toContain("삭제했습니다");
     expect(text).toContain(`구성원 ID: ${GONE.id}`);
+    expect(text).toContain("아직 지울 대화 기록: 3개");
     expect(text).toContain("2031-03의 대화 기록");
     noToken(korean);
   });

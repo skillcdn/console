@@ -199,7 +199,7 @@ import {
   setArchived,
   writeDocument,
 } from "../db/queries/documents.js";
-import { erasePerson, erasureOf, finishErasure } from "../db/queries/erasure.js";
+import { erasePerson, erasureOf, goOnWithErasure } from "../db/queries/erasure.js";
 import { highestCommitted, settledEnd } from "../db/queries/event-order.js";
 import {
   type Actor,
@@ -1466,16 +1466,16 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     }
   });
 
-  /** How many sessions of an erased account the request that erased it removes itself; the worker removes the rest (ADR-0352). */
-  const ERASED_SESSIONS_A_REQUEST = 20;
+  /** How long the request that erases a member goes on with the steps after the member's row; the worker takes the rest (ADR-0352). */
+  const ERASING_A_REQUEST_MS = 3000;
 
   // Erases a member who is out already (ADR-0352): an administrator's, never of themselves and
   // never of whoever supervises them, which an agent account that administers has (ADR-0180).
-  // The member's row and what is kept for them first, in one transaction with its event; then
-  // an agent account's transcript, a session at a time and no more of them than a request may
-  // take. What is left then, or after a store that refused, is the worker's to remove, and
-  // nobody has to ask again: the answer says how the records stand, the same at every asking,
-  // and a member erased already gets no second event.
+  // The member's row and what is theirs alone first, in one transaction with its event; then
+  // the feed, what the console told the accounts and an agent account's transcript, a step at a
+  // time and for no longer than a request may take. What is left then, or after a store that
+  // refused, is the worker's to go on with, and nobody has to ask again: the answer says how the
+  // erasure stands, the same at every asking, and a member erased already gets no second event.
   app.post(`${REST_ROUTES.people}/:id/erase`, async (c) => {
     const caller = await changingCaller(c);
     if (caller instanceof Response) {
@@ -1510,19 +1510,17 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         now: clock.now(),
       });
       // The member is erased from here on, whatever the rest meets: a store that refuses or a
-      // database that fails leaves records the worker removes, and is no failure of the request.
-      let sessions = 0;
-      try {
-        const finished = await finishErasure(database, blobs, {
-          personId: id,
-          now: clock.now(),
-          atMost: ERASED_SESSIONS_A_REQUEST,
-        });
-        sessions = finished.sessions;
-      } catch (error) {
+      // step that fails is the worker's to try again, and no failure of the request.
+      const { sessions, refusal } = await goOnWithErasure(database, {
+        personId: id,
+        now: clock.now(),
+        blobs: () => Promise.resolve(blobs),
+        signal: AbortSignal.timeout(ERASING_A_REQUEST_MS),
+      });
+      if (refusal !== undefined) {
         logger.warn(
-          { err: error, subject: id, requestId: c.get("requestId") },
-          "an erased member's records were not all removed; the worker goes on with them",
+          { err: refusal, subject: id, requestId: c.get("requestId") },
+          "an erasure did not get to its end; the worker goes on with it",
         );
       }
       const stands = await erasureOf(database, id);
@@ -1534,7 +1532,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
           sessions,
           sessionsLeft: stands?.sessionsLeft ?? 0,
           monthsAway: stands?.monthsAway ?? [],
-          feedLeft: stands?.feedLeft ?? false,
+          namesLeft: stands?.namesLeft ?? false,
+          going: stands?.going ?? false,
           again: !erased.now,
           requestId: c.get("requestId"),
         },
@@ -1543,9 +1542,10 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       const body: RestErased = {
         person: restPerson(erased.person),
         erasedAt: erased.erasedAt.toISOString(),
-        records: (stands?.sessionsLeft ?? 0) > 0 ? "going" : "gone",
+        stands: stands?.going === true ? "going" : "gone",
+        sessionsLeft: stands?.sessionsLeft ?? 0,
         monthsAway: [...(stands?.monthsAway ?? [])],
-        feedLeft: stands?.feedLeft ?? false,
+        namesLeft: stands?.namesLeft ?? false,
       };
       return c.json(body);
     } catch (error) {

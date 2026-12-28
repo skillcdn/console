@@ -1226,7 +1226,7 @@ export const en = {
         },
         {
           name: "Being erased",
-          says: "Ask an administrator of this console, who erases a member that was taken out. Their name, login, e-mail address, picture, sign-ins, tokens, places in projects and teams, and settings go, and of an agent account its secrets, what it was told and its transcript. What the console itself wrote of them names nobody, and the agent they acted through is no longer named; a line that says only a login another member carries now is left. What they wrote stays, shown under “Removed member”. A text in which someone else named them stays as written, and what a plugin kept is the plugin's to remove. Not reached: the console's log, and the months of a transcript that were moved out of its database.",
+          says: "Ask an administrator of this console, who erases a member that was taken out. Their name, login, e-mail address, picture, sign-ins, tokens, places in projects and teams, and settings go, and of an agent account its secrets, what it was told and its transcript. What the console itself wrote of them names nobody once it is through, which takes a while where there is much, and the agent they acted through is no longer named; words that say only a login or a handle another member goes by too are left. What they wrote stays, shown under “Removed member”. A text in which someone else named them stays as written, and what a plugin kept is the plugin's to remove. Not reached: the console's log, and the months of a transcript that were moved out of its database.",
         },
       ],
     },
@@ -2597,11 +2597,12 @@ export const en = {
     erased: {
       done: "Erased. What they wrote stays, shown under “Removed member”.",
       going: (id: string) =>
-        `Their conversation records are still being removed, and the console goes on by itself until none is left. The member's id: ${id}`,
+        `Not everything is gone yet: older activity may still name them for a while. The console goes on by itself until nothing is left. The member's id: ${id}`,
+      sessionsLeft: (count: number) => `Conversation records still to be removed: ${count}`,
       monthsAway: (months: string) =>
         `The conversation records of ${months} are no longer in this console's database and were not reached. Remove them where they are kept.`,
-      feedLeft:
-        "Another member carries the same login, so the lines of the activity that say that login without saying whose it is were left as written.",
+      namesLeft:
+        "Another member goes by the same login or handle, so what the console wrote that says that name without saying whose it is was left as written.",
     },
     leftOrganization: "Left the organization",
     source: {

@@ -225,22 +225,26 @@ export function formatOutsiderErased(erased: OutsiderCounts): string {
 
 /**
  * A member erased (ADR-0352): the id what they wrote stays under and when, never who they were;
- * then how what is left stands, the same at every asking: records the console is still
- * removing, the months of records the erasure did not reach, and lines of the feed it left.
+ * then how what is left stands, the same at every asking: what the console is still at, the
+ * months of records the erasure did not reach, and the words it left.
  */
 export function formatErased(erased: RestErased): string {
   const going =
-    erased.records === "going"
-      ? "\nIts conversation records are still being removed, and the console goes on by itself until none is left. Ask again with that id to see how it stands."
+    erased.stands === "going"
+      ? `\nNot everything is gone yet: older lines of the feed may still name them${
+          erased.sessionsLeft === 0
+            ? ""
+            : `, and ${erased.sessionsLeft} of their conversation records ${erased.sessionsLeft === 1 ? "is" : "are"} left`
+        }. The console goes on by itself until nothing is left. Ask again with that id to see how it stands.`
       : "";
   const away =
     erased.monthsAway.length === 0
       ? ""
       : `\nThe records of ${erased.monthsAway.join(", ")} are no longer in the console's database and were not reached: whoever keeps those months removes them there.`;
-  const feed = erased.feedLeft
-    ? "\nAnother member carries the same login: the feed's lines that say that login without saying whose it is were left as written."
+  const names = erased.namesLeft
+    ? "\nAnother member carries the same login or handle: what the console wrote that says that name without saying whose it is was left as written."
     : "";
-  return `Erased for good: member ${erased.person.id}, ${erased.erasedAt}. What they wrote stays under that id.${going}${away}${feed}`;
+  return `Erased for good: member ${erased.person.id}, ${erased.erasedAt}. What they wrote stays under that id.${going}${away}${names}`;
 }
 
 /** One person: their login, their name where the host gives one, what they are in the workspace, that they are out when they are, and whom they report to where known. */

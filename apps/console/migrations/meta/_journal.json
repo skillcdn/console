@@ -708,6 +708,13 @@
       "when": 1798487944753,
       "tag": "0100_agent_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1798491182539,
+      "tag": "0101_erasure_steps",
+      "breakpoints": true
     }
   ]
 }

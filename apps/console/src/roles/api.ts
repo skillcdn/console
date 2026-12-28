@@ -35,6 +35,7 @@ import { startServer } from "../http/server.js";
 import { Archivist } from "../jobs/archivist.js";
 import { BoardWakes } from "../jobs/board-wakes.js";
 import { DIRECTORY_SYNC_INTERVAL_MS } from "../jobs/directory-sync.js";
+import { ERASER_INTERVAL_MS, Eraser } from "../jobs/eraser.js";
 import { Janitor } from "../jobs/janitor.js";
 import { RunCloser } from "../jobs/run-closer.js";
 import { RunnerWatch } from "../jobs/runner-watch.js";
@@ -666,10 +667,13 @@ async function wireApiUnit(
         clock: systemClock,
         logger,
         sessionHistoryDays: config.worker.sessionHistoryDays,
-        blobs: () => Promise.resolve(blobs),
       })
     : undefined;
   janitor?.start(JANITOR_INTERVAL_MS);
+  const eraser = config.worker.inProcess
+    ? new Eraser({ database, clock: systemClock, logger, blobs: () => Promise.resolve(blobs) })
+    : undefined;
+  eraser?.start(ERASER_INTERVAL_MS);
   // The plugins' hooks and jobs run here when this process carries the worker (WORKER_IN_PROCESS).
   const streams =
     config.worker.inProcess && plugins !== undefined
@@ -753,6 +757,7 @@ async function wireApiUnit(
     async close() {
       blobs.close();
       await listener.close();
+      await eraser?.close();
       await janitor?.close();
       await archivist?.close();
       await transcriptArchivist?.close();

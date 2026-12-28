@@ -93,6 +93,8 @@ const TABLES: Readonly<Record<string, Placed>> = {
   "public.listings": { rows: [WHO, HERE, WRITES] },
   "public.project_members": { rows: [HERE] },
   "public.member_directories": { rows: [CONNECTS] },
+  // What a member who is being erased was called, until the console's own words are through.
+  "public.erasures": { rows: [WHO, ACCOUNT] },
   // Where they are signed in, and the agents they connected.
   "public.sessions": { rows: [SIGN_INS, MACHINE] },
   "public.tokens": { rows: [SIGN_INS, AGENTS] },

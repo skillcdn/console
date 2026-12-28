@@ -1159,25 +1159,33 @@ export type RestPersonPatch = z.infer<typeof restPersonPatchSchema>;
 
 /**
  * What `POST /api/v1/people/<id>/erase` answers (ADR-0352), the same however often it is asked:
- * the member as they stand now, erased; how the records of an agent account's conversations
- * stand; the months of its transcript that were not with the database, so that whoever keeps
- * them elsewhere removes the account's sessions there; and whether lines of the feed that say
- * their login were left as written.
+ * the member as they stand now, erased from the first answer on; whether what the console wrote
+ * and keeps of them is gone or still going; how many sessions of an agent account are among it;
+ * the months of its transcript that were not with the database, so that whoever keeps them
+ * elsewhere removes the account's sessions there; and whether words that say their login or
+ * handle were left as written.
  */
 export const restErasedSchema = z.object({
   person: restPersonSchema,
   /** When they were erased. */
   erasedAt: instant,
-  /** `going` while sessions of the account are still in the database: the console removes them by itself, and asking again says how it stands. `gone` for a person. */
-  records: z.enum(["gone", "going"]),
+  /**
+   * `going` while a line of the feed or a message to an account may still say what they were
+   * called, or records of theirs are still there: the console goes on by itself, however much
+   * there is, and asking again goes on too and says how it stands. `gone` once none is left.
+   */
+  stands: z.enum(["gone", "going"]),
+  /** How many sessions of an agent account are still to be removed. None for a person. */
+  sessionsLeft: count,
   /** The months, as `2026-11`, whose events were moved out of the database: what they hold of the account is not the console's to reach. Empty for a person. */
   monthsAway: z.array(z.string()),
   /**
-   * Whether lines of the feed that say the login they carried were left as written: lines from
-   * before the console said whom a line is about, where another member carries the same login
-   * now, so that nothing says whose they are.
+   * Whether words of the console's that say the login or the handle they carried were left as
+   * written: a line of the feed from before the console said whom it is about, an argument of a
+   * plugin's command or a message to an account, where another member carries the same name, so
+   * that nothing says whose it is.
    */
-  feedLeft: z.boolean(),
+  namesLeft: z.boolean(),
 });
 export type RestErased = z.infer<typeof restErasedSchema>;
 

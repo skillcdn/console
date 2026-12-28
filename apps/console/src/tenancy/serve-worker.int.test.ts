@@ -149,7 +149,10 @@ describe("an api that carries the worker's work for the workspaces it serves", (
         if (events.length === 1) {
           await held;
         }
-        return { close: async () => void events.push(`closed ${config.workspace.name}`) };
+        return {
+          passed: () => Promise.resolve(),
+          close: async () => void events.push(`closed ${config.workspace.name}`),
+        };
       };
       // The first set of jobs built is held, and with it the pass it is of: the next would follow it.
       const serving = await serveWorkspaces(deployment.configWith(carrying), {

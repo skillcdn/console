@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
-import { REST_ROUTES, restMeSchema } from "@skillcdn/console/api";
+import { ERASED_AGENT, ERASED_LOGIN, REST_ROUTES, restMeSchema } from "@skillcdn/console/api";
 import { Client, Pool } from "pg";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -195,6 +195,66 @@ describe("two units of the worker role in one process", () => {
       await other.close();
     }
     await vi.waitFor(async () => expect(await sessionsAt(globex)).toEqual([]), 10_000);
+  });
+
+  it("begin every other job while an erasure is under way, and end with the step it is at", async () => {
+    // A member erased (ADR-0352) whose next step rewrites a row that somebody holds, and a
+    // request to connect that ended, which another job of the worker takes away.
+    const board = new Client({ connectionString: acme.connectionString });
+    await board.connect();
+    const one = async (statement: string, values: unknown[] = []): Promise<string> =>
+      (await board.query<{ id: string }>(statement, values)).rows[0]?.id ?? "";
+    const workspace = await one("select id from workspaces limit 1");
+    const member = await one(
+      "insert into people (workspace_id, host, login, status, erased_at, deactivated_at) values ($1, 'gh', $2, 'deactivated', now(), now()) returning id",
+      [workspace, ERASED_LOGIN],
+    );
+    const note = await one(
+      "insert into pack_notes (workspace_id, body, author_id, agent) values ($1, 'A note', $2, 'their laptop') returning id",
+      [workspace, member],
+    );
+    await board.query(
+      "insert into erasures (person_id, workspace_id, login_shared, handle_shared, line, step, feed_at, reached, settles_at) values ($1, $2, false, false, 1, 'labels', 1, 'pack_notes.agent', now() + interval '1 hour')",
+      [member, workspace],
+    );
+    await board.query(
+      "insert into connect_requests (workspace_id, code, secret_hash, agent, expires_at) values ($1, 'ABCD-EFGH', 'a hash', 'fixture', now() - interval '1 day')",
+      [workspace],
+    );
+    const waiting = async () =>
+      (
+        await admin.query(
+          "select 1 from pg_stat_activity where datname = $1 and application_name = 'console-worker' and wait_event_type = 'Lock'",
+          [nameOf(acme)],
+        )
+      ).rows.length;
+    await board.query("begin");
+    await board.query("select id from pack_notes where id = $1 for update", [note]);
+    let ended = false;
+    let closing: Promise<void> = Promise.resolve();
+    try {
+      const unit = await buildWorkerUnit(
+        loadConfig({ DATABASE_URL: acme.connectionString, WORKSPACE_NAME: "Acme" }),
+        silent,
+      );
+      void unit.passed().then(() => {
+        ended = true;
+      });
+      // Built, with every other job's first pass over, and the erasure still at its step.
+      expect(await waiting()).toBe(1);
+      expect(ended).toBe(false);
+      expect((await board.query("select 1 from connect_requests")).rows).toEqual([]);
+      closing = unit.close();
+    } finally {
+      await board.query("commit");
+    }
+    await closing;
+    expect(ended).toBe(true);
+    expect((await board.query("select agent from pack_notes")).rows).toEqual([
+      { agent: ERASED_AGENT },
+    ]);
+    await board.end();
+    await vi.waitFor(async () => expect(await sessionsAt(acme)).toEqual([]), 10_000);
   });
 });
 

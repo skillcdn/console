@@ -15,16 +15,20 @@ import {
   restTranscriptFileSchema,
 } from "@skillcdn/console/api";
 import { and, asc, eq, getTableName, gt, sql } from "drizzle-orm";
-import pg from "pg";
 import pino from "pino";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { createPgBlobStore } from "./adapters/pg-blob-store.js";
 import { createSecrets } from "./auth/secrets.js";
 import { drizzleOf } from "./db/client.js";
 import { sayListens } from "./db/queries/agent-listens.js";
 import { recordHeartbeat, sendSignal } from "./db/queries/agent-runners.js";
 import { setSecret } from "./db/queries/agent-secrets.js";
-import { AGENT_LABELS, finishErasure, unfinishedErasures } from "./db/queries/erasure.js";
+import {
+  AGENT_LABELS,
+  ERASURE_SETTLES_MS,
+  goOnWithErasure,
+  nextErasure,
+} from "./db/queries/erasure.js";
 import { putMessengerAccount } from "./db/queries/messenger-accounts.js";
 import { findPerson, lockedPerson, type PersonRecord } from "./db/queries/people.js";
 import { recordPluginCommand } from "./db/queries/plugins.js";
@@ -40,6 +44,7 @@ import {
   agentSignals,
   agentWriters,
   comments,
+  erasures,
   events,
   listings,
   people,
@@ -48,7 +53,7 @@ import {
   workspaces,
 } from "./db/schema.js";
 import { MemberOutError } from "./errors.js";
-import { Janitor } from "./jobs/janitor.js";
+import { Eraser } from "./jobs/eraser.js";
 import type { BlobStore } from "./ports/blob-store.js";
 import { apiOf, bearer, boardOf, errorOf, wakesOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
@@ -74,18 +79,22 @@ const ORRIN = "orrin-vq";
 const IVY = "ivy-vq";
 const IVY_TOO = "ivy-vq-2";
 
-/** The store of this board: the database's own, which refuses to remove while told to, everything or the bytes named. */
-let refusing: boolean | ReadonlySet<string> = false;
+/** The store of this board: the database's own, which refuses to remove while told to, everything or the bytes named, or never answers. */
+let refusing: boolean | ReadonlySet<string> | "in silence" = false;
 let store: BlobStore;
 const h = boardOf(process.env.TEST_DATABASE_URL, (testDatabase) => {
   const rows = createPgBlobStore(testDatabase.database);
   store = {
     put: (bytes, now, shelf) => rows.put(bytes, now, shelf),
     get: (sha256, shelf) => rows.get(sha256, shelf),
-    remove: (sha256, shelf) =>
-      refusing === true || (refusing !== false && refusing.has(sha256))
+    remove: (sha256, shelf) => {
+      if (refusing === "in silence") {
+        return new Promise(() => {});
+      }
+      return refusing === true || (refusing !== false && refusing.has(sha256))
         ? Promise.reject(new Error("the store refuses"))
-        : rows.remove(sha256, shelf),
+        : rows.remove(sha256, shelf);
+    },
   };
   return {
     clock,
@@ -247,7 +256,7 @@ async function account(login: string, handle: string, managerId?: string) {
 let alice: string;
 let aliceId: string;
 let workspaceId: string;
-let janitor: Janitor;
+let eraser: Eraser;
 
 beforeAll(async () => {
   alice = await h.signIn("alice");
@@ -255,11 +264,10 @@ beforeAll(async () => {
   await h.project(alice, { key: "web", name: "The web app", visibility: "workspace" });
   const [workspace] = await db().select({ id: workspaces.id }).from(workspaces).limit(1);
   workspaceId = workspace?.id ?? "";
-  janitor = new Janitor({
+  eraser = new Eraser({
     database: h.database,
     clock,
     logger: pino({ level: "silent" }),
-    sessionHistoryDays: 0,
     blobs: () => Promise.resolve(store),
   });
 });
@@ -307,8 +315,8 @@ describe("the feed's lines, by whom they are about", () => {
       const erased = await erase(danaId);
       // Bob's lines of before say `bob` and no id: nothing says whose they are, so they are
       // left, and the answer says so, at every asking.
-      expect(erased.feedLeft).toBe(true);
-      expect((await erase(danaId)).feedLeft).toBe(true);
+      expect(erased.namesLeft).toBe(true);
+      expect((await erase(danaId)).namesLeft).toBe(true);
       const roles = (await linesOf("person.role_changed")).slice(-2);
       expect(roles.map((line) => line.data.login)).toEqual(["bob", "bob"]);
       // Bob's own line is his by id, whatever Dana was called.
@@ -443,7 +451,7 @@ describe("the feed's lines, by whom they are about", () => {
       const listed = await send(alice, "POST", REST_ROUTES.listings, { host: "gh", login: ORRIN });
       expect(listed.status).toBeLessThan(300);
       const erased = await erase(orrinId);
-      expect(erased).toMatchObject({ records: "gone", monthsAway: [], feedLeft: false });
+      expect(erased).toMatchObject({ stands: "gone", monthsAway: [], namesLeft: false });
 
       // Nothing of the feed says the login but the line of the listing made since.
       expect((await linesSaying(ORRIN)).map((line) => [line.kind, line.data.login])).toEqual([
@@ -738,7 +746,7 @@ describe("the records of an erased agent account", () => {
         // Erased, and no failure of the request: May's session is gone with its month said,
         // and June's and August's are as they were, rows and bytes alike.
         expect(first.person).toMatchObject({ id: miraId, erased: true, login: ERASED_LOGIN });
-        expect(first).toMatchObject({ records: "going", monthsAway: ["2032-05"] });
+        expect(first).toMatchObject({ stands: "going", sessionsLeft: 2, monthsAway: ["2032-05"] });
         expect((await sessionsOf(miraId)).map((session) => session.month)).toEqual([
           "2032-06",
           "2032-08",
@@ -752,14 +760,14 @@ describe("the records of an erased agent account", () => {
         expect(bytes?.rows).toBe(1);
         // Asked again while the store still refuses: the same answer, May still said.
         const second = await erase(miraId);
-        expect(second).toMatchObject({ records: "going", monthsAway: ["2032-05"] });
+        expect(second).toMatchObject({ stands: "going", sessionsLeft: 2, monthsAway: ["2032-05"] });
         expect(second.erasedAt).toBe(first.erasedAt);
       } finally {
         refusing = false;
       }
       // The store answers again: asking again goes on from where it stopped.
       const third = await erase(miraId);
-      expect(third).toMatchObject({ records: "gone", monthsAway: ["2032-05"] });
+      expect(third).toMatchObject({ stands: "gone", sessionsLeft: 0, monthsAway: ["2032-05"] });
       expect(await sessionsOf(miraId)).toEqual([]);
       expect(await counted("events_2032_06", miraId)).toBe(0);
       expect(await counted("events", miraId)).toBe(0);
@@ -788,77 +796,41 @@ describe("the records of an erased agent account", () => {
       refusing = new Set([said?.sha256 ?? ""]);
       try {
         // That session is passed over and the other goes: one does not hold back the rest.
-        expect((await erase(pax.id)).records).toBe("going");
+        expect(await erase(pax.id)).toMatchObject({ stands: "going", sessionsLeft: 1 });
         expect((await sessionsOf(pax.id)).map((session) => session.id)).toEqual([first]);
         // A pass while the store refuses leaves it, and fails nothing else.
-        await janitor.sweep();
+        await eraser.sweep();
         expect((await sessionsOf(pax.id)).map((session) => session.id)).toEqual([first]);
         expect(await counted("events", pax.id)).toBe(1);
-        // Others were erased before it today and only settle: asked for one, the worker is
-        // given this one first, whose records wait.
+        // Others were erased before it within the hour and only settle: a pass takes up this
+        // one, whose records wait, and none of theirs.
         const now = clock.now();
-        const waiting = await unfinishedErasures(h.database, { now, atMost: 100 });
-        expect(waiting.length).toBeGreaterThan(1);
-        expect((await unfinishedErasures(h.database, { now, atMost: 1 }))[0]).toBe(pax.id);
+        expect(await nextErasure(h.database, { now, passed: [] })).toBe(pax.id);
+        expect(await nextErasure(h.database, { now, passed: [pax.id] })).toBeUndefined();
       } finally {
         refusing = false;
       }
-      await janitor.sweep();
+      await eraser.sweep();
       expect(await sessionsOf(pax.id)).toEqual([]);
       expect(await counted("events", pax.id)).toBe(0);
-      expect((await erase(pax.id)).records).toBe("gone");
+      expect((await erase(pax.id)).stands).toBe("gone");
     },
     LONG,
   );
 
   it(
-    "asks once a session which of its bytes nothing else names, however many it has",
+    "hold the request for its few seconds and no longer, where the store does not answer",
     async () => {
       const nell = await account("acme-nell", "nell");
-      await sessionOf(nell.command, [long("a1"), long("a2")]);
-      await sessionOf(
-        nell.command,
-        Array.from({ length: 12 }, (_, at) => long(`b${at}`)),
-      );
+      await sessionOf(nell.command, [long("nell")]);
       await letGo(nell.id);
-      refusing = true;
+      refusing = "in silence";
       try {
-        expect((await erase(nell.id)).records).toBe("going");
+        expect(await erase(nell.id)).toMatchObject({ stands: "going", sessionsLeft: 1 });
       } finally {
         refusing = false;
       }
-      // A store that takes no statement of this process, so that the database's are counted.
-      const removed: string[] = [];
-      const quiet: BlobStore = {
-        put: store.put,
-        get: store.get,
-        remove: (sha256) => {
-          removed.push(sha256);
-          return Promise.resolve();
-        },
-      };
-      const statements = vi.spyOn(pg.Client.prototype, "query");
-      try {
-        const one = async () => {
-          const before = statements.mock.calls.length;
-          const done = await finishErasure(h.database, quiet, {
-            personId: nell.id,
-            now: clock.now(),
-            atMost: 1,
-          });
-          expect(done.sessions).toBe(1);
-          return statements.mock.calls.length - before;
-        };
-        const two = await one();
-        expect(removed).toHaveLength(2);
-        const twelve = await one();
-        expect(removed).toHaveLength(14);
-        // The same statements for two long texts as for twelve.
-        expect(Math.abs(twelve - two)).toBeLessThanOrEqual(2);
-      } finally {
-        statements.mockRestore();
-      }
-      expect(await sessionsOf(nell.id)).toEqual([]);
+      expect(await erase(nell.id)).toMatchObject({ stands: "gone", sessionsLeft: 0 });
     },
     LONG,
   );
@@ -871,7 +843,7 @@ describe("the records of an erased agent account", () => {
       await letGo(ivo.id);
       refusing = true;
       try {
-        expect((await erase(ivo.id)).records).toBe("going");
+        expect((await erase(ivo.id)).stands).toBe("going");
       } finally {
         refusing = false;
       }
@@ -885,11 +857,12 @@ describe("the records of an erased agent account", () => {
           insert into transcript.events (month, session_id, n, person_id, kind, at, received_at, text, data, files)
           select month, session_id, n + 100, person_id, kind, at, received_at, 'said meanwhile', data, files
           from transcript.events where session_id = ${sessionId}::uuid order by n limit 1`);
-        finishing = finishErasure(h.database, store, {
+        finishing = goOnWithErasure(h.database, {
           personId: ivo.id,
           now: clock.now(),
-          atMost: 10,
-        }).then(() => "done");
+          blobs: () => Promise.resolve(store),
+          signal: AbortSignal.timeout(60_000),
+        }).then(({ refusal }) => (refusal === undefined ? "done" : String(refusal)));
         const waiting = (async () => {
           for (;;) {
             const held = await db().execute<{ waiting: number }>(sql`
@@ -1043,7 +1016,7 @@ describe("a request under way while its member is erased", () => {
   );
 
   it(
-    "loses what a write that slipped past it left for the account, at the worker's next pass",
+    "loses what a write that slipped past it left for the account, once every request of then has ended",
     async () => {
       const tess = await account("acme-tess", "tess");
       await letGo(tess.id);
@@ -1063,10 +1036,18 @@ describe("a request under way while its member is erased", () => {
         insert into ${events} (workspace_id, kind, actor_id, agent, data, created_at)
         values (${workspaceId}::uuid, 'agent.state_changed', ${tess.id}::uuid, 'tess on a box',
           ${JSON.stringify(said)}::jsonb, ${now.toISOString()}::timestamptz)`);
-      await janitor.sweep();
+      const waits = () => db().select().from(erasures).where(eq(erasures.personId, tess.id));
+      // Within the hour it settles, with neither name on its row, and no pass takes it up.
+      await eraser.sweep();
+      expect(await waits()).toMatchObject([{ step: "settling", login: null, handle: null }]);
+      expect((await erase(tess.id)).stands).toBe("gone");
+      on(offset + ERASURE_SETTLES_MS / DAY);
+      await eraser.sweep();
       expect(
         await db().select().from(agentRunners).where(eq(agentRunners.personId, tess.id)),
       ).toEqual([]);
+      // And with that its erasure is through: its row went, and no pass is handed it again.
+      expect(await waits()).toEqual([]);
       const line = (await linesOf("agent.state_changed"))
         .filter((one) => one.data.personId === tess.id)
         .at(-1);
@@ -1102,13 +1083,19 @@ describe("a request under way while its member is erased", () => {
           },
           { highWaterMark: 0 },
         );
-        return { body, release };
+        return { body, release, length: bytes.byteLength };
       };
       const sending = (method: string, path: string, value: unknown) => {
         const one = held(value);
+        // With its length, as a client sends it: a body with none is read whole for its bound
+        // before anyone is asked for, and then the caller would be decided after the erasure.
         const answered = h.request(path, {
           method,
-          headers: { ...bearer(command), "content-type": "application/json" },
+          headers: {
+            ...bearer(command),
+            "content-type": "application/json",
+            "content-length": String(one.length),
+          },
           body: one.body,
           duplex: "half",
         } as RequestInit);

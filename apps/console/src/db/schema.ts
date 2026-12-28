@@ -275,8 +275,9 @@ export const people = pgTable(
      */
     erasedMonthsAway: text().array(),
     /**
-     * For an erased member: `true` where lines of the feed that say the login they carried were
-     * left as written, because they say no id and another member carries that login (ADR-0352).
+     * For an erased member: `true` where the console's own words that say the login or the
+     * handle they carried were left as written, in the feed or in what it told an account,
+     * because another member carries that name and nothing there says whose it is (ADR-0352).
      * Null where none was left.
      */
     erasedFeedLeft: boolean(),
@@ -338,6 +339,67 @@ export const people = pgTable(
     check(
       "people_deactivated_check",
       sql`(${table.status} = 'deactivated') = (${table.deactivatedAt} is not null)`,
+    ),
+  ],
+);
+
+/**
+ * The steps an erasure takes after the member's row, in their order (ADR-0352): the feed's
+ * lines up to the one that says so, the newest first; what the console told the accounts; the
+ * names of agents beside what the member did, and the lists kept for them; the wait for the
+ * requests that were under way; the lines written meanwhile; the names and lists again; and the
+ * records of an agent account, which may be all that is left.
+ */
+export const ERASURE_STEPS = [
+  "feed",
+  "signals",
+  "labels",
+  "settling",
+  "lines_since",
+  "labels_again",
+  "records",
+] as const;
+export type ErasureStep = (typeof ERASURE_STEPS)[number];
+
+/**
+ * An erasure under way (ADR-0352): how far each part of it is, so that whoever goes on with it
+ * begins where the last left it. The row is there from the erasure's own transaction until
+ * nothing of it is left to do. The names are what a step still reads by, and are answered by no
+ * route: each goes from here as soon as the last step that reads by it is through.
+ */
+export const erasures = pgTable(
+  "erasures",
+  {
+    personId: uuid()
+      .primaryKey()
+      .references(() => people.id, { onDelete: "cascade" }),
+    workspaceId: uuid()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    login: text(),
+    handle: text(),
+    /** Whether another member carried the name when this one was erased: then no text is read by it. */
+    loginShared: boolean().notNull(),
+    handleShared: boolean().notNull(),
+    /** When they were let go: a line about a login let in since is about that login's next holder. */
+    leftAt: instant(),
+    /** The number of the line `person.erased`. */
+    line: bigint({ mode: "number" }).notNull(),
+    step: text({ enum: ERASURE_STEPS }).notNull(),
+    /** Where the feed was read to: downwards from the line for `feed`, upwards from it for `lines_since`. */
+    feedAt: bigint({ mode: "number" }).notNull(),
+    /** Where the step is, for one that is no reading of the feed; null at its beginning. */
+    reached: text(),
+    /** When every request that was under way as they were erased has ended for certain. */
+    settlesAt: instant().notNull(),
+    /** When a pass last went on with it, so that the next begins with another. */
+    triedAt: instant(),
+  },
+  (table) => [
+    check("erasures_step_check", sql`${table.step} in (${sql.raw(literals(ERASURE_STEPS))})`),
+    check(
+      "erasures_names_check",
+      sql`${table.step} in ('feed', 'signals') or (${table.login} is null and ${table.handle} is null)`,
     ),
   ],
 );
@@ -1061,7 +1123,11 @@ export const transcriptEvents = transcript.table(
      */
     digest: text(),
   },
-  (table) => [primaryKey({ columns: [table.month, table.sessionId, table.n] })],
+  (table) => [
+    primaryKey({ columns: [table.month, table.sessionId, table.n] }),
+    // Whether anything else of the month says the same long text, asked before its bytes go.
+    index("events_text_idx").on(table.textSha256).where(sql`${table.textSha256} is not null`),
+  ],
 );
 
 /** A picture a session's runner handed in, before an event names it: of that session alone. */

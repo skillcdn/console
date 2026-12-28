@@ -1,8 +1,8 @@
-import { and, asc, eq, gt, inArray, lte } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, lte, notExists } from "drizzle-orm";
 import { isMonth } from "../../ports/blob-store.js";
 import { chainNext, chainStart, eventDigest } from "../../transcript-chain.js";
 import { type Database, drizzleOf } from "../client.js";
-import { transcriptEvents, transcriptSessions } from "../schema.js";
+import { people, transcriptEvents, transcriptSessions } from "../schema.js";
 import { attachedMonths } from "./transcript.js";
 
 // The check of a month of the transcript against what its sessions keep (ADR-0090, ADR-0103):
@@ -75,7 +75,19 @@ export async function checkTranscript(
       endedAt: transcriptSessions.endedAt,
     })
     .from(transcriptSessions)
-    .where(inArray(transcriptSessions.month, months))
+    .where(
+      and(
+        inArray(transcriptSessions.month, months),
+        // An erased account's sessions are on their way out, some of their events before the
+        // rest (ADR-0352): nothing holds to its chain there, and nothing is claimed to.
+        notExists(
+          handle
+            .select({ id: people.id })
+            .from(people)
+            .where(and(eq(people.id, transcriptSessions.personId), isNotNull(people.erasedAt))),
+        ),
+      ),
+    )
     .orderBy(asc(transcriptSessions.month), asc(transcriptSessions.startedAt));
   for (const session of rows) {
     sessions += 1;

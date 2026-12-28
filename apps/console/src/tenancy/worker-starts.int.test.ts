@@ -144,6 +144,7 @@ function standIn(fails: readonly string[] = []) {
   let most = 0;
   let held: Promise<void> | undefined;
   let free = (): void => {};
+  let erasing: Promise<void> = Promise.resolve();
   const build: typeof buildWorkerUnit = async (config, _logger, shared = {}) => {
     const { name } = config.workspace;
     begun.push(name);
@@ -168,6 +169,7 @@ function standIn(fails: readonly string[] = []) {
       building -= 1;
     }
     return {
+      passed: () => erasing,
       close: async () => {
         events.push(`unit ${name}`);
       },
@@ -192,6 +194,10 @@ function standIn(fails: readonly string[] = []) {
       });
     },
     release,
+    /** Lets no pass of the erasures end by itself (ADR-0352). */
+    erase(): void {
+      erasing = new Promise(() => {});
+    },
   };
 }
 
@@ -506,6 +512,42 @@ describe("the worker's starts, over many workspaces", { timeout: WORKING_MS }, (
     expect(jobs.events).not.toContain("previews");
     expect(registry.all().length).toBeGreaterThan(0);
     await previews.close();
+  });
+
+  it("goes on with the erasures of a workspace in use that has no room, until there is room for it", async () => {
+    const rows = await invent(["w1", "w2"], "now");
+    const registry = await registryOpened();
+    const jobs = standIn();
+    jobs.erase();
+    let looks = 0;
+    const worker = await working({
+      config: {
+        ...deployment.config,
+        control: { ...deployment.config.control, awakeAtMost: 1 },
+      },
+      registry,
+      build: jobs.build,
+      clock: {
+        now: () => {
+          looks += 1;
+          return new Date();
+        },
+      },
+      lookEveryMs: 10,
+      quietPassEveryMs: 20,
+    });
+    await vi.waitFor(() => expect(jobs.begun).toHaveLength(2), within);
+    // Every look finds it in use with its jobs not running: its pass is not cut short for that.
+    const before = looks;
+    await vi.waitFor(() => expect(looks).toBeGreaterThan(before + 50), within);
+    expect(worker.awake()).toHaveLength(1);
+    expect(jobs.closed()).toEqual([]);
+    // The other gives its place up: the pass ends for the jobs that are to run now.
+    const [kept] = rows.filter((row) => worker.awake().includes(row.id));
+    const [other] = rows.filter((row) => !worker.awake().includes(row.id));
+    await setWorkspaceState(deployment.control, kept?.id ?? "", "suspended");
+    await vi.waitFor(() => expect(worker.awake()).toEqual([other?.id]), within);
+    expect(jobs.closed()).toEqual([kept?.slug, other?.slug]);
   });
 
   it("leaves a workspace whose jobs could not be started for a while, and tries again after it", async () => {

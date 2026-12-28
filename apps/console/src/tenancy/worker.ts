@@ -172,6 +172,11 @@ export async function startWorkspacesWorker(
   /** The work under way for each workspace, one step after another. */
   const lanes = new Map<string, Promise<void>>();
   const queued = new Set<string>();
+  /**
+   * Ends the wait for a workspace's erasures (ADR-0352), by its id, while its one pass runs: for
+   * one whose jobs are to run now or that is served no longer, and as the worker stops.
+   */
+  const hurry = new Map<string, () => void>();
   const starting = atMost(WORKSPACES_AT_A_TIME);
   let closed = false;
 
@@ -256,7 +261,15 @@ export async function startWorkspacesWorker(
 
   /** Brings a workspace's jobs to what its row and the clock say: running where it is awake, and built from the row as it is now. */
   const settle = (id: string): void => {
-    if (closed || queued.has(id)) {
+    if (closed) {
+      return;
+    }
+    // One that is awake and has no room yet keeps its pass, which is all it gets.
+    const asked = registry.byId(id);
+    if (asked === undefined || !passedOver(asked)) {
+      hurry.get(id)?.();
+    }
+    if (queued.has(id)) {
       return;
     }
     queued.add(id);
@@ -327,7 +340,11 @@ export async function startWorkspacesWorker(
     !beginning.has(row.id) &&
     (!isAwake(row, clock.now().getTime()) || full());
 
-  /** One pass of every job for each workspace whose jobs do not run, a few at a time, each pool closed after its pass. */
+  /**
+   * One pass of every job for each workspace whose jobs do not run, a few at a time, each pool
+   * closed after its pass. An erasure under way is gone on with for as long as its job's pass may
+   * take, which is bounded, and by the next pass after it.
+   */
   let passing: Promise<void> | undefined;
   const passQuiet = (): void => {
     if (closed || passing !== undefined) {
@@ -348,7 +365,17 @@ export async function startWorkspacesWorker(
         }
         try {
           const unit = await open(row);
-          await unit?.close();
+          if (unit !== undefined) {
+            const hurried = new Promise<void>((resolve) => {
+              hurry.set(id, resolve);
+              if (closed) {
+                resolve();
+              }
+            });
+            await Promise.race([unit.passed(), hurried]);
+            hurry.delete(id);
+            await unit.close();
+          }
         } catch (error) {
           logger.error({ err: error, slug: row.slug }, "a quiet workspace's pass failed");
         }
@@ -418,6 +445,9 @@ export async function startWorkspacesWorker(
         return;
       }
       closed = true;
+      for (const go of hurry.values()) {
+        go();
+      }
       clearInterval(lookTimer);
       clearInterval(passTimer);
       unsubscribe();

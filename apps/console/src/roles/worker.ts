@@ -5,6 +5,7 @@ import { createDatabase, type Database } from "../db/client.js";
 import { Archivist } from "../jobs/archivist.js";
 import { BoardWakes } from "../jobs/board-wakes.js";
 import { DIRECTORY_SYNC_INTERVAL_MS } from "../jobs/directory-sync.js";
+import { ERASER_INTERVAL_MS, Eraser } from "../jobs/eraser.js";
 import { Janitor } from "../jobs/janitor.js";
 import { RunCloser } from "../jobs/run-closer.js";
 import { RunnerWatch } from "../jobs/runner-watch.js";
@@ -36,7 +37,7 @@ const RUN_CLOSE_INTERVAL_MS = 15 * 60_000;
  * The `worker` role: what the console does by the clock and from the feed, which no request
  * waits for. There is no job queue: each job below sweeps once at the start and then by its
  * own timer, and keeps what it must remember in the database. They are the sweep of what time
- * has ended, the watch on the agent accounts' runners and the board's wakes (ADR-0085), the
+ * has ended, the erasures that are under way (ADR-0352), the watch on the agent accounts' runners and the board's wakes (ADR-0085), the
  * putting away of closed work, of the transcript's months that are past (ADR-0230), and the
  * ending of runs not heard from where the deployment keeps them on, the reading of the organization at the git host where one is named
  * (ADR-0022) and of the Workspace's directory at Google where a domain is named (ADR-0242), and the plugins' hooks and jobs in a host of this process's own. Any number may
@@ -66,8 +67,15 @@ export async function runWorker(
  */
 export interface WorkerUnit {
   /**
+   * Resolves when the first pass of every job is over. All but one are when the unit is built;
+   * the erasures (ADR-0352) take their time, bounded, beside the others: whoever builds a unit
+   * for one pass waits for them here.
+   */
+  passed(): Promise<void>;
+  /**
    * Stops every job in the order the role always stopped them, a pass under way finished first,
-   * then the plugins and their host, a thread of previews of its own, and the pool last.
+   * an erasure's with the step in hand, then the plugins and their host, a thread of previews of
+   * its own, and the pool last.
    */
   close(): Promise<void>;
 }
@@ -130,8 +138,8 @@ async function startWorkerUnit(
     clock: systemClock,
     logger,
     sessionHistoryDays: config.worker.sessionHistoryDays,
-    blobs,
   });
+  const eraser = new Eraser({ database, clock: systemClock, logger, blobs });
   const archivist =
     config.worker.archiveAfterDays > 0
       ? new Archivist({
@@ -190,6 +198,9 @@ async function startWorkerUnit(
     // The database may not be there yet when the container starts; the sweep retries anyway.
     logger.warn({ err: error }, "the workspace could not be found at start");
   }
+  // Beside the others and awaited by none of them: an erasure may have much to go through.
+  eraser.start(ERASER_INTERVAL_MS);
+  const erased = eraser.sweep();
   await janitor.sweep();
   janitor.start(JANITOR_INTERVAL_MS);
   // The runners of the agent accounts not heard from for a while are noted (ADR-0085).
@@ -228,7 +239,9 @@ async function startWorkerUnit(
   }
 
   return {
+    passed: () => erased,
     async close() {
+      await eraser.close();
       await janitor.close();
       await runnerWatch.close();
       await boardWakes.close();

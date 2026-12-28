@@ -628,7 +628,6 @@ describe("a session", () => {
       clock,
       logger: pino({ level: "silent" }),
       sessionHistoryDays: 2,
-      blobs: () => Promise.reject(new Error("nobody was erased here")),
     });
     await janitor.sweep();
     expect((await sessionsOf(again)).past).toEqual(later.past);
