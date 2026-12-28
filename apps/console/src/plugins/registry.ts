@@ -347,6 +347,13 @@ export interface PluginsOptions {
   /** How often the plugins whose migrations wait for another run's lock are tried again; half a minute unless a test says otherwise. */
   readonly schemaRetryMs?: number | undefined;
   /**
+   * Whether a workspace is told now, in an event of its board, that a plugin enabled there
+   * failed, where the process serves several and takes stock of a workspace's plugins each time
+   * it is used (ADR-0372): it is not told each time, and the log's lines on the plugins' code are
+   * the process's own. Left out, a start says and tells everything, once a process.
+   */
+  readonly firstTold?: ((key: string, problem: string) => boolean) | undefined;
+  /**
    * The console's public origin (`PUBLIC_URL`), which a plugin's server reads as
    * `ctx.console.workspace().url` and in `ctx.endpoints.url(name)`, to register a callback with a
    * service elsewhere or to write a link to the console; none where the deployment names none.
@@ -644,6 +651,7 @@ export class Plugins {
   private readonly options: PluginsOptions;
   private readonly entries = new Map<string, Entry>();
   private started = false;
+  private ending: Promise<void> | undefined;
   private stopped = false;
   /** The next try of the plugins whose migrations wait for a lock, and the one under way. */
   private schemaRetry: NodeJS.Timeout | undefined;
@@ -720,7 +728,9 @@ export class Plugins {
         description: undefined,
         problems: [...failed.problems],
       });
-      logger.warn({ plugin: failed.key, problems: failed.problems }, "a plugin failed to read");
+      if (this.options.firstTold === undefined) {
+        logger.warn({ plugin: failed.key, problems: failed.problems }, "a plugin failed to read");
+      }
     }
     for (const plugin of discovery.plugins) {
       const entry: Entry = {
@@ -750,13 +760,17 @@ export class Plugins {
             `the server module was built against plugin API ${reply.description.pluginApi}; the manifest says ${plugin.manifest.pluginApi}`,
           );
         }
-        logger.info({ plugin: plugin.key, version: plugin.version }, "plugin loaded");
+        if (this.options.firstTold === undefined) {
+          logger.info({ plugin: plugin.key, version: plugin.version }, "plugin loaded");
+        }
       } else {
         entry.problems.push(`the server module did not load: ${reply.error}`, ...reply.problems);
-        logger.warn(
-          { plugin: plugin.key, error: reply.error, problems: reply.problems },
-          "a plugin failed to load",
-        );
+        if (this.options.firstTold === undefined) {
+          logger.warn(
+            { plugin: plugin.key, error: reply.error, problems: reply.problems },
+            "a plugin failed to load",
+          );
+        }
       }
     }
     // The installs: a new version that asks more than was consented to waits; a plugin that
@@ -800,12 +814,17 @@ export class Plugins {
         // Every boot brings the schema and its role to what they must be; one not there is made.
         await this.bringSchema(entry as Entry & { manifest: PluginManifest });
       }
-      if (problemsOf(entry).length > 0 && install.state === "enabled") {
+      const problem = problemsOf(entry).join("; ");
+      if (
+        problem !== "" &&
+        install.state === "enabled" &&
+        (this.options.firstTold?.(install.key, problem) ?? true)
+      ) {
         await recordPluginFailure(this.options.database, {
           workspaceId: workspace.id,
           key: install.key,
           projectId: install.boardProjectId,
-          problem: problemsOf(entry).join("; "),
+          problem,
           now,
         });
       }
@@ -894,13 +913,22 @@ export class Plugins {
     }
   }
 
-  async stop(): Promise<void> {
+  /** Ends the hosts and the plugins' sessions; resolves once they are gone, for whoever asks. */
+  stop(): Promise<void> {
     this.stopped = true;
+    this.ending ??= this.end();
+    return this.ending;
+  }
+
+  private async end(): Promise<void> {
     clearTimeout(this.schemaRetry);
-    // First: a try of the migrations that is under way ends by it, and else in minutes.
+    // The hosts before the sessions: what runs in them is cut off by its own process and known by
+    // that, where a statement refused under it would read as the plugin's own failure.
+    const hosts = this.options.host?.stop();
+    // A try of the migrations that is under way ends by this, and else in minutes.
     await this.options.sql?.stop();
     await this.retrying;
-    await this.options.host?.stop();
+    await hosts;
   }
 
   /**

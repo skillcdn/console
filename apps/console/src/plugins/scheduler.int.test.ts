@@ -8,6 +8,7 @@ import { readJobs } from "../db/queries/plugin-board.js";
 import { ensureWorkspace, type WorkspaceRecord } from "../db/queries/workspaces.js";
 import { pluginJobs } from "../db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
+import { NO_PLACE, WORK_ENDED } from "./host-room.js";
 import { failsRepeatedly, PluginScheduler, type Scheduling } from "./scheduler.js";
 
 // The scheduler against a real database: a job's lock held for as long as the job runs, whatever
@@ -212,6 +213,56 @@ describe("the scheduler", () => {
       (candidate) => candidate.name === "sync",
     );
     expect(row?.nextAt).toEqual(new Date("2026-11-14T09:35:30.000Z"));
+  });
+
+  it("leaves a job due that had no turn, with no failure written, and runs it on the next tick (ADR-0372)", async () => {
+    const ends = [NO_PLACE, WORK_ENDED];
+    let ran = 0;
+    const failures: string[] = [];
+    const jobs: Scheduling = {
+      jobTargets: async () => [
+        { key: "patient", boardProjectId: undefined, jobs: { sync: { every: "PT5M", at: null } } },
+      ],
+      runJob: async () => {
+        const error = ends.shift();
+        if (error !== undefined) {
+          return { ok: false, error };
+        }
+        ran += 1;
+        return { ok: true, value: null };
+      },
+      recordFailure: async (_key, _projectId, problem) => {
+        failures.push(problem);
+      },
+    };
+    let at = new Date("2026-11-14T09:00:00.000Z");
+    const scheduler = new PluginScheduler({
+      database: testDatabase.database,
+      workspace: async () => workspace,
+      plugins: jobs,
+      clock: { now: () => at },
+      logger: pino({ level: "silent" }),
+    });
+    const row = async () =>
+      (await readJobs(testDatabase.database, workspace.id, "patient")).find(
+        (candidate) => candidate.name === "sync",
+      );
+    await scheduler.tick();
+    const due = (await row())?.nextAt;
+    at = new Date("2026-11-14T09:05:00.000Z");
+    for (let tick = 1; tick <= 2; tick += 1) {
+      await scheduler.tick();
+      expect(ran).toBe(0);
+      expect(await row()).toMatchObject({
+        nextAt: due,
+        lastRunAt: undefined,
+        failedSince: undefined,
+      });
+    }
+    await scheduler.tick();
+    expect(ran).toBe(1);
+    expect((await row())?.lastOutcome).toBe("ok");
+    expect(failures).toEqual([]);
   });
 
   it("keeps since when a job has failed, run after run, and forgets it when the job goes well (ADR-0128)", async () => {

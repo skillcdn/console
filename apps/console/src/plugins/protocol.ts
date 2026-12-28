@@ -80,7 +80,12 @@ export interface HostPlugin {
 }
 
 export type ToHost =
-  | { readonly t: "load"; readonly plugin: HostPlugin }
+  | {
+      readonly t: "load";
+      readonly plugin: HostPlugin;
+      /** How long the module gets to load, in place of the host's own bound: a test's. */
+      readonly withinMs?: number | undefined;
+    }
   | { readonly t: "unload"; readonly plugin: string }
   | { readonly t: "call"; readonly id: string; readonly plugin: string; readonly call: PluginCall }
   | {

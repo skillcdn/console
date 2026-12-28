@@ -14,6 +14,7 @@ import { people, pluginEvents, projects } from "../db/schema.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
 import type { Logger } from "../logger.js";
 import { type Dispatching, type DispatchTarget, PluginDispatcher } from "./dispatcher.js";
+import { NO_PLACE, WORK_ENDED } from "./host-room.js";
 import type { CallResult } from "./protocol.js";
 import { PluginScheduler } from "./scheduler.js";
 
@@ -252,6 +253,53 @@ describe("the order of the streams the dispatcher reads (ADR-0125)", () => {
       ),
     ]);
     expect(warnings().filter((line) => line === "a hook could not be called")).toHaveLength(2);
+  });
+});
+
+describe("a hook that had no turn (ADR-0372)", () => {
+  it("is called again by the next pass, with no try counted and nothing recorded", async () => {
+    // More such ends than a hook has tries, and no wait between them: the event is not skipped.
+    const ends = [NO_PLACE, WORK_ENDED, NO_PLACE];
+    const heard: unknown[] = [];
+    const failures: string[] = [];
+    const { logger, warnings } = capture();
+    const dispatcher = new PluginDispatcher({
+      database: testDatabase.database,
+      workspace: async () => workspace,
+      plugins: {
+        hookTargets: async () => [target("turn-listener", "turn-source")],
+        runHook: async (_key, _name, event) => {
+          const error = ends.shift();
+          if (error !== undefined) {
+            return { ok: false, error };
+          }
+          heard.push(event.data);
+          return delivered;
+        },
+        recordFailure: async (_key, _projectId, problem) => {
+          failures.push(problem);
+        },
+      },
+      clock,
+      logger,
+      retries: 2,
+    });
+    await dispatcher.dispatch();
+    await emitPluginEvent(testDatabase.database, {
+      workspaceId: workspace.id,
+      key: "turn-source",
+      kind: "ping",
+      data: "still to hear",
+      now: new Date(),
+    });
+    for (let pass = 1; pass <= 3; pass += 1) {
+      await dispatcher.dispatch();
+      expect(heard).toEqual([]);
+    }
+    await dispatcher.dispatch();
+    expect(heard).toEqual(["still to hear"]);
+    expect(failures).toEqual([]);
+    expect(warnings()).toEqual([]);
   });
 });
 

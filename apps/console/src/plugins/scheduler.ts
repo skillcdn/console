@@ -5,6 +5,7 @@ import { type PluginJobRecord, readJobs, writeJob } from "../db/queries/plugin-b
 import { readWorkspaceSettings, type WorkspaceRecord } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
+import { hadNoTurn } from "./host-room.js";
 import type { CallResult } from "./protocol.js";
 import type { Plugins } from "./registry.js";
 
@@ -284,6 +285,12 @@ export class PluginScheduler {
         return;
       }
       const result = await this.options.plugins.runJob(target.key, name);
+      if (!result.ok && hadNoTurn(result.error)) {
+        // It did not run, or was cut off by its own process (ADR-0372): it is due still, and the
+        // next pass runs it.
+        logger.info({ plugin: target.key, job: name }, "a plugin job waits for the next pass");
+        return;
+      }
       const ranAt = clock.now();
       const nextAt = nextRunAfterRun(current.nextAt, ranAt, job.every, job.at, zone);
       if (result.ok) {

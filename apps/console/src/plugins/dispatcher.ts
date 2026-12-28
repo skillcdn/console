@@ -20,6 +20,7 @@ import { findProjectBrief } from "../db/queries/plugins.js";
 import type { WorkspaceRecord } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
+import { hadNoTurn } from "./host-room.js";
 import type { CallResult } from "./protocol.js";
 import type { Plugins } from "./registry.js";
 import { lockKeyOf } from "./scheduler.js";
@@ -393,6 +394,12 @@ export class PluginDispatcher {
     }
     if (result.ok) {
       return "delivered";
+    }
+    if (hadNoTurn(result.error)) {
+      // The hook was not called, or was cut off by its own process (ADR-0372): the next pass
+      // calls it again, and the plugin has failed at nothing.
+      logger.info({ plugin: target.key, hook, what }, "a hook waits for the next pass");
+      return "waiting";
     }
     const attempts = cursor.attempts + 1;
     logger.warn(

@@ -1,6 +1,8 @@
 import { cp, mkdir, realpath, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import process from "node:process";
+import { setImmediate as turn } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 // Test support for the plugins: a PLUGINS_DIR laid out as the image lays one out, from the
@@ -55,6 +57,17 @@ export async function writePluginsDir(
     });
   }
   return realpath(root);
+}
+
+/**
+ * How many processes this one started that run still: the plugins' hosts. One whose end was told
+ * this moment is gone and counted yet, until the loop has closed it, two turns on; one that was
+ * told to end and is not gone takes far longer than that, and is counted.
+ */
+export async function hostsUp(): Promise<number> {
+  await turn();
+  await turn();
+  return process.getActiveResourcesInfo().filter((name) => name === "ProcessWrap").length;
 }
 
 /** The environment the host gets on this platform: what Node needs on Windows, and nothing of the console's. */

@@ -55,13 +55,15 @@ interface Running {
 /** One plugin's thread, with what runs in it. */
 class PluginThread {
   readonly plugin: HostPlugin;
+  private readonly loadMs: number;
   private worker: Worker | undefined;
   private loading: Promise<boolean> | undefined;
   /** The calls running in this thread, by id. */
   private readonly calls = new Set<string>();
 
-  constructor(plugin: HostPlugin) {
+  constructor(plugin: HostPlugin, loadMs = LOAD_MS) {
     this.plugin = plugin;
+    this.loadMs = loadMs;
   }
 
   /** Starts the thread and waits for the module to describe itself; answers whether it loaded. */
@@ -95,14 +97,14 @@ class PluginThread {
             t: "loaded",
             reply: {
               ok: false,
-              error: `the server module did not load within ${LOAD_MS} ms`,
+              error: `the server module did not load within ${this.loadMs} ms`,
               problems: [],
             },
           });
         }
         this.end("the server module did not load in time");
         settle(false);
-      }, LOAD_MS);
+      }, this.loadMs);
       worker.on("message", (message: FromWorker) => {
         switch (message.t) {
           case "loaded":
@@ -284,7 +286,7 @@ function receive(message: ToHost): void {
   switch (message.t) {
     case "load": {
       threads.get(message.plugin.key)?.end("the plugin is loaded again");
-      const thread = new PluginThread(message.plugin);
+      const thread = new PluginThread(message.plugin, message.withinMs);
       threads.set(message.plugin.key, thread);
       void thread.load(true);
       return;
