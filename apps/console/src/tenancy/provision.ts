@@ -19,7 +19,7 @@ import {
   readRoles,
   WORKSPACE_DATABASE_NAME,
 } from "../db/control/cluster.js";
-import { holdMakingLock } from "../db/control/making.js";
+import { holdMakingLock, type MakingLock } from "../db/control/making.js";
 import { readSchemaTarget } from "../db/control/meta.js";
 import {
   findWorkspaceRow,
@@ -446,7 +446,7 @@ export async function provisionWorkspace(
   const { config, control, now } = options;
   const waitMs = options.lockWaitMs ?? MAKING_LOCK_WAIT_MS;
   const lock = await holdMakingLock(config.control.url, { ca: config.database.ca, waitMs });
-  if (lock === undefined) {
+  if ("holder" in lock) {
     await recordOperatorAct(control, {
       act: "workspace new",
       outcome: "refused",
@@ -456,18 +456,26 @@ export async function provisionWorkspace(
     return {
       outcome: "refused",
       step: "control",
-      said: `another workspace is being made at this deployment, and was for longer than ${waitMs / 1000} s: run the same words again once it has ended`,
+      said: `another workspace is being made at this deployment, and was for longer than ${waitMs / 1000} s: ${
+        lock.holder === undefined
+          ? "it ended just now, so run the same words again"
+          : `${lock.holder}; run the same words again once it has ended`
+      }`,
     };
   }
   try {
-    return await makeWorkspace(options, asked);
+    return await makeWorkspace(options, asked, lock);
   } finally {
     await lock.release();
   }
 }
 
 /** The making itself, under the lock of `provisionWorkspace`. */
-async function makeWorkspace(options: ProvisionOptions, asked: NewWorkspace): Promise<Provisioned> {
+async function makeWorkspace(
+  options: ProvisionOptions,
+  asked: NewWorkspace,
+  lock: MakingLock,
+): Promise<Provisioned> {
   const { config, control, now } = options;
   const random = options.random ?? randomBytes;
   const actOf = (
@@ -621,6 +629,15 @@ async function makeWorkspace(options: ProvisionOptions, asked: NewWorkspace): Pr
     const url = workspaceDatabaseUrl(config.control.url, name, opened);
     const { latest } = await at("schema", () => migrateDatabase(url, { ca: config.database.ca }));
     await at("administrator", async () => {
+      // A run whose machine slept through the migrations has lost its lock, and another may have
+      // made the workspace since, for somebody else: whom that one let in is not for this one to
+      // take away.
+      if (!(await lock.held())) {
+        throw new Stopped(
+          "administrator",
+          "its connection to the control database was lost, and another run may be making it",
+        );
+      }
       const database = createDatabase({
         connectionString: url,
         ca: config.database.ca,
@@ -701,6 +718,10 @@ async function makeWorkspace(options: ProvisionOptions, asked: NewWorkspace): Pr
     // its row said it, and never half made.
     const standing = await findWorkspaceRow(control, { id: workspace.id }).catch(() => undefined);
     if (standing?.state === "active") {
+      if (error instanceof Stopped) {
+        // Made by another run, for whomever that one was asked to let in.
+        return refused("row", `another run made ${asked.slug} meanwhile, and it is active`);
+      }
       return { outcome: "made", workspace: standing, resumed, administrator: "listed", unlisted };
     }
     const step = error instanceof Stopped ? error.step : "row";

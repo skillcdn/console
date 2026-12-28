@@ -327,7 +327,7 @@ Whom a request is made as is part of what a test of a permission says, so it is 
 - `src/tenancy/provision.int.test.ts` makes workspaces at a real server as a control database's role that is no superuser ([ADR-0364](../../docs/adr/workspaces.md)):
   the role and the database under one name drawn at random, every right read by the server's superuser, the role of one workspace refused at another's database and at the control database, which makes no role of its own and lets nobody into its own database;
   its database copied from `template0` while another's role sits at `template1`, and read the moment it is there, closed until `PUBLIC` holds nothing on it;
-  a making that stops, left `making` and finished by the same words, under a corrected login too, which is then the one listed; two at once, of which one makes; the deployment's own host refused;
+  a making that stops, left `making` and finished by the same words, under a corrected login too, which is then the one listed; two at once, of which one makes, and one that lost its lock, which lists nobody; the deployment's own host refused;
   a server it is refused at, a superuser's role among them; and the words `admin workspace list` and `check`, the check finding each thing undone, a role the registry does not name let in among them, and holding again once what its lines say was run.
   `src/tenancy/provision.test.ts` holds what a server must be before anything is made at it, and that one which does not answer in time is told as that; `src/tenancy/keys.test.ts` the address made for a workspace from the control database's,
   and `src/db/control/cluster.test.ts` that a refused statement is said by the server's code and words, never by the statement or what it carries of a password.

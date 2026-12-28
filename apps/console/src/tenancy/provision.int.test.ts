@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import process from "node:process";
 import { Client } from "pg";
 import pino from "pino";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ConfigError } from "../config/config.js";
 import { createDatabase } from "../db/client.js";
 import { listOperatorActs } from "../db/control/audit.js";
@@ -42,14 +42,14 @@ const MAKING_MS = 120_000;
 
 /** What a connection as `url` is refused with, or nothing where it is let in. */
 async function refusalAt(url: string): Promise<string | undefined> {
-  const client = new Client({ connectionString: url, connectionTimeoutMillis: 5000 });
+  const client = new Client({ connectionString: url, connectionTimeoutMillis: 30_000 });
   try {
     await client.connect();
     return undefined;
   } catch (error) {
     return typeof error === "object" && error !== null && "code" in error
       ? String(error.code)
-      : "no code";
+      : String(error);
   } finally {
     await client.end().catch(() => {});
   }
@@ -992,10 +992,22 @@ describe("a making that goes on", () => {
     expect(acts.map((act) => act.outcome).sort()).toEqual(["done", "refused"]);
   });
 
-  it("gives up where another making holds on for longer than it waits, and says so", async () => {
+  it("gives up where another making holds on for longer than it waits, and says who holds on", async () => {
     const { config, control } = deployment;
+    // The lock's own session, spied on as it connects: what it asked of the server is read there.
+    const connect = vi.spyOn(Client.prototype, "connect");
     const held = await holdMakingLock(config.control.url, { waitMs: 1000 });
+    const session = connect.mock.contexts[0] as Client;
+    connect.mockRestore();
+    if (!("release" in held)) {
+      throw new Error("the lock was not free");
+    }
     try {
+      // The server lets go of a machine that is gone within a minute of its last word.
+      const { rows } = await session.query(
+        "select current_setting('tcp_keepalives_idle') as idle, current_setting('tcp_keepalives_interval') as every, current_setting('tcp_keepalives_count') as times",
+      );
+      expect(rows).toEqual([{ idle: "30", every: "10", times: "3" }]);
       expect(
         await provisionWorkspace(
           { config, control, now, lockWaitMs: 300 },
@@ -1009,12 +1021,113 @@ describe("a making that goes on", () => {
       ).toEqual({
         outcome: "refused",
         step: "control",
-        said: "another workspace is being made at this deployment, and was for longer than 0.3 s: run the same words again once it has ended",
+        said: expect.stringMatching(
+          /^another workspace is being made at this deployment, and was for longer than 0\.3 s: console-admin, process \d+ at the database, there since \d{4}-[^;]+Z; run the same words again once it has ended$/,
+        ),
       });
       expect(await findWorkspaceRow(control, { slug: "vandelay" })).toBeUndefined();
     } finally {
-      await held?.release();
+      await held.release();
     }
+  });
+
+  it("stops where its role was changed under it, and where its lock was lost, and changes nobody another run let in", {
+    timeout: 3 * MAKING_MS,
+  }, async () => {
+    const { admin, config, control, controlDatabase } = deployment;
+    const drawn = randomBytes(8);
+    const name = `cw_${drawn.toString("hex")}`;
+    const random = (bytes: number): Buffer => (bytes === 8 ? drawn : randomBytes(bytes));
+    const words = ["workspace", "new", "soylent", "ada", "--host", "soylent.console.example.com"];
+    /** Has something happen as the workspace's role first signs in, midway in a making. */
+    const midway = async (act: () => Promise<unknown>, run: () => Promise<void>): Promise<void> => {
+      const connect = Client.prototype.connect;
+      let done = false;
+      const spy = vi.spyOn(Client.prototype, "connect").mockImplementation(function (
+        this: Client,
+        ...told: unknown[]
+      ) {
+        if (done || this.user !== name) {
+          return Reflect.apply(connect, this, told);
+        }
+        done = true;
+        return act().then(() => Reflect.apply(connect, this, told));
+      } as typeof connect);
+      try {
+        await run();
+        expect(done).toBe(true);
+      } finally {
+        spy.mockRestore();
+      }
+    };
+
+    // Read once more at the end: what was so as the database was made is so no longer.
+    const widened = () => admin.query(`alter role "${name}" with createdb`);
+    await midway(widened, async () => {
+      expect(await runWorkspaceAdmin(config, words, { control, random })).toEqual({
+        refused: true,
+        said: `soylent is half made, and served to nobody: it stopped at its separation: its role may make databases; mend it with: alter role "${name}" nocreatedb. Run the same words again once that is mended`,
+      });
+    });
+
+    // The server gave up the session that held the lock, as it does a machine's that slept:
+    // another run may have made the workspace meanwhile, so nobody is listed or taken away.
+    const listed = async (): Promise<unknown> => {
+      const row = await findWorkspaceRow(control, { slug: "soylent" });
+      const keys = row === undefined ? undefined : openWorkspaceKeys(config, row);
+      const board = createDatabase({
+        connectionString: keys?.databaseUrl ?? "",
+        maxConnections: 1,
+      });
+      try {
+        const workspace = await ensureWorkspace(board, { name: "unused", now, rename: false });
+        return (await listAdministrators(board, workspace.id)).waiting;
+      } finally {
+        await board.close();
+      }
+    };
+    const other = words.map((word) => (word === "ada" ? "mallory" : word));
+    const lost = () =>
+      admin.query(
+        "select pg_terminate_backend(l.pid) from pg_locks l join pg_database d on d.oid = l.database where l.locktype = 'advisory' and l.objid = 5434004 and d.datname = $1",
+        [controlDatabase],
+      );
+    await midway(lost, async () => {
+      expect(await runWorkspaceAdmin(config, other, { control })).toEqual({
+        refused: true,
+        said: "soylent is half made, and served to nobody: it stopped at its administrator: its connection to the control database was lost, and another run may be making it. Run the same words again once that is mended",
+      });
+    });
+    expect(await listed()).toEqual([{ host: "gh", login: "ada" }]);
+
+    // And where that other run has made it: its own, for whom it was asked to, and said so.
+    const registry = new Client({ connectionString: deployment.adminUrlOf(controlDatabase) });
+    await registry.connect();
+    const said = (state: string) =>
+      registry.query("update workspaces set state = $1 where slug = 'soylent'", [state]);
+    try {
+      await midway(
+        async () => {
+          await lost();
+          await said("active");
+        },
+        async () => {
+          expect(await runWorkspaceAdmin(config, other, { control })).toEqual({
+            refused: true,
+            said: "another run made soylent meanwhile, and it is active",
+          });
+        },
+      );
+      await said("making");
+    } finally {
+      await registry.end();
+    }
+    expect(await listed()).toEqual([{ host: "gh", login: "ada" }]);
+
+    expect(await runWorkspaceAdmin(config, words, { control })).toMatchObject({
+      refused: false,
+      said: expect.stringContaining("soylent is made whole"),
+    });
   });
 });
 

@@ -715,6 +715,8 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   Every right is read back from the server before the workspace is said made; one that stopped halfway is `making`, served to nobody, and the same words again finish it.
   Finished under another login than the run before named, it lists that one alone: whoever the run before listed is listed no more, and the answer says so.
   One making runs at a time in a deployment: a second waits for the first to end, two minutes at most, and answers for what it then finds, so that a workspace that is made is never said half made.
+  Where it waited in vain, it names the process at the database that holds on.
+  A run whose machine left the network holds nobody up for long: the server lets go of it within about a minute, and what it goes on with once it is back changes nobody another run let in.
 - **The `api`** serves every workspace from one process, each at its own host: a request is its `Host`'s, and no path, cookie or token says otherwise ([ADR-0361](../docs/adr/workspaces.md)).
   Each workspace's host is a name of its own in DNS and in the certificate, at the same scheme and port as `PUBLIC_URL`, which is a name and never an address in numbers; `PUBLIC_URL` itself is the front door, where people sign in.
   Behind a proxy named in `TRUSTED_PROXIES`, `X-Forwarded-Host` says the host where the proxy sends one, and `Host` where it sends none: a proxy that passes `Host` on unchanged needs nothing more ([Behind a reverse proxy](#behind-a-reverse-proxy)).

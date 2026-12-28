@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { Client } from "pg";
-import { sslOf } from "../client.js";
+import { answeredWithin, sslOf } from "../client.js";
+import { lockHolder } from "../migrate.js";
 
 // One making of a workspace at a time in a deployment (ADR-0364): every step of a making brings
 // a thing to what it must be, whoever ran it last, but two runs at once would each take for its
@@ -12,35 +12,74 @@ import { sslOf } from "../client.js";
 const MAKING_LOCK_KEY = 5_434_004;
 /** How often a run that waits asks again. */
 const ASK_AGAIN_MS = 250;
+/** What it asks is answered from memory, or not at all. */
+const STATEMENT_MS = 10_000;
+/**
+ * How soon the server gives up a session whose machine is gone, a laptop that sleeps or a
+ * network that was left: it asks after thirty seconds of silence, and three times more, ten
+ * seconds apart. By its own defaults, two hours and more, in which no workspace could be made.
+ */
+const KEEPALIVES: Readonly<Record<string, string>> = {
+  tcp_keepalives_idle: "30",
+  tcp_keepalives_interval: "10",
+  tcp_keepalives_count: "3",
+};
+
+/** The making's lock, held. */
+export interface MakingLock {
+  /** Whether it is held still: a session the server gave up has lost it, to whoever waited. */
+  held(): Promise<boolean>;
+  release(): Promise<void>;
+}
+
+/** The making's lock, held by another run for as long as this one waited. */
+export interface MakingLockTaken {
+  /** Who holds it, as `lockHolder` says; nothing where it was given up just now. */
+  readonly holder: string | undefined;
+}
 
 /**
  * Takes the making's lock, asking again while another run holds it, for `waitMs` at most.
- * Answers what gives it up, or nothing where another run held it for all that time.
+ * Answers the lock, or who held it for all that time.
  */
 export async function holdMakingLock(
   connectionString: string,
   options: { readonly ca?: string | undefined; readonly waitMs: number },
-): Promise<{ release(): Promise<void> } | undefined> {
+): Promise<MakingLock | MakingLockTaken> {
+  const { Client, ...bounds } = answeredWithin(STATEMENT_MS);
   const client = new Client({
     connectionString,
     ssl: sslOf(options.ca),
     application_name: "console-admin",
+    connectionTimeoutMillis: 5000,
+    ...bounds,
   });
   // A connection the server ends while it waits says so at the next statement, not as a fatal event.
   client.on("error", () => {});
   await client.connect();
   try {
+    for (const [setting, value] of Object.entries(KEEPALIVES)) {
+      await client.query("select set_config($1, $2, false)", [setting, value]);
+    }
     for (const since = Date.now(); ; ) {
       const { rows } = await client.query<{ locked: boolean }>(
         "select pg_try_advisory_lock($1) as locked",
         [MAKING_LOCK_KEY],
       );
       if (rows[0]?.locked === true) {
-        return { release: () => client.end() };
+        return {
+          held: () =>
+            client.query("select 1").then(
+              () => true,
+              () => false,
+            ),
+          release: () => client.end(),
+        };
       }
       if (Date.now() - since >= options.waitMs) {
+        const holder = await lockHolder(client, MAKING_LOCK_KEY);
         await client.end();
-        return undefined;
+        return { holder };
       }
       await sleep(ASK_AGAIN_MS);
     }

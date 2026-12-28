@@ -183,8 +183,11 @@ export async function takeMigrationLock(
   }
 }
 
-/** Who holds the migrations' lock, for whoever reads why a run gave up: what to wait for, or to end. */
-async function lockHolder(client: Client, key: number): Promise<string | undefined> {
+/**
+ * Who holds a lock of this database's, the migrations' or the making's, for whoever reads why a
+ * run gave up: what to wait for, or to end.
+ */
+export async function lockHolder(client: Client, key: number): Promise<string | undefined> {
   // A lock of one number lies in the catalog as its two halves, the higher one zero here.
   const { rows } = await client.query<{ pid: number; name: string; since: Date | null }>(
     "select a.pid, a.application_name as name, a.backend_start as since from pg_locks l join pg_stat_activity a on a.pid = l.pid where l.locktype = 'advisory' and l.granted and l.classid = 0 and l.objid = $1 and l.objsubid = 1 and l.database = (select oid from pg_database where datname = current_database())",
