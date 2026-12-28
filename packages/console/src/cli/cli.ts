@@ -133,6 +133,7 @@ import {
   type RestDecision,
   type RestMember,
   type RestNotificationSettings,
+  type RestOutsiderErased,
   type RestPackConnectStarted,
   type RestPerson,
   type RestPersonFound,
@@ -148,6 +149,7 @@ import {
   type RestWorkspace,
   type RestWorkspacePatch,
   serviceAsTyped,
+  writerIdProblem,
 } from "../schemas.js";
 import { secretOfText } from "../secret-file.js";
 import { secretHostOf } from "../secret-host.js";
@@ -236,6 +238,7 @@ import {
   formatOptions,
   formatOutside,
   formatOutsiderErased,
+  formatOutsiderSoFar,
   formatOwnWakeLine,
   formatPackNoteClosed,
   formatPackNoteLeft,
@@ -286,6 +289,7 @@ import {
   localized,
   moment,
   noticeItemLines,
+  type OutsiderCounts,
   pageLine,
   rulesMark,
   setMomentZone,
@@ -8625,7 +8629,7 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
   }
   if (key === undefined) {
     const session = await open(io, values);
-    const found = await session.client.listens("me");
+    const { removed: _, ...found } = await session.client.listens("me");
     answer(io, session, found, () =>
       found.items.length === 0
         ? "You said nothing of where you listen. What is said to you wakes you, a direct message, a mention, a call of everyone and a reply in a thread you follow; what else is written is handed to you gathered, once an hour unless your settings name another (gather.every): at Slack where you are a member and keep slack.user_token, at Discord in a channel you follow.\nFollow a conversation or a thread: console agent listen <source>:<conversation>[:<thread>]\nLeave one out of what is gathered, or let a thread go: the same with --off"
@@ -10670,6 +10674,52 @@ const workspace: Command = async (args, io) => {
 const PERSON_USAGE =
   'Say what to do: console person role <member> <admin|member>  |  person manager <member> <manager|none>  |  person email <member> <address|none>  |  person title <member> "<title>"|none  |  person add <login> [--host gh|google]  |  person remove <login>  |  person deactivate <member>  |  person reactivate <member>  |  person erase <member> --for-good';
 
+/**
+ * The removal of what someone outside the workspace wrote (ADR-0357), asked for until nothing
+ * is left to read: the console does a part at a time, and each answer says where the next goes
+ * on. What was removed so far is said on the way, and where a call fails, since what went is
+ * gone whatever comes after.
+ */
+async function eraseWhole(
+  client: Pick<ConsoleClient, "eraseOutsider">,
+  whom: { readonly source: string; readonly writer: string },
+  say: (line: string) => void,
+): Promise<OutsiderCounts> {
+  let all: OutsiderCounts = { words: 0, counts: 0, signals: 0, events: 0 };
+  let cursor: string | undefined;
+  for (;;) {
+    let part: RestOutsiderErased;
+    try {
+      part = await client.eraseOutsider({ ...whom, ...(cursor === undefined ? {} : { cursor }) });
+    } catch (error) {
+      if (cursor !== undefined) {
+        say(
+          `Not everything was read. ${formatOutsiderSoFar(all)} Ask again: what went is gone, and the rest is found.`,
+        );
+      }
+      throw error;
+    }
+    all = {
+      words: all.words + part.words,
+      counts: all.counts + part.counts,
+      signals: all.signals + part.signals,
+      events: all.events + part.events,
+    };
+    if (!part.more) {
+      return all;
+    }
+    if (part.cursor === undefined || part.cursor === cursor) {
+      throw new ApiError(
+        200,
+        "invalid_response",
+        "The console answered that more is left to read, and not where to go on.",
+      );
+    }
+    cursor = part.cursor;
+    say(`${formatOutsiderSoFar(all)} Reading on.`);
+  }
+}
+
 const person: Command = async (args, io) => {
   const what = args[0];
   if (what === "role") {
@@ -10773,11 +10823,17 @@ const person: Command = async (args, io) => {
     if (outside !== undefined) {
       // Someone outside the workspace has no account here (ADR-0354): what the console keeps
       // of them is found by the account their messenger gives them, as a wake names who wrote.
+      const form = "console person erase --writer <source>:<account> --for-good";
       const named = /^([a-z][a-z0-9-]{0,39}):([A-Za-z0-9][A-Za-z0-9._-]{0,63})$/.exec(outside);
       if (positionals.length > 0 || named?.[1] === undefined || named[2] === undefined) {
-        throw misuse(
-          "Name the writer by the account a wake names them by: console person erase --writer <source>:<account> --for-good",
-        );
+        throw misuse(`Name the writer by the account a wake names them by: ${form}`);
+      }
+      const [, source, writer] = named;
+      // Held to what a writer's id is at that messenger before the console is asked: it cannot
+      // be undone, and the wrong half of a wake's key is an easy slip.
+      const problem = writerIdProblem(source, writer);
+      if (problem !== undefined) {
+        throw misuse(`${writer} ${problem}. ${form}`);
       }
       if (!on(values, "for-good")) {
         throw misuse(
@@ -10785,7 +10841,9 @@ const person: Command = async (args, io) => {
         );
       }
       const session = await open(io, values);
-      const removed = await session.client.eraseOutsider({ source: named[1], writer: named[2] });
+      const removed = await eraseWhole(session.client, { source, writer }, (line) =>
+        io.stderr(`${line}\n`),
+      );
       answer(io, session, removed, () => formatOutsiderErased(removed));
       return EXIT.ok;
     }
@@ -11600,6 +11658,8 @@ function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
       return "The board keeps at least one administrator in who is a person. Make another person one first.\n";
     case "person.still_in":
       return "The member is in, and only one taken out is erased: console person deactivate <member>, then erase.\n";
+    case "outsider.is_place":
+      return "Name whoever wrote as a wake does, by the account and never by where they wrote: console person erase --writer <source>:<account> --for-good\n";
     case "outsider.is_member":
       return "That account is a member's at the messenger, and a member is erased as a member: console person deactivate <member>, then console person erase <member> --for-good.\n";
     case "person.of_organization":

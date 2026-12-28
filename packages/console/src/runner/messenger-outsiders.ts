@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { MAX_SIGNAL_LENGTH } from "../limits.js";
 import { firstOf, withoutForbiddenCodePoints } from "../text.js";
 import { wakeTextOf } from "./message.js";
@@ -5,7 +6,14 @@ import { GATHER_MARGIN } from "./messenger-gather.js";
 import { GATHER_LEAST_MS } from "./messenger-queue.js";
 import { ENDED, unlessEnded } from "./messenger-reads.js";
 import { stretchOf } from "./messenger-words.js";
-import type { WakeAccount, WakeHost, WakePart, WakeWriter, WriterHow } from "./types.js";
+import type {
+  WakeAccount,
+  WakeHost,
+  WakePart,
+  WakeWriter,
+  WakeWriterRemoved,
+  WriterHow,
+} from "./types.js";
 
 // Who wrote decides whether what is said to an agent account wakes it at once (ADR-0354),
 // whichever messenger a source listens to. A member of the console wakes it as ever; someone
@@ -125,6 +133,9 @@ const WAITED = "out:waited";
 const WRITER = "out:w:";
 const PLACE = "out:p:";
 const OWN = "out:o:";
+/** Under which a removal the account's runner went by stands, by the first of its digest, with the moment it stands until. */
+const GONE = "out:gone:";
+const GONE_NAMED = /^[0-9a-f]{16}$/;
 
 /** Whether a name is one of these, which a source keeps apart from its latest names: they bound themselves. */
 export const outsidersKept = (name: string): boolean => name.startsWith("out:");
@@ -301,6 +312,9 @@ export function outsidersKeptFits(
   if (name.startsWith(OWN)) {
     return shape.place(name.slice(OWN.length)) && NUMBER.test(value);
   }
+  if (name.startsWith(GONE)) {
+    return GONE_NAMED.test(name.slice(GONE.length)) && NUMBER.test(value);
+  }
   return namedOf(name, shape) !== undefined && placeOf(value, shape) !== undefined;
 }
 
@@ -332,6 +346,8 @@ interface Memory {
   wordless: boolean;
   /** What the console answered of an account a moment ago, for the wake that follows the asking. */
   readonly answered: Map<string, { readonly answer: WakeWriter; readonly until: number }>;
+  /** Whose words were removed at the console, as it was last read: the same one is gone through once. */
+  removed: readonly WakeWriterRemoved[] | undefined;
 }
 
 interface Settling {
@@ -359,6 +375,7 @@ function memoryOf(kept: object): Memory {
     marked: undefined,
     wordless: false,
     answered: new Map(),
+    removed: undefined,
   };
   MEMORY.set(kept, memory);
   return memory;
@@ -394,7 +411,20 @@ function refusedAsWritten(error: unknown): string | undefined {
 }
 
 type OutsiderHost = Pick<WakeHost, "kept"> &
-  Partial<Pick<WakeHost, "now" | "outsiders" | "writerWords" | "atWork" | "holds" | "log">>;
+  Partial<
+    Pick<
+      WakeHost,
+      "now" | "outsiders" | "writerWords" | "removedWriters" | "atWork" | "holds" | "log"
+    >
+  >;
+
+/**
+ * What stands for a writer whose words an administrator removed (ADR-0357), as the console
+ * makes it: a digest of the wake source and the account, so that nobody's id is said again to
+ * say whom to forget.
+ */
+export const writerDigest = (source: string, writer: string): string =>
+  createHash("sha256").update(`${source}\n${writer}`).digest("hex");
 
 /** The bounds the account's settings say (`gather.outsiders`), each the source's own where they say none. */
 export function outsiderBounds(host: Pick<OutsiderHost, "outsiders">): {
@@ -600,6 +630,79 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
     one.dropped();
     uncount(one.writer);
   };
+  /**
+   * Lets go of what is held of a writer whose words an administrator removed at the console
+   * (ADR-0357): what waits of theirs is handed over no more and wakes no more, and their id
+   * goes from what is kept and from memory. Once for each removal, by the moment it stands
+   * until, whichever run of the runner reads it first: what they write after is taken as
+   * anyone's. The counts of a day name nobody and stay.
+   */
+  const forget = (): void => {
+    const removed = host.removedWriters?.();
+    if (removed === undefined || removed === memory.removed) {
+      return;
+    }
+    memory.removed = removed;
+    const marks = new Map<string, WakeWriterRemoved>(
+      removed.map((one) => [`${GONE}${one.digest.slice(0, 16)}`, one]),
+    );
+    for (const name of [...kept.keys()]) {
+      if (name.startsWith(GONE) && !marks.has(name)) {
+        kept.delete(name);
+      }
+    }
+    const untold = [...marks].filter(
+      ([name, one]) => kept.get(name) !== String(Date.parse(one.until)),
+    );
+    if (untold.length === 0) {
+      return;
+    }
+    const digests = new Set(untold.map(([, one]) => one.digest));
+    const known = new Set([
+      ...[...kept.keys()].flatMap((name) =>
+        name.startsWith(WRITER)
+          ? [name.slice(WRITER.length)]
+          : (namedOf(name, shape)?.writer ?? []),
+      ),
+      ...memory.who.keys(),
+      ...memory.stands.keys(),
+      ...memory.quiet.keys(),
+      ...[...memory.answered.values()].map((one) => one.answer.account),
+    ]);
+    for (const writer of known) {
+      if (!digests.has(writerDigest(shape.source, writer))) {
+        continue;
+      }
+      for (const [place, one] of [...memory.settling]) {
+        if (one.writer === writer) {
+          unsettle(place);
+        }
+      }
+      for (const { name, place, writer: whose } of places()) {
+        if (whose === writer) {
+          kept.delete(name);
+          memory.begun.delete(name);
+          memory.ids.delete(name);
+          // A direct conversation is said by whom it is with.
+          if (memory.where.get(place)?.direct === true) {
+            memory.where.delete(place);
+          }
+        }
+      }
+      kept.delete(`${WRITER}${writer}`);
+      memory.who.delete(writer);
+      memory.stands.delete(writer);
+      memory.quiet.delete(writer);
+      for (const [key, { answer }] of [...memory.answered]) {
+        if (answer.account === writer) {
+          memory.answered.delete(key);
+        }
+      }
+    }
+    for (const [name, one] of untold) {
+      set(name, String(Date.parse(one.until)));
+    }
+  };
   /** Lets go of the oldest names of a kind past its bound: what waited under one is counted on, unnamed. */
   const hold = (kind: string, most: number): void => {
     const names = [...kept.keys()].filter((name) => name.startsWith(kind));
@@ -655,6 +758,7 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
       }),
     quiet: (writer) => memory.quiet.get(writer) === true,
     take(written) {
+      forget();
       const { writer, place, message, stands } = written;
       const taken = (how: OutsiderTaken): OutsiderTaken => {
         remember(memory.quiet, writer, how === "held" || how === "left");
@@ -884,6 +988,7 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
         ) {
           await waiter.wait(SETTLE_LOOK_MS, waiting.signal).catch(() => undefined);
         }
+        forget();
         if (memory.settling.get(place) === one) {
           memory.settling.delete(place);
           one.raise();
@@ -944,6 +1049,7 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
       );
     },
     async handOnce(raiser) {
+      forget();
       // What a wake waits for still, for its writer to be done or a turn to end, goes up
       // with that wake: it is handed over only where that wake did not go up.
       const waiting = places().filter(
@@ -1128,6 +1234,7 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
       }
     },
     counts() {
+      forget();
       const day = dayOf();
       const most = [...kept]
         .flatMap(([name, value]) => {

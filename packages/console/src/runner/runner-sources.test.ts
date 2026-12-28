@@ -2,6 +2,7 @@ import { getEventListeners, once } from "node:events";
 import { describe, expect } from "vitest";
 import { ApiError } from "../client.js";
 import type { RestSignal } from "../schemas.js";
+import { type OutsiderShape, outsidersOf, writerDigest } from "./messenger-outsiders.js";
 import type { KeptBySource } from "./runner.js";
 import {
   heldClock,
@@ -18,6 +19,19 @@ import {
 import type { DriverEvent, WakeHost, WakeSource } from "./types.js";
 
 // The runner and its wake sources: what they raise, what they keep, and what waits.
+
+/** How a source of these tests spells who wrote, where and which message. */
+const SLACK_LIKE: OutsiderShape = {
+  source: "slack",
+  messenger: "Slack",
+  writer: (text) => /^U0[A-Z0-9]+$/.test(text),
+  place: (text) => /^D0[A-Z0-9]+$/.test(text),
+  message: (text) => /^[0-9]+$/.test(text),
+  before: (one, other) => Number(one) < Number(other),
+  writtenAt: () => 0,
+  who: (writer) => writer,
+  where: (place) => place,
+};
 
 describe.concurrent("the runner", () => {
   it("asks the console who wrote for a wake source, of the messenger the source is named for, and hands a source nothing to ask where the console has no such question (ADR-0164)", async ({
@@ -369,7 +383,7 @@ describe.concurrent("the runner", () => {
     await until("the source to be told anew", () => heard.length === 2);
     expect(heard[1]).toBe(`plans:4 ${AT}`);
     expect(log).toContain(
-      "where the account listens was said anew (console agent listen): 1 place",
+      "what the account says of where it listens and whom it hears was read again (console agent listen, console agent hear): 1 place, 0 writers",
     );
     // A heartbeat that counts the same number reads nothing again.
     await sleep(120);
@@ -624,6 +638,68 @@ describe.concurrent("the runner", () => {
     expect(
       said.filter((one) => one.state !== "connected").map((one) => one.outside),
     ).not.toContainEqual(expect.anything());
+  });
+
+  it("lets go of a writer whose words were removed at the console while it runs, and names them no more (ADR-0357)", async ({
+    setup,
+  }) => {
+    const [guest, vendor] = ["U0GUEST99", "U0VENDOR7"];
+    // A source that gathers as the package's own do, and says its counts with every look.
+    const kept: ReadonlyMap<string, string>[] = [];
+    const heard: (readonly string[] | undefined)[] = [];
+    const source: WakeSource = {
+      name: "slack",
+      async run(host, signal) {
+        const outside = outsidersOf(host, SLACK_LIKE);
+        [guest, vendor, guest].forEach((writer, at) => {
+          outside.take({
+            writer,
+            place: "D0DM1",
+            message: `${at + 1}`,
+            stands: "outsider",
+            waits: false,
+            direct: true,
+            who: writer,
+            where: "a direct conversation",
+            words: `Hello from ${writer}.`,
+          });
+        });
+        kept.push(host.kept);
+        host.stands("connected");
+        while (!signal.aborted) {
+          host.outside?.(outside.counts());
+          heard.push(host.removedWriters?.()?.map((one) => one.digest));
+          await host.wait(5, signal);
+        }
+      },
+    };
+    const { console } = setup({ sources: [source] });
+    const latest = () =>
+      console.beats
+        .flatMap((beat) => beat.sources ?? [])
+        .filter((one) => one.outside !== undefined)
+        .at(-1)?.outside;
+    await until("both to be named", () => latest()?.most.length === 2);
+    expect(latest()).toMatchObject({ messages: 3, waiting: 3 });
+    // The console was asked and says nobody was removed: one list, however often it is asked.
+    expect(heard.at(-1)).toEqual([]);
+    // An administrator removes the guest: the next heartbeat counts it, and the runner reads.
+    console.says.listens = {
+      revision: 1,
+      items: [],
+      removed: [{ digest: writerDigest("slack", guest), until: "2031-03-06T09:00:00.000Z" }],
+    };
+    await until("the guest to be named no more", () => latest()?.most.length === 1);
+    expect(latest()).toEqual(
+      expect.objectContaining({
+        messages: 3,
+        waiting: 1,
+        most: [{ writer: vendor, messages: 1 }],
+      }),
+    );
+    expect(kept).toHaveLength(1);
+    expect(JSON.stringify([...(kept[0] ?? [])])).not.toContain(guest);
+    expect(JSON.stringify([...(kept[0] ?? [])])).toContain(vendor);
   });
 
   it("says a wake source waits once it ended without an error, until it listens again (ADR-0144)", async ({

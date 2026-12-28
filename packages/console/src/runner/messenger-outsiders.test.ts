@@ -24,8 +24,16 @@ import {
   outsidersKey,
   outsidersOf,
   type WriterStands,
+  writerDigest,
 } from "./messenger-outsiders.js";
-import type { WakeHost, WakePart, WakeWriter, WakeWriterWord, WriterHow } from "./types.js";
+import type {
+  WakeHost,
+  WakePart,
+  WakeWriter,
+  WakeWriterRemoved,
+  WakeWriterWord,
+  WriterHow,
+} from "./types.js";
 
 // A messenger of the test's own: a writer is `W` and a number, a place `P` and a number, and a
 // message is named by the millisecond it was written at. Nobody here is anyone.
@@ -65,6 +73,7 @@ function desk(
   const kept = over.kept ?? new Map<string, string>();
   const raised: Raised[] = [];
   const words: WakeWriterWord[] = [];
+  let removed: readonly WakeWriterRemoved[] | undefined;
   const pending = new Set<string>();
   const log: string[] = [];
   const waits: { due: number; over: () => void }[] = [];
@@ -75,13 +84,16 @@ function desk(
     }
   };
   const host: Pick<WakeHost, "kept" | "raise" | "log" | "wait"> &
-    Required<Pick<WakeHost, "now" | "writerWords" | "atWork" | "holds" | "outsiders">> = {
+    Required<
+      Pick<WakeHost, "now" | "writerWords" | "removedWriters" | "atWork" | "holds" | "outsiders">
+    > = {
     kept,
     now: () => now,
     log: (line) => {
       log.push(line);
     },
     writerWords: () => words,
+    removedWriters: () => removed,
     atWork: () => working,
     holds: (key) => pending.has(key),
     outsiders: () => over.bounds ?? {},
@@ -107,7 +119,10 @@ function desk(
         signal.addEventListener(
           "abort",
           () => {
-            waits.splice(waits.indexOf(one), 1);
+            // One that is over already is no more among them.
+            if (waits.includes(one)) {
+              waits.splice(waits.indexOf(one), 1);
+            }
             resolve();
           },
           { once: true },
@@ -129,6 +144,13 @@ function desk(
     },
     says: (writer: string, how: WriterHow) => {
       words.push({ writer, how, at: now });
+    },
+    /** Whose words were removed at the console, as the account's words are read again, each with the hour it is said until. */
+    removes: (...ones: readonly (readonly [writer: string, hours: number])[]) => {
+      removed = ones.map(([writer, hours]) => ({
+        digest: writerDigest(SHAPE.source, writer),
+        until: new Date(T0 + hours * HOUR).toISOString(),
+      }));
     },
     /** Moves the clock on, ending every wait that falls due on the way, in order. */
     pass: async (ms: number): Promise<void> => {
@@ -1211,5 +1233,175 @@ describe("what the console says of who wrote, for whether a message wakes at onc
     expect(asked).toHaveLength(3);
     // A host that asks nobody is handed nothing to ask with.
     expect(askedOnce(hostOf(undefined)).writers).toBeUndefined();
+  });
+});
+
+/** Everything a run keeps, names and values, as one text. */
+const keptText = (kept: ReadonlyMap<string, string>): string => JSON.stringify([...kept]);
+
+describe("what is held of a writer whose words an administrator removed (ADR-0357)", () => {
+  it("knows them by the digest the console says, of the source and their account", () => {
+    // The same two lines stand in the console's own test of its digest.
+    expect(writerDigest("slack", "U0GUEST99")).toBe(
+      "803fea0acabe1816145a8dcd2c0d63f70cca64c0102e79a25d8f69eed624bc62",
+    );
+    expect(writerDigest("discord", "600000000000000042")).toBe(
+      "77d64878804eb9e66783406c08536198f801c32c5576ede287c963ba07dd119a",
+    );
+  });
+
+  it("goes while the runner runs: nothing of them is handed over, counted by name or kept", async () => {
+    const t = desk();
+    t.take("W1", "P1", "outsider", { words: "The one thing I said." });
+    t.take("W1", "P2", "outsider", { direct: false });
+    t.take("W2", "P3", "outsider");
+    t.take("W12", "P4", "outsider");
+    t.outside.stands("W1", "outsider");
+    expect(t.outside.counts().waiting).toBe(4);
+    expect(keptText(t.kept)).toContain("W1/");
+    // The console was asked and names nobody: everything stays.
+    t.removes();
+    expect(t.outside.counts().waiting).toBe(4);
+    t.removes(["W1", 48]);
+    expect(t.outside.counts()).toMatchObject({
+      // The day's counts name nobody and stay; who wrote most names the others.
+      messages: 4,
+      waiting: 2,
+      most: [
+        { writer: "W2", messages: 1 },
+        { writer: "W12", messages: 1 },
+      ],
+    });
+    // Nothing kept names them, the digest's beginning alone; one whose id begins alike stays.
+    expect(keptText(t.kept)).not.toMatch(/W1(?![0-9])/);
+    expect(keptText(t.kept)).toContain("W12/P4");
+    expect(t.outside.stood("W1")).toBeUndefined();
+    expect(t.outside.quiet("W1")).toBe(false);
+    await t.outside.handOver(t.host);
+    expect(t.raised).toHaveLength(1);
+    expect(t.text(t.raised[0])).toContain("2 messages of 2 writers");
+    expect(t.text(t.raised[0])).not.toMatch(/W1(?![0-9])|The one thing I said/);
+  });
+
+  it("ends a wake of theirs that waits for them to be done, whichever look comes first", async () => {
+    const t = desk();
+    t.says("W1", "now");
+    t.says("W2", "now");
+    const went: string[] = [];
+    for (const [writer, place] of [
+      ["W1", "P1"],
+      ["W2", "P2"],
+    ] as const) {
+      expect(t.take(writer, place, "outsider")).toBe("settle");
+      t.outside.settle(
+        t.host,
+        { place, writer, message: String(t.now()) },
+        () => went.push(`${writer} raised`),
+        () => went.push(`${writer} dropped`),
+      );
+    }
+    t.removes(["W1", 48]);
+    // Nothing else is asked of what is kept meanwhile: the wait's own end looks.
+    await t.pass(OUTSIDERS_SETTLE_MS);
+    expect(went).toEqual(["W1 dropped", "W2 raised"]);
+    // It counted as no wake, and one of the day's is the other's.
+    expect(t.outside.counts()).toMatchObject({ messages: 2, wakes: 1, waiting: 1 });
+  });
+
+  it("goes before a hand-over is made of it, where nothing looked before", async () => {
+    const t = desk();
+    t.take("W1", "P1", "outsider");
+    t.removes(["W1", 48]);
+    await t.outside.handOver(t.host);
+    expect(t.raised).toEqual([]);
+    expect(keptText(t.kept)).not.toContain("W1");
+  });
+
+  it("goes once for a removal: what they write after is taken as anyone's, by a runner started again too", async () => {
+    const t = desk();
+    t.take("W1", "P1", "outsider");
+    t.removes(["W1", 48]);
+    // They write before anything else is asked of what is kept: the old goes, the new is held.
+    expect(t.take("W1", "P1", "outsider", { words: "I wrote again." })).toBe("held");
+    expect(t.outside.counts()).toMatchObject({ messages: 2, waiting: 1 });
+    // The same removal, read again after another word of the account's.
+    t.removes(["W1", 48], ["W9", 49]);
+    expect(t.outside.counts().waiting).toBe(1);
+    // And by the next runner, whose memory holds nothing of it.
+    const next = desk({ kept: new Map(t.kept) });
+    next.removes(["W1", 48], ["W9", 49]);
+    expect(next.outside.counts().waiting).toBe(1);
+    await next.outside.handOver(next.host);
+    expect(next.text(next.raised[0])).toContain("1 message of 1 writer");
+    // Removed again, by a later moment: what they wrote since goes too.
+    t.removes(["W9", 49], ["W1", 60]);
+    expect(t.outside.counts().waiting).toBe(0);
+    expect(keptText(t.kept)).not.toContain("W1");
+  });
+
+  it("goes from what the console answered of them a moment ago too: whoever takes them next asks again", async () => {
+    const t = desk();
+    const asked: string[] = [];
+    const host = {
+      ...t.host,
+      writers: async (accounts: readonly { workspace: string; account: string }[]) => {
+        asked.push(accounts.map((one) => one.account).join(" "));
+        return accounts.map((one): WakeWriter => ({ ...one, told: true, member: null }));
+      },
+    };
+    const [removed, other] = ["W1", "W2"].map((account) => ({ workspace: "T1", account }));
+    if (removed === undefined || other === undefined) {
+      throw new Error("two accounts");
+    }
+    await consoleStands(host, [removed], [], new AbortController().signal);
+    await consoleStands(host, [other], [], new AbortController().signal);
+    t.removes(["W1", 48]);
+    t.outside.counts();
+    await askedOnce(host).writers?.([other], new AbortController().signal);
+    expect(asked).toEqual(["W1", "W2"]);
+    await askedOnce(host).writers?.([removed], new AbortController().signal);
+    expect(asked).toEqual(["W1", "W2", "W1"]);
+  });
+
+  it("is told by a runner started after it, of what the one before kept", () => {
+    const before = desk();
+    before.take("W1", "P1", "outsider");
+    const next = desk({ kept: new Map(before.kept) });
+    // While the console was not asked, nothing is known of anyone.
+    expect(next.outside.counts().waiting).toBe(1);
+    next.removes(["W1", 48]);
+    expect(next.outside.counts().waiting).toBe(0);
+    expect(keptText(next.kept)).not.toContain("W1");
+  });
+
+  it("keeps a removal by the beginning of its digest, for as long as the console says it", () => {
+    const t = desk();
+    t.take("W1", "P1", "outsider");
+    t.removes(["W1", 48], ["W9", 49]);
+    t.outside.counts();
+    const marks = () => [...t.kept].filter(([name]) => name.startsWith("out:gone:"));
+    expect(marks()).toEqual(
+      ["W1", "W9"].map((writer, index) => [
+        `out:gone:${writerDigest("chat", writer).slice(0, 16)}`,
+        String(T0 + (48 + index) * HOUR),
+      ]),
+    );
+    for (const [name, value] of marks()) {
+      expect(outsidersKeptFits(SHAPE, name, value)).toBe(true);
+    }
+    for (const [name, value] of [
+      ["out:gone:", "1900000000000"],
+      ["out:gone:W1", "1900000000000"],
+      [`out:gone:${"a".repeat(64)}`, "1900000000000"],
+      [`out:gone:${"a".repeat(16)}`, "tomorrow"],
+    ] as const) {
+      expect(outsidersKeptFits(SHAPE, name, value), `${name} ${value}`).toBe(false);
+    }
+    t.removes(["W9", 49]);
+    t.outside.counts();
+    expect(marks()).toHaveLength(1);
+    t.removes();
+    t.outside.counts();
+    expect(marks()).toEqual([]);
   });
 });

@@ -105,6 +105,12 @@ Of someone outside, the console keeps what a wake carries, in the account's reco
 Beside it are the account's word of the writer and, for a day, their id among the three who wrote most.
 An administrator removes all of it by that id, `console person erase --writer <source>:<account> --for-good` ([Erasing a member](../rest/erasing-a-member.md), "`POST /api/v1/outsiders/erase`"), which says what goes, what stays and what the console does not reach.
 
+**The account's runner lets go of them too** ([ADR-0357](../../adr/workspace.md)), without being started again.
+It reads whom with the account's words (`WakeHost.removedWriters`), a digest each and never an id, and finds the writer by making the same digest of each one it knows.
+What waits of theirs is handed over no more, a wake that waits for them to be done goes up no more, and their lines, the beginnings of their messages and what the console said of them go; the day's counts, which name nobody, stay.
+It looks before it takes a message, hands over, raises a wake that waited or says its counts, so a minute after it read them at the latest.
+Each removal is gone by once, kept under `out:gone:` with the beginning of the digest and the moment it is said until: what the writer writes after it is taken as anyone's, and goes with the next removal.
+
 ## What it saved
 
 - **The day's counts are said with the heartbeat** ([The heartbeat](the-heartbeat.md), `outside`): how many messages outsiders wrote, how many wakes they caused, a hand-over that woke counted as one, how many were left by the account's word, how many wait, and the three accounts that wrote most.

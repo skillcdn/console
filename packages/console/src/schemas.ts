@@ -532,6 +532,8 @@ const HOST_GROUP =
   /^(?=.{1,200}$)[A-Za-z0-9_][A-Za-z0-9_.-]*(?:\/[A-Za-z0-9_][A-Za-z0-9_.-]*){0,7}$/;
 /** The forms of account a git host has: a person's, and the one it has for a machine. */
 const ACCOUNT_FORM = /^(?:user|service)$/;
+/** An account at a messenger as any spells one: letters, digits and three marks, never a name with a space. */
+const WRITER_ACCOUNT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 /** How a parameter is spelled: a pattern, or a rule a pattern does not say. */
 interface Spelling {
   readonly test: (value: string) => boolean;
@@ -553,6 +555,41 @@ const SNOWFLAKE: Spelling = {
 };
 /** Whether a text is an id as Discord spells one: a server's, a channel's, a thread's. */
 export const isDiscordId = (value: string): boolean => SNOWFLAKE.test(value);
+
+/**
+ * How each messenger the package ships a wake source for spells whoever writes there, by the
+ * source's name: at Slack a member's id or, where an app posts in nobody's name, the app's,
+ * each with a letter of its own that no conversation's has; at Discord an id like any other's,
+ * whose digits do not say what it is of. One rule for whoever takes a writer by an id: the
+ * account's word of one (ADR-0355), and the removal of what one wrote (ADR-0357).
+ */
+const WRITER_SHAPES: Readonly<Record<string, { readonly id: Spelling; readonly says: string }>> = {
+  slack: {
+    id: /^[UWB][A-Z0-9]{1,23}$/,
+    says: "a member's (U0123ABCD) or an app's (B0123ABCD)",
+  },
+  discord: { id: SNOWFLAKE, says: "an account's, seventeen to nineteen digits" },
+};
+/** How a day is written, which no id begins as. */
+const DATE_BEGUN = /^[0-9]{4}[._-][0-9]{2}[._-][0-9]{2}(?![0-9])/;
+const writerShapeOf = (source: string) =>
+  Object.hasOwn(WRITER_SHAPES, source) ? WRITER_SHAPES[source] : undefined;
+/** Whether an id is spelled as a wake source's messenger spells a writer's: of a source the package does not ship, as any does. */
+export const isWriterId = (source: string, id: string): boolean =>
+  (writerShapeOf(source)?.id ?? WRITER_ACCOUNT).test(id);
+/**
+ * Why an id is taken for no writer's by the removal of what one wrote, or nothing where it is:
+ * it is searched for in every text, so it is held to its source's spelling and, whatever the
+ * source, to eight characters or more with a digit among them that begin as no date does. A
+ * date, a word, a conversation or a thread of Slack would be found in what others wrote.
+ */
+export function writerIdProblem(source: string, id: string): string | undefined {
+  return isWriterId(source, id) && id.length >= 8 && /[0-9]/.test(id) && !DATE_BEGUN.test(id)
+    ? undefined
+    : `is no writer's id at ${source}: one is ${
+        writerShapeOf(source)?.says ?? "eight characters or more, a digit among them"
+      }, as a wake says who wrote, never a name, a conversation or a date`;
+}
 
 /**
  * The parameters the kinds the package knows take, in the order a form asks for them, and the
@@ -1280,7 +1317,7 @@ const runnerGathering = z.object({
 /** A count of messages or of wakes a runner says of a day: held to a number no day reaches. */
 const outsideCount = z.int().check(z.gte(0), z.lte(9_999_999));
 /** An account at a messenger, as that messenger spells its id: never a name. */
-const writerAccount = z.string().check(z.regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/));
+const writerAccount = z.string().check(z.regex(WRITER_ACCOUNT));
 /**
  * What people outside the console wrote to the account at a wake source's messenger in a day
  * (ADR-0354), as its runner counts it: when the day began, how many messages they said to it,
@@ -1590,38 +1627,60 @@ export const restListensSchema = z.object({
   writers: z.optional(
     z.array(z.object({ source: z.string(), writer: z.string(), how: z.string(), at: instant })),
   ),
+  /**
+   * Whose words an administrator removed within the last two days (ADR-0357), the oldest
+   * first, each by the digest of the wake source and their account there,
+   * `sha256("<source>\n<account>")`, and the moment it is said until: the account's runner
+   * lets go of what it holds of them, once for each such moment. Said to the account itself
+   * alone, and left out where nobody was.
+   */
+  removed: z.optional(
+    z.array(z.object({ digest: z.string().check(z.regex(/^[0-9a-f]{64}$/)), until: instant })),
+  ),
 });
 export type RestListens = z.infer<typeof restListensSchema>;
 
 /**
- * What `POST /api/v1/outsiders/erase` is sent (ADR-0354): the wake source someone outside the
- * workspace wrote through, by its name, and the account that source's messenger gives them. The
- * console finds what it keeps of them by that id in a text, so it takes one as a messenger
- * makes them, eight characters or more with a digit among them: a shorter one, or a word, would
- * be found in what others wrote.
+ * What `POST /api/v1/outsiders/erase` is sent (ADR-0354, ADR-0357): the wake source someone
+ * outside the workspace wrote through, by its name, and the account that source's messenger
+ * gives them. The console finds what it keeps of them by that id in a text, so it is held to
+ * what a writer's is there (`writerIdProblem`). `cursor` is what the call before answered,
+ * left out at the first.
  */
-export const restOutsiderEraseInputSchema = z.object({
-  source: listenSource,
-  writer: writerAccount.check(
-    z.refine(
-      (value) => value.length >= 8 && /[0-9]/.test(value),
-      "is an id a messenger gives an account: eight characters or more, a digit among them",
-    ),
-  ),
-});
+export const restOutsiderEraseInputSchema = z
+  .object({
+    source: listenSource,
+    writer: writerAccount,
+    cursor: z.optional(z.string().check(z.regex(/^[a-z-]{1,20}(?:\.[0-9a-f-]{1,36}){0,3}$/))),
+  })
+  .check((context) => {
+    const { source, writer } = context.value;
+    const problem = writerIdProblem(source, writer);
+    if (problem !== undefined) {
+      context.issues.push({
+        code: "custom",
+        message: problem,
+        path: ["writer"],
+        input: writer,
+      });
+    }
+  });
 export type RestOutsiderEraseInput = z.infer<typeof restOutsiderEraseInputSchema>;
 
 /**
  * What it answers, in counts and never the account: how many agent accounts' words of the writer
  * went, in how many accounts' counts of a day they were named, how many wakes lost what they
- * carried, and how many events of a transcript were sealed. All zero where nothing is kept of
- * them, as on a second call.
+ * carried, and how many events of a transcript were sealed, each by this call. `more` where
+ * something is left to read: asked again with `cursor`, it goes on from there. All zero from the
+ * first call to the one with no more is what nothing being kept of them reads as.
  */
 export const restOutsiderErasedSchema = z.object({
   words: z.int().check(z.gte(0)),
   counts: z.int().check(z.gte(0)),
   signals: z.int().check(z.gte(0)),
   events: z.int().check(z.gte(0)),
+  more: z.boolean(),
+  cursor: z.optional(z.string()),
 });
 export type RestOutsiderErased = z.infer<typeof restOutsiderErasedSchema>;
 

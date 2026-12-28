@@ -23,6 +23,16 @@ const said = [
   { name: "chat" },
 ];
 
+it("stands for a writer by a digest a runner makes too, of the source and their account", () => {
+  // The same two lines stand in the package's own test (`writerDigest`).
+  expect(removedDigest("slack", "U0GUEST99")).toBe(
+    "803fea0acabe1816145a8dcd2c0d63f70cca64c0102e79a25d8f69eed624bc62",
+  );
+  expect(removedDigest("discord", "600000000000000042")).toBe(
+    "77d64878804eb9e66783406c08536198f801c32c5576ede287c963ba07dd119a",
+  );
+});
+
 describe("what a runner says of who wrote most, without whoever was removed", () => {
   it("is as it was said where nobody stands removed", () => {
     expect(withoutRemoved(said, null, NOW)).toEqual(said);

@@ -254,6 +254,7 @@ export const en = {
     "person.last_admin": "The workspace needs at least one administrator who is a person.",
     "person.still_in": "They are still in. Deactivate them first, then erase.",
     "outsider.is_member": "That account is a member's. Erase the member instead.",
+    "outsider.is_place": "That ID is a conversation's. Give the account ID of whoever wrote.",
     "person.manager_required":
       "An agent account always has a manager. Name another; the manager is never taken away.",
     "agent.too_many_accounts": "The account records as many accounts held elsewhere as one may.",

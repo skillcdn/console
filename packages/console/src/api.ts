@@ -444,6 +444,7 @@ export {
   isHandle,
   isLoginAt,
   isSecretName,
+  isWriterId,
   MAX_WRITERS_ASKED,
   messengersProblem,
   OPTION_KEY_PATTERN,

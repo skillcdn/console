@@ -113,6 +113,7 @@ import type {
   WakeHost,
   WakeListen,
   WakeSource,
+  WakeWriterRemoved,
   WakeWriterWord,
 } from "./types.js";
 
@@ -5724,6 +5725,10 @@ export function createRunner(options: RunnerOptions): Runner {
    */
   let listens: RestListens | undefined;
   let listensRead: Promise<void> | undefined;
+  const counted = (count: number, what: string): string =>
+    `${count} ${what}${count === 1 ? "" : "s"}`;
+  /** Whose words were removed at the console, where it says nobody's were: one list, so that a source goes through it once. */
+  const NOBODY: readonly WakeWriterRemoved[] = [];
   /** What each source was last handed of them, by its name, with the reading it was made of. */
   const listensBy = new Map<
     string,
@@ -5741,7 +5746,7 @@ export function createRunner(options: RunnerOptions): Runner {
           listens = read;
           if (said) {
             log(
-              `where the account listens was said anew (console agent listen): ${read.items.length} ${read.items.length === 1 ? "place" : "places"}`,
+              `what the account says of where it listens and whom it hears was read again (console agent listen, console agent hear): ${counted(read.items.length, "place")}, ${counted(read.writers?.length ?? 0, "writer")}`,
             );
           }
         },
@@ -5841,6 +5846,8 @@ export function createRunner(options: RunnerOptions): Runner {
       // What the account said of writers (ADR-0355), and what the desk says of what outsiders
       // cost (ADR-0354), each the source's own where the desk says nothing.
       writerWords: () => writerWordsOf(source),
+      // Whose words were removed at the console (ADR-0357): nothing said until it was read.
+      removedWriters: () => (listens === undefined ? undefined : (listens.removed ?? NOBODY)),
       ...(config.gather?.outsiders === undefined
         ? {}
         : {

@@ -1,3 +1,4 @@
+import { isWriterId } from "../schemas.js";
 import {
   type DiscordHeard,
   type DiscordMeant,
@@ -43,7 +44,6 @@ import {
   DISCORD_BOT_TOKEN,
   type DiscordClient,
   discordClient,
-  isSnowflake,
   momentOfSnowflake,
   snowflakeOf,
 } from "./discord-rest.js";
@@ -711,7 +711,7 @@ export const discord: WakeSource = {
     }
   },
   place: discordPlaceOf,
-  writer: (named) => (isSnowflake(named) ? named : undefined),
+  writer: (named) => (isWriterId("discord", named) ? named : undefined),
   show: (host, status, options) => showDiscordStatus(host, status, options),
   // How the account writes and reads there by its own command (ADR-0192, ADR-0326): the lines
   // a wake ends with and names what was said before with are taken as they are written.

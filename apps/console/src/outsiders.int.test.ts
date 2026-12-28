@@ -14,13 +14,16 @@ import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { REMOVED_REASON, REMOVED_WAKE } from "./db/queries/outsiders.js";
+import { removedDigest } from "./db/queries/outsiders-removed.js";
 import { messengerAccounts, workspaces } from "./db/schema.js";
 import { type As, apiOf, bearer, boardOf, errorOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 
 // What the console keeps of someone outside the workspace who wrote to its agent accounts at a
 // messenger, removed by an administrator by the account that messenger gives them (ADR-0354):
-// who may, what goes, what stays, and that a second call is quiet. On a database of its own.
+// who may, what goes, what stays, and that a second
+// call finds nothing. The pieces it goes in are of `outsiders-pieces.int.test.ts`. On a
+// database of its own.
 
 const h = boardOf(process.env.TEST_DATABASE_URL, {
   providers: [createFixtureProvider("gh")],
@@ -43,6 +46,8 @@ const erase = (as: As, body: unknown = { source: "slack", writer: GUEST }) =>
   send(as, "POST", ERASE, body);
 const erased = async (as: As, body?: unknown) =>
   restOutsiderErasedSchema.parse(await (await erase(as, body)).json());
+/** What a removal answers that read everything and found nothing. */
+const NOTHING = { words: 0, counts: 0, signals: 0, events: 0, more: false };
 
 let alice: string;
 let bob: string;
@@ -62,6 +67,11 @@ const wordsOf = async (secret: string) =>
   );
 const revisionOf = async (secret: string) =>
   (await readAs(restListensSchema, bearer(secret), agentPath("me", "listens"))).revision;
+/** Whom an account's runner is told to let go of. */
+const removedOf = async (secret: string) =>
+  (await readAs(restListensSchema, bearer(secret), agentPath("me", "listens"))).removed?.map(
+    (one) => one.digest,
+  );
 /** A wake as a wake source on the account's machine raises one. */
 const raise = async (secret: string, key: string, text: string) => {
   const raised = await send(bearer(secret), "POST", agentPath("me", "signals"), {
@@ -261,10 +271,64 @@ describe("removing what someone outside the workspace wrote (ADR-0354)", () => {
       { source: "Slack", writer: GUEST },
       { source: "slack:%", writer: GUEST },
       { source: "slack", writer: `U0${"9".repeat(63)}` },
+      // The other halves of a wake's key and of its words: a conversation, a message, a day.
+      { source: "slack", writer: "C0OPSABC1" },
+      { source: "slack", writer: "D0DM100001" },
+      { source: "slack", writer: "1700000001.000100" },
+      { source: "slack", writer: "2026-12-28" },
+      { source: "slack", writer: "600000000000000042" },
+      { source: "discord", writer: GUEST },
+      { source: "discord", writer: "2026-12-28" },
+      { source: "discord", writer: "1700000001" },
+      { source: "elsewhere", writer: "2026-12-28" },
+      // A place to go on from that no answer said.
+      { source: "slack", writer: GUEST, cursor: "wakes.1" },
+      { source: "slack", writer: GUEST, cursor: "words.2026-11" },
+      { source: "slack", writer: GUEST, cursor: "" },
     ]) {
-      expect((await erase(alice, body)).status, JSON.stringify(body)).toBe(400);
+      const refused = await erase(alice, body);
+      expect(refused.status, JSON.stringify(body)).toBe(400);
+      expect(await errorOf(refused)).toBe("request.invalid");
     }
+    // It says what a writer's id is there, and where to read one.
+    const { error } = (await (
+      await erase(alice, { source: "slack", writer: "C0OPSABC1" })
+    ).json()) as { error: { message: string } };
+    expect(error.message).toContain(
+      "is no writer's id at slack: one is a member's (U0123ABCD) or an app's (B0123ABCD), as a wake says who wrote",
+    );
     expect(await wordsOf(otisCommand)).toEqual([`slack:${GUEST} off`]);
+    expect((await toldOf("mira")).map((one) => one.text)).toContain(THREAD);
+  });
+
+  it("refuses an id that is a conversation's or a thread's, spelled as a writer's is, and touches nothing", async () => {
+    // Discord spells every id alike, so a channel's is told by the wakes raised there, and by
+    // the account's word of where it listens.
+    const [channel, thread, heard] = [
+      "600000000000000042",
+      "600000000000000043",
+      "600000000000000044",
+    ] as const;
+    const said = wakeTextOf([{ says: `Two messages in ${channel}, from ${heard}` }]);
+    await raise(command, `discord:${channel}:${thread}`, said);
+    await send(bearer(command), "POST", agentPath("me", "listens"), {
+      listens: [{ source: "discord", place: heard }],
+    });
+    const before = [await revisionOf(command), await revisionOf(otisCommand)];
+    for (const writer of [channel, thread, heard]) {
+      const refused = await erase(alice, { source: "discord", writer });
+      expect(refused.status, writer).toBe(409);
+      expect(await errorOf(refused)).toBe("outsider.is_place");
+    }
+    expect((await toldOf("mira")).at(-1)?.text).toBe(said);
+    expect([await revisionOf(command), await revisionOf(otisCommand)]).toEqual(before);
+    // Nor by a call that says it is past the looking: a wake raised there is none of theirs.
+    const past = await erased(alice, { source: "discord", writer: channel, cursor: "wakes" });
+    expect(past).toEqual(NOTHING);
+    expect((await toldOf("mira")).at(-1)?.text).toBe(said);
+    // An id that no key and no word of a place says is a writer's.
+    await raw(`delete from agent_signals where key = 'discord:${channel}:${thread}'`);
+    await raw(`delete from agent_listens where place = '${heard}'`);
   });
 
   it("refuses an account the console knows a member by: a member is erased as a member", async () => {
@@ -291,7 +355,13 @@ describe("removing what someone outside the workspace wrote (ADR-0354)", () => {
 
   it("removes their words, their id and what the agents made of them, and leaves what members wrote", async () => {
     const before = { mira: await revisionOf(command), otis: await revisionOf(otisCommand) };
-    expect(await erased(alice)).toEqual({ words: 2, counts: 1, signals: 3, events: 4 });
+    expect(await erased(alice)).toEqual({
+      words: 2,
+      counts: 1,
+      signals: 3,
+      events: 4,
+      more: false,
+    });
 
     // Each account's word of them went, and its runner reads the words again; a word of another
     // writer, of one whose id is longer, and of the same id at another source stays.
@@ -303,6 +373,12 @@ describe("removing what someone outside the workspace wrote (ADR-0354)", () => {
     expect(await wordsOf(otisCommand)).toEqual([]);
     expect(await revisionOf(command)).toBe(before.mira + 1);
     expect(await revisionOf(otisCommand)).toBe(before.otis + 1);
+    // With them it reads whom it is to let go of, by a digest; nobody else is told of anyone.
+    expect(await removedOf(command)).toEqual([removedDigest("slack", GUEST)]);
+    expect(await removedOf(otisCommand)).toEqual([removedDigest("slack", GUEST)]);
+    expect(await (await get(alice, agentPath("mira", "listens"))).json()).not.toHaveProperty(
+      "removed",
+    );
     // Their id among who wrote most that day, of that source alone.
     expect(await mostOf()).toEqual([`slack: ${VENDOR}`, `discord: ${GUEST}`]);
     // Her machine counts by the id still, and names it with the next heartbeat: the console
@@ -373,24 +449,25 @@ describe("removing what someone outside the workspace wrote (ADR-0354)", () => {
     expect(left.rows).toEqual([{ n: 0 }]);
   });
 
-  it("finds nothing when asked again, and writes nothing", async () => {
-    const rows = async () =>
-      (await raw("select person_id, outside_removed::text, updated_at from agent_runners")).rows;
+  it("finds nothing when asked again, and has each runner let go again", async () => {
+    const standing = async () =>
+      (await readAs(restListensSchema, bearer(command), agentPath("me", "listens"))).removed ?? [];
     const before = {
       mira: await revisionOf(command),
       told: await toldOf("mira"),
       events: await eventsOf(),
-      runners: await rows(),
+      stands: await standing(),
     };
-    expect(await erased(alice)).toEqual({ words: 0, counts: 0, signals: 0, events: 0 });
-    expect(await rows()).toEqual(before.runners);
-    expect(await erased(alice, { source: "slack", writer: "U0NOBODY1" })).toEqual({
-      words: 0,
-      counts: 0,
-      signals: 0,
-      events: 0,
-    });
-    expect(await revisionOf(command)).toBe(before.mira);
+    expect(await erased(alice)).toEqual(NOTHING);
+    // What they wrote since the first time is let go too: by another moment, and once.
+    const [again, ...more] = await standing();
+    expect(more).toEqual([]);
+    expect(again?.digest).toBe(removedDigest("slack", GUEST));
+    expect(Date.parse(again?.until ?? "")).toBeGreaterThan(
+      Date.parse(before.stands[0]?.until ?? ""),
+    );
+    expect(await revisionOf(command)).toBe(before.mira + 1);
+    expect(await erased(alice, { source: "slack", writer: "U0NOBODY1" })).toEqual(NOTHING);
     expect(await toldOf("mira")).toEqual(before.told);
     expect(await eventsOf()).toEqual(before.events);
   });
@@ -414,6 +491,7 @@ describe("removing what someone outside the workspace wrote (ADR-0354)", () => {
       counts: 1,
       signals: 1,
       events: 0,
+      more: false,
     });
     expect((await get(alice, agentPath("otis", "signals"))).status).toBe(200);
     expect((await toldOf("otis")).map((one) => one.text)).toEqual([REMOVED_WAKE, REMOVED_WAKE]);

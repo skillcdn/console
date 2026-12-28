@@ -955,7 +955,8 @@ export interface ConsoleClient {
    * Removes what the console keeps of someone outside the workspace who wrote to its agent
    * accounts at a messenger (ADR-0354), by the account that messenger gives them, for an
    * administrator: the accounts' words of the writer, what the wakes that name them carried,
-   * and the events of a transcript that name them, sealed. It cannot be undone.
+   * and the events of a transcript that name them, sealed. It cannot be undone. A call does a
+   * part (ADR-0357): while it answers `more`, ask again with the `cursor` it answered.
    */
   eraseOutsider(input: RestOutsiderEraseInput): Promise<RestOutsiderErased>;
   /** Whom whoever asks reports to, and the administrators, who stand in where there is nobody (ADR-0084). */

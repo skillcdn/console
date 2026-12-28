@@ -201,13 +201,26 @@ export function formatProject(project: RestProject): string {
 export const formatProjectChanged = (project: RestProject, fields: readonly string[]): string =>
   `Changed on project ${project.key}: ${fields.join(", ")}.\n${formatProjectHead(project)}`;
 
-/** What the console kept of someone outside the workspace, removed (ADR-0354): counts alone, never the account. */
-export function formatOutsiderErased(erased: RestOutsiderErased): string {
-  if (erased.words + erased.counts + erased.signals + erased.events === 0) {
-    return "Nothing is kept of that account: no word of a writer, no wake and no event of a transcript names it.";
-  }
+/** What was removed of someone outside the workspace, by all the calls it took. */
+export type OutsiderCounts = Pick<RestOutsiderErased, "words" | "counts" | "signals" | "events">;
+
+const outsiderCounted = (erased: OutsiderCounts): string => {
   const of = (count: number, what: string): string => `${count} ${what}${count === 1 ? "" : "s"}`;
-  return `Removed for good: what ${of(erased.signals, "wake")} carried, ${of(erased.events, "event")} of a transcript sealed, a word of the writer in ${of(erased.words, "account")}, their id in the day's counts of ${of(erased.counts, "account")}. What members wrote stays. An agent's machine and the messenger keep their own: the console reaches neither.`;
+  return `what ${of(erased.signals, "wake")} carried, ${of(erased.events, "event")} of a transcript sealed, a word of the writer in ${of(erased.words, "account")}, their id in the day's counts of ${of(erased.counts, "account")}`;
+};
+
+/** How a removal stands while something is left to read (ADR-0357). */
+export const formatOutsiderSoFar = (erased: OutsiderCounts): string =>
+  `Removed so far: ${outsiderCounted(erased)}.`;
+
+/** What the console kept of someone outside the workspace, removed (ADR-0354): counts alone, never the account. Said once every wake and every event was read. */
+export function formatOutsiderErased(erased: OutsiderCounts): string {
+  const read =
+    "Every account's word of a writer, every wake of that source and every event of a transcript that the console's database holds was read";
+  if (erased.words + erased.counts + erased.signals + erased.events === 0) {
+    return `Nothing of that account was found to remove. ${read}. What members wrote stays, where it names the account too.`;
+  }
+  return `Removed for good: ${outsiderCounted(erased)}. ${read}. What members wrote stays, where it names the account too. Each account's runner lets go of what it holds of them within two minutes, or, where it is off, once it runs again within two days; what one hands over meanwhile, the same command finds after. What the agent's product and the messenger keep, the console does not reach.`;
 }
 
 /**

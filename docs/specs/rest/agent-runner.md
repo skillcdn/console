@@ -168,6 +168,8 @@ No word holds against a supervisor of the account: who is one is asked by its ru
 It answers `{ "items": [{ "source", "place", "off", "at" }, ...], "revision", "writers": [{ "source", "writer", "how", "at" }, ...] }`, the places by source and place, a conversation before its threads, `off` being false for a thread or a conversation followed: `revision` counts the sayings, and is what the heartbeat answers as `listens`.
 `writers` are its words of writers, by source and account, each with how and when it was said; a saying of either list counts in `revision`.
 `GET /api/v1/agents/<handle>/listens` answers the same to the account, as `me` or by its handle, and to its supervisors (`auth.forbidden` for anyone else who sees the account).
+To the account alone it answers `removed` besides, where an administrator removed what someone outside wrote within the last two days ([Erasing a member](erasing-a-member.md)): `[{ "digest", "until" }, ...]`, the oldest first, `digest` being the SHA-256 of the wake source, a line's end and the writer's account, and `until` the moment it is said until.
+Its runner lets go of what it holds of each, once for each such moment; a removal counts as a saying, so `revision` tells the runner of it.
 The account's page shows what it answers on Settings, to those it answers and to nobody else, read there and changed by the account's command alone ([ADR-0209](../../adr/messenger.md)): what it follows, then what it left out or let go of, the conversations before the threads and the latest word first, ten at a time, each opened at its messenger where the workspace names that one's address.
 A browser's session says from the console's own pages alone (`auth.forbidden_origin`).
 Nothing is written to the feed.

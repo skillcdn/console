@@ -207,9 +207,10 @@ describe("configuring, as the person", () => {
     const erase = "POST /api/v1/outsiders/erase";
     const { calls, cli, refuses } = fakeConsole({
       [erase]: [
-        { body: { words: 2, counts: 1, signals: 3, events: 1 } },
-        { body: { words: 0, counts: 0, signals: 0, events: 0 } },
+        { body: { words: 2, counts: 1, signals: 3, events: 1, more: false } },
+        { body: { words: 0, counts: 0, signals: 0, events: 0, more: false } },
         refusalOf(409, "outsider.is_member", "That account is one a member holds."),
+        refusalOf(409, "outsider.is_place", "That id is a conversation's."),
       ],
     });
     // Without the flag, or with a name that is no account of a source, nothing is asked of the
@@ -219,6 +220,21 @@ describe("configuring, as the person", () => {
     await refuses("person erase --writer U0GUEST99 --for-good", form);
     await refuses("person erase --writer slack:U0 --for-good extra", form);
     await refuses("person erase bob --writer slack:U0GUEST99 --for-good", form);
+    // The other halves of a wake's key and of its words, which cannot be undone once searched
+    // for: a conversation, a message, a day, an id another messenger spells.
+    const slacks =
+      "is no writer's id at slack: one is a member's (U0123ABCD) or an app's (B0123ABCD), as a wake says who wrote";
+    for (const id of ["C0OPSABC1", "D0DM100001", "2026-12-28", "600000000000000042", "U0A1"]) {
+      await refuses(`person erase --writer slack:${id} --for-good`, slacks);
+    }
+    await refuses(
+      "person erase --writer discord:U0GUEST99 --for-good",
+      "is no writer's id at discord: one is an account's, seventeen to nineteen digits",
+    );
+    await refuses(
+      "person erase --writer elsewhere:2026-12-28 --for-good",
+      "is no writer's id at elsewhere: one is eight characters or more, a digit among them",
+    );
     expect(calls.filter((call) => call.key === erase)).toHaveLength(0);
     const removed = await cli("person erase --writer slack:U0GUEST99 --for-good");
     expect(calls.filter((call) => call.key === erase).at(-1)?.body).toEqual({
@@ -227,12 +243,14 @@ describe("configuring, as the person", () => {
     });
     // In counts, and never the account.
     expect(removed.out()).toBe(
-      "Removed for good: what 3 wakes carried, 1 event of a transcript sealed, a word of the writer in 2 accounts, their id in the day's counts of 1 account. What members wrote stays. An agent's machine and the messenger keep their own: the console reaches neither.\n",
+      "Removed for good: what 3 wakes carried, 1 event of a transcript sealed, a word of the writer in 2 accounts, their id in the day's counts of 1 account. Every account's word of a writer, every wake of that source and every event of a transcript that the console's database holds was read. What members wrote stays, where it names the account too. Each account's runner lets go of what it holds of them within two minutes, or, where it is off, once it runs again within two days; what one hands over meanwhile, the same command finds after. What the agent's product and the messenger keep, the console does not reach.\n",
     );
     expect(removed.out()).not.toContain("U0GUEST99");
+    // One call read everything, so nothing was said on the way.
+    expect(removed.err()).toBe("");
     const again = await cli("person erase --writer slack:U0GUEST99 --for-good");
     expect(again.out()).toBe(
-      "Nothing is kept of that account: no word of a writer, no wake and no event of a transcript names it.\n",
+      "Nothing of that account was found to remove. Every account's word of a writer, every wake of that source and every event of a transcript that the console's database holds was read. What members wrote stays, where it names the account too.\n",
     );
     // An account the console knows a member by is refused there, and the command says what to do.
     const refused = await cli("person erase --writer slack:U0MEMBER5 --for-good", {
@@ -241,6 +259,70 @@ describe("configuring, as the person", () => {
     expect(refused.err()).toContain("outsider.is_member");
     expect(refused.err()).toContain("console person erase <member> --for-good");
     expect(refused.out()).toBe("");
+    // And so is a conversation's id that is spelled as an account's.
+    const place = await cli("person erase --writer discord:600000000000000042 --for-good", {
+      exit: EXIT.failed,
+    });
+    expect(place.err()).toContain("outsider.is_place");
+    expect(place.err()).toContain("by the account and never by where they wrote");
+    expect(place.out()).toBe("");
+  });
+
+  it("goes on with a removal until nothing is left to read, says what went on the way, and adds it up (ADR-0357)", async () => {
+    const erase = "POST /api/v1/outsiders/erase";
+    const none = { words: 0, counts: 0, signals: 0, events: 0 };
+    const { calls, cli } = fakeConsole({
+      [erase]: [
+        { body: { ...none, more: true, cursor: "words" } },
+        { body: { ...none, words: 1, counts: 1, signals: 2, more: true, cursor: "events" } },
+        { body: { ...none, events: 7, more: true, cursor: "events.2026-11.s.9" } },
+        { body: { ...none, events: 1, more: false } },
+        // The same again, by a program, and broken off in its middle.
+        { body: { ...none, words: 1, more: true, cursor: "events" } },
+        { body: { ...none, events: 2, more: false } },
+        { body: { ...none, signals: 4, more: true, cursor: "events" } },
+        refusalOf(503, "server.busy", "The console is busy."),
+        refusalOf(403, "auth.forbidden", "Only an administrator."),
+        // A console that says more is left and not where would be asked for ever.
+        { body: { ...none, more: true } },
+        { body: { ...none, more: true, cursor: "events" } },
+        { body: { ...none, more: true, cursor: "events" } },
+      ],
+    });
+    const asked = () =>
+      calls
+        .filter((call) => call.key === erase)
+        .map((call) => (call.body as { cursor?: string }).cursor);
+    const command = "person erase --writer slack:U0GUEST99 --for-good";
+    const removed = await cli(command);
+    // Each call goes on where the one before said.
+    expect(asked()).toEqual([undefined, "words", "events", "events.2026-11.s.9"]);
+    expect(removed.out()).toMatch(
+      /^Removed for good: what 2 wakes carried, 8 events of a transcript sealed, a word of the writer in 1 account, their id in the day's counts of 1 account\. /,
+    );
+    expect(removed.err().trimEnd().split("\n")).toEqual([
+      "Removed so far: what 0 wakes carried, 0 events of a transcript sealed, a word of the writer in 0 accounts, their id in the day's counts of 0 accounts. Reading on.",
+      "Removed so far: what 2 wakes carried, 0 events of a transcript sealed, a word of the writer in 1 account, their id in the day's counts of 1 account. Reading on.",
+      "Removed so far: what 2 wakes carried, 7 events of a transcript sealed, a word of the writer in 1 account, their id in the day's counts of 1 account. Reading on.",
+    ]);
+    // For a program, the whole of it alone on standard output.
+    const program = await cli(`${command} --json`);
+    expect(JSON.parse(program.out())).toEqual({ ...none, words: 1, events: 2 });
+    // Broken off, it says what is gone already, that not everything was read, and what to do.
+    const broken = await cli(command, { exit: EXIT.failed });
+    expect(broken.out()).toBe("");
+    expect(broken.err()).toContain(
+      "Not everything was read. Removed so far: what 4 wakes carried, 0 events of a transcript sealed",
+    );
+    expect(broken.err()).toContain("Ask again: what went is gone, and the rest is found.");
+    // Refused at the first call, nothing was read and nothing is said of a part.
+    const refused = await cli(command, { exit: EXIT.failed });
+    expect(refused.err()).not.toContain("Not everything was read");
+    for (let time = 0; time < 2; time += 1) {
+      const endless = await cli(command, { exit: EXIT.failed });
+      expect(endless.out()).toBe("");
+    }
+    expect(calls.filter((call) => call.key === erase)).toHaveLength(12);
   });
 
   it("makes a project, reads it, changes it, and gives it an image or takes it away", async () => {

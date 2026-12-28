@@ -1618,9 +1618,10 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   // Removes what the console keeps of someone outside the workspace who wrote to its agent
   // accounts at a messenger (ADR-0354), by the account that messenger gives them: an
   // administrator's, since nobody outside has an account here to be erased as. What members
-  // wrote stays; an account the console knows a member by is refused, and so is an asker whose
-  // own record it would take from. The account is in the body, never in a path, and is logged
-  // nowhere: the answer and the line are counts.
+  // wrote stays; an account the console knows a member by is refused, a conversation's id is,
+  // and so is an asker whose own record it would take from. A call does a part of it, and says
+  // where the next goes on (ADR-0357). The account is in the body, never in a path, and is
+  // logged nowhere: the answer and the line are counts.
   app.post(`${REST_ROUTES.outsiders}/erase`, tooLarge, async (c) => {
     const caller = await changingCaller(c);
     if (caller instanceof Response) {
@@ -1641,26 +1642,41 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         writer: input.writer,
         by: person,
         now: clock.now(),
+        cursor: input.cursor,
       });
       if ("refused" in erased) {
-        return erased.refused === "member"
-          ? c.json(
+        switch (erased.refused) {
+          case "member":
+            return c.json(
               errorBody(
                 "outsider.is_member",
                 "That account is one a member holds at a messenger. A member is erased as a member: console person erase <member> --for-good",
               ),
               409,
-            )
-          : c.json(
+            );
+          case "place":
+            return c.json(
+              errorBody(
+                "outsider.is_place",
+                "That id is a conversation's or a thread's, where wakes of agent accounts were raised, and nothing was removed. A writer's is the one a wake says after who wrote: from the account <id>.",
+              ),
+              409,
+            );
+          case "own":
+            return c.json(
               errorBody(
                 "auth.forbidden",
                 "What was written to you is removed by another administrator: your record stays for whoever supervises you.",
               ),
               403,
             );
+          default:
+            return invalid(c, "cursor: is none this console answered; begin again without it");
+        }
       }
+      const { cursor: _, ...counted } = erased;
       logger.info(
-        { person: person.id, ...erased, requestId: c.get("requestId") },
+        { person: person.id, ...counted, requestId: c.get("requestId") },
         "what someone outside the workspace wrote was removed",
       );
       const body: RestOutsiderErased = erased;

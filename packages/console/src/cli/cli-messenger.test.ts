@@ -737,6 +737,20 @@ describe("configuring, as the person", () => {
       );
     });
 
+    it("leaves whom its runner is to let go of out of what a program reads of it (ADR-0357)", async () => {
+      const { cli } = fakeConsole({
+        "GET /api/v1/agents/me/listens": {
+          body: {
+            items: [kept("C0OPS", true)],
+            revision: 4,
+            removed: [{ digest: "a".repeat(64), until: WHEN }],
+          },
+        },
+      });
+      const listed = await cli("agent listen --json");
+      expect(JSON.parse(listed.out())).toEqual({ items: [kept("C0OPS", true)], revision: 4 });
+    });
+
     it("asks for a source that listens by a word, and a place as it spells one, before the console is asked", async () => {
       const { calls, cli, refuses } = asked();
       // What names no source that listens by a word, or no place as that source spells one, is

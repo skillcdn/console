@@ -204,6 +204,7 @@ export const ko: Messages = {
     "person.last_admin": "사람인 관리자가 한 명은 있어야 합니다.",
     "person.still_in": "아직 활성 상태입니다. 먼저 비활성화한 뒤 삭제하세요.",
     "outsider.is_member": "구성원의 계정입니다. 구성원을 삭제하세요.",
+    "outsider.is_place": "대화의 ID입니다. 메시지를 쓴 계정의 ID를 입력하세요.",
     "person.manager_required":
       "에이전트 계정에는 매니저가 꼭 있어야 합니다. 비울 수 없으니 다른 사람을 지정하세요.",
     "agent.too_many_accounts":

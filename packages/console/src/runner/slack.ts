@@ -1,5 +1,6 @@
 import * as z from "zod/mini";
 import { MAX_SIGNAL_LENGTH } from "../limits.js";
+import { isWriterId } from "../schemas.js";
 import { firstOf, withoutForbiddenCodePoints } from "../text.js";
 import type { WakeSourceReason } from "../vocabulary.js";
 import { wakeTextOf } from "./message.js";
@@ -2544,7 +2545,7 @@ async function raiseOf(
 }
 
 /** A writer as the source names one for what the account says of it (ADR-0355): a member, or an app that posts in nobody's name, by the id Slack gives it. Never a conversation's. */
-const WRITER_ID = /^[UWB][A-Z0-9]{1,23}$/;
+const isWriter = (id: string): boolean => isWriterId("slack", id);
 
 /**
  * An app that posts in nobody's name from another organization, in a channel shared with it,
@@ -2554,7 +2555,7 @@ const WRITER_ID = /^[UWB][A-Z0-9]{1,23}$/;
  */
 function appElsewhere(heard: Pick<Heard, "user" | "from" | "own">): string | undefined {
   const app = heard.from.bot_id;
-  if (heard.user !== undefined || app === undefined || !WRITER_ID.test(app)) {
+  if (heard.user !== undefined || app === undefined || !isWriter(app)) {
     return undefined;
   }
   const theirs = workspaceOf(heard.from.user_team) ?? workspaceOf(heard.from.team);
@@ -2570,7 +2571,7 @@ const outsideWriter = (heard: Pick<Heard, "user" | "from" | "own">): string | un
 const OUTSIDE: OutsiderShape = {
   source: "slack",
   messenger: "Slack",
-  writer: (text) => WRITER_ID.test(text),
+  writer: isWriter,
   place: (text) => NAMED.test(text),
   message: (text) => KEPT_MOMENT.test(text),
   before,
@@ -5825,7 +5826,7 @@ export const slack: WakeSource = {
     }
   },
   place: placeOf,
-  writer: (named) => (WRITER_ID.test(named) ? named : undefined),
+  writer: (named) => (isWriter(named) ? named : undefined),
   read: (host, where, options) => readOf(host, where, options),
   say: (host, where, options) => sayOf(host, where, options),
   show: (host, status, options) => showSlackStatus(host, SLACK_USER_TOKEN, status, options),

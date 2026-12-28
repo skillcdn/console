@@ -686,6 +686,16 @@ export interface WakeWriterWord {
   readonly at: number;
 }
 
+/**
+ * A writer whose words an administrator removed at the console (ADR-0357): the digest of the
+ * source's name and their account (`writerDigest`), and the moment it is said until, which is
+ * another where they were removed again.
+ */
+export interface WakeWriterRemoved {
+  readonly digest: string;
+  readonly until: string;
+}
+
 /** What a wake source is given of the runner and of the machine. */
 export interface WakeHost {
   /** A secret of the account's store, by name; nothing where it keeps none. */
@@ -704,6 +714,13 @@ export interface WakeHost {
    * writer is then taken by the source's own rule.
    */
   writerWords?(): readonly WakeWriterWord[];
+  /**
+   * Whose words an administrator removed at the console a while ago (ADR-0357), the oldest
+   * first: the source lets go once of what it holds of each. Asked as `writerWords` is, the
+   * same list until the account's words were read again; nothing while the console was not
+   * asked yet, and left out by a host that hears of none.
+   */
+  removedWriters?(): readonly WakeWriterRemoved[] | undefined;
   /**
    * What the account's settings say of what people outside the console write
    * (`gather.outsiders`, ADR-0354): how often it is handed over, in milliseconds, how many wakes

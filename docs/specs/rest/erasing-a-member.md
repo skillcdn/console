@@ -83,32 +83,48 @@ A plugin that holds `events:console` is told `console:person.erased` ([Events, h
 
 ## `POST /api/v1/outsiders/erase`
 
-Removes what the console keeps of someone outside the workspace who wrote to its agent accounts at a messenger ([ADR-0354](../../adr/messenger.md)), and answers `{ "words", "counts", "signals", "events" }`: counts, and never the account.
+Removes what the console keeps of someone outside the workspace who wrote to its agent accounts at a messenger ([ADR-0357](../../adr/workspace.md)), and answers `{ "words", "counts", "signals", "events", "more", "cursor"? }`: counts, and never the account.
 Such a person has no account here and no row to be erased as; what there is of them is found by the id their messenger gives their account, as a wake names who wrote.
-It reads `{ "source", "writer" }`: the wake source they wrote through, by its name in the account's settings, and that id, eight characters or more with a digit among them, so that no word is searched for (`request.invalid` otherwise).
+It reads `{ "source", "writer", "cursor"? }`: the wake source they wrote through, by its name in the account's settings, and that id.
 The id is in the body and in no path, and the console logs counts alone.
+
+**It goes in parts.**
+No index serves the search for an id in a text, so every wake and every event of a transcript is read once, a page of a thousand a statement, and a call goes on for about five seconds.
+It answers what it removed itself, `more` where something is left to read, and with it the `cursor` that the next call is sent with the same `source` and `writer`; `more` is false once everything was read.
+The first calls look at whatever would refuse it, and touch nothing; then the accounts' words and the runners' rows go, in one short change that searches for nothing, and after them the wakes and the events.
+A removal that was broken off is asked for again without a `cursor`: what went is gone, and the rest is found.
+That nothing is left is said by a whole pass whose counts are all zero, and by nothing less.
+
+**The id is held to what a writer's is at that source**, since it is searched for in every text (`request.invalid` otherwise, which says what one is and that a wake says who wrote):
+at Slack a member's id or an app's (`U0123ABCD`, `B0123ABCD`), at Discord seventeen to nineteen digits, and at any source eight characters or more with a digit among them, and no date.
+At Discord a channel's id is spelled as an account's is: one that stands as a conversation or a thread in the key of a wake of that source, or in an account's word of where it listens, is refused (`outsider.is_place`, 409), with nothing touched.
+
 For an administrator, signed in or through their agent's token, a person or an agent account alike.
 An account the console knows a member by is refused (`outsider.is_member`, 409): a member is erased as a member.
 An agent account that administers is refused where a wake or an event to remove is of its own record (`auth.forbidden`): what was written to it stays for whoever supervises it, and another administrator removes it.
-Asked again, or of an account nothing is kept of, it answers zeros.
+No part of it takes from the asker's own wakes and events, whatever `cursor` is sent.
 
 What goes, of every agent account of the workspace:
 
-- `words`: the account's word of the writer ([An agent account's runner and its signals](agent-runner.md)), after which its runner reads its words again.
+- `words`: the account's word of the writer ([An agent account's runner and its signals](agent-runner.md)).
 - `counts`: their id among who wrote most in the day's counts the account's runner last said of that source.
-  A machine counts by the id until its day turns, so each runner's row keeps a digest that stands for them for two days, and what a runner says meanwhile is kept without them.
+  Each runner's row keeps a digest that stands for them for two days, and what a runner says meanwhile is kept without them.
+- What the accounts' runners hold of them on their machines, by that digest: each reads its account's words again with its next heartbeat, and lets go of the writer within two minutes ([What people outside the console write](../runner/messenger-outsiders.md)).
+  One that is off does so once it runs again, within the two days.
 - `signals`: what each wake of that source that names them carried.
   The wake stays on the account's record under its number, with one line of the console's in place of its text; whatever else it carried goes with it, another writer's words handed over beside theirs, or a member's message it was read with.
 - `events`: each event of a transcript that names them, in its text or its facts, sealed as an administrator seals one, by whoever asked, with a reason that names nobody:
   the wake as the agent was handed it, and what the agent read, said and did that names them, with its pictures.
-  A text too long for the database is kept there by its beginning; in a session where something names them, every such text is read through.
+  A text too long for the database is kept there by its beginning, and read through from the store.
 
 What stays:
 
 - What a member wrote, where it names the account too: what a member told the agent account, a wake of the board's or of the account's own, a task, a comment, a page.
-- A wake of another wake source, and whatever names an account whose id only begins or ends as theirs does: an id is found whole.
+- A wake of another wake source, and whatever names an account whose id only begins or ends as theirs does: an id is found whole, with no letter or digit beside it, nor one past a run of `.`, `_` and `-`.
+- A wake a runner was raising as it was told, where its account's part was read by then: asked again some minutes later, the removal finds it.
+  One that waits in a runner for its agent's next turn already is read by the agent as it was raised, and its events are found the same way.
 - What an agent said that does not name them, an answer in its own words say.
-- A long text that names them past its beginning in a session where nothing else does, and a month of the transcript that is put away, which whoever keeps the months removes.
-- What is not the console's to reach: the runner's own counts by writer on the agent's machine, what it gathered of them and has not handed over yet, which then arrives as new, the product's own record of the conversation, a file the agent saved, and what the messenger and the model's provider hold.
+- A month of the transcript that is put away, which whoever keeps the months removes.
+- What is not the console's to reach: on the agent's machine the product's own record of the conversation and a file the agent saved, and what the messenger and the model's provider hold.
 
 Nothing is written to the feed, which would keep the id again; what they write afterwards is taken as anyone's is.

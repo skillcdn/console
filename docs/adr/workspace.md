@@ -39,6 +39,18 @@ Why: a mention is stored by id and names nobody new, but `@mira` in an old comme
 Rejected: the handle kept in the clear, which is the name; the handle freed; telling only the plugins that read the directory, since one that never did may hold a member's id beside data of theirs.
 Spec: [rest/erasing-a-member.md](../specs/rest/erasing-a-member.md), "What goes and what stays"; [plugins/events-hooks-and-jobs.md](../specs/plugins/events-hooks-and-jobs.md), "Events, hooks and jobs".
 
+## ADR-0357: What someone outside wrote is removed by their account at the messenger, a part at a time
+
+Someone outside who wrote to an agent account has no row to be erased as (ADR-0352): an administrator removes what the console keeps of them by the id the messenger gives their account, found whole in a text where a name is not.
+What names them goes whole, a wake's text and an event of a transcript, sealed; what a member wrote stays.
+No index serves such a search, so every wake and event is read, a page a statement and a few seconds a call.
+Each call answers what it removed and where the next goes on; only a whole pass that found nothing says that nothing is left.
+The id is held to what a writer's is at its messenger, and one that names a conversation is refused with nothing touched.
+The accounts' runners are told first, by a digest, and let go of the writer as they run.
+Why: one statement over a long transcript ends at its timeout, with nothing removed; it cannot be undone, so a slip of the id is refused, not searched for; a machine that holds a message still hands it over after the removal.
+Rejected: a job of the worker, which keeps the id until it ran; an index over every text, for a search made a few times a year; the id in what a runner is answered.
+Spec: [rest/erasing-a-member.md](../specs/rest/erasing-a-member.md), "`POST /api/v1/outsiders/erase`"; [runner/messenger-outsiders.md](../specs/runner/messenger-outsiders.md), "What is kept of a writer, and its removal".
+
 ## ADR-0244: Who administers is the database's record, and the operator makes the first with the role `admin`
 
 The administrator's role is on the member's row, kept on the People page by an administrator, and written at a sign-in only where a grant waits for that login.

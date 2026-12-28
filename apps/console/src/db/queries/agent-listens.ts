@@ -1,7 +1,7 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf } from "../client.js";
-import { agentListens, agentRunners, agentWriters } from "../schema.js";
+import { agentListens, agentRunners, agentWriters, type OutsiderRemoved } from "../schema.js";
 import { lockedRunner } from "./agent-runners.js";
 import { type PersonRecord, stillIn } from "./people.js";
 
@@ -34,6 +34,8 @@ export interface WriterWordRecord {
 export interface ListensRecord {
   readonly items: readonly ListenRecord[];
   readonly writers: readonly WriterWordRecord[];
+  /** Whose words an administrator removed a while ago (ADR-0357), by the digests that stand for them, the oldest first. */
+  readonly removed: readonly OutsiderRemoved[];
   readonly revision: number;
 }
 
@@ -58,10 +60,14 @@ const isThread = (place: string): boolean => place.includes(":");
  * threads. The count is read before the places: whoever reads them holds places at least as
  * new as the count, and reads again where the count has gone on.
  */
-export async function listensOf(database: Database, personId: string): Promise<ListensRecord> {
+export async function listensOf(
+  database: Database,
+  personId: string,
+  now: Date,
+): Promise<ListensRecord> {
   const db = drizzleOf(database);
   const [runner] = await db
-    .select({ listens: agentRunners.listens })
+    .select({ listens: agentRunners.listens, removed: agentRunners.outsideRemoved })
     .from(agentRunners)
     .where(eq(agentRunners.personId, personId));
   const rows = await db
@@ -84,7 +90,8 @@ export async function listensOf(database: Database, personId: string): Promise<L
     .from(agentWriters)
     .where(eq(agentWriters.personId, personId))
     .orderBy(asc(agentWriters.source), asc(agentWriters.writer));
-  return { items: rows, writers, revision: runner?.listens ?? 0 };
+  const removed = (runner?.removed ?? []).filter((one) => Date.parse(one.until) > now.getTime());
+  return { items: rows, writers, removed, revision: runner?.listens ?? 0 };
 }
 
 /**
@@ -250,5 +257,5 @@ export async function sayListens(
       .set({ listens: sql`${agentRunners.listens} + 1`, updatedAt: now })
       .where(eq(agentRunners.personId, account.id));
   });
-  return listensOf(database, account.id);
+  return listensOf(database, account.id, now);
 }

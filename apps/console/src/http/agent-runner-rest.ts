@@ -180,7 +180,7 @@ const restOwnWake = (wake: OwnWakeRecord): RestOwnWake => ({
 });
 
 /** Where an account listens by its own word, as the API answers it. */
-const restListens = (kept: ListensRecord): RestListens => ({
+const restListens = (kept: ListensRecord, own: boolean): RestListens => ({
   items: kept.items.map((listen) => ({
     source: listen.source,
     place: listen.place,
@@ -195,6 +195,10 @@ const restListens = (kept: ListensRecord): RestListens => ({
     how: one.how,
     at: one.at.toISOString(),
   })),
+  // Whom the account's runner is to let go of (ADR-0357): for the account itself alone.
+  ...(own && kept.removed.length > 0
+    ? { removed: kept.removed.map(({ digest, until }) => ({ digest, until })) }
+    : {}),
 });
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -357,7 +361,7 @@ export function registerAgentRunnerRest(
         followed: MAX_AGENT_CONVERSATIONS_FOLLOWED,
         now: clock.now(),
       });
-      return c.json(restListens(kept));
+      return c.json(restListens(kept, false));
     } catch (error) {
       if (error instanceof ListenError) {
         return c.json(
@@ -386,7 +390,12 @@ export function registerAgentRunnerRest(
     const found = await reading(c);
     return found instanceof Response
       ? found
-      : c.json(restListens(await listensOf(database, found.agent.id)));
+      : c.json(
+          restListens(
+            await listensOf(database, found.agent.id, clock.now()),
+            found.caller.person.id === found.agent.id,
+          ),
+        );
   });
 
   // The runner's stream of signals, from the number after `after` on, in order.
