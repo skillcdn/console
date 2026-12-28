@@ -2,6 +2,7 @@ import { systemClock } from "../adapters/system-clock.js";
 import { createRotation } from "../auth/secrets.js";
 import { ConfigError, type WorkspacesConfig } from "../config/config.js";
 import { type ControlDatabase, createControlDatabase } from "../db/control/client.js";
+import { readControlServer } from "../db/control/cluster.js";
 import { migrateControlDatabase } from "../db/control/migrate.js";
 import { resealControl } from "../db/control/reseal.js";
 import { MIGRATE_ROLE_LOCK_WAIT_MS } from "../db/migrate.js";
@@ -11,7 +12,7 @@ import { runVerify } from "../roles/verify.js";
 import { migrateStep, type Role } from "../roles.js";
 import { APP_NAME } from "../version.js";
 import { runWorkspaceAdmin, workspaceFlag } from "./admin.js";
-import { controlClosed } from "./provision.js";
+import { controlClosed, superuserRefusal } from "./provision.js";
 import { rollOutWorkspaces } from "./rollout.js";
 import { resealWorkspace } from "./rotation.js";
 import { workspaceNamed } from "./unit-config.js";
@@ -23,27 +24,33 @@ import { workspaceNamed } from "./unit-config.js";
 /**
  * The first half of `migrate` there: brings the control database to this build's schema, under a
  * lock of its own, and closes it to every role of the server but its own, where its role may.
- * Safe to run again, and by several at once. The workspaces follow (`rollOutWorkspaces`).
+ * Safe to run again, and by several at once. The workspaces follow (`rollOutWorkspaces`). An
+ * address that signs in as a superuser of the server is a setting at fault, said before anything
+ * is written: the first thing run at a deployment is where its operator reads it.
  */
 export async function runControlMigrate(
   config: WorkspacesConfig,
   logger: Logger,
   lockWaitMs: number = MIGRATE_ROLE_LOCK_WAIT_MS,
 ): Promise<void> {
-  const { latest } = await migrateControlDatabase(config.control.url, {
-    ca: config.database.ca,
-    lock: {
-      waitMs: lockWaitMs,
-      onWait: (holder) => logger.info({ holder }, "waiting for the control migrations' lock"),
-    },
-  });
-  logger.info({ latest }, "control migrations applied");
   const control = createControlDatabase({
     connectionString: config.control.url,
     ca: config.database.ca,
     applicationName: `${APP_NAME}-migrate`,
   });
   try {
+    const almighty = superuserRefusal(await readControlServer(control));
+    if (almighty !== undefined) {
+      throw new ConfigError([`CONTROL_DATABASE_URL: ${almighty}`]);
+    }
+    const { latest } = await migrateControlDatabase(config.control.url, {
+      ca: config.database.ca,
+      lock: {
+        waitMs: lockWaitMs,
+        onWait: (holder) => logger.info({ holder }, "waiting for the control migrations' lock"),
+      },
+    });
+    logger.info({ latest }, "control migrations applied");
     const closed = await controlClosed(control);
     if (closed.closed) {
       logger.info("the control database is closed to every role but its own");

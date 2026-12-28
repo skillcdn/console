@@ -58,6 +58,11 @@ export async function checkWorkspaces(
       "the server is older than PostgreSQL 16, and the console's schema needs 18: before 16 a role that may make roles, as the control database's must, may give itself any role of the server",
     );
   }
+  if (server.superuser) {
+    amiss.push(
+      "the control database's role is a superuser: what every process of the console holds is the whole server's",
+    );
+  }
   const rows = await listWorkspaceRows(control);
   const databases = await readDatabases(control);
   if (databases.get(server.database)?.publicConnects !== false) {

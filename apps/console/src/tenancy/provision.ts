@@ -6,6 +6,7 @@ import { type OperatorAct, recordOperatorAct } from "../db/control/audit.js";
 import type { ControlDatabase } from "../db/control/client.js";
 import {
   ClusterRefusal,
+  type ControlServer,
   closeControlDatabase,
   type DatabaseRights,
   MIN_SERVER_VERSION,
@@ -124,6 +125,38 @@ const quoted = (name: string): string => `"${name.replaceAll('"', '""')}"`;
 
 /** How many names of the server a line says before it says how many more there are. */
 const NAMES_SAID = 5;
+
+/**
+ * What is said where the control database's role is a superuser of its server, or nothing where
+ * it is none. What every process of the console signs in with would then be the whole server's,
+ * its files and its programs among them, and nothing a workspace's role is refused would be
+ * refused to whoever took it: it is refused, by the rollout before it writes anything and by the
+ * making, and the check names it.
+ */
+export function superuserRefusal(server: ControlServer): string | undefined {
+  return server.superuser
+    ? `the control database's role is a superuser, and what every process of the console holds would be the whole server's: have it sign in as a role that may make roles and databases and no more, which a superuser makes: create role <name> login createrole createdb password '<password>'; alter database ${quoted(server.database)} owner to <name>`
+    : undefined;
+}
+
+/**
+ * Why nothing is made at this server by this role, or nothing where a workspace may be: the
+ * server is one the separation holds at, and the control database's role holds what makes a
+ * workspace, the right to make roles and databases, and no more.
+ */
+export function serverRefusal(server: ControlServer): string | undefined {
+  if (server.version < MIN_SERVER_VERSION) {
+    return "the server is older than PostgreSQL 16, and the console's schema needs 18: before 16 a role that may make roles, as the control database's must, may give itself any role of the server";
+  }
+  const almighty = superuserRefusal(server);
+  if (almighty !== undefined) {
+    return almighty;
+  }
+  if (!(server.createdb && server.createrole)) {
+    return `the control database's role may not make ${server.createrole ? "databases" : server.createdb ? "roles" : "roles and databases"}: have a superuser run: alter role ${quoted(server.user)} createdb createrole`;
+  }
+  return undefined;
+}
 
 /**
  * Names of the catalogue as a line for an operator's terminal says them: a role's name is
@@ -341,17 +374,9 @@ async function makeWorkspace(options: ProvisionOptions, asked: NewWorkspace): Pr
 
   // The server first: nothing is made at one the separation does not hold at.
   const server = await readControlServer(control);
-  if (server.version < MIN_SERVER_VERSION) {
-    return refused(
-      "server",
-      "the server is older than PostgreSQL 16, and the console's schema needs 18: before 16 a role that may make roles, as the control database's must, may give itself any role of the server",
-    );
-  }
-  if (!server.superuser && !(server.createdb && server.createrole)) {
-    return refused(
-      "server",
-      `the control database's role may not make ${server.createrole ? "databases" : server.createdb ? "roles" : "roles and databases"}: have a superuser run: alter role ${quoted(server.user)} createdb createrole`,
-    );
+  const unfit = serverRefusal(server);
+  if (unfit !== undefined) {
+    return refused("server", unfit);
   }
   const closed = await controlClosed(control);
   if (!closed.closed) {

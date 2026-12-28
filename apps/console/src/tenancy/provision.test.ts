@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import type { ControlServer } from "../db/control/cluster.js";
+import { serverRefusal } from "./provision.js";
+
+// What a server and the control database's role on it must be before anything is made there
+// (ADR-0364), from what the catalogue says of them.
+
+const server: ControlServer = {
+  version: 180_007,
+  database: "console_control",
+  user: "console_control",
+  superuser: false,
+  createdb: true,
+  createrole: true,
+};
+
+describe("a server a workspace is made at", () => {
+  it("is PostgreSQL 16 or later, under a role that may make roles and databases", () => {
+    expect(serverRefusal(server)).toBeUndefined();
+    expect(serverRefusal({ ...server, version: 160_000 })).toBeUndefined();
+  });
+
+  it("is none older than 16, where a role that may make roles may give itself any role", () => {
+    for (const version of [159_999, 150_012, 90_624]) {
+      expect(serverRefusal({ ...server, version })).toBe(
+        "the server is older than PostgreSQL 16, and the console's schema needs 18: before 16 a role that may make roles, as the control database's must, may give itself any role of the server",
+      );
+    }
+  });
+
+  it("is none whose role is a superuser, whatever else it may", () => {
+    for (const rights of [{}, { createdb: false }, { createrole: false }]) {
+      expect(serverRefusal({ ...server, ...rights, superuser: true })).toBe(
+        `the control database's role is a superuser, and what every process of the console holds would be the whole server's: have it sign in as a role that may make roles and databases and no more, which a superuser makes: create role <name> login createrole createdb password '<password>'; alter database "console_control" owner to <name>`,
+      );
+    }
+  });
+
+  it("is none whose role may not make roles, or databases, and says which", () => {
+    const said = (lacks: string): string =>
+      `the control database's role may not make ${lacks}: have a superuser run: alter role "console_control" createdb createrole`;
+    expect(serverRefusal({ ...server, createdb: false })).toBe(said("databases"));
+    expect(serverRefusal({ ...server, createrole: false })).toBe(said("roles"));
+    expect(serverRefusal({ ...server, createdb: false, createrole: false })).toBe(
+      said("roles and databases"),
+    );
+  });
+});

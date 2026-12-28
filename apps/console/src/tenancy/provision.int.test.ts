@@ -1,7 +1,9 @@
 import { randomBytes } from "node:crypto";
 import process from "node:process";
 import { Client } from "pg";
+import pino from "pino";
 import { describe, expect, it } from "vitest";
+import { ConfigError } from "../config/config.js";
 import { createDatabase } from "../db/client.js";
 import { listOperatorActs } from "../db/control/audit.js";
 import {
@@ -19,6 +21,7 @@ import { deploymentOf } from "../testing/workspaces.js";
 import { runWorkspaceAdmin } from "./admin.js";
 import { openWorkspaceKeys } from "./keys.js";
 import { provisionWorkspace } from "./provision.js";
+import { runControlMigrate } from "./roles.js";
 
 // The making of a workspace against a real server (ADR-0364), by a control database's role that
 // is no superuser, as a managed database's is none: what is made, that every right holds where
@@ -29,6 +32,8 @@ const deployment = deploymentOf(process.env.TEST_DATABASE_URL);
 /** One whose role may make no database, and one whose role does not own its control database. */
 const weak = deploymentOf(process.env.TEST_DATABASE_URL, { createdb: false });
 const guest = deploymentOf(process.env.TEST_DATABASE_URL, { owner: false });
+/** One whose role is a superuser of the server. */
+const almighty = deploymentOf(process.env.TEST_DATABASE_URL, { superuser: true });
 const now = new Date("2026-12-28T09:00:00Z");
 /** A making runs every migration of the board, at a server every other test file works at. */
 const MAKING_MS = 120_000;
@@ -766,6 +771,35 @@ describe("a server the making is refused at", () => {
       workspaceId: null,
       detail: { slug: "acme", step: "server" },
     });
+  });
+
+  it("makes nothing and migrates nothing where the control database's role is a superuser, and the check names it", async () => {
+    const { config, control, controlDatabase } = almighty;
+    const words = `the control database's role is a superuser, and what every process of the console holds would be the whole server's: have it sign in as a role that may make roles and databases and no more, which a superuser makes: create role <name> login createrole createdb password '<password>'; alter database "${controlDatabase}" owner to <name>`;
+    expect(
+      await provisionWorkspace(
+        { config, control, now },
+        { slug: "acme", name: "Acme", host: "acme.console.example.com", administrator: "ada" },
+      ),
+    ).toEqual({ outcome: "refused", step: "server", said: words });
+    expect(await listWorkspaceRows(control)).toEqual([]);
+    expect((await listOperatorActs(control))[0]).toMatchObject({
+      act: "workspace new",
+      outcome: "refused",
+      detail: { slug: "acme", step: "server" },
+    });
+    const checked = await runWorkspaceAdmin(config, ["workspace", "check"], { control });
+    expect(checked).toMatchObject({ refused: true });
+    expect(("said" in checked ? checked.said : "").split("\n")).toContain(
+      "  the control database's role is a superuser: what every process of the console holds is the whole server's",
+    );
+    // The rollout's first step, before it writes anything: a setting at fault, said as one.
+    const migrating = runControlMigrate(config, pino({ level: "silent" })).catch(
+      (error: unknown) => error,
+    );
+    const refused = await migrating;
+    expect(refused).toBeInstanceOf(ConfigError);
+    expect(refused).toMatchObject({ problems: [`CONTROL_DATABASE_URL: ${words}`] });
   });
 
   it("makes nothing while the control database is open to every role, and goes on once its owner closed it", {

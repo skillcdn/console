@@ -29,6 +29,8 @@ export interface DeploymentOptions {
   /** Whether the control database's role may make databases and roles: both, unless said. */
   readonly createdb?: boolean | undefined;
   readonly createrole?: boolean | undefined;
+  /** Whether it is a superuser of the server, which no control database's role may be: it is none, unless said. */
+  readonly superuser?: boolean | undefined;
   /** Whether it owns the control database, which lets it close it to the other roles: it does, unless said. */
   readonly owner?: boolean | undefined;
   /** Whether the control database holds its schema before the first test: it does, unless said. */
@@ -114,7 +116,7 @@ export function workspacesOf(
     await session.query(
       `create role ${name(controlRole)} with login ${options.createdb === false ? "nocreatedb" : "createdb"} ${
         options.createrole === false ? "nocreaterole" : "createrole"
-      } password ${session.escapeLiteral(password)}`,
+      } ${options.superuser === true ? "superuser" : "nosuperuser"} password ${session.escapeLiteral(password)}`,
     );
     await session.query(
       options.owner === false

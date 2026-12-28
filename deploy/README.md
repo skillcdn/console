@@ -677,7 +677,9 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   A workspace's user makes neither databases nor users. One made by a build before this rule may make users: `admin workspace check` names it, and `ALTER ROLE <name> NOCREATEROLE;`, run as the control database's user, takes that away.
 - **The server** is PostgreSQL 18, as one console's is.
   What keeps the workspaces apart asks for 16 or later, and an older server is refused: there, a user that may make roles, as the control database's must, may give itself any role of the server.
-  The control database's user may make databases and roles (`ALTER ROLE <user> CREATEDB CREATEROLE;` by a superuser), and is no superuser.
+  The control database's user may make databases and roles, and holds no more.
+  A superuser is refused, by `migrate` before it writes anything and by `admin workspace new`, and named by `admin workspace check`: what every process of the console signs in with would be the whole server's.
+  On a server whose first user is a superuser, as the compose file's is, that user makes it once: `CREATE ROLE console_control LOGIN CREATEROLE CREATEDB PASSWORD '<password>';` then `CREATE DATABASE console_control OWNER console_control;`, and `CONTROL_DATABASE_URL` names that user and that database.
   It owns the control database, or its owner closes that database to the other users once; `admin workspace new` says the statements to run where it is open.
 - **`migrate`** brings the control database to the build's schema and closes it to every other user of the server, then brings every workspace to the build's schema, four at a time, a suspended one too ([ADR-0369](../docs/adr/workspaces.md)).
   It logs `workspace migrated` for each, with the schema it is at (`latest`) and, where this run brought it there, the one it was at (`from`), and ends with `workspaces migrated`.
