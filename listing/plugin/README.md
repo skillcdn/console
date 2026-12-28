@@ -1,36 +1,36 @@
 # SkillCDN Console
 
-Hire an AI team, step by step.
-This is your guide to [SkillCDN Console](https://github.com/skillcdn/console), where AI employees work beside your people.
-
-An AI employee joins your team with an account of its own.
-It takes work from the board, reports as it goes, hands in the result, and asks only what is yours to decide.
-You put the work on the board, and just decide.
+A read-only guide to [SkillCDN Console](https://github.com/skillcdn/console), the open-source console where AI employees work beside a team's people on one shared board.
+Ask how the work goes there, and your AI answers from the console's public guides.
+It asks for no sign-in, and it cannot reach your live board, change a task or run a set-up command.
 
 ## What you can ask
 
 Ask in your own words.
 These are good places to begin:
 
-- "What is SkillCDN Console, and what do I need to try it on my computer?"
-- "Walk me through hiring my first AI employee, from what to prepare."
-- "What does it take to set up SkillCDN Console for my whole team?"
+- "How would an AI employee handle our weekly report, and what would I still decide?"
+- "What computer and which accounts do I prepare before I hire an AI employee?"
+- "I asked for changes on a task.
+  How does the same work come back to me?"
 - "How does an AI employee ask me for a decision, and where do I answer it?"
-- "I want our console to keep track of our customers.
-  How do I add that?"
+- "What does it take to open SkillCDN Console for my whole team?"
 
-Your AI answers from the console's own step-by-step guides and documents, as they stand today.
+Your AI answers from the console's own guides and documents, as they are published today.
 
-## What you get
+## What it explains
 
-- **Work a board with your own AI.**
-  A board running on your own computer, and your AI finishing its first task on it.
-- **Hire your first AI employee.**
-  What to prepare, and what to do in which order.
-- **Grow into your team's console.**
-  A console at your company's own address, where people and AI employees work one board.
-- **Run it every day.**
-  Plan the work, answer the questions that wait for you, and shape it to your business.
+Each of these is a step the guide explains.
+You carry it out elsewhere, on the console's own pages or with a coding agent on your computer: nothing is installed, hired or changed from here.
+
+- **How work is shared on a board.**
+  How a job such as a weekly report is written as tasks, how an AI employee takes one, reports and hands in the result, and what stays yours to decide.
+- **What to prepare for an AI employee.**
+  The computer it works on, the accounts it needs, and what to do in which order.
+- **Decisions and reviews.**
+  Where a question waits for you, how you answer it, and how a request for changes sends the same task back to be worked again.
+- **Setting a console up.**
+  What it takes to try one on your own computer, and to open one at your team's own address.
 
 ## Good to know
 
@@ -39,8 +39,8 @@ This is a guide, and it only reads.
 - **No account and no sign-in.**
   It is one connection, to `https://skillcdn.ai/gh/skillcdn/console`, with four tools that only read: search, load a guide, read a file, browse a folder.
   [SkillCDN](https://skillcdn.ai) delivers the guides to the AI app you already use.
-- **It does not connect to your board,** and it runs nothing on your computer.
-  A step that installs or sets something up is carried out by a coding agent on your computer, such as Claude Code or Codex.
+- **It reaches no live board,** changes no task, and runs nothing on your computer.
+  A step that installs or sets something up is carried out by a coding agent, an AI app that runs commands on your computer, such as Claude Code.
   The guide shows you how to connect one and what to say to it.
 - **What it sends.**
   The words of a search and the path of a file it asks for, and nothing else of your conversation.
@@ -59,3 +59,4 @@ This is a guide, and it only reads.
 - The console, its source and its license (Apache-2.0): [github.com/skillcdn/console](https://github.com/skillcdn/console)
 - Where to start, step by step: [skillcdn.ai/start](https://skillcdn.ai/start)
 - Questions and reports: [the repository's issues](https://github.com/skillcdn/console/issues)
+- Built by [KDX Labs](https://kdxlabs.com).

@@ -1,9 +1,10 @@
 // Holds listing/, what the console is listed with in the directories of AI apps (ADR-0175), to
-// what those directories take: each folder holds the files of its directory and no other, the two
-// manifests say the same, the words are within the directories' limits, the review cases are as
-// many as a review asks for and name tools the pack's address has, every file a manifest names is
-// there, and the ZIP one directory is given holds what its manifest names. A directory's own
-// validation, at its portal, is the last word; this keeps an edit from breaking what is known of it.
+// what those directories take: each folder holds the files of its directory and no other, what is
+// one fact is the same in both manifests, each directory's words say what that listing does
+// (ADR-0351) within the directory's limits, the review cases are as many as a review asks for and
+// name tools the pack's address has, every file a manifest names is there, and the ZIP one
+// directory is given holds what its manifest names. A directory's own validation, at its portal,
+// is the last word; this keeps an edit from breaking what is known of it.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -63,6 +64,98 @@ const portable = json(PORTABLE, "plugin.json");
 const claude = json(CLAUDE, ".claude-plugin/plugin.json");
 const openai = portable.extensions["com.openai"];
 const face = openai.interface;
+const marketplace = JSON.parse(readFileSync(".claude-plugin/marketplace.json", "utf8"));
+const plain = (file) => readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+/** The plugin's own page, which one directory shows, with a block of code left out. */
+const page = plain(join(CLAUDE, "README.md"));
+const pageSaid = page.replace(/```[\s\S]*?```/g, "");
+/** A block of listing/README.md, by the name its fence carries: words typed into a portal's form. */
+const FENCE = "```";
+const typed = (name) => {
+  const block = new RegExp(`${FENCE}text ${name}\\n([\\s\\S]*?)\\n${FENCE}`).exec(
+    plain("listing/README.md"),
+  );
+  assert.ok(block, `listing/README.md holds the block ${name}`);
+  return block[1];
+};
+const connection = {
+  line: typed("claude-one-line"),
+  description: typed("claude-description"),
+  cases: typed("claude-use-cases").split("\n"),
+};
+/** Every word of each listing that a person reads, and that a review reads. */
+const claudeSaid = [
+  claude.displayName,
+  claude.description,
+  connection.line,
+  connection.description,
+  ...connection.cases,
+  pageSaid,
+  marketplace.metadata.description,
+  ...marketplace.plugins.map((listed) => listed.description),
+];
+const cases = [...openai.review.test_cases.positive, ...openai.review.test_cases.negative];
+const portableSaid = [
+  face.displayName,
+  face.shortDescription,
+  face.longDescription,
+  portable.description,
+  ...face.capabilities,
+  ...face.defaultPrompt,
+  ...cases.flatMap((one) => [one.description, one.prompt, one.expected_behavior]),
+  openai.review.commerce_description,
+  openai.publication.release_notes,
+  ...Object.values(openai.publication.translations).flatMap((words) => [
+    words.subtitle,
+    words.description,
+  ]),
+];
+
+/**
+ * What a description says of the listing, each in whatever sentence says it: a form the test does
+ * not know and that says it as truly is added here, so that no one sentence is the only right one.
+ */
+const SAYS = {
+  "that it is a guide": /\bguides?\b|안내서|가이드/i,
+  "that it only reads":
+    /\bread-only\b|\bonly reads?\b|\breads?,? and (?:writes|changes) nothing\b|읽기 전용|읽기만/i,
+  "that it asks for no sign-in":
+    /\bno (?:\w+ )?(?:sign-in|login|account)\b|\bwithout (?:a |any )?sign-in\b|로그인(?:이|도)? ?필요 ?없|로그인 없이/i,
+  "that it reaches no live board":
+    /\b(?:cannot|can't|does not|doesn't|is not|isn't|never|has no access to)\b[^.!?\n]{0,60}\bboard\b|\b(?:reaches|opens|touches|changes) no (?:\w+ )?board\b|보드에는? (?:연결|접속)하(?:지 않|거나[^.\n]{0,40}않)/i,
+};
+const says = (words, what, where) => {
+  for (const one of what) assert.match(words, SAYS[one], `${where} says ${one}`);
+};
+const ALL = Object.keys(SAYS);
+
+/**
+ * What names a price: a figure of money, or a word that sells. A word on what a step costs, that
+ * the cost of a team's console is said before anything is made, is none, and neither is a
+ * subscription a person brings.
+ */
+const PRICES = [
+  /[$€£¥₩]\s?\d/,
+  /\d[\d,.]*\s?(?:USD|KRW|EUR|JPY|dollars?|euros?|won)\b/i,
+  /\d\s?(?:원|달러)/,
+  /\d\s?% off\b/i,
+  /\bfree\b|\bdiscount(?:s|ed)?\b|\bpricing\b|\bprices?\b|\bcheap(?:er|est)?\b|\baffordable\b/i,
+  /\btrial (?:period|offer)\b|\b\d+[- ]day trial\b/i,
+  /\bper (?:month|year|seat|user)\b/i,
+  /무료|할인|특가|가격/,
+];
+const namesAPrice = (words) => PRICES.some((price) => price.test(words));
+
+/**
+ * What says a step as work the listing does, or as a thing a person gets from it. The guide
+ * explains a step, and a person carries it out elsewhere.
+ */
+const PROMISES = [
+  /\bwhat you get\b/i,
+  /\b(?:does|do|done) (?:it|this|that|them) for you\b/i,
+  /\b(?:it|this (?:plugin|connector|guide|app)|the (?:plugin|connector|guide|app)) (?:will )?(?:installs?|hires?|deploys?|sets? up|creates?|builds?|runs?|makes?)\b(?! (?:no|nothing)\b)/i,
+];
+const promises = (words) => PROMISES.some((promise) => promise.test(words));
 
 test("each folder holds the files of its directory, and nothing of the other format", () => {
   // A directory refuses a submission for a file it does not take, the other format's among them.
@@ -111,30 +204,35 @@ test("the portable manifest holds the keys its schema allows and names itself as
   );
 });
 
-test("the two manifests say the same of the plugin", () => {
-  for (const key of [
-    "name",
-    "version",
-    "description",
-    "author",
-    "homepage",
-    "repository",
-    "license",
-    "keywords",
-  ]) {
+test("what is one fact is the same in both manifests and in the marketplace", () => {
+  for (const key of ["name", "author", "homepage", "repository", "license", "keywords"]) {
     assert.deepEqual(claude[key], portable[key], key);
   }
   assert.equal(claude.displayName, face.displayName);
   assert.equal(claude.supportUrl, face.supportURL);
   assert.equal(claude.privacyPolicyUrl, face.privacyPolicyURL);
   assert.equal(claude.termsOfServiceUrl, face.termsOfServiceURL);
+  // The publisher is one organization under one name, wherever a directory shows it.
+  assert.equal(face.developerName, portable.author.name);
+  assert.deepEqual(marketplace.owner, portable.author);
+  assert.match(portable.author.url, /^https:\/\/[^\s@]+$/);
+  // A version and a description are each listing's own: a directory reviews what it was given.
+  assert.match(claude.version, /^\d+\.\d+\.\d+$/);
+  assert.match(portable.version, /^\d+\.\d+\.\d+$/);
 });
 
 test("the words are within what the directories take", () => {
   assert.ok(length(face.displayName) <= 30, "the name, at most 30");
   assert.ok(length(face.shortDescription) <= 30, "the subtitle, at most 30");
-  // 4,000 at one directory; 2,000 at the other, whose form is given the same text.
-  assert.ok(length(face.longDescription) <= 2000, "the description, at most 2,000");
+  assert.ok(length(face.longDescription) <= 4000, "the description, at most 4,000");
+  // The form of a connection at the other directory, whose words are its own.
+  assert.ok(length(claude.displayName) <= 100, "the name of a connection, at most 100");
+  assert.ok(length(connection.line) <= 200, "the one line, at most 200");
+  assert.ok(!connection.line.includes("\n"), "the one line is one line");
+  assert.ok(length(connection.description) <= 2000, "the description, at most 2,000");
+  assert.ok(length(claude.description) <= 1024);
+  assert.ok(connection.cases.length >= 3, "three working examples at the least");
+  assert.equal(new Set(connection.cases).size, connection.cases.length);
   assert.ok(length(face.developerName) <= 80);
   assert.ok(face.capabilities.length <= 20);
   for (const capability of face.capabilities) assert.ok(length(capability) <= 120, capability);
@@ -156,22 +254,147 @@ test("the words are within what the directories take", () => {
   }
 });
 
-test("the words name no price and say that the plugin only reads", () => {
-  const said = [
-    face.displayName,
-    face.shortDescription,
-    face.longDescription,
+test("each description says that the listing is a guide that only reads, with no sign-in, and reaches no live board", () => {
+  // One directory's words, in its manifest, its form and the plugin's own page.
+  says(connection.line, ["that it is a guide", "that it only reads"], "the one line");
+  says(connection.description, ALL, "the description of a connection");
+  says(claude.description, ALL, "the plugin's description");
+  says(pageSaid, ALL, "the plugin's own page");
+  says(
+    marketplace.metadata.description,
+    ["that it is a guide", "that it only reads"],
+    "the marketplace",
+  );
+  for (const listed of marketplace.plugins)
+    says(listed.description, ALL, "the marketplace's entry");
+  // The other directory's, in the portable manifest and in each language it is translated to.
+  says(face.longDescription, ALL, "the long description");
+  says(
     portable.description,
-    ...face.capabilities,
-    ...face.defaultPrompt,
-  ].join("\n");
-  assert.doesNotMatch(said, /\b(free|pric(e|es|ing)|costs?|discounts?|trial|subscriptions?)\b/i);
-  assert.doesNotMatch(face.displayName, /\b(MCP|plugin|server|official)\b/i);
+    ["that it is a guide", "that it only reads", "that it asks for no sign-in"],
+    "the portable description",
+  );
+  for (const [locale, words] of Object.entries(openai.publication.translations)) {
+    says(words.description, ALL, locale);
+  }
   // The name is the product's (ADR-0300): the subtitle and the first paragraph say guide.
-  assert.match(face.shortDescription, /guide/i);
-  assert.match(face.longDescription.split("\n\n")[0], /guide/i);
-  assert.match(face.longDescription, /Read-only/);
-  assert.match(face.longDescription, /does not connect to your board/);
+  assert.doesNotMatch(face.displayName, /\b(MCP|plugin|server|official)\b/i);
+  says(face.shortDescription, ["that it is a guide"], "the subtitle");
+  says(face.longDescription.split("\n\n")[0], ["that it is a guide"], "the first paragraph");
+  says(connection.description.split("\n\n")[0], ["that it is a guide"], "the first paragraph");
+});
+
+test("a sentence that says it otherwise is taken, and one that does not say it is not", () => {
+  const forms = {
+    "that it only reads": [
+      "Read-only, with no account.",
+      "A guide that only reads.",
+      "읽기 전용입니다.",
+    ],
+    "that it asks for no sign-in": [
+      "No SkillCDN sign-in is required.",
+      "Read-only, with no account and no sign-in.",
+      "가입이나 로그인이 필요 없습니다.",
+    ],
+    "that it reaches no live board": [
+      "It does not connect to your board, and it runs nothing on your computer.",
+      "It cannot access your live board, change tasks or run setup commands.",
+      "It is not connected to the user's board.",
+      "It reaches no live board.",
+      "내 보드에 접속하거나 내 컴퓨터에서 명령을 실행하지 않습니다.",
+    ],
+  };
+  for (const [what, sentences] of Object.entries(forms)) {
+    for (const sentence of sentences) assert.match(sentence, SAYS[what], sentence);
+  }
+  for (const [what, sentence] of [
+    ["that it only reads", "It reads your board and updates your tasks."],
+    ["that it asks for no sign-in", "Sign in with your SkillCDN account."],
+    ["that it reaches no live board", "AI employees take the work from one board."],
+    ["that it reaches no live board", "Connect it to your board. It cannot fail."],
+  ]) {
+    assert.doesNotMatch(sentence, SAYS[what], sentence);
+  }
+});
+
+test("no word of a listing names a price, and a word on what a step costs is told from one", () => {
+  for (const words of [...claudeSaid, ...portableSaid]) {
+    assert.ok(!namesAPrice(words), `names a price: ${words.slice(0, 80)}`);
+  }
+  // What a team's console takes is a part of the guide's answer, and no price of the listing's.
+  for (const about of [
+    "What it costs is said before anything is made.",
+    "You will be told the cost before anything is created.",
+    "If asked how much it costs, reads the figures from the sizing page.",
+    "An AI employee needs a subscription of its own to its AI product.",
+    "A first try on your own computer.",
+    "비용은 만들기 전에 알려 드립니다.",
+  ]) {
+    assert.ok(!namesAPrice(about), about);
+  }
+  for (const price of [
+    "Only $8 a month.",
+    "From 9,900 KRW per seat.",
+    "Free for small teams.",
+    "Start your 14-day trial today.",
+    "20% off this week.",
+    "See our pricing.",
+    "The best price for your team.",
+    "월 9,900원부터.",
+    "지금 무료로 시작하세요.",
+  ]) {
+    assert.ok(namesAPrice(price), price);
+  }
+});
+
+test("one directory's words say no step as work the listing does, and copy nothing of the other's", () => {
+  for (const words of claudeSaid) {
+    assert.ok(!promises(words), `says a step as done: ${words.slice(0, 80)}`);
+    // Another app is named by no word here, and its directory by none.
+    assert.doesNotMatch(words, /ChatGPT|OpenAI|\bGPT\b/);
+  }
+  for (const kept of [
+    "The guide explains each step, and you carry it out elsewhere.",
+    "It makes no ad, deck or web page.",
+    "It makes nothing itself.",
+    "A step that installs something is carried out by a coding agent on your computer.",
+  ]) {
+    assert.ok(!promises(kept), kept);
+  }
+  for (const promise of [
+    "What you get: a board running on your own computer.",
+    "It sets up the console for your whole team.",
+    "This connector hires your first AI employee.",
+    "The plugin will deploy your team's console.",
+    "Say the word and it does it for you.",
+  ]) {
+    assert.ok(promises(promise), promise);
+  }
+  // Each description is written for its own app: no paragraph of one stands in the other, a
+  // line that only opens a list, as "Good to know:" does, being no paragraph of either's own.
+  const theirs = new Set(face.longDescription.split("\n\n"));
+  for (const paragraph of connection.description.split("\n\n")) {
+    if (length(paragraph) < 60) continue;
+    assert.ok(!theirs.has(paragraph), `copied: ${paragraph.slice(0, 60)}`);
+  }
+  // Its own page gives the questions a review of the connection is given, first.
+  const asked = [...page.replace(/\n {2}(?=\S)/g, " ").matchAll(/^- "([^"]+)"$/gm)].map(
+    (question) => question[1],
+  );
+  assert.deepEqual(asked.slice(0, connection.cases.length), connection.cases);
+});
+
+test("the other directory's words say each thing as what the guide explains, and start where a review does", () => {
+  // Each thing it offers is said as what it explains, never as work it does (ADR-0297).
+  for (const capability of face.capabilities) {
+    assert.match(capability, /^(?:Explain|Say|Tell|Show|Walk|Guide|Answer)\b/, capability);
+  }
+  // A starter prompt is one a review runs, so that what a person first asks is known to work.
+  const run = openai.review.test_cases.positive.map((one) => one.prompt);
+  for (const prompt of face.defaultPrompt) assert.ok(run.includes(prompt), prompt);
+  // The recording a review asks for is named at the portal alone, never in this repository.
+  assert.equal(openai.review.demo_recording_url, undefined);
+  assert.doesNotMatch(JSON.stringify(openai.review), /https?:\/\//);
 });
 
 test("a review is given five cases that pass and three that do not, each naming the pack's own tools", () => {
@@ -305,13 +528,13 @@ test("each skill is named as its folder, and described within the format's bound
 });
 
 test("the plugin's own page has the words a directory asks of it", () => {
-  const page = readFileSync(join(CLAUDE, "README.md"), "utf8").replace(/```[\s\S]*?```/g, "");
-  assert.ok(page.split(/\s+/).filter((word) => /\w/.test(word)).length >= 40);
-  assert.ok(page.includes(ADDRESS));
+  // Forty words at the least, a block of code not counted, and what the plugin connects to.
+  assert.ok(pageSaid.split(/\s+/).filter((word) => /\w/.test(word)).length >= 40);
+  assert.ok(pageSaid.includes(ADDRESS));
+  assert.ok(pageSaid.includes(portable.author.url), "the publisher");
 });
 
 test("the repository's marketplace lists the plugin where it is, and its page says the line that installs it", () => {
-  const marketplace = JSON.parse(readFileSync(".claude-plugin/marketplace.json", "utf8"));
   assert.match(marketplace.name, /^[a-z0-9]+(-[a-z0-9]+)*$/);
   assert.equal(marketplace.plugins.length, 1);
   const [listed] = marketplace.plugins;
@@ -319,7 +542,6 @@ test("the repository's marketplace lists the plugin where it is, and its page sa
   assert.equal(listed.source, `./${CLAUDE}`);
   assert.ok(length(listed.description) <= 1024);
   // The line installs the plugin from this repository, by the name the marketplace lists it under.
-  const page = readFileSync(join(CLAUDE, "README.md"), "utf8").replace(/\r\n/g, "\n");
   assert.ok(page.includes(`\n/plugin install ${portable.name} --marketplace skillcdn/console\n`));
 });
 

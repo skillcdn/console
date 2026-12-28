@@ -1,17 +1,17 @@
 {
   "name": "skillcdn-console",
   "owner": {
-    "name": "SkillCDN",
-    "url": "https://skillcdn.ai"
+    "name": "KDX Labs",
+    "url": "https://kdxlabs.com"
   },
   "metadata": {
-    "description": "SkillCDN Console's own plugin: your guide to hiring an AI team, step by step."
+    "description": "SkillCDN Console's own plugin: a read-only guide to the console."
   },
   "plugins": [
     {
       "name": "skillcdn-console",
       "source": "./listing/plugin",
-      "description": "Your guide to hiring an AI team with SkillCDN Console, step by step. It only reads the console's own guides, with no sign-in."
+      "description": "A read-only guide to SkillCDN Console: how to prepare for an AI employee, answer decisions and review work on a shared board. It reads the public guides, with no sign-in, and reaches no live board."
     }
   ]
 }
