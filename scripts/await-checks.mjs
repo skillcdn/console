@@ -7,8 +7,9 @@
 //
 // It reads GITHUB_REPOSITORY, GITHUB_SHA and GITHUB_API_URL as a job of the git host has them,
 // and GITHUB_TOKEN where one is given. It ends with 0 where the checks passed, with 1 where they
-// did not or did not end in time, and with 64 where it was not told what to ask for. The
-// verdict is exported for its test, scripts/await-checks.test.mjs, which asks nobody.
+// did not or did not end in time, and with 64 where it was not told what to ask for. Its test,
+// scripts/await-checks.test.mjs, reads the verdict by itself and runs the whole wait against a
+// host of its own, by a clock of its own.
 import process from "node:process";
 
 const USAGE = "usage: node scripts/await-checks.mjs [--workflow FILE] [--minutes N] [--seconds N]";
@@ -93,7 +94,16 @@ async function runsOf({ api, repository, workflow, commit, token }) {
   return Array.isArray(body?.workflow_runs) ? body.workflow_runs : [];
 }
 
-async function main(args, env) {
+/** What the wait reads the time from and says its lines to: the process's own, or a test's. */
+const WORLD = {
+  now: () => Date.now(),
+  wait: (ms) => new Promise((done) => setTimeout(done, ms)),
+  out: (line) => process.stdout.write(line),
+  err: (line) => process.stderr.write(line),
+};
+
+/** The wait itself: the code the job ends with. Whatever is no pass by the deadline is 1. */
+export async function main(args, env, world = WORLD) {
   const { workflow, minutes, seconds } = optionsOf(args);
   const repository = env.GITHUB_REPOSITORY ?? "";
   const commit = env.GITHUB_SHA ?? "";
@@ -107,7 +117,7 @@ async function main(args, env) {
     commit,
     token: env.GITHUB_TOKEN,
   };
-  const deadline = Date.now() + minutes * 60_000;
+  const deadline = world.now() + minutes * 60_000;
   let said;
   for (;;) {
     let verdict;
@@ -118,26 +128,26 @@ async function main(args, env) {
       verdict = { state: "waiting", why: error instanceof Error ? error.message : String(error) };
     }
     if (verdict.state === "passed") {
-      process.stdout.write(`The checks of ${commit} passed: ${verdict.run}\n`);
+      world.out(`The checks of ${commit} passed: ${verdict.run}\n`);
       return 0;
     }
     if (verdict.state === "failed") {
-      process.stderr.write(
+      world.err(
         `Nothing is published from ${commit}: ${verdict.why} (${verdict.run}). Run the checks again where they should pass, and then this job.\n`,
       );
       return 1;
     }
     if (verdict.why !== said) {
-      process.stdout.write(`Waiting: ${verdict.why}${verdict.run ? ` (${verdict.run})` : ""}\n`);
+      world.out(`Waiting: ${verdict.why}${verdict.run ? ` (${verdict.run})` : ""}\n`);
       said = verdict.why;
     }
-    if (Date.now() + seconds * 1000 > deadline) {
-      process.stderr.write(
+    if (world.now() + seconds * 1000 > deadline) {
+      world.err(
         `Nothing is published from ${commit}: its checks did not end within ${minutes} minutes. Run this job again once they have.\n`,
       );
       return 1;
     }
-    await new Promise((done) => setTimeout(done, seconds * 1000));
+    await world.wait(seconds * 1000);
   }
 }
 
