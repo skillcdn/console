@@ -439,6 +439,7 @@ export class PluginSqlService {
       statementMs: this.options.statementMs ?? PLUGIN_SQL_STATEMENT_MS,
     });
     await db.execute(sql.raw(`grant usage, create on schema ${quoted(schema)} to ${quoted(role)}`));
+    await this.giveOwn(key);
     // What the role was given by name elsewhere, by whoever gave it.
     for (const other of await this.reachableBy(key)) {
       try {
@@ -478,6 +479,69 @@ export class PluginSqlService {
     // seen to be fit.
     await this.roles.admit(key);
     this.ready.add(key);
+  }
+
+  /**
+   * Gives the plugin's role what is in its schema and is the console's user's: as a backup
+   * restored without its owners leaves it, or a console taken in as a workspace (ADR-0370). The
+   * role would be refused all of it. The console's user may become the role for as long as this
+   * takes, and becomes it for nothing.
+   */
+  private async giveOwn(key: string): Promise<void> {
+    const db = drizzleOf(this.options.database);
+    const schema = sqlNameOf(key);
+    // What a table brings with it, a type of its rows, a sequence of its own, goes with the table.
+    const { rows } = await db.execute<{ one: string }>(sql`
+      select 'table ' || format('%I.%I', n.nspname, c.relname) as one
+      from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = ${schema} and pg_get_userbyid(c.relowner) = current_user
+        and c.relkind in ('r', 'p', 'v', 'm', 'S', 'f')
+        and not exists (
+          select 1 from pg_depend d
+          where d.classid = 'pg_class'::regclass and d.objid = c.oid
+            and d.refclassid = 'pg_class'::regclass and d.refobjsubid > 0 and d.deptype in ('a', 'i'))
+      union all
+      select 'routine ' || p.oid::regprocedure::text
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = ${schema} and pg_get_userbyid(p.proowner) = current_user
+      union all
+      select 'type ' || format('%I.%I', n.nspname, t.typname)
+      from pg_type t join pg_namespace n on n.oid = t.typnamespace
+        left join pg_class r on r.oid = t.typrelid
+      where n.nspname = ${schema} and pg_get_userbyid(t.typowner) = current_user
+        and t.typtype <> 'm' and (t.typrelid = 0 or r.relkind = 'c')
+        and not exists (select 1 from pg_type e where e.typarray = t.oid)
+      order by 1`);
+    if (rows.length === 0) {
+      return;
+    }
+    const role = quoted(this.roles.nameOf(key));
+    await this.roles.lend(key);
+    try {
+      await db.transaction(async (tx) => {
+        for (const { one } of rows) {
+          // As the server itself writes the name, quoted where it must be.
+          await tx.execute(sql.raw(`alter ${one} owner to ${role}`));
+        }
+      });
+    } catch (error) {
+      if (refusedForWantOfRight(error)) {
+        // Another process that provisions took back what this one was lent.
+        throw new RoleChangedAtOnce(
+          new PluginRefusal(
+            "plugin.unavailable",
+            `what is in the schema ${quoted(schema)} belongs to the console's database user, which could not give it to the role ${role}`,
+          ),
+        );
+      }
+      throw error;
+    } finally {
+      await this.roles.hold(key);
+    }
+    this.options.logger.info(
+      { plugin: key, given: rows.length },
+      "what was in the plugin's schema belonged to the console's database user, and is its role's now",
+    );
   }
 
   /** The roles a plugin's role was made a member of, which it never is by the console's doing. */

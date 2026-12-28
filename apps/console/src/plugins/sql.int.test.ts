@@ -594,6 +594,52 @@ describe("a plugin's schema", () => {
     expect(held.rows).toEqual([{ inherits: true, becomes: false, member: 0 }]);
   });
 
+  it("has its role given what is in the schema and is the console's user's, as a restore without owners leaves it", async () => {
+    const db = drizzleOf(testDatabase.database);
+    // One of each kind of thing a plugin's migrations make, a name that must be quoted among them.
+    for (const statement of [
+      `create type mood as enum ('good', 'bad')`,
+      "create domain short as text check (length(value) < 9)",
+      "create type pair as (a int, b int)",
+      'create table "Told" (id int generated always as identity primary key, mood mood, word short)',
+      "create sequence apart",
+      `create view told as select word from "Told"`,
+      "create function twice(n int, w short) returns int language sql as 'select n * 2'",
+    ]) {
+      await service.query(tally, statement, []);
+    }
+    const owners = async (): Promise<unknown[]> =>
+      (
+        await db.execute(sql`
+          select distinct o.owner from (
+            select pg_get_userbyid(c.relowner) as owner from pg_class c where c.relnamespace = ${role}::regnamespace
+            union all select pg_get_userbyid(p.proowner) from pg_proc p where p.pronamespace = ${role}::regnamespace
+            union all select pg_get_userbyid(t.typowner) from pg_type t where t.typnamespace = ${role}::regnamespace) o`)
+      ).rows.map((row) => row.owner);
+    expect(await owners()).toEqual([role]);
+    await db.execute(sql`reassign owned by ${sql.identifier(role)} to current_user`);
+    expect(await owners()).not.toContain(role);
+    await expect(service.query(tally, "select name from things", [])).rejects.toMatchObject({
+      message: expect.stringContaining("permission denied"),
+    });
+
+    await service.provision(tally);
+    expect(await owners()).toEqual([role]);
+    expect((await service.query(tally, "select count(*)::int as n from things", [])).rows).toEqual([
+      { n: 3 },
+    ]);
+    await service.query(tally, `insert into "Told" (mood, word) values ('good', 'here')`, []);
+    expect(
+      (await service.query(tally, "select word, twice(2, word) as n from told", [])).rows,
+    ).toEqual([{ word: "here", n: 4 }]);
+    expect(await service.applyMigrations(tally, migrations)).toBe(0);
+    // The console's user could become the role for as long as that took, and may no longer.
+    const { rows } = await db.execute<{ becomes: boolean }>(sql`
+      select bool_or(m.set_option) as becomes from pg_auth_members m
+      where m.roleid = ${role}::regrole and m.member = (select oid from pg_roles where rolname = current_user)`);
+    expect(rows).toEqual([{ becomes: false }]);
+  });
+
   it("refuses a plugin nobody provisioned, and makes nothing on a statement's way", async () => {
     await expect(service.query("ghost", "select 1", [])).rejects.toMatchObject({
       code: "plugin.unavailable",

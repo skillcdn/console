@@ -4,6 +4,7 @@ import { type ClusterRefusal, refusalFrom } from "../db/control/cluster.js";
 import {
   dropPluginRole,
   holdPluginRole,
+  lendPluginRole,
   letPluginRoleIn,
   makePluginRole,
   type PluginRoleOf,
@@ -58,6 +59,7 @@ export function pluginRolesOf(
     available: () => Promise.resolve(true),
     make: (key, shape) => asked(() => makePluginRole(control, { ...of(key), ...shape })),
     hold: (key) => asked(() => holdPluginRole(control, of(key))),
+    lend: (key) => asked(() => lendPluginRole(control, of(key))),
     leave: async (key, above) => {
       try {
         await takePluginRoleOut(control, of(key), above);

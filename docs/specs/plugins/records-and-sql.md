@@ -51,6 +51,7 @@ The processes of a deployment reach the database with one address: a role that a
 
 Provisioning also gives the console's database user what the role holds (`GRANT "plugin_<key>" TO <the console's user> WITH INHERIT TRUE, SET FALSE`), which whoever made a role may give itself.
 Only so may a user that is no superuser end the role's sessions and drop what the role owns; the role is a member of nothing, and the console's user may not become it.
+What is in the schema and is the console's user's, as a backup restored without its owners leaves it or a console taken in as a workspace, provisioning gives to the role, which would be refused it: for as long as that takes the console's user may become the role, since a role gives another what is its own only so.
 Purge keeps the role from signing in, ends its sessions, another process's among them, drops what it owns (`DROP OWNED`), then the schema with everything in it, and the role.
 Where another database of the server holds something of that role, as the board a restore put aside does, the role stays, unable to sign in until the plugin is enabled again.
 What a role owns outside its schema, a large object, which any role may make, and the privileges it set for what it makes later, would each keep it from being dropped.

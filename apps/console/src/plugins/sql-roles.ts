@@ -48,6 +48,8 @@ export interface PluginRoles {
   make(key: string, shape: PluginRoleShape): Promise<void>;
   /** Lets whoever the console signs in as hold what the role holds, and never become it. */
   hold(key: string): Promise<void>;
+  /** Lets whoever the console signs in as become the role too, until it is held again (`hold`): only so may one role give another what is its own. */
+  lend(key: string): Promise<void>;
   /** Takes the role out of another it was made a member of, where that may be done: what is left is read after it. */
   leave(key: string, above: string): Promise<void>;
   /** Lets the role sign in. */
@@ -251,6 +253,10 @@ export class OwnPluginRoles implements PluginRoles {
     await this.run(
       `grant ${quoted(this.nameOf(key))} to current_user with inherit true, set false`,
     );
+  }
+
+  async lend(key: string): Promise<void> {
+    await this.run(`grant ${quoted(this.nameOf(key))} to current_user with inherit true, set true`);
   }
 
   async leave(key: string, above: string): Promise<void> {

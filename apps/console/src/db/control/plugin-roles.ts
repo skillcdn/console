@@ -111,6 +111,18 @@ export async function holdPluginRole(control: ControlDatabase, role: PluginRoleO
   );
 }
 
+/**
+ * Lets the workspace's role become its plugin's too, until it is held again (`holdPluginRole`):
+ * only so may it give that role what is its own in its database.
+ */
+export async function lendPluginRole(control: ControlDatabase, role: PluginRoleOf): Promise<void> {
+  await made("the plugin's role could not be lent to its workspace's", () =>
+    controlDrizzleOf(control).execute(
+      sql`grant ${roleNamed(nameOf(role))} to ${roleNamed(role.database)} with inherit true, set true`,
+    ),
+  );
+}
+
 /** Lets a plugin's role sign in, or keeps it from it. What it has open stays open. */
 export async function letPluginRoleIn(
   control: ControlDatabase,

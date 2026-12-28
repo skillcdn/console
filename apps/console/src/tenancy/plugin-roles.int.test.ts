@@ -97,6 +97,7 @@ beforeAll(async () => {
     });
     deployment.dropLater("role", pluginRoleName(row.databaseName, "leave-days"));
     deployment.dropLater("role", pluginRoleName(row.databaseName, "tally"));
+    deployment.dropLater("role", pluginRoleName(row.databaseName, "moved"));
   }
 }, 60_000);
 
@@ -309,6 +310,37 @@ describe("a plugin's role that is not what the control database's role left", ()
     for (const { row, database } of [north, south]) {
       expect(await unservedOver(config, row, database), row.slug).toBeUndefined();
     }
+  });
+});
+
+describe("a plugin's schema that came with its workspace's database", () => {
+  it("is taken up by a role of the plugin's, which the workspace's own role may become no longer than that takes", async () => {
+    const { row, url, database, service } = of("south");
+    // As a console that was taken in leaves it: all of it the workspace's own role's.
+    const session = new Client({ connectionString: url });
+    await session.connect();
+    try {
+      await session.query("create schema plugin_moved");
+      await session.query(
+        "create table plugin_moved.kept (id bigint generated always as identity primary key, word text not null)",
+      );
+      await session.query("insert into plugin_moved.kept (word) values ('before')");
+    } finally {
+      await session.end();
+    }
+    await service.provision("moved");
+    await service.query("moved", "insert into kept (word) values ($1)", ["after"]);
+    expect((await service.query("moved", "select word from kept order by id", [])).rows).toEqual([
+      { word: "before" },
+      { word: "after" },
+    ]);
+    const { rows } = await deployment.admin.query(
+      "select m.inherit_option as holds, m.set_option as becomes from pg_auth_members m where m.roleid = $1::regrole and m.member = $2::regrole",
+      [pluginRoleName(row.databaseName, "moved"), row.databaseName],
+    );
+    expect(rows).toEqual([{ holds: true, becomes: false }]);
+    expect((await checkWorkspaces(deployment.config, deployment.control)).amiss).toEqual([]);
+    expect(await unservedOver(deployment.config, row, database)).toBeUndefined();
   });
 });
 
