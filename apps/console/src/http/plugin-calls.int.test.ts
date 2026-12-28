@@ -62,7 +62,7 @@ beforeAll(async () => {
   const tasks = await readAs(restTasksSchema, admin, projectPath(BOARD, "tasks"));
   auditedNumber = tasks.items.find((task) => task.title.startsWith("Audit "))?.number;
   expect(auditedNumber).toBeDefined();
-}, 60_000);
+});
 
 describe("what a plugin asks of a host outside", () => {
   it("makes outbound requests to the host declared, the secret put in by the console, and to no other", async () => {
@@ -120,7 +120,7 @@ describe("what a plugin asks of a host outside", () => {
     // The host is up: the next request goes.
     expect(await upload(16)).toEqual({ status: 200 });
     expect(sent).toHaveLength(3);
-  }, 60_000);
+  });
 
   it("seals what a plugin names of an answer, puts a secret where named and to its hosts alone, and keeps a verifying secret from signing (ADR-0070)", async () => {
     sent.length = 0;

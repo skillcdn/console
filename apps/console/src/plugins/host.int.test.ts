@@ -395,7 +395,7 @@ describe("the plugin host", () => {
       logs.filter((line) => line.msg === "a forged line").every((line) => line.plugin === "evil"),
     ).toBe(true);
     expect(await victim("ok")).toMatchObject({ ok: true });
-  }, 30_000);
+  });
 
   it("ends a plugin's host that writes what is no frame, and starts that one again alone (ADR-0238)", async () => {
     const victimBefore = await host.call("victim", callOf("command", "ok"));

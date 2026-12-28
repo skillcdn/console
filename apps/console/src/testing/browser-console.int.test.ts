@@ -230,7 +230,7 @@ describe("the preview console", () => {
       20_000,
     );
     expect(record.data.state).toBe("approved");
-  }, 60_000);
+  });
 
   it("makes an invented organization's work once: a board shown at a glance on a member's page (ADR-0105), and something on every page", async () => {
     const admin = await started.harness.signIn(BROWSER_ADMIN);

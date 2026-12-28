@@ -165,7 +165,7 @@ describe("a plugin's schema", () => {
       await hasty.stop();
       await run.end();
     }
-  }, 30_000);
+  });
 
   it("uses no schema of the console's or of another plugin's, and is refused a table there before any lock (ADR-0133)", async () => {
     const db = drizzleOf(testDatabase.database);
@@ -293,7 +293,7 @@ describe("a plugin's schema", () => {
       await blocker.query("rollback");
       await blocker.end();
     }
-  }, 60_000);
+  });
 
   it("holds up no event and no reader of the feed with a lock it may take (ADR-0125)", async () => {
     const workspace = await ensureWorkspace(testDatabase.database, {

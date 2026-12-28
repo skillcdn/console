@@ -232,7 +232,7 @@ describe("a plugin's role between the processes of one deployment", () => {
     const again = await Promise.allSettled(processes.map((one) => one.provision(key)));
     expect(again.filter((outcome) => outcome.status === "rejected")).toEqual([]);
     expect((await processes[0]?.query(key, "select 1 as n", []))?.rows).toEqual([{ n: 1 }]);
-  }, 60_000);
+  });
 });
 
 describe("purging a plugin's schema", () => {
@@ -281,7 +281,7 @@ describe("purging a plugin's schema", () => {
     await api.provision(key);
     expect((await worker.query(key, "select 1 as n", [])).rows).toEqual([{ n: 1 }]);
     await api.purge(key);
-  }, 30_000);
+  });
 });
 
 describe("a transaction of a plugin's", () => {
@@ -363,7 +363,7 @@ describe("a transaction of a plugin's past its time", () => {
     });
     await expect(api.commit(key, tx)).rejects.toMatchObject({ code: "plugin.not_found" });
     expect((await api.query(key, "select 1 as n", [])).rows).toEqual([{ n: 1 }]);
-  }, 30_000);
+  });
 
   it("is rolled back where it runs nothing, and its connection kept", async () => {
     const key = keyOf("idle");
@@ -399,7 +399,7 @@ describe("a transaction of a plugin's past its time", () => {
     ]);
     // The same session serves the next statement: nothing had to be ended.
     expect((await api.query(key, "select pg_backend_pid() as pid", [])).rows).toEqual(pid.rows);
-  }, 30_000);
+  });
 
   it("ends what is open when the process stops, a running statement with it", async () => {
     const key = keyOf("stop");
@@ -424,7 +424,7 @@ describe("a transaction of a plugin's past its time", () => {
     expect(performance.now() - began).toBeLessThan(10_000);
     expect(await running).toBe("plugin.unavailable");
     await expect.poll(() => sessionsOf(key), { timeout: 5_000 }).toBe(0);
-  }, 30_000);
+  });
 });
 
 describe("the connections of a plugin's role across processes", () => {
@@ -446,7 +446,7 @@ describe("the connections of a plugin's role across processes", () => {
     const began = performance.now();
     expect((await worker.query(key, "select 1 as n", [])).rows).toEqual([{ n: 1 }]);
     expect(performance.now() - began).toBeLessThan(8_000);
-  }, 30_000);
+  });
 
   it("says that every connection is taken where they stay taken, and serves again once one is free", async () => {
     const key = keyOf("taken");
@@ -469,7 +469,7 @@ describe("the connections of a plugin's role across processes", () => {
     for (const tx of held.slice(1)) {
       await api.rollback(key, tx);
     }
-  }, 60_000);
+  });
 });
 
 describe("a migration of a plugin's", () => {
@@ -507,7 +507,7 @@ describe("a migration of a plugin's", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
-  }, 30_000);
+  });
 
   it("is not committed once the session that held the migrations' lock has ended, which ends no process", async () => {
     const key = keyOf("lost");
@@ -545,7 +545,7 @@ describe("a migration of a plugin's", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
-  }, 30_000);
+  });
 
   /** A process that waits for the migrations' lock, which another run holds, with one to apply. */
   async function waitingForTheLock(
@@ -657,7 +657,7 @@ describe("ending a transaction of a plugin's", () => {
     // It took no statement and no second end once the commit was sent, and the pool goes on.
     await expect(api.rollback(key, tx)).rejects.toMatchObject({ code: "plugin.not_found" });
     expect((await api.query(key, "select 1 as n", [])).rows).toEqual([{ n: 1 }]);
-  }, 30_000);
+  });
 
   it("is found by a stop while its commit waits, and the process stops", async () => {
     const key = keyOf("halt");
@@ -686,7 +686,7 @@ describe("ending a transaction of a plugin's", () => {
     expect(performance.now() - began).toBeLessThan(10_000);
     expect(await running).toBe("plugin.unavailable");
     expect(await committed).toBe("plugin.unavailable");
-  }, 30_000);
+  });
 });
 
 describe("a plugin's role that is not what provisioning leaves", () => {
@@ -778,7 +778,7 @@ describe("a plugin's role that is not what provisioning leaves", () => {
       await admin.query(`revoke "${other}" from "plugin_${key}"`).catch(() => undefined);
       await admin.query(`drop role if exists "${other}"`);
     }
-  }, 30_000);
+  });
 
   it("is asked about again by a process that held it ready, once it was shut and provisioned anew", async () => {
     const key = keyOf("reopen");

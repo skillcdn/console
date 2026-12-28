@@ -269,7 +269,7 @@ describe("the names of what changed", () => {
     } finally {
       await slower.close();
     }
-  }, 30_000);
+  });
 
   it("wait for a change numbered before another and committed after it (ADR-0125)", async () => {
     await writeTask(VAULT, "Slow to commit");
@@ -387,7 +387,7 @@ describe("the names of what changed", () => {
       await other.close();
       await database.close();
     }
-  }, 30_000);
+  });
 });
 
 describe("whom a name is told", () => {
