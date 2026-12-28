@@ -3,7 +3,8 @@
 For whoever keeps a console running: what an installation holds, the backup that comes before every move, the way to a newer release and the way back, and how a backup is restored, on the same host or on a new one ([ADR-0345](../docs/adr/deploy.md)).
 The commands are those of the smallest install, the one [`install.sh`](install.sh) makes from [`compose.yaml`](compose.yaml) ([README.md](README.md#the-smallest-install-and-a-closed-network)).
 They are run in the directory that holds `compose.yaml` and the settings file `.env`, where the script is `./install.sh`: `deploy/` of a checkout, or the directory an installation without internet was made in.
-Each was run as it is written here against an installation made for the purpose, with work in it.
+Each was run as it is written here against an installation made for the purpose, with work in it that was read back after each move and each restore; images built from the repository stood in for the releases that were not published yet.
+The move by hand from files of a release before 0.9.0 was run with a tag made for the rehearsal, since the tag it names is made with that release.
 A deployment on a platform holds the same things in the platform's services and keeps the same order with the platform's tools; for the reference deployment that is [running-it-again.md](../skills/deploying-a-console/references/running-it-again.md) of its skill.
 
 ## What an installation holds
@@ -106,7 +107,7 @@ Build the organization's image from the image of the new release, and name it in
 Their one move is made by hand, and every later one with the script:
 
 ```sh
-git fetch --depth 1 origin tag "@skillcdn/console@0.9.0"
+git fetch origin tag "@skillcdn/console@0.9.0"
 git checkout "@skillcdn/console@0.9.0"
 ./install.sh
 ```
@@ -148,6 +149,7 @@ The way back there is the backup taken before the move, restored under the files
 ```
 
 The files are those of 0.8.3 then and the settings name its image, while the console still runs the release gone back from.
+The script of 0.8.3 ends this run with a command that brings the console up, `docker compose up -d`: leave it until the backup is restored, since it starts 0.8.3 on the database the later release migrated.
 [Restoring a backup](#restoring-a-backup) goes on from there with its own commands, in the same directory: the script its last command runs is that of 0.8.3 by then, and starts 0.8.3 on the restored database.
 Forward again from those files is the one move by hand, [above](#moving-to-a-newer-release).
 
