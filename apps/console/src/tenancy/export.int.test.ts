@@ -238,6 +238,49 @@ describe("a workspace that leaves with everything", () => {
     // The workspace itself is what it was: an export takes nothing from it.
     expect(await findWorkspaceRow(inRows.control, { slug: "rows" })).toEqual(row);
   }, 180_000);
+
+  it("is copied by a managed server's first user, who by the page's own statements holds nothing of it afterwards", async () => {
+    const { databaseName } = await inRows.make("lent");
+    const { admin } = inRows;
+    // Who made the control database's role administers it, as at a managed server, and is no superuser.
+    const first = `console_test_${inRows.run}_first`;
+    await admin.query(`create role ${first} with login createdb createrole password 'fixture'`);
+    inRows.dropLater("role", first);
+    await admin.query(
+      `grant ${inRows.controlRole} to ${first} with admin true, inherit false, set false`,
+    );
+    const page = await readFile(new URL("../../../../deploy/moving.md", import.meta.url), "utf8");
+    const block =
+      /```sql\n(\s*GRANT console_control TO CURRENT_USER[^`]*)```/.exec(page)?.[1] ?? "";
+    const [lending, givingBack] = block
+      .replaceAll("console_control", inRows.controlRole)
+      .replaceAll("cw_0123456789abcdef", databaseName)
+      .replaceAll("<that user>", first)
+      .split(/^\s*-- pg_dump.*$/m);
+    if (lending === undefined || givingBack === undefined) {
+      throw new Error("deploy/moving.md says no longer how the roles are lent and given back");
+    }
+    const session = new Client({ connectionString: inRows.urlOf("postgres", first, "fixture") });
+    await session.connect();
+    try {
+      await session.query(lending);
+      const copying = new Client({
+        connectionString: inRows.urlOf(databaseName, first, "fixture"),
+      });
+      await copying.connect();
+      const { rows } = await copying.query("select count(*)::int as boards from workspaces");
+      await copying.end();
+      expect(rows).toEqual([{ boards: 1 }]);
+      expect(await say(inRows, "check")).toMatchObject({
+        refused: true,
+        said: expect.stringContaining("other roles may act as the control database's role"),
+      });
+      await session.query(givingBack);
+      expect(await say(inRows, "check")).toMatchObject({ refused: false });
+    } finally {
+      await session.end();
+    }
+  }, 120_000);
 });
 
 describe("an export that is refused", () => {

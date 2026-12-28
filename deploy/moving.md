@@ -36,9 +36,11 @@ The operator makes the copy, and whoever takes the workspace along starts a cons
    GRANT cw_0123456789abcdef TO <that user> WITH INHERIT TRUE, SET TRUE;
    -- pg_dump, signed in as that user, and then:
    REVOKE cw_0123456789abcdef FROM <that user>;
+   RESET ROLE;
+   REVOKE console_control FROM CURRENT_USER;
    ```
 
-   Until it is given back the workspace is not held apart, `admin workspace check` says so, and the console serves it to nobody new.
+   Until both are given back, the workspace's role and the control database's, no workspace is held apart from that user: `admin workspace check` says so, the console serves this one to nobody new, and no other is made.
 4. **Copy its files**: where the deployment keeps no bucket they are rows of that database and copied with it; otherwise every object under the prefix the second step named, by the store's own means, each under the rest of its key.
 5. **Hand over the three**, the file of the secret apart from the copy of the database: who holds both opens everything that was sealed.
 
