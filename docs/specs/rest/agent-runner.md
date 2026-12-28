@@ -140,8 +140,9 @@ A report holds 200 events of 2,000 characters each at the most and 48 KiB in all
 The console takes the values of the account's secrets out of every text of it, as the account's runner does of what it records, keeps it as data until that runner read it, and runs nothing of it: `201` with `{ "known": false }`.
 A report of a name the account sent before changes nothing: `200` with `{ "known": true }`.
 A report whose own name holds a value of the account's secrets is `request.invalid`.
-An account's session reports 600 within an hour: one more is `agent.too_many_reports` (`429`), with `retry-after`.
-The console keeps the latest 200 of an account by their names, and the words of one only until its runner was sent it.
+An account's sessions report 600 within an hour: one more is `agent.too_many_reports` (`429`), with `retry-after`.
+Both are looked at before anything else of a report: for one that is not kept, no secret of the account's is opened.
+The console keeps the words of a report until the account's runner was sent it, and of the latest 200 at the most; it keeps the name of each for an hour, and of the latest 200 for longer.
 
 ## A messenger: who wrote, and where the account listens
 

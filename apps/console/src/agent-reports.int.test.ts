@@ -1,6 +1,7 @@
 import {
   agentPath,
   createClient,
+  MAX_AGENT_REPORTS_PER_HOUR,
   MAX_REPORT_BYTES,
   MAX_REPORT_EVENTS,
   MAX_REPORT_TEXT_LENGTH,
@@ -31,17 +32,15 @@ import { createFixtureProvider } from "./testing/fixture-provider.js";
 // (ADR-0383): `console agent record` makes a report where the product works, the account
 // sends it, the console keeps it with the account's secrets out of it until the account's
 // runner read it, and the runner's driver turns it into the lines of the session's record
-// and the turn's end. On a database of its own. Every id, line and value here is invented.
+// and the turn's end. On a database of its own, with the quotas the console ships with. Every
+// id, line and value here is invented.
 
-/** How many reports an account sends within an hour here, so that a test reaches the bound. */
-const PER_HOUR = 6;
 const h = boardOf(process.env.TEST_DATABASE_URL, {
   providers: [createFixtureProvider("gh")],
   admins: ["alice"],
   listed: ["alice", "bob"],
   live: true,
   feed: { heartbeatMs: 300, pollMs: 60_000 },
-  quotas: { agentReportsPerHour: PER_HOUR },
 });
 const { get, send, readAs, sendAs, commandOf } = apiOf(h);
 
@@ -285,8 +284,8 @@ describe("what a session of an account's product reports through the console (AD
     expect(sent.text).toBe("");
     await reading.cancel();
     const second = tail(await get(bearer(command), `${STREAM}?after=1000000`));
-    await sleep(300);
-    expect(await second.until(() => true)).not.toContain("event: report");
+    // The stream wrote what there was before it waits for more, and says so in a while.
+    expect(await second.until((text) => text.includes(": ping"))).not.toContain("event: report");
     await second.cancel();
     expect(
       await sendAs(restAgentReportKeptSchema, bearer(command), "POST", REPORTS, report, 200),
@@ -430,29 +429,46 @@ describe("what a session of an account's product reports through the console (AD
     }
   });
 
-  it("is bounded by the hour and by how many are kept", async () => {
-    const kept = (await rows()).length;
-    expect(kept).toBeLessThan(PER_HOUR);
-    for (let more = kept; more < PER_HOUR; more += 1) {
-      const taken = await post(bearer(command), reportOf(`turn-more-${more}`));
-      expect(taken.status).toBe(201);
-    }
+  it("is bounded by the hour at the number the console ships with: a name is kept as long as the hour counts it", async () => {
+    // All but one of an hour's, written in one statement half an hour ago, none of them sent on.
+    const stand = (await rows()).length;
+    const halfAnHourAgo = Date.now() - 30 * 60_000;
+    await drizzleOf(h.database)
+      .insert(agentReports)
+      .values(
+        Array.from({ length: MAX_AGENT_REPORTS_PER_HOUR - 1 - stand }, (_, number) => ({
+          personId: miraId,
+          key: `turn-hour-${String(number).padStart(3, "0")}`,
+          text: "{}",
+          sentAt: null,
+          createdAt: new Date(halfAnHourAgo + number),
+        })),
+      );
+    expect((await post(bearer(command), reportOf("turn-last-of-the-hour"))).status).toBe(201);
     const over = await post(bearer(command), reportOf("turn-one-too-many"));
     expect(over.status).toBe(429);
     expect(await errorOf(over)).toBe("agent.too_many_reports");
     expect(over.headers.get("retry-after")).toBe("60");
     // One the console has is known all the same: a hook that runs again is told so.
     expect((await post(bearer(command), reportOf("turn-kept"))).status).toBe(200);
-    expect(await rows()).toHaveLength(PER_HOUR);
+    expect((await post(bearer(command), reportOf("turn-hour-000"))).status).toBe(200);
+    // Of the oldest the name alone is kept: the words of an account whose runner reads none take
+    // no more room than the latest do, and what is let go is sent to no runner.
+    const all = await rows();
+    expect(all).toHaveLength(MAX_AGENT_REPORTS_PER_HOUR);
+    for (const row of all.slice(0, -REPORTS_KEPT)) {
+      expect(row, row.key).toMatchObject({ text: "", sentAt: expect.any(Date) });
+    }
+    expect(all.slice(-REPORTS_KEPT).filter((row) => row.text === "{}").length).toBeGreaterThan(0);
+  });
 
-    // Past what is kept of an account, the oldest go. As many as are kept stand there already,
-    // written in one statement: one more is what the bound is for.
+  it("goes with its name once the hour is over and it is none of the latest", async () => {
     const later = Date.now() + 2 * 60 * 60_000;
     const keyOf = (number: number) => `turn-later-${String(number).padStart(3, "0")}`;
     await drizzleOf(h.database)
       .insert(agentReports)
       .values(
-        Array.from({ length: REPORTS_KEPT }, (_, number) => ({
+        Array.from({ length: REPORTS_KEPT - 1 }, (_, number) => ({
           personId: miraId,
           key: keyOf(number),
           text: "{}",
@@ -463,14 +479,71 @@ describe("what a session of an account's product reports through the console (AD
     expect(
       await keepReport(h.database, {
         account: miraId,
-        key: keyOf(REPORTS_KEPT),
+        key: keyOf(REPORTS_KEPT - 1),
         text: "{}",
-        perHour: REPORTS_KEPT + 1,
+        perHour: MAX_AGENT_REPORTS_PER_HOUR,
         now: new Date(later + REPORTS_KEPT),
       }),
     ).toBe("kept");
     expect((await rows()).map((row) => row.key)).toEqual(
-      Array.from({ length: REPORTS_KEPT }, (_, number) => keyOf(number + 1)),
+      Array.from({ length: REPORTS_KEPT }, (_, number) => keyOf(number)),
     );
+  });
+
+  it("opens none of the account's secrets for a report it does not keep, one it knows or one too many", async () => {
+    await drizzleOf(h.database).delete(agentReports).where(eq(agentReports.personId, miraId));
+    expect((await post(bearer(command), reportOf("turn-known"))).status).toBe(201);
+    const askedWithin = async (key: string): Promise<number | "waits for the secrets"> =>
+      await Promise.race([
+        post(bearer(command), reportOf(key)).then((response) => response.status),
+        sleep(5000).then(() => "waits for the secrets" as const),
+      ]);
+    // The account's store is held shut: whatever opens it waits.
+    await drizzleOf(h.database).transaction(async (tx) => {
+      await tx.execute(sql`lock table agent_secrets in access exclusive mode`);
+      expect(await askedWithin("turn-known")).toBe(200);
+      const now = Date.now();
+      await drizzleOf(h.database)
+        .insert(agentReports)
+        .values(
+          Array.from({ length: MAX_AGENT_REPORTS_PER_HOUR - 1 }, (_, number) => ({
+            personId: miraId,
+            key: `turn-full-${number}`,
+            text: "",
+            sentAt: new Date(now),
+            createdAt: new Date(now),
+          })),
+        );
+      expect(await askedWithin("turn-past-the-hour")).toBe(429);
+      expect(await askedWithin("turn-known")).toBe(200);
+    });
+  });
+
+  it("is the account's own: its name is known to it alone, and another account's stream carries none of it", async () => {
+    await drizzleOf(h.database).delete(agentReports).where(eq(agentReports.personId, miraId));
+    const made = await send(alice, "POST", REST_ROUTES.agents, {
+      host: "gh",
+      login: "acme-otis",
+      handle: "flint",
+      name: "Flint",
+    });
+    expect(made.status).toBe(201);
+    const flint = await commandOf(await h.signIn("acme-otis"));
+    const report = reportOf("turn-of-one-name");
+    expect((await post(bearer(command), report)).status).toBe(201);
+    // The same name of another account's is that account's report, and not one it sent before.
+    const other = { ...report, events: [{ kind: "assistant" as const, text: "By Flint." }] };
+    expect((await post(bearer(flint), other)).status).toBe(201);
+    const own = tail(await get(bearer(flint), `${STREAM}?after=1000000`));
+    // The stream waits for more once it wrote all there was for it, and says so in a while.
+    const whole = await own.until((text) => text.includes(": ping"));
+    await own.cancel();
+    expect(whole).toContain("By Flint.");
+    expect(whole).not.toContain("Deployed with");
+    expect(whole.split("event: report")).toHaveLength(2);
+    // What Flint's runner was sent is said of Flint's report alone.
+    const [row] = await rows();
+    expect(row).toMatchObject({ key: "turn-of-one-name", sentAt: null });
+    expect(row?.text).toContain("Deployed with");
   });
 });

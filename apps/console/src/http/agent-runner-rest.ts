@@ -52,7 +52,13 @@ import {
   sayListens,
   WriterWordError,
 } from "../db/queries/agent-listens.js";
-import { keepReport, reportsSent, reportsToSend } from "../db/queries/agent-reports.js";
+import {
+  keepReport,
+  type ReportKept,
+  reportRefused,
+  reportsSent,
+  reportsToSend,
+} from "../db/queries/agent-reports.js";
 import {
   findRunner,
   findSignalFile,
@@ -488,7 +494,8 @@ export function registerAgentRunnerRest(
   // machine nobody here controls. Parsed and bounded here, the account's secrets taken out of
   // every text of it with the values the console holds (the tools' answers among them are
   // where an agent reads a secret), kept as data until the account's runner read it, and
-  // never run. One of a name the account sent before changes nothing.
+  // never run. One of a name the account sent before changes nothing. Its name and its hour
+  // are looked at before the secrets are opened: for one that is not kept, none is.
   app.post(`${OWN}/reports`, tooLarge, async (c) => {
     if (!access.presentsToken(c) && !access.fromOwnPages(c)) {
       return foreignOrigin(c);
@@ -517,20 +524,23 @@ export function registerAgentRunnerRest(
       );
     }
     const accountId = caller.person.id;
-    const report = reportWithheld(
-      parsed.data,
-      redactorOf(await secretValuesOf(database, secrets, accountId)),
-    );
-    if (report === undefined) {
-      return invalid(c, "key: a report is named by no value of the account's secrets.");
-    }
-    const kept = await keepReport(database, {
+    const named = {
       account: accountId,
-      key: report.key,
-      text: JSON.stringify(report),
+      key: parsed.data.key,
       perHour: quotas.agentReportsPerHour,
       now: clock.now(),
-    });
+    };
+    let kept: ReportKept | undefined = await reportRefused(database, named);
+    if (kept === undefined) {
+      const report = reportWithheld(
+        parsed.data,
+        redactorOf(await secretValuesOf(database, secrets, accountId)),
+      );
+      if (report === undefined) {
+        return invalid(c, "key: a report is named by no value of the account's secrets.");
+      }
+      kept = await keepReport(database, { ...named, text: JSON.stringify(report) });
+    }
     if (kept === "too_many") {
       c.header("retry-after", "60");
       return c.json(
