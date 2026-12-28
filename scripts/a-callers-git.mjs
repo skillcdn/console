@@ -53,9 +53,10 @@ function ignoredBy(person) {
 /**
  * A caller: a repository with one file tracked and one not, and a home whose ignore list git
  * finds by its place (`.config/git/ignore`) and whose configuration names another, turns line
- * ends and names the first branch. Both lists go on with the list of the person whose
+ * ends and names the first branch. Both lists begin with the list of the person whose
  * environment it is given, this process's unless a test names another: under the invented home
  * theirs would be read no longer, and a file it hides would be one more file of the checkout.
+ * Theirs is first because git passes over a byte order mark at the head of a list alone.
  * The caller's environment is that person's, with the home and the repository in it and
  * nothing else of git's.
  */
@@ -68,7 +69,7 @@ export function aCaller(person = process.env) {
   try {
     mkdirSync(root);
     mkdirSync(join(home, ".config/git"), { recursive: true });
-    const ignored = `${IGNORED}\n${ignoredBy(person)}`;
+    const ignored = `${ignoredBy(person)}\n${IGNORED}\n`;
     writeFileSync(join(home, ".config/git/ignore"), ignored);
     writeFileSync(join(home, "ignored"), ignored);
     writeFileSync(

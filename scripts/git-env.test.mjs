@@ -128,12 +128,14 @@ test("a check that lists the checkout's files reads the checkout it is in, whate
   }
 });
 
-test("a caller's home goes on with the ignore list of whoever runs the tests, wherever their git finds it", () => {
+test("a caller's home keeps the ignore list of whoever runs the tests, wherever their git finds it", () => {
   // What a person has git leave out of every checkout, the swap file of an editor say, is in no
   // list of the checkout itself. Were it read no longer under the invented home, a file it hides
   // would be one more file there, and a check that lists files would say another thing under a
   // caller than it says to that person: a test that compares the two would fail for them alone.
   const HIDDEN = "scratch.*";
+  // Some editors and shells begin a file they write with a byte order mark, which git passes over.
+  const MARKED = `${String.fromCodePoint(0xfeff)}${HIDDEN}`;
   const folder = realpathSync(mkdtempSync(join(tmpdir(), "git-env-person-")));
   try {
     // A checkout with two tests of the package not committed yet, one of them hidden by the list.
@@ -152,7 +154,7 @@ test("a caller's home goes on with the ignore list of whoever runs the tests, wh
     const places = {
       "by its place in their home": (home) => {
         mkdirSync(join(home, ".config/git"), { recursive: true });
-        writeFileSync(join(home, ".config/git/ignore"), `${HIDDEN}\n`);
+        writeFileSync(join(home, ".config/git/ignore"), `${MARKED}\n`);
         return {};
       },
       "by its place where their configuration is kept": (home) => {
@@ -182,9 +184,12 @@ test("a caller's home goes on with the ignore list of whoever runs the tests, wh
         assert.match(alone.stdout, /^test mocks: 1 files /, `${found}:\n${alone.stderr}`);
         const under = mocks(caller.environment);
         assert.equal(under.stdout, alone.stdout, `${found}, under a caller`);
-        // Both lists of the caller's home hold it, after what they name themselves.
+        // Both lists of the caller's home hold it, before what they name themselves.
         for (const list of [".config/git/ignore", "ignored"]) {
-          assert.equal(readFileSync(join(caller.home, list), "utf8"), `${IGNORED}\n${HIDDEN}\n`);
+          const lines = readFileSync(join(caller.home, list), "utf8").split("\n").filter(Boolean);
+          assert.equal(lines.length, 2, `${found}, ${list}`);
+          assert.ok(lines[0].endsWith(HIDDEN), `${found}, ${list}: ${lines[0]}`);
+          assert.equal(lines[1], IGNORED, `${found}, ${list}`);
         }
         // And the rest of the caller's environment is that person's.
         assert.equal(caller.environment.THEIRS, "kept");
