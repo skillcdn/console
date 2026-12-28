@@ -18,9 +18,11 @@ A version before 0.9.0 went by its line alone, and is judged so.
 
 Each side also names the oldest version of the other it works with, the console's floor on the command (`CLIENT_POLICY.atLeast`) and the command's on the console (`CONSOLE_AT_LEAST`); both are `0.9.0`.
 A floor stays where it is through the patches of a line, since a command that was answered is answered by the next release ([stability.md](stability.md#the-command-and-the-console-together)).
-It moves at a line's first release, to a release of the line before and no later than the one that announced what the line takes away, under a changeset that begins `Breaking:`; or with a mend that cannot wait, under one that begins `Security:` or `Forced:`.
+It moves at a line's first release.
+The rule of two lines moves it there by itself, to the first version of the line before, and that asks for no mark: 0.11.0 has both floors at 0.10.0, whether or not anything was taken away.
+Further, to a release of the line before no later than the one that announced what the line takes away, it moves under a changeset that begins `Breaking:`; and at any other time only with a mend that cannot wait, under one that begins `Security:` or `Forced:`.
 `pnpm check` holds a floor to a version the rule takes and the changelog names, the package's line or the line before and never before 0.9.0 ([ADR-0341](../adr/repository.md)).
-It refuses one raised above where the last release had it with no pending changeset that says why, one raised past the newest release a `Breaking:` entry names as its announcement,
+It refuses one left below what the rule takes, one raised above that and above where the last release had it with no pending changeset that says why, one raised past the newest release a `Breaking:` entry names as its announcement,
 and one raised to the very version being made unless a changeset says that it could not wait; the first release of a major, which takes nothing of the major before, raises both under `Breaking:`.
 
 The console's policy may also refuse single versions of the command outright, for a release whose command is wrong (`CLIENT_POLICY.refused`), and a floor outside the range the console takes without one is ignored: a policy narrows that range and never widens it ([ADR-0025](../adr/cli.md)).

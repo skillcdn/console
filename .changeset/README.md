@@ -33,7 +33,7 @@ Each begins a paragraph or a list item, and `pnpm check` reads them there.
 A change to what no release keeps, a component's props, a word of a page, a number a release tunes, carries none of the four: its entry says in plain words what is different.
 A floor of `compat.ts` raised to the version being made is one of the last two, or `pnpm check` refuses it.
 So is, in a patch, a name of a record under `surface/` that the last release was made with and that is gone.
-A line that begins with the word "breaking" and is not the mark, `BREAKING CHANGE:` of a commit's footer above all, fails the check too, since it would be read as none.
+A line that begins with the word of one of the four and is not the mark, `BREAKING CHANGE:` of a commit's footer or `**Deprecated**:` say, fails the check too, since it would be read as none: an entry about something else begins with another word.
 
 - **`Agent accounts:`** begins a paragraph or a list item that says what an agent account set up before the version does itself for it:
   a sentence of its desk's `AGENTS.md`, a scope of its messenger app, a key of its `runner.json`, a secret, something installed on its machine ([ADR-0187](../docs/adr/runner.md)).

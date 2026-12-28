@@ -93,8 +93,8 @@ Spec: [stability.md](../specs/stability.md), "What is covered", "Changing someth
 
 A `Breaking:` entry fails `pnpm check` in a patch, and where it names no release of the line before under which the changelog holds a `Deprecated:` entry; 0.9.0, before which nothing was promised, names none.
 A `minor` changeset fails where the `@skillcdn/*` packages do not move to the next line, and a version, a line before or a floor the changelog does not name fails: from 0.9.0 no line is skipped, since a console takes the commands of the line before.
-A floor (ADR-0038) raised to the version being made needs `Security:` or `Forced:`, or, at 0.9.0 and at a major's first version, `Breaking:`.
-The marks are four, read by the runner's own reader of a changelog's form; a line that begins with "breaking" and is not the mark fails, and a change to what no release keeps carries none.
+A floor (ADR-0038) raised to the version being made needs `Security:` or `Forced:`, or, at 0.9.0 and at a major's first version, `Breaking:`; one raised to the lowest version the rule of two lines takes needs none.
+The marks are four, read by the runner's own reader of a changelog's form; a line that begins with the word of one and is not the mark fails, and a change to what no release keeps carries none.
 Why: the promise (ADR-0339) is kept by whoever writes a change, an agent as often as a person, at the moment the changeset is written; a rule that stands in a document alone is the one a session did not read, and a break that ships as a patch reaches every installation that trusted the number.
 Rejected: a version set by hand over a line never published; reading whether an announcement speaks of what went, which a person does;
 a mark for a change to what is not covered, which every entry about a page would carry; refusing every break in a patch, where the mend of a fault must go.

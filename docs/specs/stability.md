@@ -160,8 +160,8 @@ Two things come sooner than that.
   The step that versions a release takes the snapshot, and it is taken by hand only beside a changeset that begins `Breaking:`, `Security:` or `Forced:`.
 - **The steps above** are held by `pnpm check` ([ADR-0341](../adr/repository.md)): a changeset that begins `Breaking:` is refused in a patch, and a line begins only in the change that adopts SkillCDN's next one, none skipped.
   From the release after 0.9.0 on such an entry names the release that announced it (`Announced in 0.9.4.`), one of the line before under which the changelog holds an entry that begins `Deprecated:`.
-- **The floors** of the command and the console stand where the last release had them, unless a pending changeset says why one is raised;
-  a line's first release raises one no further than the newest release that announced something it takes away.
+- **The floors** of the command and the console stand where the last release had them, but for a line's first release: the rule of two lines raises them there to the first version of the line before, with no mark.
+  Further one is raised only where a pending changeset says why, and by a line's first release no further than the newest release that announced something it takes away.
 - **A migration only adds.**
   `pnpm check` passes the statements it knows to only add and refuses every other one, unless a comment above the statement answers for it; what takes something away comes only with the first release of a line ([ADR-0344](../adr/deploy.md)).
 - **A move between releases is tried on every change.**

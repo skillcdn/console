@@ -109,12 +109,17 @@ const ITEM = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+/;
 const AHEAD = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\*\*)?([A-Z][a-z]+:)/;
 const HEADING = /^[ \t]{0,3}#{1,6}(?:[ \t]|$)/;
 /**
- * A line whose first word is this one in any casing, whatever stands before it that is no word:
- * a quotation, a heading, a number or a box of a list, emphasis, a link, a picture character.
- * Where such a line is not the mark itself it was meant as one, or reads as one, and is refused
- * instead of being passed over.
+ * A line whose first word is a mark's in any casing, or the noun of an announcement, whatever
+ * stands before it that is no word: a quotation, a heading, a number or a box of a list,
+ * emphasis, a link, a tag, a picture character or its name between colons. Where such a line is
+ * not the mark itself it was meant as one, or reads as one, and is refused instead of being
+ * passed over. A tag and a name between colons are read whole or not at all, so that no line is
+ * read in more ways than one.
  */
-const LOOKS_BREAKING = /^(?:\d{1,9}[.)]|\[[xX]\]|[^\p{L}\p{N}])*breaking(?!\p{L})/iu;
+const LOOKS_MARKED =
+  /^(?:\d{1,9}[.)]|\[[xX]\]|<[^<>]*>|:[\w+-]+:|(?!<[^<>]*>|:[\w+-]+:)[^\p{L}\p{N}])*(breaking|deprecat(?:ed|ion)|security|forced)(?!\p{L})/iu;
+/** The mark a word of such a line was meant as. */
+const markOf = (word) => MARKS.find((mark) => mark.toLowerCase().startsWith(word.slice(0, 6)));
 /** The line of a changeset's front matter that says the bump of the package, as YAML lets it be written. */
 const BUMP = /^(["'])@skillcdn\/console\1\s*:\s*(["']?)(major|minor|patch)\2\s*(?:#.*)?$/;
 const ANNOUNCED = /\bAnnounced in (\d+\.\d+\.\d+)(?!\d)/;
@@ -122,15 +127,21 @@ const ANNOUNCED = /\bAnnounced in (\d+\.\d+\.\d+)(?!\d)/;
 /**
  * A changeset as its file says it: the bump it asks of the package, the marks its words begin
  * a paragraph or a list item with, for each `Breaking:` the release its paragraph names as the
- * one that announced it (`Announced in 0.9.4.`), and every line that begins with the word and
- * is not the mark. `unread` is a line that names the package with a bump this check cannot read.
- * A paragraph begins the words, or follows an empty line, a heading or a block of code; what
+ * one that announced it (`Announced in 0.9.4.`), and every line that begins with the word of a
+ * mark and is not the mark. `front` says whether it has the front matter that says the bump, found
+ * as the tool that versions a release finds it: after nothing but blank space, between two lines
+ * of dashes. `unread` is a line that names the package with a bump this check cannot read. A paragraph begins the words, or follows an empty line, a heading or a block of code; what
  * stands in a block of code is an example, and marks nothing.
  */
 export function changesetOf(name, text) {
   const lines = linesOf(text);
-  const end = lines[0] === "---" ? lines.indexOf("---", 1) : -1;
-  const front = end < 0 ? [] : lines.slice(1, end);
+  const dashes = (line) => line.trim() === "---";
+  const first = lines.findIndex((line) => line.trim() !== "");
+  const end =
+    first >= 0 && dashes(lines[first])
+      ? lines.findIndex((line, at) => at > first && dashes(line))
+      : -1;
+  const front = end < 0 ? [] : lines.slice(first + 1, end);
   const bump = front.map((line) => BUMP.exec(line)?.[3]).find((found) => found !== undefined);
   const unread =
     bump === undefined ? front.find((line) => line.includes("@skillcdn/console")) : undefined;
@@ -153,13 +164,13 @@ export function changesetOf(name, text) {
       if (mark === "Breaking:") {
         announced.push(ANNOUNCED.exec(paragraphAt(body, at))?.[1] ?? null);
       }
-    } else if (LOOKS_BREAKING.test(line)) {
+    } else if (LOOKS_MARKED.test(line)) {
       miswritten.push(line.trim());
     }
     begins = line.trim() === "" || HEADING.test(line);
     at += 1;
   }
-  return { name, bump, unread, marks: [...marks], announced, miswritten };
+  return { name, front: end >= 0, bump, unread, marks: [...marks], announced, miswritten };
 }
 
 /** The words of the paragraph or the list item that begins at a line: to the next empty line, heading, block of code or item. */
@@ -228,8 +239,9 @@ export function highestBump(changesets) {
  * What the pending changesets say that a release may not do (docs/specs/stability.md,
  * "Changing something covered"): something covered is taken away at a line's first release,
  * and a patch takes nothing away. A change that could not wait is no `Breaking:` entry: it says
- * why, with `Security:` or `Forced:`. A line that begins with the word and is not the mark is
- * refused in any release, since it is read as none.
+ * why, with `Security:` or `Forced:`. A line that begins with the word of a mark and is not the
+ * mark is refused in any release, since it is read as none: an announcement nobody finds is one
+ * that was not made, and what it was to announce stays a line longer.
  */
 export function markProblems(changesets) {
   const unread = changesets
@@ -238,13 +250,20 @@ export function markProblems(changesets) {
       ({ name, unread: line }) =>
         `${CHANGESETS}/${name} names the package with a bump this check cannot read: \`${line.slice(0, 80)}\`. Write it \`"${SELF}": patch\``,
     );
+  const bare = changesets
+    .filter((one) => !one.front)
+    .map(
+      ({ name }) =>
+        `${CHANGESETS}/${name} has no front matter, two lines of dashes with the bump between them (${GUIDE}): the tool that versions a release cannot read it and ends there`,
+    );
   const miswritten = changesets.flatMap(({ name, miswritten: lines }) =>
-    lines.map(
-      (line) =>
-        `${CHANGESETS}/${name} has a line that begins with "breaking" and is not the mark: \`${line.slice(0, 80)}\`. The mark is written \`Breaking:\`, plain or in bold (\`**Breaking:**\`), as the first word of a paragraph or of a list item (${GUIDE}); written another way it is read as no mark. Write it so, or begin the line with another word where it marks nothing`,
-    ),
+    lines.map((line) => {
+      const word = (LOOKS_MARKED.exec(line)?.[1] ?? "").toLowerCase();
+      const mark = markOf(word);
+      return `${CHANGESETS}/${name} has a line that begins with "${word}" and is not the mark: \`${line.slice(0, 80)}\`. The mark is written \`${mark}\`, plain or in bold (\`**${mark}**\`), as the first word of a paragraph or of a list item (${GUIDE}); written another way it is read as no mark. Write it so, or begin the line with another word where it marks nothing`;
+    }),
   );
-  const problems = [...unread, ...miswritten];
+  const problems = [...bare, ...unread, ...miswritten];
   const bump = highestBump(changesets);
   if (bump === "minor" || bump === "major") {
     return problems;
@@ -345,7 +364,9 @@ export function floorsOf(compat) {
  * first of a major. One raised since the last release to a version between, as `was` has the
  * floors of that release, leaves commands or consoles in use refused: a patch raises none but
  * for what could not wait, and a line's first release raises one no further than the newest
- * release that announced something the line takes away.
+ * release that announced something the line takes away. The lowest version the rule takes needs no
+ * mark: from the line after the next one on, the rule itself leaves a line behind, whether or not
+ * anything was taken away.
  */
 export function floorProblems({ floors, version, next, changesets, was = {} }) {
   const problems = [];
@@ -384,12 +405,12 @@ export function floorProblems({ floors, version, next, changesets, was = {} }) {
     }
     const before = was[floor.name];
     const raised = before !== undefined && compareVersions(floor.value, before) > 0;
-    if (!raised || floor.value === next || marked(URGENT)) {
+    if (!raised || floor.value === lowest || floor.value === next || marked(URGENT)) {
       continue;
     }
     if (!marked(["Breaking:"])) {
       problems.push(
-        `${COMPAT}: ${floor.name} is raised to ${floor.value}, and ${version} was released with ${before}: what went with that release is refused by the next (${PROMISE}). A floor stays through the patches of a line and moves at a line's first release, under \`Breaking:\`; or, where it cannot wait, under \`Security:\` or \`Forced:\``,
+        `${COMPAT}: ${floor.name} is raised to ${floor.value}, and ${version} was released with ${before}: what went with that release is refused by the next (${PROMISE}). A floor stays through the patches of a line. At a line's first release it moves with the rule of two lines, no further than ${lowest} with no mark, and further under \`Breaking:\`; or, where it cannot wait, under \`Security:\` or \`Forced:\``,
       );
     } else if (announced !== undefined && compareVersions(floor.value, announced) > 0) {
       problems.push(

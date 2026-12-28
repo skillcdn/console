@@ -37,6 +37,7 @@ describe("the marks of a changeset", () => {
   it("reads the bump and the mark its words begin with", () => {
     assert.deepEqual(changeset("a.md", "patch", "Breaking: `console foo` is gone."), {
       name: "a.md",
+      front: true,
       bump: "patch",
       unread: undefined,
       marks: ["Breaking:"],
@@ -94,6 +95,7 @@ describe("the marks of a changeset", () => {
   it("reads a file with no front-matter as words with no bump", () => {
     assert.deepEqual(changesetOf("e.md", "Breaking: all of it.\n"), {
       name: "e.md",
+      front: false,
       bump: undefined,
       unread: undefined,
       marks: ["Breaking:"],
@@ -298,17 +300,42 @@ describe("a mark written another way", () => {
       "2. - Breaking: `console foo` is gone.",
       "[Breaking:](docs/specs/cli.md) `console foo` is gone.",
       "\u26a0 Breaking: `console foo` is gone.",
+      "**Breaking**: `console foo` is gone.",
+      "<b>Breaking:</b> `console foo` is gone.",
+      "<!-- a note --> Breaking: `console foo` is gone.",
+      ":warning: Breaking: `console foo` is gone.",
+      "- :warning: **Breaking**: `console foo` is gone.",
     ];
-    for (const form of forms) {
-      const read = changeset("m.md", "patch", `Words first.\n\n${form}`);
-      assert.deepEqual(read.marks, [], form);
-      assert.deepEqual(read.miswritten, [form], form);
-      for (const beside of [[], [changeset("line.md", "minor", "The next line.")]]) {
-        const problems = markProblems([read, ...beside]);
-        assert.equal(problems.length, 1, form);
-        assert.match(problems[0], /\.changeset\/m\.md has a line that begins with "breaking"/);
-        assert.match(problems[0], /is written `Breaking:`, plain or in bold/);
+    for (const mark of ["Breaking", "Deprecated", "Security", "Forced"]) {
+      for (const written of forms) {
+        const form = written
+          .replaceAll("Breaking", mark)
+          .replaceAll("BREAKING", mark.toUpperCase())
+          .replaceAll("breaking", mark.toLowerCase());
+        const read = changeset("m.md", "patch", `Words first.\n\n${form}`);
+        assert.deepEqual(read.marks, [], form);
+        assert.deepEqual(read.miswritten, [form], form);
+        for (const beside of [[], [changeset("line.md", "minor", "The next line.")]]) {
+          const problems = markProblems([read, ...beside]);
+          assert.equal(problems.length, 1, form);
+          assert.match(
+            problems[0],
+            new RegExp(`\\.changeset/m\\.md has a line that begins with "${mark}"`, "i"),
+          );
+          assert.ok(problems[0].includes(`is written \`${mark}:\`, plain or in bold`), form);
+        }
       }
+    }
+    // The noun of an announcement, which is no mark either.
+    const noun = changeset("n.md", "patch", "Deprecation: `console foo` goes in 0.10.0.");
+    assert.match(markProblems([noun])[0], /is written `Deprecated:`/);
+  });
+
+  it("takes no longer over a line of many brackets and colons than over any other", () => {
+    for (const long of ["<>".repeat(20_000), ":-".repeat(20_000), "<:->".repeat(10_000)]) {
+      const began = performance.now();
+      assert.deepEqual(changeset("l.md", "patch", `${long} x`).miswritten, []);
+      assert.ok(performance.now() - began < 2000);
     }
   });
 
@@ -325,6 +352,10 @@ describe("a mark written another way", () => {
       "Nonbreaking: no mark at all.",
       "",
       "Breakingly new words.",
+      "",
+      "A forced sign-out is said; the security of a page is not touched, nor is anything deprecated.",
+      "",
+      "Insecurity, enforced: two words that hold a mark's.",
     ].join("\n");
     assert.deepEqual(changeset("w.md", "patch", words).miswritten, []);
   });
@@ -376,6 +407,26 @@ describe("a mark written another way", () => {
     }
     // One that asks nothing of the package is no mistake.
     assert.deepEqual(markProblems([changesetOf("n.md", "---\n---\n\nWords.\n")]), []);
+  });
+
+  it("reads the front matter where the tool that versions a release reads it", () => {
+    // What stands before the first line of dashes, and a space behind either, that tool passes over.
+    const file = (ahead, dashes) =>
+      `${ahead}${dashes}\n"@skillcdn/console": minor\n${dashes}\n\nBreaking: gone.\n`;
+    for (const text of [
+      file("\uFEFF", "---"),
+      file("", "--- "),
+      file("\n", "---"),
+      file("\uFEFF\r\n", "---\t"),
+    ]) {
+      const read = changesetOf("f.md", text);
+      assert.equal(read.bump, "minor", JSON.stringify(text));
+      assert.deepEqual(read.marks, ["Breaking:"], JSON.stringify(text));
+    }
+    // One with none is read by that tool as no changeset at all, and ends the release there.
+    const without = changesetOf("w.md", "Breaking: gone.\n");
+    assert.equal(without.bump, undefined);
+    assert.match(markProblems([without])[0], /w\.md has no front matter/);
   });
 
   it("reads a bump whose package is in single quotes", () => {
@@ -653,6 +704,40 @@ describe("a floor raised since the last release", () => {
     assert.equal(past.length, 1);
     assert.match(past[0], /names as its announcement is 0\.9\.4/);
     assert.equal(at("0.9.4", "0.10.0", [line]).length, 1);
+  });
+
+  it("follows the rule of two lines with no mark, where the line being made leaves one behind, and no further", () => {
+    for (const { version, next, before, lowest, further } of [
+      { version: "0.10.3", next: "0.11.0", before: "0.9.0", lowest: "0.10.0", further: "0.10.2" },
+      { version: "1.1.4", next: "1.2.0", before: "1.0.0", lowest: "1.1.0", further: "1.1.3" },
+    ]) {
+      const to = (value) =>
+        floorProblems({
+          floors: Object.keys(was).map((name) => ({ name, value })),
+          version,
+          next,
+          changesets: [line],
+          was: Object.fromEntries(Object.keys(was).map((name) => [name, before])),
+        });
+      const left = to(before);
+      assert.equal(left.length, 2, next);
+      assert.match(left[0], new RegExp(`below ${lowest}, the oldest version a package of ${next}`));
+      assert.deepEqual(to(lowest), [], next);
+      const past = to(further);
+      assert.equal(past.length, 2, next);
+      assert.match(past[0], new RegExp(`raised to ${further}, and ${version} was released with`));
+      assert.match(past[0], /no further than .* with no mark/);
+    }
+    // At any other time a floor stays: a patch of the line that kept two leaves it where it was.
+    const patched = floorProblems({
+      floors: floors("0.10.0"),
+      version: "0.10.3",
+      next: "0.10.4",
+      changesets: [patch],
+      was,
+    });
+    assert.equal(patched.length, 1);
+    assert.match(patched[0], /raised to 0\.10\.0, and 0\.10\.3 was released with 0\.9\.0/);
   });
 });
 
