@@ -10,10 +10,20 @@ import {
 } from "@skillcdn/console/api";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
+import { createPgBlobStore } from "./adapters/pg-blob-store.js";
+import { createSecrets } from "./auth/secrets.js";
 import { drizzleOf } from "./db/client.js";
+import { makeInvitation } from "./db/queries/agent-invitations.js";
 import { sendSignal } from "./db/queries/agent-runners.js";
+import { setSecret } from "./db/queries/agent-secrets.js";
+import { keepOwnWake } from "./db/queries/agent-wakes.js";
+import { approveConnectRequest } from "./db/queries/connect.js";
+import { setFollow } from "./db/queries/notifications.js";
+import { startPackConnect } from "./db/queries/pack-connects.js";
+import { closePackNote, leavePackNote } from "./db/queries/pack-notes.js";
 import { findPerson } from "./db/queries/people.js";
 import { recordPluginCommand } from "./db/queries/plugins.js";
+import { createSession } from "./db/queries/sessions.js";
 import {
   agentSecretOffers,
   agentSignals,
@@ -26,8 +36,10 @@ import {
   workspaces,
 } from "./db/schema.js";
 import { MemberOutError } from "./errors.js";
+import { RecordStore } from "./plugins/records.js";
 import { apiOf, bearer, boardOf, workIn } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
+import { tinyPng } from "./testing/picture-bytes.js";
 
 // Whose name it is that an erasure takes out (ADR-0352): a name another member carries too, the
 // agents on the two sides of a run that somebody else ended or took over, and what a request
@@ -50,6 +62,10 @@ const h = boardOf(process.env.TEST_DATABASE_URL, {
     "acme-juno",
     "acme-otis",
     "acme-wren",
+    "acme-late",
+    "acme-solo",
+    "acme-tardy",
+    "solo",
   ],
 });
 const { send, sendAs, idOf, tokenOf, makeAgent } = apiOf(h);
@@ -235,6 +251,29 @@ describe("a name another member carries too", () => {
     },
     LONG,
   );
+
+  it("is answered as left where a message of the console's alone says it", async () => {
+    const namesake = await makeAgent(alice, { login: "solo", handle: "namesake", name: "Two" });
+    const id = await makeAgent(alice, { login: "acme-solo", handle: "solo", name: "Solo" });
+    const readerId = await makeAgent(alice, { login: "acme-late", handle: "late", name: "Late" });
+    const text = "@solo offers you a secret.";
+    await sendSignal(h.database, {
+      account: await accountOf(readerId),
+      kind: "tell",
+      by: undefined,
+      source: "console",
+      key: undefined,
+      text,
+      names: [id],
+      set: undefined,
+      now: clock.now(),
+    });
+    expect((await erase(id)).namesLeft).toBe(true);
+    expect((await signalsTo(readerId)).at(-1)?.text).toBe(text);
+    // And of the one who is called so now, nobody else is: what it says goes, and none is left.
+    expect((await erase(namesake)).namesLeft).toBe(false);
+    expect((await signalsTo(readerId)).at(-1)?.text).toBe(`${ERASED_LOGIN} offers you a secret.`);
+  });
 });
 
 describe("the agents of a run that somebody else ended or took over", () => {
@@ -380,6 +419,152 @@ describe("a request under way while its member is erased", () => {
       const [kept] = await db().select().from(tasks).where(eq(tasks.id, task.id));
       expect(kept?.title).toBe("Written about");
       await sendAs(restTaskSchema, alice, "POST", `${IN}/tasks`, { title: "In time" }, 201);
+    },
+    LONG,
+  );
+
+  it(
+    "is refused by each writer of a row that would be theirs, whichever it is",
+    async () => {
+      // An agent account, which has all of them to write: decided while it was in, written after.
+      const id = await makeAgent(alice, { login: "acme-tardy", handle: "tardy", name: "Tardy" });
+      const late = await accountOf(id);
+      const other = await accountOf(aliceId);
+      const task = await createTask(alice, { title: "Followed too late" });
+      const now = clock.now();
+      const later = new Date(now.getTime() + 60_000);
+      const actor = { id, agent: "late-laptop-3301" };
+      const everything = { readable: sql`true`, visible: sql`true` };
+      const records = new RecordStore({
+        database: h.database,
+        blobs: createPgBlobStore(h.database),
+        clock,
+        fileBytesAtMost: undefined,
+      });
+      const notes = {
+        workspaceId,
+        plugin: "late",
+        collection: {
+          name: "notes",
+          indexes: [],
+          search: [],
+          owner: null,
+          project: "none",
+          read: [],
+          readOwn: [],
+          history: true,
+          retention: null,
+        },
+      } as const;
+      const writer = { personId: id, agent: actor.agent };
+      const kept = await records.create(notes, { said: "In time" }, {}, writer);
+      const file = await records.upload(workspaceId, "late", id, tinyPng(), "a.png", "image/png");
+      const note = {
+        workspaceId,
+        actor,
+        pack: undefined,
+        path: undefined,
+        body: "A skill lacks a step.",
+        projectId: undefined,
+        limit: 10,
+        perHour: 10,
+        reader: everything,
+      };
+      const { id: noteId } = await leavePackNote(h.database, { ...note, now });
+      const writes: Readonly<Record<string, () => Promise<unknown>>> = {
+        invitation: () =>
+          makeInvitation(h.database, {
+            account: other,
+            by: actor,
+            codeHash: "late",
+            expiresAt: later,
+            now,
+          }),
+        approval: () =>
+          approveConnectRequest(h.database, {
+            workspaceId,
+            code: "LATE-CODE",
+            personId: id,
+            name: "late",
+            tokenDays: undefined,
+            now,
+          }),
+        follow: () =>
+          setFollow(h.database, { taskId: task.id, personId: id, state: "following", now }),
+        pack: () =>
+          startPackConnect(h.database, {
+            holder: { workspace: workspaceId },
+            address: "https://skills.example.test/acme",
+            code: "late",
+            url: "https://skills.example.test/connect",
+            sealedSecret: "sealed",
+            intervalSeconds: 5,
+            startedById: id,
+            expiresAt: later,
+            now,
+          }),
+        note: () => leavePackNote(h.database, { ...note, now }),
+        "note closed": () =>
+          closePackNote(h.database, {
+            workspaceId,
+            id: noteId,
+            actor,
+            reader: everything,
+            keeps: true,
+            state: "dropped",
+            outcome: "",
+            now,
+          }),
+        wake: () =>
+          keepOwnWake(h.database, {
+            account: late,
+            key: "late",
+            at: later,
+            text: "Look again.",
+            agent: actor.agent,
+            most: 10,
+            now,
+          }),
+        session: () =>
+          createSession(h.database, {
+            personId: id,
+            tokenHash: "late",
+            expiresAt: later,
+            now,
+            userAgent: null,
+            from: { address: null, country: null, region: null, city: null },
+            kind: "command",
+          }),
+        secret: () =>
+          setSecret(h.database, createSecrets("a secret of this test, long enough to be one"), {
+            accountId: other.id,
+            name: "late.key",
+            value: "a value nobody reads",
+            expiresOn: null,
+            actor,
+            seeded: true,
+            limit: 10,
+            now,
+          }),
+        record: () => records.create(notes, { said: "Too late" }, {}, writer),
+        "record changed": () => records.update(notes, kept.id, { said: "Too late" }, {}, writer),
+        "record's file": () => records.attachFile(notes, kept.id, file, {}, writer),
+        upload: () => records.upload(workspaceId, "late", id, tinyPng(), "b.png", "image/png"),
+      };
+      await erase(id);
+      const written: string[] = [];
+      for (const [name, write] of Object.entries(writes)) {
+        const refusal = await write().then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+        if (!(refusal instanceof MemberOutError)) {
+          written.push(name);
+        }
+      }
+      expect(written).toEqual([]);
+      // The record is as it was, by a member nobody is told of and through an agent nobody is.
+      expect((await records.get(notes, kept.id))?.data).toEqual({ said: "In time" });
     },
     LONG,
   );
