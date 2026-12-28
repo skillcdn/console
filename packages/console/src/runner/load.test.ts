@@ -129,6 +129,11 @@ describe("a listing of processes, read as text someone else wrote", () => {
     expect(listedOfAccount(machine, 1001)?.started).toEqual([]);
     // An account with nothing there, and how many processes the machine had.
     expect(listedOfAccount(machine, 7)).toEqual({ own: [], started: [], all: 9 });
+    // The system's own account follows nothing: every process of the machine hangs under its
+    // first, which is root's, and none of them is root's doing for that.
+    const root = listedOfAccount(machine, 0);
+    expect(root?.own.map((one) => one.pid)).toEqual([1, 300, 800, 801, 900]);
+    expect(root?.started).toEqual([]);
     // Parents in a ring, which a listing someone else wrote may say, lead to nobody.
     const ring = [
       "0 5 6 1 00:01 00:00:01 a",
@@ -1314,6 +1319,32 @@ describe("a look at the machine, by its system", () => {
     expect((await look()).load.account).toMatchObject({ processes: 2, cpu: 17 });
     // Nothing is read of a process the account did not start.
     expect(linux.reads.filter((path) => /\/(1|300)\/stat$/.test(path))).toEqual([]);
+  });
+
+  it("follows nothing for a runner of root's, under whose first process every account's processes hang (ADR-0349)", async () => {
+    // Root's own, the runner among them, and another account's session with a build in it,
+    // which had used a thousand seconds at the first look.
+    const system =
+      "0 1 0 12000 10-00:00:00 00:10:00 systemd\n0 700 1 61440 02:10:05 00:00:12 node\n";
+    const other =
+      "1000 900 1 9000 02:00:00 00:00:01 systemd\n1000 910 900 40000 00:30:00 00:16:40 make\n";
+    const files: Record<string, string> = {
+      "/proc/meminfo": "MemAvailable: 1024 kB\n",
+      "/proc/1/stat": stat(1, 0, 60_000, 0, 1),
+      "/proc/700/stat": stat(700, 1, 1200, 0, 5000),
+      "/proc/900/stat": stat(900, 1, 100, 0, 8000),
+      "/proc/910/stat": stat(910, 900, 100_000, 0, 9000),
+    };
+    const linux = machineOf("linux", { ps: system + other }, files);
+    const look = createLoadLook({ ...linux.machine, uid: 0 });
+    expect((await look()).load.account).toMatchObject({ processes: 2, cpu: null });
+    // Five minutes on the other account's build has used ten minutes more, two cores' work:
+    // none of it is root's, whose own processes did nothing.
+    linux.tick(300_000, 30);
+    files["/proc/910/stat"] = stat(910, 900, 160_000, 0, 9000);
+    expect((await look()).load.account).toMatchObject({ processes: 2, cpu: 0 });
+    // Nothing is read or kept of a process of another account's.
+    expect(linux.reads.filter((path) => /\/(900|910)\/stat$/.test(path))).toEqual([]);
   });
 
   it("lists the account's own processes on Linux where the machine's whole listing is longer than is read", async () => {

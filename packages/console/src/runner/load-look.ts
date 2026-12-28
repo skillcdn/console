@@ -34,7 +34,8 @@ import {
 // neither of two listings was never seen. On Linux each process's own file says its time to
 // the hundredth of a second, and what its ended children had used, which a listing does not;
 // the listing there is of the whole machine, read for the account's own processes and for what
-// they started under another account, whose work is the account's doing.
+// they started under another account, whose work is the account's doing. A runner of root's
+// follows nothing: every account's processes hang under root's first.
 //
 // A listing costs its machine more the more processes the system reads for it: its files are
 // read one after another, and after a listing of many processes as many turns of the timer

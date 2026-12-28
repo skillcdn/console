@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  AS_ROOT,
   awakeWords,
   heldAwake,
   inALoginWords,
@@ -225,6 +226,28 @@ describe("the look at a machine before a setup", () => {
     // A product the package has no driver's command for is not looked for.
     const other = await lookAtMachine(linux.machine, { driver: "acp", browser: "headless" });
     expect(other).toMatchObject({ driver: "acp", product: undefined, missing: [] });
+  });
+
+  it("says that the OS account is root, where it is, and goes on all the same (ADR-0349)", async () => {
+    const server = machineOf("linux", { there: ["/opt/google/chrome/chrome"] });
+    const root = await lookAtMachine({ ...server.machine, uid: 0 }, { browser: "headless" });
+    // A note, the first of them, and nothing the setup stops for.
+    expect(root).toMatchObject({ driver: "claude", browser: "headless", missing: [] });
+    expect(root.notes[0]).toBe(AS_ROOT);
+    expect(AS_ROOT).toMatch(
+      /^This OS account is root\. An agent is given an OS account of its own/,
+    );
+    // Of any other account nothing of the kind is said, nor where the system has no such number.
+    const own = await lookAtMachine(server.machine, { browser: "headless" });
+    expect(own.notes).not.toContain(AS_ROOT);
+    const windows = machineOf("win32", {
+      there: ["C:\\Users\\mira\\AppData\\Local\\Google\\Chrome\\Application\\chrome.exe"],
+    });
+    const none = await lookAtMachine(
+      { ...windows.machine, uid: undefined },
+      { browser: "headless" },
+    );
+    expect(none.notes).not.toContain(AS_ROOT);
   });
 
   it("asks the system whether the runner holds it awake, where it can be asked, and says what is left to do", async () => {

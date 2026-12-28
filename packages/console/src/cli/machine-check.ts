@@ -115,7 +115,7 @@ export interface MachineLook {
   readonly browser: SetupBrowser | undefined;
   /** What is missing, a line each, with what installs it: the setup stops for any of these. */
   readonly missing: readonly string[];
-  /** What the setup could not see and says once: it goes on. */
+  /** What the setup could not see, or says of the machine as it is, once: it goes on. */
   readonly notes: readonly string[];
 }
 
@@ -199,6 +199,14 @@ function chromePlace(platform: string): string {
 }
 
 /**
+ * What a setup says where it runs as root (ADR-0349): the runner tells an account's processes
+ * from the others' by the account, and root's are the system's own, under whose first process
+ * every other account's hang.
+ */
+export const AS_ROOT =
+  "This OS account is root. An agent is given an OS account of its own, apart from anyone else's: as root, what its runner says of the account's work and memory is the system's own too, and what the agent runs has every right on this machine.";
+
+/**
  * Looks at the machine: git, the product, its browser. `driver` names the product where whoever
  * runs the setup said one, and the first of the package's products that answers is taken where
  * they said none; `browser` is the browser asked for, `headless` where whoever runs the setup
@@ -210,6 +218,12 @@ export async function lookAtMachine(
 ): Promise<MachineLook> {
   const missing: string[] = [];
   const notes: string[] = [];
+
+  // An agent is given an OS account of its own, and root's is the machine's: said, and
+  // never refused, since what an agent may do on a machine is for whoever keeps it to say.
+  if (machine.uid === 0) {
+    notes.push(AS_ROOT);
+  }
 
   // On a Mac without the Command Line Tools, git is there and opens a window instead of
   // answering: asked for only once the tools are known to be installed.

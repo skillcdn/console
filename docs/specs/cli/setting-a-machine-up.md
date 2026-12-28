@@ -16,6 +16,7 @@ After the guide:
    `--no-browser` says the agent signs in at no page, and nothing of a browser is looked for; `--browser` with a name that is neither `headless` nor `chrome`, or beside `--no-browser`, is refused, exit 2.
    Whatever is missing is listed at once, each with what installs it, and the command ends there, exit 1, with nothing signed in, written or run.
    Where nothing is, it says what it found, and in a line each what it could not see or does not give: the browser's extension where `--browser chrome` named that tool, whether the product is signed in, and that a product has no browser of the kind asked for, as Codex has no browser tool of its own.
+   Where the OS account is root it says that in a line too, and goes on: an agent is given an OS account of its own, and a runner of root's says the system's own work and memory as the account's ([What the machine and its processes use](../runner/sign-in-machine-and-chat.md#what-the-machine-and-its-processes-use)).
 2. **It signs the command in as the account.**
    A connection that asks to be the account itself ([Signing in](signing-in.md#signed-in-as-the-account-itself)), named `console as <OS account> on <machine>`, which is what the account's page shows beside the session.
    The command opens the page in the machine's browser, only where its address is the console's own, prints the address and the code, and waits for the account, signed in there, to say that the command is it.

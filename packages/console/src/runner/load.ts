@@ -147,6 +147,9 @@ export function listedTime(text: string): number | undefined {
   return Number.isSafeInteger(ms) ? ms : undefined;
 }
 
+/** The number of the system's own account, under whose first process every other's hang. */
+const ROOT = 0;
+
 /** What a listing says of each process, the program last, since a path holds spaces. */
 export const LISTED = "pid=,ppid=,rss=,etime=,time=,comm=";
 
@@ -192,6 +195,11 @@ export function listedProcesses(out: string): ListedProcess[] {
  * one started in turn, as what `sudo` runs. Those are followed for their work alone, which is
  * the account's doing and would otherwise be handed to it whole at their end; nothing else is
  * said of them, and nothing at all of any other process.
+ *
+ * The system's own account, root, follows nothing: the first process of a machine is root's
+ * and every account's processes hang under it, so all of them would read as root's doing.
+ * What root runs under another account is counted when it ends, as on a machine that shows
+ * an account its own processes alone.
  *
  * Nothing where the listing is longer than is read: cut, it would say of processes that are
  * there that they ended. `all` is how many processes the machine had.
@@ -244,7 +252,7 @@ export function listedOfAccount(
   for (const { owner, one } of all.values()) {
     if (owner === uid) {
       own.push(one);
-    } else if (below(one.pid)) {
+    } else if (uid !== ROOT && below(one.pid)) {
       started.push(one);
     }
   }
