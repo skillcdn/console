@@ -149,6 +149,17 @@ export function listedTime(text: string): number | undefined {
 
 /** The number of the system's own account, under whose first process every other's hang. */
 const ROOT = 0;
+/** The number of a system's first process, which takes over what is left without a parent. */
+const FIRST = 1;
+
+/**
+ * The number of the process above one, which what it leaves behind goes on to: its parent, and
+ * the system's first process for one whose parent is none there. That is a process let into a
+ * container from outside it, as a command run in one that is up: whoever started it is no
+ * process of the container's, and its own children are the first process's once it ended.
+ */
+export const aboveOf = (one: Pick<ListedProcess, "pid" | "parent">): number =>
+  one.parent === 0 && one.pid !== FIRST ? FIRST : one.parent;
 
 /** What a listing says of each process, the program last, since a path holds spaces. */
 export const LISTED = "pid=,ppid=,rss=,etime=,time=,comm=";
@@ -424,13 +435,14 @@ export function workedBetween(before: Listing, now: Listing): number {
   // What ended since was counted up to the listing before, and is in what was handed on whole.
   let counted = 0;
   for (const one of before.listed) {
-    if (there.has(one.pid)) {
+    // One let in from outside is waited for there, and hands its time to nobody here.
+    if (there.has(one.pid) || one.parent === 0) {
       continue;
     }
     // Handed up from parent to parent, as each ended, to the first that is still there.
     let above = was.get(one.parent);
     for (let steps = 0; above !== undefined && !there.has(above.pid) && steps < 64; steps += 1) {
-      above = was.get(above.parent);
+      above = was.get(aboveOf(above));
     }
     if (above !== undefined && there.has(above.pid)) {
       counted += (one.worked ?? 0) + (one.ended ?? 0);

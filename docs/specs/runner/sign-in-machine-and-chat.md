@@ -61,6 +61,7 @@ A page of [the runner's specification](../runner.md), beside [A session's life](
   Where the whole machine's listing is more than is read, the account's own is taken in its place.
   On Linux `/proc/<pid>/stat` of each of those processes is read too, one after another and a process's before those of what it started, for its own time to the hundredth of a second, the time of the children it waited for after they ended, and when it started.
   The file says its parent too, as it is by then, and the next count goes by that: the listing said it of a moment before, and a process whose parent ended is handed to one further up, as to its account's own first process.
+  A process let into a container from outside it, as by `docker exec`, has no parent there, and what it leaves behind goes to the container's first process: that one is taken for the one above it, where it is listed.
   A process whose file is gone by then was waited for: it is said as the listing had it and counted as one that ended.
   Who waited is its parent, or one further up where the parent had ended first.
   So once every file was read, every listed process above one that ended is read again, the highest first, which then holds its time; and all that is under one of those that was handed something since it was read before is looked for again, since any of it may be what ended, or what ended may have been its parent.

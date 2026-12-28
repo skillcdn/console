@@ -1,4 +1,5 @@
 import {
+  aboveOf,
   busyBetween,
   type CoreTimes,
   LISTED,
@@ -133,8 +134,9 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
     const started = new Map<number, ListedProcess[]>();
     const order: ListedProcess[] = [];
     for (const one of listed) {
-      if (numbers.has(one.parent) && one.parent !== one.pid) {
-        started.set(one.parent, [...(started.get(one.parent) ?? []), one]);
+      const up = aboveOf(one);
+      if (numbers.has(up) && up !== one.pid) {
+        started.set(up, [...(started.get(up) ?? []), one]);
       } else {
         order.push(one);
       }
@@ -150,9 +152,10 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
     const there = new Map<number, ListedProcess>();
     /**
      * Who each was under as the listing said it. A process that is handed on goes to one
-     * further up the same line, so the line holds whoever waited for what ended on it.
+     * further up the same line, or to the system's first process where the line ends at one
+     * let in from outside (`aboveOf`): so whoever waited for what ended is on it, if listed.
      */
-    const above = new Map(listed.map((one) => [one.pid, one.parent]));
+    const above = new Map(listed.map((one) => [one.pid, aboveOf(one)]));
     /** Those whose file was gone, which nothing above them has been read after yet. */
     let ended: number[] = [];
     /** A process's file; nothing where it is gone, and the process is then one that ended. */
