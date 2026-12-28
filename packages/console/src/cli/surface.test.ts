@@ -269,8 +269,9 @@ describe("the surface of the command", () => {
         "What --json prints where the command puts the answer together itself, as its table",
         "declares it (src/cli/answers.ts): the keys of each, by the form that prints it. A line",
         "with ... is the console's own answer, held as the REST answer it is, with the keys",
-        "beside it. What a key holds is an answer of the console's, or is held by the tests of",
-        "the form.",
+        "beside it. A form's line names one of its keys after a comma where what that key holds",
+        "is put together here as well; what the others hold is the console's own answer, that of",
+        "the skillcdn command, a word or a list of words.",
       ],
       Object.entries(COMPOSED_ANSWERS).flatMap(([form, keys]) =>
         keys.map((key) =>

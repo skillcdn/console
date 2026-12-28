@@ -9,10 +9,13 @@ const THEIRS = "...";
 /**
  * The keys of each answer the command composes, by the form that prints it. One that ends in `?`
  * is left out where there is nothing to say; with `...` the answer is the console's own and
- * carries the keys named beside it.
+ * carries the keys named beside it. What such an answer holds that the command puts together as
+ * well, a login in a list say, has a line of its own behind the form's.
  */
 export const COMPOSED_ANSWERS = {
   "console logins": ["default", "logins", "waiting?"],
+  "console logins, one of logins": ["url", "account", "agent", "self", "since", "default"],
+  "console logins, one of waiting": ["url", "code", "expiresAt", "self"],
   "console whoami": [
     THEIRS,
     "project",
@@ -21,8 +24,10 @@ export const COMPOSED_ANSWERS = {
     "projectSource",
     "command",
   ],
+  "console whoami, its command": ["version", "install"],
   "console rules": [THEIRS, "mark"],
   "console take": ["run", "task", "comments", "rules"],
+  "console take, its rules": ["workspace", "project", "plugins", "mark"],
   "console task": ["task", "decisions", "runs", "comments", "follow"],
   "console task new --take": ["written", "run", "task", "comments", "rules"],
   "console task new --take, written and not taken": ["written", "run?"],
@@ -41,6 +46,7 @@ export const COMPOSED_ANSWERS = {
   "console agent invite": ["handle", "invitation", "file"],
   "console agent invite --revoke": ["handle", "revoked"],
   "console agent messages": ["key", "parts"],
+  "console agent messages and console agent say, one part of what was written": ["says?", "words?"],
   "console agent say, sent": [
     "key",
     "sent",
@@ -65,14 +71,32 @@ export const COMPOSED_ANSWERS = {
     "taken?",
     "stale?",
   ],
+  "console agent say, sent in part, its stands": [
+    "parts",
+    "of",
+    "seen",
+    "place",
+    "chars?",
+    "otherwise?",
+    "kept",
+    "under?",
+    "still?",
+  ],
   "console agent secret --remove": ["handle", "removed"],
   "console agent secret --revoke": ["handle", "revoked"],
   "console agent setup": ["setup", "guide"],
+  "console agent setup, its guide": ["title", "about", "expiresAt", "sections"],
+  "console agent setup, a section of its guide": ["key", "who", "title", "about", "line?", "steps"],
+  "console agent setup, a step of a section": ["title", "body"],
   "console agent signals": [THEIRS, "kept?"],
   "console agent signals me --files": ["signal", "files"],
+  "console agent signals me --files, one of files": ["id", "name", "contentType", "size", "path"],
   "console agent wake me --cancel": ["cancelled"],
   "console desk": ["directory", "written", "kept", "web", "next"],
+  "console desk, its web": ["directory", "written", "version"],
   "console desk check": ["directory", "found", "collections", "problems", "notes"],
+  "console desk check, one of collections": ["key", "items", "uses", "metricRows"],
+  "console desk check, one of problems or notes": ["file", "problem"],
   "console category remove": ["removed"],
   "console member remove": ["removed"],
   "console person remove": ["removed"],
@@ -104,10 +128,7 @@ type JoinedForm = {
 type OwnForm = Exclude<keyof Answers, JoinedForm>;
 
 /** An answer the command puts together, held to the keys the table has for its form. */
-export function own<F extends OwnForm, V extends Shape<F>>(
-  _form: F,
-  answer: V & NoOther<F, V>,
-): unknown {
+export function own<F extends OwnForm, V extends Shape<F>>(_form: F, answer: V & NoOther<F, V>): V {
   return answer;
 }
 

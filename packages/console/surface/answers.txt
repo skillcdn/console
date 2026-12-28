@@ -1,24 +1,41 @@
 # What --json prints where the command puts the answer together itself, as its table
 # declares it (src/cli/answers.ts): the keys of each, by the form that prints it. A line
 # with ... is the console's own answer, held as the REST answer it is, with the keys
-# beside it. What a key holds is an answer of the console's, or is held by the tests of
-# the form.
+# beside it. A form's line names one of its keys after a comma where what that key holds
+# is put together here as well; what the others hold is the console's own answer, that of
+# the skillcdn command, a word or a list of words.
 
 console logins --json: default
 console logins --json: logins
 console logins --json: waiting (may be left out)
+console logins, one of logins --json: url
+console logins, one of logins --json: account
+console logins, one of logins --json: agent
+console logins, one of logins --json: self
+console logins, one of logins --json: since
+console logins, one of logins --json: default
+console logins, one of waiting --json: url
+console logins, one of waiting --json: code
+console logins, one of waiting --json: expiresAt
+console logins, one of waiting --json: self
 console whoami --json: ...
 console whoami --json: project
 console whoami --json: projectName
 console whoami --json: projectArchived
 console whoami --json: projectSource
 console whoami --json: command
+console whoami, its command --json: version
+console whoami, its command --json: install
 console rules --json: ...
 console rules --json: mark
 console take --json: run
 console take --json: task
 console take --json: comments
 console take --json: rules
+console take, its rules --json: workspace
+console take, its rules --json: project
+console take, its rules --json: plugins
+console take, its rules --json: mark
 console task --json: task
 console task --json: decisions
 console task --json: runs
@@ -71,6 +88,8 @@ console agent invite --revoke --json: handle
 console agent invite --revoke --json: revoked
 console agent messages --json: key
 console agent messages --json: parts
+console agent messages and console agent say, one part of what was written --json: says (may be left out)
+console agent messages and console agent say, one part of what was written --json: words (may be left out)
 console agent say, sent --json: key
 console agent say, sent --json: sent
 console agent say, sent --json: message
@@ -94,27 +113,62 @@ console agent say, sent in part --json: notes (may be left out)
 console agent say, sent in part --json: crossed (may be left out)
 console agent say, sent in part --json: taken (may be left out)
 console agent say, sent in part --json: stale (may be left out)
+console agent say, sent in part, its stands --json: parts
+console agent say, sent in part, its stands --json: of
+console agent say, sent in part, its stands --json: seen
+console agent say, sent in part, its stands --json: place
+console agent say, sent in part, its stands --json: chars (may be left out)
+console agent say, sent in part, its stands --json: otherwise (may be left out)
+console agent say, sent in part, its stands --json: kept
+console agent say, sent in part, its stands --json: under (may be left out)
+console agent say, sent in part, its stands --json: still (may be left out)
 console agent secret --remove --json: handle
 console agent secret --remove --json: removed
 console agent secret --revoke --json: handle
 console agent secret --revoke --json: revoked
 console agent setup --json: setup
 console agent setup --json: guide
+console agent setup, its guide --json: title
+console agent setup, its guide --json: about
+console agent setup, its guide --json: expiresAt
+console agent setup, its guide --json: sections
+console agent setup, a section of its guide --json: key
+console agent setup, a section of its guide --json: who
+console agent setup, a section of its guide --json: title
+console agent setup, a section of its guide --json: about
+console agent setup, a section of its guide --json: line (may be left out)
+console agent setup, a section of its guide --json: steps
+console agent setup, a step of a section --json: title
+console agent setup, a step of a section --json: body
 console agent signals --json: ...
 console agent signals --json: kept (may be left out)
 console agent signals me --files --json: signal
 console agent signals me --files --json: files
+console agent signals me --files, one of files --json: id
+console agent signals me --files, one of files --json: name
+console agent signals me --files, one of files --json: contentType
+console agent signals me --files, one of files --json: size
+console agent signals me --files, one of files --json: path
 console agent wake me --cancel --json: cancelled
 console desk --json: directory
 console desk --json: written
 console desk --json: kept
 console desk --json: web
 console desk --json: next
+console desk, its web --json: directory
+console desk, its web --json: written
+console desk, its web --json: version
 console desk check --json: directory
 console desk check --json: found
 console desk check --json: collections
 console desk check --json: problems
 console desk check --json: notes
+console desk check, one of collections --json: key
+console desk check, one of collections --json: items
+console desk check, one of collections --json: uses
+console desk check, one of collections --json: metricRows
+console desk check, one of problems or notes --json: file
+console desk check, one of problems or notes --json: problem
 console category remove --json: removed
 console member remove --json: removed
 console person remove --json: removed

@@ -1753,25 +1753,29 @@ const logout: Command = async (args, io) => {
 const logins: Command = async (args, io) => {
   const { values } = parse(args, {}, false);
   const credentials = await loadCredentials(io);
-  const kept = (credentials?.logins ?? []).map((login) => ({
-    url: login.url,
-    account: login.account ?? null,
-    agent: login.agent ?? null,
-    // The command's own session, signed in as the account itself (ADR-0084), where so.
-    self: login.self === true,
-    since: login.since ?? null,
-    default: credentials?.default === login.url,
-  }));
+  const kept = (credentials?.logins ?? []).map((login) =>
+    own("console logins, one of logins", {
+      url: login.url,
+      account: login.account ?? null,
+      agent: login.agent ?? null,
+      // The command's own session, signed in as the account itself (ADR-0084), where so.
+      self: login.self === true,
+      since: login.since ?? null,
+      default: credentials?.default === login.url,
+    }),
+  );
   // The connections that wait for a person while their codes last (ADR-0129): the console, the
   // code and its end, never the secret; one whose code ran out is not shown.
   const waiting = (credentials?.pending ?? [])
     .filter((pending) => lasts(pending, io.now()))
-    .map((pending) => ({
-      url: pending.url,
-      code: pending.code,
-      expiresAt: pending.expiresAt,
-      self: pending.self === true,
-    }));
+    .map((pending) =>
+      own("console logins, one of waiting", {
+        url: pending.url,
+        code: pending.code,
+        expiresAt: pending.expiresAt,
+        self: pending.self === true,
+      }),
+    );
   if (on(values, "json")) {
     io.stdout(
       `${JSON.stringify(
@@ -1906,7 +1910,10 @@ const whoami: Command = async (args, io) => {
       projectName: projectName ?? null,
       projectArchived,
       projectSource: named?.source ?? null,
-      command: { version: io.version ?? null, install: io.install ?? null },
+      command: own("console whoami, its command", {
+        version: io.version ?? null,
+        install: io.install ?? null,
+      }),
     }),
     () =>
       [
@@ -4913,7 +4920,12 @@ async function taking(
   const page = await taskPage(session, taken.number);
   const first = skillStep(values);
   return {
-    value: { run, task: taken, comments: comments.items, rules: { ...rules, mark } },
+    value: {
+      run,
+      task: taken,
+      comments: comments.items,
+      rules: own("console take, its rules", { ...rules, mark }),
+    },
     words: () =>
       [
         went === "began"
@@ -7796,13 +7808,15 @@ async function signalFiles(io: CliIo, session: Session, number: number): Promise
     } catch {
       throw failed(`The file could not be written at ${path}.`);
     }
-    written.push({
-      id: file.id,
-      name: file.name,
-      contentType: read.contentType,
-      size: read.bytes.byteLength,
-      path,
-    });
+    written.push(
+      own("console agent signals me --files, one of files", {
+        id: file.id,
+        name: file.name,
+        contentType: read.contentType,
+        size: read.bytes.byteLength,
+        path,
+      }),
+    );
   }
   answer(
     io,
@@ -7943,7 +7957,7 @@ const agentMessages = async (args: readonly string[], io: CliIo): Promise<number
               : `Nothing was read: the messenger did not answer the ${named[1]} wake source with the conversation (${read.why}).`,
     );
   }
-  answer(io, session, own("console agent messages", { key, parts: read.parts }), () =>
+  answer(io, session, own("console agent messages", { key, parts: partsOf(read.parts) }), () =>
     partLines(read.parts),
   );
   return EXIT.ok;
@@ -7988,6 +8002,12 @@ const messengerHost = async (
     ...(kept === undefined ? {} : { kept: new Map(kept) }),
   };
 };
+
+/** A wake's parts as `--json` prints them, each held to its keys. */
+const partsOf = (parts: readonly WakePart[]) =>
+  parts.map((part) =>
+    own("console agent messages and console agent say, one part of what was written", part),
+  );
 
 /** A wake's parts as a command prints them: what a source's line says as it is, and what someone wrote behind `>`, a line each. */
 const partLines = (parts: readonly WakePart[]): string =>
@@ -8255,7 +8275,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
         // Where the words went, where that is not the place named: after an answer.
         ...(sentTo === key ? {} : { to: sentTo }),
         ...(said.notes === undefined ? {} : { notes: said.notes }),
-        ...(said.crossed === undefined ? {} : { crossed: said.crossed }),
+        ...(said.crossed === undefined ? {} : { crossed: partsOf(said.crossed) }),
         ...goneOf(taken, gone.kept),
       }),
       () =>
@@ -8272,7 +8292,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
         place !== undefined &&
         (await store.save(place, { words, keptAt: new Date(io.now()).toISOString() })));
     const next = `console agent say ${key} --seen ${said.seen}`;
-    const held = { key, sent: false, since: said.since, seen: said.seen };
+    const held = { key, sent: false, since: partsOf(said.since), seen: said.seen };
     answer(io, session, own("console agent say, not sent for what was written since", held), () =>
       keeps
         ? `${partLines(said.since)}\nJudge again whether your answer is still needed. Your words are kept on this machine until words of yours are sent there${kept?.to === undefined ? "" : ` or to ${sentTo} itself`}, or another sending there is refused. To send them after these, as they are:\n${sayLine(`${next} --again`, values)}`
@@ -8387,7 +8407,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
         sent: false,
         why: said.why,
         ...(said.unknown === true ? { unknown: true } : {}),
-        stands: {
+        stands: own("console agent say, sent in part, its stands", {
           parts: stands.parts,
           of: stands.of,
           seen: stands.seen,
@@ -8400,9 +8420,9 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
           kept: keeps,
           ...(marked ? { under } : {}),
           ...(still ? { still: key } : {}),
-        },
+        }),
         ...(said.notes === undefined ? {} : { notes: said.notes }),
-        ...(said.crossed === undefined ? {} : { crossed: said.crossed }),
+        ...(said.crossed === undefined ? {} : { crossed: partsOf(said.crossed) }),
         ...goneOf(taken, stale),
       }),
       () =>
@@ -9859,7 +9879,17 @@ const agentSetup = async (args: readonly string[], io: CliIo): Promise<number> =
   }
   const guide = setupGuideOf(setup, code);
   if (on(values, "json")) {
-    io.stdout(`${JSON.stringify(own("console agent setup", { setup, guide }), null, 2)}\n`);
+    const told = own("console agent setup, its guide", {
+      ...guide,
+      sections: guide.sections.map((section) =>
+        own("console agent setup, a section of its guide", {
+          ...section,
+          steps: section.steps.map((step) => own("console agent setup, a step of a section", step)),
+        }),
+      ),
+    });
+    const read = own("console agent setup", { setup, guide: told });
+    io.stdout(`${JSON.stringify(read, null, 2)}\n`);
     return EXIT.ok;
   }
   io.stdout(`${setupGuideText(guide, moment)}\n`);
@@ -9996,7 +10026,17 @@ const deskCheck = async (args: readonly string[], io: CliIo): Promise<number> =>
   }
   const found = await checkRecords(at.files);
   if (on(values, "json")) {
-    const read = own("console desk check", { directory: at.directory, ...found });
+    const read = own("console desk check", {
+      directory: at.directory,
+      ...found,
+      collections: found.collections.map((one) =>
+        own("console desk check, one of collections", one),
+      ),
+      problems: found.problems.map((one) =>
+        own("console desk check, one of problems or notes", one),
+      ),
+      notes: found.notes.map((one) => own("console desk check, one of problems or notes", one)),
+    });
     io.stdout(`${JSON.stringify(read, null, 2)}\n`);
   } else if (!found.found) {
     io.stdout(
@@ -10138,7 +10178,11 @@ const desk: Command = async (args, io) => {
     lines.push(`${webDir} holds something already, and is left as it is.`);
   }
   const web = on(values, "web")
-    ? { directory: webDir, written: shellNames, version: shell === undefined ? null : io.version }
+    ? own("console desk, its web", {
+        directory: webDir,
+        written: shellNames,
+        version: shell === undefined ? null : (io.version ?? null),
+      })
     : null;
   // An agent account that asked for the shell is shaping its desk already: nothing is next.
   // So is a person who asked for the shell in a desk that was there: the two lines printed
