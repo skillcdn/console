@@ -666,15 +666,25 @@ export function Board(props: BoardProps) {
   );
 }
 
+/**
+ * What a member is found by: their name and their login, and one who was erased (ADR-0352) by
+ * the reader's words for them where the page gives those, never by the console's own token.
+ */
+const foundBy = (person: RestPerson, removed: string | undefined): string[] =>
+  person.erased === true
+    ? removed === undefined
+      ? []
+      : [removed]
+    : [personName(person), person.login];
+
 /** What a task is found by: its title, its number, its owner, its workers and its reviewer, its category. */
-function wordsOf(task: RestTask): string {
+function wordsOf(task: RestTask, removed: string | undefined): string {
   return [
     task.title,
     `#${task.number}`,
-    personName(task.owner),
-    task.owner.login,
-    ...task.workers.flatMap((worker) => [personName(worker), worker.login]),
-    ...(task.reviewer === null ? [] : [personName(task.reviewer), task.reviewer.login]),
+    ...foundBy(task.owner, removed),
+    ...task.workers.flatMap((worker) => foundBy(worker, removed)),
+    ...(task.reviewer === null ? [] : foundBy(task.reviewer, removed)),
     task.category?.name ?? "",
   ]
     .join("\n")
@@ -691,6 +701,8 @@ export function filterTasks(
   tasks: readonly RestTask[],
   filter: BoardFilter,
   me?: RestPerson | undefined,
+  /** The reader's words for a member who was erased, by which a task of theirs is found. */
+  removed?: string | undefined,
 ): RestTask[] {
   const wanted =
     filter.words === undefined
@@ -701,7 +713,7 @@ export function filterTasks(
           .filter((word) => word.length > 0);
   return tasks.filter((task) => {
     if (wanted.length > 0) {
-      const found = wordsOf(task);
+      const found = wordsOf(task, removed);
       if (!wanted.every((word) => found.includes(word))) {
         return false;
       }

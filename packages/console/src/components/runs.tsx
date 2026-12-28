@@ -1,5 +1,11 @@
 import type { ReactNode } from "react";
-import { agentLabel, type RestArtifact, type RestRun, type RunStatus } from "../api.js";
+import {
+  type RestArtifact,
+  type RestRun,
+  type RunStatus,
+  shownAgent,
+  shownAgentName,
+} from "../api.js";
 import { useWords } from "../i18n/index.js";
 import { isPicture, namedPicture } from "./files.js";
 import { Markdown } from "./markdown.js";
@@ -55,6 +61,7 @@ export interface RunCardProps {
 export function RunCard(props: RunCardProps) {
   const words = useWords().runs;
   const removed = useWords().people.removed;
+  const anAgent = useWords().people.anAgent;
   const { run } = props;
   const open = run.status === "running" || run.status === "waiting";
   const pictures = usePicture();
@@ -67,11 +74,11 @@ export function RunCard(props: RunCardProps) {
   return (
     <article
       className="sc-panel sc-panel-small sc-run"
-      aria-label={words.label(run.agent, shownName(run.person, removed))}
+      aria-label={words.label(shownAgentName(run.agent, anAgent), shownName(run.person, removed))}
     >
       <header className="sc-divider-below sc-run-header">
-        <span className="sc-run-agent" title={run.agent}>
-          {agentLabel(run.agent)}
+        <span className="sc-run-agent" title={shownAgentName(run.agent, anAgent)}>
+          {shownAgent(run.agent, anAgent)}
         </span>
         <RunStatusBadge status={run.status} />
         <span className="sc-run-meta sc-note">

@@ -9,7 +9,6 @@ import {
   useState,
 } from "react";
 import {
-  agentLabel,
   MAX_BODY_LENGTH,
   MAX_FILES_PER_COMMENT,
   type RestComment,
@@ -18,6 +17,8 @@ import {
   type RestPerson,
   type RestRun,
   type RestTask,
+  shownAgent,
+  shownAgentName,
 } from "../api.js";
 import { useWords } from "../i18n/index.js";
 import { errorWords } from "../use-action.js";
@@ -74,8 +75,11 @@ export function CommentCard(props: CommentCardProps) {
       <header className="sc-comment-header">
         <PersonChip person={comment.author} />
         {comment.agent !== null && (
-          <span className="sc-feed-agent" title={comment.agent}>
-            {words.feed.as(agentLabel(comment.agent))}
+          <span
+            className="sc-feed-agent"
+            title={shownAgentName(comment.agent, words.people.anAgent)}
+          >
+            {words.feed.as(shownAgent(comment.agent, words.people.anAgent))}
           </span>
         )}
         <span className="sc-comment-meta sc-note">

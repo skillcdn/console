@@ -24,7 +24,6 @@ import {
 } from "../agent-state.js";
 import {
   type AgentState,
-  agentLabel,
   type FileUpload,
   isSecretName,
   MAX_AGENT_SECRET_BYTES,
@@ -55,6 +54,8 @@ import {
   type SecretFileRefusal,
   saysTurnOver,
   secretOfFile,
+  shownAgent,
+  shownAgentName,
   usageLimitWindow,
   usageNear,
   usageSaidTogether,
@@ -1677,7 +1678,7 @@ const TalkLine: NamedExoticComponent<TalkLineProps> = memo(function Line(
       <li className="sc-talk-item sc-talk-note sc-fine" data-n={event.n}>
         <span className="sc-talk-note-line">
           {words.sealed(
-            event.sealed.by === null ? "?" : (event.sealed.by.name ?? event.sealed.by.login),
+            event.sealed.by === null ? "?" : shownName(event.sealed.by, all.people.removed),
             event.sealed.reason,
           )}
         </span>
@@ -4167,8 +4168,11 @@ export function AgentApprovalList(props: AgentApprovalListProps) {
               {one.agent !== null && (
                 <>
                   {" "}
-                  <span className="sc-feed-agent" title={one.agent}>
-                    {all.feed.as(agentLabel(one.agent))}
+                  <span
+                    className="sc-feed-agent"
+                    title={shownAgentName(one.agent, all.people.anAgent)}
+                  >
+                    {all.feed.as(shownAgent(one.agent, all.people.anAgent))}
                   </span>
                 </>
               )}
@@ -4248,8 +4252,11 @@ export function AgentSecretAccessList(props: AgentSecretAccessListProps) {
                 {line.agent !== null && (
                   <>
                     {" "}
-                    <span className="sc-feed-agent" title={line.agent}>
-                      {all.feed.as(agentLabel(line.agent))}
+                    <span
+                      className="sc-feed-agent"
+                      title={shownAgentName(line.agent, all.people.anAgent)}
+                    >
+                      {all.feed.as(shownAgent(line.agent, all.people.anAgent))}
                     </span>
                   </>
                 )}

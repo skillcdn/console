@@ -16,7 +16,7 @@ import { isPicture, placing, unusedName } from "./files.js";
 import { Picker } from "./picker.js";
 import { peopleSearch } from "./searches.js";
 import { type TaskSearch, taskLabel } from "./task-form.js";
-import { Button, Chip, formatBytes, PersonChip, personName } from "./ui.js";
+import { Button, Chip, formatBytes, PersonChip, shownName } from "./ui.js";
 
 // Raising a decision: the question, what a person needs to know, the options to choose from,
 // and who is to answer (ADR-0042): the person raising it, unless they name another of the
@@ -90,7 +90,7 @@ export function DecidersField(props: DecidersFieldProps) {
           <Chip
             key={person.id}
             onRemove={() => props.onChange(value.filter((chosen) => chosen.id !== person.id))}
-            removeLabel={`${words.common.remove}: ${personName(person)}`}
+            removeLabel={`${words.common.remove}: ${shownName(person, words.people.removed)}`}
             disabled={props.busy}
           >
             <PersonChip person={person} />

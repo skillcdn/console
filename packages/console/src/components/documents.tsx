@@ -1,5 +1,5 @@
 import { type ClipboardEvent, type FormEvent, type ReactNode, useState } from "react";
-import { agentLabel } from "../agent-name.js";
+import { agentLabel, shownAgent } from "../agent-name.js";
 import {
   foldersAbove,
   isDocumentPath,
@@ -79,7 +79,7 @@ export function Writer(props: {
           className="sc-feed-agent"
           title={agentLabel(props.agent) === props.agent ? words.docs.asAgentTitle : props.agent}
         >
-          {words.feed.as(agentLabel(props.agent))}
+          {words.feed.as(shownAgent(props.agent, words.people.anAgent))}
         </span>
       )}
     </>

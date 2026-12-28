@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import { agentLabel, type RestEvent } from "../api.js";
+import { agentLabel, type RestEvent, shownAgent } from "../api.js";
 import { dayOf } from "../dates.js";
 import { describeEvent } from "../feed-words.js";
 import { useLanguage, useWords } from "../i18n/index.js";
@@ -158,7 +158,7 @@ export function EventFeed(props: EventFeedProps) {
                             : run.actor.agent
                         }
                       >
-                        {words.feed.as(agentLabel(run.actor.agent))}
+                        {words.feed.as(shownAgent(run.actor.agent, words.people.anAgent))}
                       </span>
                     )}
                     {run.actor.via !== null && (

@@ -1,7 +1,12 @@
 import { usageWindowName } from "./agent-usage.js";
 import { en, type Messages } from "./i18n/en.js";
 import type { RestEvent } from "./schemas.js";
-import { type AgentState, type AgentStateReason, ERASED_LOGIN } from "./vocabulary.js";
+import {
+  type AgentState,
+  type AgentStateReason,
+  ERASED_AGENT,
+  ERASED_LOGIN,
+} from "./vocabulary.js";
 
 // What an event of the feed says, as a sentence a person reads at a glance, in a language's
 // words (ADR-0012). Apart from the component that shows the feed, which is a page's, so that
@@ -46,6 +51,9 @@ function sentenceOf(event: RestEvent, words: Messages): string {
           : feed.role.other;
   // A member who was erased is named in the feed by the console's own token (ADR-0352).
   const named = (one: string): string => (one === ERASED_LOGIN ? feed.removedMember : one);
+  /** The agent a run's line names, in the reader's words where it was an erased member's. */
+  const through = (one: string | undefined): string =>
+    one === undefined ? feed.someone : one === ERASED_AGENT ? words.people.anAgent : one;
   const login = data.login === undefined ? feed.someone : named(data.login);
   const question = data.question ?? feed.aQuestion;
   const goal = data.title ?? feed.aGoal;
@@ -221,14 +229,14 @@ function sentenceOf(event: RestEvent, words: Messages): string {
     case "run.handed_in":
       return feed.event.runHandedIn(data.label ?? feed.something, task);
     case "run.taken_over":
-      return feed.event.runTakenOver(task, data.agent ?? feed.someone);
+      return feed.event.runTakenOver(task, through(data.agent));
     case "run.ended":
       return data.status === "finished"
         ? feed.event.runFinished(task)
         : data.status === "failed"
           ? feed.event.runFailed(task)
           : data.reason === "unheard"
-            ? feed.event.runUnheard(task, data.agent ?? feed.someone)
+            ? feed.event.runUnheard(task, through(data.agent))
             : feed.event.runAbandoned(task);
     case "document.written":
       return feed.event.documentWritten(page, data.version);

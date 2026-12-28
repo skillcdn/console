@@ -191,6 +191,7 @@ export {
   usePaged,
 } from "./components/paged.js";
 export {
+  ErasedNote,
   ListingForm,
   type ListingFormProps,
   PeopleList,

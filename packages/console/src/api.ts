@@ -3,7 +3,7 @@
 // custom UI talks to any console with types, and so that the contract has one source. No React
 // here: the server and the command line import this entry point, and nothing of the pages.
 
-export { agentLabel } from "./agent-name.js";
+export { agentLabel, shownAgent, shownAgentName } from "./agent-name.js";
 export { type TurnWaker, wakerOfSource } from "./agent-turns.js";
 export {
   USAGE_KEPT_MS,

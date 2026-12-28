@@ -1,10 +1,11 @@
 import { type MouseEvent as ReactMouseEvent, useId } from "react";
 import {
-  agentLabel,
   type RestEvent,
   type RestNotification,
   type RestNotificationSettings,
   type RestNotificationSettingsInput,
+  shownAgent,
+  shownAgentName,
 } from "../api.js";
 import { useLanguage, useWords } from "../i18n/index.js";
 import { pluginWordOf } from "../plugin-nav.js";
@@ -227,9 +228,12 @@ export function NotificationsMenu(props: NotificationsMenuProps) {
                         </span>
                       )}
                       {event.agent !== null && (
-                        <span className="sc-feed-agent" title={event.agent}>
+                        <span
+                          className="sc-feed-agent"
+                          title={shownAgentName(event.agent, words.people.anAgent)}
+                        >
                           {" "}
-                          {words.feed.as(agentLabel(event.agent))}
+                          {words.feed.as(shownAgent(event.agent, words.people.anAgent))}
                         </span>
                       )}{" "}
                       {sentence}

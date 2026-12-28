@@ -1180,7 +1180,7 @@ export const en = {
         },
         {
           name: "Being erased",
-          says: "Ask an administrator of this console, who erases a member that was taken out. Their name, login, e-mail address, picture, sign-ins, tokens and settings go, and of an agent account its secrets and transcript. What they wrote stays, shown under “Removed member”.",
+          says: "Ask an administrator of this console, who erases a member that was taken out. Their name, login, e-mail address, picture, sign-ins, tokens, places in projects and teams, and settings go, and of an agent account its secrets, what it was told and its transcript. What the console itself wrote of them names nobody, and the agent they acted through is no longer named; a line that says only a login another member carries now is left. What they wrote stays, shown under “Removed member”. A text in which someone else named them stays as written, and what a plugin kept is the plugin's to remove. Not reached: the console's log, and the months of a transcript that were moved out of its database.",
         },
       ],
     },
@@ -2540,6 +2540,18 @@ export const en = {
     eraseAsk: (name: string) =>
       `Erase ${name}? This cannot be undone.\n\nGoes: their name, login, e-mail, picture, sign-ins, tokens and connections, and of an agent account its secrets and conversation records.\nStays: what they wrote, shown under “Removed member”.\n\nErasing keeps nobody out: the same account signing in again is a new member.`,
     removed: "Removed member",
+    /** In place of the name of the agent an erased member acted through, after "as" and "through". */
+    anAgent: "an agent",
+    /** What the page says once a member was erased, and of what is left how it stands. */
+    erased: {
+      done: "Erased. What they wrote stays, shown under “Removed member”.",
+      going: (id: string) =>
+        `Their conversation records are still being removed, and the console goes on by itself until none is left. The member's id: ${id}`,
+      monthsAway: (months: string) =>
+        `The conversation records of ${months} are no longer in this console's database and were not reached. Remove them where they are kept.`,
+      feedLeft:
+        "Another member carries the same login, so the lines of the activity that say that login without saying whose it is were left as written.",
+    },
     leftOrganization: "Left the organization",
     source: {
       organization: "Of the organization",

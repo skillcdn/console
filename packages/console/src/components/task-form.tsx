@@ -26,8 +26,8 @@ import {
   GoalStateBadge,
   PersonChip,
   PersonOption,
-  personName,
   StateBadge,
+  shownName,
 } from "./ui.js";
 
 // Writing a task, or changing one. The bounds are the package's, said before a request is made.
@@ -313,7 +313,7 @@ export function TaskForm(props: TaskFormProps) {
                 <Chip
                   key={person.id}
                   onRemove={() => change({ workerIds: workerIds.filter((id) => id !== person.id) })}
-                  removeLabel={`${words.common.remove}: ${personName(person)}`}
+                  removeLabel={`${words.common.remove}: ${shownName(person, words.people.removed)}`}
                 >
                   <PersonChip person={person} />
                 </Chip>

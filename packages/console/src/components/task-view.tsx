@@ -1,4 +1,4 @@
-import { agentLabel } from "../agent-name.js";
+import { shownAgent } from "../agent-name.js";
 import type {
   RestAnswerInput,
   RestCategory,
@@ -424,7 +424,7 @@ export function TaskView(props: TaskViewProps) {
             {task.agent !== null && (
               <div>
                 <dt>{words.task.writtenThrough}</dt>
-                <dd>{agentLabel(task.agent)}</dd>
+                <dd>{shownAgent(task.agent, words.people.anAgent)}</dd>
               </div>
             )}
             <div>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { MAX_SEARCH_LENGTH, type RestWorkBrief } from "../api.js";
+import { MAX_SEARCH_LENGTH, type RestWorkBrief, shownAgentName } from "../api.js";
 import { dateOf } from "../dates.js";
 import {
   DESK_ENDINGS,
@@ -110,11 +110,12 @@ function RunRow(props: {
   return (
     <li className="sc-task-row">
       <a className="sc-task-row-title" href={props.href}>
-        <span className="sc-card-number">#{run.taskNumber}</span> {title ?? run.agent}
+        <span className="sc-card-number">#{run.taskNumber}</span>{" "}
+        {title ?? shownAgentName(run.agent, words.people.anAgent)}
       </a>
       <span className="sc-task-row-project">
         <ProjectName project={project} />
-        {title !== undefined && <> · {run.agent}</>}
+        {title !== undefined && <> · {shownAgentName(run.agent, words.people.anAgent)}</>}
       </span>
       <span className="sc-task-row-meta">
         <RunStatusBadge status={run.status} />

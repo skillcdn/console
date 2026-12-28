@@ -1,11 +1,12 @@
 import { useState } from "react";
 import {
-  agentLabel,
   MAX_PACK_NOTE_OUTCOME_LENGTH,
   type RestPackNote,
   type RestPackNoteCloseInput,
   type RestPerson,
   type RestSkills,
+  shownAgent,
+  shownAgentName,
 } from "../api.js";
 import { useWords } from "../i18n/index.js";
 import { Badge, Button, Callout, EmptyState, PersonChip, Spinner, shownName, Time } from "./ui.js";
@@ -271,8 +272,11 @@ export function SkillNoteList(props: SkillNoteListProps) {
             {note.agent !== null && (
               <>
                 {" "}
-                <span className="sc-feed-agent" title={note.agent}>
-                  {all.feed.as(agentLabel(note.agent))}
+                <span
+                  className="sc-feed-agent"
+                  title={shownAgentName(note.agent, all.people.anAgent)}
+                >
+                  {all.feed.as(shownAgent(note.agent, all.people.anAgent))}
                 </span>
               </>
             )}
@@ -296,8 +300,11 @@ export function SkillNoteList(props: SkillNoteListProps) {
               {note.closedAgent !== null && (
                 <>
                   {" "}
-                  <span className="sc-feed-agent" title={note.closedAgent}>
-                    {all.feed.as(agentLabel(note.closedAgent))}
+                  <span
+                    className="sc-feed-agent"
+                    title={shownAgentName(note.closedAgent, all.people.anAgent)}
+                  >
+                    {all.feed.as(shownAgent(note.closedAgent, all.people.anAgent))}
                   </span>
                 </>
               )}

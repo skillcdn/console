@@ -25,6 +25,7 @@ import {
   type RestDecision,
   type RestDecisionInput,
   type RestDecisionPatch,
+  type RestErased,
   type RestEvent,
   type RestGoalInput,
   type RestHome,
@@ -96,6 +97,7 @@ import { NotificationSettings, NotificationsMenu } from "./components/notificati
 import { PackTokenWays } from "./components/pack-token.js";
 import { PAGE_SIZE, RECORD_PAGE_SIZE, restOf, ShowMore, useMoreWords } from "./components/paged.js";
 import {
+  ErasedNote,
   ListingForm,
   PeopleList,
   type PeopleListProps,
@@ -1820,7 +1822,7 @@ function ProjectPage(props: {
 
   if (route.name === "board") {
     const me = data.me?.person ?? undefined;
-    const shown = filterTasks(data.tasks, route.filter, me);
+    const shown = filterTasks(data.tasks, route.filter, me, words.people.removed);
     const toConnect =
       !archived &&
       connectsNoAgent({
@@ -1949,7 +1951,7 @@ function ProjectPage(props: {
     const now = today();
     const month = route.month ?? monthOf(now);
     const me = data.me?.person ?? undefined;
-    const shown = filterTasks(data.tasks, route.filter, me);
+    const shown = filterTasks(data.tasks, route.filter, me, words.people.removed);
     const open = shown.filter((task) => OPEN_TASK_STATES.includes(task.state));
     const overdue = open.filter((task) => task.dueOn !== null && task.dueOn < now).sort(byDue);
     const unscheduled = open.filter((task) => task.dueOn === null).sort(byDue);
@@ -4797,6 +4799,8 @@ function WorkspacePage(props: {
   const words = useWords();
   const { route, data, components, navigation, client, language, persona } = props;
   const [fresh, setFresh] = useState<RestTokenCreated | undefined>(undefined);
+  // What the last erasure answered (ADR-0352): the one place a page says how it stands.
+  const [erased, setErased] = useState<RestErased | undefined>(undefined);
   const { busy, error, act } = useAction();
   if (route.name === "plugin" && route.level === "workspace") {
     return (
@@ -4957,6 +4961,9 @@ function WorkspacePage(props: {
         <ListsShown data={data} lists={["people", "teams", "agents"]} />
         {narrowed && <p className="sc-lead">{words.people.narrowed}</p>}
         {error !== undefined && <Callout tone="danger">{error}</Callout>}
+        {erased !== undefined && !onTeams && (
+          <ErasedNote erased={erased} onDone={() => setErased(undefined)} />
+        )}
         {makingTeam && (
           <section
             className="sc-panel sc-panel-form sc-panel-form-lead"
@@ -5048,7 +5055,7 @@ function WorkspacePage(props: {
                 ? (person) => {
                     // What says who they were goes for good: asked first, by their name.
                     if (window.confirm(words.people.eraseAsk(personName(person)))) {
-                      void act(() => data.actions.erasePerson(person.id));
+                      void act(() => data.actions.erasePerson(person.id), setErased);
                     }
                   }
                 : undefined

@@ -1,6 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
-  agentLabel,
   MAX_BODY_LENGTH,
   MAX_NOTE_LENGTH,
   MAX_OPTION_LABEL_LENGTH,
@@ -10,6 +9,7 @@ import {
   type RestDecisionPatch,
   type RestPerson,
   type RestTask,
+  shownAgent,
 } from "../api.js";
 import { useWords } from "../i18n/index.js";
 import { DecidersField } from "./decision-form.js";
@@ -61,7 +61,7 @@ export interface DecisionCardProps {
 function answeredWord(words: ReturnType<typeof useWords>, agent: string | null) {
   return agent === null
     ? words.decisions.answeredBy
-    : words.decisions.answeredThrough(agentLabel(agent));
+    : words.decisions.answeredThrough(shownAgent(agent, words.people.anAgent));
 }
 
 /** The names of everyone a decision is addressed to, one after another. */
@@ -85,7 +85,7 @@ function Asked(props: { readonly decision: RestDecision; readonly day?: boolean 
       <PersonChip person={decision.raisedBy} />{" "}
       {decision.run === null
         ? words.decisions.asked
-        : words.decisions.askedThrough(agentLabel(decision.run.agent))}{" "}
+        : words.decisions.askedThrough(shownAgent(decision.run.agent, words.people.anAgent))}{" "}
       <Time iso={decision.createdAt} precision={props.day === true ? "day" : "minute"} />
       {addressed && (
         <span className="sc-decision-for">
@@ -367,7 +367,7 @@ function Outcome(props: {
                   {decision.outcomeAgent === null
                     ? words.decisions.wroteWhatFollowed
                     : words.decisions.wroteWhatFollowedThrough(
-                        agentLabel(decision.outcomeAgent),
+                        shownAgent(decision.outcomeAgent, words.people.anAgent),
                       )}{" "}
                   <Time iso={decision.outcomeAt} />
                 </p>

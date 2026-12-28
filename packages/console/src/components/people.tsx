@@ -6,6 +6,7 @@ import {
   type PersonStatus,
   type ProviderKey,
   type RestAgent,
+  type RestErased,
   type RestListing,
   type RestListingInput,
   type RestOrganization,
@@ -32,6 +33,7 @@ import {
   Avatar,
   Badge,
   Button,
+  Callout,
   Chip,
   cx,
   EmptyState,
@@ -192,6 +194,37 @@ function QuietField(props: {
         }
       }}
     />
+  );
+}
+
+/**
+ * What an erasure answered (ADR-0352), said where the member was listed: that it is done, and of
+ * what is left how it stands, which nothing else on the pages says once the member is on no
+ * list. The member is named by their id alone, since nothing else names them any more.
+ */
+export function ErasedNote(props: {
+  readonly erased: RestErased;
+  /** Called when whoever reads it has read it. */
+  readonly onDone: () => void;
+}) {
+  const words = useWords();
+  const said = words.people.erased;
+  const { erased } = props;
+  const left = erased.records === "going" || erased.monthsAway.length > 0 || erased.feedLeft;
+  return (
+    <Callout
+      tone={left ? "warning" : "info"}
+      title={said.done}
+      action={<Button onClick={props.onDone}>{words.common.done}</Button>}
+    >
+      {left ? (
+        <>
+          {erased.records === "going" && <p>{said.going(erased.person.id)}</p>}
+          {erased.monthsAway.length > 0 && <p>{said.monthsAway(erased.monthsAway.join(", "))}</p>}
+          {erased.feedLeft && <p>{said.feedLeft}</p>}
+        </>
+      ) : undefined}
+    </Callout>
   );
 }
 

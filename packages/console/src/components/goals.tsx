@@ -1,6 +1,5 @@
 import type { FormEvent, ReactNode } from "react";
 import {
-  agentLabel,
   GOAL_STATES,
   type GoalState,
   MAX_BODY_LENGTH,
@@ -10,6 +9,7 @@ import {
   type RestGoalInput,
   type RestGoalPatch,
   type RestTask,
+  shownAgent,
   TASK_STATES,
 } from "../api.js";
 import { formatDays, monthOf } from "../dates.js";
@@ -408,7 +408,9 @@ export function GoalView(props: GoalViewProps) {
             <dt>{roadmap.setBy}</dt>
             <dd>
               <PersonChip person={goal.createdBy} />{" "}
-              {goal.agent !== null && <>{roadmap.setThrough(agentLabel(goal.agent))} </>}
+              {goal.agent !== null && (
+                <>{roadmap.setThrough(shownAgent(goal.agent, words.people.anAgent))} </>
+              )}
               <Time iso={goal.createdAt} />
             </dd>
           </div>
