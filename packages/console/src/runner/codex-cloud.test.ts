@@ -4,7 +4,7 @@ import { KOREAN } from "../i18n/index.js";
 import { cloudArguments, createCodexCloudDriver } from "./codex-cloud.js";
 import type { DriverHost, Scratch } from "./registry.js";
 import { CLOUD_REFUSALS, type CloudTurn, codexCloud } from "./testing/codex-cloud.js";
-import type { DriverEvent, DriverMessage, StartOptions } from "./types.js";
+import type { DriverEvent, DriverMessage, DriverSession, StartOptions } from "./types.js";
 
 // The `codex-cloud` driver against a stand-in for `codex exec --cloud`
 // (`testing/codex-cloud.ts`): a call a turn, which the stand-in answers as the real command
@@ -852,6 +852,83 @@ describe("the codex-cloud driver", () => {
       await session.stop();
       await read;
       expect(count("outcome_unknown")).toBe(0);
+    });
+  });
+
+  describe("a call that names no thread", () => {
+    /** The stand-in's command, which never answers a call of a turn: it prints nothing and does not end. */
+    const silent = (world: World): DriverHost["spawn"] => {
+      return (command, args, options) => {
+        const child = world.spawn(command, args, options);
+        return args[0] === "exec" ? { ...child, end: () => undefined } : child;
+      };
+    };
+
+    it("is ended once the time a call is given to name one is over, and its message is the runner's again", async () => {
+      const world = codexCloud({ environments: [ENVIRONMENT] });
+      const { session, events, read, lines, count, calls } = started({
+        on: world,
+        host: { spawn: silent(world), timing: { openMs: 5 } },
+      });
+      await session.send(message("One."));
+      await read;
+      expect(calls()[0]?.child.killed).toEqual(["SIGTERM"]);
+      expect(lines()).toEqual(["turn_refused"]);
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          kind: "error",
+          text: expect.stringContaining("named no conversation in the time a call is given"),
+        }),
+      );
+      // Nothing was sent: no thread was printed, and the product asks for a turn on one alone.
+      expect(count("outcome_unknown")).toBe(0);
+      expect(events).toContainEqual({ type: "cannot_go_on", state: "failed", reason: "start" });
+      expect(events.at(-1)).toEqual({ type: "ended", how: "crashed" });
+    });
+
+    it.each([
+      ["an interrupt", (session: DriverSession) => session.interrupt()],
+      [
+        "a message to stop for",
+        (session: DriverSession) => session.send(message("Stop.", { priority: "now" })),
+      ],
+    ] as const)(
+      "is ended at %s, which is said, and its message is the runner's again",
+      async (_name, interrupts) => {
+        const world = codexCloud({ environments: [ENVIRONMENT] });
+        const { session, events, read, lines, count, calls } = started({
+          on: world,
+          host: { spawn: silent(world) },
+        });
+        await session.send(message("One."));
+        await until("the call", () => calls().length === 1);
+        await interrupts(session);
+        await read;
+        expect(calls()).toHaveLength(1);
+        expect(calls()[0]?.child.killed).toEqual(["SIGTERM"]);
+        expect(lines()).toEqual(["turn_refused"]);
+        expect(events).toContainEqual(
+          expect.objectContaining({
+            kind: "error",
+            text: expect.stringContaining(
+              "ended at an interrupt, before the product named a conversation",
+            ),
+          }),
+        );
+        expect(count("outcome_unknown")).toBe(0);
+        expect(events).toContainEqual({ type: "cannot_go_on", state: "failed", reason: "start" });
+      },
+    );
+
+    it("is not what a call is whose thread was named: a turn of any length is left to run", async () => {
+      const { world, session, calls, count } = started({ host: { timing: { openMs: 5 } } });
+      world.next({ holds: true });
+      await session.send(message("One."));
+      await until("the turn began", () => count("taken") === 1);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(calls()[0]?.child.killed).toEqual([]);
+      await session.interrupt();
+      expect(calls()[0]?.child.killed).toEqual([]);
     });
   });
 

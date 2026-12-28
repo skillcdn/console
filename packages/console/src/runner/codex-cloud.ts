@@ -91,6 +91,17 @@ const HOLD_AT_MOST_MS = 2 * 3_600_000;
 const END_MS = 2_000;
 /** How long a call is given to end by itself once it said its turn over, before it is ended. */
 const OVER_MS = 10_000;
+/**
+ * How long a call is given to name its thread. The real product named one 27 to 36 seconds
+ * after a call began: ten minutes is a provider that does not answer, and none that is slow.
+ * Nothing was sent by then, since the product prints the thread before it asks for a turn, so
+ * the call is ended and its message is the runner's again; without the bound a call that
+ * prints nothing and does not end holds every signal after it, for as long as the runner runs.
+ */
+const OPEN_MS = 10 * 60_000;
+/** Why a call was ended that named no thread yet, where someone interrupted: the words of the record. */
+const INTERRUPTED =
+  "The call was ended at an interrupt, before the product named a conversation: nothing was sent.";
 /** How many pictures one call is handed, and how many kinds the driver says it has no reading for. */
 const MAX_PICTURES = 8;
 const MAX_UNKNOWN = 8;
@@ -191,6 +202,7 @@ function sessionOf(
     readonly holdMs: readonly number[];
     readonly holdAtMostMs: number;
     readonly overMs: number;
+    readonly openMs: number;
   },
   options: StartOptions,
 ): DriverSession {
@@ -246,6 +258,8 @@ function sessionOf(
   /** The call under way, and whether the product said in it that a turn began. */
   let child: Child | undefined;
   let began = false;
+  /** Ends the call under way as one that named no thread, with why: nothing where it named one, or none is under way. */
+  let giveUp: ((why: string) => void) | undefined;
   /** Whether the session is over, and whether it was told to end. */
   let over = false;
   let stopping = false;
@@ -509,6 +523,24 @@ function sessionOf(
       return cannot(notStarted(error instanceof Error ? error.message : "", host.command), "start");
     }
     child = mine;
+    // A call that names no thread sent nothing, and is the driver's to end: once the time it
+    // is given for that is over, or at an interrupt. One that named its thread is left alone,
+    // whatever its turn takes.
+    let gaveUp: string | undefined;
+    const abandon = (why: string): void => {
+      if (gaveUp === undefined && !turn.opened && child === mine) {
+        gaveUp = why;
+        void endCall(mine);
+      }
+    };
+    giveUp = abandon;
+    void Promise.race([mine.exited, wait(host.openMs)]).then((how) => {
+      if (how === "timeout") {
+        abandon(
+          "The call named no conversation in the time a call is given for it, and was ended: nothing was sent.",
+        );
+      }
+    });
     // The words on its standard input, and nothing after them: the turn begins when it closes.
     await mine.write(messages.map((message) => message.text).join("\n\n")).catch(() => undefined);
     mine.end();
@@ -533,6 +565,7 @@ function sessionOf(
     const exit = await mine.exited;
     child = undefined;
     opening = undefined;
+    giveUp = undefined;
     lastTokens = turn.tokens;
     if (turn.done) {
       return "over";
@@ -586,6 +619,13 @@ function sessionOf(
       );
       end("crashed");
       return "ended";
+    }
+    if (gaveUp !== undefined && !turn.opened) {
+      // Ended here before it named a thread: nothing was sent, and the runner sends it again.
+      return cannot(
+        errorLine("turn_refused", withWhy("The product refused the turn.", gaveUp)),
+        "start",
+      );
     }
     if (exit.error !== undefined) {
       return cannot(notStarted(exit.error, host.command), "start");
@@ -705,6 +745,11 @@ function sessionOf(
         throw new Error("the session takes no more input");
       }
       waiting.push(message);
+      if (message.priority === "now") {
+        // A message to stop for, while a call names no thread yet: that call has sent nothing,
+        // and is ended as at an interrupt. What it carried and this message are the runner's again.
+        giveUp?.(INTERRUPTED);
+      }
       if (message.priority === "now" && child !== undefined && began && !goesOnSaid) {
         // Nothing here stops a turn there: said once, and the message is the next turn's.
         goesOnSaid = true;
@@ -721,6 +766,8 @@ function sessionOf(
       }
     },
     async interrupt() {
+      // A call that named no thread yet has sent nothing: it is ended, and the record says so.
+      giveUp?.(INTERRUPTED);
       if (child !== undefined && began && !goesOnSaid) {
         goesOnSaid = true;
         emit(
@@ -798,6 +845,7 @@ export function createCodexCloudDriver(host: DriverHost): Driver {
           holdMs: host.timing?.holdMs ?? HOLD_MS,
           holdAtMostMs: host.timing?.holdAtMostMs ?? HOLD_AT_MOST_MS,
           overMs: host.timing?.overMs ?? OVER_MS,
+          openMs: host.timing?.openMs ?? OPEN_MS,
         },
         options,
       );

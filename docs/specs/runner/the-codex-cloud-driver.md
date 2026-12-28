@@ -59,6 +59,11 @@ Read as the third, every signal of a desk whose `runner.json` names an environme
   The driver holds the message and tries again after 5, 10 and 20 seconds and then every 60, and says once on the record that it waits (`turn_waits`); what the runner hands it meanwhile joins the same message.
   After two hours it gives the message back to the runner, `failed` with `start`, whose own next try begins the wait again.
   The turn that is in the way may be one this session began, one a session before it lost sight of, or one a person began in the same thread.
+- **The call names no thread.**
+  A call that has printed no thread ten minutes after it began is ended, and is `The product refused the turn.` with why, `failed` with `start`: nothing was sent, and the runner tries again after its cool-down.
+  The real product named a thread 27 to 36 seconds after a call began; a call that prints nothing and does not end was not seen.
+  An interrupt, or a message to stop for, ends such a call the same way, which the record says: what the call carried, and that message, are handed over again after the cool-down.
+  A call that named its thread is left alone, whatever its turn takes.
 - **Nobody is signed in to the product**: `Sign in with ChatGPT and reopen Codex to use Cloud.`, exit code 1, is `failed` with `sign_in`, said with the product's words.
   So is what the `codex` driver reads as a sign-in that ran out, before a turn or as a turn's failure; that was not seen here.
 - **The usage limit**, read by the words every driver reads one by, before a turn or as a turn's failure, is `failed` with `usage_limit`: the driver forgets what waited, and the runner keeps it for the agent's return.
@@ -80,7 +85,7 @@ Read as the third, every signal of a desk whose `runner.json` names an environme
 - **`turn.failed`** after a turn began is said in the product's words, and the turn is over; a model the provider does not have fails a turn so.
 - **Anything else** the command prints is read by its shape and never run: a line or an item of a kind the driver has no reading for is said once ([ADR-0182](../../adr/runner.md)), a few kinds at the most, and an id that is no plain word is not kept.
 - **Nothing here stops a turn.**
-  The driver says `steer` false: a message sent during a turn is the next turn's, whatever its priority, and an interrupt ends nothing.
+  The driver says `steer` false: a message sent during a turn is the next turn's, whatever its priority, and an interrupt ends nothing but a call that named no thread yet ([above](#a-message-that-was-not-sent)).
   It says so once on the record (`turn_goes_on`).
 - **A session stopped in a turn** ends its call, asked first and by force two seconds after, and the turn goes on where the product works; the record says that the rest of it is not seen.
   Stopped with the thread open and no turn begun, it says `outcome_unknown`.

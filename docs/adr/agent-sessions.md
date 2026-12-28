@@ -107,11 +107,12 @@ Spec: [runner/a-desk-away.md](../specs/runner/a-desk-away.md), "A message the pr
 
 The driver `codex-cloud` runs the Codex binary, unmodified, on the runner's machine as `codex exec --cloud`: a session starts no process, and a message is one call, its words on the standard input, in an empty folder of the driver's own, which begins a thread or goes on with one and ends with the turn.
 It says `desk: "away"` (ADR-0381), stops no turn, and takes `cloud.environment` and `cloud.session` of `runner.json`, a word each; the session is where the conversation begins, and a reset begins a new thread.
-What the call had printed when it ended says what became of the message: after `turn.started` it was taken; with nothing printed it was not sent, since the product prints the thread before it asks for a turn; with the thread printed and no turn, nothing tells (ADR-0384).
-A message refused because a turn runs in the thread already is held and tried again, after 5, 10 and 20 seconds and then every minute, for two hours; a thread the provider keeps no more is begun anew, as under `codex`; a call that ends in a turn leaves the turn running, and the runner brings the agent back as after any cut.
-Why: the product's own command is the way in its maker keeps, signs itself in and leaves no credential of the provider's with the runner; and each of the three readings was seen with the real product, the command ended at that point.
+What the call had printed when it ended says what became of the message: after `turn.started` it was taken; with no thread printed it was not sent, since the product prints the thread before it asks for a turn; with the thread printed and no turn, nothing tells (ADR-0384).
+A message refused because a turn runs in the thread already is held and tried again, at 5, 10 and 20 seconds and then every minute, for two hours; a thread the provider keeps no more is begun anew;
+a call that names no thread in ten minutes, or is interrupted before, is ended, its message the runner's again; a call that ends in a turn leaves the turn running, and the runner brings the agent back as after any cut.
+Why: the product's own command is the way in its maker keeps, signs itself in and leaves no credential of the provider's with the runner; and each of the three readings was seen with the real product.
 Rejected: the provider's interface spoken to directly, a second client to keep and a credential to hold; reading the product's `outcome may be unknown` as the unknown case, which it says of a thread it never opened, and which would count every signal delivered under an environment named wrongly; a new thread for every failure to open one, which loses a conversation to a network that was away.
-Open: what the agent runs there is not printed, so the record holds what it says alone; a thread keeps its model while the page shows the one chosen; the words of a usage limit were not seen.
+Open: what the agent runs there is not printed, so the record holds what it says alone; the words of a usage limit were not seen.
 The driver ships outside what a version of 0.9 promises to keep.
 Spec: [runner/the-codex-cloud-driver.md](../specs/runner/the-codex-cloud-driver.md), "A call a turn".
 

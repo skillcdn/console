@@ -515,3 +515,41 @@ describe.concurrent("the model a thread was begun with, under the codex-cloud dr
     expect(two.saved.at(-1)?.begunWith).toBe("gpt-6-sol");
   });
 });
+
+// A call that prints nothing and does not end holds nothing up for ever (ADR-0382): an
+// interrupt ends it, which the record says, and what it was handed is the runner's again.
+describe.concurrent("a call that names no thread, under the codex-cloud driver", () => {
+  it("is ended at a supervisor's interrupt, said on the record, and its signal handed over again", async ({
+    setup,
+  }) => {
+    const world = codexCloud({ environments: [ENVIRONMENT] });
+    let silent = true;
+    const { driver, calls } = cloud(
+      {
+        // The first call of a turn is answered by nothing; the ones after as the command answers.
+        spawn: (command, args, options) => {
+          const child = world.spawn(command, args, options);
+          if (args[0] !== "exec" || !silent) {
+            return child;
+          }
+          silent = false;
+          return { ...child, end: () => undefined };
+        },
+      },
+      world,
+    );
+    const made = setup({ ships: driver, config: { driver: "codex-cloud" }, coolDownMs: 20 });
+    made.console.signal({ text: "Deploy it." });
+    await until("the call", () => calls().length === 1);
+    made.console.signal({ kind: "interrupt", text: "Stop." });
+    await until("the line", () =>
+      made.console.record().some((line) => line.includes("ended at an interrupt")),
+    );
+    expect(calls()[0]?.child.killed).toEqual(["SIGTERM"]);
+    expect(made.console.lines("outcome_unknown")).toEqual([]);
+    // Nothing was sent, so nothing is counted: both are handed over after the cool-down.
+    await until("both to be taken", () => made.saved.at(-1)?.delivered === 2);
+    expect(calls()[1]?.input).toContain("Deploy it.");
+    expect(calls()[1]?.input).toContain("Stop.");
+  });
+});

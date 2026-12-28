@@ -114,6 +114,8 @@ export interface DriverHost {
          * one was.
          */
         readonly reportMs?: readonly [number, number] | undefined;
+        /** How long a call is given to name the conversation it runs in. */
+        readonly openMs?: number | undefined;
       }
     | undefined;
 }
