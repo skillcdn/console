@@ -30,10 +30,11 @@ export const WORK_REST_CORES = 0.25;
 /**
  * How many processes a listing reads for each turn of its timer, every `WORK_EVERY_MS`, that
  * passes before the next between two looks (ADR-0349). A listing costs its machine about a
- * twentieth of a millisecond of one core for each process the system has to read for it, so
- * one of a machine with many is taken less often: the listings of an account take about a
- * hundredth of one core while the cores are at work, however many processes there are, and
- * those of the accounts on a machine never keep its cores from resting.
+ * twentieth of a millisecond of one core for each process the system has to read for it, as
+ * measured on Linux, so one of a machine with many is taken less often: the listings of an
+ * account take about a hundredth of one core while the cores are at work, however many
+ * processes there are, and those of the accounts on a machine never keep its cores from
+ * resting.
  */
 export const WORK_TURN_PROCESSES = 250;
 /** How far off a listing may say how long a process has run: it says so in whole seconds. */

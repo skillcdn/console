@@ -241,9 +241,9 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
   };
   /**
    * A listing between two looks, for the work alone: none while another is under way, none
-   * while the cores rest, which the runtime says with no program run, and none for as many
-   * turns as the last one read processes by the hundred, so that a machine of many is listed
-   * less often and never kept at work by its listings.
+   * while the cores rest, which the runtime says with no program run, and none for a turn of
+   * the timer for every `WORK_TURN_PROCESSES` the last one read beyond as many, so that a
+   * machine of many is listed less often and never kept at work by its listings.
    */
   const between = (): void => {
     const was = due;
