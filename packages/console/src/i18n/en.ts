@@ -362,6 +362,7 @@ export const en = {
     "token.expiry_at_most": "A token can't last that many days here.",
     "token.not_found": "The token was not found.",
     "session.not_found": "The session was not found.",
+    "sign_in.expired": "This sign-in is over. Go back to your workspace and sign in again.",
     "token.too_many": "You have as many tokens as you can hold. Remove one first.",
     "workspace.keeper_not_found": "Nobody who is in has that id: the skills are kept by a member.",
     "workspace.pack_connect_refused": "SkillCDN refused the connection.",

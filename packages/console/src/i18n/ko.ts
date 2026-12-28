@@ -312,6 +312,7 @@ export const ko: Messages = {
     "token.expiry_at_most": "이 콘솔에서는 토큰을 그렇게 오래 쓰도록 만들 수 없습니다.",
     "token.not_found": "토큰을 찾을 수 없습니다.",
     "session.not_found": "세션을 찾을 수 없습니다.",
+    "sign_in.expired": "끝난 로그인입니다. 워크스페이스로 돌아가 다시 로그인하세요.",
     "token.too_many": "만들 수 있는 토큰 수를 다 채웠습니다. 먼저 하나를 삭제하세요.",
     "workspace.keeper_not_found":
       "그 id의 구성원이 없습니다. 스킬 담당자는 구성원 가운데 한 명입니다.",

@@ -28,6 +28,7 @@ import { type AccessRefusal, type Membership, refusalOf } from "../auth/membersh
 import { configuresWorkspace, peopleNarrowedFor, personVisibleTo } from "../auth/policy.js";
 import type { Secrets } from "../auth/secrets.js";
 import type { CommandSession, SessionClient, Sessions } from "../auth/sessions.js";
+import { TICKET_ERROR_PARAM, TICKET_PARAM, type TicketLogin } from "../auth/ticket-login.js";
 import type { Tokens } from "../auth/tokens.js";
 import type { Database } from "../db/client.js";
 import { countWaitingDecisionsFor } from "../db/queries/decisions.js";
@@ -69,6 +70,11 @@ export interface AppAuth {
   readonly connections: Connections;
   /** Signing in, per provider the deployment has. */
   readonly logins: ReadonlyMap<ProviderKey, Login>;
+  /**
+   * Signing in at the front door of a deployment that holds several workspaces (ADR-0362), in
+   * place of every one of `logins`, which is then empty; nothing on a single console.
+   */
+  readonly throughFrontDoor: TicketLogin | undefined;
   /** The providers, as the pages offer them. */
   readonly providers: readonly RestProvider[];
   readonly membership: Membership;
@@ -576,7 +582,7 @@ export function registerAuth(app: Hono<AppEnv>, dependencies: AuthDependencies):
   if (auth === undefined) {
     return;
   }
-  const { origin, sessions, logins } = auth;
+  const { origin, sessions, logins, throughFrontDoor } = auth;
 
   const follow = (c: Context<AppEnv>, step: LoginStep): Response => {
     for (const cookie of step.cookies) {
@@ -604,10 +610,31 @@ export function registerAuth(app: Hono<AppEnv>, dependencies: AuthDependencies):
     return isProviderKey(key) ? logins.get(key) : undefined;
   };
 
+  /**
+   * How a sign-in through the provider the path names begins here: at the provider, or at the
+   * front door where this workspace is one of several (ADR-0362). Nothing for a provider nobody
+   * signs in through here.
+   */
+  const beginningOf = (
+    c: Context<AppEnv>,
+  ): ((returnTo: string | undefined) => LoginStep) | undefined => {
+    const key = c.req.param("provider");
+    if (!isProviderKey(key)) {
+      return undefined;
+    }
+    if (throughFrontDoor !== undefined) {
+      return throughFrontDoor.offers(key)
+        ? (returnTo) => throughFrontDoor.begin(key, returnTo)
+        : undefined;
+    }
+    const login = logins.get(key);
+    return login === undefined ? undefined : (returnTo) => login.begin(returnTo);
+  };
+
   // Signing in and out. Navigations, so they answer with redirects; nothing here is cached.
   app.get(LOGIN_PATTERN, (c) => {
-    const login = loginOf(c);
-    if (login === undefined) {
+    const begin = beginningOf(c);
+    if (begin === undefined) {
       return c.notFound();
     }
     const returnTo = c.req.query(RETURN_TO_PARAM);
@@ -616,8 +643,25 @@ export function registerAuth(app: Hono<AppEnv>, dependencies: AuthDependencies):
       c.header("cache-control", "no-store");
       return c.redirect(safeReturnTo(returnTo, origin), 302);
     }
-    return follow(c, login.begin(returnTo));
+    return follow(c, begin(returnTo));
   });
+
+  if (throughFrontDoor !== undefined) {
+    // Where the front door sends a browser back (ADR-0362). The ticket is in the address, which
+    // no log line carries, and what answers leaves nothing of it behind: a redirect that is not
+    // kept, to a page that is told nothing of where it was come from.
+    app.get(AUTH_ROUTES.ticket, async (c) => {
+      c.header("referrer-policy", "no-referrer");
+      return follow(
+        c,
+        await throughFrontDoor.redeem(
+          { ticket: c.req.query(TICKET_PARAM), error: c.req.query(TICKET_ERROR_PARAM) },
+          c.req.header("cookie"),
+          clientOf(c),
+        ),
+      );
+    });
+  }
 
   app.get(CALLBACK_PATTERN, async (c) => {
     const login = loginOf(c);

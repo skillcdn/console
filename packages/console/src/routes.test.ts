@@ -16,6 +16,7 @@ describe("routes", () => {
     );
     expect(AUTH_ROUTES.login("google")).toBe("/auth/google/login");
     expect(AUTH_ROUTES.callback("google")).toBe("/auth/google/callback");
+    expect(AUTH_ROUTES.ticket).toBe("/auth/ticket");
   });
 
   it("tells a page why a sign-in did not complete", () => {

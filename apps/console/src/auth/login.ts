@@ -2,10 +2,11 @@ import { randomBytes } from "node:crypto";
 import { AUTH_ROUTES, PROVIDER_KEYS, type SignInFailure, signInPath } from "@skillcdn/console/api";
 import * as z from "zod";
 import type { Database } from "../db/client.js";
-import { type PersonRecord, savePerson } from "../db/queries/people.js";
+import type { PersonRecord } from "../db/queries/people.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import { type IdentityProvider, ProviderError } from "../ports/identity-provider.js";
+import { admitAccount } from "./admission.js";
 import type { Membership } from "./membership.js";
 import { openJson, pkceChallenge, type Secrets, sameSecret, sealJson } from "./secrets.js";
 import { readCookie, type SessionClient, type Sessions, writeCookie } from "./sessions.js";
@@ -18,7 +19,7 @@ import { readCookie, type SessionClient, type Sessions, writeCookie } from "./se
 
 const LOGIN_COOKIE = "console_login";
 /** How long a person has to sign in at the provider before the attempt is forgotten. */
-const LOGIN_TTL_MS = 10 * 60_000;
+export const LOGIN_TTL_MS = 10 * 60_000;
 const MAX_RETURN_TO_LENGTH = 2048;
 
 const pendingSchema = z.object({
@@ -51,6 +52,26 @@ export function safeReturnTo(value: string | undefined, origin: string): string 
   // of another site, not a path of this one.
   const path = `${url.pathname}${url.search}`;
   return path.startsWith("//") ? "/" : path;
+}
+
+/**
+ * The cookie a sign-in in flight is remembered by, at an origin. Over TLS it carries the
+ * `__Host-` prefix, so that only this very host can have set it: a sign-in somebody else began
+ * cannot be planted in a browser from a neighbouring host and finished there. The prefix needs
+ * the whole origin as its path; without TLS, which is development, only the sign-in paths get
+ * the cookie.
+ */
+export function pendingCookie(secure: boolean): {
+  readonly name: string;
+  /** The Set-Cookie value that keeps `value` for so long; for no time at all, it forgets it. */
+  write(value: string, maxAgeSeconds: number): string;
+} {
+  const name = secure ? `__Host-${LOGIN_COOKIE}` : LOGIN_COOKIE;
+  return {
+    name,
+    write: (value, maxAgeSeconds) =>
+      writeCookie(name, value, { path: secure ? "/" : "/auth", maxAgeSeconds, secure }),
+  };
 }
 
 export interface LoginOptions {
@@ -87,22 +108,12 @@ export class Login {
     return `${this.#options.origin}${AUTH_ROUTES.callback(this.#options.provider.key)}`;
   }
 
-  /**
-   * Over TLS the cookie carries the `__Host-` prefix, so that only this very host can have set
-   * it: a sign-in somebody else began cannot be planted in a browser from a neighbouring host
-   * and finished there. The prefix needs the whole origin as its path; without TLS, which is
-   * development, only the sign-in paths get the cookie.
-   */
   get #cookieName(): string {
-    return this.#options.secure ? `__Host-${LOGIN_COOKIE}` : LOGIN_COOKIE;
+    return pendingCookie(this.#options.secure).name;
   }
 
   #cookie(value: string, maxAgeSeconds: number): string {
-    return writeCookie(this.#cookieName, value, {
-      path: this.#options.secure ? "/" : "/auth",
-      maxAgeSeconds,
-      secure: this.#options.secure,
-    });
+    return pendingCookie(this.#options.secure).write(value, maxAgeSeconds);
   }
 
   /** Sends the browser to the provider, remembering where it wanted to go afterwards. */
@@ -202,65 +213,13 @@ export class Login {
    * behind (ADR-0022).
    */
   async #signIn(code: string, verifier: string): Promise<PersonRecord | "refused"> {
-    const { database, provider, membership, clock, logger } = this.#options;
+    const { provider } = this.#options;
     const issued = await provider.exchangeCode({
       code,
       redirectUri: this.#redirectUri,
       codeVerifier: verifier,
     });
     const account = await provider.getAccount(issued.accessToken);
-    const workspaceId = await this.#options.workspaceId();
-    const admission = await membership.admit(database, workspaceId, provider.key, account);
-    if (admission === undefined) {
-      logger.info(
-        { login: account.login, provider: provider.key },
-        "a sign-in was refused: not a member",
-      );
-      return "refused";
-    }
-    // What a person is is the board's record, changed on the People page; the operator's grant
-    // of an administrator's role to a login nobody had signed in with (ADR-0244) is given in
-    // `savePerson`, at this first sign-in and once.
-    const saved = await savePerson(database, {
-      workspaceId,
-      host: provider.key,
-      account: {
-        hostAccountId: account.accountId,
-        login: account.login,
-        name: account.name,
-        avatarUrl: account.avatarUrl,
-        email: account.email,
-      },
-      source: admission.source,
-      listing: admission.listing,
-      // An agent account whose account the host never said (ADR-0126) is bound by its login
-      // where the organization read here vouched for that login at this very sign-in, and
-      // where no organization is read at this provider, since then nothing can vouch.
-      bindsByLogin:
-        !membership.readsOrganizationAt(provider.key) || admission.source === "organization",
-      now: clock.now(),
-    });
-    if (saved === "deactivated") {
-      logger.info(
-        { login: account.login, provider: provider.key },
-        "a sign-in was refused: deactivated",
-      );
-      return "refused";
-    }
-    if (saved === "another_account" || saved === "unconfirmed") {
-      logger.info(
-        { login: account.login, provider: provider.key },
-        saved === "another_account"
-          ? "a sign-in was refused: the login is an agent account's, bound to another account of the host"
-          : "a sign-in was refused: the login is an agent account's the host did not confirm, and the organization does not have it as a member",
-      );
-      return "refused";
-    }
-    const { person, joined } = saved;
-    logger.info(
-      { person: person.id, joined, source: admission.source, provider: provider.key },
-      "a person signed in",
-    );
-    return person;
+    return admitAccount(this.#options, provider.key, account);
   }
 }

@@ -402,6 +402,8 @@ describe("signing in", () => {
     expect(own.headers.get("location")).toContain("git.test");
     expect((await request(AUTH_ROUTES.login("google"))).status).toBe(404);
     expect((await request("/auth/other/login")).status).toBe(404);
+    // Where a deployment of several workspaces takes a ticket (ADR-0362), one console has nothing.
+    expect((await request(`${AUTH_ROUTES.ticket}?ticket=v1.AAAA`)).status).toBe(404);
   });
 });
 

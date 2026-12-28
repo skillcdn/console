@@ -33,7 +33,16 @@ export type SealPurpose =
    */
   | "workspace-database"
   /** A workspace's own secret, which seals what its database keeps, sealed in the control database the same way. */
-  | "workspace-secret";
+  | "workspace-secret"
+  /**
+   * What a sign-in to a workspace is remembered by in its browser while the browser is away at
+   * the front door (ADR-0362), under the workspace's own secret.
+   */
+  | "workspace-login"
+  /** What the front door remembers the same sign-in by while the browser is away at the provider, under the deployment's secret. */
+  | "front-door-login"
+  /** The ticket the front door proves a sign-in to a workspace with (ADR-0362), under the deployment's secret, good for a minute. */
+  | "workspace-ticket";
 
 const VERSION = "v1";
 const IV_BYTES = 12;

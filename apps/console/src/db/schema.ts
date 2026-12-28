@@ -1954,6 +1954,23 @@ export const connectRequests = pgTable(
 );
 
 /**
+ * The tickets a sign-in was proved to this workspace with, where the deployment holds several and
+ * people sign in at its front door (ADR-0362): the id of each ticket presented here, so that none
+ * is read twice, and when the ticket ends. Nothing of who signed in, and never the ticket. A row
+ * goes some time after its ticket's end, when a later one is presented.
+ */
+export const signInTickets = pgTable(
+  "sign_in_tickets",
+  {
+    /** The ticket's own id, drawn at random by the front door. */
+    id: uuid().primaryKey(),
+    expiresAt: instant().notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index("sign_in_tickets_expires_idx").on(table.expiresAt)],
+);
+
+/**
  * A project's pack asking to be connected at the deployment (ADR-0036): what the person was
  * shown, the code and the page, the secret the deployment handed the console to claim the token
  * with, sealed with the console's secret, who asked, and until when. One at a time per project;

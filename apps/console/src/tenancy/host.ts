@@ -49,3 +49,15 @@ export function workspaceHostOf(typed: string): string | undefined {
   const host = normalizeHost(typed);
   return host !== undefined && host === typed.toLowerCase() ? host : undefined;
 }
+
+/**
+ * The origin a workspace is served at: the deployment's own (`PUBLIC_URL`), at the host the
+ * workspace answers at. One reading for the workspace itself, which takes what changes
+ * something only from that origin, and for the front door, which sends a browser there with the
+ * proof of a sign-in (ADR-0362): were the two ever to differ, nobody would sign in.
+ */
+export function workspaceOriginOf(publicUrl: string, host: string): string {
+  const origin = new URL(publicUrl);
+  origin.hostname = host;
+  return origin.origin;
+}

@@ -14,6 +14,17 @@ Why: two workspaces in one process must share no connection, no cache and no tim
 Rejected: a workspace's id carried through one pool and every query, where each query is a place one workspace's rows can be read for another; a process a workspace, which keeps a process for a workspace nobody is using; a second composition for several workspaces beside the roles' own, which would drift from it.
 Spec: [runtime.md](../architecture/runtime.md), "Runtime: one image, several roles".
 
+## ADR-0362: People sign in to a workspace at the front door, proved by a ticket read once
+
+An identity provider knows one address to send people back to, the origin of `PUBLIC_URL`: the front door.
+A workspace asks no provider who a person is: it sends the browser to the front door with the hash of a value it keeps in that browser, and the front door runs the provider's flow, drops the provider's credential and sends the browser back with a ticket.
+The ticket says who signed in, for that workspace and in answer to that challenge, sealed under the deployment's secret, which no workspace holds, and good for a minute.
+The workspace spends it at its first reading, before anything else is asked of it, and signs in only the browser whose cookie answers the challenge.
+The front door decides nothing and remembers nobody: who is in a workspace is that workspace's listing.
+Why: a provider's app has one callback, and a workspace made tomorrow must not need the provider told; a ticket spent on arrival is of no use to whoever learns its address afterwards, the one who began the sign-in among them.
+Rejected: a callback address a workspace, registered one by one at the provider; a session cookie over a parent domain, which every workspace's pages would carry to the others; a ticket spent only once its browser is confirmed, which a sign-in begun by another could still use for the rest of its minute.
+Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deployment"; [deploy/README.md](../../deploy/README.md), "Several workspaces".
+
 ## ADR-0363: A deployment that holds several workspaces names a control database in place of its one database
 
 A deployment holds several workspaces where it names a control database in place of its one database, never beside it; without one it is a single console, configured and migrated as before.

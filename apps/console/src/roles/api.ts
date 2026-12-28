@@ -6,10 +6,9 @@ import { loadWebRoot, type WebRoot, WebRootError } from "@skillcdn/console/web";
 import type { Hono } from "hono";
 import { createContainerCredentials } from "../adapters/container-credentials.js";
 import { createDirectorySource } from "../adapters/directory-packs.js";
-import { createGitHubProvider } from "../adapters/github-login.js";
 import { createGitHubOrganization } from "../adapters/github-organization.js";
-import { createGoogleProvider } from "../adapters/google-login.js";
 import { createHttpsPictures } from "../adapters/https-pictures.js";
+import { identityProvidersOf } from "../adapters/identity-providers.js";
 import { createPgBlobStore } from "../adapters/pg-blob-store.js";
 import { createS3BlobStore } from "../adapters/s3-blob-store.js";
 import { createSkillCdnConnector, createSkillCdnSource } from "../adapters/skillcdn.js";
@@ -20,6 +19,7 @@ import { Login } from "../auth/login.js";
 import { Membership } from "../auth/membership.js";
 import { createSecrets } from "../auth/secrets.js";
 import { Sessions } from "../auth/sessions.js";
+import { type FrontDoorSignIn, TicketLogin } from "../auth/ticket-login.js";
 import { Tokens } from "../auth/tokens.js";
 import { type AuthConfig, type Config, ConfigError } from "../config/config.js";
 import { createDatabase, type Database } from "../db/client.js";
@@ -104,6 +104,12 @@ export interface ApiPorts {
   readonly database: Database;
   /** The identity providers people sign in through. Needed, with `auth` configured, for anyone to. */
   readonly providers?: readonly IdentityProvider[] | undefined;
+  /**
+   * The front door people sign in at, where the deployment holds several workspaces (ADR-0362).
+   * Given, this console asks no provider who a person is: `providers` is not read, and a
+   * sign-in goes to the front door and comes back with a ticket.
+   */
+  readonly frontDoor?: FrontDoorSignIn | undefined;
   /** The organization at the git host whose members are in (ADR-0022). Left out, none vouches. */
   readonly organization?: OrganizationDirectory | undefined;
   /** The Workspace's directory at Google, read where a Workspace domain is named (ADR-0242). Left out, it is not offered. */
@@ -202,8 +208,9 @@ export function createApi(
   // who they are. Everything that follows from it hangs off this one value: without it there
   // are no sessions, and the board is nobody's.
   let auth: AppAuth | undefined;
-  const providers = ports.providers ?? [];
-  if (config.auth !== undefined && providers.length > 0) {
+  const { frontDoor } = ports;
+  const providers = frontDoor === undefined ? (ports.providers ?? []) : [];
+  if (config.auth !== undefined && (providers.length > 0 || frontDoor !== undefined)) {
     const origin = config.auth.publicUrl;
     const secure = origin.startsWith("https://");
     const membership = new Membership({
@@ -211,8 +218,10 @@ export function createApi(
       organization: ports.organization,
       logger,
     });
-    if (membership.empty) {
-      // People are let in on the People page, and the first administrator by the operator.
+    if (membership.empty && frontDoor === undefined) {
+      // People are let in on the People page, and the first administrator by the operator. Not
+      // said where the deployment holds several workspaces: nothing is ever named there, and
+      // the first administrator is made with the workspace.
       logger.info(
         "no organization or Workspace domain is named: people are let in on the People page, and the first administrator with admin grant <login>",
       );
@@ -276,9 +285,24 @@ export function createApi(
           }),
         ]),
       ),
+      throughFrontDoor:
+        frontDoor === undefined
+          ? undefined
+          : new TicketLogin({
+              database,
+              workspaceId: async () => (await workspace()).id,
+              frontDoor,
+              membership,
+              sessions,
+              secrets,
+              clock,
+              logger,
+              origin,
+              secure,
+            }),
       // The sign-in page says under each button who gets in through it: the organization at the
       // git host, the Workspace domains, or only the logins an administrator listed.
-      providers: providers.map((provider) => ({
+      providers: (frontDoor?.providers ?? providers).map((provider) => ({
         key: provider.key,
         label: provider.label,
         admits: {
@@ -477,6 +501,13 @@ export interface ApiUnitShared {
   /** A loaded build of the default UI. Left out, the unit is API only. */
   readonly web?: WebRoot | undefined;
   /**
+   * The front door people sign in to this unit at, where the deployment holds several workspaces
+   * (ADR-0362): the one thing here made for a unit and not once, since it reads the tickets of
+   * its own workspace alone. Given, the unit asks no provider who a person is, whatever
+   * providers its configuration names.
+   */
+  readonly frontDoor?: FrontDoorSignIn | undefined;
+  /**
    * The previews of pictures (ADR-0287). Left out, the unit has a thread of its own and ends it
    * as it closes; one given is its maker's to close, after the units that draw with it.
    */
@@ -510,9 +541,10 @@ export interface ApiUnit {
 /**
  * Builds the unit of one database (ADR-0360): the pool, the files' store, the plugins where the
  * image carries some, the app with its feed, the listener on the database's channel, and the
- * worker's jobs where this process carries them. What differs between two units is in `config`
- * alone: the database's address and its pool, the secret, the origin, the workspace's name and
- * the bucket's prefix. One that cannot be built leaves nothing open.
+ * worker's jobs where this process carries them. What differs between two units is in `config`:
+ * the database's address and its pool, the secret, the origin, the workspace's name and the
+ * bucket's prefix; and, where people sign in at a front door, in the reading of its own tickets
+ * (`shared.frontDoor`). One that cannot be built leaves nothing open.
  */
 export async function buildApiUnit(
   config: Config,
@@ -534,7 +566,7 @@ export async function buildApiUnit(
     }
   };
   try {
-    return await wireApiUnit(config, logger, shared.web, database, previews, closePreviews);
+    return await wireApiUnit(config, logger, shared, database, previews, closePreviews);
   } catch (error) {
     // A unit that is not built holds nothing: the process goes on to build another without a
     // pool or a thread that nobody closes.
@@ -548,34 +580,15 @@ export async function buildApiUnit(
 async function wireApiUnit(
   config: Config,
   logger: Logger,
-  web: WebRoot | undefined,
+  { web, frontDoor }: ApiUnitShared,
   database: Database,
   previews: Previews,
   closePreviews: () => Promise<void>,
 ): Promise<ApiUnit> {
   const userAgent = `${APP_NAME}/${APP_VERSION}`;
-  const providers: IdentityProvider[] = [];
-  if (config.auth?.github !== undefined) {
-    providers.push(
-      createGitHubProvider({
-        webUrl: config.auth.github.webUrl,
-        apiUrl: config.auth.github.apiUrl,
-        clientId: config.auth.github.clientId,
-        clientSecret: config.auth.github.clientSecret,
-        userAgent,
-      }),
-    );
-  }
-  if (config.auth?.google !== undefined) {
-    providers.push(
-      createGoogleProvider({
-        clientId: config.auth.google.clientId,
-        clientSecret: config.auth.google.clientSecret,
-        domain: config.auth.google.domain,
-        userAgent,
-      }),
-    );
-  }
+  // A unit people sign in to at the front door asks no provider who they are (ADR-0362), and so
+  // holds no provider's credentials.
+  const providers = frontDoor === undefined ? identityProvidersOf(config.auth, userAgent) : [];
   const organization = organizationOf(config, userAgent);
   const blobs = await blobStoreOf(config, database, logger, userAgent);
   const plugins =
@@ -586,6 +599,7 @@ async function wireApiUnit(
   const { app, feed, readings } = createApi(config, {
     database,
     providers,
+    frontDoor,
     organization,
     workspaceDirectory: workspaceDirectoryOf(config, userAgent),
     clock: systemClock,
@@ -688,7 +702,7 @@ async function wireApiUnit(
 
   return {
     fetch: app.fetch,
-    signIn: providers.map((provider) => provider.key),
+    signIn: (frontDoor?.providers ?? providers).map((provider) => provider.key),
     drain() {
       shuttingDown = true;
       feed.close();

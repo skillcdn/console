@@ -157,6 +157,12 @@ export const AUTH_ROUTES = {
    * (ADR-0242); it comes back to Google's callback, the address registered for signing in.
    */
   directory: "/auth/google/directory",
+  /**
+   * Where a deployment that holds several workspaces sends a browser back to the workspace it
+   * signs in to, with the proof of who signed in, which is read once (ADR-0362). A single
+   * console has no such path.
+   */
+  ticket: "/auth/ticket",
 } as const;
 
 /** The parameter of the login route naming the page to come back to: a path of this origin. */

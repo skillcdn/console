@@ -1,0 +1,77 @@
+import type { ProviderKey } from "@skillcdn/console/api";
+import type { Database } from "../db/client.js";
+import { type PersonRecord, savePerson } from "../db/queries/people.js";
+import type { Logger } from "../logger.js";
+import type { Clock } from "../ports/clock.js";
+import type { ProviderAccount } from "../ports/identity-provider.js";
+import type { Membership } from "./membership.js";
+
+// What every sign-in ends in, however the console came to know who signs in: the provider asked
+// here, or a ticket of the front door's read (ADR-0362). Membership is decided here and not at
+// the provider.
+
+export interface AdmissionOptions {
+  readonly database: Database;
+  readonly workspaceId: () => Promise<string>;
+  readonly membership: Membership;
+  readonly clock: Clock;
+  readonly logger: Logger;
+}
+
+/**
+ * Lets the account a provider named in, and writes down who it is, or refuses it: someone nothing
+ * lets in, or someone deactivated, is `refused` and leaves nothing behind (ADR-0022).
+ */
+export async function admitAccount(
+  options: AdmissionOptions,
+  provider: ProviderKey,
+  account: ProviderAccount,
+): Promise<PersonRecord | "refused"> {
+  const { database, membership, clock, logger } = options;
+  const workspaceId = await options.workspaceId();
+  const admission = await membership.admit(database, workspaceId, provider, account);
+  if (admission === undefined) {
+    logger.info({ login: account.login, provider }, "a sign-in was refused: not a member");
+    return "refused";
+  }
+  // What a person is is the board's record, changed on the People page; the operator's grant
+  // of an administrator's role to a login nobody had signed in with (ADR-0244) is given in
+  // `savePerson`, at this first sign-in and once.
+  const saved = await savePerson(database, {
+    workspaceId,
+    host: provider,
+    account: {
+      hostAccountId: account.accountId,
+      login: account.login,
+      name: account.name,
+      avatarUrl: account.avatarUrl,
+      email: account.email,
+    },
+    source: admission.source,
+    listing: admission.listing,
+    // An agent account whose account the host never said (ADR-0126) is bound by its login
+    // where the organization read here vouched for that login at this very sign-in, and
+    // where no organization is read at this provider, since then nothing can vouch.
+    bindsByLogin: !membership.readsOrganizationAt(provider) || admission.source === "organization",
+    now: clock.now(),
+  });
+  if (saved === "deactivated") {
+    logger.info({ login: account.login, provider }, "a sign-in was refused: deactivated");
+    return "refused";
+  }
+  if (saved === "another_account" || saved === "unconfirmed") {
+    logger.info(
+      { login: account.login, provider },
+      saved === "another_account"
+        ? "a sign-in was refused: the login is an agent account's, bound to another account of the host"
+        : "a sign-in was refused: the login is an agent account's the host did not confirm, and the organization does not have it as a member",
+    );
+    return "refused";
+  }
+  const { person, joined } = saved;
+  logger.info(
+    { person: person.id, joined, source: admission.source, provider },
+    "a person signed in",
+  );
+  return person;
+}

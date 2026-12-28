@@ -116,7 +116,7 @@ src/
                  or a JPEG within bounds, shrinking, turning, writing again; KINDS, the one list
                  of decoders); picture-size.ts beside it reads a picture's size off its header
   auth/          signing in and what follows from it: secrets.ts (sealing, under the secret and
-                 read under the one before too, ADR-0127; token making and hashing), login.ts (the round trip to the git host), sessions.ts, connect.ts (an agent connecting with a code, ADR-0011), tokens.ts (the
+                 read under the one before too, ADR-0127; token making and hashing), login.ts (the round trip to the git host), ticket-login.ts (a workspace's sign-in at the front door of a deployment that holds several, ADR-0362), admission.ts (what either ends in: the account let in and written down, or refused), sessions.ts, connect.ts (an agent connecting with a code, ADR-0011), tokens.ts (the
                  tokens people make for their agents, scripts and consoles of their own, presented
                  as bearers), membership.ts (who may sign in, and whether a person is still in:
                  the domains and the organization the configuration names, the listings an
@@ -236,8 +236,10 @@ src/
                  back), check.ts and admin.ts (`admin workspace new | list | check`), roles.ts
                  (the image's roles over a control database), rollout.ts (`migrate` over every
                  workspace, ADR-0369), unit-config.ts (one workspace as a role reads a console),
-                 rotation.ts (the rotation of one workspace's own secret) and worker.ts (the
-                 jobs of the workspaces in use, and a pass over the quiet ones)
+                 rotation.ts (the rotation of one workspace's own secret), worker.ts (the
+                 jobs of the workspaces in use, and a pass over the quiet ones), front-door.ts
+                 (the origin of PUBLIC_URL: the provider's flow run once for every workspace,
+                 ADR-0362) and tickets.ts (the ticket it hands a workspace, sealed and opened)
   errors.ts      the base class of errors that cross a boundary, with their stable code
   version.ts     what the process calls itself
 web/             the default UI: one page that mounts the package's composition, built by Vite into
@@ -324,6 +326,10 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   `verify` and `admin list`, `grant` and `revoke` with the workspace named and refused without, and the operator's record without a login.
   `src/tenancy/worker.int.test.ts` runs the `worker` over three workspaces, reading what a job did from each one's own database: the awake one keeps its jobs, the quiet one gets its pass and no pool, the suspended one nothing;
   a notification wakes one at once and ten minutes of a clock the test moves put it back; one whose database is away keeps no other waiting; one behind the build's schema gets no job; and no session is left once it is closed.
+- `src/tenancy/front-door.int.test.ts` signs people in through the front door at two workspaces, each over a database provisioning made, with browsers that carry their cookies from hop to hop ([ADR-0362](../../docs/adr/workspaces.md)):
+  the refusals of a ticket sealed for another workspace, read before, presented without the cookie of the browser that asked, past its minute, and sealed with a workspace's own secret;
+  a workspace not served, a page to come back to that leaves the workspace, a provider's answer in another browser, a person not listed, the same person at both, the command's sign-in, and no ticket in any line logged.
+  `src/tenancy/tickets.test.ts` covers the ticket by itself, and `src/tenancy/front-door.test.ts` and `src/auth/ticket-login.test.ts` what a stranger's request costs each side: no query of any database, and one look in memory at most.
 - `src/db/control/control.int.test.ts` covers the control database ([ADR-0363](../../docs/adr/workspaces.md)): its own migrations and their lock, a board's database refused, the record no row of which is changed or removed, and the rotation of what it keeps sealed;
   `src/config/workspaces.test.ts` the configuration of the mode, one database or a control database and never both, and a single console read as before.
 - `src/roles/migrate.int.test.ts` covers the `migrate` role with a plugin in the image, and `src/roles/reseal.int.test.ts` a console while its secret is rotated ([ADR-0127](../../docs/adr/deploy.md)).
@@ -418,6 +424,7 @@ Every row that belongs to a board carries `workspace_id` and `project_id`, and e
 | `sessions` | Where a member is signed in: a browser, or the command signed in as the account itself ([ADR-0084](../../docs/adr/agent-accounts.md)), by `kind` (`browser`, `command`; checked), neither ever read as the other, and for a command's its `name`, what it called itself when it signed in. | unique `token_hash`; `person_id`; `expires_at` |
 | `tokens` | A token a person made for an agent, a script or a console of their own: `name` (what they call it), the SHA-256 of the secret (`token_hash`), never the secret; `expires_at`, which does not move, or is null for a token that does not expire; `last_used_at`, noted at most hourly. Removing a token is deleting its row. Rows go with their person (`on delete cascade`). | unique `token_hash`; `person_id`; `expires_at` |
 | `connect_requests` | An agent asking to connect ([ADR-0011](../../docs/adr/sign-in.md)). | unique `(workspace_id, code)`; unique `secret_hash`; `expires_at` |
+| `sign_in_tickets` | A ticket a sign-in at the front door was proved to this workspace with, where the deployment holds several ([ADR-0362](../../docs/adr/workspaces.md)): its `id` and when it ends, and nothing of who signed in. A row is what makes a ticket read once; it goes an hour after its ticket's end, when a later one is read. Empty on a single console. | primary key `id`; `expires_at` |
 | `categories` | A kind of work tasks are sorted into ([ADR-0019](../../docs/adr/board.md)), the workspace's own: `key` (what the command and the filters say; immutable), `name`, `color` (one of the package's names; checked). Seeded with the usual kinds when the workspace is made, and by the migration that brought them for the workspaces that existed. Removed only when no task is sorted into it. | unique `(workspace_id, key)` |
 | `goals` | A goal of a project's roadmap: `title`, `body` in Markdown, `state` (`planned`, `active`, `done`, `dropped`; checked), `starts_on` and `due_on`, the category it is sorted into or none (`category_id`), who set it (`created_by_id`) and the `agent` they set it through, or null ([ADR-0056](../../docs/adr/board.md)). Its progress is read from the tasks that name it, never kept. | `(project_id, state)` |
 | `tasks` | A unit of work in a project. | unique `(project_id, number)`; `(project_id, state)`; `(project_id, due_on)`; `(project_id, archived_at)`; `parent_id`; `goal_id`; `category_id` |

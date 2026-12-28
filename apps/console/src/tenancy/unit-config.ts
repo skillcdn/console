@@ -2,6 +2,7 @@ import type { Config, WorkspacesConfig } from "../config/config.js";
 import type { ControlDatabase } from "../db/control/client.js";
 import { getControlSchemaStatus } from "../db/control/migrate.js";
 import { findWorkspaceRow, type WorkspaceRow } from "../db/control/workspaces.js";
+import { workspaceOriginOf } from "./host.js";
 import { openWorkspaceKeys } from "./keys.js";
 
 // One workspace of a deployment that holds several, as a role of the image reads a console
@@ -32,9 +33,6 @@ export function workspaceConfigOf(
     return undefined;
   }
   const { control: _control, ...deployment } = config;
-  // Its own origin: the deployment's, at the host the workspace answers at.
-  const origin = new URL(config.auth.publicUrl);
-  origin.hostname = row.host;
   const bucket = config.blobs.bucket;
   return {
     ...deployment,
@@ -42,7 +40,8 @@ export function workspaceConfigOf(
     workspace: { name: row.name },
     auth: {
       ...config.auth,
-      publicUrl: origin.origin,
+      // Its own origin: the deployment's, at the host the workspace answers at.
+      publicUrl: workspaceOriginOf(config.auth.publicUrl, row.host),
       secret: keys.secret,
       previousSecret: keys.previousSecret,
     },
