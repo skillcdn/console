@@ -42,6 +42,17 @@ describe("what the server refused a statement with", () => {
     expect(written(refusal)).not.toMatch(/SCRAM|cw_0123456789abcdef/);
   });
 
+  it("claims no answer of a database that gave none: what the driver says of it is said alone", () => {
+    const refusal = refusalFrom(
+      "the workspace's role could not be given its schema",
+      new Error("timeout expired"),
+    );
+    expect(refusal.sqlState).toBeUndefined();
+    expect(refusal.message).toBe(
+      "the workspace's role could not be given its schema: timeout expired",
+    );
+  });
+
   it("hides what the server keeps of a password where the server's own words quote it, and keeps them short", () => {
     const driver = Object.assign(
       new Error(`syntax error at or near "'${VERIFIER}'" ${"and so on ".repeat(60)}`),

@@ -48,8 +48,10 @@ export class ClusterRefusal extends Error {
   readonly sqlState: string | undefined;
 
   constructor(doing: string, sqlState: string | undefined, words: string | undefined) {
+    // Words with no code are the driver's own, of a server it did not hear from in time.
+    const answered = `the database answered ${sqlState ?? "without a code"}`;
     super(
-      `${doing}: the database answered ${sqlState ?? "without a code"}${words === undefined ? "" : `, ${words}`}`,
+      `${doing}: ${words === undefined ? answered : sqlState === undefined ? words : `${answered}, ${words}`}`,
     );
     this.name = "ClusterRefusal";
     this.sqlState = sqlState;
@@ -435,7 +437,8 @@ async function openPublicSchema(
       connectionString: at.url,
       ssl: sslOf(at.ca),
       application_name: "console-admin",
-      connectionTimeoutMillis: 5000,
+      // An operator waits for it, and no request does.
+      connectionTimeoutMillis: 15_000,
       statement_timeout: 15_000,
       query_timeout: 20_000,
     });

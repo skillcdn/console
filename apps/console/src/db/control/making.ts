@@ -51,7 +51,8 @@ export async function holdMakingLock(
     connectionString,
     ssl: sslOf(options.ca),
     application_name: "console-admin",
-    connectionTimeoutMillis: 5000,
+    // An operator waits for it, and no request does.
+    connectionTimeoutMillis: 15_000,
     ...bounds,
   });
   // A connection the server ends while it waits says so at the next statement, not as a fatal event.
