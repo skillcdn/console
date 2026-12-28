@@ -51,6 +51,7 @@ A page of [the runner's specification](../runner.md), beside [A session's life](
   it takes none while all the cores together did less than a quarter of one core's work since its timer last fired, which the runtime says with no program run,
   and after a listing for which the system read more than 250 processes it lets its timer pass once for every 250 more, since a listing costs the machine by the processes read for it:
   measured on Linux, about 10 ms of one core where the machine has some fifty processes and 35 ms where it has five hundred and fifty, so about a hundredth of one core while the cores are at work and nothing while they rest.
+  A listing that does not read at all, as where the system's `ps` knows neither form or does not answer in its time, is taken for the longest that is read: the next is tried twenty turns of the timer later, and not at every turn.
   On a Mac the listing is of the account's own processes (`ps -U`), and the timer goes by their number: what a listing costs there was not measured.
   On Linux it is of every process of the machine, each with the account it runs under (`ps -e` with `ruid`), which the system reads for the account's own listing too:
   the account's own processes are what is said of it, their number, their memory and those that last; one under another account that a process of the account's started, or that such a one started in turn, as what `sudo` runs, is followed for its work alone; nothing is kept or said of any other.

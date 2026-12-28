@@ -718,6 +718,36 @@ describe("a look at the machine, by its system", () => {
     expect((await turns(cut)).at(-1)).toBe(0);
   });
 
+  it("lists seldom where no listing reads at all, and runs no program at every turn for it (ADR-0349)", async () => {
+    // A `ps` that knows neither form, as a small system's own, or one too slow to answer on
+    // a machine that is overloaded already: neither program says anything.
+    for (const [platform, programs] of [
+      ["linux", [WHOLE, OWN]],
+      ["darwin", [LISTING]],
+    ] as const) {
+      const machine = machineOf(platform, {});
+      const look = createLoadLook(machine.machine);
+      expect((await look()).load.account.processes).toBeNull();
+      const listings = (): string[] => machine.ran.filter((line) => / -o /.test(line));
+      expect(listings()).toEqual(programs);
+      // As many turns pass as after a listing that is longer than is read, the cores at work
+      // all along: nineteen, and the twentieth tries again.
+      const turns = Math.ceil(MAX_LISTING_LINES / WORK_TURN_PROCESSES) - 1;
+      expect(turns).toBe(19);
+      machine.ran.length = 0;
+      for (let fired = 1; fired <= turns; fired += 1) {
+        machine.tick(WORK_EVERY_MS, 80);
+        machine.timers[0]?.run();
+        await settled();
+        expect([fired, listings()]).toEqual([fired, []]);
+      }
+      machine.tick(WORK_EVERY_MS, 80);
+      machine.timers[0]?.run();
+      await settled();
+      expect(listings()).toEqual(programs);
+    }
+  });
+
   it("says nothing of the work of a stretch a look could not close, nor of the one after it", async () => {
     const said: Record<string, string> = { "/bin/ps": MAC };
     const mac = machineOf("darwin", said);

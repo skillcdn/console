@@ -254,9 +254,10 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
       return undefined;
     }
     const taken = await take(machine.uid, machine.now());
-    if (taken !== undefined) {
-      pause = Math.ceil(taken.read / WORK_TURN_PROCESSES) - 1;
-    }
+    // One that did not read at all costs what the longest does, and more where its program
+    // ran to the end of its time: a system whose `ps` knows neither form, or a machine too
+    // pressed to answer, is asked seldom and not at every turn.
+    pause = Math.ceil((taken?.read ?? MAX_LISTING_LINES) / WORK_TURN_PROCESSES) - 1;
     return taken;
   };
   const count = (seen: Taken): void => {

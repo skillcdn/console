@@ -10,7 +10,7 @@ A process that ends while a listing is taken is counted once, its parent still t
 No stretch between two listings counts for more than the machine's cores could do in it, so work that is only seen at its end, as under another account on a machine that hides other accounts' processes, never reads as more than that.
 On a Mac nothing says what ended children used: the time a process used after it was last listed is not counted, that of its last two seconds as a rule and of more where the listing before was longer ago, nor anything of one that began and ended between two listings, or of what runs under another account.
 On Windows nothing is said of an account's processes, as before.
-A listing costs the machine by the processes the system reads for it, about a twentieth of a millisecond of one core each as measured on Linux: after one of more than 250 processes the runner lets its timer pass once for every 250 more.
+A listing costs the machine by the processes the system reads for it, about a twentieth of a millisecond of one core each as measured on Linux: after one of more than 250 processes the runner lets its timer pass once for every 250 more, and after one that did not read at all, as where the system's `ps` knows neither form, for twenty turns.
 
 For a host of one's own: `LoadMachine` of `@skillcdn/console/runner` takes `every(ms, run)`, optional, which runs `run` again and again without keeping the process alive; a host that gives none has its account's work counted from look to look alone.
 Its `read` is asked for one file at a time on Linux, a few hundred in a listing: one that answers at once, as `readFileSync` does of the system's own files, costs the machine a fraction of one that hands each read to a thread.
