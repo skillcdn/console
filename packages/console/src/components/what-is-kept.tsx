@@ -49,7 +49,7 @@ export function WhatIsKept(props: WhatIsKeptProps) {
   const words = useWords().kept;
   const contact = props.contact ?? null;
   const policy = outsideHref(props.policyLink);
-  const { agent, time } = words;
+  const { agent, outside, time } = words;
   return (
     <>
       {props.signIn !== undefined && (
@@ -66,6 +66,7 @@ export function WhatIsKept(props: WhatIsKeptProps) {
         title={agent.title}
         rows={[
           agent.account,
+          agent.standing,
           agent.machine,
           agent.elsewhere,
           {
@@ -73,6 +74,20 @@ export function WhatIsKept(props: WhatIsKeptProps) {
             says: agent.transcript.says(TRANSCRIPT_READ_DAYS, TRANSCRIPT_CONSOLE_DAYS),
           },
           agent.secrets,
+        ]}
+      />
+      <Kept
+        title={outside.title}
+        rows={[
+          outside.who,
+          outside.kept,
+          outside.goes,
+          {
+            name: outside.readers.name,
+            says: outside.readers.says(TRANSCRIPT_READ_DAYS, TRANSCRIPT_CONSOLE_DAYS),
+          },
+          outside.time,
+          outside.removal,
         ]}
       />
       <Kept title={words.readers.title} rows={words.readers.rows} />

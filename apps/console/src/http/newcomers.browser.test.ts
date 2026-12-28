@@ -70,8 +70,8 @@ describe("what someone new meets", () => {
       true,
     );
     expect(await page.title()).toContain("What this console keeps");
-    // The console's five groups, and the installation's own under them.
-    expect(await page.locator("section.sc-panel").count()).toBe(6);
+    // The console's six groups, and the installation's own under them.
+    expect(await page.locator("section.sc-panel").count()).toBe(7);
     expect(await page.getByText("privacy@acme.example").count()).toBe(1);
     // Nobody is signed in: no page of the console's is offered beside it.
     expect(await page.locator(".sc-header").count()).toBe(0);
@@ -80,7 +80,7 @@ describe("what someone new meets", () => {
     // sign-in page, by the workspace's name, followed in place.
     await page.goto(`${console_.origin}/kept`);
     await title.waitFor();
-    expect(await page.locator("section.sc-panel").count()).toBe(6);
+    expect(await page.locator("section.sc-panel").count()).toBe(7);
     const on = page.locator(".sc-doc-crumbs a");
     expect(await on.count()).toBe(1);
     expect(await on.textContent()).toBe(`Sign in to ${workspace.name}`);
@@ -106,7 +106,7 @@ describe("what someone new meets", () => {
     const title = member.locator("h1.sc-page-title");
     await title.waitFor();
     expect(await title.textContent()).toBe("What this console keeps");
-    expect(await member.locator("section.sc-panel").count()).toBeGreaterThanOrEqual(5);
+    expect(await member.locator("section.sc-panel").count()).toBeGreaterThanOrEqual(6);
     // Signed in, the page stands in the console: its header over it, and no way to a sign-in.
     expect(await member.locator(".sc-header").count()).toBe(1);
     expect(await member.locator(".sc-doc-crumbs").count()).toBe(0);

@@ -90,9 +90,10 @@ Spec: [rest/workspace.md](../specs/rest/workspace.md), "`PATCH /api/v1/workspace
 
 ## ADR-0347: What the console keeps is said on a page anyone reads, in the console's own sentences
 
-`/kept` says what is stored of a person and of an agent account, who reads it, for how long and how it is removed: to whoever is asked to sign in, from the sign-in page before they do, and to every member, from their menu.
+`/kept` says what is stored of a person, of an agent account and of whoever writes to one at a messenger without being a member (ADR-0354), who reads it, for how long and how it is removed: to whoever is asked to sign in, from the sign-in page before they do, and to every member, from their menu.
 The sentences are the console's own, each of what the code does, in every language the pages speak, with the figures read from the constants the code keeps; what a deployment sets, how long a sign-in lasts or its log is kept, is said as set by whoever runs it.
-A test of the app lists every table of the console's schemas with the rows that say what it holds of a member, or with why it holds nothing of one, so that a table added later fails until a sentence covers it.
+A test of the app lists every table of the console's schemas with the rows that say what it holds of a member, or with why it holds nothing of one, and of the tables that keep facts of a member every column under its row, so that a table or such a column added later fails until a sentence covers it.
+That a row's words are true of what stands under it stays for a reader.
 Read before signing in, the page leads on to the sign-in page, by the workspace's name.
 An installation adds two things of its own on the workspace's settings, shown under them: whom to ask, in a line, and the `https` address of a policy of its own.
 Removal names what an administrator does, taking a member out and erasing one who is out (ADR-0352), and no command.

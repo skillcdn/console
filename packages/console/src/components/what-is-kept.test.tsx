@@ -13,14 +13,15 @@ describe("the page of what the console keeps (ADR-0347)", () => {
     for (const title of [
       words.person.title,
       words.agent.title,
+      words.outside.title,
       words.readers.title,
       words.time.title,
       words.removal.title,
     ]) {
       expect(html).toContain(`<h2 class="sc-section-title">${title}</h2>`);
     }
-    // Five groups and no more: the installation says nothing of its own here.
-    expect(count(html, '<section class="sc-panel"')).toBe(5);
+    // Six groups and no more: the installation says nothing of its own here.
+    expect(count(html, '<section class="sc-panel"')).toBe(6);
     expect(html).not.toContain(words.own.title);
     // How it is removed names what an administrator does, and no command.
     const text = textOf(html);
@@ -37,8 +38,9 @@ describe("the page of what the console keeps (ADR-0347)", () => {
     expect(text).toContain(`Your notifications are removed after ${NOTIFICATIONS_KEPT_DAYS} days.`);
     // No figure is written into a sentence of either language: each takes it as it is given.
     for (const pack of [ENGLISH, KOREAN]) {
-      const { agent, time } = pack.messages.kept;
+      const { agent, outside, time } = pack.messages.kept;
       expect(agent.transcript.says(3, 11)).toMatch(/3.*11/);
+      expect(outside.readers.says(3, 11)).toMatch(/3.*11/);
       expect(time.notifications.says(17)).toContain("17");
     }
   });
@@ -47,7 +49,7 @@ describe("the page of what the console keeps (ADR-0347)", () => {
     const html = drawn(
       <WhatIsKept contact="privacy@acme.example" policyLink="https://acme.example/privacy" />,
     );
-    expect(count(html, '<section class="sc-panel"')).toBe(6);
+    expect(count(html, '<section class="sc-panel"')).toBe(7);
     expect(html).toContain(`<h2 class="sc-section-title">${words.own.title}</h2>`);
     expect(html).toContain("<dt>Contact</dt><dd>privacy@acme.example</dd>");
     expect(html).toContain(
@@ -63,12 +65,25 @@ describe("the page of what the console keeps (ADR-0347)", () => {
 
   it("draws every row the pack has, each once under its name, in both languages", () => {
     for (const pack of [ENGLISH, KOREAN]) {
-      const { person, agent, readers, time, removal } = pack.messages.kept;
+      const { person, agent, outside, readers, time, removal } = pack.messages.kept;
       const names = [
         ...person.rows.map((row) => row.name),
-        ...[agent.account, agent.machine, agent.elsewhere, agent.transcript, agent.secrets].map(
-          (row) => row.name,
-        ),
+        ...[
+          agent.account,
+          agent.standing,
+          agent.machine,
+          agent.elsewhere,
+          agent.transcript,
+          agent.secrets,
+        ].map((row) => row.name),
+        ...[
+          outside.who,
+          outside.kept,
+          outside.goes,
+          outside.readers,
+          outside.time,
+          outside.removal,
+        ].map((row) => row.name),
         ...readers.rows.map((row) => row.name),
         ...[time.board, time.notifications, time.signIns, time.transcripts, time.log].map(
           (row) => row.name,
@@ -104,7 +119,7 @@ describe("the page of what the console keeps (ADR-0347)", () => {
     const korean = KOREAN.messages.kept;
     const html = drawnIn(KOREAN, <WhatIsKept contact="privacy@acme.example" />);
     expect(html).toContain(`<h1 class="sc-page-title">${korean.title}</h1>`);
-    expect(count(html, '<section class="sc-panel"')).toBe(6);
+    expect(count(html, '<section class="sc-panel"')).toBe(7);
     expect(korean.person.rows).toHaveLength(words.person.rows.length);
     expect(korean.readers.rows).toHaveLength(words.readers.rows.length);
     expect(korean.removal.rows).toHaveLength(words.removal.rows.length);
