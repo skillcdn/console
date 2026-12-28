@@ -7,9 +7,10 @@ import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import { type IdentityProvider, ProviderError } from "../ports/identity-provider.js";
 import { type AdmissionOptions, admitAccount } from "./admission.js";
+import { readCookie, writeCookie } from "./cookies.js";
 import type { Membership } from "./membership.js";
 import { openJson, pkceChallenge, type Secrets, sameSecret, sealJson } from "./secrets.js";
-import { readCookie, type SessionClient, type Sessions, writeCookie } from "./sessions.js";
+import type { SessionClient, Sessions } from "./sessions.js";
 
 // Signing in through an identity provider. The browser leaves for the provider with a cookie
 // that remembers what it left for, and comes back with a code; the code becomes the provider's

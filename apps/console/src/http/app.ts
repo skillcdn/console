@@ -1,4 +1,4 @@
-import type { ClientPolicy, RestError } from "@skillcdn/console/api";
+import type { ClientPolicy } from "@skillcdn/console/api";
 import type { WebRoot } from "@skillcdn/console/web";
 import { Hono } from "hono";
 import type { Database } from "../db/client.js";
@@ -12,7 +12,6 @@ import type { Clock } from "../ports/clock.js";
 import type { PackConnector } from "../ports/skill-source.js";
 import type { Previews } from "../previews/previews.js";
 import type { Quotas } from "../quotas.js";
-import type { RefusalCode } from "../refusals.js";
 import type { Skills } from "../skills.js";
 import { registerAgentHostingRest } from "./agent-hosting-rest.js";
 import { registerAgentInvitationsRest } from "./agent-invitations-rest.js";
@@ -26,14 +25,17 @@ import type { ClientAddressResolver } from "./client-address.js";
 import type { PlaceHeaders } from "./client-place.js";
 import { clientVersionGate, versionFactsOf } from "./client-version.js";
 import { type MemberReadings, registerDirectoryRest } from "./directory-rest.js";
+import { errorBody } from "./error-body.js";
 import type { LiveFeed } from "./live-feed.js";
 import { registerPackNotesRest } from "./pack-notes-rest.js";
 import type { PictureCache } from "./pictures.js";
 import { registerPluginsRest } from "./plugins-rest.js";
-import type { Problem } from "./problem.js";
 import { notingCredential, type Protection, protecting } from "./protection.js";
 import { type AppEnv, requestContext } from "./request-context.js";
 import { registerRest } from "./rest.js";
+
+// What a refusal is answered with, where every route here has long taken it from.
+export { errorBody } from "./error-body.js";
 
 export interface AppDependencies {
   readonly database: Database;
@@ -89,12 +91,6 @@ export interface AppDependencies {
     /** How long a read of a decision may wait for its answer before answering that it still waits. */
     readonly waitMs: number;
   };
-}
-
-/** What the console refuses with: the code, and the words, or the whole of what is wrong with what was sent. */
-export function errorBody(code: RefusalCode, said: string | Problem): RestError {
-  const { message, character } = typeof said === "string" ? { message: said } : said;
-  return { error: { code, message, ...(character === undefined ? {} : { character }) } };
 }
 
 /**

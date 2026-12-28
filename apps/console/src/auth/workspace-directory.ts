@@ -17,10 +17,10 @@ import {
   type DirectoryGrant,
   type WorkspaceDirectory,
 } from "../ports/workspace-directory.js";
+import { readCookie, writeCookie } from "./cookies.js";
 import type { LoginStep } from "./login.js";
 import { configuresWorkspace } from "./policy.js";
 import { openJson, pkceChallenge, type Secrets, sameSecret, sealJson } from "./secrets.js";
-import { readCookie, writeCookie } from "./sessions.js";
 
 // Connecting the Workspace's directory at Google (ADR-0242): an administrator of the console
 // sends their browser to Google's page, where an administrator of the Workspace, the same

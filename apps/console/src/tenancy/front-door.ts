@@ -4,9 +4,9 @@ import { type Context, Hono } from "hono";
 import * as z from "zod";
 import { identityProvidersOf } from "../adapters/identity-providers.js";
 import { systemClock } from "../adapters/system-clock.js";
+import { readCookie } from "../auth/cookies.js";
 import { LOGIN_TTL_MS, pendingCookie } from "../auth/login.js";
 import { createSecrets, openJson, pkceChallenge, sameSecret, sealJson } from "../auth/secrets.js";
-import { readCookie } from "../auth/sessions.js";
 import {
   CHALLENGE_PARAM,
   CHALLENGE_SHAPE,
@@ -17,8 +17,8 @@ import {
 } from "../auth/ticket-login.js";
 import type { WorkspacesConfig } from "../config/config.js";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
-import { errorBody } from "../http/app.js";
 import { createClientAddressResolver } from "../http/client-address.js";
+import { errorBody } from "../http/error-body.js";
 import { Protection, protecting } from "../http/protection.js";
 import { type AppEnv, requestContext } from "../http/request-context.js";
 import type { Logger } from "../logger.js";

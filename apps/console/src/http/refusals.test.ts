@@ -9,7 +9,7 @@ import { callsOf, nodesOf, sourcesIn } from "../testing/sources.js";
 // held here is that the two say the same.
 
 /** Where a body of the refusal's form is written by hand: the function itself, and a refusal in a plugin's own words, whose code no table has. */
-const BY_HAND = ["http/app.ts", "http/plugins-rest.ts"];
+const BY_HAND = ["http/error-body.ts", "http/plugins-rest.ts"];
 
 const sources = [...sourcesIn("http"), ...sourcesIn("tenancy")];
 /** Each refusal a route answers: the code as it is written, and the status beside it. */

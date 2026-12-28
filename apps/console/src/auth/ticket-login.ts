@@ -12,10 +12,11 @@ import { spendSignInTicket } from "../db/queries/sign-in-tickets.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import { type AdmissionOptions, admitAccount, admitKnownAccount } from "./admission.js";
+import { readCookie } from "./cookies.js";
 import { LOGIN_TTL_MS, type LoginStep, pendingCookie, safeReturnTo } from "./login.js";
 import type { Membership } from "./membership.js";
 import { openJson, pkceChallenge, type Secrets, sameSecret, sealJson } from "./secrets.js";
-import { readCookie, type SessionClient, type Sessions } from "./sessions.js";
+import type { SessionClient, Sessions } from "./sessions.js";
 
 // Signing in to a workspace of a deployment that holds several (ADR-0362). The identity provider
 // knows one address to send people back to, the front door's, so a workspace asks nobody who a
