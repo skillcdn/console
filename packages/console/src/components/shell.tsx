@@ -79,7 +79,10 @@ export function isPlainClick(event: {
   return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
 
-/** A page of a menu, by its name: followed in place for a plain click, and the menu closes. */
+/**
+ * A page of a menu, by its name: followed in place for a plain click, and the menu closes. One of
+ * another origin, a whole address, is the browser's to go to.
+ */
 function MenuLink(props: {
   readonly item: NavItem;
   readonly onFollow: (href: string) => void;
@@ -92,7 +95,7 @@ function MenuLink(props: {
       className={cx("sc-menu-link", props.className)}
       aria-current={item.current ? "page" : undefined}
       onClick={(event) => {
-        if (isPlainClick(event)) {
+        if (isPlainClick(event) && item.href.startsWith("/")) {
           event.preventDefault();
           props.onFollow(item.href);
         }

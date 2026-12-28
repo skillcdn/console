@@ -1,0 +1,164 @@
+import { describe, expect, it } from "vitest";
+import type { OperatorInvitation } from "../front-door.js";
+import { matchFrontPage } from "../front-pages.js";
+import { frontEn } from "../i18n/front-en.js";
+import { frontKo } from "../i18n/front-ko.js";
+import { KOREAN } from "../i18n/index.js";
+import { drawn, drawnIn, nothing } from "../testing/drawing.js";
+import { InvitationRows, InvitedForm, InviteForm, WorkspaceLinks } from "./front.js";
+import { MakingSteps, OperatorRecordRows } from "./operator.js";
+
+// The front door's pages for whoever is signed in to nothing, and the invitations an operator
+// makes (ADR-0368), drawn from their props.
+
+const NOW = "2031-05-01T08:00:00.000Z";
+const invitation: OperatorInvitation = {
+  id: "0193f2a0-0000-7000-8000-000000000001",
+  set: "default",
+  known: true,
+  login: null,
+  createdAt: NOW,
+  expiresAt: "2031-05-08T08:00:00.000Z",
+  standing: "open",
+  workspace: null,
+};
+
+describe("the pages of the front door", () => {
+  it("are found by their addresses, and nothing else is one", () => {
+    expect(matchFrontPage("/")).toEqual({ name: "root" });
+    expect(matchFrontPage("/workspaces")).toEqual({ name: "mine" });
+    expect(matchFrontPage("/new")).toEqual({ name: "invited" });
+    expect(matchFrontPage("/operator/invitations")).toEqual({ name: "invitations" });
+    for (const path of ["/workspaces/acme", "/new/code", "/operator/invitations/1", "/%", "/p/x"]) {
+      expect(matchFrontPage(path), path).toEqual({ name: "nothing" });
+    }
+  });
+});
+
+describe("somebody's workspaces", () => {
+  it("are links to each one's own address, by the name it gave itself, as text", () => {
+    const html = drawn(
+      <WorkspaceLinks
+        workspaces={[
+          {
+            name: "<b>Acme</b>",
+            host: "acme.console.example.com",
+            url: "https://acme.console.example.com",
+            suspended: false,
+          },
+          {
+            name: "Globex",
+            host: "globex.console.example.com",
+            url: "https://globex.console.example.com",
+            suspended: true,
+          },
+        ]}
+      />,
+    );
+    expect(html).toContain('href="https://acme.console.example.com">&lt;b&gt;Acme&lt;/b&gt;</a>');
+    expect(html.match(new RegExp(frontEn.mine.suspended, "g"))).toHaveLength(1);
+    expect(html.indexOf(frontEn.mine.suspended)).toBeGreaterThan(html.indexOf("Globex"));
+  });
+});
+
+describe("a workspace made by an invitation", () => {
+  it("asks for a name and a label, and for nothing of a set of limits or an administrator", () => {
+    const html = drawn(
+      <InvitedForm hostPattern="{label}.console.example.com" busy={false} onSubmit={nothing} />,
+    );
+    expect(html.match(/<input/g)).toHaveLength(2);
+    expect(html).toContain(frontEn.invited.labelHint);
+    expect(html).not.toContain("{label}");
+  });
+
+  it("says where a making stopped with what to do, and none of the server's words", () => {
+    const html = drawn(
+      <MakingSteps
+        making={{ step: "database", stopped: true }}
+        stopped={frontEn.invited.stopped}
+        goOn={<button type="button">go on</button>}
+      />,
+    );
+    expect(html).toContain(frontEn.invited.stopped);
+    expect(html).toContain("go on</button>");
+    expect(html).not.toContain(frontEn.one.making.stoppedBody);
+  });
+});
+
+describe("an operator's invitations", () => {
+  it("say whom each is for and how it stands, and offer to take back an open one alone", () => {
+    const items: OperatorInvitation[] = [
+      invitation,
+      { ...invitation, id: "2", login: "bob", set: "large", standing: "used", workspace: "north" },
+      { ...invitation, id: "3", set: "vast", known: false, standing: "revoked" },
+    ];
+    const rows = (
+      <InvitationRows
+        items={items}
+        hrefOf={(slug) => `/operator/w/${slug}`}
+        busy={false}
+        onTakeBack={nothing}
+      />
+    );
+    const html = drawn(rows);
+    expect(html.match(new RegExp(frontEn.invite.takeBack, "g"))).toHaveLength(1);
+    expect(html).toContain(frontEn.invite.only("bob"));
+    expect(html).toContain('href="/operator/w/north"');
+    expect(html).toContain(frontEn.one.limits.unknownSet("vast"));
+    const korean = drawnIn(KOREAN, rows);
+    expect(korean).toContain(frontKo.invite.only("bob"));
+    expect(korean).toContain(frontKo.invite.standing.revoked);
+  });
+
+  it("show the link of the one just made, once and to be copied", () => {
+    const url = "https://console.example.com/new?code=cns_w_made-up";
+    const html = drawn(
+      <InviteForm
+        sets={[{ name: "default", bounds: {} }]}
+        busy={false}
+        made={{ invitation, url }}
+        onSubmit={nothing}
+      />,
+    );
+    expect(html).toContain(`<pre class="sc-code">${url}</pre>`);
+    // One set is no choice.
+    expect(html).not.toContain("<select");
+    expect(
+      drawn(
+        <InviteForm
+          sets={[
+            { name: "default", bounds: {} },
+            { name: "large", bounds: {} },
+          ]}
+          busy={false}
+          onSubmit={nothing}
+        />,
+      ),
+    ).toContain("<select");
+  });
+
+  it("are in the record as who did what: a workspace somebody invited made is no operator's act", () => {
+    const html = drawn(
+      <OperatorRecordRows
+        acts={[
+          {
+            id: "1",
+            at: NOW,
+            act: "workspace new",
+            operator: null,
+            workspace: "north",
+            outcome: "done",
+            detail: [
+              { name: "invited", value: "true" },
+              { name: "host", value: "north.console.example.com" },
+            ],
+          },
+        ]}
+        hrefOf={(slug) => `/operator/w/${slug}`}
+      />,
+    );
+    expect(html).toContain(frontEn.record.byInvitation);
+    expect(html).not.toContain(frontEn.record.onServer);
+    expect(html).not.toContain("true");
+  });
+});

@@ -1,17 +1,27 @@
 import { ApiError } from "./client.js";
 import {
   FRONT_ROUTES,
+  type FrontInvitation,
   type FrontMe,
+  type FrontNewWorkspace,
+  type FrontWorkspaces,
+  frontInvitationSchema,
   frontMeSchema,
+  frontWorkspacesSchema,
   OPERATOR_ROUTES,
   type OperatorFigures,
+  type OperatorInvitations,
   type OperatorLimits,
+  type OperatorMadeInvitation,
+  type OperatorNewInvitation,
   type OperatorNewWorkspace,
   type OperatorOneWorkspace,
   type OperatorPart,
   type OperatorRecord,
   type OperatorWorkspaces,
   operatorFiguresSchema,
+  operatorInvitationsSchema,
+  operatorMadeInvitationSchema,
   operatorOneWorkspaceSchema,
   operatorRecordSchema,
   operatorWorkspacePath,
@@ -39,6 +49,17 @@ export interface FrontClientOptions {
 
 export interface FrontClient {
   me(signal?: AbortSignal): Promise<FrontMe>;
+  /** The workspaces of the account that is here (ADR-0368). */
+  mine(signal?: AbortSignal): Promise<FrontWorkspaces>;
+  /** What the code of an invitation opens; refused for one that opens nothing for the account that is here. */
+  invitation(code: string, signal?: AbortSignal): Promise<FrontInvitation>;
+  /** Begins the workspace an invitation makes, or goes on with one that stopped. */
+  makeMine(input: FrontNewWorkspace): Promise<FrontInvitation>;
+  /** Has the front door forget which account is here. */
+  leave(): Promise<void>;
+  invitations(signal?: AbortSignal): Promise<OperatorInvitations>;
+  invite(input: OperatorNewInvitation): Promise<OperatorMadeInvitation>;
+  takeBack(id: string): Promise<void>;
   signOut(): Promise<void>;
   workspaces(
     asked: { readonly words?: string | undefined; readonly from?: number | undefined },
@@ -61,11 +82,13 @@ export function createFrontClient(options: FrontClientOptions = {}): FrontClient
   const send = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
 
   const request = async <T>(
-    method: "GET" | "POST" | "PUT",
+    method: "GET" | "POST" | "PUT" | "DELETE",
     path: string,
     schema: Schema<T> | undefined,
     body?: unknown,
     signal?: AbortSignal,
+    /** Whether it asks for a change; a read that sends its question in a body asks for none. */
+    writes = method !== "GET",
   ): Promise<T> => {
     let response: Response;
     try {
@@ -86,7 +109,7 @@ export function createFrontClient(options: FrontClientOptions = {}): FrontClient
       throw new ApiError(0, "network", "The server could not be reached.");
     }
     const answer: unknown = await response.json().catch(() => undefined);
-    if (method !== "GET") {
+    if (writes) {
       options.wrote?.(path);
     }
     if (response.status === 401) {
@@ -132,6 +155,19 @@ export function createFrontClient(options: FrontClientOptions = {}): FrontClient
 
   return {
     me: (signal) => request("GET", FRONT_ROUTES.me, frontMeSchema, undefined, signal),
+    mine: (signal) =>
+      request("GET", FRONT_ROUTES.workspaces, frontWorkspacesSchema, undefined, signal),
+    invitation: (code, signal) =>
+      request("POST", FRONT_ROUTES.invitation, frontInvitationSchema, { code }, signal, false),
+    makeMine: (input) =>
+      request("POST", FRONT_ROUTES.invitedWorkspace, frontInvitationSchema, input),
+    leave: () => request("POST", FRONT_ROUTES.signOut, undefined),
+    invitations: (signal) =>
+      request("GET", OPERATOR_ROUTES.invitations, operatorInvitationsSchema, undefined, signal),
+    invite: (input) =>
+      request("POST", OPERATOR_ROUTES.invitations, operatorMadeInvitationSchema, input),
+    takeBack: (id) =>
+      request("DELETE", `${OPERATOR_ROUTES.invitations}/${encodeURIComponent(id)}`, undefined),
     signOut: () => request("POST", OPERATOR_ROUTES.signOut, undefined),
     workspaces: ({ words, from }, signal) =>
       request(

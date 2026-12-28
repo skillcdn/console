@@ -1,6 +1,16 @@
-import { type ReactNode, StrictMode, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  type ReactNode,
+  StrictMode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { RestPerson } from "./api.js";
+import { ApiError } from "./client.js";
+import { InvitationRows, InvitedForm, InviteForm, WorkspaceLinks } from "./components/front.js";
 import {
   LimitsForm,
   MakingSteps,
@@ -23,10 +33,16 @@ import { Button, Callout, EmptyState, LinkButton, Spinner } from "./components/u
 import { createFrontClient, type FrontClient } from "./front-client.js";
 import {
   FRONT_PAGES,
+  type FrontInvitation,
   type FrontMe,
+  type FrontNewWorkspace,
+  type FrontSignIn,
   frontLoginPath,
+  INVITATION_CODE,
+  INVITATION_PARAM,
   type OperatorAct,
   type OperatorFigures,
+  type OperatorMadeInvitation,
   type OperatorWorkspace,
 } from "./front-door.js";
 import { useFrontWords } from "./i18n/front.js";
@@ -64,8 +80,11 @@ export interface FrontDoorPagesConfig {
 
 type FrontRoute =
   | { readonly name: "root" }
+  | { readonly name: "mine" }
+  | { readonly name: "invited" }
   | { readonly name: "operator" }
   | { readonly name: "new" }
+  | { readonly name: "invitations" }
   | { readonly name: "record" }
   | { readonly name: "workspace"; readonly slug: string }
   | { readonly name: "nothing" };
@@ -76,8 +95,17 @@ export function matchFrontPage(pathname: string): FrontRoute {
   if (path === FRONT_PAGES.root) {
     return { name: "root" };
   }
+  if (path === FRONT_PAGES.workspaces) {
+    return { name: "mine" };
+  }
+  if (path === FRONT_PAGES.new) {
+    return { name: "invited" };
+  }
   if (path === FRONT_PAGES.operator) {
     return { name: "operator" };
+  }
+  if (path === FRONT_PAGES.operatorInvitations) {
+    return { name: "invitations" };
   }
   if (path === FRONT_PAGES.operatorNew) {
     return { name: "new" };
@@ -371,11 +399,18 @@ function WorkspacePage(props: OperatorPageProps & { readonly slug: string }) {
               {workspace.making !== null && (
                 <MakingSteps
                   making={workspace.making}
-                  goOnHref={`${FRONT_PAGES.operatorNew}?${new URLSearchParams({
-                    slug: workspace.slug,
-                    name: workspace.name,
-                    host: workspace.host,
-                  })}`}
+                  goOn={
+                    <LinkButton
+                      variant="primary"
+                      href={`${FRONT_PAGES.operatorNew}?${new URLSearchParams({
+                        slug: workspace.slug,
+                        name: workspace.name,
+                        host: workspace.host,
+                      })}`}
+                    >
+                      {words.making.goOn}
+                    </LinkButton>
+                  }
                 />
               )}
               <OperatorFacts workspace={workspace} />
@@ -507,16 +542,69 @@ function RecordPage(props: OperatorPageProps & { readonly search: string }) {
   );
 }
 
-/** Where an operator signs in: in place of each of their pages while nobody has. */
-function OperatorSignIn(props: {
+/** Who may make a workspace: the links an operator handed out, and the making of one. */
+function InvitationsPage(props: OperatorPageProps) {
+  const words = useFrontWords().invite;
+  const { client, keeper } = props;
+  const read = useCallback((signal: AbortSignal) => client.invitations(signal), [client]);
+  const list = useRead(keeper, read);
+  const making = useAction();
+  const taking = useAction();
+  const [made, setMade] = useState<OperatorMadeInvitation>();
+  return (
+    <>
+      <div className="sc-page-head">
+        <h1 className="sc-page-title">{words.title}</h1>
+      </div>
+      <p className="sc-lead">{words.lead}</p>
+      <Answered read={list}>
+        {({ items, sets, possible }) => (
+          <div className="sc-operator-panes">
+            {possible ? (
+              <InviteForm
+                key={made?.invitation.id}
+                sets={sets}
+                busy={making.busy}
+                error={making.error}
+                made={made}
+                onSubmit={(asked) => void making.act(() => client.invite(asked), setMade)}
+              />
+            ) : (
+              <Callout tone="warning" title={words.impossible.title}>
+                {words.impossible.body}
+              </Callout>
+            )}
+            <Pane title={words.list}>
+              {taking.error !== undefined && <Callout tone="danger">{taking.error}</Callout>}
+              <InvitationRows
+                items={items}
+                hrefOf={FRONT_PAGES.operatorWorkspace}
+                busy={taking.busy}
+                onTakeBack={(id) => void taking.act(() => client.takeBack(id))}
+              />
+            </Pane>
+          </div>
+        )}
+      </Answered>
+    </>
+  );
+}
+
+/** Where somebody says who they are: in place of a page that is theirs, while nobody has. */
+function SignInFirst(props: {
   readonly me: FrontMe;
   readonly brand: Brand | undefined;
   readonly search: string;
+  readonly title: string;
+  readonly lead: string;
+  readonly reason: FrontSignIn;
+  /** The invitation they came with, which they come back to. */
+  readonly code?: string | undefined;
 }) {
   const words = useFrontWords().signIn;
   const failure = signInFailureOf(props.search);
   return (
-    <SignInPane brand={props.brand} title={words.title} lead={words.lead}>
+    <SignInPane brand={props.brand} title={props.title} lead={props.lead}>
       {failure !== undefined && (
         <Callout tone={failure === "refused" ? "warning" : "info"}>
           {words.failure[failure]}
@@ -528,7 +616,7 @@ function OperatorSignIn(props: {
         <SignInWays
           ways={props.me.signIn.map(({ key, label }) => ({
             key,
-            href: frontLoginPath(key, "operator"),
+            href: frontLoginPath(key, props.reason, props.code),
             label: words.with(label),
             going: words.going(label),
           }))}
@@ -538,9 +626,129 @@ function OperatorSignIn(props: {
   );
 }
 
+/** What the pages of a visitor are given: the client, and who the provider said they are. */
+interface VisitorPageProps {
+  readonly client: FrontClient;
+  readonly keeper: Keeper;
+  readonly brand: Brand | undefined;
+  readonly login: string;
+  /** Has the front door forget them, to sign in with another account. */
+  readonly onLeave: () => void;
+}
+
+/** The workspaces of whoever is there, each a link to its own sign-in. */
+function MinePage(props: VisitorPageProps) {
+  const words = useFrontWords().mine;
+  const { client } = props;
+  const read = useCallback((signal: AbortSignal) => client.mine(signal), [client]);
+  const list = useRead(props.keeper, read);
+  return (
+    <SignInPane brand={props.brand} title={words.title} lead={words.as(props.login)}>
+      <Answered read={list}>
+        {({ workspaces }) =>
+          workspaces.length === 0 ? (
+            <EmptyState title={words.none.title} body={words.none.body} />
+          ) : (
+            <WorkspaceLinks workspaces={workspaces} />
+          )
+        }
+      </Answered>
+      <Button variant="ghost" onClick={props.onLeave}>
+        {words.another}
+      </Button>
+    </SignInPane>
+  );
+}
+
+/** The making of a workspace by an invitation: the form, the steps while it is made, and the way in once it is. */
+function InvitedPage(props: VisitorPageProps & { readonly code: string }) {
+  const front = useFrontWords();
+  const words = front.invited;
+  const { client, code, login } = props;
+  const read = useCallback(
+    (signal: AbortSignal) => client.invitation(code, signal),
+    [client, code],
+  );
+  const opened = useRead(props.keeper, read);
+  const { busy, error, act } = useAction();
+  const { again } = opened;
+  const making = opened.value?.workspace?.making ?? null;
+  const goesOn = making !== null && !making.stopped;
+  useEffect(() => {
+    if (!goesOn) {
+      return;
+    }
+    const looking = setInterval(again, MAKING_LOOK_MS);
+    return () => clearInterval(looking);
+  }, [goesOn, again]);
+  const make = (asked: Omit<FrontNewWorkspace, "code">) =>
+    void act(() => client.makeMine({ code, ...asked }));
+  const made = opened.value?.workspace ?? null;
+  if (saysGone(opened.failed) || made?.state === "deleting") {
+    return (
+      <SignInPane brand={props.brand} title={words.unknown.title} lead={words.unknown.body(login)}>
+        <Button onClick={props.onLeave}>{front.mine.another}</Button>
+      </SignInPane>
+    );
+  }
+  const formOf = (invitation: FrontInvitation): ReactNode => (
+    <section className="sc-panel sc-panel-form" aria-label={words.title}>
+      <h1 className="sc-page-title">{words.title}</h1>
+      <p className="sc-lead">{words.lead(login)}</p>
+      <InvitedForm hostPattern={invitation.hostPattern} busy={busy} error={error} onSubmit={make} />
+    </section>
+  );
+  return (
+    <Answered read={opened}>
+      {(invitation) =>
+        made === null ? (
+          formOf(invitation)
+        ) : made.making === null ? (
+          <SignInPane
+            brand={props.brand}
+            title={words.ready.title(made.name)}
+            lead={words.ready.body}
+          >
+            <p className="sc-note">{made.host}</p>
+            <LinkButton href={made.url} variant="primary">
+              {words.ready.open}
+            </LinkButton>
+          </SignInPane>
+        ) : (
+          <div className="sc-operator-panes">
+            <h1 className="sc-page-title">{made.name}</h1>
+            {error !== undefined && <Callout tone="danger">{error}</Callout>}
+            <MakingSteps
+              making={made.making}
+              stopped={words.stopped}
+              goOn={
+                <Button variant="primary" disabled={busy} onClick={() => make({})}>
+                  {front.one.making.goOn}
+                </Button>
+              }
+            />
+          </div>
+        )
+      }
+    </Answered>
+  );
+}
+
+/**
+ * What the address is where it is a workspace's that does not answer: the server shows this page
+ * there in place of its refusal, which the first read of the page then says. Nothing at the
+ * front door's own address, where that read is answered.
+ */
+function awayOf(failed: unknown): "nowhere" | "shortly" | undefined {
+  if (!(failed instanceof ApiError)) {
+    return undefined;
+  }
+  return failed.status === 404 ? "nowhere" : failed.status === 503 ? "shortly" : undefined;
+}
+
 /** What this address is, for whoever comes to it. */
 function RootPage(props: {
-  readonly me: FrontMe | undefined;
+  readonly me: FrontMe;
   readonly brand: Brand | undefined;
   readonly search: string;
 }) {
@@ -549,7 +757,10 @@ function RootPage(props: {
   return (
     <SignInPane brand={props.brand} title={words.root.title} lead={words.root.lead}>
       {failure !== undefined && <Callout>{words.signIn.failure[failure]}</Callout>}
-      {props.me?.operator !== undefined && props.me.operator !== null && (
+      <LinkButton href={FRONT_PAGES.workspaces} variant="primary">
+        {words.root.mine}
+      </LinkButton>
+      {props.me.operator !== null && (
         <LinkButton href={FRONT_PAGES.operator}>{words.root.operate}</LinkButton>
       )}
     </SignInPane>
@@ -563,6 +774,28 @@ interface Drawn {
   readonly keeper: Keeper;
   /** Told that a request was answered as nobody's: whoever was signed in is so no more. */
   readonly nobody: { told: () => void };
+}
+
+/** What the browser's tab says of a page beside the pages' own name. */
+function titleOf(route: FrontRoute, words: ReturnType<typeof useFrontWords>): string | undefined {
+  switch (route.name) {
+    case "mine":
+      return words.mine.title;
+    case "invited":
+      return words.invited.title;
+    case "new":
+      return words.make.title;
+    case "invitations":
+      return words.invite.title;
+    case "record":
+      return words.record.title;
+    case "workspace":
+      return route.slug;
+    case "nothing":
+      return words.nothingHere.title;
+    default:
+      return undefined;
+  }
 }
 
 function Pages(props: Drawn) {
@@ -582,12 +815,23 @@ function Pages(props: Drawn) {
     };
   }, [again, nobody]);
   const page = { client, keeper, go: navigation.go };
+  const visiting = {
+    client,
+    keeper,
+    brand,
+    onLeave: () => void client.leave().then(again, again),
+  };
   const operator = me.value?.operator ?? null;
   const nav: readonly NavItem[] = [
     {
       href: FRONT_PAGES.operator,
       label: words.tabs.workspaces,
-      current: route.name !== "record",
+      current: route.name !== "record" && route.name !== "invitations",
+    },
+    {
+      href: FRONT_PAGES.operatorInvitations,
+      label: words.tabs.invitations,
+      current: route.name === "invitations",
     },
     {
       href: FRONT_PAGES.operatorRecord,
@@ -595,16 +839,19 @@ function Pages(props: Drawn) {
       current: route.name === "record",
     },
   ];
-  const here =
-    route.name === "new"
-      ? words.make.title
-      : route.name === "record"
-        ? words.record.title
-        : route.name === "workspace"
-          ? route.slug
-          : route.name === "nothing"
-            ? words.nothingHere.title
-            : undefined;
+  const away = awayOf(me.failed);
+  // A workspace that could not be reached and now answers, with a page of its own or that it has
+  // nothing at this path, which is the front door's: the browser goes to it.
+  const waited = useRef(false);
+  const status = me.failed instanceof ApiError ? me.failed.status : undefined;
+  useEffect(() => {
+    if (status === 503) {
+      waited.current = true;
+    } else if (waited.current && (status === 200 || status === 404)) {
+      window.location.reload();
+    }
+  }, [status]);
+  const here = away === undefined ? titleOf(route, words) : words.away[away].title;
   const tab = tabTitle([here, words.title]);
   useEffect(() => {
     document.title = tab;
@@ -612,16 +859,16 @@ function Pages(props: Drawn) {
   const address = `${location.pathname}${location.search}`;
 
   let content: ReactNode;
-  if (route.name === "nothing") {
+  if (away !== undefined) {
     content = (
       <Ground>
-        <EmptyState title={words.nothingHere.title} body={words.nothingHere.body} />
-      </Ground>
-    );
-  } else if (route.name === "root") {
-    content = (
-      <Ground>
-        <RootPage me={me.value} brand={brand} search={location.search} />
+        <EmptyState
+          title={words.away[away].title}
+          body={words.away[away].body}
+          action={
+            away === "shortly" ? <Button onClick={again}>{common.tryAgain}</Button> : undefined
+          }
+        />
       </Ground>
     );
   } else if (me.value === undefined) {
@@ -638,10 +885,62 @@ function Pages(props: Drawn) {
         )}
       </Ground>
     );
+  } else if (route.name === "nothing") {
+    content = (
+      <Ground>
+        <EmptyState title={words.nothingHere.title} body={words.nothingHere.body} />
+      </Ground>
+    );
+  } else if (route.name === "root") {
+    content = (
+      <Ground>
+        <RootPage me={me.value} brand={brand} search={location.search} />
+      </Ground>
+    );
+  } else if (route.name === "mine" || route.name === "invited") {
+    const code = new URLSearchParams(location.search).get(INVITATION_PARAM) ?? "";
+    const { visitor } = me.value;
+    content = (
+      <Ground>
+        {route.name === "invited" && !INVITATION_CODE.test(code) ? (
+          <EmptyState title={words.invited.noCode.title} body={words.invited.noCode.body} />
+        ) : visitor === null ? (
+          <SignInFirst
+            me={me.value}
+            brand={brand}
+            search={location.search}
+            {...(route.name === "mine"
+              ? { title: words.mine.title, lead: words.mine.signIn, reason: "workspaces" as const }
+              : {
+                  title: words.invited.title,
+                  lead: words.invited.signIn,
+                  reason: "invitation" as const,
+                  code,
+                })}
+          />
+        ) : route.name === "mine" ? (
+          <MinePage key={visitor.login} {...visiting} login={visitor.login} />
+        ) : (
+          <InvitedPage
+            key={`${visitor.login} ${code}`}
+            {...visiting}
+            login={visitor.login}
+            code={code}
+          />
+        )}
+      </Ground>
+    );
   } else if (operator === null) {
     content = (
       <Ground>
-        <OperatorSignIn me={me.value} brand={brand} search={location.search} />
+        <SignInFirst
+          me={me.value}
+          brand={brand}
+          search={location.search}
+          title={words.signIn.title}
+          lead={words.signIn.lead}
+          reason="operator"
+        />
       </Ground>
     );
   } else {
@@ -659,6 +958,8 @@ function Pages(props: Drawn) {
             <WorkspacesPage {...page} search={location.search} />
           ) : route.name === "new" ? (
             <NewWorkspacePage key={location.search} {...page} search={location.search} />
+          ) : route.name === "invitations" ? (
+            <InvitationsPage {...page} />
           ) : route.name === "record" ? (
             <RecordPage key={location.search} {...page} search={location.search} />
           ) : (

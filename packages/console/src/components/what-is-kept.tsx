@@ -16,6 +16,8 @@ export interface WhatIsKeptProps {
   readonly contact?: string | null | undefined;
   /** The address of the installation's own policy, shown as a link where it is one over `https`. */
   readonly policyLink?: string | null | undefined;
+  /** Whether the workspace is one of several an operator looks after (ADR-0368): what they see of it is said then. */
+  readonly operated?: boolean | undefined;
   /**
    * The way on for whoever reads the page before signing in: the address of the sign-in page and
    * the workspace's name, drawn as a link above the title. Left out for a member, whose pages
@@ -93,6 +95,7 @@ export function WhatIsKept(props: WhatIsKeptProps) {
         ]}
       />
       <Kept title={words.readers.title} rows={words.readers.rows} />
+      {props.operated === true && <Kept title={words.operated.title} rows={words.operated.rows} />}
       <Kept
         title={time.title}
         rows={[

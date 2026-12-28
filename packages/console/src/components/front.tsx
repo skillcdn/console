@@ -1,0 +1,255 @@
+import { type FormEvent, useState } from "react";
+import {
+  type FrontNewWorkspace,
+  type FrontWorkspaces,
+  type OperatorInvitation,
+  type OperatorInvitations,
+  type OperatorMadeInvitation,
+  type OperatorNewInvitation,
+  WORKSPACE_INVITATION_DAYS,
+  WORKSPACE_INVITATION_DAYS_AT_MOST,
+} from "../front-door.js";
+import { useFrontWords } from "../i18n/front.js";
+import { MAX_LOGIN_LENGTH } from "../limits.js";
+import { Field, wrongSoFar } from "./field.js";
+import { FormEnd, isShortName, Pane, slugOf } from "./operator.js";
+import { Badge, Button, Callout, CopyButton, Time } from "./ui.js";
+
+// What the front door shows whoever is signed in to nothing there (ADR-0368): the workspaces of
+// their account, and the form of the one an invitation makes; and, for an operator, the making
+// of such an invitation. Takes its data as props and nothing from the network.
+
+/** The workspaces of whoever is there, each a link to where one signs in to it. */
+export function WorkspaceLinks(props: { readonly workspaces: FrontWorkspaces["workspaces"] }) {
+  const words = useFrontWords().mine;
+  return (
+    <ul className="sc-task-rows" aria-label={words.title}>
+      {props.workspaces.map((workspace) => (
+        <li key={workspace.host} className="sc-task-row">
+          <a className="sc-task-row-title" href={workspace.url}>
+            {workspace.name}
+          </a>
+          <span className="sc-task-row-project">{workspace.host}</span>
+          {workspace.suspended && (
+            <span className="sc-task-row-meta">
+              <Badge tone="warning">{words.suspended}</Badge>
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What somebody invited to make a workspace says of it: its name, and the label its address is made of. */
+export function InvitedForm(props: {
+  /** What an address is made of, with `{label}` in it. */
+  readonly hostPattern: string;
+  readonly busy: boolean;
+  readonly error?: string | undefined;
+  readonly onSubmit: (asked: Pick<FrontNewWorkspace, "name" | "label">) => void;
+}) {
+  const words = useFrontWords().invited;
+  const [name, setName] = useState("");
+  const [typed, setTyped] = useState<string>();
+  const [typing, setTyping] = useState(false);
+  const label = typed ?? slugOf(name);
+  const good = isShortName(label);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (good && name.trim() !== "") {
+      props.onSubmit({ name: name.trim(), label });
+    }
+  };
+  return (
+    <form className="sc-form" aria-label={words.title} onSubmit={submit}>
+      <Field label={words.name} problem={undefined} hint={words.nameHint}>
+        {(field) => (
+          <input
+            {...field}
+            className="sc-input"
+            value={name}
+            maxLength={100}
+            autoComplete="off"
+            required
+            onChange={(event) => setName(event.target.value)}
+          />
+        )}
+      </Field>
+      <Field
+        label={words.label}
+        problem={wrongSoFar(label, isShortName, typing) ? words.labelWrong : undefined}
+        hint={
+          good ? words.labelMakes(props.hostPattern.replace("{label}", label)) : words.labelHint
+        }
+      >
+        {(field) => (
+          <input
+            {...field}
+            className="sc-input"
+            value={label}
+            maxLength={40}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+            onFocus={() => setTyping(true)}
+            onBlur={() => setTyping(false)}
+            onChange={(event) => setTyped(event.target.value.toLowerCase())}
+          />
+        )}
+      </Field>
+      <FormEnd busy={props.busy} error={props.error} submit={words.submit} />
+    </form>
+  );
+}
+
+/** What an operator says of an invitation: the limits its workspace gets, whom it is for, and how long it is open. */
+export function InviteForm(props: {
+  readonly sets: OperatorInvitations["sets"];
+  readonly busy: boolean;
+  readonly error?: string | undefined;
+  /** The one just made, whose link is shown this once. */
+  readonly made?: OperatorMadeInvitation | undefined;
+  readonly onSubmit: (asked: OperatorNewInvitation) => void;
+}) {
+  const front = useFrontWords();
+  const words = front.invite;
+  const { limits } = front.one;
+  const [set, setSet] = useState("default");
+  const [login, setLogin] = useState("");
+  const [days, setDays] = useState(String(WORKSPACE_INVITATION_DAYS));
+  const asked = /^\d{1,3}$/.test(days.trim()) ? Number(days) : 0;
+  const good = asked >= 1 && asked <= WORKSPACE_INVITATION_DAYS_AT_MOST;
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (good) {
+      props.onSubmit({
+        set,
+        days: asked,
+        ...(login.trim() === "" ? {} : { login: login.trim() }),
+      });
+    }
+  };
+  return (
+    <Pane title={words.new}>
+      {props.made !== undefined && (
+        <Callout title={words.made.title}>
+          <p>{words.made.body}</p>
+          <div className="sc-copyable">
+            <pre className="sc-code">{props.made.url}</pre>
+            <CopyButton key={props.made.url} text={props.made.url} size="sm" />
+          </div>
+        </Callout>
+      )}
+      <form className="sc-form" aria-label={words.new} onSubmit={submit}>
+        {props.sets.length > 1 && (
+          <Field label={limits.set} problem={undefined} hint={limits.setHint}>
+            {(field) => (
+              <select
+                {...field}
+                className="sc-input"
+                value={set}
+                onChange={(event) => setSet(event.target.value)}
+              >
+                {props.sets.map(({ name }) => (
+                  <option key={name} value={name}>
+                    {name === "default" ? limits.setDefault : name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        )}
+        <Field label={words.login} problem={undefined} hint={words.loginHint}>
+          {(field) => (
+            <input
+              {...field}
+              className="sc-input"
+              value={login}
+              maxLength={MAX_LOGIN_LENGTH}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              onChange={(event) => setLogin(event.target.value)}
+            />
+          )}
+        </Field>
+        <Field
+          label={words.days}
+          problem={
+            good || days === "" ? undefined : words.daysWrong(WORKSPACE_INVITATION_DAYS_AT_MOST)
+          }
+        >
+          {(field) => (
+            <input
+              {...field}
+              className="sc-input"
+              inputMode="numeric"
+              autoComplete="off"
+              value={days}
+              required
+              onChange={(event) => setDays(event.target.value)}
+            />
+          )}
+        </Field>
+        <FormEnd busy={props.busy} error={props.error} submit={words.submit} />
+      </form>
+    </Pane>
+  );
+}
+
+const TONE_OF = {
+  open: "accent",
+  begun: "accent",
+  used: "neutral",
+  over: "neutral",
+  revoked: "neutral",
+} as const satisfies Record<OperatorInvitation["standing"], string>;
+
+/** The invitations of a deployment, the newest first: whom each is for, how it stands, and the workspace it made. */
+export function InvitationRows(props: {
+  readonly items: readonly OperatorInvitation[];
+  readonly hrefOf: (slug: string) => string;
+  readonly busy: boolean;
+  readonly onTakeBack: (id: string) => void;
+}) {
+  const front = useFrontWords();
+  const words = front.invite;
+  if (props.items.length === 0) {
+    return <p className="sc-muted">{words.none}</p>;
+  }
+  return (
+    <ul className="sc-task-rows" aria-label={words.list}>
+      {props.items.map((one) => (
+        <li key={one.id} className="sc-task-row">
+          <span className="sc-task-row-title">
+            {one.login === null ? words.anyone : words.only(one.login)}
+            {one.workspace !== null && (
+              <>
+                {" · "}
+                <a href={props.hrefOf(one.workspace)}>{one.workspace}</a>
+              </>
+            )}
+          </span>
+          <span className="sc-task-row-project">
+            {words.until} <Time iso={one.expiresAt} />
+          </span>
+          <span className="sc-task-row-meta">
+            {!(one.known && one.set === "default") && (
+              <Badge tone={one.known ? "neutral" : "warning"}>
+                {one.known ? one.set : front.one.limits.unknownSet(one.set)}
+              </Badge>
+            )}
+            <Badge tone={TONE_OF[one.standing]}>{words.standing[one.standing]}</Badge>
+            {one.standing === "open" && (
+              <Button size="sm" disabled={props.busy} onClick={() => props.onTakeBack(one.id)}>
+                {words.takeBack}
+              </Button>
+            )}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}

@@ -13,8 +13,61 @@ export const frontKo: FrontWords = {
 
   root: {
     title: "워크스페이스",
-    lead: "워크스페이스마다 주소가 따로 있습니다. 내 워크스페이스의 주소를 열어 로그인하세요.",
+    lead: "워크스페이스마다 주소가 따로 있습니다. 로그인해 내 워크스페이스를 찾거나, 그 주소를 바로 여세요.",
+    mine: "내 워크스페이스",
     operate: "워크스페이스 돌보기",
+  },
+
+  away: {
+    nowhere: {
+      title: "이 주소에는 워크스페이스가 없습니다",
+      body: "주소가 잘못되었거나, 아직 준비되지 않았거나, 없어진 워크스페이스일 수 있습니다. 주소를 알려 준 사람에게 물어보세요.",
+    },
+    shortly: {
+      title: "지금은 이 워크스페이스를 열 수 없습니다",
+      body: "열 수 있게 되면 이 페이지에서 저절로 열립니다. 몇 분이 지나도 열리지 않으면 워크스페이스의 관리자에게 알려 주세요.",
+    },
+  },
+
+  mine: {
+    title: "내 워크스페이스",
+    signIn: "로그인하면 내 계정이 들어 있는 워크스페이스가 나옵니다.",
+    as: (login) => `${asWay(login)} 로그인했습니다.`,
+    none: {
+      title: "아직 워크스페이스가 없습니다",
+      body: "다른 사람이 나를 추가한 워크스페이스는 그 주소에서 한 번 로그인하면 여기에 나옵니다.",
+    },
+    suspended: "중지됨",
+    another: "다른 계정으로 로그인",
+  },
+
+  invited: {
+    title: "워크스페이스 만들기",
+    signIn: "워크스페이스를 만들 수 있는 초대를 받았습니다. 로그인하면 관리자가 됩니다.",
+    lead: (login) => `${login} 계정이 관리자가 됩니다.`,
+    noCode: {
+      title: "링크가 온전하지 않습니다",
+      body: "초대에 있는 링크를 끝까지 복사해 다시 여세요.",
+    },
+    unknown: {
+      title: "쓸 수 없는 초대입니다",
+      body: (login) =>
+        `끝났거나, 이미 썼거나, ${login} 말고 다른 계정에게 보낸 초대입니다. 초대한 사람에게 새 링크를 요청하세요.`,
+    },
+    name: "이름",
+    nameHint: "구성원이 모든 페이지에서 보는 이름입니다.",
+    label: "주소",
+    labelHint: "영문 소문자, 숫자, 하이픈으로 적습니다. 나중에 바꿀 수 없습니다.",
+    labelMakes: (host) => `워크스페이스 주소는 ${host}입니다. 나중에 바꿀 수 없습니다.`,
+    labelWrong: "영문 소문자, 숫자, 하이픈만 쓰고, 글자나 숫자로 시작하고 끝나야 합니다.",
+    submit: "워크스페이스 만들기",
+    stopped:
+      "지금까지 만든 것은 그대로 있습니다. 이어서 만드세요. 다시 멈추면 초대한 사람에게 알려 주세요.",
+    ready: {
+      title: (name) => `${name} 준비가 끝났습니다`,
+      body: "워크스페이스에 로그인한 뒤, 사람 페이지에서 다른 사람을 추가하세요.",
+      open: "워크스페이스 열기",
+    },
   },
 
   signIn: {
@@ -32,7 +85,7 @@ export const frontKo: FrontWords = {
     },
   },
 
-  tabs: { workspaces: "워크스페이스", record: "기록" },
+  tabs: { workspaces: "워크스페이스", invitations: "초대", record: "기록" },
 
   state: {
     making: "만드는 중",
@@ -197,12 +250,45 @@ export const frontKo: FrontWords = {
     submit: "워크스페이스 만들기",
   },
 
+  invite: {
+    title: "초대",
+    lead: "링크를 연 사람은 워크스페이스 하나를 만들고 그 첫 관리자가 됩니다.",
+    impossible: {
+      title: "아직 초대할 수 없습니다",
+      body: "먼저 WORKSPACE_HOST_PATTERN을 설정하세요. 초대로 만든 워크스페이스의 주소는 이 값으로 정해집니다.",
+    },
+    new: "새 초대",
+    login: "이 계정만 쓰기",
+    loginHint: "깃 호스트의 로그인 또는 Google 주소입니다. 비워 두면 링크를 받은 누구나 씁니다.",
+    days: "열어 둘 날수",
+    daysWrong: (atMost) => `1부터 ${atMost}까지의 정수를 적으세요.`,
+    submit: "링크 만들기",
+    made: {
+      title: "링크를 만들었습니다",
+      body: "지금 복사하세요. 다시 보여 주지 않습니다.",
+    },
+    list: "만든 초대",
+    none: "아직 없습니다.",
+    anyone: "링크를 받은 누구나",
+    only: (login) => `${login} 계정만`,
+    until: "끝나는 때",
+    takeBack: "거두기",
+    standing: {
+      open: "열림",
+      begun: "쓰는 중",
+      used: "씀",
+      over: "끝남",
+      revoked: "거둠",
+    },
+  },
+
   record: {
     title: "기록",
     lead: "운영자가 이 페이지와 서버에서 한 일입니다. 기록은 지워지거나 바뀌지 않습니다.",
     of: (name) => `${name}의 기록만 보여 줍니다.`,
     none: "아직 기록이 없습니다.",
     onServer: "서버에서",
+    byInvitation: "초대로",
     more: "이전 기록 더 보기",
     outcome: { refused: "거절됨", failed: "실패함" },
     details: {
@@ -214,6 +300,7 @@ export const frontKo: FrontWords = {
       step: "단계",
       said: "이유",
       login: "대상",
+      set: "한도 묶음",
       resumed: "만들다 만 것에 이어서",
       unlisted: "앞서 지정했다가 뺀 관리자",
       read: "보기만 함",
@@ -224,6 +311,8 @@ export const frontKo: FrontWords = {
       "operator revoke": "운영자 권한 해제",
       "operator sign-in": "로그인",
       "operator list": "운영자 목록 확인",
+      "invitation new": "초대 만들기",
+      "invitation revoke": "초대 거두기",
       "workspace new": "워크스페이스 만들기",
       "workspace list": "워크스페이스 목록 확인",
       "workspace check": "워크스페이스 점검",

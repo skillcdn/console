@@ -1122,6 +1122,11 @@ export const restMeSchema = z.object({
    * Notifications; `null` for nobody.
    */
   notifications: z.nullable(z.object({ unread: count })),
+  /**
+   * Where whoever is in several workspaces of one deployment finds the others (ADR-0368): a page
+   * of the deployment's own address. Left out on a console installed by itself, which has none.
+   */
+  workspacesUrl: z.optional(z.string()),
 });
 export type RestMe = z.infer<typeof restMeSchema>;
 

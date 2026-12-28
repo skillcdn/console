@@ -15,7 +15,7 @@ import { useLanguage } from "../i18n/index.js";
 import { MAX_LOGIN_LENGTH } from "../limits.js";
 import { FigureTable } from "./charts.js";
 import { Field } from "./field.js";
-import { Badge, Button, Callout, cx, EmptyState, formatBytes, LinkButton, Time } from "./ui.js";
+import { Badge, Button, Callout, cx, EmptyState, formatBytes, Time } from "./ui.js";
 import { WorkspaceUsageView } from "./workspace.js";
 
 // What an operator of a deployment sees of its workspaces (ADR-0367): what each is, how it
@@ -201,9 +201,16 @@ export function OperatorFacts(props: { readonly workspace: OperatorWorkspace }) 
 
 /** The making of a workspace, step by step, for whoever watches it; and the way on where it stopped. */
 export function MakingSteps(props: {
-  readonly making: NonNullable<OperatorWorkspace["making"]>;
-  /** Where the making is asked for again; left out for whoever cannot. */
-  readonly goOnHref?: string | undefined;
+  readonly making: {
+    readonly step: string | null;
+    readonly stopped: boolean;
+    /** What stopped it, in the server's words, for an operator alone. */
+    readonly why?: string | null | undefined;
+  };
+  /** What whoever watches does where it stopped, beside the button that goes on. */
+  readonly stopped?: string | undefined;
+  /** The button that asks for the making again. */
+  readonly goOn: ReactNode;
 }) {
   const words = useFrontWords().one.making;
   const { making } = props;
@@ -227,19 +234,9 @@ export function MakingSteps(props: {
             <div className="sc-step-what">
               <p className="sc-step-title">{own(words.steps, step) ?? step}</p>
               {index === at && making.stopped && (
-                <Callout
-                  tone="danger"
-                  title={words.stopped}
-                  action={
-                    props.goOnHref === undefined ? undefined : (
-                      <LinkButton href={props.goOnHref} variant="primary">
-                        {words.goOn}
-                      </LinkButton>
-                    )
-                  }
-                >
-                  {making.why !== null && <p>{making.why}</p>}
-                  <p>{words.stoppedBody}</p>
+                <Callout tone="danger" title={words.stopped} action={props.goOn}>
+                  {making.why !== null && making.why !== undefined && <p>{making.why}</p>}
+                  <p>{props.stopped ?? words.stoppedBody}</p>
                 </Callout>
               )}
             </div>
@@ -483,7 +480,7 @@ export function LimitsForm(props: {
 }
 
 /** What a form of these ends with: what went wrong, and its button. */
-function FormEnd(props: {
+export function FormEnd(props: {
   readonly busy: boolean;
   readonly error?: string | undefined;
   readonly submit: string;
@@ -568,6 +565,8 @@ export function slugOf(name: string): string {
   );
 }
 const SLUG = /^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/;
+/** Whether a workspace may be called so: the label its address is made of, where the deployment makes one. */
+export const isShortName = (value: string): boolean => SLUG.test(value);
 
 /** What a new workspace is asked for with; also how one that stopped half-way is gone on with. */
 export function NewWorkspaceForm(props: {
@@ -686,6 +685,9 @@ const detailsOf = (act: OperatorAct, words: Readonly<Record<string, string>>): r
     return [value === "true" ? called : `${called}: ${value}`];
   });
 
+/** What an act is written with where whoever was invited did it, and no operator (ADR-0368). */
+const BY_INVITATION = "invited";
+
 /** What was done to the workspaces, the newest first: who, what, and what it was before and after. */
 export function OperatorRecordRows(props: {
   readonly acts: readonly OperatorAct[];
@@ -719,7 +721,12 @@ export function OperatorRecordRows(props: {
                   {words.outcome[act.outcome]}
                 </Badge>
               )}
-              <span className="sc-note">{act.operator ?? words.onServer}</span>
+              <span className="sc-note">
+                {act.operator ??
+                  (act.detail.some(({ name }) => name === BY_INVITATION)
+                    ? words.byInvitation
+                    : words.onServer)}
+              </span>
               <Time iso={act.at} precision="week" />
             </span>
           </li>

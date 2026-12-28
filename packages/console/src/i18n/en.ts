@@ -401,6 +401,17 @@ export const en = {
     "token.expiry_at_most": "A token can't last that many days here.",
     "token.not_found": "The token was not found.",
     "session.not_found": "The session was not found.",
+    "invitation.label_invalid":
+      "Lowercase letters, digits and hyphens, with a letter or a digit first and last.",
+    "invitation.label_taken": "That address is taken. Choose another.",
+    "invitation.name_invalid": "A name is 1 to 100 characters.",
+    "invitation.no_address": "Addresses for new workspaces are not set up in this deployment yet.",
+    "invitation.no_room":
+      "There is no room for another workspace here now. Tell whoever invited you.",
+    "invitation.not_now": "The workspace could not be made now. Try again in a minute.",
+    "invitation.too_many": "Too many invitations were tried. Wait a minute, and try again.",
+    "invitation.unknown": "This invitation is over, was used, or is for another account.",
+    "visitor.required": "Sign in to continue.",
     "operator.required": "Sign in as an operator to continue.",
     "sign_in.expired": "This sign-in is over. Go back to your workspace and sign in again.",
     "token.too_many": "You have as many tokens as you can hold. Remove one first.",
@@ -674,6 +685,8 @@ export const en = {
     live: "Live",
     reconnecting: "Reconnecting",
     signOut: "Sign out",
+    /** The way to the list of somebody's workspaces, where the deployment holds several (ADR-0368). */
+    workspaces: "Your workspaces",
     menu: (name: string) => `${name}: menu`,
   },
 
@@ -1226,6 +1239,24 @@ export const en = {
         name: "Having it removed",
         says: "Ask the contact named at the end of this page. Where none is named, ask whoever told you of the agent account, or ask where you came upon it. Say the name you write under at the messenger and where you wrote. An administrator of this console then finds what it keeps by the id of your account there, and removes it: the messages handed to the agent account that hold the id, the parts of the transcript that hold it, and the number or the choice kept with it. A message of someone else that was handed over together with yours goes from the account's record with it. What does not hold the id is not found and stays: a message of yours that somebody passed on at Discord, what the agent read in a file of yours, and what it said without naming you. What a member or an agent wrote here stays though it names you: in the tasks, comments and documents, in a message to the agent account, and in a reminder the account set itself. A long text the console cannot read back at the time stays too, and the administrator is told so. For two days after, a mark made from the id is kept, which is not the id, so that a number still on its way is not kept again. Not reached: old transcripts that whoever runs this console moved out of its database, and what the agent's own machine, the messenger and the model's provider hold. For the first two ask the same contact, and for the others the messenger and the provider themselves.",
       },
+    },
+    /** Shown in a workspace of a deployment that holds several, and nowhere else (ADR-0367, ADR-0368). */
+    operated: {
+      title: "Of a workspace among several",
+      rows: [
+        {
+          name: "What its operator sees",
+          says: "This workspace is one of several that an operator looks after. On their own pages they see its name, its address and when it was made and last used, how much it holds and may hold, the versions of its agent accounts' runners, and what went wrong in it, by kind and count. No title, no text, no name of a file and no member is shown to them there.",
+        },
+        {
+          name: "What its operator reaches",
+          says: "Whoever runs this console has its database, its stored files and its log, as the group on who reads what says. They may also name an administrator of the workspace and suspend it, and both are kept in a record of what operators do.",
+        },
+        {
+          name: "Which workspaces are yours",
+          says: "So that your workspaces can be listed for you, the address you sign in through keeps which workspaces your account signs in to: the provider, and the id it gives your account, without your name or your login. It goes within minutes of your removal from a workspace. If you made the workspace by an invitation, that your account did is kept until a month after the invitation's end.",
+        },
+      ],
     },
     readers: {
       title: "Who reads what",

@@ -5404,6 +5404,7 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
           <WhatIsKept
             contact={data.me.workspace.contact}
             policyLink={data.me.workspace.policyLink}
+            operated={data.me.workspacesUrl !== undefined}
             signIn={{ href: PATHS.projects, workspace: title }}
           />
         </Ground>
@@ -5613,6 +5614,7 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
           <WhatIsKept
             contact={data.me.workspace.contact}
             policyLink={data.me.workspace.policyLink}
+            operated={data.me.workspacesUrl !== undefined}
           />
         );
       } else if (route.name === "projects" || route.name === "new-project") {
@@ -5691,6 +5693,10 @@ export function createConsole(config: ConsoleConfig = {}): ConsoleApp {
             ...workspaceNav,
             // What the console keeps (ADR-0347), reached from every page: after the workspace's own.
             { href: PATHS.kept, label: words.kept.title, current: route.name === "kept" },
+            // The others whoever is here is in, of a deployment that holds several (ADR-0368).
+            ...(data.me.workspacesUrl === undefined
+              ? []
+              : [{ href: data.me.workspacesUrl, label: words.shell.workspaces, current: false }]),
           ]}
           languages={languages.map((candidate) => ({
             tag: candidate.tag,

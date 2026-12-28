@@ -53,6 +53,19 @@ describe("the page of what the console keeps (ADR-0347)", () => {
     }
   });
 
+  it("says what an operator sees and reaches where the workspace is one of several, and there alone", () => {
+    for (const pack of [ENGLISH, KOREAN]) {
+      const { operated } = pack.messages.kept;
+      const html = drawnIn(pack, <WhatIsKept operated />);
+      expect(count(html, '<section class="sc-panel"')).toBe(7);
+      const text = textOf(html);
+      for (const row of operated.rows) {
+        expect(text).toContain(row.name);
+      }
+      expect(textOf(drawnIn(pack, <WhatIsKept operated={false} />))).not.toContain(operated.title);
+    }
+  });
+
   it("adds the installation's own contact and policy where it says any, as text and a link over https", () => {
     const html = drawn(
       <WhatIsKept contact="privacy@acme.example" policyLink="https://acme.example/privacy" />,

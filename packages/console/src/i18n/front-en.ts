@@ -1,5 +1,5 @@
 import type { SignInFailure } from "../api.js";
-import type { WorkspaceServed, WorkspaceStanding } from "../front-door.js";
+import type { InvitationStanding, WorkspaceServed, WorkspaceStanding } from "../front-door.js";
 
 // The words of the front door's own pages (ADR-0367), in English: of a deployment that holds
 // several workspaces, and of nobody who runs one console by itself, which is why they are in a
@@ -18,9 +18,64 @@ export const frontEn = {
 
   root: {
     title: "Workspaces",
-    lead: "Each workspace here has an address of its own. Open yours, and sign in there.",
+    lead: "Each workspace here has an address of its own. Sign in to see yours, or open its address.",
+    /** The way to the list of whoever is there. */
+    mine: "Your workspaces",
     /** For an operator who is signed in, and shown to nobody else. */
     operate: "Look after the workspaces",
+  },
+
+  /** At the address of a workspace that does not answer. */
+  away: {
+    nowhere: {
+      title: "There is no workspace at this address",
+      body: "The address may be wrong, or the workspace is not ready yet or was removed. Ask whoever gave you the address.",
+    },
+    shortly: {
+      title: "This workspace cannot be reached now",
+      body: "It opens here by itself once it can be. If it does not in a few minutes, tell whoever administers the workspace.",
+    },
+  },
+
+  mine: {
+    title: "Your workspaces",
+    signIn: "Sign in to see the workspaces your account is in.",
+    as: (login: string) => `Signed in as ${login}.`,
+    none: {
+      title: "No workspace yet",
+      body: "One you were added to is listed once you have signed in at its own address.",
+    },
+    suspended: "Suspended",
+    another: "Use another account",
+  },
+
+  invited: {
+    title: "Make your workspace",
+    signIn: "You were invited to make a workspace. Sign in, and you are its administrator.",
+    lead: (login: string) => `You are its administrator, as ${login}.`,
+    noCode: {
+      title: "This link is not whole",
+      body: "Copy the whole link from the invitation, and open it again.",
+    },
+    unknown: {
+      title: "This invitation cannot be used",
+      body: (login: string) =>
+        `It is over, was used, or is for another account than ${login}. Ask whoever sent it for a new one.`,
+    },
+    name: "Name",
+    nameHint: "What its people see, on every page.",
+    label: "Address",
+    labelHint: "Lowercase letters, digits and hyphens. You cannot change it later.",
+    labelMakes: (host: string) => `Your workspace is at ${host}. You cannot change it later.`,
+    labelWrong: "Lowercase letters, digits and hyphens, with a letter or a digit first and last.",
+    submit: "Make the workspace",
+    stopped:
+      "Nothing made so far is lost. Go on with it. If it stops again, tell whoever invited you.",
+    ready: {
+      title: (name: string) => `${name} is ready`,
+      body: "Sign in there, and add the others on its People page.",
+      open: "Open the workspace",
+    },
   },
 
   signIn: {
@@ -38,7 +93,7 @@ export const frontEn = {
     } satisfies Record<SignInFailure, string>,
   },
 
-  tabs: { workspaces: "Workspaces", record: "Record" },
+  tabs: { workspaces: "Workspaces", invitations: "Invitations", record: "Record" },
 
   state: {
     making: "Being made",
@@ -200,12 +255,47 @@ export const frontEn = {
     submit: "Make the workspace",
   },
 
+  invite: {
+    title: "Invitations",
+    lead: "Whoever opens the link makes one workspace, and is its first administrator.",
+    impossible: {
+      title: "Nobody can be invited yet",
+      body: "Set WORKSPACE_HOST_PATTERN first. The address of a workspace somebody makes is made of it.",
+    },
+    new: "New invitation",
+    login: "Only for this account",
+    loginHint:
+      "A login at the git host, or an address at Google. Left empty, whoever has the link can use it.",
+    days: "Days it is open",
+    daysWrong: (atMost: number) => `A whole number from 1 to ${atMost}.`,
+    submit: "Make the link",
+    made: {
+      title: "The link is ready",
+      body: "Copy it now. It is not shown again.",
+    },
+    list: "Invitations made",
+    none: "None yet.",
+    anyone: "For whoever has the link",
+    only: (login: string) => `For ${login}`,
+    until: "Open until",
+    takeBack: "Take it back",
+    standing: {
+      open: "Open",
+      begun: "Being used",
+      used: "Used",
+      over: "Over",
+      revoked: "Taken back",
+    } satisfies Record<InvitationStanding, string>,
+  },
+
   record: {
     title: "Record",
     lead: "What operators did, from these pages and on the server. It is only ever added to.",
     of: (name: string) => `Of ${name} alone.`,
     none: "Nothing is recorded yet.",
     onServer: "On the server",
+    /** Who did it, of a workspace made by whoever was invited to. */
+    byInvitation: "By an invitation",
     more: "Show earlier ones",
     outcome: { refused: "Refused", failed: "Failed" },
     /** What a line of the record says beside the act, by the name it is kept under. */
@@ -218,6 +308,7 @@ export const frontEn = {
       step: "step",
       said: "why",
       login: "who",
+      set: "set of limits",
       resumed: "went on with one half made",
       unlisted: "administrators named before and taken away",
       read: "only read",
@@ -228,6 +319,8 @@ export const frontEn = {
       "operator revoke": "Took an operator's right away",
       "operator sign-in": "Signed in",
       "operator list": "Listed the operators",
+      "invitation new": "Made an invitation",
+      "invitation revoke": "Took an invitation back",
       "workspace new": "Made a workspace",
       "workspace list": "Listed the workspaces",
       "workspace check": "Checked a workspace",

@@ -13,6 +13,13 @@ import { PROVIDER_KEYS, type ProviderKey } from "./vocabulary.js";
 export const FRONT_ROUTES = {
   /** Who is signed in at the front door, and through which providers one signs in. */
   me: "/front/v1/me",
+  /** The workspaces of the account the provider said is here (ADR-0368). */
+  workspaces: "/front/v1/workspaces",
+  /** What a code opens, asked with the code in the body. */
+  invitation: "/front/v1/invitation",
+  /** Begins the workspace an invitation makes, or goes on with one that stopped. */
+  invitedWorkspace: "/front/v1/invitation/workspace",
+  signOut: "/front/v1/sign-out",
 } as const;
 
 /** What an operator of the deployment asks and does (ADR-0367); under each, a workspace by its short name. */
@@ -20,6 +27,7 @@ export const OPERATOR_ROUTES = {
   signOut: "/operator/v1/sign-out",
   workspaces: "/operator/v1/workspaces",
   record: "/operator/v1/record",
+  invitations: "/operator/v1/invitations",
 } as const;
 
 /** The parts of one workspace an operator reads or changes, under its path. */
@@ -33,19 +41,34 @@ export function operatorWorkspacePath(slug: string, part?: OperatorPart): string
 
 /** The query parameter that says what a sign-in at the front door is for, where it is for no workspace. */
 export const FRONT_SIGN_IN_PARAM = "for";
-export const FRONT_SIGN_INS = ["operator"] as const;
+export const FRONT_SIGN_INS = ["operator", "workspaces", "invitation"] as const;
 export type FrontSignIn = (typeof FRONT_SIGN_INS)[number];
 
-/** Where a browser leaves the front door's own pages for the provider. */
-export function frontLoginPath(provider: ProviderKey, reason: FrontSignIn): string {
-  return `${AUTH_ROUTES.login(provider)}?${FRONT_SIGN_IN_PARAM}=${reason}`;
+/** What an invitation's code looks like; anything else is no code, and is asked of nobody. */
+export const INVITATION_CODE = /^cns_w_[A-Za-z0-9_-]{20,64}$/;
+/** The query parameter a code is followed with, at the front door's page and on the way to the provider. */
+export const INVITATION_PARAM = "code";
+
+/** Where a browser leaves the front door's own pages for the provider; with an invitation, to come back to it. */
+export function frontLoginPath(provider: ProviderKey, reason: FrontSignIn, code?: string): string {
+  const query = new URLSearchParams({
+    [FRONT_SIGN_IN_PARAM]: reason,
+    ...(code === undefined ? {} : { [INVITATION_PARAM]: code }),
+  });
+  return `${AUTH_ROUTES.login(provider)}?${query}`;
 }
 
 /** The pages of the front door, each a path of its origin. */
 export const FRONT_PAGES = {
   root: "/",
+  /** The workspaces of whoever is there, each a link to its own sign-in. */
+  workspaces: "/workspaces",
+  /** Where an invitation leads. */
+  new: "/new",
+  invitation: (code: string): string => `/new?${INVITATION_PARAM}=${encodeURIComponent(code)}`,
   operator: "/operator",
   operatorNew: "/operator/new",
+  operatorInvitations: "/operator/invitations",
   operatorRecord: "/operator/record",
   operatorWorkspace: (slug: string): string => `/operator/w/${encodeURIComponent(slug)}`,
 } as const;
@@ -59,12 +82,49 @@ export const frontMeSchema = z.object({
   signIn: z.array(z.object({ key: z.enum(PROVIDER_KEYS), label: z.string() })),
   /** The operator signed in here, and until when; nobody otherwise. */
   operator: z.nullable(z.object({ login: z.string(), endsAt: instant })),
+  /** The account the provider said is here a short while ago, which is signed in to nothing; nobody otherwise. */
+  visitor: z.nullable(z.object({ login: z.string() })),
 });
 export type FrontMe = z.infer<typeof frontMeSchema>;
+
+/** The workspaces an account signs in to: what each is called, and where its own sign-in is. */
+export const frontWorkspacesSchema = z.object({
+  workspaces: z.array(
+    z.object({ name: z.string(), host: z.string(), url: z.string(), suspended: z.boolean() }),
+  ),
+});
+export type FrontWorkspaces = z.infer<typeof frontWorkspacesSchema>;
+
+const code = z.string().check(z.maxLength(100));
+export const frontCodeSchema = z.object({ code });
+/** What a person names their workspace, and the label its address is made of; neither where one half made is gone on with. */
+export const frontNewWorkspaceSchema = z.object({
+  code,
+  name: z.optional(z.string().check(z.maxLength(300))),
+  label: z.optional(z.string().check(z.maxLength(300))),
+});
+export type FrontNewWorkspace = z.infer<typeof frontNewWorkspaceSchema>;
 
 /** How a workspace stands, as its registry has it. */
 export const WORKSPACE_STANDINGS = ["making", "active", "suspended", "deleting"] as const;
 export type WorkspaceStanding = (typeof WORKSPACE_STANDINGS)[number];
+
+/** What an invitation opens for whoever holds it. */
+export const frontInvitationSchema = z.object({
+  /** What an address is made of, with `{label}` in it for the label they choose. */
+  hostPattern: z.string(),
+  /** The workspace it is making or has made; null while there is none. */
+  workspace: z.nullable(
+    z.object({
+      name: z.string(),
+      host: z.string(),
+      url: z.string(),
+      state: z.enum(WORKSPACE_STANDINGS),
+      making: z.nullable(z.object({ step: z.nullable(z.string()), stopped: z.boolean() })),
+    }),
+  ),
+});
+export type FrontInvitation = z.infer<typeof frontInvitationSchema>;
 
 /** The steps of a making that its watcher is told, in their order. */
 export const MAKING_STEPS = ["role", "database", "schema", "administrator", "separation"] as const;
@@ -154,6 +214,41 @@ export const operatorFiguresSchema = z.object({
 });
 export type OperatorFigures = z.infer<typeof operatorFiguresSchema>;
 
+/** Where an invitation stands: open, being used, used, past its end, or taken back. */
+export const INVITATION_STANDINGS = ["open", "begun", "used", "over", "revoked"] as const;
+export type InvitationStanding = (typeof INVITATION_STANDINGS)[number];
+
+/** An invitation as an operator reads one: never its code, and never who used it. */
+export const operatorInvitationSchema = z.object({
+  id: z.uuid(),
+  /** The set of limits its workspace is made with, and whether the deployment still has it. */
+  set: z.string(),
+  known: z.boolean(),
+  /** The one login it is for; null for whoever has the link. */
+  login: z.nullable(z.string()),
+  createdAt: instant,
+  expiresAt: instant,
+  standing: z.enum(INVITATION_STANDINGS),
+  /** The short name of the workspace it made, while there is one. */
+  workspace: z.nullable(z.string()),
+});
+export type OperatorInvitation = z.infer<typeof operatorInvitationSchema>;
+
+export const operatorInvitationsSchema = z.object({
+  items: z.array(operatorInvitationSchema),
+  sets: limitSets,
+  /** Whether the deployment makes a workspace's address itself, without which nobody is invited to make one. */
+  possible: z.boolean(),
+});
+export type OperatorInvitations = z.infer<typeof operatorInvitationsSchema>;
+
+/** The link of an invitation, said once. */
+export const operatorMadeInvitationSchema = z.object({
+  invitation: operatorInvitationSchema,
+  url: z.string(),
+});
+export type OperatorMadeInvitation = z.infer<typeof operatorMadeInvitationSchema>;
+
 /** One act of the operator's record. */
 export const operatorActSchema = z.object({
   id: z.uuid(),
@@ -188,6 +283,17 @@ export const operatorNewWorkspaceSchema = z.object({
   administrator: login,
 });
 export type OperatorNewWorkspace = z.infer<typeof operatorNewWorkspaceSchema>;
+
+/** The most days an invitation may be open, and how many it is unless said. */
+export const WORKSPACE_INVITATION_DAYS_AT_MOST = 90;
+export const WORKSPACE_INVITATION_DAYS = 7;
+
+export const operatorNewInvitationSchema = z.object({
+  set: typed,
+  login: z.optional(login),
+  days: z.int().check(z.minimum(1), z.maximum(WORKSPACE_INVITATION_DAYS_AT_MOST)),
+});
+export type OperatorNewInvitation = z.infer<typeof operatorNewInvitationSchema>;
 
 /** What a workspace is held to, said whole: the set, its own bounds, none where empty, and their end. */
 export const operatorLimitsSchema = z.object({

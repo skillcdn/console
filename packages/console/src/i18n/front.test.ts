@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { WORKSPACE_BOUNDS } from "../api.js";
-import { MAKING_STEPS, WORKSPACE_SERVED, WORKSPACE_TROUBLES } from "../front-door.js";
+import {
+  INVITATION_STANDINGS,
+  MAKING_STEPS,
+  WORKSPACE_SERVED,
+  WORKSPACE_TROUBLES,
+} from "../front-door.js";
 import { frontEn } from "./front-en.js";
 import { frontKo } from "./front-ko.js";
 
@@ -21,12 +26,13 @@ describe("the front door's words", () => {
     expect(pathsOf(frontKo).sort()).toEqual(pathsOf(frontEn).sort());
   });
 
-  it("hold every step of a making, every bound, every kind of trouble and every state of serving", () => {
+  it("hold every step of a making, every bound, every kind of trouble, every state of serving and every standing of an invitation", () => {
     for (const pack of [frontEn, frontKo]) {
       expect(Object.keys(pack.one.making.steps)).toEqual([...MAKING_STEPS]);
       expect(Object.keys(pack.one.limits.bounds)).toEqual([...WORKSPACE_BOUNDS]);
       expect(Object.keys(pack.one.troubles.kinds)).toEqual([...WORKSPACE_TROUBLES]);
       expect(Object.keys(pack.one.served)).toEqual([...WORKSPACE_SERVED]);
+      expect(Object.keys(pack.invite.standing)).toEqual([...INVITATION_STANDINGS]);
     }
   });
 

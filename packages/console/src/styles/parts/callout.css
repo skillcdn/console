@@ -37,6 +37,7 @@
   margin-top: var(--sc-space-1);
 }
 
-.sc-callout-body p + p {
+.sc-callout-body p + p,
+.sc-callout-body p + .sc-copyable {
   margin-top: var(--sc-space-2);
 }

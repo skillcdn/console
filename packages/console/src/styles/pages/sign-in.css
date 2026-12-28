@@ -94,6 +94,11 @@
   text-align: left;
 }
 
+/* The workspaces of whoever is there, at the front door. */
+.sc-sign-in .sc-task-rows {
+  text-align: left;
+}
+
 /* The ways in, one under the other, each a button with who gets in through it under it. */
 .sc-sign-in-ways {
   display: grid;

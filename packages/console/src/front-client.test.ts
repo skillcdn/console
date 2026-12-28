@@ -91,4 +91,32 @@ describe("the front door's client", () => {
     const { client } = asking(() => ({ body: { workspace: { slug: "acme" }, sets: [] } }));
     await expect(client.workspace("acme")).rejects.toMatchObject({ code: "invalid_response" });
   });
+
+  it("sends an invitation's code in the body alone, and says no read of one as a change", async () => {
+    const opened = { hostPattern: "{label}.console.example.com", workspace: null };
+    const { client, asked, told } = asking(() => ({ body: opened }));
+    await client.invitation("cns_w_made-up");
+    expect(told).toEqual([]);
+    await client.makeMine({ code: "cns_w_made-up", name: "North", label: "north" });
+    expect(asked).toEqual([
+      { method: "POST", path: "/front/v1/invitation", body: { code: "cns_w_made-up" } },
+      {
+        method: "POST",
+        path: "/front/v1/invitation/workspace",
+        body: { code: "cns_w_made-up", name: "North", label: "north" },
+      },
+    ]);
+    expect(told).toEqual(["wrote /front/v1/invitation/workspace"]);
+  });
+
+  it("takes an invitation back by its id, and forgets whoever is there", async () => {
+    const { client, asked, told } = asking(() => ({ status: 204 }));
+    await client.takeBack("0193f2a0-0000-7000-8000-000000000001");
+    await client.leave();
+    expect(asked.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      "DELETE /operator/v1/invitations/0193f2a0-0000-7000-8000-000000000001",
+      "POST /front/v1/sign-out",
+    ]);
+    expect(told).toHaveLength(2);
+  });
 });
