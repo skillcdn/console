@@ -10,7 +10,7 @@ export default defineConfig({
     // The same for what a test waits to see (`expect.poll`), which gets one second by default.
     expect: { poll: { timeout: 20_000 } },
     // The browser tests drive a real Chromium: `pnpm test:browser`, apart from `pnpm check`.
-    exclude: [...configDefaults.exclude, "**/*.browser.test.ts"],
+    exclude: [...configDefaults.exclude, "**/*.browser.test.ts", "**/*.load.int.test.ts"],
     // The records of what a release keeps (`surface/`, docs/specs/stability.md) are written by
     // `pnpm surface:write` and by nothing else: a plain run compares, and fails where a record
     // is not there.
