@@ -28,6 +28,11 @@ interface Product {
   readonly browsers?:
     | { readonly headless?: true; readonly chrome?: { readonly needs: string } }
     | undefined;
+  /**
+   * Whether the product is looked for only where its driver is named: a second driver of a
+   * binary another driver runs, which a setup that was told none never takes for the first.
+   */
+  readonly named?: true | undefined;
 }
 
 export const PRODUCTS: readonly Product[] = [
@@ -54,6 +59,19 @@ export const PRODUCTS: readonly Product[] = [
     },
     // Its driver hands it the same server (ADR-0307); the product has no browser tool of its own.
     browsers: { headless: true },
+  },
+  {
+    // The same binary at work on its provider's machines (ADR-0382): it is the command that
+    // answers here, and the browser, if any, is where the agent works.
+    driver: "codex-cloud",
+    name: "Codex",
+    command: "codex",
+    keeps: ".codex",
+    install: {
+      any: "npm install -g @openai/codex",
+      win32: "a build of it for Windows that is a program on the PATH",
+    },
+    named: true,
   },
 ];
 
@@ -184,7 +202,7 @@ export async function lookAtMachine(
   let found: { readonly product: Product; readonly version: string } | undefined;
   const candidates =
     wanted.driver === undefined
-      ? PRODUCTS
+      ? PRODUCTS.filter((product) => product.named !== true)
       : PRODUCTS.filter((product) => product.driver === wanted.driver);
   for (const product of candidates) {
     const version = await answers(machine, product.command, ["--version"]);

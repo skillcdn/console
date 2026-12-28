@@ -148,6 +148,7 @@ const SENTENCES: Readonly<
   turn_waits: (_, words) => words.turn_waits,
   turn_goes_on: (facts, words) =>
     facts.not("seen") ? words.turn_goes_on_unseen : words.turn_goes_on,
+  model_kept: (facts, words) => withAll([facts.word("model")], words.model_kept),
   subagent_over: (facts, words) => named(words.subagent_over, facts.word("over")),
   subagent_again: (_, words) => words.subagent_again,
   no_browser: (facts, words) =>

@@ -46,6 +46,7 @@ The specification is a page a subject, under [`runner/`](runner/), each read whe
 | [A desk away](runner/a-desk-away.md) | A driver whose product works on a machine the runner cannot reach (`desk: "away"`): what the runner leaves undone there, what the agent reads in its place, a message the product may have taken (`outcome_unknown`), and what the product's own session reports (`told`) |
 | [The `claude` driver](runner/the-claude-driver.md) | Claude Code: its flags and permission mode, its classifier, steering a turn, what is read of its stream, its allowance and limit, model and effort, signing in |
 | [The `codex` driver](runner/the-codex-driver.md) | Codex, as its app server: the sandbox and the mode, the browser, a turn and steering it, what is read, what stops it, pictures |
+| [The `codex-cloud` driver](runner/the-codex-cloud-driver.md) | Codex at work on its provider's machines, outside what 0.9 promises to keep: a call a turn, whether a message was sent, a message held while a turn runs there, what is read and what is not, what the command refuses, what was seen run |
 | [The `acp` driver](runner/the-acp-driver.md) | Any product that speaks the Agent Client Protocol: the command, the session, the browser, a turn, the permissions it asks, what was run against it and what was not |
 
 ## Words
@@ -54,7 +55,7 @@ The specification is a page a subject, under [`runner/`](runner/), each read whe
 |---|---|
 | runner | `console runner`: one process per agent account on its machine, started by hand or kept running by a service |
 | product | The agent product the runner starts: Claude Code first. The runner never modifies it and keeps none of its credentials, handing it the secrets of the account's store that `runner.json` maps |
-| driver | The module that speaks to one product: starts it, sends it messages, reads what it does. `claude` first, then `codex`, and `acp` for whichever product speaks the Agent Client Protocol |
+| driver | The module that speaks to one product: starts it, sends it messages, reads what it does. `claude` first, then `codex`, `acp` for whichever product speaks the Agent Client Protocol, and `codex-cloud` for Codex at work on its provider's machines |
 | wake source | A module that raises wakes from outside the console, a messenger say. `console`, the console's own stream of signals, is built in |
 | service | The module that keeps the runner running across restarts of the machine: `launchd` first |
 | boundary | What keeps one agent apart from another on a machine: `os-user`, an OS account each |

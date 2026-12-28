@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAcpDriver } from "./acp.js";
 import { createClaudeDriver } from "./claude.js";
 import { createCodexDriver } from "./codex.js";
+import { createCodexCloudDriver } from "./codex-cloud.js";
 import type { DriverHost } from "./registry.js";
 import { eventOf, type FakeChild, fakeChild, type Hears } from "./testing/child.js";
 import type { DriverEvent, StartOptions } from "./types.js";
@@ -274,3 +275,136 @@ describe.each(DRIVERS.filter((driver) => driver.opens !== undefined))(
     });
   },
 );
+
+// A driver whose product works on a machine the runner cannot reach starts no process with a
+// session: a process is one call, started with a message and over with its turn. What is so of
+// every driver is so of a call.
+describe("the codex-cloud driver, as every driver", () => {
+  /** A session whose message is in its turn, the call that carried it still reading. */
+  async function atWork(over: Partial<StartOptions> = {}, hears: Hears = {}) {
+    const product: FakeChild = fakeChild({
+      ...hears,
+      closed: () =>
+        product.says({ type: "thread.started", thread_id: ID }, { type: "turn.started" }),
+    });
+    const session = createCodexCloudDriver({ spawn: () => product.child, cwd: OPTIONS.cwd }).start({
+      ...OPTIONS,
+      ...over,
+    });
+    const events: DriverEvent[] = [];
+    const read = (async () => {
+      for await (const event of session.events) {
+        events.push(event);
+      }
+    })();
+    await session.send(message("Go."));
+    await vi.waitFor(() => expect(events).toContainEqual({ type: "taken" }));
+    return { product, session, events, read };
+  }
+
+  it("says a command that is not there to start, with where it is looked for: nothing was taken", async () => {
+    const product = fakeChild();
+    product.exits(null, null, "spawn ENOENT");
+    const session = createCodexCloudDriver({ spawn: () => product.child, cwd: OPTIONS.cwd }).start(
+      OPTIONS,
+    );
+    const events: DriverEvent[] = [];
+    const read = (async () => {
+      for await (const event of session.events) {
+        events.push(event);
+      }
+    })();
+    await session.send(message("Go."));
+    await read;
+    expect(events.slice(1)).toEqual([
+      eventOf(
+        "error",
+        "The product could not be started: its command codex was not found where the runner looks for programs. Install it, or put its folder on the PATH the runner is started with.",
+        { line: "not_started", missing: true, command: "codex" },
+      ),
+      { type: "cannot_go_on", state: "failed", reason: "start" },
+      { type: "ended", how: "crashed" },
+    ]);
+  });
+
+  it.each([
+    ["whole", "e".repeat(5000), { length: 5000, most: 4000, more: false }],
+    ["the end of it", `\u2026${"e".repeat(16_000)}`, { length: 16_000, most: 4000, more: true }],
+  ])(
+    "says how a call that fell over in a turn ended, with the end of what it wrote on its standard error, %s",
+    async (_what, wrote, kept) => {
+      const asked: object[] = [];
+      const { product, session, events, read } = await atWork({
+        cutEnd: (text, most, more) => {
+          asked.push({ length: text.length, most, more });
+          return `[the end, ${most} at most]`;
+        },
+      });
+      product.writes(`${wrote}\n`);
+      product.exits(null, "SIGSEGV");
+      await read;
+      expect(events.slice(-4)).toEqual([
+        eventOf("error", "The product's process ended on SIGSEGV.\n[the end, 4000 at most]", {
+          line: "process_ended",
+          exit: "SIGSEGV",
+        }),
+        // The turn is the provider's to go on with: said, since nothing here reads it any more.
+        eventOf(
+          "status",
+          "The turn goes on where the product works: what the agent does in the rest of it is not on this record.",
+          { line: "turn_goes_on", seen: false },
+        ),
+        {
+          type: "cannot_go_on",
+          state: "failed",
+          reason: "crashed",
+          exit: { code: null, signal: "SIGSEGV" },
+        },
+        { type: "ended", how: "crashed" },
+      ]);
+      expect(asked).toEqual([kept]);
+      await expect(session.send(message("More."))).rejects.toThrow("takes no more input");
+    },
+  );
+
+  it.each([
+    ["by asking it", 0, ["SIGTERM"]],
+    ["by force, two seconds after", 2000, ["SIGTERM", "SIGKILL"]],
+  ])("stops a session in a turn by ending the call, %s", async (_how, ms, signals) => {
+    const { product, session, events, read } = await atWork(
+      {},
+      { signalled: (signal) => signal === signals.at(-1) && product.exits(null, signal) },
+    );
+    vi.useFakeTimers();
+    const stopping = session.stop();
+    await vi.advanceTimersByTimeAsync(Math.max(0, ms - 1));
+    // Its input was closed with the message: it is asked at once.
+    expect(product.killed).toEqual(["SIGTERM"]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(product.killed).toEqual(signals);
+    await stopping;
+    await read;
+    expect(events.at(-1)).toEqual({ type: "ended", how: "exited" });
+    expect(events).not.toContainEqual(expect.objectContaining({ type: "cannot_go_on" }));
+    await expect(session.send(message("More."))).rejects.toThrow("takes no more input");
+  });
+
+  it("says no version of a product that is not there, however the system says so", async () => {
+    const thrown = createCodexCloudDriver({
+      spawn: () => {
+        throw new Error("spawn ENOENT");
+      },
+      cwd: OPTIONS.cwd,
+    });
+    expect((await thrown.probe()).version).toBeUndefined();
+    const absent = createCodexCloudDriver({
+      spawn: () => {
+        const product = fakeChild();
+        product.exits(null, null, "spawn ENOENT");
+        return product.child;
+      },
+      cwd: OPTIONS.cwd,
+    });
+    expect((await absent.probe()).version).toBeUndefined();
+  });
+});

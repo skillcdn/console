@@ -15,7 +15,7 @@ In the desk, the working directory the runner is started in; written by setup, t
 }
 ```
 
-- `driver`: the product's driver, `claude` when the file names none, `codex` for Codex, `acp` for a product that speaks the Agent Client Protocol.
+- `driver`: the product's driver, `claude` when the file names none, `codex` for Codex, `acp` for a product that speaks the Agent Client Protocol, and `codex-cloud` for Codex at work on its provider's machines, which ships outside what 0.9 promises to keep ([the `codex-cloud` driver](the-codex-cloud-driver.md)).
   `product`, left out of the example: `{ "command": "...", "args": [...] }`, the product's command where it is another than the driver's own, and for `acp`, which has none, the command that speaks the protocol with the words it is started with.
   The runner starts a product without a shell: on Windows that does not start the `.cmd` file a product installed with npm is found as, so `product.command` names the product's own program there, its `.exe`.
   `wake`: the wake sources beside the console's own, `slack` and `discord` ([Wake sources](wake-sources.md)).
@@ -27,6 +27,11 @@ In the desk, the working directory the runner is started in; written by setup, t
 - `permissions`, left out of the example: the permission mode the product is started in, in the product's own word (`dontAsk` or `bypassPermissions` for `claude`, `workspace-write` or `danger-full-access` for `codex`;
   for `acp`, one of the agent's own modes, or the driver's own `allow` or `deny`, [The `acp` driver](the-acp-driver.md#what-an-agent-over-acp-asks-leave-for)), for whoever prepares the machine to say what the agent does there without asking, as they say whether its OS account may use `sudo`.
   Left out, the product runs in its own default where that is one for a run nobody attends; where it is not, the driver names one: `auto` for `claude`, which starts such a run in its manual mode otherwise, `approve-for-me` for `codex`, which runs it in its read-only sandbox otherwise, and for `acp` the mode the agent has for such a run, where the driver was run against the agent.
+- `cloud`, left out of the example: where a product works that works on a machine the runner cannot reach ([A desk away](a-desk-away.md)), for a driver of such a product, as `{ "environment": "...", "session": "...", "repository": "owner/name" }`, each key left out where nothing is to be said.
+  `environment` is the id the provider gives the environment the account's work begins in, `session` a conversation there to go on with in place of the one the runner keeps, and `repository` the repository the desk is checked out from there, for a driver that is told one.
+  The first two are one word each, of letters, digits, dots, hyphens and underscores, 100 characters at the most, and each is handed to the product's command as one word; a key the runner does not know is refused with the file.
+  None of them is a secret, and none is a credential of the provider's.
+  The `codex-cloud` driver reads `environment` and `session` and takes no `repository`, which the environment names at the provider; a driver whose product works in the desk reads none of them.
 - `autosave`: at the end of every session the runner commits and pushes the desk ([ADR-0088](../../adr/agent-accounts.md)), a net under the agent's own commits:
   where the desk is a repository, everything it does not ignore is staged, and nothing under `work/` whatever the desk ignores, committed where anything changed, as `Autosave at the end of a session`, and pushed.
   The push is handed the token the account's store keeps as `git.token`, where it keeps one and the workspace names a git host: answered by a credential helper in the environment of that one command, to that host alone, on no command line and in no file, as the clone of the desk was.

@@ -103,6 +103,18 @@ Rejected: sending it again, which is at-least-once where the product gives no ke
 Open: nothing wakes the agent for the line alone, so a signal in doubt waits for the next message; a runner that itself ends between the hand-over and the product's word still sends again (ADR-0131), which an agent that works away is warned of.
 Spec: [runner/a-desk-away.md](../specs/runner/a-desk-away.md), "A message the product may have taken".
 
+## ADR-0382: The `codex-cloud` driver speaks to Codex on its provider's machines by the product's own command, a call a turn
+
+The driver `codex-cloud` runs the Codex binary, unmodified, on the runner's machine as `codex exec --cloud`: a session starts no process, and a message is one call, its words on the standard input, in an empty folder of the driver's own, which begins a thread or goes on with one and ends with the turn.
+It says `desk: "away"` (ADR-0381), stops no turn, and takes `cloud.environment` and `cloud.session` of `runner.json`, a word each.
+What the call had printed when it ended says what became of the message: after `turn.started` it was taken; with nothing printed it was not sent, since the product prints the thread before it asks for a turn; with the thread printed and no turn, nothing tells (ADR-0384).
+A message refused because a turn runs in the thread already is held and tried again, after 5, 10 and 20 seconds and then every minute, for two hours; a thread the provider keeps no more is begun anew, as under `codex`; a call that ends in a turn leaves the turn running, and the runner brings the agent back as after any cut.
+Why: the product's own command is the way in its maker keeps, signs itself in and leaves no credential of the provider's with the runner; and each of the three readings was seen with the real product, the command ended at that point.
+Rejected: the provider's interface spoken to directly, a second client to keep and a credential to hold; reading the product's `outcome may be unknown` as the unknown case, which it says of a thread it never opened, and which would count every signal delivered under an environment named wrongly; a new thread for every failure to open one, which loses a conversation to a network that was away.
+Open: what the agent runs there is not printed, so the record holds what it says alone; a thread keeps its model while the page shows the one chosen; the words of a usage limit were not seen.
+The driver ships outside what a version of 0.9 promises to keep.
+Spec: [runner/the-codex-cloud-driver.md](../specs/runner/the-codex-cloud-driver.md), "A call a turn".
+
 ## ADR-0153: The `codex` driver speaks to the product's app server and takes a message in a turn
 
 The `codex` driver runs its product as its app server, one process a session.
@@ -129,7 +141,7 @@ Spec: [runner/the-acp-driver.md](../specs/runner/the-acp-driver.md), "What an ag
 In the product's `auto` mode and no other, the `claude` driver starts the product with settings on its command line, for that run alone, that tell its classifier the account's environment and add exceptions for what is the account's own.
 Each list keeps the product's own entries, and the lists that block are not set: the driver adds no rule that stops anything and takes none of the product's away.
 The words are the package's, the same for every account; what is filled in is the console's host and the account's record of its accounts elsewhere (ADR-0089), read for every session and never as a sentence: a name is said only where it is spelled as one.
-The `codex` and `acp` drivers hand nothing.
+The `codex`, `codex-cloud` and `acp` drivers hand nothing.
 Why: the classifier reviews each action by rules written for a person at their own machine, to which the account's secret store is an unknown program and its services outside destinations; what an account wrote of itself would be read as a rule.
 Rejected: writing the settings into the file of the agent's OS account, which is its operator's and the agent's; a file in the desk, where the product reads no such settings; listing the product's entries, which change with it; the mode that asks nothing, which takes away the review of everything else.
 Open: whether an exception lifts a block of the product's rules, which no run has met.

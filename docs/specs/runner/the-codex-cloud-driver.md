@@ -1,0 +1,136 @@
+# The `codex-cloud` driver
+
+A page of [the runner's specification](../runner.md); what every driver is to the runner is in [The driver](the-driver.md), and what the runner leaves undone under a driver whose product works elsewhere in [A desk away](a-desk-away.md).
+
+Codex at work on its provider's machines, spoken to by the product's own binary, unmodified, on the runner's machine: `codex exec --cloud` ([ADR-0382](../../adr/agent-sessions.md)).
+A session starts no process.
+A message is one call of that command, which begins a thread there or goes on with one, prints what the agent says as JSON, a line each, and ends with the turn.
+The desk's repository is checked out where the agent works, by the environment the account keeps at the provider: the runner's machine holds `runner.json` and the binary's sign-in, and nothing the agent works on.
+
+The driver ships **outside what a version of 0.9 promises to keep**.
+It was written from one build of the binary, an alpha of its maker's (0.180.0-alpha.5.1), and from what that build did when it was run signed in, on Windows (2026-12-28): its name, its keys in `runner.json`, its lines on the record and what it reads may change in a patch release, with the product.
+What was seen and what was not is [at the end of this page](#what-was-seen-run-and-what-was-not).
+
+## A call a turn
+
+- **The words** of a call, in this order: `codex exec --cloud`; `--env <environment>` with a thread to begin, or `resume <thread>` with one to go on with; `-i <file>` for each picture; `--json --skip-git-repo-check`; `-m <model>` with a thread to begin; `--effort <level>`; and `-`, which stands for the message.
+  The message goes in on the standard input, which is then closed, and is never an argument.
+  Several messages that waited are one call, a blank line between them.
+- **Where it runs**: in an empty folder of the driver's own, made for the OS account alone under the system's folder for what does not last and taken away with the session, and never in the desk, of which the command then reads nothing.
+  No call that was run left anything in its folder, and the product's own configuration did not change.
+  The call is handed no variable beside the runner's own: no secret of the account's store is its to read ([A desk away](a-desk-away.md)), and the product finds its sign-in in the OS account's home, as it does under the `codex` driver.
+- **`runner.json`** says where the product works, under `cloud` ([`runner.json`](runner-json.md)): `environment`, the id the provider gives the environment a thread begins in, and `session`, a thread to go on with in place of the conversation the runner keeps.
+  Each is one word, and is handed to the command as one.
+  Left out, a thread begins in the environment the product chooses by itself.
+- **The conversation** is the thread: its id is the first thing the command prints (`thread.started`), the runner keeps it, and the next session goes on with it.
+  A thread keeps the environment and the model it began with, and the product refuses either beside `resume`, so the driver says neither there.
+- **A thread the provider keeps no more** is said in the transcript with the product's reason, and a new one begins with the same message, as under the `codex` driver:
+  where the id is none of a thread's, or the step that opens the thread is answered with the provider's status for an argument it refuses, which is what it answered for a thread it did not know.
+  Another failure of that step, a service that could not be reached say, leaves the conversation as it is, `failed` with `start`.
+  A thread that `runner.json` names is never replaced: the file is the account's to mend.
+- **What runs unasked** there is the environment's own.
+  The command takes no permission mode beside `--cloud` and refuses the ones of a run on this machine, so `permissions` in `runner.json` is not read, and neither is `browser`.
+
+## Whether a message was sent
+
+The call is all the driver reads, and it may end before the product says what became of the message.
+What it had printed by then tells, in three ways ([ADR-0384](../../adr/agent-sessions.md)):
+
+| The call ended | The message | The driver |
+|---|---|---|
+| after `turn.started` | was taken: a turn began with it | says `taken` as that line is printed, once for each message of the call |
+| having printed nothing | was not sent: a turn is asked for on an open thread alone, and the product prints the thread before it asks | goes by the product's words: holds the message, begins a thread anew, or says why it cannot go on ([below](#a-message-that-was-not-sent)) |
+| with the thread printed and no `turn.started` | may have been sent | says `outcome_unknown` for each message, with the product's words, and the session goes on |
+
+Each was seen with the real product, the command ended by the trial at that point and the thread asked afterwards what it had been told.
+Ended before it printed anything, the message had not reached the thread; ended the moment the thread was printed, it had not; ended 450 ms after that, before `turn.started`, it had.
+A call that printed nothing and names the step that asks for a turn (`turn/start`) in its last words is read as the third row all the same; none was seen.
+
+What the product says of an environment or a thread it could not open reads `request outcome may be unknown`, and is the second row: it says so of the thread, no turn was asked for, and nothing was sent.
+Read as the third, every signal of a desk whose `runner.json` names an environment wrongly would be counted delivered.
+
+## A message that was not sent
+
+- **A turn runs in the thread already.**
+  The product takes one message a turn and refuses a second: `Error: remote thread already has an active turn`, exit code 1, nothing printed, within two seconds.
+  The driver holds the message and tries again after 5, 10 and 20 seconds and then every 60, and says once on the record that it waits (`turn_waits`); what the runner hands it meanwhile joins the same message.
+  After two hours it gives the message back to the runner, `failed` with `start`, whose own next try begins the wait again.
+  The turn that is in the way may be one this session began, one a session before it lost sight of, or one a person began in the same thread.
+- **Nobody is signed in to the product**: `Sign in with ChatGPT and reopen Codex to use Cloud.`, exit code 1, is `failed` with `sign_in`, said with the product's words.
+  So is what the `codex` driver reads as a sign-in that ran out, before a turn or as a turn's failure; that was not seen here.
+- **The usage limit**, read by the words every driver reads one by, before a turn or as a turn's failure, is `failed` with `usage_limit`: the driver forgets what waited, and the runner keeps it for the agent's return.
+  Not seen: the product said nothing of its allowance in any call, and no limit was reached.
+- **Anything else that printed nothing**, an argument the product does not take, an environment it does not know, a service it could not reach: `The product refused the turn.` with its words, and `failed` with `start`.
+  The runner keeps the message and tries again after its cool-down.
+- **The command is not there**, or no folder could be made for it: `failed` with `start`, said as every driver says it.
+
+## A turn
+
+- **`turn.started`** is when the message was taken.
+  **`item.completed`** with an `agent_message` is what the agent says, with the product's word for where it stands in the turn as a fact (`phase`: `commentary`, `final_answer`).
+- **What the agent runs there is not printed.**
+  A turn in which the agent ran a command printed its messages alone: the record of a session under this driver holds what the agent says, and not the commands it ran or the files it changed.
+- **`turn.completed`** ends the turn, and the driver says the turn over once nothing waits.
+  The command ends with its turn; one that stays is ended ten seconds after, so that the next message is not kept behind it, which was not seen.
+  The counts it carried were zero in every turn that was run: the driver then says no count, never zero ([ADR-0391](../../adr/transcript-and-usage.md)), and says nothing of an allowance, of which the runner then knows nothing.
+- **`turn.failed`** after a turn began is said in the product's words, and the turn is over; a model the provider does not have fails a turn so.
+- **Anything else** the command prints is read by its shape and never run: a line or an item of a kind the driver has no reading for is said once ([ADR-0182](../../adr/runner.md)), a few kinds at the most, and an id that is no plain word is not kept.
+- **Nothing here stops a turn.**
+  The driver says `steer` false: a message sent during a turn is the next turn's, whatever its priority, and an interrupt ends nothing.
+  It says so once on the record (`turn_goes_on`).
+- **A session stopped in a turn** ends its call, asked first and by force two seconds after, and the turn goes on where the product works; the record says that the rest of it is not seen.
+  Stopped with the thread open and no turn begun, it says `outcome_unknown`.
+- **A call that ends in a turn by itself**, its process fallen over or its machine asleep: the driver says how it ended, that the turn goes on, and `failed` with `crashed`.
+  The runner brings the agent back as after any cut, in the words for a desk away ([A desk away](a-desk-away.md)), and that message is held, as above, for as long as the turn it lost sight of still runs.
+
+## The model, the effort and pictures
+
+- **The model** is said with the call that begins a thread, and the thread keeps it.
+  One chosen later is kept by the driver for the next thread, and the record says so once for each (`model_kept`); the account's page shows the model chosen, and the product does not say which a thread runs.
+  A new conversation takes it ([An account's own reset](an-accounts-own-reset.md)).
+  A thread begun with a model the provider does not have fails each of its turns in the product's words, and a new conversation mends that too.
+- **The effort** is said with every call.
+  The product takes `low`, `medium` and `high` for a turn there and refuses another level, which the driver leaves unsaid: the thread's own then stands.
+  The binary's own list names more levels than that, and the driver offers the three.
+- **A picture** is a file the command reads: the driver writes it into its own folder under a name of its own, `picture-1.png`, never the sender's, and names it with `-i`.
+  Eight at the most, of the kinds PNG, JPEG, GIF and WebP; another kind is left out of the call, and the message still names it.
+  The flag takes every word up to the next option, so each picture has its own and an option follows the last.
+  Where the driver was handed no folder to write in, it takes no picture.
+
+## Signing in, and setting a machine up
+
+The binary signs itself in on the runner's machine, as under the `codex` driver, and renews its sign-in by itself: the runner holds no credential of the provider's.
+`console agent setup --driver codex-cloud` looks for the `codex` command, and for no browser; a setup that is told no driver never chooses this one.
+
+## What the command refuses
+
+What the real command answered, each with nothing printed on its standard output; the stand-in of the tests (`runner/testing/codex-cloud.ts`) refuses the same in the same words.
+
+| Asked | Its answer | Exit | Under the driver |
+|---|---|---|---|
+| A second message while a turn runs in the thread | `Error: remote thread already has an active turn` | 1 | Held, and tried again |
+| With nobody signed in | `Sign in with ChatGPT and reopen Codex to use Cloud.` | 1 | `failed`, `sign_in` |
+| `--env` with an id the provider does not know | `thread/start failed: gRPC failed; request outcome may be unknown: RpcStatus { code: 3, .. }` | 1 | `failed`, `start` |
+| `resume` with a thread the provider does not know | `thread/resume failed: mutation outcome unknown; do not automatically retry: ... RpcStatus { code: 3, .. }` | 1 | A new thread begins |
+| `resume` with no id of a thread | `Error: remote resume requires a thread UUID` | 1 | A new thread begins |
+| `-m` or `--env` beside `resume` | `Cloud resume uses the thread's saved environment and model` | 1 | Never said: the driver names neither there |
+| `--env` with no id | `Error: --env requires a saved environment ID` | 1 | Never said: `runner.json` takes no empty name |
+| `--effort` with a level other than the three | `Unsupported --effort level for --cloud. Try low, medium, or high.` | 1 | Never said: left out |
+| An option of a run on this machine, `-s` say | `--cloud cannot apply local provider, profile, permission, or worktree options` | 1 | Never said |
+| `-s` beside `resume` | `error: unexpected argument '-s' found`, with the usage | 2 | Never said |
+| No words on the standard input | `No prompt provided via stdin.` | 1 | Never said: a message has words |
+| A picture with no option after it | The dash is read as a file, which is not there | 1 | Never said: an option follows |
+
+## What was seen run, and what was not
+
+- **Run by hand** with the real product, signed in (0.180.0-alpha.5.1, Windows, 2026-12-28), each call from an empty folder: a thread begun and gone on with; a message of 75 KB on the standard input; a picture with a thread begun and two with one gone on with; a turn that ran a command; a turn that failed for its model; every row of the table above;
+  the client ended before it printed, as the thread was printed and 450 ms after, and the thread asked what had reached it; and a second message tried four times during a turn of 45 seconds, refused three times and taken once the turn was over.
+- **Run through the driver** with the real product, the same build, the driver alone with no runner and no console, 173 seconds in all:
+  a thread begun, 27 seconds before the product named it, and a turn in it; a turn of half a minute with a second message, a message to stop for and an interrupt sent into it, said once as not stopped and taken as the next turn;
+  another session of the same thread held meanwhile, tried at 5, 10 and 20 seconds and taken at the fourth try; a session stopped in a long turn, and the session after it held until that turn was over, to which the agent then said what the lost turn had ended with;
+  a picture, named `picture-1.png` in the driver's folder, of which the agent said the colour; another model chosen for the thread, said as kept, and another effort, taken; an empty home for the product, read as nobody signed in;
+  and a conversation the provider did not know, in place of which a thread began, 36 seconds later, with the same message.
+  Every call ran in the driver's folder with no variable handed to it, and left nothing there beside the picture the driver wrote.
+- **Held by tests** that call nobody (`codex-cloud.test.ts`, `runner-codex-cloud.test.ts`, `drivers.test.ts`), against the stand-in: each row of both tables, the runner's delivery over the driver as it ships, and what the command prints read as hostile.
+- **Not seen**: a usage limit, and what the product says of one; a sign-in that ran out; a call lost to the network, whose words are not known; a turn of hours; subagents; the driver on a Mac or on Linux; an agent account at work on a task under it, with a console.
+  The words of the unknown outcome that the tests use are invented.

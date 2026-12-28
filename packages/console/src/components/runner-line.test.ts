@@ -104,6 +104,7 @@ const WRITTEN: Readonly<Record<RunnerLine, readonly (readonly [Data, string, str
     [{}, "여기서는 멈출 수 없습니다", "nothing here stops one"],
     [{ seen: false }, "여기에 보이지 않습니다", "is missing here"],
   ],
+  model_kept: [[{ model: "gpt-6-sol" }, "새 대화가 시작되면", "once a new conversation begins"]],
   subagent_over: [
     [{ parent: "t1", subagent: "Explore", over: "completed" }, "일을 마쳤습니다"],
     [{ parent: "t1", over: "failed" }, "실패했습니다"],

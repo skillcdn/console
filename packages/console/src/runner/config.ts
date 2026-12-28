@@ -105,6 +105,22 @@ export type RunnerBrowser = (typeof RUNNER_BROWSERS)[number];
 const bounded = <T extends Record<string, string>>(entries: T): boolean =>
   Object.keys(entries).length <= MAX_ENTRIES;
 /**
+ * A name a provider gives something of the account's on its own machines (ADR-0381), an
+ * environment or a conversation there: one word, handed to the product's command as one, so
+ * nothing a command line would read as an option or as more than a word.
+ */
+const CLOUD_WORD_WORDS =
+  "is one name of letters, digits, dots, hyphens and underscores, as the provider gives it, 100 characters at the most";
+const cloudWord = z
+  .string(CLOUD_WORD_WORDS)
+  .check(z.regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/, CLOUD_WORD_WORDS));
+const CLOUD_REPOSITORY_WORDS = "is a repository as owner/name";
+const cloudRepository = z
+  .string(CLOUD_REPOSITORY_WORDS)
+  .check(
+    z.regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/[A-Za-z0-9._-]{1,100}$/, CLOUD_REPOSITORY_WORDS),
+  );
+/**
  * The seconds a run of a job is given (ADR-0295): where the entry says none, and the least and
  * the most it may say. Past them the runner ends the run with whatever it started.
  */
@@ -293,6 +309,24 @@ export const runnerConfigSchema = z.object({
     }),
   ),
   /**
+   * Where a product works that works on a machine the runner cannot reach (ADR-0381), for a
+   * driver of such a product: the `environment` the provider keeps for the account's work, by
+   * the id the provider gives it; a `session` there to go on with, by its id, in place of the
+   * conversation the runner keeps; and the `repository` the desk is checked out from there.
+   * Each is a name and no secret. A driver whose product works in the desk takes nothing of
+   * it; left out, as in every desk written so far, the product's own.
+   */
+  cloud: z.optional(
+    z.strictObject(
+      {
+        environment: z.optional(cloudWord),
+        session: z.optional(cloudWord),
+        repository: z.optional(cloudRepository),
+      },
+      "is of the keys environment, session and repository, and no other",
+    ),
+  ),
+  /**
    * The jobs the runner runs by itself (ADR-0295): each a command at an interval, which costs
    * no turn and wakes the agent only where what it names holds. The account's own to write, as
    * its `browser` is. Left out, as in every desk written so far, there is none.
@@ -308,6 +342,8 @@ export const runnerConfigSchema = z.object({
   ),
 });
 export type RunnerConfig = z.infer<typeof runnerConfigSchema>;
+/** Where a product works that works elsewhere, as `runner.json` names it (ADR-0381). */
+export type RunnerCloud = NonNullable<RunnerConfig["cloud"]>;
 
 /** What a runner runs with where there is no `runner.json`: the defaults, and no secret handed to a session. */
 export const DEFAULT_RUNNER_CONFIG: RunnerConfig = runnerConfigSchema.parse({});

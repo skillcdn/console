@@ -359,6 +359,30 @@ describe("the runner's host", () => {
 
 // The one socket the package gives the wake sources, against a server that speaks the protocol by
 // its bytes: a messenger closes with a number a source goes by, or is gone without a word.
+describe("a folder of a driver's own", () => {
+  it("is made empty outside the desk, takes a file under the last part of its name alone, and is taken away", async () => {
+    const desk = await mkdtemp(join(tmpdir(), "console-runner-host-"));
+    try {
+      const folder = await createRunnerHost(desk, {}).scratch?.();
+      if (folder === undefined) {
+        throw new Error("the host makes no folder");
+      }
+      expect(folder.path.startsWith(desk)).toBe(false);
+      expect(await readdir(folder.path)).toEqual([]);
+      expect(await readdir(desk)).toEqual([]);
+      const written = await folder.write("../../picture-1.png", new Uint8Array([1, 2, 3]));
+      expect(written).toBe(join(folder.path, "picture-1.png"));
+      expect([...(await readFile(written))]).toEqual([1, 2, 3]);
+      await folder.remove();
+      await expect(stat(folder.path)).rejects.toThrow();
+      // With nothing there any more, it does not reject.
+      await folder.remove();
+    } finally {
+      await rm(desk, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("the socket of a wake source", () => {
   /** A frame of the server's: words, or the word to close. */
   const frame = (kind: 0x81 | 0x88, body: Buffer): Buffer =>

@@ -106,6 +106,35 @@ describe("the look at a machine before a setup", () => {
     expect(own.asked).not.toContain("chrome-devtools-mcp --version");
   });
 
+  it("looks for the binary of a driver whose product works elsewhere only where that driver is named", async () => {
+    const linux = machineOf("linux", {
+      ran: (command) => (command === "claude" ? NOT_THERE : undefined),
+    });
+    const cloud = await lookAtMachine(linux.machine, {
+      driver: "codex-cloud",
+      browser: "headless",
+    });
+    expect(cloud).toMatchObject({ driver: "codex-cloud", product: "Codex", missing: [] });
+    // No browser is looked for on this machine: the agent works on another.
+    expect(linux.asked).toEqual(["git --version", "codex --version"]);
+    expect(cloud.notes[0]).toBe(
+      "No browser for Codex: its driver starts it with none, whatever the desk's runner.json names.",
+    );
+    // A setup that was told no driver takes the binary for the driver that runs it here.
+    const plain = machineOf("linux", {
+      ran: (command) => (command === "claude" ? NOT_THERE : undefined),
+    });
+    expect(await lookAtMachine(plain.machine, { browser: "none" })).toMatchObject({
+      driver: "codex",
+    });
+    expect(plain.asked.filter((line) => line === "codex --version")).toHaveLength(1);
+    const absent = machineOf("linux", { ran: () => NOT_THERE });
+    const none = await lookAtMachine(absent.machine, { driver: "codex-cloud", browser: "none" });
+    expect(none.missing.join(" ")).toContain("Codex: its command codex does not answer");
+    const neither = await lookAtMachine(absent.machine, { browser: "none" });
+    expect(neither.missing.join(" ").match(/codex \(Codex\)/g)).toHaveLength(1);
+  });
+
   it("says what installs each thing that is missing, as its system installs it", async () => {
     const windows = machineOf("win32", { ran: () => NOT_THERE });
     const none = await lookAtMachine(windows.machine, { driver: "claude", browser: "headless" });

@@ -43,6 +43,7 @@ const ENDS_A_TURN: Readonly<Record<RunnerLine, boolean>> = {
   // A turn where the product works, which the product goes on with whatever is done here.
   turn_waits: false,
   turn_goes_on: false,
+  model_kept: false,
   // Where the product, or whoever stopped it, ended one.
   model_refused: true,
   turn_refused: true,

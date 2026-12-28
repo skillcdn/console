@@ -1,3 +1,4 @@
+import type { RunnerCloud } from "./config.js";
 import type { Boundary, Driver, Service, Spawn, WakeSource } from "./types.js";
 
 // The runner's four registries (ADR-0085): the modules it knows by name, a kind each. What a
@@ -30,6 +31,21 @@ export function createRegistry<T>(kind: string): Registry<T> {
     get: (name) => modules.get(name),
     names: () => [...modules.keys()].sort(),
   };
+}
+
+/**
+ * A folder of a driver's own on the runner's machine, empty when it is made and outside the
+ * desk (ADR-0382): where a driver whose product works elsewhere runs the command that speaks to
+ * it, so that nothing of the desk is the command's to read, and where it writes what one call
+ * reads as a file.
+ */
+export interface Scratch {
+  /** The folder, as a whole path. */
+  readonly path: string;
+  /** Writes a file in it for the OS account alone, under a name of the driver's own, and says its whole path. */
+  write(name: string, bytes: Uint8Array): Promise<string>;
+  /** Takes the folder away with what is in it. Never rejects. */
+  remove(): Promise<void>;
 }
 
 /** What a driver is made with: how it starts its product's process. */
@@ -68,6 +84,14 @@ export interface DriverHost {
    * the runner's variables and is told one with its value only.
    */
   readonly configHome?: string | undefined;
+  /**
+   * Makes a folder of the driver's own (`Scratch`), for a driver whose product works on a
+   * machine the runner cannot reach. Left out by a host that touches no machine: such a driver
+   * then runs its command in the desk, and hands over no picture.
+   */
+  readonly scratch?: (() => Promise<Scratch>) | undefined;
+  /** Where such a product works, as `runner.json` names it (ADR-0381); nothing for the product's own. */
+  readonly cloud?: RunnerCloud | undefined;
   /** The ids a driver writes its messages under, where a test wants to know them; random otherwise. */
   readonly uuid?: (() => string) | undefined;
   /** The durations a driver waits, for a test to shorten. */
@@ -76,6 +100,12 @@ export interface DriverHost {
         readonly setMs?: number | undefined;
         readonly probeMs?: number | undefined;
         readonly inputMs?: number | undefined;
+        /** How long a message is held before it is tried again, try by try, the last for every try after. */
+        readonly holdMs?: readonly number[] | undefined;
+        /** For how long in all a message is held. */
+        readonly holdAtMostMs?: number | undefined;
+        /** How long a call is given to end by itself once its turn is over. */
+        readonly overMs?: number | undefined;
       }
     | undefined;
 }

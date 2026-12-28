@@ -292,3 +292,52 @@ describe("the jobs a runner.json names", () => {
     );
   });
 });
+
+describe("where a runner.json says a product works that works on a machine the runner cannot reach", () => {
+  it("names an environment, a session and a repository there, each a name and no more", () => {
+    const cloud = {
+      environment: "env_6a1f.desk-1",
+      session: "0199c4d8-0000-7000-8000-0000000000c1",
+      repository: "mira/desk",
+    };
+    expect(parseRunnerConfig(JSON.stringify({ driver: "codex-cloud", cloud }))).toMatchObject({
+      ok: true,
+      config: { driver: "codex-cloud", cloud },
+    });
+    expect(parseRunnerConfig(JSON.stringify({ cloud: {} }))).toMatchObject({
+      ok: true,
+      config: { cloud: {} },
+    });
+    // Left out, as in every desk written before: nothing is said of it.
+    const bare = parseRunnerConfig("{}");
+    expect(bare.ok && "cloud" in bare.config).toBe(false);
+  });
+
+  it("refuses what a command line would read as an option or as more than a word, and a key it does not know", () => {
+    const line = String.fromCodePoint(0x0a);
+    for (const [cloud, word] of [
+      [{ environment: "" }, "cloud.environment: is one name of letters, digits"],
+      [{ environment: "--help" }, "cloud.environment"],
+      [{ environment: "env 1" }, "cloud.environment"],
+      [{ environment: `env${line}1` }, "cloud.environment"],
+      [{ environment: "x".repeat(101) }, "cloud.environment"],
+      [{ environment: 7 }, "cloud.environment"],
+      [{ environment: ["env-1"] }, "cloud.environment"],
+      [{ session: "-s" }, "cloud.session: is one name of letters, digits"],
+      [{ session: "a;b" }, "cloud.session"],
+      [{ session: "$(id)" }, "cloud.session"],
+      [{ repository: "desk" }, "cloud.repository: is a repository as owner/name"],
+      [{ repository: "mira/desk/extra" }, "cloud.repository"],
+      [{ repository: "../desk" }, "cloud.repository"],
+      [{ repository: "https://example.com/mira/desk" }, "cloud.repository"],
+      [{ token: "not-a-real-token" }, "cloud"],
+      ["env-1", "cloud"],
+      [["env-1"], "cloud"],
+    ] as const) {
+      const config = JSON.stringify({ cloud });
+      const read = parseRunnerConfig(config);
+      expect(read.ok, config.slice(0, 80)).toBe(false);
+      expect(read.ok ? "" : read.problem, config.slice(0, 80)).toContain(word);
+    }
+  });
+});

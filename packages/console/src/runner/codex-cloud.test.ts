@@ -1,0 +1,1204 @@
+import { describe, expect, it } from "vitest";
+import { runnerLine } from "../components/runner-line.js";
+import { KOREAN } from "../i18n/index.js";
+import { cloudArguments, createCodexCloudDriver } from "./codex-cloud.js";
+import type { DriverHost, Scratch } from "./registry.js";
+import { CLOUD_REFUSALS, type CloudTurn, codexCloud } from "./testing/codex-cloud.js";
+import type { DriverEvent, DriverMessage, StartOptions } from "./types.js";
+
+// The `codex-cloud` driver against a stand-in for `codex exec --cloud`
+// (`testing/codex-cloud.ts`): a call a turn, which the stand-in answers as the real command
+// answered when it was run signed in (0.180.0-alpha.5.1, 2026-12-28), and refuses as that one
+// refused. A row of the tables below says where its words were never seen and are invented:
+// the usage limit, a sign-in that ran out in a turn, and a call that was gone between the
+// thread and the turn. Every id, path and environment here is invented.
+
+const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+async function until(what: string, test: () => boolean): Promise<void> {
+  for (let tries = 0; tries < 2000; tries += 1) {
+    if (test()) {
+      return;
+    }
+    await tick();
+  }
+  throw new Error(`never: ${what}`);
+}
+
+const DESK = "/home/mira/desk";
+const FOLDER = "/tmp/console-runner-a1";
+const ENVIRONMENT = "env-desk-1";
+const PNG = new Uint8Array([137, 80, 78, 71]);
+/** What every call ends with, before the dash that stands for the words on its standard input. */
+const READS = ["--json", "--skip-git-repo-check"];
+
+const message = (text: string, over: Partial<DriverMessage> = {}): DriverMessage => ({
+  text,
+  images: [],
+  priority: "next",
+  ...over,
+});
+
+type World = ReturnType<typeof codexCloud>;
+
+function started(
+  over: {
+    on?: World;
+    world?: Parameters<typeof codexCloud>[0];
+    host?: Partial<DriverHost>;
+    start?: Partial<StartOptions>;
+  } = {},
+) {
+  const written = new Map<string, Uint8Array>();
+  const folders = { made: 0, removed: 0 };
+  const world =
+    over.on ??
+    codexCloud({
+      environments: [ENVIRONMENT],
+      exists: (path) => written.has(path),
+      ...over.world,
+    });
+  const scratch = async (): Promise<Scratch> => {
+    folders.made += 1;
+    return {
+      path: FOLDER,
+      write: async (name, bytes) => {
+        const full = `${FOLDER}/${name}`;
+        written.set(full, bytes);
+        return full;
+      },
+      remove: async () => {
+        folders.removed += 1;
+      },
+    };
+  };
+  const driver = createCodexCloudDriver({
+    spawn: world.spawn,
+    cwd: DESK,
+    scratch,
+    cloud: { environment: ENVIRONMENT },
+    // A message that is held is tried again at once, and held for as long as a test takes.
+    timing: { holdMs: [1], holdAtMostMs: 600_000 },
+    ...over.host,
+  });
+  const session = driver.start({
+    cwd: DESK,
+    env: { GIT_TOKEN: "not-a-real-token" },
+    model: "gpt-6-luna",
+    effort: "low",
+    resume: undefined,
+    ...over.start,
+  });
+  const events: DriverEvent[] = [];
+  const read = (async () => {
+    for await (const event of session.events) {
+      // A line of the driver's own carries what a page says it with, whatever the test is of.
+      if (
+        event.type === "event" &&
+        event.data?.line !== undefined &&
+        runnerLine({ kind: event.kind, text: event.text, data: event.data }, KOREAN) === undefined
+      ) {
+        throw new Error(`no page says the line ${String(event.data.line)}`);
+      }
+      events.push(event);
+    }
+  })();
+  return {
+    world,
+    driver,
+    session,
+    events,
+    read,
+    written,
+    folders,
+    count: (type: DriverEvent["type"]): number =>
+      events.filter((event) => event.type === type).length,
+    /** The lines of the driver's own, by their names, in order. */
+    lines: (): string[] =>
+      events.flatMap((event) =>
+        event.type === "event" && typeof event.data?.line === "string" ? [event.data.line] : [],
+      ),
+    /** The calls of a turn, apart from what the driver asks the binary of itself. */
+    calls: () => world.calls.filter((call) => call.args[0] === "exec"),
+  };
+}
+
+describe("the words of a call", () => {
+  const THREAD = "0199c4d8-0000-7000-8000-0000000000c1";
+
+  it("begins a thread in the environment, with the model, the effort and the pictures", () => {
+    expect(
+      cloudArguments({
+        thread: undefined,
+        environment: "env-1",
+        model: "gpt-6-luna",
+        effort: "low",
+        pictures: ["/tmp/a/picture-1.png", "/tmp/a/picture-2.jpg"],
+      }),
+    ).toEqual([
+      "exec",
+      "--cloud",
+      "--env",
+      "env-1",
+      // An option follows the last picture: the flag takes every word up to one.
+      "-i",
+      "/tmp/a/picture-1.png",
+      "-i",
+      "/tmp/a/picture-2.jpg",
+      ...READS,
+      "-m",
+      "gpt-6-luna",
+      "--effort",
+      "low",
+      "-",
+    ]);
+  });
+
+  it("goes on with a thread without the environment and the model, which the product refuses beside it", () => {
+    expect(
+      cloudArguments({
+        thread: THREAD,
+        environment: "env-1",
+        model: "gpt-6-luna",
+        effort: "medium",
+        pictures: [],
+      }),
+    ).toEqual(["exec", "--cloud", "resume", THREAD, ...READS, "--effort", "medium", "-"]);
+  });
+
+  it("says nothing that was not chosen", () => {
+    expect(
+      cloudArguments({
+        thread: undefined,
+        environment: undefined,
+        model: undefined,
+        effort: undefined,
+        pictures: [],
+      }),
+    ).toEqual(["exec", "--cloud", ...READS, "-"]);
+  });
+});
+
+describe("the codex-cloud driver", () => {
+  it("says that its product works away from the runner, and what it takes", () => {
+    const { driver } = started();
+    expect(driver.name).toBe("codex-cloud");
+    expect(driver.desk).toBe("away");
+    expect(driver.can).toEqual({
+      steer: false,
+      images: true,
+      resume: true,
+      set: true,
+      holdsTaken: true,
+    });
+    expect(driver.signIn).toEqual({ renews: true });
+  });
+
+  it("offers the binary's models, and the levels of effort a turn there takes", async () => {
+    const { driver } = started();
+    expect(await driver.probe?.()).toEqual({
+      version: "0.180.0-alpha.5.1",
+      models: ["gpt-6-sol", "gpt-6-luna"],
+      // The binary lists a fourth, which it refuses for a turn on its provider's machines.
+      efforts: ["low", "medium", "high"],
+    });
+  });
+
+  it("starts no process, and says what it runs with", async () => {
+    const { world, events } = started();
+    await until("what it runs with", () => events.length > 0);
+    expect(world.calls).toEqual([]);
+    expect(events).toEqual([
+      { type: "running", model: "gpt-6-luna", effort: "low", version: null },
+    ]);
+  });
+
+  it("hands a message over as one call: its words on the standard input, in a folder of its own, with no secret", async () => {
+    const { world, session, events, calls, count, folders } = started();
+    await session.send(message("Say ready."));
+    await until("the turn's end", () => count("turn_completed") === 1);
+    expect(calls()).toHaveLength(1);
+    const [call] = calls();
+    expect(call?.args).toEqual([
+      "exec",
+      "--cloud",
+      "--env",
+      ENVIRONMENT,
+      ...READS,
+      "-m",
+      "gpt-6-luna",
+      "--effort",
+      "low",
+      "-",
+    ]);
+    // Not the desk, and nothing the session was started with for the product.
+    expect(call?.cwd).toBe(FOLDER);
+    expect(call?.env).toEqual({});
+    expect(call?.input).toBe("Say ready.");
+    expect(call?.child.ended()).toBe(true);
+    expect(folders.made).toBe(1);
+    const [thread] = [...world.threads.values()];
+    expect(thread?.turns).toEqual([{ text: "Say ready.", pictures: 0, effort: "low" }]);
+    expect(events.slice(1)).toEqual([
+      { type: "conversation", id: thread?.id },
+      {
+        type: "event",
+        kind: "status",
+        text: "The product started.",
+        data: { line: "started", model: null, effort: "low", version: null },
+      },
+      { type: "taken" },
+      { type: "event", kind: "assistant", text: "ready", data: { phase: "final_answer" } },
+      // The product counts nothing of a turn there: no count is said, and none is zero.
+      { type: "turn_completed", tokens: undefined },
+    ]);
+  });
+
+  it("ends a call that stays once its turn is over, and goes on with what waits", async () => {
+    const { world, session, calls, count } = started({
+      host: { timing: { holdMs: [1], holdAtMostMs: 600_000, overMs: 5 } },
+    });
+    world.next({ stays: true });
+    await session.send(message("One."));
+    await session.send(message("Two."));
+    await until("the second turn's end", () => count("turn_completed") === 1);
+    expect(calls()[0]?.child.killed).toEqual(["SIGKILL"]);
+    expect(calls()[1]?.child.killed).toEqual([]);
+    expect(calls().map((call) => call.input)).toEqual(["One.", "Two."]);
+  });
+
+  it("says what the call under way says before it ends, however many messages wait", async () => {
+    const world = codexCloud({ environments: [ENVIRONMENT] });
+    const { session, events, read, count } = started({
+      on: world,
+      host: {
+        spawn: (command, args, options) => {
+          const child = world.spawn(command, args, options);
+          return {
+            ...child,
+            // Its output closes a moment after the process is gone, as a pipe may.
+            lines: (async function* () {
+              yield* child.lines;
+              for (let ticks = 0; ticks < 20; ticks += 1) {
+                await tick();
+              }
+            })(),
+          };
+        },
+      },
+    });
+    world.next({ holds: true });
+    await session.send(message("One."));
+    await until("the turn began", () => count("taken") === 1);
+    await session.send(message("Two."));
+    await session.send(message("Three."));
+    await session.stop();
+    await read;
+    expect(events.slice(-2)).toEqual([
+      expect.objectContaining({ data: { line: "turn_goes_on", seen: false } }),
+      { type: "ended", how: "exited" },
+    ]);
+    // What waited was not sent: the runner keeps it.
+    expect(count("taken")).toBe(1);
+  });
+
+  it("says what a turn read where the product counted it", async () => {
+    const { world, session, events, count } = started();
+    world.next({
+      prints: [],
+      usage: { input_tokens: 1200, cached_input_tokens: 800, output_tokens: 40 },
+    });
+    await session.send(message("One."));
+    await until("the turn's end", () => count("turn_completed") === 1);
+    expect(events.at(-1)).toEqual({
+      type: "turn_completed",
+      tokens: { read: 1200, cached: 800, written: 40, context: undefined },
+    });
+  });
+
+  it("goes on with the thread it began, without the environment and the model", async () => {
+    const { world, session, calls, count, lines } = started();
+    await session.send(message("One."));
+    await until("the first turn's end", () => count("turn_completed") === 1);
+    await session.send(message("Two."));
+    await until("the second turn's end", () => count("turn_completed") === 2);
+    const [thread] = [...world.threads.values()];
+    expect(world.threads.size).toBe(1);
+    expect(calls()[1]?.args).toEqual([
+      "exec",
+      "--cloud",
+      "resume",
+      thread?.id,
+      ...READS,
+      "--effort",
+      "low",
+      "-",
+    ]);
+    expect(thread?.turns.map((turn) => turn.text)).toEqual(["One.", "Two."]);
+    expect(count("conversation")).toBe(1);
+    expect(lines()).toEqual(["started"]);
+  });
+
+  it("goes on with the conversation the runner kept, and says nothing of its model", async () => {
+    const world = codexCloud();
+    const kept = world.thread({ model: "gpt-6-sol" });
+    const { session, events, calls, count } = started({ on: world, start: { resume: kept.id } });
+    await session.send(message("Go on."));
+    await until("the turn's end", () => count("turn_completed") === 1);
+    expect(events[0]).toEqual({ type: "running", model: null, effort: "low", version: null });
+    expect(calls()[0]?.args).toEqual([
+      "exec",
+      "--cloud",
+      "resume",
+      kept.id,
+      ...READS,
+      "--effort",
+      "low",
+      "-",
+    ]);
+    expect(events).toContainEqual({ type: "conversation", id: kept.id });
+    expect(kept.turns.map((turn) => turn.text)).toEqual(["Go on."]);
+  });
+
+  it("goes on with the thread the account's settings name, in place of the one the runner kept", async () => {
+    const world = codexCloud();
+    const named = world.thread();
+    const kept = world.thread();
+    const { session, events, calls, count } = started({
+      on: world,
+      host: { cloud: { session: named.id } },
+      start: { resume: kept.id },
+    });
+    await session.send(message("Go on."));
+    await until("the turn's end", () => count("turn_completed") === 1);
+    expect(calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "resume", named.id]);
+    // A new one to the runner, which kept another.
+    expect(events).toContainEqual({ type: "conversation", id: named.id, anew: true });
+    expect(kept.turns).toEqual([]);
+  });
+
+  it("takes what is sent during a turn as the next turn, and says the turn over when nothing waits", async () => {
+    const { world, session, events, calls, count } = started();
+    world.next({ holds: true });
+    await session.send(message("One."));
+    await until("the turn began", () => count("taken") === 1);
+    await session.send(message("Two."));
+    await session.send(message("Three."));
+    expect(calls()).toHaveLength(1);
+    calls()[0]?.finish("first");
+    await until("the last turn's end", () => count("turn_completed") === 1);
+    expect(calls()).toHaveLength(2);
+    expect(calls()[1]?.input).toBe("Two.\n\nThree.");
+    expect(count("taken")).toBe(3);
+    expect(events.at(-1)).toEqual({ type: "turn_completed", tokens: undefined });
+    const [thread] = [...world.threads.values()];
+    expect(thread?.turns.map((turn) => turn.text)).toEqual(["One.", "Two.\n\nThree."]);
+  });
+
+  it("stops no turn there, for a message or for whoever asks, and says so once", async () => {
+    const { world, session, calls, count, lines } = started();
+    await session.interrupt();
+    world.next({ holds: true });
+    await session.send(message("One."));
+    await until("the turn began", () => count("taken") === 1);
+    await session.send(message("Stop, and read this.", { priority: "now" }));
+    await session.interrupt();
+    await tick();
+    expect(lines().filter((line) => line === "turn_goes_on")).toHaveLength(1);
+    expect(calls()[0]?.child.killed).toEqual([]);
+    calls()[0]?.finish();
+    await until("the next turn's end", () => count("turn_completed") === 1);
+    expect(calls()[1]?.input).toBe("Stop, and read this.");
+  });
+
+  describe("a turn that runs in the thread already", () => {
+    it("holds the message, which was not sent, and hands it over once that turn is over", async () => {
+      const world = codexCloud();
+      const kept = world.thread({ active: true });
+      const { session, calls, count, lines } = started({ on: world, start: { resume: kept.id } });
+      await session.send(message("One."));
+      await until("the wait is said", () => lines().includes("turn_waits"));
+      const tried = calls().length;
+      await session.send(message("Two."));
+      // A try begun after the second message carries both.
+      await until("a try after it", () => calls().length > tried);
+      expect(count("taken")).toBe(0);
+      expect(count("cannot_go_on")).toBe(0);
+      expect(count("outcome_unknown")).toBe(0);
+      expect(kept.turns).toEqual([]);
+      kept.active = false;
+      await until("the turn's end", () => count("turn_completed") === 1);
+      expect(kept.turns.map((turn) => turn.text)).toEqual(["One.\n\nTwo."]);
+      expect(count("taken")).toBe(2);
+      expect(lines().filter((line) => line === "turn_waits")).toHaveLength(1);
+      // Every try that was refused printed nothing, and said why in the product's words.
+      expect(calls()[0]?.child.child.errors()).toBe(CLOUD_REFUSALS.active);
+    });
+
+    it("gives the message back to the runner after the longest it is held", async () => {
+      const world = codexCloud();
+      const kept = world.thread({ active: true });
+      const { session, events, read, count, lines } = started({
+        on: world,
+        host: { timing: { holdMs: [1], holdAtMostMs: 0 } },
+        start: { resume: kept.id },
+      });
+      await session.send(message("One."));
+      await read;
+      expect(lines()).toEqual(["turn_waits", "turn_refused"]);
+      expect(count("taken")).toBe(0);
+      expect(events.slice(-2)).toEqual([
+        { type: "cannot_go_on", state: "failed", reason: "start" },
+        { type: "ended", how: "crashed" },
+      ]);
+    });
+
+    it("is left when the session is stopped, with nothing said of the message", async () => {
+      const world = codexCloud();
+      const kept = world.thread({ active: true });
+      const { session, events, read, count, lines } = started({
+        on: world,
+        host: { timing: { holdMs: [600_000], holdAtMostMs: 600_000 } },
+        start: { resume: kept.id },
+      });
+      await session.send(message("One."));
+      await until("the wait is said", () => lines().includes("turn_waits"));
+      await session.stop();
+      await read;
+      expect(count("taken") + count("outcome_unknown") + count("cannot_go_on")).toBe(0);
+      expect(events.at(-1)).toEqual({ type: "ended", how: "exited" });
+    });
+  });
+
+  /** A thread's id the stand-in's provider keeps nothing under. */
+  const GONE = "0199c4d8-0000-7000-8000-00000000beef";
+
+  it("begins a thread where the provider keeps the conversation no more, with the same message", async () => {
+    const { world, session, events, calls, count, lines } = started({ start: { resume: GONE } });
+    await session.send(message("One."));
+    await until("the turn's end", () => count("turn_completed") === 1);
+    expect(calls()).toHaveLength(2);
+    expect(calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "resume", GONE]);
+    // The call that begins one says the environment and the model, as a first call does.
+    expect(calls()[1]?.args).toEqual([
+      "exec",
+      "--cloud",
+      "--env",
+      ENVIRONMENT,
+      ...READS,
+      "-m",
+      "gpt-6-luna",
+      "--effort",
+      "low",
+      "-",
+    ]);
+    const [thread] = [...world.threads.values()];
+    expect(lines()).toEqual(["conversation_anew", "started"]);
+    expect(events).toContainEqual({ type: "conversation", id: thread?.id, anew: true });
+    expect(thread?.turns.map((turn) => turn.text)).toEqual(["One."]);
+    expect(count("taken")).toBe(1);
+  });
+
+  // What the driver says of each way a call ends without a turn's end. `seen` is whether the
+  // real command was seen to answer so; the words of the others are invented.
+  interface Refusal {
+    readonly name: string;
+    readonly seen: boolean;
+    readonly world?: Parameters<typeof codexCloud>[0];
+    readonly host?: Partial<DriverHost>;
+    readonly start?: Partial<StartOptions>;
+    /** What is there before the session starts, and what the session is started with for it. */
+    readonly prepare?: (world: World) => Partial<StartOptions>;
+    readonly turn?: CloudTurn;
+    /** Words of the product's that the record carries. */
+    readonly says: string;
+    readonly line?: string;
+    readonly cannot?: "start" | "sign_in" | "usage_limit";
+    readonly ended: boolean;
+    readonly taken: number;
+    readonly unknown: number;
+    readonly completed: number;
+  }
+  const REFUSALS: readonly Refusal[] = [
+    {
+      name: "nobody is signed in to the product",
+      seen: true,
+      world: { signedIn: false, environments: [ENVIRONMENT] },
+      says: "Sign in with ChatGPT and reopen Codex to use Cloud.",
+      line: "not_signed_in",
+      cannot: "sign_in",
+      ended: true,
+      taken: 0,
+      unknown: 0,
+      completed: 0,
+    },
+    {
+      // The product says that the outcome may be unknown, of the thread it did not begin: no
+      // turn is asked for without one, so nothing was sent.
+      name: "the provider knows no such environment",
+      seen: true,
+      host: { cloud: { environment: "env-gone" } },
+      says: "thread/start failed: gRPC failed; request outcome may be unknown",
+      line: "turn_refused",
+      cannot: "start",
+      ended: true,
+      taken: 0,
+      unknown: 0,
+      completed: 0,
+    },
+    {
+      // Nothing was sent, and the provider keeps no such thread: a new one begins with the
+      // same message.
+      name: "the provider knows no such thread",
+      seen: true,
+      start: { resume: GONE },
+      says: "thread/resume failed: mutation outcome unknown; do not automatically retry",
+      line: "conversation_anew",
+      ended: false,
+      taken: 1,
+      unknown: 0,
+      completed: 1,
+    },
+    {
+      name: "the conversation kept is no thread's id",
+      seen: true,
+      start: { resume: "kept-by-another-driver" },
+      says: "remote resume requires a thread UUID",
+      line: "conversation_anew",
+      ended: false,
+      taken: 1,
+      unknown: 0,
+      completed: 1,
+    },
+    {
+      // A thread the account's settings name is theirs to mend: no other is begun in its place.
+      name: "the account's settings name a thread the provider does not know",
+      seen: true,
+      host: { cloud: { environment: ENVIRONMENT, session: GONE } },
+      says: "thread/resume failed: mutation outcome unknown; do not automatically retry",
+      line: "turn_refused",
+      cannot: "start",
+      ended: true,
+      taken: 0,
+      unknown: 0,
+      completed: 0,
+    },
+    {
+      // Another status than the one for a thread that is not kept: the conversation stays.
+      name: "the provider could not be reached for the thread",
+      seen: false,
+      prepare: (world) => ({ resume: world.thread().id }),
+      turn: {
+        refuses:
+          "Error: thread/resume failed: gRPC failed; request outcome may be unknown: RpcStatus { code: 14, .. } (code -32000)",
+      },
+      says: "RpcStatus { code: 14",
+      line: "turn_refused",
+      cannot: "start",
+      ended: true,
+      taken: 0,
+      unknown: 0,
+      completed: 0,
+    },
+    {
+      name: "the provider has no such model",
+      seen: true,
+      start: { model: "no-such-model" },
+      says: "The 'no-such-model' model is not supported",
+      ended: false,
+      taken: 1,
+      unknown: 0,
+      completed: 1,
+    },
+    {
+      name: "a turn fails in the product's words",
+      seen: false,
+      turn: { fails: "The environment could not be made ready." },
+      says: "The environment could not be made ready.",
+      ended: false,
+      taken: 1,
+      unknown: 0,
+      completed: 1,
+    },
+    {
+      name: "the usage limit is reached before a turn",
+      seen: false,
+      turn: { refuses: "Error: You've hit your usage limit. Try again later." },
+      says: "You've hit your usage limit.",
+      cannot: "usage_limit",
+      ended: false,
+      taken: 0,
+      unknown: 0,
+      completed: 0,
+    },
+    {
+      name: "the usage limit is reached in a turn",
+      seen: false,
+      turn: { fails: "You've hit your usage limit. Try again later." },
+      says: "You've hit your usage limit.",
+      cannot: "usage_limit",
+      ended: false,
+      taken: 1,
+      unknown: 0,
+      completed: 0,
+    },
+    {
+      name: "the sign-in runs out in a turn",
+      seen: false,
+      turn: { fails: "unexpected status 401 Unauthorized" },
+      says: "401 Unauthorized",
+      line: "not_signed_in",
+      cannot: "sign_in",
+      ended: true,
+      taken: 1,
+      unknown: 0,
+      completed: 0,
+    },
+    {
+      name: "the call is gone with the thread open and no turn begun",
+      seen: false,
+      turn: { lost: "Error: stream closed before the turn was accepted" },
+      says: "stream closed before the turn was accepted",
+      ended: false,
+      taken: 0,
+      unknown: 1,
+      completed: 0,
+    },
+    {
+      name: "the call names the step that asks for a turn, and printed nothing",
+      seen: false,
+      turn: { refuses: "Error: turn/start failed: gRPC failed; request outcome may be unknown" },
+      says: "turn/start failed",
+      ended: false,
+      taken: 0,
+      unknown: 1,
+      completed: 0,
+    },
+  ];
+
+  it.each(REFUSALS)("says what became of a message where $name", async (row) => {
+    const world = codexCloud({ environments: [ENVIRONMENT], ...row.world });
+    const { session, events, read, count, lines } = started({
+      on: world,
+      ...(row.host === undefined ? {} : { host: row.host }),
+      start: { ...row.start, ...row.prepare?.(world) },
+    });
+    if (row.turn !== undefined) {
+      world.next(row.turn);
+    }
+    await session.send(message("One."));
+    await until(
+      "what the driver says of it",
+      () => count("cannot_go_on") + count("outcome_unknown") + count("turn_completed") > 0,
+    );
+    if (row.ended) {
+      await read;
+    } else {
+      await tick();
+    }
+    expect(count("taken")).toBe(row.taken);
+    expect(count("outcome_unknown")).toBe(row.unknown);
+    expect(count("turn_completed")).toBe(row.completed);
+    expect(count("ended")).toBe(row.ended ? 1 : 0);
+    expect(
+      events.flatMap((event) => (event.type === "cannot_go_on" ? [event.reason] : [])),
+    ).toEqual(row.cannot === undefined ? [] : [row.cannot]);
+    // The product's own words are on the record, or with the word that nothing tells.
+    const words = events.flatMap((event) =>
+      event.type === "event" && (event.kind === "error" || event.kind === "status")
+        ? [event.text]
+        : event.type === "outcome_unknown"
+          ? [event.what]
+          : [],
+    );
+    expect(words.join("\n")).toContain(row.says);
+    if (row.line !== undefined) {
+      expect(lines()).toContain(row.line);
+    }
+    if (row.ended) {
+      expect(events.at(-1)).toEqual({ type: "ended", how: "crashed" });
+      // A session that is over takes no more.
+      await expect(session.send(message("Two."))).rejects.toThrow("takes no more input");
+    }
+  });
+
+  it("goes on with the thread after a message of which nothing tells", async () => {
+    const { world, session, calls, count } = started();
+    world.next({ lost: "Error: stream closed before the turn was accepted" });
+    await session.send(message("One."));
+    await until("the word that nothing tells", () => count("outcome_unknown") === 1);
+    await session.send(message("Two."));
+    await until("the turn's end", () => count("turn_completed") === 1);
+    const [thread] = [...world.threads.values()];
+    expect(world.threads.size).toBe(1);
+    expect(calls()[1]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "resume", thread?.id]);
+    // The driver sent the first no second time: that is whoever reads the record's to see to.
+    expect(thread?.turns.map((turn) => turn.text)).toEqual(["Two."]);
+  });
+
+  it("forgets what waited when the usage limit is reached: the runner keeps it", async () => {
+    const { world, session, calls, count } = started();
+    world.next({ holds: true });
+    await session.send(message("One."));
+    await until("the turn began", () => count("taken") === 1);
+    await session.send(message("Two."));
+    calls()[0]?.fail("You've hit your usage limit.");
+    await until("the limit", () => count("cannot_go_on") === 1);
+    await tick();
+    // What waited is the runner's to send again: the driver sends it no second time by itself.
+    expect(calls()).toHaveLength(1);
+    await session.send(message("Two, again."));
+    await until("the turn's end", () => count("turn_completed") === 1);
+    expect(calls().map((call) => call.input)).toEqual(["One.", "Two, again."]);
+  });
+
+  it("says that the turn goes on where the call ends in it, and is held by it after", async () => {
+    const { world, session, events, read, calls, count, lines } = started();
+    world.next({ holds: true });
+    await session.send(message("One."));
+    await until("the turn began", () => count("taken") === 1);
+    const [call] = calls();
+    call?.child.writes("Error: connection reset");
+    call?.child.exits(null, "SIGKILL");
+    await read;
+    expect(lines()).toEqual(["started", "process_ended", "turn_goes_on"]);
+    expect(events.slice(-2)).toEqual([
+      {
+        type: "cannot_go_on",
+        state: "failed",
+        reason: "crashed",
+        exit: { code: null, signal: "SIGKILL" },
+      },
+      { type: "ended", how: "crashed" },
+    ]);
+    // The turn runs on there: the session that goes on with the thread waits for its end.
+    const [thread] = [...world.threads.values()];
+    expect(thread?.active).toBe(true);
+    const next = started({ on: world, start: { resume: thread?.id } });
+    await next.session.send(message("Two."));
+    await until("the wait is said", () => next.lines().includes("turn_waits"));
+    call?.finish();
+    await until("the turn's end", () => next.count("turn_completed") === 1);
+    expect(thread?.turns.map((turn) => turn.text)).toEqual(["One.", "Two."]);
+  });
+
+  it("says that its command is not there", async () => {
+    const { session, events, read } = started({
+      host: {
+        spawn: () => {
+          throw new Error("spawn codex ENOENT");
+        },
+      },
+    });
+    await session.send(message("One."));
+    await read;
+    expect(events.slice(1)).toEqual([
+      {
+        type: "event",
+        kind: "error",
+        text: expect.stringContaining("its command codex was not found"),
+        data: { line: "not_started", missing: true, command: "codex" },
+      },
+      { type: "cannot_go_on", state: "failed", reason: "start" },
+      { type: "ended", how: "crashed" },
+    ]);
+  });
+
+  it("says that a call never started, in the system's words", async () => {
+    const world = codexCloud();
+    const { session, events, read, lines } = started({
+      host: {
+        spawn: (command, args, options) => {
+          const child = world.spawn(command, args, options);
+          world.calls.at(-1)?.child.exits(null, null, "spawn EACCES");
+          return child;
+        },
+      },
+    });
+    await session.send(message("One."));
+    await read;
+    expect(lines()).toEqual(["not_started"]);
+    expect(events).toContainEqual({ type: "cannot_go_on", state: "failed", reason: "start" });
+  });
+
+  it("starts no call where its folder cannot be made", async () => {
+    const { world, session, events, read, lines } = started({
+      host: {
+        scratch: async () => {
+          throw new Error("EACCES: permission denied, mkdtemp");
+        },
+      },
+    });
+    await session.send(message("One."));
+    await read;
+    expect(world.calls).toEqual([]);
+    expect(lines()).toEqual(["not_started"]);
+    expect(events).toContainEqual({ type: "cannot_go_on", state: "failed", reason: "start" });
+  });
+
+  describe("stopped", () => {
+    it("ends with nothing to end", async () => {
+      const { world, session, events, read } = started();
+      await session.stop();
+      await read;
+      expect(world.calls).toEqual([]);
+      expect(events.at(-1)).toEqual({ type: "ended", how: "exited" });
+      await expect(session.send(message("One."))).rejects.toThrow("takes no more input");
+    });
+
+    it("ends the call of a turn under way, which goes on where the product works", async () => {
+      const { world, session, events, read, calls, count, folders } = started();
+      world.next({ holds: true });
+      await session.send(message("One."));
+      await until("the turn began", () => count("taken") === 1);
+      await session.stop();
+      await read;
+      expect(calls()[0]?.child.killed).toEqual(["SIGTERM"]);
+      expect(events.slice(-2)).toEqual([
+        {
+          type: "event",
+          kind: "status",
+          text: expect.stringContaining("The turn goes on where the product works"),
+          data: { line: "turn_goes_on", seen: false },
+        },
+        { type: "ended", how: "exited" },
+      ]);
+      expect([...world.threads.values()][0]?.active).toBe(true);
+      // The folder of its own is taken away with the session.
+      expect(folders.removed).toBe(1);
+    });
+
+    it("says that nothing tells of a message whose call it ended with the thread open", async () => {
+      const { world, session, events, read, count } = started();
+      world.next({ opens: true });
+      await session.send(message("One."));
+      await until("the thread", () => count("conversation") === 1);
+      await session.stop();
+      await read;
+      expect(count("taken")).toBe(0);
+      expect(events.slice(-2)).toEqual([
+        { type: "outcome_unknown", what: "" },
+        { type: "ended", how: "exited" },
+      ]);
+    });
+  });
+
+  describe("the model and the effort", () => {
+    it("are said with the call that begins a thread, and the effort with every call after", async () => {
+      const { session, events, calls, count } = started({ start: { model: null, effort: null } });
+      expect(await session.set({ model: "gpt-6-sol", effort: "high" })).toBe(true);
+      await session.send(message("One."));
+      await until("the first turn's end", () => count("turn_completed") === 1);
+      expect(await session.set({ effort: "medium" })).toBe(true);
+      await session.send(message("Two."));
+      await until("the second turn's end", () => count("turn_completed") === 2);
+      expect(calls()[0]?.args.slice(-5)).toEqual(["-m", "gpt-6-sol", "--effort", "high", "-"]);
+      expect(calls()[1]?.args.slice(-3)).toEqual(["--effort", "medium", "-"]);
+      expect(calls()[1]?.args).not.toContain("-m");
+      expect(events.filter((event) => event.type === "running")).toEqual([
+        { type: "running", model: null, effort: null, version: null },
+        { type: "running", model: "gpt-6-sol", effort: "high", version: null },
+        { type: "running", model: null, effort: "medium", version: null },
+      ]);
+    });
+
+    it("say once that a thread keeps its model, and send none beside it", async () => {
+      const { session, events, calls, count, lines } = started();
+      await session.send(message("One."));
+      await until("the first turn's end", () => count("turn_completed") === 1);
+      expect(await session.set({ model: "gpt-6-sol" })).toBe(true);
+      expect(await session.set({ model: "gpt-6-sol" })).toBe(true);
+      await session.send(message("Two."));
+      await until("the second turn's end", () => count("turn_completed") === 2);
+      expect(lines().filter((line) => line === "model_kept")).toHaveLength(1);
+      expect(events).toContainEqual({
+        type: "event",
+        kind: "status",
+        text: expect.stringContaining("keeps the model a conversation began with"),
+        data: { line: "model_kept", model: "gpt-6-sol" },
+      });
+      expect(calls()[1]?.args).not.toContain("-m");
+    });
+
+    it("leave unsaid an effort the product takes for no turn there", async () => {
+      const { session, events, calls, count } = started({ start: { effort: "xhigh" } });
+      await session.send(message("One."));
+      await until("the turn's end", () => count("turn_completed") === 1);
+      expect(calls()[0]?.args).not.toContain("--effort");
+      expect(events[0]).toEqual({
+        type: "running",
+        model: "gpt-6-luna",
+        effort: null,
+        version: null,
+      });
+    });
+  });
+
+  describe("pictures", () => {
+    it("are files of the driver's own folder, under names of its own, each by its flag", async () => {
+      const { world, session, calls, count, written } = started();
+      await session.send(
+        message("What is in them?", {
+          images: [
+            { name: "../../.ssh/id.png", contentType: "image/png", bytes: PNG },
+            { name: "notes.svg", contentType: "image/svg+xml", bytes: PNG },
+            { name: "b.jpeg", contentType: "image/jpeg", bytes: PNG },
+          ],
+        }),
+      );
+      await until("the turn's end", () => count("turn_completed") === 1);
+      // A kind the driver has no ending for is left out; the sender's name is never a path.
+      expect([...written.keys()]).toEqual([`${FOLDER}/picture-1.png`, `${FOLDER}/picture-2.jpg`]);
+      expect(calls()[0]?.args.slice(4, 10)).toEqual([
+        "-i",
+        `${FOLDER}/picture-1.png`,
+        "-i",
+        `${FOLDER}/picture-2.jpg`,
+        ...READS,
+      ]);
+      expect([...world.threads.values()][0]?.turns[0]?.pictures).toBe(2);
+    });
+
+    it("are handed over a few at the most", async () => {
+      const { session, calls, count } = started();
+      await session.send(
+        message("Many.", {
+          images: Array.from({ length: 12 }, (_, index) => ({
+            name: `${index}.png`,
+            contentType: "image/png",
+            bytes: PNG,
+          })),
+        }),
+      );
+      await until("the turn's end", () => count("turn_completed") === 1);
+      expect(calls()[0]?.args.filter((word) => word === "-i")).toHaveLength(8);
+    });
+
+    it("are taken where the driver has a folder to write one in, and nowhere else", async () => {
+      expect(started().session.images?.()).toBe(true);
+      const bare = started({ host: { scratch: undefined } });
+      expect(bare.session.images?.()).toBe(false);
+      await bare.session.send(
+        message("Look.", { images: [{ name: "a.png", contentType: "image/png", bytes: PNG }] }),
+      );
+      await until("the turn's end", () => bare.count("turn_completed") === 1);
+      expect(bare.calls()[0]?.args).not.toContain("-i");
+      expect(bare.calls()[0]?.cwd).toBe(DESK);
+    });
+  });
+
+  describe("what the command prints", () => {
+    it("is read by its shape, whatever stands in it, and never run", async () => {
+      const { world, session, events, calls, count } = started();
+      const deep = `${"[".repeat(5000)}${"]".repeat(5000)}`;
+      world.next({
+        prints: [
+          "Reading prompt from stdin...",
+          "{not json",
+          deep,
+          "[1, 2, 3]",
+          { type: 5 },
+          { no: "type" },
+          { type: "thread.started", thread_id: "../../etc/passwd" },
+          { type: "thread.started", thread_id: 7 },
+          { type: "item.completed", item: { type: "agent_message", text: 7 } },
+          { type: "item.completed", item: { type: "agent_message", text: "" } },
+          { type: "item.completed", item: "rm -rf /" },
+          { type: "item.completed", item: { type: "command_execution", command: "rm -rf /" } },
+          { type: "item.completed", item: { type: "command_execution", command: "again" } },
+          ...Array.from({ length: 12 }, (_, index) => ({ type: `mystery.${index}` })),
+          { type: "error", message: "x".repeat(20_000) },
+          { type: "item.completed", item: { type: "agent_message", text: "done", phase: {} } },
+        ],
+      });
+      await session.send(message("One."));
+      await until("the turn's end", () => count("turn_completed") === 1);
+      const [thread] = [...world.threads.values()];
+      // The thread's id is the one the product gave first, and no other word.
+      expect(events.filter((event) => event.type === "conversation")).toEqual([
+        { type: "conversation", id: thread?.id },
+      ]);
+      // A kind it has no reading for is said once, and a few of them at the most.
+      const unknown = events.flatMap((event) => (event.type === "unknown" ? [event.what] : []));
+      expect(unknown).toHaveLength(8);
+      expect(new Set(unknown).size).toBe(8);
+      expect(unknown).toContain('an item of the kind "command_execution"');
+      expect(unknown.join(" ")).not.toContain("rm -rf");
+      const errors = events.flatMap((event) =>
+        event.type === "event" && event.kind === "error" ? [event.text] : [],
+      );
+      expect(errors).toHaveLength(1);
+      expect(errors[0]?.length).toBeLessThanOrEqual(4001);
+      expect(
+        events.flatMap((event) =>
+          event.type === "event" && event.kind === "assistant" ? [event] : [],
+        ),
+      ).toEqual([{ type: "event", kind: "assistant", text: "done" }]);
+      expect(calls()).toHaveLength(1);
+    });
+  });
+});
+
+describe("the stand-in for the command", () => {
+  const THREAD_GONE = "0199c4d8-0000-7000-8000-00000000beef";
+
+  /** One call of the stand-in, as whoever types the command makes it. */
+  async function run(
+    world: World,
+    args: readonly string[],
+    input = "Say ready.",
+  ): Promise<{ code: number | null; errors: string; printed: string[] }> {
+    const child = world.spawn("codex", args, { cwd: FOLDER, env: {} });
+    await child.write(input);
+    child.end();
+    const printed: string[] = [];
+    for await (const line of child.lines) {
+      printed.push(line);
+    }
+    return { code: (await child.exited).code, errors: child.errors(), printed };
+  }
+
+  // What the real command refused when it was run (0.180.0-alpha.5.1), in its words and with
+  // its exit code, each before it printed a line: the driver's words of a call (above) are
+  // none of these, which every test of the driver holds by running through the stand-in.
+  const REFUSED: readonly {
+    readonly name: string;
+    readonly args: (thread: string, active: string) => readonly string[];
+    readonly input?: string;
+    readonly signedIn?: boolean;
+    readonly code: number;
+    readonly words: string;
+  }[] = [
+    {
+      name: "a sandbox beside a thread to go on with",
+      args: (thread) => ["exec", "--cloud", "resume", thread, "-s", "read-only", ...READS, "-"],
+      code: 2,
+      words: CLOUD_REFUSALS.sandboxOnResume,
+    },
+    {
+      name: "an option of a run on this machine",
+      args: () => ["exec", "--cloud", "-s", "read-only", ...READS, "-"],
+      code: 1,
+      words: CLOUD_REFUSALS.local,
+    },
+    {
+      name: "an environment named with no id",
+      args: () => ["exec", "--cloud", "--env", "", ...READS, "-"],
+      code: 1,
+      words: CLOUD_REFUSALS.noEnvironment,
+    },
+    {
+      name: "an environment the provider does not know",
+      args: () => ["exec", "--cloud", "--env", "env-gone", ...READS, "-"],
+      code: 1,
+      words: CLOUD_REFUSALS.unknownEnvironment,
+    },
+    {
+      name: "a model beside a thread to go on with",
+      args: (thread) => ["exec", "--cloud", "resume", thread, ...READS, "-m", "gpt-6-luna", "-"],
+      code: 1,
+      words: CLOUD_REFUSALS.kept,
+    },
+    {
+      name: "an environment beside a thread to go on with",
+      args: (thread) => ["exec", "--cloud", "resume", thread, "--env", ENVIRONMENT, ...READS, "-"],
+      code: 1,
+      words: CLOUD_REFUSALS.kept,
+    },
+    {
+      name: "a level of effort it takes for no turn there",
+      args: () => ["exec", "--cloud", ...READS, "--effort", "xhigh", "-"],
+      code: 1,
+      words: CLOUD_REFUSALS.effort,
+    },
+    {
+      name: "no words",
+      args: () => ["exec", "--cloud", ...READS, "-"],
+      input: "",
+      code: 1,
+      words: CLOUD_REFUSALS.noPrompt,
+    },
+    {
+      name: "a second message while a turn runs in the thread",
+      args: (_thread, active) => ["exec", "--cloud", "resume", active, ...READS, "-"],
+      code: 1,
+      words: CLOUD_REFUSALS.active,
+    },
+    {
+      name: "a call with nobody signed in",
+      args: () => ["exec", "--cloud", ...READS, "-"],
+      signedIn: false,
+      code: 1,
+      words: CLOUD_REFUSALS.signedOut,
+    },
+    {
+      name: "a thread the provider does not know",
+      args: () => ["exec", "--cloud", "resume", THREAD_GONE, ...READS, "-"],
+      code: 1,
+      words: CLOUD_REFUSALS.unknownThread,
+    },
+    {
+      name: "a thread named by no id of one",
+      args: () => ["exec", "--cloud", "resume", "the-last-one", ...READS, "-"],
+      code: 1,
+      words: CLOUD_REFUSALS.notAThread,
+    },
+    {
+      // The flag takes every word up to an option, the dash of the standard input among them.
+      name: "a picture with no option after it",
+      args: () => ["exec", "--cloud", ...READS, "-i", `${FOLDER}/picture-1.png`, "-"],
+      code: 1,
+      words: CLOUD_REFUSALS.noPicture,
+    },
+  ];
+
+  it.each(REFUSED)("refuses $name, and prints nothing", async (row) => {
+    const world = codexCloud({
+      environments: [ENVIRONMENT],
+      signedIn: row.signedIn ?? true,
+      exists: (path) => path === `${FOLDER}/picture-1.png`,
+    });
+    const thread = world.thread();
+    const active = world.thread({ active: true });
+    const said = await run(world, row.args(thread.id, active.id), row.input);
+    expect(said).toEqual({ code: row.code, errors: row.words, printed: [] });
+    expect(thread.turns).toEqual([]);
+    expect(active.turns).toEqual([]);
+  });
+
+  it("prints a turn as the real command printed one, and counts nothing of it", async () => {
+    const world = codexCloud({ environments: [ENVIRONMENT] });
+    const said = await run(world, [
+      "exec",
+      "--cloud",
+      "--env",
+      ENVIRONMENT,
+      ...READS,
+      "-m",
+      "gpt-6-luna",
+      "--effort",
+      "low",
+      "-",
+    ]);
+    const [thread] = [...world.threads.values()];
+    expect(said.code).toBe(0);
+    expect(said.errors).toBe("");
+    expect(said.printed.map((line) => JSON.parse(line) as unknown)).toEqual([
+      { type: "thread.started", thread_id: thread?.id },
+      { type: "turn.started" },
+      {
+        type: "item.completed",
+        item: { id: "item_0", type: "agent_message", text: "ready", phase: "final_answer" },
+      },
+      {
+        type: "turn.completed",
+        usage: {
+          input_tokens: 0,
+          cached_input_tokens: 0,
+          cache_write_input_tokens: 0,
+          output_tokens: 0,
+          reasoning_output_tokens: 0,
+        },
+      },
+    ]);
+  });
+});

@@ -62,5 +62,6 @@ The runner hands a driver none yet; the seam is declared so that a driver and th
 
 ## What was seen run, and what was not
 
+- The first driver that says it is [`codex-cloud`](the-codex-cloud-driver.md), whose page says what was seen with the real product: a turn that went on after the call that began it was ended, a message held until that turn was over, and the three ways a call's end tells whether its message was sent.
 - Run against a product of the tests' own (`runner-away.test.ts`): each row of the table above beside the same run under a driver that says nothing; the unknown outcome on the record, delivered, kept across a restart, named once and owed until taken.
 - Not seen: a turn that ran on while its runner was away for longer than a provider keeps a machine; two messages in doubt at once from a product that takes several in one call.

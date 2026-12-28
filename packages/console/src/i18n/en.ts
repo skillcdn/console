@@ -2945,6 +2945,9 @@ export const en = {
           /** Once nothing here reads it any more. */
           turn_goes_on_unseen:
             "The turn goes on where the product works. What the agent does in the rest of it is missing here.",
+          /** Under a product whose conversation keeps the model it began with. */
+          model_kept: (model: string) =>
+            `The product keeps the model a conversation began with. ${model} is taken once a new conversation begins.`,
           subagent_over: {
             completed: "The sub-agent is done.",
             failed: "The sub-agent failed.",

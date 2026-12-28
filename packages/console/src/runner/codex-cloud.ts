@@ -1,0 +1,746 @@
+import { codexProbe, SIGN_IN, word } from "./codex.js";
+import { wait } from "./process.js";
+import {
+  conversationAnew,
+  errorLine,
+  limitMet,
+  lineEvent,
+  notSignedIn,
+  notStarted,
+  processEnded,
+  turnFailed,
+  withWhy,
+} from "./record-line.js";
+import type { DriverHost, Scratch } from "./registry.js";
+import {
+  type Child,
+  type Driver,
+  type DriverEvent,
+  type DriverMessage,
+  type DriverSession,
+  errorsShown,
+  type Picture,
+  plainCut,
+  plainCutEnd,
+  type StartOptions,
+  type TurnTokens,
+} from "./types.js";
+import { saysUsageLimit } from "./usage.js";
+
+// The `codex-cloud` driver (docs/specs/runner/the-codex-cloud-driver.md; ADR-0382): Codex at
+// work on its provider's machines, spoken to by the product's own binary, unmodified, on the
+// runner's. A session starts no process. A message is one call of `codex exec --cloud`, which
+// begins a thread there or goes on with one, prints what the agent says as JSON, a line each,
+// and ends with the turn; the words go in on its standard input, never as an argument. The
+// call runs in an empty folder of the driver's own, so that nothing of the desk is the
+// command's to read, and is handed no secret.
+//
+// Written from what the binary did when it was run signed in (0.180.0-alpha.5.1, on Windows,
+// 2026-12-28): a thread begun and gone on with, the words on standard input, a picture with a
+// thread begun and with one gone on with, a turn that failed for its model, a call ended in a
+// turn and the thread gone on with after, and each refusal the driver reads, in the product's
+// own words. What the binary prints is data: read by shape, never run, and shown through the
+// session's cut.
+
+/** The words every call begins with: the product's own run of one turn, on its provider's machines. */
+const CLOUD = ["exec", "--cloud"] as const;
+/** What every call ends with: events as JSON, no repository asked of the folder, and the words on standard input. */
+const READS = ["--json", "--skip-git-repo-check"] as const;
+/**
+ * The levels of effort the product takes for a turn there, as it says them where it refuses
+ * another (`Unsupported --effort level for --cloud. Try low, medium, or high.`). Another level
+ * is left unsaid, and the thread's own stands.
+ */
+const EFFORTS: readonly string[] = ["low", "medium", "high"];
+/** The product takes no message for a thread while a turn runs in it: nothing was sent. */
+const ACTIVE = /already has an active turn/i;
+/**
+ * What it says where nobody is signed in to it, beside what the `codex` driver reads as that:
+ * its own words, seen, and the status a service answers with to a caller it does not know,
+ * which was not seen.
+ */
+const SIGNED_OUT = /sign in with chatgpt|RpcStatus \{ code: 16\b/i;
+/**
+ * The provider takes no such thread: the id is none of a thread's, or it answers the step that
+ * opens one with its status for an argument it refuses, which is what it answered for a thread
+ * it does not keep (both seen), or with the one for what is not there (not seen). Another
+ * status, of a service that could not be reached say, leaves the conversation as it is.
+ */
+const NO_THREAD =
+  /requires a thread UUID|thread\/resume failed[\s\S]{0,400}RpcStatus \{ code: (?:3|5)\b/i;
+/**
+ * The step that asks for a turn, as the product names a step that failed (`thread/start
+ * failed`, `thread/resume failed`, both seen): a call that ends naming this one may have sent
+ * the message, whatever it printed. Not seen.
+ */
+const TURN_ASKED = /\bturn\/start\b/i;
+/**
+ * How long a message waits before it is tried again while a turn runs in its thread: five
+ * seconds, ten, twenty, then every minute. A turn there is not the runner's to stop, and may
+ * be one that a call before this one began.
+ */
+const HOLD_MS: readonly number[] = [5_000, 10_000, 20_000, 60_000];
+/** For how long in all: past it the message is the runner's again, to try after its cool-down. */
+const HOLD_AT_MOST_MS = 2 * 3_600_000;
+/** How long a call that was told to end is given before it is ended for good. */
+const END_MS = 2_000;
+/** How long a call is given to end by itself once it said its turn over, before it is ended. */
+const OVER_MS = 10_000;
+/** How many pictures one call is handed, and how many kinds the driver says it has no reading for. */
+const MAX_PICTURES = 8;
+const MAX_UNKNOWN = 8;
+/** The ending a picture's file is given, by its kind: a name of the driver's own, never the sender's. */
+const PICTURE_ENDINGS: Readonly<Record<string, string>> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/gif": "gif",
+  "image/webp": "webp",
+};
+
+type Json = Record<string, unknown>;
+/** What one call said of its turn: that it completed, with what it read, or why it failed. */
+interface Turn {
+  done: boolean;
+  failed?: string;
+  tokens?: TurnTokens | undefined;
+}
+const isObject = (value: unknown): value is Json =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const count = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+
+/**
+ * What a turn read, as the product counted it: nothing where it counted nothing, which is what
+ * it prints of every turn on its provider's machines (ADR-0391).
+ */
+function tokensOf(usage: unknown): TurnTokens | undefined {
+  if (!isObject(usage)) {
+    return undefined;
+  }
+  const read = count(usage.input_tokens);
+  return read === undefined || read === 0
+    ? undefined
+    : {
+        read,
+        cached: count(usage.cached_input_tokens),
+        written: count(usage.output_tokens),
+        context: undefined,
+      };
+}
+
+/** The words a call is started with: for a thread to go on with, or for one to begin. */
+export function cloudArguments(asked: {
+  readonly thread: string | undefined;
+  readonly environment: string | undefined;
+  readonly model: string | undefined;
+  readonly effort: string | undefined;
+  readonly pictures: readonly string[];
+}): string[] {
+  return [
+    ...CLOUD,
+    // A thread keeps the environment and the model it began with: the product refuses either
+    // beside `resume`, before anything is sent.
+    ...(asked.thread === undefined
+      ? asked.environment === undefined
+        ? []
+        : ["--env", asked.environment]
+      : ["resume", asked.thread]),
+    // Each picture by its own flag, an option after the last: the flag takes every word up to one.
+    ...asked.pictures.flatMap((path) => ["-i", path]),
+    ...READS,
+    ...(asked.thread !== undefined || asked.model === undefined ? [] : ["-m", asked.model]),
+    ...(asked.effort === undefined ? [] : ["--effort", asked.effort]),
+    "-",
+  ];
+}
+
+/** How one call ended, for what the session does next. */
+type Outcome =
+  /** The turn is over: it completed, or the product said that it failed. */
+  | "over"
+  /** A turn runs in the thread: nothing was sent, and the message is tried again. */
+  | "active"
+  /** The provider has the thread no more: a new one begins, with the same message. */
+  | "anew"
+  /** The session cannot go on, and said why. */
+  | "ended"
+  /** The session is being stopped. */
+  | "stopped"
+  /** Nothing says whether the product took the message, or the limit stopped it: the session waits for the next. */
+  | "waits";
+
+function sessionOf(
+  host: {
+    readonly spawn: DriverHost["spawn"];
+    readonly command: string;
+    readonly cwd: string;
+    readonly scratch: DriverHost["scratch"];
+    readonly environment: string | undefined;
+    /** The thread the account's settings name, which every session goes on with. */
+    readonly named: string | undefined;
+    readonly holdMs: readonly number[];
+    readonly holdAtMostMs: number;
+    readonly overMs: number;
+  },
+  options: StartOptions,
+): DriverSession {
+  const said: DriverEvent[] = [];
+  let reader: (() => void) | undefined;
+  const emit = (...events: DriverEvent[]): void => {
+    said.push(...events);
+    reader?.();
+    reader = undefined;
+  };
+  async function* events(): AsyncGenerator<DriverEvent> {
+    for (;;) {
+      const next = said.shift();
+      if (next === undefined) {
+        await new Promise<void>((resolve) => {
+          reader = resolve;
+        });
+        continue;
+      }
+      yield next;
+      if (next.type === "ended") {
+        return;
+      }
+    }
+  }
+
+  const cut = options.cut ?? plainCut;
+  const cutEnd = options.cutEnd ?? plainCutEnd;
+  /** The thread the session goes on with, once one is known. */
+  let thread = host.named ?? word(options.resume);
+  /** The conversation the runner holds for the session: the one it asked for, then the last one said to it. */
+  let known = word(options.resume);
+  let choice = { model: word(options.model), effort: word(options.effort) };
+  /** The messages no call was begun with yet. */
+  let waiting: DriverMessage[] = [];
+  /** Whether a call, or the wait before one is tried again, is under way. */
+  let busy = false;
+  /** The call under way, and whether the product said in it that a turn began. */
+  let child: Child | undefined;
+  let began = false;
+  /** Whether the session is over, and whether it was told to end. */
+  let over = false;
+  let stopping = false;
+  /** What ends a wait at once where the session is stopped in it. */
+  let wake: (() => void) | undefined;
+  let folder: Scratch | undefined;
+  let opened = false;
+  /** Whether it was said, of the turn under way, that nothing here stops it; and which models were said to wait for a new conversation. */
+  let goesOnSaid = false;
+  const modelsSaid = new Set<string>();
+  const unknown = new Set<string>();
+  /** What the last call's turn read, where the product counted it. */
+  let lastTokens: TurnTokens | undefined;
+  /** The calls under way, one after another, for whoever waits for the last to end. */
+  let pumping: Promise<void> | undefined;
+
+  const effortOf = (): string | undefined =>
+    choice.effort !== undefined && EFFORTS.includes(choice.effort) ? choice.effort : undefined;
+  const runs = (): DriverEvent => ({
+    type: "running",
+    // A thread keeps the model it began with, which the product does not say: nothing is said
+    // of one that is gone on with.
+    model: thread === undefined ? (choice.model ?? null) : null,
+    effort: effortOf() ?? null,
+    version: null,
+  });
+
+  const end = (how: "exited" | "crashed"): void => {
+    if (over) {
+      return;
+    }
+    over = true;
+    waiting = [];
+    emit({ type: "ended", how });
+    void folder?.remove();
+  };
+
+  /** The session cannot go on: said once, with why, and the session is over. */
+  const cannot = (why: DriverEvent, reason: "start" | "sign_in"): Outcome => {
+    emit(why, { type: "cannot_go_on", state: "failed", reason });
+    end("crashed");
+    return "ended";
+  };
+
+  /** The product's usage limit stopped the agent: the runner keeps what was sent for its return, and the session waits. */
+  const limited = (why: string): Outcome => {
+    waiting = [];
+    emit(limitMet(why), { type: "cannot_go_on", state: "failed", reason: "usage_limit" });
+    return "waits";
+  };
+
+  /** Says once that the product printed something of a kind the driver has no reading for, a few kinds at the most. */
+  const unread = (what: string, kind?: string): void => {
+    if (!unknown.has(what) && unknown.size < MAX_UNKNOWN) {
+      unknown.add(what);
+      emit({ type: "unknown", what, ...(kind === undefined ? {} : { kind }) });
+    }
+  };
+
+  /** One line of what the call printed. */
+  const read = (line: string, messages: number, turn: Turn): void => {
+    let event: unknown;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      event = undefined;
+    }
+    if (!isObject(event) || typeof event.type !== "string") {
+      if (line.trim().length > 0) {
+        unread("a line that is no event of its stream");
+      }
+      return;
+    }
+    switch (event.type) {
+      case "thread.started": {
+        const id = word(typeof event.thread_id === "string" ? event.thread_id : undefined);
+        if (id === undefined) {
+          return;
+        }
+        const first = !opened;
+        opened = true;
+        thread = id;
+        if (first || id !== known) {
+          const anew = known !== undefined && known !== id;
+          known = id;
+          emit(
+            // One begun in place of the conversation the runner holds, or named by the
+            // account's settings in its place, is a new one to the runner.
+            { type: "conversation", id, ...(anew ? { anew: true } : {}) },
+            ...(first
+              ? [
+                  lineEvent("started", "The product started.", {
+                    model: null,
+                    effort: effortOf() ?? null,
+                    version: null,
+                  }),
+                ]
+              : []),
+          );
+        }
+        return;
+      }
+      case "turn.started": {
+        if (!began) {
+          began = true;
+          emit(...Array.from({ length: messages }, (): DriverEvent => ({ type: "taken" })));
+        }
+        return;
+      }
+      case "item.completed": {
+        const item = isObject(event.item) ? event.item : {};
+        if (item.type === "agent_message") {
+          if (typeof item.text === "string" && item.text.length > 0) {
+            const phase = word(typeof item.phase === "string" ? item.phase : undefined);
+            emit({
+              type: "event",
+              kind: "assistant",
+              text: item.text,
+              ...(phase === undefined ? {} : { data: { phase } }),
+            });
+          }
+          return;
+        }
+        const kind = word(typeof item.type === "string" ? item.type : undefined);
+        unread(
+          kind === undefined
+            ? "an item of a kind with no plain name"
+            : `an item of the kind "${kind}"`,
+          kind,
+        );
+        return;
+      }
+      case "item.started":
+      case "item.updated":
+        return;
+      case "turn.completed": {
+        turn.done = true;
+        turn.tokens = tokensOf(event.usage);
+        return;
+      }
+      case "turn.failed": {
+        const error = isObject(event.error) ? event.error : {};
+        turn.failed = typeof error.message === "string" ? error.message : "";
+        return;
+      }
+      case "error": {
+        if (typeof event.message === "string" && event.message.length > 0) {
+          emit({ type: "event", kind: "error", text: cut(event.message, 4000) });
+        }
+        return;
+      }
+      default: {
+        const kind = word(event.type);
+        unread(
+          kind === undefined
+            ? "an event of a kind with no plain name"
+            : `an event of the kind "${kind}"`,
+          kind,
+        );
+      }
+    }
+  };
+
+  /** The pictures of the messages as files of the driver's own folder, a few: what the command reads one from. */
+  const picturesOf = async (messages: readonly DriverMessage[]): Promise<string[]> => {
+    const paths: string[] = [];
+    const pictures: Picture[] = messages.flatMap((message) => [...message.images]);
+    for (const picture of pictures.slice(0, MAX_PICTURES)) {
+      const ending = PICTURE_ENDINGS[picture.contentType];
+      if (folder === undefined || ending === undefined) {
+        continue;
+      }
+      try {
+        paths.push(await folder.write(`picture-${paths.length + 1}.${ending}`, picture.bytes));
+      } catch {
+        // Handed over without it: the message names the picture all the same.
+      }
+    }
+    return paths;
+  };
+
+  /** One call: the messages as one turn's words, read to its end. */
+  const call = async (messages: readonly DriverMessage[]): Promise<Outcome> => {
+    if (folder === undefined && host.scratch !== undefined) {
+      try {
+        folder = await host.scratch();
+      } catch (error) {
+        return cannot(
+          notStarted(error instanceof Error ? error.message : "no folder could be made for it"),
+          "start",
+        );
+      }
+    }
+    const pictures = await picturesOf(messages);
+    // Asked to stop meanwhile: nothing is started, and nothing was sent.
+    if (stopping) {
+      return "stopped";
+    }
+    const args = cloudArguments({
+      thread,
+      environment: host.environment,
+      model: choice.model,
+      effort: effortOf(),
+      pictures,
+    });
+    const turn: Turn = { done: false };
+    began = false;
+    let heard = false;
+    let mine: Child;
+    try {
+      mine = host.spawn(host.command, args, { cwd: folder?.path ?? host.cwd, env: {} });
+    } catch (error) {
+      return cannot(notStarted(error instanceof Error ? error.message : "", host.command), "start");
+    }
+    child = mine;
+    // The words on its standard input, and nothing after them: the turn begins when it closes.
+    await mine.write(messages.map((message) => message.text).join("\n\n")).catch(() => undefined);
+    mine.end();
+    try {
+      let leaving = false;
+      for await (const line of mine.lines) {
+        heard = true;
+        read(line, messages.length, turn);
+        if (!leaving && (turn.done || turn.failed !== undefined)) {
+          // The turn is over, and the call with it: one that stays is ended, so that the
+          // next message is not kept waiting behind it.
+          leaving = true;
+          void Promise.race([mine.exited, wait(host.overMs)]).then((how) => {
+            if (how === "timeout") {
+              mine.kill("SIGKILL");
+            }
+          });
+        }
+      }
+    } catch {
+      // Its output broke: how it ended says the rest.
+    }
+    const exit = await mine.exited;
+    child = undefined;
+    lastTokens = turn.tokens;
+    if (turn.done) {
+      return "over";
+    }
+    const written = mine.errors();
+    const shown = errorsShown(written, cutEnd);
+    if (turn.failed !== undefined) {
+      // The product said the turn failed, after it began: the agent has what it was sent.
+      const why = cut(turn.failed, 4000);
+      if (SIGN_IN.test(turn.failed) || SIGNED_OUT.test(turn.failed)) {
+        return cannot(notSignedIn(why), "sign_in");
+      }
+      if (saysUsageLimit(turn.failed)) {
+        return limited(why);
+      }
+      emit(turnFailed(why));
+      return "over";
+    }
+    if (stopping) {
+      // Ended by the session's own stop. A turn that began goes on where the product works.
+      if (began) {
+        emit(
+          lineEvent(
+            "turn_goes_on",
+            "The turn goes on where the product works: what the agent does in the rest of it is not on this record.",
+            { seen: false },
+          ),
+        );
+      } else if (heard) {
+        // The thread was open as the call was ended: sent or not, nothing tells (ADR-0384).
+        emit(...messages.map((): DriverEvent => ({ type: "outcome_unknown", what: "" })));
+      }
+      return "stopped";
+    }
+    if (began) {
+      // The call ended in a turn, which goes on where the product works: the runner brings
+      // the agent back, and the thread takes its message once that turn is over (ADR-0321).
+      emit(
+        processEnded(exit, shown),
+        lineEvent(
+          "turn_goes_on",
+          "The turn goes on where the product works: what the agent does in the rest of it is not on this record.",
+          { seen: false },
+        ),
+        {
+          type: "cannot_go_on",
+          state: "failed",
+          reason: "crashed",
+          exit: { code: exit.code, signal: exit.signal },
+        },
+      );
+      end("crashed");
+      return "ended";
+    }
+    if (exit.error !== undefined) {
+      return cannot(notStarted(exit.error, host.command), "start");
+    }
+    // No turn began. What the product says of why tells whether anything was sent.
+    if (ACTIVE.test(written)) {
+      return "active";
+    }
+    if (SIGN_IN.test(written) || SIGNED_OUT.test(written)) {
+      return cannot(notSignedIn(shown), "sign_in");
+    }
+    if (saysUsageLimit(written)) {
+      return limited(shown);
+    }
+    if (!heard && thread !== undefined && thread !== host.named && NO_THREAD.test(written)) {
+      // The provider keeps no such thread, and nothing was sent: said, and a new one begun
+      // with the same message, as the `codex` driver begins one. A thread the account's
+      // settings name is theirs to mend, and is refused as it is below.
+      emit(conversationAnew("product", shown));
+      thread = undefined;
+      return "anew";
+    }
+    if (!heard && !TURN_ASKED.test(written)) {
+      // It printed nothing, no thread among it: a turn is asked for on an open thread alone,
+      // so none was, and the message is the runner's to send again. Its words say why, an
+      // argument it does not take or a thread it could not open among them.
+      return cannot(
+        errorLine("turn_refused", withWhy("The product refused the turn.", shown)),
+        "start",
+      );
+    }
+    // The thread was open, or the product names the step that asks for a turn, and no turn was
+    // said to begin: sent or not, nothing tells (ADR-0384).
+    emit(...messages.map((): DriverEvent => ({ type: "outcome_unknown", what: shown })));
+    return "waits";
+  };
+
+  /** A wait that the session's stop ends at once. */
+  const pause = async (ms: number): Promise<void> => {
+    await Promise.race([
+      wait(ms),
+      new Promise<void>((resolve) => {
+        wake = resolve;
+      }),
+    ]);
+    wake = undefined;
+  };
+
+  /** Hands over what waits, a call a turn, each after the one before it ended. */
+  const pump = async (): Promise<void> => {
+    if (busy || over || stopping) {
+      return;
+    }
+    busy = true;
+    try {
+      while (!over && !stopping && waiting.length > 0) {
+        let messages = waiting.splice(0);
+        const since = Date.now();
+        goesOnSaid = false;
+        for (let tries = 0; ; tries += 1) {
+          let outcome = await call(messages);
+          if (outcome === "anew") {
+            // Once: the call that begins a thread names none to go on with.
+            outcome = await call(messages);
+          }
+          if (outcome !== "active") {
+            if (outcome === "over" && waiting.length === 0 && !over && !stopping) {
+              emit({ type: "turn_completed", tokens: lastTokens });
+            }
+            break;
+          }
+          if (tries === 0) {
+            emit(
+              lineEvent(
+                "turn_waits",
+                "The product takes no message while a turn runs where it works: what was sent waits, and is tried again until that turn is over.",
+              ),
+            );
+          }
+          if (Date.now() - since >= host.holdAtMostMs) {
+            cannot(
+              errorLine(
+                "turn_refused",
+                withWhy(
+                  "The product refused the turn.",
+                  "A turn runs in the conversation where the product works, and has for as long as the message was held.",
+                ),
+              ),
+              "start",
+            );
+            break;
+          }
+          await pause(host.holdMs[Math.min(tries, host.holdMs.length - 1)] ?? 60_000);
+          if (over || stopping) {
+            break;
+          }
+          // What came meanwhile is the same turn's.
+          messages = [...messages, ...waiting.splice(0)];
+        }
+      }
+    } finally {
+      busy = false;
+    }
+  };
+  // Nothing is started: the session is open, and says what it runs with.
+  emit(runs());
+
+  return {
+    events: events(),
+    // A picture is a file the command reads on the runner's machine: taken where the driver
+    // has a folder of its own to write one in.
+    images: () => host.scratch !== undefined,
+    async send(message) {
+      if (over || stopping) {
+        throw new Error("the session takes no more input");
+      }
+      waiting.push(message);
+      if (message.priority === "now" && child !== undefined && began && !goesOnSaid) {
+        // Nothing here stops a turn there: said once, and the message is the next turn's.
+        goesOnSaid = true;
+        emit(
+          lineEvent(
+            "turn_goes_on",
+            "The turn was not stopped: it runs where the product works, and nothing here stops one. What was sent is read once it is over.",
+          ),
+        );
+      }
+      // One hand-over at a time: the one under way takes what waits when its call is over.
+      if (!busy) {
+        pumping = pump();
+      }
+    },
+    async interrupt() {
+      if (child !== undefined && began && !goesOnSaid) {
+        goesOnSaid = true;
+        emit(
+          lineEvent(
+            "turn_goes_on",
+            "The turn was not stopped: it runs where the product works, and nothing here stops one. It goes on to its end.",
+          ),
+        );
+      }
+    },
+    async set(next) {
+      choice = {
+        model: next.model === undefined ? choice.model : word(next.model),
+        effort: next.effort === undefined ? choice.effort : word(next.effort),
+      };
+      const model = choice.model;
+      if (thread !== undefined && model !== undefined && model !== word(options.model)) {
+        if (!modelsSaid.has(model)) {
+          modelsSaid.add(model);
+          emit(
+            lineEvent(
+              "model_kept",
+              "The product keeps the model a conversation began with: the model chosen is taken once a new conversation begins.",
+              { model },
+            ),
+          );
+        }
+      }
+      emit(runs());
+      return true;
+    },
+    async stop() {
+      if (over) {
+        return;
+      }
+      stopping = true;
+      wake?.();
+      const mine = child;
+      if (mine !== undefined) {
+        // Its input is closed already, and a call in a turn ends with the turn alone: it is told.
+        mine.kill("SIGTERM");
+        if ((await Promise.race([mine.exited, wait(END_MS)])) === "timeout") {
+          mine.kill("SIGKILL");
+        }
+      }
+      // What the call's end says is said before the session's.
+      await pumping?.catch(() => undefined);
+      end("exited");
+    },
+  };
+}
+
+/**
+ * The builds of the binary the driver was run against, signed in, each turn on the provider's
+ * machines (2026-12-28, on Windows).
+ */
+const TRIED: readonly string[] = ["0.180.0-alpha.5.1"];
+
+export function createCodexCloudDriver(host: DriverHost): Driver {
+  const command = host.command ?? "codex";
+  const probe = codexProbe(host, command);
+  return {
+    name: "codex-cloud",
+    product: { name: "Codex", tried: TRIED },
+    // No message is put into a turn, and none stops one: a call is a turn. A picture is a
+    // file the command reads. A conversation is a thread, gone on with by its id. The effort
+    // is said with each call; the model with the one that begins a thread.
+    can: { steer: false, images: true, resume: true, set: true, holdsTaken: true },
+    desk: "away",
+    // What runs unasked there is the environment's own: the command takes no word of it.
+    permissions: { modes: ["environment"], unattended: "environment", least: "environment" },
+    signIn: { renews: true },
+    async probe() {
+      const offered = await probe();
+      return {
+        version: offered.version,
+        models: offered.models,
+        efforts: offered.efforts.filter((effort) => EFFORTS.includes(effort)),
+      };
+    },
+    start(options) {
+      return sessionOf(
+        {
+          spawn: host.spawn,
+          command,
+          cwd: host.cwd,
+          scratch: host.scratch,
+          environment: word(host.cloud?.environment),
+          named: word(host.cloud?.session),
+          holdMs: host.timing?.holdMs ?? HOLD_MS,
+          holdAtMostMs: host.timing?.holdAtMostMs ?? HOLD_AT_MOST_MS,
+          overMs: host.timing?.overMs ?? OVER_MS,
+        },
+        options,
+      );
+    },
+  };
+}

@@ -99,7 +99,7 @@ const MAX_CATALOG_LENGTH = 8 * 1024 * 1024;
  * Anything else is no such word, and is left out.
  */
 const WORD = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
-const word = (value: string | null | undefined): string | undefined =>
+export const word = (value: string | null | undefined): string | undefined =>
   typeof value === "string" && WORD.test(value) ? value : undefined;
 
 /**
@@ -107,7 +107,7 @@ const word = (value: string | null | undefined): string | undefined =>
  * the service answered with. Seen signed out (0.172.0): `unexpected status 401 Unauthorized:
  * Missing bearer or basic authentication in header`. The rest is read by pattern, and no contract.
  */
-const SIGN_IN =
+export const SIGN_IN =
   /not (?:logged|signed) in|codex login|log ?in again|sign in again|\b401\b|unauthorized|token (?:has )?(?:expired|been revoked)|invalid (?:api )?key/i;
 
 /**
@@ -1361,9 +1361,15 @@ function offeredOf(text: string): { models: string[]; efforts: string[] } {
  */
 const TRIED: readonly string[] = ["0.171.0-alpha.13.2", "0.179.0"];
 
-export function createCodexDriver(host: DriverHost): Driver {
-  const command = host.command ?? "codex";
-  const uuid = host.uuid ?? randomUUID;
+/**
+ * What the binary says of itself when it is asked: its version, and the models and the levels of
+ * effort of its own list. One binary is the product's app server and its turns on its
+ * provider's machines, so the driver of each asks it the same way.
+ */
+export function codexProbe(
+  host: Pick<DriverHost, "spawn" | "cwd" | "timing">,
+  command: string,
+): () => Promise<{ version: string | undefined; models: string[]; efforts: string[] }> {
   /**
    * What the product prints for a command that asks it something, or nothing where it could not
    * be asked or did not answer in time, which ends it.
@@ -1394,6 +1400,19 @@ export function createCodexDriver(host: DriverHost): Driver {
       return undefined;
     }
   };
+  return async () => {
+    // One line: what the command is called, then its version.
+    const version = /(\d+\.\d+\.\d+[^\s]*)/.exec((await asked(["--version"])) ?? "")?.[1];
+    // The product's own list of its models, which it prints for whoever debugs it.
+    const offered = offeredOf((await asked(["debug", "models"])) ?? "");
+    return { version, models: offered.models, efforts: offered.efforts };
+  };
+}
+
+export function createCodexDriver(host: DriverHost): Driver {
+  const command = host.command ?? "codex";
+  const uuid = host.uuid ?? randomUUID;
+  const probe = codexProbe(host, command);
   return {
     name: "codex",
     product: { name: "Codex", tried: TRIED },
@@ -1412,13 +1431,7 @@ export function createCodexDriver(host: DriverHost): Driver {
     permissions: { modes: MODES, unattended: UNATTENDED_MODE, least: LEAST_MODE },
     // The product renews its sign-in by itself and names no end (ADR-0261): it is only watched.
     signIn: { renews: true },
-    async probe() {
-      // One line: what the command is called, then its version.
-      const version = /(\d+\.\d+\.\d+[^\s]*)/.exec((await asked(["--version"])) ?? "")?.[1];
-      // The product's own list of its models, which it prints for whoever debugs it.
-      const offered = offeredOf((await asked(["debug", "models"])) ?? "");
-      return { version, models: offered.models, efforts: offered.efforts };
-    },
+    probe,
     start(options) {
       return sessionOf(
         host.spawn(command, ARGUMENTS, { cwd: options.cwd, env: options.env }),

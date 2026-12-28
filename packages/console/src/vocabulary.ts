@@ -356,6 +356,7 @@ export const RUNNER_LINES = [
   "turn_at_requests",
   "turn_waits",
   "turn_goes_on",
+  "model_kept",
   "subagent_over",
   "subagent_again",
   "no_browser",

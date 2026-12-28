@@ -5,6 +5,7 @@ import {
   chmod,
   lstat,
   mkdir,
+  mkdtemp,
   readdir,
   readFile,
   readlink,
@@ -22,6 +23,7 @@ import {
   loadavg,
   type as osType,
   release,
+  tmpdir,
   totalmem,
   uptime,
   userInfo,
@@ -34,6 +36,7 @@ import { type AskFraming, createFramingAsk } from "../runner/framing.js";
 import { LOAD_LOOK_MS, type LoadLook, MAX_LISTING_BYTES } from "../runner/load.js";
 import { createLoadLook } from "../runner/load-look.js";
 import { createRun, createSpawn } from "../runner/process.js";
+import type { Scratch } from "../runner/registry.js";
 import {
   KEEPER_VARIABLE,
   type KeeperLook,
@@ -117,6 +120,12 @@ export interface RunnerHost {
   readonly readNearest?: ((path: string) => Promise<string | undefined>) | undefined;
   /** Writes a file under the desk for its owner alone, its folders made on the way: a text, or bytes as they are. */
   writePrivate(path: string, value: string | Uint8Array): Promise<void>;
+  /**
+   * Makes an empty folder outside the desk, the OS account's own, for a driver whose product
+   * works on another machine (ADR-0382): where the command that speaks to it runs, and reads
+   * nothing of the desk. Left out by a host that touches no machine.
+   */
+  readonly scratch?: (() => Promise<Scratch>) | undefined;
   /**
    * Puts a text in place of a file under the desk, for its owner alone, whole or not at all:
    * written beside the file first and then given its name, so that a write cut short, by a
@@ -417,6 +426,24 @@ export function createRunnerHost(
       await writeFile(full, value, { mode: 0o600 });
       // A file that was there keeps the mode it had: say it again.
       await chmod(full, 0o600);
+    },
+    async scratch() {
+      // Under the system's folder for what does not last, by a name nothing else has: made for
+      // its owner alone where the system has such a mode.
+      const path = await mkdtemp(join(tmpdir(), "console-runner-"));
+      return {
+        path,
+        async write(name, bytes) {
+          const full = join(path, basename(name));
+          await writeFile(full, bytes, { mode: 0o600 });
+          return full;
+        },
+        remove: () =>
+          rm(path, { recursive: true, force: true }).then(
+            () => undefined,
+            () => undefined,
+          ),
+      };
     },
     async replacePrivate(path, text) {
       const full = under(path);

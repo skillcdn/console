@@ -52,6 +52,10 @@ Codex takes a message while a turn runs, as Claude Code does: seen with a signed
 Behind the `acp` driver a message waits for the turn's end, so several tasks are worked there in short turns with a wake of your own between them ([several tasks at once](several-tasks.md)), which was written from the driver and not seen run.
 Not seen: any product behind the `acp` driver but the adapters of Codex and Claude Code and OpenCode, and Codex at a usage limit of a real account; behind `acp` its limit was seen with a model that was played.
 
+On 2026-12-28 the `codex-cloud` driver was run against Codex 0.180.0-alpha.5.1, signed in, on Windows, the driver alone with no runner and no console: a thread begun and gone on with on the provider's machines, a message held while a turn ran there and taken once it was over,
+a turn that went on after the call that began it was ended, a picture, and a conversation the provider did not know, begun anew.
+Not seen: an account at work on a task under it, its usage limit, and the driver on a Mac or on Linux; it ships outside what a version of 0.9 promises to keep ([the driver's page](/docs/specs/runner/the-codex-cloud-driver.md)).
+
 ## Your browser, and a secret in it
 
 **The browser** was run with no window and with one on a Mac and on Windows, and the relay before it ([ADR-0207](/docs/adr/agent-browser.md)) has run on both:

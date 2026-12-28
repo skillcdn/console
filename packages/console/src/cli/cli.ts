@@ -6356,6 +6356,8 @@ const runner: Command = async (args, io) => {
         self: host.self,
         home: host.home,
         configHome: io.env.XDG_CONFIG_HOME,
+        scratch: host.scratch,
+        cloud: read.config.cloud,
       }),
       config: read.config,
       account: person.id,

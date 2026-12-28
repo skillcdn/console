@@ -1,6 +1,7 @@
 import { createAcpDriver } from "./acp.js";
 import { createClaudeDriver } from "./claude.js";
 import { createCodexDriver } from "./codex.js";
+import { createCodexCloudDriver } from "./codex-cloud.js";
 import { discord } from "./discord.js";
 import { launchd } from "./launchd.js";
 import { launchdDaemon } from "./launchd-daemon.js";
@@ -10,8 +11,9 @@ import { systemdUser } from "./systemd-user.js";
 import { taskScheduler } from "./task-scheduler.js";
 
 /**
- * The modules the package ships (ADR-0085): the drivers `claude` and `codex`, and `acp` for
- * whichever product speaks the Agent Client Protocol; `console`, the console's own
+ * The modules the package ships (ADR-0085): the drivers `claude` and `codex`, `acp` for
+ * whichever product speaks the Agent Client Protocol, and `codex-cloud` for Codex at work on
+ * its provider's machines (ADR-0382); `console`, the console's own
  * stream of signals, which every runner listens to, and `slack` and `discord`, each of which
  * raises a wake for what is said to the agent at that messenger; `launchd`, `systemd-user` and `task-scheduler`, the
  * services that keep a runner running on macOS, on Linux and on Windows, and `launchd-daemon`,
@@ -24,6 +26,7 @@ export function ownRunnerModules(machine: { readonly user: string }): RunnerModu
   modules.drivers.register("acp", createAcpDriver);
   modules.drivers.register("claude", createClaudeDriver);
   modules.drivers.register("codex", createCodexDriver);
+  modules.drivers.register("codex-cloud", createCodexCloudDriver);
   modules.wakeSources.register("console", { name: "console" });
   modules.wakeSources.register("slack", slack);
   modules.wakeSources.register("discord", discord);
