@@ -51,7 +51,7 @@ COPY --from=build --chown=node:node /repo/docs ./packs/skillcdn/console/docs
 # The files of the repository those link to, and the ones these link to in turn, each at its
 # own path, so that no link of the pack leads nowhere in a deployed console; `pnpm check:skills`
 # holds the list to the links.
-COPY --from=build --chown=node:node /repo/AGENTS.md /repo/README.md /repo/CONTRIBUTING.md /repo/SECURITY.md /repo/LICENSE /repo/NOTICE /repo/.env.example ./packs/skillcdn/console/
+COPY --from=build --chown=node:node /repo/AGENTS.md /repo/README.md /repo/CONTRIBUTING.md /repo/SECURITY.md /repo/SUPPORT.md /repo/LICENSE /repo/NOTICE /repo/.env.example ./packs/skillcdn/console/
 COPY --from=build --chown=node:node /repo/.github/dependabot.yml ./packs/skillcdn/console/.github/
 COPY --from=build --chown=node:node /repo/.github/workflows/ci.yml /repo/.github/workflows/release.yml ./packs/skillcdn/console/.github/workflows/
 COPY --from=build --chown=node:node /repo/apps/console/README.md /repo/apps/console/AGENTS.md ./packs/skillcdn/console/apps/console/

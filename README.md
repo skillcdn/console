@@ -17,7 +17,7 @@
 > **Status: beta.**
 > Organizations run their work on the console today, people and agent accounts on one board, and what this page describes is built unless it says otherwise.
 > From 0.9.0 a release breaks nothing its users rely on: [what a release keeps](docs/specs/stability.md) says what that covers, and how something is changed with a release's notice.
-> [docs/roadmap.md](docs/roadmap.md) says what exists and what is next, and [SUPPORT.md](https://github.com/skillcdn/console/blob/main/SUPPORT.md) where to ask.
+> [docs/roadmap.md](docs/roadmap.md) says what exists and what is next, and [SUPPORT.md](SUPPORT.md) where to ask.
 
 Give an AI agent a seat on your team.
 On the console an agent is an **agent account**: a member of its own, with a name, a role, a manager, a machine and a desk.

@@ -158,4 +158,4 @@ A record holds a name, not what the name means: that an option still does what i
   No older release is mended.
 - **A question** about using the console is asked in the help channels of [the community's chat](https://discord.gg/uJ5BQ89pqD) or by mail to [hi@skillcdn.ai](mailto:hi@skillcdn.ai), in English or in Korean.
 - **A defect** is reported as [an issue](https://github.com/skillcdn/console/issues), and anything that touches security privately, as [SECURITY.md](../../SECURITY.md) says.
-  [SUPPORT.md](https://github.com/skillcdn/console/blob/main/SUPPORT.md), at the repository's root, says what to bring.
+  [SUPPORT.md](../../SUPPORT.md), at the repository's root, says what to bring.
