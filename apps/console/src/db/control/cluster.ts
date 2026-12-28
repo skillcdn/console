@@ -291,6 +291,10 @@ export async function makeWorkspaceRole(
  * that no role of the server ever finds it open; only its owner may close it, so the control
  * database's role acts as the owner for those statements and gives that up again at the end. A
  * database of the name that another role owns is left as it is: `readDatabases` says so.
+ *
+ * It is copied from `template0`, which takes no connection, and never from `template1`, which
+ * every role of the server may open: a session held there keeps a database from being copied
+ * from it, and whatever a role left there would be in every database made after.
  */
 export async function makeWorkspaceDatabase(control: ControlDatabase, name: string): Promise<void> {
   const db = controlDrizzleOf(control);
@@ -304,7 +308,9 @@ export async function makeWorkspaceDatabase(control: ControlDatabase, name: stri
     const there = (await readDatabases(control)).get(name);
     if (there === undefined) {
       await made("the workspace's database could not be made", () =>
-        db.execute(sql`create database ${role} owner ${role} allow_connections false`),
+        db.execute(
+          sql`create database ${role} owner ${role} template template0 allow_connections false`,
+        ),
       );
     } else if (there.owner !== name) {
       return;

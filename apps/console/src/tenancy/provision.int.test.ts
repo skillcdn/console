@@ -4,11 +4,16 @@ import { Client } from "pg";
 import { describe, expect, it } from "vitest";
 import { createDatabase } from "../db/client.js";
 import { listOperatorActs } from "../db/control/audit.js";
-import { WORKSPACE_DATABASE_NAME } from "../db/control/cluster.js";
+import {
+  makeWorkspaceDatabase,
+  makeWorkspaceRole,
+  WORKSPACE_DATABASE_NAME,
+} from "../db/control/cluster.js";
 import { findWorkspaceRow, listWorkspaceRows } from "../db/control/workspaces.js";
 import { getSchemaStatus, latestMigration } from "../db/migrate.js";
 import { listAdministrators } from "../db/queries/admins.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
+import { scramVerifier } from "../plugins/sql.js";
 import { deploymentOf } from "../testing/workspaces.js";
 import { runWorkspaceAdmin } from "./admin.js";
 import { openWorkspaceKeys } from "./keys.js";
@@ -253,6 +258,49 @@ describe("the role of one workspace", () => {
     expect(await refusalAt(asMade(globex.databaseName))).toBe("42501");
     expect(await refusalAt(addressOf(own, deployment.controlDatabase))).toBe("42501");
     expect(await refusalAt(addressOf(own, globex.databaseName))).toBe("42501");
+  });
+});
+
+describe("a workspace's database", () => {
+  it("is made from no database a workspace's role can open: a session of another's role at template1 does not stop the making", async () => {
+    const acme = await findWorkspaceRow(deployment.control, { slug: "acme" });
+    const keys = acme === undefined ? undefined : openWorkspaceKeys(deployment.config, acme);
+    if (keys === undefined) {
+      throw new Error("the first workspace is not there");
+    }
+    const name = `cw_${randomBytes(8).toString("hex")}`;
+    deployment.dropLater("database", name);
+    deployment.dropLater("role", name);
+    await makeWorkspaceRole(deployment.control, {
+      name,
+      verifier: scramVerifier(randomBytes(18).toString("base64url")),
+      connections: 4,
+    });
+    // Every role of the server may open template1, and a database copied from it waits for
+    // whoever is there to leave, then gives up. The session is held for less long than the
+    // server waits (5 s): another test file's `create database` waits for it, and does not fail.
+    const held = new Client({ connectionString: addressOf(keys.databaseUrl, "template1") });
+    await held.connect();
+    let left = false;
+    const leave = setTimeout(() => {
+      left = true;
+      void held.end().catch(() => {});
+    }, 4000);
+    try {
+      await makeWorkspaceDatabase(deployment.control, name);
+      // Made while the session was still there, and not once it had left.
+      expect(left).toBe(false);
+    } finally {
+      clearTimeout(leave);
+      if (!left) {
+        await held.end();
+      }
+    }
+    const { rows } = await deployment.admin.query(
+      "select pg_get_userbyid(d.datdba) as owner, d.datallowconn as open from pg_database d where d.datname = $1",
+      [name],
+    );
+    expect(rows).toEqual([{ owner: name, open: true }]);
   });
 });
 

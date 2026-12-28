@@ -37,7 +37,8 @@ const listed = (names: readonly string[]): string =>
  * Reads back, for every workspace the registry names, what its role and its database are at the
  * server and who else may connect to it; whether its role signs in with what the registry keeps;
  * and how far its schema is. Says too which other databases of the server every role may connect
- * to: the maintenance database and a template are made so, and hold nothing of a workspace.
+ * to: the maintenance database and a template are made so. The console keeps nothing there, and
+ * makes no database from one; what a role leaves there every other role may find.
  */
 export async function checkWorkspaces(
   config: WorkspacesConfig,
@@ -129,7 +130,7 @@ export async function checkWorkspaces(
     .map((database) => database.name);
   if (others.length > 0) {
     notes.push(
-      `every role of the server, a workspace's among them, may connect to ${listed(others)}: no workspace keeps anything there, and its owner closes one with revoke connect on database <name> from public`,
+      `every role of the server, a workspace's among them, may connect to ${listed(others)}: the console keeps nothing there and makes no database from one, and what a role leaves there the others may find; its owner closes one with revoke connect on database <name> from public`,
     );
   }
   return { holds: amiss.length === 0, amiss, notes, workspaces: rows.length, behind };
