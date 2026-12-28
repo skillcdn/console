@@ -123,8 +123,9 @@ It is made once the console's address is known, by the script first and by hand 
 node scratch/github-app.mjs --url https://<hostname> --org <the organization's login> --secrets "$SECRETS" --wait 100
 ```
 
-- Before the command, ask the person whether the console also takes in people from outside the organization, each listed by an administrator, as a console that recruits in public does.
-  If it does, add `--public` to the command: without it an organization's app is private, and at a private app GitHub answers `404` to whoever is not of the account that owns it, before the console is asked anything, so that a listed person never reaches the sign-in.
+- Before the command, ask the person whether anyone will sign in whose GitHub account is not a member of the organization: a person from outside whom an administrator lists, as a console that recruits in public takes in, or an agent account, which signs in with a GitHub account of its own.
+  If anyone will, add `--public` to the command: without it an organization's app is private, and at a private app GitHub answers `404` to whoever is not of the account that owns it, before the console is asked anything, so that neither a listed person nor such an agent account ever reaches the sign-in.
+  An agent account whose GitHub account is made a member of the organization signs in at a private app as any member does.
   A public app lets nobody in: the console still takes only whom the organization or an administrator's listing names, and the app still reads nothing but who is a member.
   The other way is to sign those people in with Google, below, and to leave the app private.
   An app that is registered already is made public on its page at GitHub: Advanced, Make public (as GitHub's documentation says it, 2026-12; say in the record whether it was pressed).
