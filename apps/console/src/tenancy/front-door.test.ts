@@ -11,8 +11,8 @@ import { openSignInTicket } from "./tickets.js";
 import { workspaceConfigOf } from "./unit-config.js";
 
 // The front door by itself, with no database anywhere (ADR-0362): what a stranger's request
-// costs it, whom it sends nowhere, when it has a ticket's row written, and whose answer and
-// whose seal it takes.
+// costs it, whom it sends nowhere, how long it holds a workspace and when it has a ticket's row
+// written there, and whose answer and whose seal it takes.
 
 const FRONT_DOOR = "https://console.example.com";
 const drawn = (): string => randomBytes(36).toString("base64url");
@@ -70,13 +70,15 @@ interface DoorOptions {
   readonly providers?: readonly FixtureProvider[];
   /** The time it goes by, which a test moves. */
   readonly now?: () => Date;
+  /** What a workspace does when a sign-in asks to be let in; left out, it lets it in. */
+  readonly admit?: () => Promise<void>;
   /** What a workspace does when handed a ticket's row; left out, it takes it. */
   readonly take?: () => Promise<void>;
 }
 
 /**
- * A front door over workspaces kept in a map, which counts every look it is asked for and
- * every row of a ticket it has written.
+ * A front door over workspaces kept in a map, which counts every look it is asked for, who is
+ * let into a workspace and who is in one still, and every row of a ticket it has written.
  */
 function door(rows: readonly WorkspaceRow[], options: DoorOptions = {}) {
   const publicUrl = options.publicUrl ?? FRONT_DOOR;
@@ -88,6 +90,7 @@ function door(rows: readonly WorkspaceRow[], options: DoorOptions = {}) {
   }
   const registry = new Map(rows.map((row) => [row.id, row]));
   const looked = { times: 0 };
+  const inside = { now: 0, ever: 0 };
   const issued: { workspace: string; id: string; expiresAt: Date }[] = [];
   const lines: Record<string, unknown>[] = [];
   const { now } = options;
@@ -100,10 +103,22 @@ function door(rows: readonly WorkspaceRow[], options: DoorOptions = {}) {
         return registry.get(id);
       },
     },
-    // And the one thing it asks of a workspace: to write the row of a ticket it issues.
-    issue: async (workspace, ticket) => {
-      issued.push({ workspace, ...ticket });
-      await options.take?.();
+    // And the one thing it asks of a workspace it is let into: to write a ticket's row.
+    enter: async (workspace) => {
+      await options.admit?.();
+      inside.now += 1;
+      inside.ever += 1;
+      return {
+        unit: {
+          issueSignInTicket: async (ticket) => {
+            issued.push({ workspace, ...ticket });
+            await options.take?.();
+          },
+        },
+        leave: () => {
+          inside.now -= 1;
+        },
+      };
     },
     providers,
     clock: now === undefined ? undefined : { now },
@@ -118,7 +133,7 @@ function door(rows: readonly WorkspaceRow[], options: DoorOptions = {}) {
         new Request(`${publicUrl}${path}`, { headers: cookie === undefined ? {} : { cookie } }),
       ),
     );
-  return { config, provider, looked, issued, lines, get, front };
+  return { config, provider, looked, inside, issued, lines, get, front };
 }
 
 /** A sign-in begun at a front door: the state it asked the provider with, and the cookie it set. */
@@ -140,7 +155,7 @@ const login = (workspace: string): string =>
 describe("the front door, of a stranger's request", () => {
   it("asks no database anything, and its memory once at most", async () => {
     const one = rowOf({});
-    const { looked, issued, provider, get, config } = door([one]);
+    const { looked, inside, issued, provider, get, config } = door([one]);
     // A workspace nobody has, named as one would be: one look in memory, and nothing.
     for (let n = 0; n < 50; n += 1) {
       expect((await get(login(randomUUID()))).status).toBe(404);
@@ -188,13 +203,14 @@ describe("the front door, of a stranger's request", () => {
     }
     expect(looked.times).toBe(50);
     expect(provider.calls).toEqual({ exchangeCode: 0, getAccount: 0 });
-    // And no workspace was asked to write anything.
+    // And no workspace was entered, or asked to write anything.
+    expect(inside.ever).toBe(0);
     expect(issued).toEqual([]);
   });
 
   it("takes an answer with its own cookie as far as the provider's word, and no further on a made-up code", async () => {
     const one = rowOf({});
-    const { looked, issued, provider, get, config, lines } = door([one]);
+    const { looked, inside, issued, provider, get, config, lines } = door([one]);
     const name = pendingCookie(true).name;
     const sealed = sealJson(
       createSecrets(config.auth.secret),
@@ -206,6 +222,7 @@ describe("the front door, of a stranger's request", () => {
     const crossed = await get("/auth/gh/callback?code=made-up&state=another", `${name}=${sealed}`);
     expect(crossed.headers.get("location")).toBe(`https://${one.host}/auth/ticket?error=failed`);
     expect(provider.calls.exchangeCode).toBe(0);
+    expect(inside.ever).toBe(0);
     // The cookie's own state and a code the provider never gave: asked once, refused, no ticket.
     const refused = await get(
       "/auth/gh/callback?code=made-up&state=a%20state",
@@ -214,6 +231,8 @@ describe("the front door, of a stranger's request", () => {
     expect(refused.headers.get("location")).toBe(`https://${one.host}/auth/ticket?error=failed`);
     expect(provider.calls).toEqual({ exchangeCode: 1, getAccount: 0 });
     expect(looked.times).toBe(2);
+    // The workspace was entered for it, as a request to its own host enters it, and left again.
+    expect(inside).toEqual({ now: 0, ever: 1 });
     // A ticket's row is written for no answer the provider did not stand behind.
     expect(issued).toEqual([]);
     expect(JSON.stringify(lines)).not.toMatch(/made-up|a verifier|a state/);
@@ -295,6 +314,75 @@ describe("the front door, of the tickets it issues", () => {
     expect(handed.headers.get("location")).toBe(`https://${one.host}/auth/ticket?error=failed`);
     expect(lines.map((line) => line.msg)).toContain(
       "a sign-in did not complete: its workspace could not be handed the ticket",
+    );
+  });
+});
+
+describe("the front door, of the workspace it holds for a sign-in", () => {
+  it("enters it before the provider is asked anything, and has left it once the browser is answered, however that ends", async () => {
+    const fixture = createFixtureProvider("gh");
+    for (const [ends, how, status] of [
+      ["with a ticket", {}, 302],
+      ["with a code the provider refuses", { code: "made-up" }, 302],
+      ["with a fault that is nobody's answer", { fault: true }, 500],
+      ["with a row the workspace did not take", { away: true }, 302],
+    ] as const) {
+      const one = rowOf({});
+      const during: number[] = [];
+      const watched: FixtureProvider = {
+        ...fixture,
+        exchangeCode: (request) => {
+          during.push(inside.now);
+          return fixture.exchangeCode(request);
+        },
+        getAccount: async (accessToken) => {
+          during.push(inside.now);
+          if ("fault" in how) {
+            throw new Error("a fault of the test's own");
+          }
+          return fixture.getAccount(accessToken);
+        },
+      };
+      const { inside, issued, get } = door([one], {
+        providers: [watched],
+        take: async () => {
+          during.push(inside.now);
+          if ("away" in how) {
+            throw new Error("the workspace's database is away");
+          }
+        },
+      });
+      const { state, cookie } = await begun(get, one.id);
+      expect(inside, ends).toEqual({ now: 0, ever: 0 });
+      const code = "code" in how ? how.code : fixture.codeFor("alice", state);
+      const answered = await get(`/auth/gh/callback?code=${code}&state=${state}`, cookie);
+      expect(answered.status, ends).toBe(status);
+      // One was inside whenever anything was asked, and nobody is once it is over.
+      expect(new Set(during), ends).toEqual(new Set([1]));
+      expect(during, ends).toHaveLength("code" in how ? 1 : "fault" in how ? 2 : 3);
+      expect(issued, ends).toHaveLength("code" in how || "fault" in how ? 0 : 1);
+      expect(inside, ends).toEqual({ now: 0, ever: 1 });
+    }
+  });
+
+  it("asks the provider nothing where the workspace lets nobody in, and hands out no ticket", async () => {
+    const one = rowOf({});
+    const { inside, issued, provider, get, lines } = door([one], {
+      admit: async () => {
+        throw new Error("the process is shutting down");
+      },
+    });
+    const { state, cookie } = await begun(get, one.id);
+    const handed = await get(
+      `/auth/gh/callback?code=${provider.codeFor("alice", state)}&state=${state}`,
+      cookie,
+    );
+    expect(handed.headers.get("location")).toBe(`https://${one.host}/auth/ticket?error=failed`);
+    expect(provider.calls).toEqual({ exchangeCode: 0, getAccount: 0 });
+    expect(inside.ever).toBe(0);
+    expect(issued).toEqual([]);
+    expect(lines.map((line) => line.msg)).toContain(
+      "a sign-in did not complete: its workspace could not be entered",
     );
   });
 });

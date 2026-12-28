@@ -27,6 +27,7 @@ import {
   type ProviderAccount,
   ProviderError,
 } from "../ports/identity-provider.js";
+import type { ApiUnit } from "../roles/api.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 import { workspaceOriginOf } from "./host.js";
 import type { WorkspaceRegistry } from "./registry.js";
@@ -41,9 +42,9 @@ import { openSignInTicket, sealSignInTicket } from "./tickets.js";
 //
 // It holds no database. A request costs it one look in the process's memory at most, for a
 // workspace named as one is, and what a stranger sends is refused by its shape or by its seal
-// before anything is asked: the provider hears only of an answer whose state this browser's
-// own cookie holds, and a workspace is asked to write a ticket's row only once the provider
-// said who signed in.
+// before anything is asked: only for an answer whose state this browser's own cookie holds is
+// the workspace's unit entered and the provider asked, and a ticket's row is written there only
+// once the provider said who signed in.
 
 const WORKSPACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -56,21 +57,26 @@ const pendingSchema = z.object({
   challenge: z.string().regex(CHALLENGE_SHAPE),
 });
 
+/** A workspace's unit as a sign-in holds it: to have a ticket's row written there, and for nothing else. */
+export interface HeldWorkspace {
+  readonly unit: Pick<ApiUnit, "issueSignInTicket">;
+  leave(): void;
+}
+
 export interface FrontDoorOptions {
   readonly config: WorkspacesConfig;
   /** The workspaces, as the process has them in memory: a sign-in waits on no database. */
   readonly registry: Pick<WorkspaceRegistry, "byId">;
   /**
-   * Has the row of a ticket written in the database of the workspace it is for, by whoever
-   * holds that workspace's unit: the front door holds no database of its own. Called once a
-   * sign-in the provider answered for, before the browser is sent on; where it rejects, no
-   * ticket is handed out. A ticket is good by this row and not by its seal, so that the
-   * deployment's secret alone signs nobody in.
+   * Lets a sign-in into the unit of the workspace it is for, as that workspace's own requests
+   * are let in: the front door holds no database of its own, and has a ticket's row written by
+   * whoever holds the workspace's. A ticket is good by that row and not by its seal, so that the
+   * deployment's secret alone signs nobody in. Asked for once an answer is this browser's own and
+   * before the provider is asked anything, and left once the browser is answered: a process told
+   * to stop in between lets nothing more in, and finishes what it holds. Where it rejects, the
+   * provider is not asked and no ticket is handed out.
    */
-  readonly issue: (
-    workspace: string,
-    ticket: { readonly id: string; readonly expiresAt: Date },
-  ) => Promise<void>;
+  readonly enter: (workspace: string) => Promise<HeldWorkspace>;
   readonly logger: Logger;
   /** The identity providers, in place of the ones the configuration names; for tests. */
   readonly providers?: readonly IdentityProvider[] | undefined;
@@ -231,48 +237,64 @@ export function createFrontDoor(options: FrontDoorOptions): FrontDoor {
     if (code === undefined) {
       return back(TICKET_ERROR_PARAM, error === "access_denied" ? "denied" : "failed");
     }
-    // The code becomes a credential, the credential says who the person is, and then it is
-    // dropped: nothing of the provider's is kept, here or in the ticket.
-    let account: ProviderAccount;
+    // The workspace is held from here until the browser is answered, whatever happens between:
+    // the provider's two answers, each waited for no longer than its adapter does, and the row.
+    let held: HeldWorkspace;
     try {
-      const issued = await provider.exchangeCode({
-        code,
-        redirectUri: redirectUri(provider),
-        codeVerifier: pending.verifier,
-      });
-      account = await provider.getAccount(issued.accessToken);
-    } catch (failure) {
-      if (!(failure instanceof ProviderError)) {
-        throw failure;
-      }
-      logger.warn(
-        { err: failure, kind: failure.kind, provider: provider.key },
-        "a sign-in did not complete",
-      );
-      return back(TICKET_ERROR_PARAM, "failed");
-    }
-    const ticket = sealSignInTicket(
-      secrets,
-      { workspace: workspace.id, provider: provider.key, account, challenge: pending.challenge },
-      clock.now(),
-    );
-    // Issued before it is handed out: the row at the workspace is what makes the ticket good,
-    // and it is written here alone, after a provider said who signed in. Whoever seals a ticket
-    // without coming this way has no row for it.
-    try {
-      await options.issue(workspace.id, { id: ticket.id, expiresAt: ticket.expiresAt });
+      held = await options.enter(workspace.id);
     } catch (failure) {
       logger.warn(
         { err: failure, provider: provider.key, workspace: workspace.id },
-        "a sign-in did not complete: its workspace could not be handed the ticket",
+        "a sign-in did not complete: its workspace could not be entered",
       );
       return back(TICKET_ERROR_PARAM, "failed");
     }
-    logger.info(
-      { provider: provider.key, workspace: workspace.id },
-      "a sign-in at the front door was handed to its workspace",
-    );
-    return back(TICKET_PARAM, ticket.sealed);
+    try {
+      // The code becomes a credential, the credential says who the person is, and then it is
+      // dropped: nothing of the provider's is kept, here or in the ticket.
+      let account: ProviderAccount;
+      try {
+        const issued = await provider.exchangeCode({
+          code,
+          redirectUri: redirectUri(provider),
+          codeVerifier: pending.verifier,
+        });
+        account = await provider.getAccount(issued.accessToken);
+      } catch (failure) {
+        if (!(failure instanceof ProviderError)) {
+          throw failure;
+        }
+        logger.warn(
+          { err: failure, kind: failure.kind, provider: provider.key },
+          "a sign-in did not complete",
+        );
+        return back(TICKET_ERROR_PARAM, "failed");
+      }
+      const ticket = sealSignInTicket(
+        secrets,
+        { workspace: workspace.id, provider: provider.key, account, challenge: pending.challenge },
+        clock.now(),
+      );
+      // Issued before it is handed out: the row at the workspace is what makes the ticket good,
+      // and it is written here alone, after a provider said who signed in. Whoever seals a
+      // ticket without coming this way has no row for it.
+      try {
+        await held.unit.issueSignInTicket({ id: ticket.id, expiresAt: ticket.expiresAt });
+      } catch (failure) {
+        logger.warn(
+          { err: failure, provider: provider.key, workspace: workspace.id },
+          "a sign-in did not complete: its workspace could not be handed the ticket",
+        );
+        return back(TICKET_ERROR_PARAM, "failed");
+      }
+      logger.info(
+        { provider: provider.key, workspace: workspace.id },
+        "a sign-in at the front door was handed to its workspace",
+      );
+      return back(TICKET_PARAM, ticket.sealed);
+    } finally {
+      held.leave();
+    }
   });
 
   app.notFound((c) => c.json(errorBody("not_found", "There is nothing at this path."), 404));

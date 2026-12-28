@@ -48,9 +48,14 @@ function whereTo(answered: Answered, from = `https://${FRONT}`): URL {
  */
 class Browser {
   readonly #jars = new Map<string, Map<string, string>>();
-  readonly #at: Serving | undefined;
+  #at: Serving | undefined;
 
   constructor(at?: Serving) {
+    this.#at = at;
+  }
+
+  /** Has another process of the deployment answer from here on, as whatever stands in front does. */
+  goOnAt(at: Serving): void {
     this.#at = at;
   }
 
@@ -525,6 +530,65 @@ describe("a workspace that is suspended", () => {
         role: "admin",
       });
       expect((await keptIn(umbrella)).events).toContain("person.joined");
+    },
+    SLOW,
+  );
+});
+
+describe("a process that is told to stop", () => {
+  it(
+    "finishes a sign-in that is at the provider, and lets go of the workspace it held for it",
+    async () => {
+      let asked: () => void = () => undefined;
+      const atProvider = new Promise<void>((resolve) => {
+        asked = resolve;
+      });
+      let answer: () => void = () => undefined;
+      const answers = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      // The provider says who signed in only once the process is on its way out.
+      const slow = {
+        ...provider,
+        getAccount: async (accessToken: string) => {
+          asked();
+          await answers;
+          return provider.getAccount(accessToken);
+        },
+      };
+      const graceSeconds = 60;
+      const leaving = await serveWorkspaces(
+        deployment.configWith({ SHUTDOWN_GRACE_SECONDS: String(graceSeconds) }),
+        { providers: [slow] },
+      );
+      await vi.waitFor(
+        async () => expect((await leaving.ask("probe", "/readyz")).status).toBe(200),
+        WAIT,
+      );
+      const browser = new Browser(leaving);
+      const walking = toTicket(browser, "acme", "alice", "/p/web");
+      await atProvider;
+      const told = performance.now();
+      const stopped = leaving.stop();
+      await vi.waitFor(
+        () => expect(leaving.lines.map((line) => line.msg)).toContain("shutting down"),
+        WAIT,
+      );
+      // It is on its way out: no unit is entered from here on, and no connection taken.
+      await expect(leaving.ask(hostOf("acme"), REST_ROUTES.me)).rejects.toThrow();
+      answer();
+
+      const { handed } = await walking;
+      expect(whereTo(handed).searchParams.get("error")).toBeNull();
+      expect(whereTo(handed).searchParams.get("ticket")).toMatch(/^v1\./);
+      // Acme's unit was held for the sign-in and for no longer: one nobody left would have been
+      // waited for until the grace was over.
+      await stopped;
+      expect(performance.now() - told).toBeLessThan((graceSeconds * 1000) / 2);
+      // The process that takes its place reads the ticket, and the person is in.
+      browser.goOnAt(serving);
+      expect((await browser.get(whereTo(handed).href)).headers.location).toBe("/p/web");
+      expect((await me(browser, "acme")).person).toMatchObject({ login: "Alice" });
     },
     SLOW,
   );

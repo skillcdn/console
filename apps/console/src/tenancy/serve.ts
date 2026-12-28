@@ -112,18 +112,14 @@ export async function runWorkspacesApi(
     registry: { byId: (id) => registry?.byId(id) },
     // A ticket's row is written by the unit of the workspace it is for, over that workspace's
     // own pool, built where none is: the request that brings the ticket would build it a moment
-    // later. The front door is handed this and no database.
-    issue: async (workspace, ticket) => {
+    // later. A sign-in is let in and counted as any request of the workspace is, so that the
+    // units close behind one that is still at the provider when the process is told to stop.
+    enter: async (workspace) => {
       const row = registry?.byId(workspace);
       if (row === undefined) {
         throw new Error("the registry holds no such workspace");
       }
-      const entered = await units.enter(row);
-      try {
-        await entered.unit.issueSignInTicket(ticket);
-      } finally {
-        entered.leave();
-      }
+      return units.enter(row);
     },
     logger,
     providers: options.providers,

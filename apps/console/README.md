@@ -369,10 +369,12 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   the rows of the tickets issued, one spent once among readings at once, none past its end, and the ended ones let go of a hundred a call;
   a workspace not served, a page to come back to that leaves the workspace, a provider's answer in another browser, a person not listed, the same person at both, the command's sign-in, and no ticket in any line logged.
   `src/tenancy/tickets.test.ts` covers the ticket by itself, opened under no secret but the current one, and `src/tenancy/front-door.test.ts` and `src/auth/ticket-login.test.ts` what a stranger's request costs each side: no query of any database, one look in memory at most, and no row but for a provider's flow that succeeded.
-  The first also holds the front door to the provider a sign-in began at, to the ten minutes its own cookie names, and to finishing under a new secret a sign-in begun under the one before.
+  The first counts who is in a workspace while a sign-in is finished there: one from before the provider is asked, and nobody once the browser is answered, however it ends.
+  It also holds the front door to the provider a sign-in began at, to the ten minutes its own cookie names, and to finishing under a new secret a sign-in begun under the one before.
   `src/tenancy/sign-in.int.test.ts` signs people in as the image serves it, the `api` role over two workspaces asked over a socket by browsers that keep their cookies by host:
   the deployment's own host answers as the front door and as nothing else, each unit reads its own tickets, a session is one workspace's, and the front door's lines say where a request came from and no ticket;
   a ticket the deployment's secret sealed and the front door did not issue signs nobody in, over the row of the forger's own sign-in too, nor one sealed under the secret before while a rotation lasts;
+  a sign-in at the provider when the process is told to stop is finished, and its ticket read by another process;
   and a suspended workspace lets in whoever it has written down, writing the session and nothing else of them, and nobody new, whose sign-in leaves no person, listing or event behind.
 - `src/db/control/control.int.test.ts` covers the control database ([ADR-0363](../../docs/adr/workspaces.md)): its own migrations and their lock, a board's database refused, the record no row of which is changed or removed, the rotation of what it keeps sealed, that of one workspace's secret compared with what its caller read,
   and the rollout's target: moved forward only, and what a rollout and a making wait for of each other;

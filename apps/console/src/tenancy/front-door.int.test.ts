@@ -247,13 +247,20 @@ beforeAll(async () => {
   door = createFrontDoor({
     config: deployment.config,
     registry: { byId: (id) => registry.get(id) },
-    issue: async (workspace, ticket) => {
+    enter: async (workspace) => {
       const served = [one, two].find((each) => each.row.id === workspace);
       if (served === undefined) {
         throw new Error("no unit of that workspace");
       }
-      issued.push(workspace);
-      await issueSignInTicket(served.database, { ...ticket, now: clock.now() });
+      return {
+        unit: {
+          issueSignInTicket: async (ticket) => {
+            issued.push(workspace);
+            await issueSignInTicket(served.database, { ...ticket, now: clock.now() });
+          },
+        },
+        leave: () => undefined,
+      };
     },
     providers: [provider],
     logger,
