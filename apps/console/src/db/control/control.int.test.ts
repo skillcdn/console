@@ -1,10 +1,11 @@
 import { randomBytes } from "node:crypto";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createRotation, createSecrets } from "../../auth/secrets.js";
 import { deploymentOf } from "../../testing/workspaces.js";
-import { getSchemaStatus, MigrationLockHeldError } from "../migrate.js";
+import { getSchemaStatus, MigrationLockHeldError, shippedMigrations } from "../migrate.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../testing.js";
 import { listOperatorActs, recordOperatorAct } from "./audit.js";
 import {
@@ -15,7 +16,11 @@ import {
   writeMeta,
   writeSchemaTarget,
 } from "./meta.js";
-import { getControlSchemaStatus, migrateControlDatabase } from "./migrate.js";
+import {
+  getControlSchemaStatus,
+  latestControlMigration,
+  migrateControlDatabase,
+} from "./migrate.js";
 import { CONTROL_RESEALED_PURPOSES, CONTROL_SEALED_KINDS, resealControl } from "./reseal.js";
 import {
   beginWorkspaceRotation,
@@ -38,7 +43,11 @@ import {
 const deployment = deploymentOf(process.env.TEST_DATABASE_URL);
 const empty = deploymentOf(process.env.TEST_DATABASE_URL, { migrated: false });
 const now = new Date("2026-12-28T09:00:00Z");
-const LATEST = "0000_control";
+const LATEST = latestControlMigration()?.tag ?? "none";
+/** How many this build ships. */
+const SHIPPED = shippedMigrations(
+  fileURLToPath(new URL("../../../drizzle-control", import.meta.url)),
+).length;
 /** What stands for a sealed value where a test opens none. */
 const SEALED = "v1.fixture";
 
@@ -117,7 +126,7 @@ describe("the migrations of the control database", () => {
       const { rows: applied } = await session.query(
         "select count(*)::int as n from drizzle.__drizzle_control_migrations",
       );
-      expect(applied).toEqual([{ n: 1 }]);
+      expect(applied).toEqual([{ n: SHIPPED }]);
     } finally {
       await session.end();
     }

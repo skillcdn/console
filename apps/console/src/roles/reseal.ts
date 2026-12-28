@@ -41,6 +41,8 @@ export async function runReseal(
     connectionString: config.database.url,
     ca: config.database.ca,
     maxConnections: 2,
+    // An operator waits for this step, and no request does.
+    connectTimeoutMs: 15_000,
     applicationName: `${APP_NAME}-migrate`,
   });
   try {

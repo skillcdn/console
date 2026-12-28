@@ -64,6 +64,18 @@ describe("the blob store on a bucket with the S3 API", () => {
     expect(await store.get(sha256("never kept"))).toBeUndefined();
   });
 
+  it("says whether it holds bytes without reading them, each kept in its own place", async () => {
+    const store = storeOn();
+    const file = new TextEncoder().encode("held\n");
+    const month = { transcript: "2026-10" };
+    expect(await store.holds(sha256(file))).toBe(false);
+    await store.put(file, new Date());
+    expect(await store.holds(sha256(file))).toBe(true);
+    expect(await store.holds(sha256(file), month)).toBe(false);
+    await store.put(file, new Date(), month);
+    expect(await store.holds(sha256(file), month)).toBe(true);
+  });
+
   it("keeps a month of the transcript under a prefix of its own, and takes bytes off it (ADR-0086)", async () => {
     const store = storeOn();
     const text = randomBytes(40_000);

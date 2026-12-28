@@ -142,6 +142,7 @@ const row = (over: Partial<WorkspaceRow>): WorkspaceRow => ({
   secretSealed: "sealed",
   secretPreviousSealed: null,
   blobPrefix: "w/1/",
+  adoptedFrom: null,
   state: "active",
   schemaVersion: null,
   migratedAt: null,

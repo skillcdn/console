@@ -63,9 +63,11 @@ describe("a deployment of one console", () => {
         DATABASE_URL,
         WORKSPACE_HOST_PATTERN: "{label}.console.example.com",
         WORKSPACE_CONNECTION_LIMIT: "30",
+        ADOPT_DATABASE_URL: DATABASE_URL,
+        ADOPT_AUTH_SECRET: signIn.AUTH_SECRET,
       }),
     ).toEqual([
-      "WORKSPACE_HOST_PATTERN, WORKSPACE_CONNECTION_LIMIT: read only with CONTROL_DATABASE_URL set",
+      "WORKSPACE_HOST_PATTERN, WORKSPACE_CONNECTION_LIMIT, ADOPT_DATABASE_URL, ADOPT_AUTH_SECRET: read only with CONTROL_DATABASE_URL set",
     ]);
     expect(
       problemsOf({
@@ -92,6 +94,7 @@ describe("a deployment that holds several workspaces", () => {
         poolMax: 4,
         idleMs: 300_000,
         awakeAtMost: 100,
+        adopt: { databaseUrl: undefined, secret: undefined },
       },
       database: { poolMax: 10, ca: undefined },
       auth: { secret: signIn.AUTH_SECRET, previousSecret: undefined },
@@ -171,6 +174,7 @@ describe("a deployment that holds several workspaces", () => {
       poolMax: 4,
       idleMs: 300_000,
       awakeAtMost: 100,
+      adopt: { databaseUrl: undefined, secret: undefined },
     });
     for (const pattern of [
       "console.example.com",
@@ -272,6 +276,40 @@ describe("a deployment that holds several workspaces", () => {
       problemsOf({ ...workspaces, WORKSPACE_POOL_MAX: "8", WORKSPACE_CONNECTION_LIMIT: "6" }),
     ).toEqual([
       "WORKSPACE_POOL_MAX: 8 is more than WORKSPACE_CONNECTION_LIMIT (6), all a workspace's database user may hold",
+    ]);
+  });
+
+  it("reads the console that is taken in for one run, from files too, and says neither in a problem", () => {
+    const deployment = loadDeployment(
+      {
+        ...workspaces,
+        ADOPT_DATABASE_URL: DATABASE_URL,
+        ADOPT_AUTH_SECRET_FILE: "/run/secrets/old",
+      },
+      (path) => {
+        expect(path).toBe("/run/secrets/old");
+        return `${"o".repeat(32)}\n`;
+      },
+    );
+    expect(holdsWorkspaces(deployment) && deployment.control.adopt).toEqual({
+      databaseUrl: DATABASE_URL,
+      secret: "o".repeat(32),
+    });
+    expect(
+      problemsOf({
+        ...workspaces,
+        ADOPT_DATABASE_URL: "mysql://user:hunter2-secret@db/x",
+        ADOPT_AUTH_SECRET: "hunter2",
+      }),
+    ).toEqual([
+      "ADOPT_DATABASE_URL: must be a postgres:// connection string",
+      "ADOPT_AUTH_SECRET: must be at least 32 characters",
+    ]);
+    // A password with a character of the address's own is no address, and is not said either.
+    expect(
+      problemsOf({ ...workspaces, ADOPT_DATABASE_URL: "postgres://user:hunter2/secret@db/x" }),
+    ).toEqual([
+      "ADOPT_DATABASE_URL: must be an address, with what is no letter or digit in its password written as %XX",
     ]);
   });
 

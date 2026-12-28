@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { type OperatorAct, writeOperatorAct } from "./audit.js";
 import {
   type ControlDatabase,
@@ -36,6 +36,12 @@ export interface NewWorkspaceRow {
   readonly databasePasswordSealed: string;
   readonly secretSealed: string;
   readonly blobPrefix: string;
+  /**
+   * For a console of its own that is taken in (ADR-0370): what its database is called at the
+   * server until it has the workspace's name, and the secret its values are sealed under, sealed
+   * as the workspace's own, which is kept beside it until they are sealed again.
+   */
+  readonly adopted?: { readonly from: string; readonly secretPreviousSealed: string } | undefined;
   readonly now: Date;
 }
 
@@ -126,7 +132,9 @@ export async function insertWorkspaceRow(
         databaseName: row.databaseName,
         databasePasswordSealed: row.databasePasswordSealed,
         secretSealed: row.secretSealed,
+        secretPreviousSealed: row.adopted?.secretPreviousSealed,
         blobPrefix: row.blobPrefix,
+        adoptedFrom: row.adopted?.from,
         state: "making",
         createdAt: row.now,
       });
@@ -365,6 +373,36 @@ export async function removeWorkspaceRow(
     const gone = await tx
       .delete(controlWorkspaces)
       .where(and(eq(controlWorkspaces.id, id), eq(controlWorkspaces.state, "deleting")))
+      .returning({ id: controlWorkspaces.id });
+    if (gone.length === 0) {
+      return false;
+    }
+    await writeOperatorAct(tx, act);
+    await told(tx, id);
+    return true;
+  });
+}
+
+/**
+ * Takes the row of an adoption that is given up before the console's database was touched, and
+ * writes the operator's line of it: the console goes on as the single one it is. Answers whether
+ * it did; one that was finished meanwhile keeps its row.
+ */
+export async function giveUpAdoptionRow(
+  control: ControlDatabase,
+  id: string,
+  act: OperatorAct,
+): Promise<boolean> {
+  return controlDrizzleOf(control).transaction(async (tx) => {
+    const gone = await tx
+      .delete(controlWorkspaces)
+      .where(
+        and(
+          eq(controlWorkspaces.id, id),
+          eq(controlWorkspaces.state, "making"),
+          isNotNull(controlWorkspaces.adoptedFrom),
+        ),
+      )
       .returning({ id: controlWorkspaces.id });
     if (gone.length === 0) {
       return false;

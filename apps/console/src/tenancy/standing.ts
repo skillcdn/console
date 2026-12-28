@@ -1,6 +1,7 @@
 import { recordOperatorAct } from "../db/control/audit.js";
 import type { ControlDatabase } from "../db/control/client.js";
 import { findWorkspaceRow, moveWorkspaceState } from "../db/control/workspaces.js";
+import { halfMade } from "./half-made.js";
 
 // How a workspace stands, as its operator says it (ADR-0370): `admin workspace suspend` keeps one
 // as it is, read and changed by nobody's word and woken by nothing, and `resume` serves it again.
@@ -62,7 +63,7 @@ export async function changeStanding(
       : stands.state === words.to
         ? words.already(slug)
         : stands.state === "making"
-          ? `${slug} is half made, and served to nobody: finish it, or take it away with admin workspace delete ${slug} --confirm ${slug}`
+          ? `${halfMade(stands)}, or take it away with admin workspace delete ${slug} --confirm ${slug}`
           : stands.state === "deleting"
             ? `${slug} is being taken away: admin workspace delete ${slug} --confirm ${slug} goes on with it`
             : `${slug} was changed meanwhile: run the same words again`;

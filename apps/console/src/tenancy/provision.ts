@@ -39,6 +39,7 @@ import { listAdministratorAlone } from "../db/queries/admins.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { scramVerifier } from "../plugins/sql.js";
 import { APP_NAME } from "../version.js";
+import { halfMade } from "./half-made.js";
 import { frontDoorHostOf } from "./host.js";
 import {
   drawWorkspaceKeys,
@@ -127,7 +128,7 @@ class Stopped extends Error {
 }
 
 /** A name of the catalogue as a statement an operator is handed writes it, with nothing in it that a terminal acts on. */
-const quoted = (name: string): string =>
+export const quoted = (name: string): string =>
   `"${name.replaceAll('"', '""').replace(/[^\x20-\x7e]/g, "?")}"`;
 
 /** How many names of the server a line says before it says how many more there are. */
@@ -220,7 +221,7 @@ export const membersAmiss = (name: string, called: string, members: readonly str
  * number is given: the making, which has just set it, gives one; the check gives none, since a
  * limit keeps nothing apart and the setting it comes from reaches a workspace when it is made.
  */
-function roleAmiss(role: RoleRights | undefined, connections: number | undefined): Amiss[] {
+export function roleAmiss(role: RoleRights | undefined, connections: number | undefined): Amiss[] {
   if (role === undefined) {
     return [{ said: "its role is not there" }];
   }
@@ -468,6 +469,78 @@ export async function provisionWorkspace(
   }
 }
 
+/**
+ * Why no workspace is made or taken in at the deployment, at the host asked for, or nothing:
+ * read before anything is written.
+ */
+export async function deploymentAmiss(
+  options: Pick<ProvisionOptions, "config" | "control" | "ships">,
+  server: ControlServer,
+  host: string,
+): Promise<
+  { readonly step: "server" | "control" | "version" | "row"; readonly said: string } | undefined
+> {
+  const { config, control } = options;
+  // The server first: nothing is made at one the separation does not hold at.
+  const unfit = serverRefusal(server);
+  if (unfit !== undefined) {
+    return { step: "server", said: unfit };
+  }
+  const closed = await controlClosed(control);
+  if (!closed.closed) {
+    return { step: "control", said: closed.said };
+  }
+  // The version every workspace is being brought to is this build's, or nothing is made: said
+  // before anything is written, and read once more, under a lock, as the workspace is said made.
+  const ships = options.ships ?? shippedMigrations();
+  const building = ships.at(-1) ?? "none";
+  const target = await readSchemaTarget(control);
+  if (target !== building) {
+    return {
+      step: "version",
+      said:
+        target === undefined
+          ? "no rollout has run over this deployment yet: run migrate with this image first"
+          : ships.includes(target)
+            ? `this image's schema (${building}) is not the one the deployment's workspaces are being brought to (${target}): run migrate with this image first, or make the workspace with the image migrate last ran with`
+            : // A later build's, which this one's `migrate` would take nothing back from.
+              `the deployment's workspaces are at a later image's schema (${target}) than this image's (${building}): make the workspace with the image migrate last ran with`,
+    };
+  }
+  // The deployment's own host is its front door's: a workspace there would never be reached, or
+  // would be where every workspace's people land. Refused for a new one and for one a run before
+  // left half made alike, before its row is read: an active workspace's host is changed by no word.
+  if (host === frontDoorHostOf(config.auth.publicUrl)) {
+    return {
+      step: "row",
+      said: `${host} is the deployment's own host (PUBLIC_URL), where its front door answers: a workspace answers at a host of its own`,
+    };
+  }
+  return undefined;
+}
+
+/** What does not hold of what keeps a workspace apart, read as its last step: what the steps before could have undone is seen here. */
+export async function separationAmiss(
+  control: ControlDatabase,
+  server: ControlServer,
+  name: string,
+  connections: number,
+): Promise<Amiss[]> {
+  // Its own database and the control database, and no other's: one that lets this role in is
+  // that workspace's breach, which the check names, and would else stop every making.
+  const strays = (await strayConnects(control, server, [name])).filter(
+    (one) => one.role === name || one.database === name,
+  );
+  return [
+    ...(await workspaceAmiss(control, server, name, connections)),
+    ...strays.map((one) =>
+      one.database === name
+        ? strayAmiss(one, `the role ${saidNames([one.role])}`, "its database")
+        : strayAmiss(one, "its role", "the control database"),
+    ),
+  ];
+}
+
 /** The making itself, under the lock of `provisionWorkspace`. */
 async function makeWorkspace(
   options: ProvisionOptions,
@@ -492,41 +565,10 @@ async function makeWorkspace(
     return { outcome: "refused", step, said };
   };
 
-  // The server first: nothing is made at one the separation does not hold at.
   const server = await readControlServer(control);
-  const unfit = serverRefusal(server);
-  if (unfit !== undefined) {
-    return refused("server", unfit);
-  }
-  const closed = await controlClosed(control);
-  if (!closed.closed) {
-    return refused("control", closed.said);
-  }
-  // The version every workspace is being brought to is this build's, or nothing is made: said
-  // before anything is written, and read once more, under a lock, as the workspace is said made.
-  const ships = options.ships ?? shippedMigrations();
-  const building = ships.at(-1) ?? "none";
-  const target = await readSchemaTarget(control);
-  if (target !== building) {
-    return refused(
-      "version",
-      target === undefined
-        ? "no rollout has run over this deployment yet: run migrate with this image first"
-        : ships.includes(target)
-          ? `this image's schema (${building}) is not the one the deployment's workspaces are being brought to (${target}): run migrate with this image first, or make the workspace with the image migrate last ran with`
-          : // A later build's, which this one's `migrate` would take nothing back from.
-            `the deployment's workspaces are at a later image's schema (${target}) than this image's (${building}): make the workspace with the image migrate last ran with`,
-    );
-  }
-
-  // The deployment's own host is its front door's: a workspace there would never be reached, or
-  // would be where every workspace's people land. Refused for a new one and for one a run before
-  // left half made alike, before its row is read: an active workspace's host is changed by no word.
-  if (asked.host === frontDoorHostOf(config.auth.publicUrl)) {
-    return refused(
-      "row",
-      `${asked.host} is the deployment's own host (PUBLIC_URL), where its front door answers: a workspace answers at a host of its own`,
-    );
+  const amiss = await deploymentAmiss(options, server, asked.host);
+  if (amiss !== undefined) {
+    return refused(amiss.step, amiss.said);
   }
 
   // Its row: found half made, or written now, before anything is made at the server, so that
@@ -561,6 +603,8 @@ async function makeWorkspace(
     row = await findWorkspaceRow(control, { id });
   } else if (row.state !== "making") {
     return refused("row", `a workspace is called ${asked.slug} already, and it is ${row.state}`);
+  } else if (row.adoptedFrom !== null) {
+    return refused("row", halfMade(row));
   } else if (row.name !== asked.name || row.host !== asked.host) {
     const revised = await reviseUnmadeWorkspace(control, row.id, {
       name: asked.name,
@@ -664,23 +708,9 @@ async function makeWorkspace(
       }
     });
     await at("separation", async () => {
-      // Read once more, at the end: what the steps between could have undone is seen here.
       stop(
         "separation",
-        await workspaceAmiss(control, server, name, config.control.connectionLimit),
-      );
-      // Its own database and the control database, and no other's: one that lets this role in is
-      // that workspace's breach, which the check names, and would else stop every making.
-      const strays = (await strayConnects(control, server, [name])).filter(
-        (one) => one.role === name || one.database === name,
-      );
-      stop(
-        "separation",
-        strays.map((one) =>
-          one.database === name
-            ? strayAmiss(one, `the role ${saidNames([one.role])}`, "its database")
-            : strayAmiss(one, "its role", "the control database"),
-        ),
+        await separationAmiss(control, server, name, config.control.connectionLimit),
       );
     });
     // Said made on its row and in the record at once: neither is ever without the other.

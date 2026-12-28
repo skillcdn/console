@@ -53,6 +53,7 @@ function rowOf(slug: string, over: Partial<WorkspaceRow> = {}): WorkspaceRow {
     secretSealed: keys.secretSealed,
     secretPreviousSealed: null,
     blobPrefix: `w/${slug}/`,
+    adoptedFrom: null,
     state: "active",
     schemaVersion: null,
     migratedAt: null,

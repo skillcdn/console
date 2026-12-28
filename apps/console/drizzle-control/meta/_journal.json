@@ -8,6 +8,13 @@
       "when": 1798454267513,
       "tag": "0000_control",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798481726222,
+      "tag": "0001_workspace_adopted",
+      "breakpoints": true
     }
   ]
 }

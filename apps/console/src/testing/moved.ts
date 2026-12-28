@@ -50,7 +50,12 @@ const PROJECT = projectPath("ops");
 
 /** Runs `use` over a harness on the database, and closes both. */
 export async function onHarness<T>(at: Written, use: (h: Harness) => Promise<T>): Promise<T> {
-  const database = createDatabase({ connectionString: at.connectionString, maxConnections: 4 });
+  const database = createDatabase({
+    connectionString: at.connectionString,
+    maxConnections: 4,
+    // As long as a server that every other file is loading may take to let it in.
+    connectTimeoutMs: 30_000,
+  });
   const h = createHarness(
     { database, connectionString: at.connectionString, drop: () => Promise.resolve() },
     {

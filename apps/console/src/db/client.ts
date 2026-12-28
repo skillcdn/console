@@ -15,6 +15,8 @@ export interface DatabaseOptions {
   /** Shows up in `pg_stat_activity`. */
   readonly applicationName?: string;
   readonly statementTimeoutMs?: number;
+  /** How long a connection may take to open: five seconds unless said. An operator's word waits longer than a request does. */
+  readonly connectTimeoutMs?: number;
   /**
    * How long a transaction may sit idle before the server ends its session: thirty seconds unless
    * said. A transaction that holds a lock across slow work sets its own, longer, for itself.
@@ -134,7 +136,7 @@ export function openPool(options: DatabaseOptions): Pool {
     options: SESSION_OPTIONS,
     max: maxConnections,
     application_name: options.applicationName ?? "console",
-    connectionTimeoutMillis: 5000,
+    connectionTimeoutMillis: options.connectTimeoutMs ?? 5000,
     idleTimeoutMillis: 30_000,
     ...answeredWithin(options.statementTimeoutMs ?? 15_000),
     lock_timeout: 5000,

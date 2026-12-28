@@ -62,6 +62,11 @@ export const controlWorkspaces = pgTable(
     secretPreviousSealed: text(),
     /** What every key of its files begins with in the bucket, after the deployment's own prefix. */
     blobPrefix: text().notNull(),
+    /**
+     * What its database was called while it was a console's of its own (ADR-0370); null for a
+     * workspace that was made here.
+     */
+    adoptedFrom: text(),
     state: text({ enum: WORKSPACE_STATES }).notNull(),
     /** The last migration of the board's schema applied to its database, and when; null until the first. */
     schemaVersion: text(),

@@ -78,13 +78,14 @@ Why: a rollout waits for one command and one exit code already; a workspace made
 Rejected: stopping at the first failure, where one broken database keeps the others from a release; migrating a workspace when it is first served, where a person meets the failure; timers for every workspace, which spend connections on the idle.
 Spec: [deploy/README.md](../../deploy/README.md), "Several workspaces".
 
-## ADR-0370: A workspace can be left with everything and taken away whole, by words said again until they are done
+## ADR-0370: A workspace is taken in, left with everything and taken away whole, by words said again until they are done
 
 `suspend` keeps a workspace as it is, read and not changed, with no job run; `resume` serves it again.
 `export` says how one is copied out, and writes the one part no copy carries, its secret, to a file its owner alone reads: a console of its own on the copy takes it as the secret before its own, and the rows, the files, whoever was signed in, the tokens and what was sealed go on there.
+`adopt` takes such a console in where its database is: everything that can refuse it is read first; a session of its former owner hands what is in it to the workspace's role and the database to the control database's, whose role opens none there; every grant of before is taken away; and it is sealed again under a secret of its own, the one it came with forgotten.
 `delete`, the short name said twice, serves a workspace to nobody, then removes its database, its roles, its files and its row, in that order: the registry names it for as long as anything of it is left.
 Each step goes on from what the server's catalogue and the bucket's listing show, never from a list kept beside them, so a run that stopped anywhere is finished by the same words, and what could not be removed is said.
 One line of the operator's record outlives it, its id and the moment, beside the lines of before.
 Why: people build on a deployment somebody else runs, and are owed that they can leave with everything and that what is deleted is gone, which is only true of what was looked for.
-Rejected: an archive the console writes, a second dump beside the database's own; a grace period the console keeps, which suspending is for; removing the row first, which forgets where the rest is.
-Spec: [deploy/README.md](../../deploy/README.md), "Several workspaces"; [deploy/moving.md](../../deploy/moving.md), "A workspace becomes a console of its own".
+Rejected: an archive the console writes, a second dump beside the database's own; copying a console in, twice its size and a moment behind it; a grace period the console keeps, which suspending is for; removing the row first, which forgets where the rest is.
+Spec: [deploy/README.md](../../deploy/README.md), "Several workspaces"; [deploy/moving.md](../../deploy/moving.md).

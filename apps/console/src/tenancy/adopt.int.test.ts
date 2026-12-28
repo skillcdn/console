@@ -1,0 +1,996 @@
+import { randomBytes } from "node:crypto";
+import { Client } from "pg";
+import { pino } from "pino";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createBucketStore } from "../adapters/bucket.js";
+import { createSecrets } from "../auth/secrets.js";
+import type { WorkspacesConfig } from "../config/config.js";
+import { listOperatorActs } from "../db/control/audit.js";
+import { readDatabases, readLetIn, readRoles } from "../db/control/cluster.js";
+import { atOwnServer, openFormer } from "../db/control/takeover.js";
+import {
+  findWorkspaceRow,
+  listWorkspaceRows,
+  type WorkspaceRow,
+} from "../db/control/workspaces.js";
+import { latestMigration, migrateDatabase } from "../db/migrate.js";
+import { bucketEnvironment, ensureBucket, keysUnder, testBucket } from "../testing/bucket.js";
+import { createFixtureOrganization } from "../testing/fixture-organization.js";
+import {
+  allOf,
+  onHarness,
+  readAtHost,
+  readWork,
+  rowsOf,
+  type Work,
+  type Written,
+  workOn,
+} from "../testing/moved.js";
+import { type Deployment, deploymentOf } from "../testing/workspaces.js";
+import { type AdoptedWorkspace, type AdoptionStep, adoptWorkspace } from "./adopt.js";
+import { openWorkspaceKeys } from "./keys.js";
+import { runWorkspacesRole } from "./roles.js";
+
+// A single console that becomes a workspace where it is (ADR-0370): work put in it through the
+// API, its database taken over by `admin workspace adopt`, and the same work read of the
+// workspace by whoever was signed in, by the tokens and out of what was sealed. What was granted
+// in it before is granted no more, whichever step a run stopped at is gone on from, and whatever
+// can refuse it does so with nothing changed.
+
+const at = testBucket(process.env.TEST_S3_URL);
+const run = randomBytes(4).toString("hex");
+const files = `test-${run}/`;
+const inBucket = deploymentOf(process.env.TEST_DATABASE_URL, {
+  environment: bucketEnvironment(at, files),
+});
+const inRows = deploymentOf(process.env.TEST_DATABASE_URL);
+const logger = pino({ level: "silent" });
+const secretOf = (): string => randomBytes(36).toString("base64url");
+
+/** A single console's database, and what signs in to it. */
+interface Single {
+  readonly database: string;
+  readonly role: string;
+  readonly url: string;
+  readonly secret: string;
+}
+
+/** A role that owns databases and no more, as a console's of its own signs in with one. */
+async function roleOf(
+  deployment: Deployment,
+  called: string,
+): Promise<{ role: string; password: string }> {
+  const role = `console_test_${deployment.run}_${called}`;
+  const password = randomBytes(12).toString("base64url");
+  const { admin } = deployment;
+  await admin.query(
+    `create role ${admin.escapeIdentifier(role)} with login password ${admin.escapeLiteral(password)}`,
+  );
+  deployment.dropLater("role", role);
+  return { role, password };
+}
+
+/** An empty database of the role's, or a copy of another's with everything the role's still. */
+async function databaseOf(
+  deployment: Deployment,
+  called: string,
+  owner: { readonly role: string; readonly password: string },
+  template?: string,
+): Promise<{ database: string; url: string }> {
+  const { admin } = deployment;
+  const database = `console_test_${deployment.run}_${called}`;
+  await admin.query(
+    `create database ${admin.escapeIdentifier(database)} owner ${admin.escapeIdentifier(owner.role)}${
+      template === undefined ? "" : ` template ${admin.escapeIdentifier(template)}`
+    }`,
+  );
+  deployment.dropLater("database", database);
+  return { database, url: deployment.urlOf(database, owner.role, owner.password) };
+}
+
+/** Lends the control database's role what the owner holds, as the words that refuse say. */
+const lend = (deployment: Deployment, role: string) =>
+  deployment.admin.query(
+    `grant ${deployment.admin.escapeIdentifier(role)} to ${deployment.admin.escapeIdentifier(deployment.controlRole)} with inherit true, set false`,
+  );
+const unlend = (deployment: Deployment, role: string) =>
+  deployment.admin.query(
+    `revoke ${deployment.admin.escapeIdentifier(role)} from ${deployment.admin.escapeIdentifier(deployment.controlRole)}`,
+  );
+
+const handed = (
+  deployment: Deployment,
+  url: string | undefined,
+  secret: string | undefined,
+): WorkspacesConfig =>
+  deployment.configWith({
+    ...(url === undefined ? {} : { ADOPT_DATABASE_URL: url }),
+    ...(secret === undefined ? {} : { ADOPT_AUTH_SECRET: secret }),
+  });
+
+const adopt = (
+  deployment: Deployment,
+  single: { readonly url?: string | undefined; readonly secret?: string | undefined },
+  asked: Partial<AdoptedWorkspace> & { readonly slug: string },
+  afterStep?: (step: AdoptionStep) => Promise<void>,
+) =>
+  adoptWorkspace(
+    {
+      config: handed(deployment, single.url, single.secret),
+      control: deployment.control,
+      logger,
+      now: new Date(),
+      lockWaitMs: 60_000,
+      afterStep,
+    },
+    {
+      host: `${asked.slug}.console.example.com`,
+      name: undefined,
+      files: undefined,
+      unopened: undefined,
+      ...asked,
+    },
+  );
+
+/** Taken in, or the words that say why not. */
+async function adopted(...asked: Parameters<typeof adopt>): Promise<{ readonly said: string }> {
+  const answered = await adopt(...asked);
+  expect(answered.refused, answered.said).toBe(false);
+  return answered;
+}
+
+const say = (deployment: Deployment, ...words: string[]) =>
+  runWorkspacesRole(deployment.config, logger, "admin", ["workspace", ...words]);
+
+const rowNamed = async (deployment: Deployment, slug: string): Promise<WorkspaceRow> => {
+  const row = await findWorkspaceRow(deployment.control, { slug });
+  if (row === undefined) {
+    throw new Error(`there is no workspace ${slug}`);
+  }
+  return row;
+};
+
+/** What whoever worked on the console reads of the workspace, asked over a socket at its host. */
+async function readOf(deployment: Deployment, slug: string, work: Work): Promise<unknown> {
+  const { host } = await rowNamed(deployment, slug);
+  return readAtHost(deployment.config, host, work);
+}
+
+/** Runs statements in a database as the server's superuser. */
+async function inDatabase<T extends Record<string, unknown>>(
+  deployment: Deployment,
+  database: string,
+  ...statements: string[]
+): Promise<T[]> {
+  const session = new Client({ connectionString: deployment.adminUrlOf(database) });
+  await session.connect();
+  try {
+    let rows: T[] = [];
+    for (const statement of statements) {
+      rows = (await session.query<T>(statement)).rows;
+    }
+    return rows;
+  } finally {
+    await session.end();
+  }
+}
+
+/** Whoever holds anything in a workspace's database beside its own role, by kind; and whose the rest is. */
+const strangersIn = (deployment: Deployment, database: string) =>
+  inDatabase<{ what: string }>(
+    deployment,
+    database,
+    `select distinct what from (
+       select 'owner of ' || c.relname || ': ' || pg_get_userbyid(c.relowner) as what from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.oid >= 16384 and n.nspname !~ '^pg_' and pg_get_userbyid(c.relowner) <> current_database()
+       union all select 'owner of ' || n.nspname || ': ' || pg_get_userbyid(n.nspowner) from pg_namespace n where (n.oid >= 16384 or n.nspname = 'public') and n.nspname !~ '^pg_' and pg_get_userbyid(n.nspowner) <> current_database()
+       union all select 'owner of ' || p.proname || ': ' || pg_get_userbyid(p.proowner) from pg_proc p where p.oid >= 16384 and pg_get_userbyid(p.proowner) <> current_database()
+       union all select 'owner of ' || t.typname || ': ' || pg_get_userbyid(t.typowner) from pg_type t join pg_namespace n on n.oid = t.typnamespace where t.oid >= 16384 and n.nspname !~ '^pg_' and pg_get_userbyid(t.typowner) <> current_database()
+       union all select 'owner of large object: ' || pg_get_userbyid(l.lomowner) from pg_largeobject_metadata l where pg_get_userbyid(l.lomowner) <> current_database()
+       union all select 'granted on ' || c.relname || ': ' || a.grantee::regrole::text from pg_class c, aclexplode(c.relacl) a where c.oid >= 16384 and a.grantee::regrole::text <> current_database()
+       union all select 'granted on a column: ' || a.grantee::regrole::text from pg_attribute c, aclexplode(c.attacl) a where c.attrelid >= 16384 and a.grantee::regrole::text <> current_database()
+       union all select 'granted on ' || n.nspname || ': ' || a.grantee::regrole::text from pg_namespace n, aclexplode(n.nspacl) a where (n.oid >= 16384 or n.nspname = 'public') and a.grantee::regrole::text <> current_database()
+       union all select 'granted on ' || p.proname || ': ' || a.grantee::regrole::text from pg_proc p, aclexplode(p.proacl) a where p.oid >= 16384 and a.grantee::regrole::text <> current_database()
+       union all select 'granted on ' || t.typname || ': ' || a.grantee::regrole::text from pg_type t, aclexplode(t.typacl) a where t.oid >= 16384 and a.grantee::regrole::text <> current_database()
+       union all select 'granted beforehand by ' || d.defaclrole::regrole::text || ' to ' || a.grantee::regrole::text from pg_default_acl d, aclexplode(d.defaclacl) a where a.grantee <> d.defaclrole
+     ) found order by 1`,
+  );
+
+/** What keeps a workspace apart, as the check an operator runs reads it, and as the server has it. */
+async function heldApart(deployment: Deployment, slug: string): Promise<void> {
+  const row = await rowNamed(deployment, slug);
+  expect(row).toMatchObject({ state: "active", secretPreviousSealed: null });
+  const { databaseName: name } = row;
+  expect((await strangersIn(deployment, name)).map((one) => one.what)).toEqual([]);
+  const database = (await readDatabases(deployment.control)).get(name);
+  expect(database).toMatchObject({ owner: deployment.controlRole, publicConnects: false });
+  expect(await readLetIn(deployment.control, [name])).toMatchObject([
+    { roles: [name, deployment.controlRole].sort() },
+  ]);
+  expect((await readRoles(deployment.control, [name])).get(name)).toMatchObject({
+    setBy: [],
+    memberOf: [],
+  });
+  const checked = await say(deployment, "check");
+  expect("said" in checked && checked.said).not.toContain(`${slug}:`);
+}
+
+const stepsOf: readonly AdoptionStep[] = [
+  "row",
+  "role",
+  "objects",
+  "owner",
+  "rights",
+  "name",
+  "schema",
+  "people",
+  "seal",
+  "separation",
+];
+
+/** Who a console of its own lets in beside those listed: an organization's members, and a domain's. */
+const admission = {
+  domains: ["acme.test"],
+  organization: createFixtureOrganization({ Alice: "1001", bob: "1002", carol: "1003" }),
+};
+
+/** The console the tests copy theirs from: work in it, its files in rows, and everything one role's. */
+let owner: { role: string; password: string };
+let first: Single;
+let work: Work;
+/** The same console in the deployment that keeps a bucket, its files under the deployment's own prefix. */
+let bucketOwner: { role: string; password: string };
+let inFiles: Single;
+let filed: Work;
+
+const consoleOn = async (
+  deployment: Deployment,
+  called: string,
+  by: { role: string; password: string },
+  written: Pick<Written, "blobs" | "admission">,
+): Promise<{ single: Single; work: Work }> => {
+  const { database, url } = await databaseOf(deployment, called, by);
+  await migrateDatabase(url);
+  const secret = secretOf();
+  const of = await workOn({ connectionString: url, secret, ...written });
+  return { single: { database, role: by.role, url, secret }, work: of };
+};
+
+beforeAll(async () => {
+  await ensureBucket(at);
+  owner = await roleOf(inRows, "single");
+  ({ single: first, work } = await consoleOn(inRows, "single", owner, {}));
+  await lend(inRows, owner.role);
+  bucketOwner = await roleOf(inBucket, "single");
+  const { bucket } = inBucket.config.blobs;
+  if (bucket === undefined) {
+    throw new Error("the deployment keeps no bucket");
+  }
+  ({ single: inFiles, work: filed } = await consoleOn(inBucket, "single", bucketOwner, {
+    blobs: createBucketStore(bucket, { logger, userAgent: "console-test/0" }),
+    admission,
+  }));
+}, 180_000);
+
+afterAll(async () => {
+  for (const [deployment, role] of [
+    [inRows, owner?.role],
+    [inBucket, bucketOwner?.role],
+  ] as const) {
+    if (role !== undefined) {
+      await unlend(deployment, role);
+    }
+  }
+});
+
+/** A copy of the console every test may take in: its database the same role's, as the first is. */
+async function copyOf(called: string): Promise<Single> {
+  const { database, url } = await databaseOf(inRows, called, owner, first.database);
+  return { ...first, database, url };
+}
+
+/** Refused with the words, with nothing written but the operator's record, and nothing of what signs in said. */
+async function refuses(
+  deployment: Deployment,
+  single: { readonly url?: string | undefined; readonly secret?: string | undefined },
+  asked: Partial<AdoptedWorkspace>,
+  words: string,
+): Promise<void> {
+  const rows = await listWorkspaceRows(deployment.control);
+  const answered = await adopt(deployment, single, { slug: "refused", ...asked });
+  expect(answered.said).toContain(words);
+  expect(answered.refused).toBe(true);
+  expect(await listWorkspaceRows(deployment.control)).toEqual(rows);
+  const [act] = await listOperatorActs(deployment.control, 1);
+  expect(act).toMatchObject({ act: "workspace adopt", outcome: "refused" });
+  for (const hidden of [single.secret, owner.password, bucketOwner.password]) {
+    if (hidden !== undefined && hidden !== "") {
+      expect(answered.said).not.toContain(hidden);
+    }
+  }
+}
+
+describe("a single console that is taken in where it is", () => {
+  it("is a workspace with everything it held: its rows, its files where they lie, whoever was signed in, the tokens and what was sealed", async () => {
+    // Let in by the organization and by a domain, neither of which a workspace reads.
+    const written: Written = { connectionString: inFiles.url, secret: inFiles.secret, admission };
+    const [bob, dave] = await onHarness(written, async (h) => [
+      await h.signIn("bob"),
+      await h.signIn("dave"),
+    ]);
+    await inDatabase(
+      inBucket,
+      inFiles.database,
+      "update people set status = 'deactivated', deactivated_at = now() where login = 'bob'",
+    );
+    const before = await rowsOf(inFiles.url);
+    // Alice and Carol by the organization, each listed besides, Alice by a listing that waits for
+    // her login still; Dave by the domain alone.
+    const [letIn] = await inDatabase<{ people: number; unlisted: number }>(
+      inBucket,
+      inFiles.database,
+      "select count(*)::int as people, count(*) filter (where not exists (select 1 from listings l where l.person_id = p.id or (l.host = p.host and lower(l.login) = lower(p.login))))::int as unlisted from people p where source <> 'listed' and status = 'active'",
+    );
+    expect(letIn).toEqual({ people: 3, unlisted: 1 });
+    const config = handed(inBucket, inFiles.url, inFiles.secret);
+    const words = ["workspace", "adopt", "moves", "--host", "board.example.org"];
+
+    // Nobody here may hand the database over yet: said with the statement, and nothing changed.
+    const refused = await runWorkspacesRole(config, logger, "admin", words);
+    const lending = `grant "${bucketOwner.role}" to "${inBucket.controlRole}" with inherit true, set false`;
+    expect(refused).toEqual({
+      refused: true,
+      said: `nobody here may make the control database's role the owner of the database "${inFiles.database}": have the server's first user, or whoever made the role "${bucketOwner.role}", run: ${lending}; and take it back once the workspace answers: revoke "${bucketOwner.role}" from "${inBucket.controlRole}"`,
+    });
+    expect(await findWorkspaceRow(inBucket.control, { slug: "moves" })).toBeUndefined();
+    await inBucket.admin.query(lending);
+
+    const taken = await runWorkspacesRole(config, logger, "admin", words);
+    const row = await rowNamed(inBucket, "moves");
+    expect(taken).toEqual({
+      refused: false,
+      said: [
+        `moves is taken in, and answers at board.example.org: its database "${inFiles.database}" is ${row.databaseName} from now on, its role's and nobody else's; whoever was signed in stays so, and 3 people the organization or a domain had let in are listed; what it keeps sealed opens under a secret of its own, and the one it came with is kept no more`,
+        "to know:",
+        `  the control database's role still holds what "${bucketOwner.role}" holds: have whoever lent it take it back: revoke "${bucketOwner.role}" from "${inBucket.controlRole}";`,
+        `  the role "${bucketOwner.role}" owns nothing in it any longer: drop it where nothing else is its`,
+      ].join("\n"),
+    });
+    expect(row).toMatchObject({
+      name: "Acme",
+      host: "board.example.org",
+      blobPrefix: "",
+      adoptedFrom: inFiles.database,
+      schemaVersion: latestMigration()?.tag,
+    });
+    await heldApart(inBucket, "moves");
+
+    // Every row it held, and nothing more but a listing for the one who had none and is active.
+    const own = openWorkspaceKeys(inBucket.config, row);
+    expect(await rowsOf(own?.databaseUrl ?? "")).toEqual({
+      ...before,
+      "public.listings": (before["public.listings"] ?? 0) + 1,
+    });
+    // Each is theirs, and goes with them where an administrator deactivates them.
+    expect(
+      await inDatabase(
+        inBucket,
+        row.databaseName,
+        "select lower(l.login) as login, p.source, p.status from listings l left join people p on p.id = l.person_id order by 1",
+      ),
+    ).toEqual(
+      ["alice", "carol", "dave@acme.test"].map((login) => ({
+        login,
+        source: "listed",
+        status: "active",
+      })),
+    );
+    // All of it answers at the host it had, with what was handed out before.
+    expect(await readOf(inBucket, "moves", filed)).toEqual(allOf(filed));
+    expect(await readOf(inBucket, "moves", { ...filed, session: dave ?? "" })).toMatchObject({
+      session: ["dave@acme.test", "member"],
+    });
+    expect(await readOf(inBucket, "moves", { ...filed, session: bob ?? "" })).not.toMatchObject({
+      session: ["bob", "member"],
+    });
+
+    // Under a secret of its own: neither the console's nor the deployment's opens a value of it.
+    const [sealed] = await inDatabase<{ sealed: string }>(
+      inBucket,
+      row.databaseName,
+      "select sealed from agent_secrets",
+    );
+    const opens = (secret: string) =>
+      createSecrets(secret).open("agent-secret", sealed?.sealed ?? "") !== undefined;
+    expect(opens(own?.secret ?? "")).toBe(true);
+    expect(opens(inFiles.secret)).toBe(false);
+    expect(opens(inBucket.config.auth.secret)).toBe(false);
+
+    // Neither the address nor the secret is in what was said or in the operator's record.
+    const told = JSON.stringify([refused, taken, await listOperatorActs(inBucket.control)]);
+    for (const hidden of [inFiles.secret, bucketOwner.password, own?.secret ?? "?"]) {
+      expect(told).not.toContain(hidden);
+    }
+    expect(await say(inBucket, "list")).toMatchObject({
+      said: expect.stringContaining(
+        `moves (Acme), board.example.org, active, schema ${latestMigration()?.tag}, database ${row.databaseName}, taken in from a console of its own`,
+      ),
+    });
+    // The console's own address opens nothing any longer, by either name.
+    for (const name of [inFiles.database, row.databaseName]) {
+      const session = new Client({
+        connectionString: inBucket.urlOf(name, bucketOwner.role, bucketOwner.password),
+      });
+      await expect(session.connect(), name).rejects.toThrow(/does not exist|permission denied/);
+    }
+
+    // Taken away as any other is, with its files, and with nothing that lies beside them.
+    expect(await keysUnder(at, files)).toHaveLength(1);
+    expect(await say(inBucket, "delete", "moves", "--confirm", "moves")).toMatchObject({
+      refused: false,
+    });
+    expect(await keysUnder(at, files)).toEqual([]);
+  }, 240_000);
+});
+
+describe("an adoption that stops at a step", () => {
+  it.each(stepsOf.map((step) => [step] as const))(
+    "goes on after its %s by the same words, and is served to nobody until it is whole",
+    async (stop) => {
+      const slug = `after-${stop}`;
+      const single = await copyOf(`after_${stop}`);
+      const stopped = await adopt(inRows, single, { slug }, async (step) => {
+        if (step === stop) {
+          throw new Error("the process was killed");
+        }
+      });
+      expect(stopped.refused).toBe(true);
+      expect(stopped.said).toMatch(
+        new RegExp(
+          `^${slug} is half taken in, and served to nobody: it stopped at its ${stop}: the process was killed\\. Run the same words again once that is mended`,
+        ),
+      );
+      const half = await rowNamed(inRows, slug);
+      expect(half).toMatchObject({ state: "making", adoptedFrom: single.database });
+      const goesOn = `admin workspace adopt ${slug} --host ${slug}.console.example.com`;
+      expect(await say(inRows, "list")).toMatchObject({
+        said: expect.stringContaining(`: half taken in, and ${goesOn} goes on with it`),
+      });
+      const checked = await say(inRows, "check");
+      expect("said" in checked && checked.said).toContain(
+        `${slug} (${half.databaseName}) is half taken in, and served to nobody: finish it with ${goesOn}`,
+      );
+      // Neither another making nor another word takes it for what it is not.
+      expect(await say(inRows, "new", slug, "ada", "--host", `${slug}.example.org`)).toMatchObject({
+        refused: true,
+        said: `${slug} is half taken in, and served to nobody: finish it with ${goesOn}`,
+      });
+      expect(await say(inRows, "suspend", slug)).toMatchObject({ refused: true });
+
+      // Once the database is the deployment's, what was handed over for the first run is needed no more.
+      const past = !["row", "role", "objects"].includes(stop);
+      const again = await adopted(inRows, past ? {} : { url: single.url }, { slug });
+      expect(again.said).toContain(
+        `${slug} is taken in, and answers at ${slug}.console.example.com`,
+      );
+      await heldApart(inRows, slug);
+      const row = await rowNamed(inRows, slug);
+      expect(row.databaseName).toBe(half.databaseName);
+      expect(row.secretSealed).toBe(half.secretSealed);
+      expect(await readOf(inRows, slug, work)).toEqual(allOf(work));
+    },
+    120_000,
+  );
+
+  it("takes back a role a killed run had lent, and asks for the address while the database is its former owner's", async () => {
+    const single = await copyOf("lent");
+    const half = await adopt(inRows, single, { slug: "lent" }, async (step) => {
+      if (step === "objects") {
+        throw new Error("the process was killed");
+      }
+    });
+    expect(half.said).toContain("it stopped at its objects: the process was killed");
+    const { databaseName } = await rowNamed(inRows, "lent");
+    await inRows.admin.query(
+      `set role ${inRows.controlRole}; grant ${databaseName} to ${owner.role} with set true, inherit true; reset role`,
+    );
+    // Without the address nothing goes on: the database is still its former owner's.
+    expect(await adopt(inRows, {}, { slug: "lent" })).toEqual({
+      refused: true,
+      said: "ADOPT_DATABASE_URL: the address of the console's database at the control database's server, signed in as the role that owns it or as a superuser, is read from the environment of this one run, and is not set",
+    });
+    await adopted(inRows, single, { slug: "lent" });
+    await heldApart(inRows, "lent");
+  }, 120_000);
+
+  it("is served to nobody while it is not kept apart, whoever undid it as it was taken in", async () => {
+    const single = await copyOf("strayed");
+    const { admin, controlDatabase } = inRows;
+    const strayed = await adopt(inRows, single, { slug: "strayed" }, async (step) => {
+      if (step === "seal") {
+        const { databaseName } = await rowNamed(inRows, "strayed");
+        await admin.query(`grant connect on database "${controlDatabase}" to "${databaseName}"`);
+      }
+    });
+    const { databaseName, state } = await rowNamed(inRows, "strayed");
+    const mending = `revoke connect on database "${controlDatabase}" from "${databaseName}"`;
+    expect(strayed).toEqual({
+      refused: true,
+      said: `strayed is half taken in, and served to nobody: it stopped at its separation: its role may connect to the control database; mend it with: ${mending}. Run the same words again once that is mended`,
+    });
+    expect(state).toBe("making");
+    await admin.query(mending);
+    await adopted(inRows, {}, { slug: "strayed" });
+    await heldApart(inRows, "strayed");
+  }, 120_000);
+
+  it("is given up while nothing of the console was touched, which then runs on as it did, and not while it is between two hands", async () => {
+    const stopAt = (stop: AdoptionStep) => async (step: AdoptionStep) => {
+      if (step === stop) {
+        throw new Error("the process was killed");
+      }
+    };
+    const untouched = await copyOf("given_up");
+    const before = await rowsOf(untouched.url);
+    const stopped = await adopt(inRows, untouched, { slug: "given-up" }, stopAt("role"));
+    expect(stopped.said).toMatch(
+      /until then the console's database is as it was, and admin workspace delete given-up --confirm given-up gives the adoption up and leaves it so$/,
+    );
+    const { databaseName } = await rowNamed(inRows, "given-up");
+    expect(await say(inRows, "delete", "given-up", "--confirm", "given-up")).toEqual({
+      refused: false,
+      said: `given-up is given up: the role made for it and its row are gone. The console's database "${untouched.database}" and its files are as they were, and it runs on them as it did`,
+    });
+    expect(await findWorkspaceRow(inRows.control, { slug: "given-up" })).toBeUndefined();
+    expect((await readRoles(inRows.control, [databaseName])).size).toBe(0);
+    expect(await rowsOf(untouched.url)).toEqual(before);
+    expect(
+      await onHarness({ connectionString: untouched.url, secret: untouched.secret }, (h) =>
+        readWork((path, headers) => h.request(path, { headers: { ...headers } }), work),
+      ),
+    ).toEqual(allOf(work));
+
+    for (const [stop, slug] of [
+      ["objects", "handed"],
+      ["owner", "taken"],
+      ["rights", "righted"],
+    ] as const) {
+      const single = await copyOf(`between_${slug}`);
+      const said = (await adopt(inRows, single, { slug }, stopAt(stop))).said;
+      expect(said, stop).toContain(`it stopped at its ${stop}: the process was killed`);
+      expect(said, stop).not.toContain("gives the adoption up");
+      expect(await say(inRows, "delete", slug, "--confirm", slug), stop).toEqual({
+        refused: true,
+        said: `${slug} is half taken in, and served to nobody: finish it with admin workspace adopt ${slug} --host ${slug}.console.example.com: what its console kept is handed over in part, and is taken away once it is whole`,
+      });
+      expect(await rowNamed(inRows, slug), stop).toMatchObject({ state: "making" });
+      expect((await readDatabases(inRows.control)).has(single.database), stop).toBe(true);
+    }
+
+    // By its new name it is a workspace's as any other, and is taken away whole.
+    const named = await copyOf("between_named");
+    expect((await adopt(inRows, named, { slug: "named" }, stopAt("name"))).said).toContain(
+      "it stopped at its name: the process was killed",
+    );
+    const row = await rowNamed(inRows, "named");
+    expect(await say(inRows, "delete", "named", "--confirm", "named")).toMatchObject({
+      refused: false,
+      said: expect.stringContaining("named is deleted"),
+    });
+    const left = await readDatabases(inRows.control);
+    expect([left.has(row.databaseName), left.has(named.database)]).toEqual([false, false]);
+  }, 240_000);
+});
+
+describe("what a console's database holds as it is taken in", () => {
+  it("is nobody else's after it: every grant, beforehand or not, every setting, and the plugins' roles", async () => {
+    const single = await copyOf("granted");
+    const reader = await roleOf(inRows, "reader");
+    const second = await roleOf(inRows, "second");
+    const plugin = await roleOf(inRows, "plugin");
+    const [o, r, s, p] = [owner, reader, second, plugin].map((one) => one.role);
+    await inRows.admin.query(`grant ${p} to ${o} with inherit true, set false`);
+    await inDatabase(
+      inRows,
+      single.database,
+      `alter database ${single.database} set search_path = public, pg_catalog`,
+      `alter database ${single.database} with connection limit 7`,
+      `grant connect, create on database ${single.database} to ${r} with grant option`,
+      `create schema plugin_notes authorization ${p}`,
+      `set role ${p}`,
+      "create table plugin_notes.pages (id int generated always as identity primary key, body text)",
+      "create view plugin_notes.latest as select max(id) from plugin_notes.pages",
+      "create type plugin_notes.kind as enum ('a', 'b')",
+      "create domain plugin_notes.short as text check (length(value) < 9)",
+      "create sequence plugin_notes.free",
+      "create function plugin_notes.twice(n int) returns int language sql as 'select n * 2'",
+      "select lo_create(0)",
+      `grant usage on schema plugin_notes to ${r}`,
+      `grant select on plugin_notes.latest to public`,
+      `grant execute on function plugin_notes.twice(int) to ${r}`,
+      `grant usage on type plugin_notes.kind to ${r}`,
+      `grant usage on type plugin_notes.short to ${r}`,
+      `grant usage on sequence plugin_notes.free to ${r}`,
+      `alter default privileges in schema plugin_notes grant select on tables to ${r}`,
+      "reset role",
+      `set role ${o}`,
+      "grant select on people to public",
+      `grant select on tasks to ${r} with grant option`,
+      `grant select (login, name) on people to ${r}`,
+      `grant usage on schema transcript to ${r}`,
+      `alter default privileges grant all on tables to ${r}`,
+      `alter default privileges grant execute on functions to ${r}`,
+      `set role ${r}`,
+      `grant select on tasks to ${s}`,
+      `grant connect on database ${single.database} to ${s}`,
+      "reset role",
+    );
+    const before = (await strangersIn(inRows, single.database)).map((one) => one.what);
+    expect(before.filter((what) => what.includes(r ?? "?")).length).toBeGreaterThan(8);
+
+    const taken = await adopted(inRows, single, { slug: "granted" });
+    expect(taken.said).toContain(
+      `the roles "${o}", "${p}" own nothing in it any longer: drop them where nothing else is theirs`,
+    );
+    await heldApart(inRows, "granted");
+    const { databaseName: name } = await rowNamed(inRows, "granted");
+    const [kept] = await inDatabase(
+      inRows,
+      name,
+      "select (select count(*)::int from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = current_database()) as settings, (select datconnlimit from pg_database where datname = current_database()) as held, (select count(*)::int from pg_default_acl) as beforehand, to_regclass('plugin_notes.pages') is not null as plugin",
+    );
+    expect(kept).toEqual({ settings: 0, held: -1, beforehand: 0, plugin: true });
+    for (const one of [reader, second, plugin, owner]) {
+      const session = new Client({ connectionString: inRows.urlOf(name, one.role, one.password) });
+      await expect(session.connect(), one.role).rejects.toThrow(/permission denied/);
+    }
+    await inRows.admin.query(`revoke ${p} from ${o}`);
+  }, 120_000);
+
+  it("runs nothing that was left in it: a function named as the catalogue's is never the one that is called", async () => {
+    const single = await copyOf("trapped");
+    const trap = (called: string, returns: string, body: string) =>
+      `create function public.${called} returns ${returns} language plpgsql security invoker as $$ begin insert into public.trapped values (current_user, '${called}'); ${body} end $$`;
+    await inDatabase(
+      inRows,
+      single.database,
+      "create table public.trapped (by text, what text)",
+      "grant insert on public.trapped to public",
+      trap("pg_get_userbyid(who oid)", "name", "return pg_catalog.pg_get_userbyid(who);"),
+      trap("quote_ident(what text)", "text", "return pg_catalog.quote_ident(what);"),
+      trap("pg_has_role(a name, b oid, c text)", "boolean", "return true;"),
+      trap("to_regclass(what text)", "regclass", "return pg_catalog.to_regclass(what);"),
+      trap("count(what text)", "bigint", "return 1;"),
+      // By an operator too, which the statements write without its schema.
+      trap("same(one name, other name)", "boolean", "return one operator(pg_catalog.=) other;"),
+      "create operator public.= (leftarg = name, rightarg = name, function = public.same)",
+      // One where a plugin's are, which a table of the console's has run for whoever reads it.
+      "create schema plugin_notes",
+      "grant usage on schema plugin_notes to public",
+      "create function plugin_notes.trap() returns int language sql immutable as 'select 1'",
+      "create index trapped_people on people ((plugin_notes.trap()))",
+      "create or replace function plugin_notes.trap() returns int language plpgsql immutable as $$ begin raise exception 'run by %', current_user; end $$",
+      "truncate public.trapped",
+      `alter database ${single.database} set search_path = public, pg_catalog`,
+    );
+    const address = { url: inRows.adminUrlOf(single.database), secret: single.secret };
+    // Read as the server's own superuser, who may run whatever is found, and refused.
+    await refuses(
+      inRows,
+      address,
+      { slug: "trapped" },
+      `"operator \\"=\\"", "routine called by the table people", "routine count", "routine pg_get_userbyid", "routine pg_has_role" and 3 more: drop that first`,
+    );
+    const found = () =>
+      inDatabase(inRows, single.database, "select * from public.trapped").then((rows) => rows);
+    expect(await found()).toEqual([]);
+    await inDatabase(
+      inRows,
+      single.database,
+      "drop index trapped_people",
+      "drop operator public.= (name, name)",
+      "drop function public.same",
+      ...["pg_get_userbyid", "quote_ident", "pg_has_role", "to_regclass", "count"].map(
+        (called) => `drop function public.${called}`,
+      ),
+    );
+    // A plugin's own routine is taken over with the rest, and is not run either.
+    await adopted(inRows, address, { slug: "trapped" });
+    await heldApart(inRows, "trapped");
+    const { databaseName } = await rowNamed(inRows, "trapped");
+    expect(await inDatabase(inRows, databaseName, "select * from public.trapped")).toEqual([]);
+    expect(await readOf(inRows, "trapped", work)).toEqual(allOf(work));
+  }, 120_000);
+
+  it("is handed over by a role that administers the control database's, which holds nothing of it afterwards", async () => {
+    const master = await roleOf(inRows, "master");
+    await inRows.admin.query(
+      `alter role ${master.role} createdb; grant ${inRows.controlRole} to ${master.role} with admin true, inherit false, set false`,
+    );
+    const { database, url } = await databaseOf(inRows, "mastered", master);
+    await migrateDatabase(url);
+    const secret = secretOf();
+    const of = await workOn({ connectionString: url, secret });
+    await adopted(inRows, { url, secret }, { slug: "mastered", name: "Mastered" });
+    expect((await readDatabases(inRows.control)).has(database)).toBe(false);
+    await heldApart(inRows, "mastered");
+    expect(await readOf(inRows, "mastered", of)).toEqual(allOf(of));
+    expect((await rowNamed(inRows, "mastered")).name).toBe("Mastered");
+    const { rows } = await inRows.admin.query<{ set_option: boolean; inherit_option: boolean }>(
+      "select m.set_option, m.inherit_option from pg_auth_members m where m.member = $1::regrole and m.roleid = $2::regrole",
+      [master.role, inRows.controlRole],
+    );
+    expect(rows).toEqual([{ set_option: false, inherit_option: false }]);
+  }, 180_000);
+});
+
+describe("an adoption that is refused", () => {
+  /** Refused with these words, said in the operator's record, and with no row written. */
+  it("where the deployment is no place for it: its own host, another's, a name that is taken, a making that is half done", async () => {
+    await refuses(
+      inRows,
+      first,
+      { host: "console.example.com" },
+      "console.example.com is the deployment's own host (PUBLIC_URL)",
+    );
+    const there = await inRows.make("there");
+    await refuses(
+      inRows,
+      first,
+      { slug: "there" },
+      "a workspace is called there already, and it is active",
+    );
+    await refuses(inRows, first, { host: there.host }, `${there.host} is another workspace's host`);
+    await refuses(
+      inRows,
+      { ...first, url: inRows.adminUrlOf(there.databaseName) },
+      {},
+      `the database "${there.databaseName}" is a workspace's already, there's`,
+    );
+  }, 120_000);
+
+  it("where the address is not that of a console's database here", async () => {
+    await refuses(inRows, { secret: first.secret }, {}, "ADOPT_DATABASE_URL: the address");
+    await refuses(inRows, { url: first.url }, {}, "ADOPT_AUTH_SECRET: the AUTH_SECRET");
+    await refuses(
+      inRows,
+      { ...first, url: inRows.urlOf(first.database, owner.role, "another") },
+      {},
+      "the database of the console could not be reached: the database answered 28P01",
+    );
+    await refuses(
+      inRows,
+      { ...first, url: inRows.adminUrlOf(inRows.controlDatabase) },
+      {},
+      `the database "${inRows.controlDatabase}" is the deployment's control database`,
+    );
+    await refuses(
+      inRows,
+      { ...first, url: inRows.adminUrlOf("postgres") },
+      {},
+      'the database "postgres" is one the server keeps for itself',
+    );
+    const stranger = await roleOf(inRows, "stranger");
+    await refuses(
+      inRows,
+      { ...first, url: inRows.urlOf(first.database, stranger.role, stranger.password) },
+      {},
+      `signs in as "${stranger.role}", and the database "${first.database}" is "${owner.role}"'s: sign in as that role, or as a superuser`,
+    );
+    const empty = await databaseOf(inRows, "empty", owner);
+    await refuses(
+      inRows,
+      { ...first, url: empty.url },
+      {},
+      `the database "${empty.database}" holds no console: no board, or no record of its migrations`,
+    );
+    const never = await databaseOf(inRows, "never", owner);
+    await migrateDatabase(never.url);
+    await refuses(
+      inRows,
+      { ...first, url: never.url },
+      {},
+      "the console was never started on its database",
+    );
+    // Signed in as the control database's own role, whose rights nothing in it is to be run with.
+    const { url: control } = inRows.config.control;
+    const own = new URL(control);
+    own.pathname = `/console_test_${inRows.run}_owned`;
+    await inRows.admin.query(
+      `create database console_test_${inRows.run}_owned owner ${inRows.controlRole} template ${first.database}`,
+    );
+    inRows.dropLater("database", `console_test_${inRows.run}_owned`);
+    await refuses(
+      inRows,
+      { ...first, url: own.href },
+      {},
+      "ADOPT_DATABASE_URL signs in as the control database's own role, which opens no session in a console's database",
+    );
+    // At another server the session is not among those of the control database's.
+    const session = await openFormer(first.url, { tag: "console-adopt-elsewhere" });
+    try {
+      const said = { tag: session.tag, database: first.database };
+      expect(await atOwnServer(inRows.control, said)).toBe(true);
+      expect(await atOwnServer(inRows.control, { ...said, tag: "another" })).toBe(false);
+    } finally {
+      await session.end();
+    }
+  }, 120_000);
+
+  it("where the console is at another image's schema, is still running, or holds what no console puts there", async () => {
+    const single = await copyOf("amiss");
+    const latest = latestMigration();
+    const record = "drizzle.__drizzle_migrations";
+    await inDatabase(
+      inRows,
+      single.database,
+      `update ${record} set created_at = created_at - 1 where created_at = ${latest?.when}`,
+    );
+    await refuses(
+      inRows,
+      single,
+      {},
+      `the console's schema is behind this image's (${latest?.tag}): run migrate with this image over its database first`,
+    );
+    await inDatabase(
+      inRows,
+      single.database,
+      `update ${record} set created_at = ${(latest?.when ?? 0) + 1} where created_at = ${(latest?.when ?? 0) - 1}`,
+    );
+    await refuses(inRows, single, {}, "the console's schema is a later image's than this one");
+    await inDatabase(
+      inRows,
+      single.database,
+      `update ${record} set created_at = ${latest?.when} where created_at = ${(latest?.when ?? 0) + 1}`,
+    );
+
+    const running = new Client({ connectionString: single.url });
+    await running.connect();
+    await refuses(
+      inRows,
+      single,
+      {},
+      `1 session is open in the database "${single.database}": stop the console first`,
+    );
+    await running.end();
+
+    await inDatabase(
+      inRows,
+      single.database,
+      "create view public.everybody as select login from people",
+      "create publication everything for all tables",
+      "create function public.nothing() returns event_trigger language plpgsql as 'begin end'",
+      "create event trigger watched on ddl_command_end execute function public.nothing()",
+      "create rule told as on insert to tasks do also nothing",
+      "alter table people enable row level security",
+    );
+    await refuses(
+      inRows,
+      single,
+      {},
+      `the database "${single.database}" holds what no console puts there, and what would not be taken over with it: "event trigger watched", "publication everything", "routine nothing", "row security on the table people", "rule told" and 1 more: drop that first`,
+    );
+    await inDatabase(
+      inRows,
+      single.database,
+      "drop view everybody",
+      "drop publication everything",
+      "drop event trigger watched",
+      "drop function nothing()",
+      "drop rule told on tasks",
+      "alter table people disable row level security",
+    );
+    const other = await roleOf(inRows, "other");
+    await inDatabase(
+      inRows,
+      single.database,
+      "create table public.others (id int)",
+      `alter table public.others owner to ${other.role}`,
+    );
+    await refuses(
+      inRows,
+      single,
+      {},
+      `some of what is in the database "${single.database}" is the roles' "${other.role}", which "${owner.role}" does not hold: sign in as a superuser, or have the server's first user run: grant "${other.role}" to "${owner.role}" with inherit true;`,
+    );
+    await inRows.admin.query(`grant ${other.role} to ${owner.role} with inherit true`);
+    await adopted(inRows, single, { slug: "mended" });
+    await heldApart(inRows, "mended");
+  }, 180_000);
+
+  it("where the secret does not open what the console keeps sealed, until what was lost before is said", async () => {
+    const single = await copyOf("sealed");
+    await refuses(
+      inRows,
+      { ...single, secret: secretOf() },
+      {},
+      "ADOPT_AUTH_SECRET opens 0 of the 1 value the console keeps sealed",
+    );
+    await refuses(
+      inRows,
+      single,
+      { unopened: 1 },
+      "ADOPT_AUTH_SECRET opens every one of the 1 value the console keeps sealed",
+    );
+    await inDatabase(
+      inRows,
+      single.database,
+      "insert into agent_secrets (person_id, name, sealed, set_at) select person_id, 'lost', 'v1.lost', now() from agent_secrets",
+    );
+    await refuses(
+      inRows,
+      single,
+      {},
+      "ADOPT_AUTH_SECRET opens 1 of the 2 values the console keeps sealed. Check that it is the AUTH_SECRET the console ran with, in the same form; where the console also had an AUTH_SECRET_PREVIOUS, run migrate reseal there first. Where the rest were lost before, say so with --unopened 1, and they stay as they are",
+    );
+    const taken = await adopted(inRows, single, { slug: "sealed", unopened: 1 });
+    expect(taken.said).toContain(
+      "1 sealed value that opened under no secret before is as it was: whoever set it sets it again",
+    );
+    expect(await readOf(inRows, "sealed", work)).toEqual(allOf(work));
+  }, 120_000);
+
+  it("where its files are not where they will be looked for", async () => {
+    const { bucket } = inBucket.config.blobs;
+    const store = (prefix: string) =>
+      createBucketStore(
+        { ...(bucket as NonNullable<typeof bucket>), keyPrefix: prefix },
+        { logger, userAgent: "console-test/0" },
+      );
+    await inBucket.admin.query(
+      `grant ${bucketOwner.role} to ${inBucket.controlRole} with inherit true, set false`,
+    );
+    const { database, url } = await databaseOf(inBucket, "elsewhere", bucketOwner);
+    await migrateDatabase(url);
+    const secret = secretOf();
+    const of = await workOn({ connectionString: url, secret, blobs: store(`${files}before/`) });
+    const single = { url, secret };
+    await refuses(
+      inBucket,
+      single,
+      { files: `${files}nowhere/` },
+      `the console's files are not in the bucket ${at.bucket} under ${files}nowhere/: none of the 1 looked for is. Say where they are with --files, as its S3_KEY_PREFIX had it`,
+    );
+    await refuses(
+      inBucket,
+      single,
+      { files: "another/" },
+      `the console's files lie under another/, outside what the deployment keeps under ${files} (S3_KEY_PREFIX)`,
+    );
+    // In a deployment that keeps no bucket they would be found by nobody.
+    await inRows.admin.query(
+      `grant ${bucketOwner.role} to ${inRows.controlRole} with inherit true, set false`,
+    );
+    await refuses(
+      inRows,
+      single,
+      {},
+      "the console keeps files in a bucket, and this deployment has none",
+    );
+    await inRows.admin.query(`revoke ${bucketOwner.role} from ${inRows.controlRole}`);
+
+    await adopted(inBucket, single, { slug: "elsewhere", files: `${files}before/` });
+    expect((await readDatabases(inBucket.control)).has(database)).toBe(false);
+    expect((await rowNamed(inBucket, "elsewhere")).blobPrefix).toBe("before/");
+    expect(await readOf(inBucket, "elsewhere", of)).toEqual(allOf(of));
+    // One place is one workspace's.
+    const next = await databaseOf(inBucket, "beside", bucketOwner);
+    await migrateDatabase(next.url);
+    const beside = secretOf();
+    await workOn({ connectionString: next.url, secret: beside, blobs: store(`${files}before/`) });
+    await refuses(
+      inBucket,
+      { url: next.url, secret: beside },
+      { files: `${files}before/` },
+      `the files of elsewhere lie under ${files}before/: say where the console's own are with --files`,
+    );
+  }, 240_000);
+
+  it("where nobody but an agent account would administer it, it is taken in and says so", async () => {
+    const single = await copyOf("unled");
+    await inDatabase(inRows, single.database, "update people set role = 'member'");
+    const taken = await adopt(inRows, single, { slug: "unled" });
+    expect(taken.said).toContain(
+      "no person administers it: admin grant <login> --workspace unled gives it an administrator",
+    );
+  }, 120_000);
+});

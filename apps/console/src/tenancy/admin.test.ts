@@ -160,6 +160,73 @@ describe("the words after admin, where a deployment holds several workspaces", (
     }
   });
 
+  it("reads a console to take in: its short name and its host, its name and where its files are where said", () => {
+    expect(
+      workspaceStep(["workspace", "adopt", "acme", "--host", "Console.Acme.Example"], undefined),
+    ).toEqual({
+      step: "adopt",
+      slug: "acme",
+      host: "console.acme.example",
+      name: undefined,
+      files: undefined,
+      unopened: undefined,
+    });
+    const files = ["workspace", "adopt", "--host", "console.acme.example", "acme", "--files"];
+    expect(
+      workspaceStep([...files, "boards/acme", "--name", " Acme ", "--unopened", "3"], PATTERN),
+    ).toEqual({
+      step: "adopt",
+      slug: "acme",
+      host: "console.acme.example",
+      name: "Acme",
+      files: "boards/acme/",
+      unopened: 3,
+    });
+    // The top of the bucket, said on purpose.
+    expect(workspaceStep([...files, ""], PATTERN)).toMatchObject({ files: "" });
+    for (const amiss of ["/acme", "acme//boards", "a board/", "acme/?x", "acme/\u0007"]) {
+      expect(workspaceStep([...files, amiss], PATTERN), amiss).toEqual({
+        usage:
+          "--files must be folders such as console/, of letters, digits, dots, hyphens and underscores",
+      });
+    }
+  });
+
+  it("asks for the host of a console it takes in, and never gives it the pattern's", () => {
+    const asked = {
+      usage:
+        "a console that is taken in keeps the host its people reach it at: say it with --host, one name as console.example.com, no port, no address in numbers",
+    };
+    for (const args of [
+      ["workspace", "adopt", "acme"],
+      ["workspace", "adopt", "acme", "--host", "console.acme.example:443"],
+      ["workspace", "adopt", "acme", "--host", "https://console.acme.example"],
+      ["workspace", "adopt", "acme", "--host", "127.0.0.1"],
+      ["workspace", "adopt", "acme", "--host", ""],
+    ]) {
+      expect(workspaceStep(args, PATTERN), args.join(" ")).toEqual(asked);
+    }
+    const adopt = ["workspace", "adopt", "acme", "--host", "console.acme.example"];
+    for (const args of [
+      ["workspace", "adopt"],
+      ["workspace", "adopt", "--host", "console.acme.example"],
+      [...adopt, "globex"],
+      [...adopt, "--host", "acme.example.org"],
+      [...adopt, "--files"],
+      // What signs in is set in the environment: no flag takes it, and none is told of it.
+      [...adopt, "--database", "postgres://user:not-a-real-password@db.internal/console"],
+      [...adopt, "--secret", "not-a-real-secret"],
+      [...adopt, "postgres://user:not-a-real-password@db.internal/console"],
+    ]) {
+      expect(workspaceStep(args, PATTERN), args.join(" ")).toEqual(usage);
+    }
+    for (const count of ["0", "-1", "all", "1.5", ""]) {
+      expect(workspaceStep([...adopt, "--unopened", count], PATTERN), count).toEqual({
+        usage: "--unopened takes how many sealed values were lost before, a number",
+      });
+    }
+  });
+
   it("reads a workspace to delete only where its short name is said again, the same", () => {
     for (const args of [
       ["workspace", "delete", "acme", "--confirm", "acme"],

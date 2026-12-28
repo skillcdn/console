@@ -10,6 +10,7 @@ import {
 import { listWorkspaceRows, type WorkspaceRow } from "../db/control/workspaces.js";
 import { getSchemaStatus } from "../db/migrate.js";
 import { APP_NAME } from "../version.js";
+import { halfMade } from "./half-made.js";
 import { frontDoorHostOf } from "./host.js";
 import { openWorkspaceKeys } from "./keys.js";
 import {
@@ -26,7 +27,6 @@ import {
   workspaceAmiss,
 } from "./provision.js";
 import { leftAtServer } from "./removal.js";
-import { wordsToFinish } from "./unit-config.js";
 
 // The check an operator runs over a deployment's workspaces (ADR-0364): what the separation
 // rests on, read back from the catalogue for every workspace the registry names, and what else
@@ -133,9 +133,7 @@ export async function checkWorkspaces(
     }
     if (row.state === "making") {
       behind += 1;
-      notes.push(
-        `${calledOf(row)} is half made, and served to nobody: finish it with ${wordsToFinish(row)}`,
-      );
+      notes.push(halfMade(row, calledOf(row)));
       // What a making never leaves, whatever step it stopped at.
       amissOf(row, databaseAmiss(databases.get(row.databaseName), server.user, true));
       continue;

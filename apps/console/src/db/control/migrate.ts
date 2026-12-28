@@ -29,6 +29,10 @@ const MIGRATIONS_TABLE = "__drizzle_control_migrations";
 /** Arbitrary constant, and not the board's: serializes the runs of this set alone. */
 const CONTROL_MIGRATION_LOCK_KEY = 5_434_003;
 
+/** The last migration of the control database this build ships, or nothing where it ships none. */
+export const latestControlMigration = (): ReturnType<typeof latestMigration> =>
+  latestMigration(CONTROL_MIGRATIONS_FOLDER);
+
 /**
  * Applies the control database's pending migrations on a connection of its own, under an
  * advisory lock of this set's, without the statement timeout that ordinary queries run with.
@@ -56,12 +60,12 @@ export async function migrateControlDatabase(
     // Closing the session releases the advisory lock, whatever happened above.
     await client.end();
   }
-  return { latest: latestMigration(CONTROL_MIGRATIONS_FOLDER)?.tag ?? "none" };
+  return { latest: latestControlMigration()?.tag ?? "none" };
 }
 
 /** Compares what the control database has applied with what this build ships, as a board's is compared. */
 export async function getControlSchemaStatus(control: ControlDatabase): Promise<SchemaStatus> {
-  const latest = latestMigration(CONTROL_MIGRATIONS_FOLDER);
+  const latest = latestControlMigration();
   if (latest === undefined) {
     return { current: true, expected: "none" };
   }

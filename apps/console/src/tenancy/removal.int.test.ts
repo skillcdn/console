@@ -159,7 +159,8 @@ describe("keeping a workspace unchanged", () => {
       said: "no workspace is called nobody: admin workspace list says which there are",
       refused: true,
     });
-    const { id } = await rowOf("paused");
+    const { id, host, name } = await rowOf("paused");
+    const called = name === "paused" ? "" : ` --name '${name}'`;
     const session = new Client({
       connectionString: deployment.adminUrlOf(deployment.controlDatabase),
     });
@@ -168,7 +169,7 @@ describe("keeping a workspace unchanged", () => {
       for (const [state, words] of [
         [
           "making",
-          "paused is half made, and served to nobody: finish it, or take it away with admin workspace delete paused --confirm paused",
+          `paused is half made, and served to nobody: finish it with admin workspace new paused <login> --host ${host}${called}, or take it away with admin workspace delete paused --confirm paused`,
         ],
         [
           "deleting",
@@ -284,6 +285,8 @@ describe("taking a workspace away", () => {
       const control = createControlDatabase({
         connectionString: deployment.config.control.url,
         applicationName: "console-admin",
+        // As long as a server that every other file is loading may take to let it in.
+        connectTimeoutMs: 30_000,
       });
       await new Promise<void>((resolve, reject) => {
         remove("stopped", {

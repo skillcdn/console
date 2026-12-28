@@ -241,6 +241,7 @@ src/
                  back), removal.ts (the taking away of one, every step run again until nothing is
                  found, ADR-0370), standing.ts (one kept unchanged, and served again) and
                  export.ts (what of one is copied where, and its secret written to a file),
+                 adopt.ts (a console of its own taken in where its database is),
                  check.ts and admin.ts (the operator's words after `admin workspace`),
                  units.ts (the units a process keeps, one a workspace in use: built on the first
                  request, closed when unused), front.ts (what answers every request: the
@@ -351,6 +352,8 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   one killed between any two of its steps is finished by the same words, and says meanwhile what is left; what could not be taken away is said; and a file that arrives late is found; and one is suspended and served again.
   `src/tenancy/standing.int.test.ts` says those words over a workspace that a process serves, asked over a socket: read and not changed while it is suspended, whole again after, and nobody's name once it is deleted, with nothing kept of a file that was still coming in.
   `src/tenancy/export.int.test.ts` copies a workspace out with a person's work, an agent account's and a file in it, and starts a console of its own on the copy by the steps of [deploy/moving.md](../../deploy/moving.md): the same rows and files, the session, the tokens and the sealed secret read there; and what an export refuses.
+  `src/tenancy/adopt.int.test.ts` takes consoles of their own in, by each of the hands that can give a database away: the same work read of the workspace, nothing in it anybody else's, no function left in it ever called;
+  one killed after each of its steps goes on by the same words; one nothing was taken from yet is given up and runs on; and every refusal, with no row written.
   `src/tenancy/words.int.test.ts` says the words of one workspace over two: its secret turned, its values sealed again and the one before forgotten while the other's values still open;
   one whose database is behind the build's schema refused before a value is read, and one half made or being taken away worked on by no word;
   `verify` and `admin list`, `grant` and `revoke` with the workspace named and refused without, and the operator's record without a login.
@@ -779,8 +782,9 @@ Where a deployment holds several workspaces ([ADR-0363](../../docs/adr/workspace
 
 - `workspaces`: `database_name` is the workspace's database and the role that signs in to it, one name for both, the control database's role owning the database, `cw_` and sixteen hexadecimal digits drawn at random ([ADR-0364](../../docs/adr/workspaces.md)).
   `database_password_sealed` is the role's password and `secret_sealed` the workspace's own secret, each sealed under the deployment's secret for a purpose of its own; `secret_previous_sealed` is the one it had before while a rotation of its own lasts, and `database_url_sealed` the whole address of a database kept elsewhere, which nothing writes yet.
-  `blob_prefix` is what every key of its files begins with in the bucket, `w/` and its id.
-  `state` is `making` until everything of it was made and read back, then `active`; `suspended` and `deleting` are set by nothing yet.
+  `blob_prefix` is what every key of its files begins with in the bucket, `w/` and its id, or where they lay already for a console that was taken in.
+  `adopted_from` is what the database of such a console was called before it had the workspace's name; null for a workspace made here ([ADR-0370](../../docs/adr/workspaces.md)).
+  `state` is `making` until everything of it was made, or taken in, and read back, then `active`; `suspended` while it is kept and changed by nobody, and `deleting` while it is taken away.
   `schema_version` and `migrated_at` are the board's migration last applied to its database, written at its making and by each rollout that brought it further ([ADR-0369](../../docs/adr/workspaces.md)).
 - `operator_audit`: a trigger refuses every update, delete and truncate, its owner's and a superuser's alike.
   `workspace_id` references nothing, since the record outlives its workspace; `operator_id` is null for an act run from the image's `admin` role; `detail` never holds a secret or a login.

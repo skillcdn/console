@@ -99,7 +99,7 @@ export function refusalFrom(doing: string, error: unknown, hidden?: string): Clu
 }
 
 /** Runs a statement that makes or closes something, and says a refusal without the statement. */
-async function made<T>(doing: string, run: () => Promise<T>, hidden?: string): Promise<T> {
+export async function made<T>(doing: string, run: () => Promise<T>, hidden?: string): Promise<T> {
   try {
     return await run();
   } catch (error) {

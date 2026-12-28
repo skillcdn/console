@@ -1,7 +1,7 @@
 # Moving a console
 
-For whoever operates a deployment that holds several workspaces ([README.md](README.md#several-workspaces)), and for whoever leaves one ([ADR-0370](../docs/adr/workspaces.md)).
-Whoever works in a workspace can take all of it along, and the rows, the files, the people signed in, the tokens and what was sealed go on working where it runs next.
+For whoever operates a deployment that holds several workspaces ([README.md](README.md#several-workspaces)), for whoever leaves one, and for whoever brings a console of their own ([ADR-0370](../docs/adr/workspaces.md)).
+Either way everything goes along: the rows, the files, the people signed in, the tokens and what was sealed go on working where it runs next.
 
 ## A workspace becomes a console of its own
 
@@ -86,3 +86,63 @@ One that stays is served again with `admin workspace resume acme`, and its secre
 - **What was sealed**, without the file of its secret: the pack tokens, the agent accounts' secrets and the secrets offered to them are in the copy, and open under that secret alone.
   A console started without it answers as before, and each value is entered again by whoever holds it.
 - **What is written after it**, which is why the workspace is suspended first.
+
+## A console of its own becomes a workspace
+
+A single console is taken in where its database is: at the PostgreSQL server of the deployment's control database.
+Nothing is copied. Its database becomes the workspace's, its files stay where they lie, and at the address it had everybody stays signed in, and the commands and the runners go on without being told.
+Both run the same version first, since a console behind the deployment's schema, or ahead of it, is refused.
+
+### Where its database is at another server
+
+Restore a backup of it, the one [upgrading.md](upgrading.md) takes, into a database of its own at the deployment's server, under a role of its own.
+As the server's first user:
+
+```sql
+CREATE ROLE acme_before LOGIN PASSWORD '<password>';
+GRANT acme_before TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
+CREATE DATABASE acme_before OWNER acme_before;
+```
+
+```sh
+pg_restore --exit-on-error --no-owner --no-privileges --dbname='postgres://acme_before:<password>@<server>/acme_before' < console-backup-acme.dump
+```
+
+Then go on with that database: the console stays stopped from its backup on, or what is written after it is not in the copy.
+
+### The steps
+
+1. **Stop the console**, its `api` and its `worker`, and [back it up](upgrading.md): a database somebody is in is refused, and going back is by the backup.
+2. **Write what opens it to a file** its owner alone reads, for this one run: the address of its database, signed in as the role that owns it or as a superuser, and the `AUTH_SECRET` it ran with.
+
+   ```sh
+   umask 077
+   cat > adopt.env <<'END'
+   ADOPT_DATABASE_URL=postgres://acme_before:<password>@<server>/acme_before
+   ADOPT_AUTH_SECRET=<the console's AUTH_SECRET>
+   END
+   ```
+
+3. **Take it in** under the host its people have reached it at:
+
+   ```sh
+   docker run --rm --env-file .env --env-file adopt.env skillcdn-console admin workspace adopt acme --host console.acme.example
+   ```
+
+   Everything that can refuse it is read before anything is changed, and each refusal says what to do.
+   One is usual: nobody but the server's first user may hand a database to another role, and the words then say the statement that user runs, and the one that takes it back at the end.
+   With files in a bucket, the deployment uses the same one, and `--files` says the console's `S3_KEY_PREFIX` where it is not the deployment's own.
+4. **Say the same words again** where it stopped at a step: it goes on from there, and the workspace is served to nobody until all of it holds.
+   While nothing of the console was touched yet, `admin workspace delete acme --confirm acme` gives the adoption up, and the console runs on as it did; the words say so for as long as that is true.
+5. **Send the host to the deployment**, see that it is all there, a person's work, a file, an agent account's secret, and remove `adopt.env` and what is left of the single console: its containers, and the roles the words name at the end.
+
+### What an adoption changes
+
+- **Whose it is.** The database is the deployment's and closed to every role but the workspace's own, which owns everything in it.
+  Whatever anybody was granted there before is granted no more, and the address the console signed in with opens nothing.
+- **Its secret.** What it keeps sealed is sealed again under a secret drawn for the workspace, and the one it came with is kept no more.
+  Nobody is signed out by that, and nothing has to be entered again.
+- **Who is let in.** A workspace reads no `GITHUB_ORG`, no `GOOGLE_WORKSPACE_DOMAIN` and no `ADMINS`: everybody who is in stays in, listed as members are, and whoever the organization or the domain would have let in later is let in by an administrator, on the People page.
+- **Its plugins** do not run in a deployment of several workspaces.
+  What they keep stays in the workspace's database, and goes along where it leaves again.
+- **Its other settings** are the deployment's from then on: the provider's app, the bounds, the address of the skills.

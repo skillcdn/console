@@ -10,8 +10,10 @@ import { createLogger, type Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import { ADMIN_USAGE, type AdminAnswer, adminStep, runAdmin } from "../roles/admin.js";
 import { APP_NAME } from "../version.js";
+import { type AdoptedWorkspace, adoptWorkspace } from "./adopt.js";
 import { checkWorkspaces } from "./check.js";
 import { exportWorkspace } from "./export.js";
+import { wordsToFinish } from "./half-made.js";
 import { workspaceHostOf } from "./host.js";
 import type { Random } from "./keys.js";
 import { type NewWorkspace, provisionWorkspace } from "./provision.js";
@@ -27,7 +29,8 @@ import { workspaceNamed } from "./unit-config.js";
  * `admin workspace list` says which there are; `admin workspace check` reads back what keeps one
  * from another; `admin workspace suspend` keeps one unchanged and `resume` serves it again
  * (`standing.ts`); `admin workspace export` says how one is copied out, and writes what no
- * copy carries (`export.ts`); `admin workspace delete` takes one away with all it holds
+ * copy carries (`export.ts`); `admin workspace adopt` takes a single console in, its database
+ * where it is (`adopt.ts`); `admin workspace delete` takes one away with all it holds
  * (`removal.ts`);
  * `admin workspace rotate` turns one workspace's own secret, and with `--forget` ends that
  * rotation (`rotation.ts`). The words of a single console, `admin list`, `grant` and
@@ -37,7 +40,7 @@ import { workspaceNamed } from "./unit-config.js";
  * `refused`.
  */
 export const WORKSPACE_ADMIN_USAGE =
-  "admin workspace new <slug> <login> [--name <name>] [--host <host>] | admin workspace list | admin workspace check | admin workspace suspend <slug> | admin workspace resume <slug> | admin workspace export <slug> --to <file> | admin workspace delete <slug> --confirm <slug> | admin workspace rotate <slug> [--forget] | admin list --workspace <slug> | admin grant <login> --workspace <slug> | admin revoke <login> --workspace <slug>";
+  "admin workspace new <slug> <login> [--name <name>] [--host <host>] | admin workspace list | admin workspace check | admin workspace suspend <slug> | admin workspace resume <slug> | admin workspace export <slug> --to <file> | admin workspace adopt <slug> --host <host> [--name <name>] [--files <prefix>] | admin workspace delete <slug> --confirm <slug> | admin workspace rotate <slug> [--forget] | admin list --workspace <slug> | admin grant <login> --workspace <slug> | admin revoke <login> --workspace <slug>";
 
 /** The most words the command reads, and the most characters of one: more is nobody's mistake. */
 const ARGS_AT_MOST = 12;
@@ -71,10 +74,89 @@ export type WorkspaceStep =
   | { readonly step: "resume"; readonly slug: string }
   | { readonly step: "export"; readonly slug: string; readonly to: string }
   | { readonly step: "delete"; readonly slug: string }
+  | ({ readonly step: "adopt" } & AdoptedWorkspace)
   | { readonly step: "rotate"; readonly slug: string; readonly forget: boolean }
   /** A single console's words, of the workspace named: `words` is what `adminStep` reads. */
   | { readonly step: "members"; readonly slug: string; readonly words: readonly string[] }
   | { readonly usage: string };
+
+/** What the keys of a console's files begin with, as `S3_KEY_PREFIX` reads it. */
+const filesSchema = z
+  .string()
+  .regex(
+    /^(?:[A-Za-z0-9._-]+\/)*(?:[A-Za-z0-9._-]+)?$/,
+    "must be folders such as console/, of letters, digits, dots, hyphens and underscores",
+  )
+  .transform((value) => (value === "" || value.endsWith("/") ? value : `${value}/`));
+
+/** The words of a step apart from what each flag of it is given; nothing where one is not the step's, is said twice or is given nothing. */
+function flagsOf<Flag extends string>(
+  words: readonly string[],
+  flags: readonly Flag[],
+): { readonly plain: readonly string[]; readonly given: ReadonlyMap<Flag, string> } | undefined {
+  const plain: string[] = [];
+  const given = new Map<Flag, string>();
+  for (let index = 0; index < words.length; index += 1) {
+    const word = words[index] ?? "";
+    const flag = flags.find((one) => one === word);
+    if (flag !== undefined) {
+      const value = words[index + 1];
+      if (value === undefined || given.has(flag)) {
+        return undefined;
+      }
+      given.set(flag, value);
+      index += 1;
+    } else if (word.startsWith("--")) {
+      return undefined;
+    } else {
+      plain.push(word);
+    }
+  }
+  return { plain, given };
+}
+
+/** `admin workspace adopt`, its words read. */
+function adoptStep(words: readonly string[]): WorkspaceStep {
+  const read = flagsOf(words, ["--host", "--name", "--files", "--unopened"]);
+  const [typed, ...more] = read?.plain ?? [];
+  if (read === undefined || typed === undefined || more.length > 0) {
+    return { usage: WORKSPACE_ADMIN_USAGE };
+  }
+  const slug = slugSchema.safeParse(typed);
+  if (!slug.success) {
+    return slugUsage(slug);
+  }
+  const hostTyped = read.given.get("--host");
+  const host = hostTyped === undefined ? undefined : workspaceHostOf(hostTyped);
+  if (host === undefined) {
+    return {
+      usage:
+        "a console that is taken in keeps the host its people reach it at: say it with --host, one name as console.example.com, no port, no address in numbers",
+    };
+  }
+  const nameTyped = read.given.get("--name");
+  const name = nameTyped === undefined ? undefined : nameSchema.safeParse(nameTyped);
+  if (name?.success === false) {
+    return { usage: `a workspace's name ${name.error.issues[0]?.message ?? "is not read"}` };
+  }
+  const filesTyped = read.given.get("--files");
+  const files = filesTyped === undefined ? undefined : filesSchema.safeParse(filesTyped);
+  if (files?.success === false) {
+    return { usage: `--files ${files.error.issues[0]?.message ?? "is not read"}` };
+  }
+  const unopenedTyped = read.given.get("--unopened");
+  if (unopenedTyped !== undefined && !/^[1-9]\d{0,8}$/.test(unopenedTyped)) {
+    return { usage: "--unopened takes how many sealed values were lost before, a number" };
+  }
+  return {
+    step: "adopt",
+    slug: slug.data,
+    host,
+    name: name?.data,
+    files: files?.data,
+    unopened: unopenedTyped === undefined ? undefined : Number(unopenedTyped),
+  };
+}
 
 /** What is said of a short name that is none. */
 const slugUsage = (parsed: { readonly error: z.ZodError }): { readonly usage: string } => ({
@@ -196,26 +278,14 @@ export function workspaceStep(
       ? { step: "rotate", slug: slug.data, forget: forget === 1 }
       : slugUsage(slug);
   }
-  if (step !== "new") {
+  if (step === "adopt") {
+    return adoptStep(rest);
+  }
+  const read = step === "new" ? flagsOf(rest, ["--name", "--host"]) : undefined;
+  if (read === undefined) {
     return { usage: WORKSPACE_ADMIN_USAGE };
   }
-  const plain: string[] = [];
-  const given = new Map<"--name" | "--host", string>();
-  for (let index = 0; index < rest.length; index += 1) {
-    const word = rest[index] ?? "";
-    if (word === "--name" || word === "--host") {
-      const value = rest[index + 1];
-      if (value === undefined || given.has(word)) {
-        return { usage: WORKSPACE_ADMIN_USAGE };
-      }
-      given.set(word, value);
-      index += 1;
-    } else if (word.startsWith("--")) {
-      return { usage: WORKSPACE_ADMIN_USAGE };
-    } else {
-      plain.push(word);
-    }
-  }
+  const { plain, given } = read;
   const [slugTyped, loginTyped, ...more] = plain;
   if (slugTyped === undefined || loginTyped === undefined || more.length > 0) {
     return { usage: WORKSPACE_ADMIN_USAGE };
@@ -254,11 +324,11 @@ export function workspaceStep(
 function goesOnWith(row: WorkspaceRow): string {
   switch (row.state) {
     case "making":
-      return `: half made, and admin workspace new ${row.slug} <login> goes on with it`;
+      return `: half ${row.adoptedFrom === null ? "made" : "taken in"}, and ${wordsToFinish(row)} goes on with it`;
     case "deleting":
       return `: admin workspace delete ${row.slug} --confirm ${row.slug} goes on with it`;
     default:
-      return "";
+      return row.adoptedFrom === null ? "" : ", taken in from a console of its own";
   }
 }
 
@@ -357,6 +427,13 @@ export async function runWorkspaceAdmin(
     }
     if (asked.step === "delete") {
       return await removeWorkspace({ config, control, logger, now }, asked.slug);
+    }
+    if (asked.step === "adopt") {
+      const { step: _step, ...console } = asked;
+      return await adoptWorkspace(
+        { config, control, logger, now, random: options.random },
+        console,
+      );
     }
     if (asked.step === "rotate") {
       const rotation = {

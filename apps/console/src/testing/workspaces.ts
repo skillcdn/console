@@ -178,7 +178,11 @@ export function workspacesOf(
       return loaded;
     };
     const config = configWith({});
-    const pool = createControlDatabase({ connectionString: controlUrl });
+    const pool = createControlDatabase({
+      connectionString: controlUrl,
+      // As long as a server that every other file is loading may take to let it in.
+      connectTimeoutMs: 30_000,
+    });
     control = pool;
     if (options.migrated !== false) {
       // As `migrate` leaves it: the version this build brings every workspace to, without which

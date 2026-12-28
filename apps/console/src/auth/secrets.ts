@@ -151,6 +151,18 @@ export function createRotation(secret: string, previous: string): Rotation {
 }
 
 /**
+ * Asks of a sealed value whether one secret opens it, and seals nothing again: what says, before
+ * a console is taken in, that the secret handed over with it is the one it ran with (ADR-0370).
+ */
+export function createProbe(secret: string): Rotation {
+  const keys = keysOf(secret);
+  return {
+    reseal: (purpose, sealed) =>
+      openWith(keys(purpose), sealed) === undefined ? { by: "neither" } : { by: "current" },
+  };
+}
+
+/**
  * Seals a small JSON value that is only good until `expiresAt`: what travels through a browser
  * between two requests to this deployment.
  */

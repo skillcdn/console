@@ -5,7 +5,7 @@ import { pino } from "pino";
 import { describe, expect, it } from "vitest";
 import { ConfigError } from "../config/config.js";
 import { readSchemaTarget } from "../db/control/meta.js";
-import { getControlSchemaStatus } from "../db/control/migrate.js";
+import { getControlSchemaStatus, latestControlMigration } from "../db/control/migrate.js";
 import { latestMigration } from "../db/migrate.js";
 import { deploymentOf } from "../testing/workspaces.js";
 import { WORKSPACE_ADMIN_USAGE } from "./admin.js";
@@ -18,6 +18,8 @@ const deployment = deploymentOf(process.env.TEST_DATABASE_URL, { migrated: false
 /** One whose address signs in as a superuser of the server, before anything ran over it. */
 const almighty = deploymentOf(process.env.TEST_DATABASE_URL, { migrated: false, superuser: true });
 const LATEST = latestMigration()?.tag ?? "none";
+/** The control database's own, whichever this build ships last. */
+const CONTROL = latestControlMigration()?.tag ?? "none";
 
 /** A logger that keeps what it was told, a line an entry. */
 function logged(): { logger: pino.Logger; lines: Record<string, unknown>[] } {
@@ -38,13 +40,13 @@ describe("the roles of a deployment that holds several workspaces", () => {
       await runWorkspacesRole(deployment.config, logger, "admin", ["workspace", "list"]),
     ).toEqual({
       refused: true,
-      said: "the control database is not reachable, or does not hold this build's schema yet (0000_control): run migrate first",
+      said: `the control database is not reachable, or does not hold this build's schema yet (${CONTROL}): run migrate first`,
     });
     // The words that name one workspace say so too, and write nothing there: its record is
     // not made yet.
     const behind = {
       refused: true,
-      said: "the control database does not hold this build's schema yet (0000_control): run migrate first",
+      said: `the control database does not hold this build's schema yet (${CONTROL}): run migrate first`,
     };
     expect(
       await runWorkspacesRole(deployment.config, logger, "verify", ["--workspace", "acme"]),
@@ -81,7 +83,7 @@ describe("the roles of a deployment that holds several workspaces", () => {
     expect(await runWorkspacesRole(away, logger, "admin", ["list", "--workspace", "acme"])).toEqual(
       {
         refused: true,
-        said: "the control database is not reachable, or does not hold this build's schema yet (0000_control): run migrate first",
+        said: `the control database is not reachable, or does not hold this build's schema yet (${CONTROL}): run migrate first`,
       },
     );
   });
@@ -122,7 +124,7 @@ describe("the roles of a deployment that holds several workspaces", () => {
       "the control database is closed to every role but its own",
       "workspaces migrated",
     ]);
-    expect(lines[0]).toMatchObject({ latest: "0000_control" });
+    expect(lines[0]).toMatchObject({ latest: CONTROL });
     // The rollout over the workspaces, of which there is none yet: its target is written.
     expect(lines[2]).toMatchObject({ target: LATEST, workspaces: 0, migrated: 0, behind: [] });
     expect(await readSchemaTarget(deployment.control)).toBe(LATEST);

@@ -14,12 +14,15 @@ import {
 import { holdMakingLock, lockedOut, MAKING_LOCK_WAIT_MS } from "../db/control/making.js";
 import {
   findWorkspaceRow,
+  giveUpAdoptionRow,
   moveWorkspaceState,
   removeWorkspaceRow,
   type WorkspaceRow,
 } from "../db/control/workspaces.js";
 import type { Logger } from "../logger.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
+import { adoptionStands } from "./adopt.js";
+import { halfMade } from "./half-made.js";
 import { wordsOf } from "./provision.js";
 import { REGISTRY_REFRESH_EVERY_MS } from "./registry.js";
 
@@ -108,11 +111,58 @@ export async function removeWorkspace(
         row.id,
       );
     }
+    if (row.state === "making" && row.adoptedFrom !== null) {
+      const stands = await adoptionStands(server, row);
+      if (stands === "begun") {
+        return await refused(
+          `${halfMade(row)}: what its console kept is handed over in part, and is taken away once it is whole`,
+          row.id,
+        );
+      }
+      if (stands === "untouched") {
+        return await giveUp(options, server, row, row.adoptedFrom);
+      }
+    }
     return await takeAway(options, server, row);
   } finally {
     await server.close();
     await lock.release();
   }
+}
+
+/**
+ * Gives up an adoption that stopped before anything of its console was handed over: the role
+ * that was made for it and its row go, and the console's database and its files are the ones it
+ * runs on, and are left.
+ */
+async function giveUp(
+  { control, now }: RemovalOptions,
+  server: ControlDatabase,
+  row: WorkspaceRow,
+  from: string,
+): Promise<{ readonly said: string; readonly refused: boolean }> {
+  const { slug } = row;
+  try {
+    await dropWorkspaceRoles(server, row.databaseName);
+  } catch (error) {
+    return {
+      said: `${halfMade(row)}: the role made for it could not be taken away: ${wordsOf(error)}`,
+      refused: true,
+    };
+  }
+  const gone = await giveUpAdoptionRow(control, row.id, {
+    act: "workspace delete",
+    workspaceId: row.id,
+    outcome: "done",
+    detail: { slug, given_up: true },
+    now,
+  });
+  return gone
+    ? {
+        said: `${slug} is given up: the role made for it and its row are gone. The console's database ${JSON.stringify(from)} and its files are as they were, and it runs on them as it did`,
+        refused: false,
+      }
+    : { said: `${slug} was changed meanwhile: run the same words again`, refused: true };
 }
 
 /** The taking away itself, under the lock of `removeWorkspace`. */

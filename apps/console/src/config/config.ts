@@ -19,6 +19,8 @@ const SECRET_NAMES = [
   "AUTH_SECRET_PREVIOUS",
   "S3_SECRET_ACCESS_KEY",
   "S3_SESSION_TOKEN",
+  "ADOPT_DATABASE_URL",
+  "ADOPT_AUTH_SECRET",
 ] as const;
 /** What signing in needs of itself, whichever providers there are. */
 const SIGN_IN_NAMES = ["PUBLIC_URL", "AUTH_SECRET"] as const;
@@ -73,6 +75,8 @@ const WORKSPACES_NAMES = [
   "WORKSPACE_POOL_MAX",
   "WORKSPACE_IDLE_SECONDS",
   "WORKSPACES_AWAKE_AT_MOST",
+  "ADOPT_DATABASE_URL",
+  "ADOPT_AUTH_SECRET",
 ] as const;
 /** How many connections a workspace's role may hold at once, unless the deployment says. */
 const WORKSPACE_CONNECTION_LIMIT = 20;
@@ -255,6 +259,19 @@ const environmentSchema = z.object({
   WORKSPACE_POOL_MAX: z.coerce.number().int().min(1).max(200).optional(),
   WORKSPACE_IDLE_SECONDS: z.coerce.number().int().min(1).max(86_400).optional(),
   WORKSPACES_AWAKE_AT_MOST: z.coerce.number().int().min(1).max(10_000).optional(),
+  /** What `admin workspace adopt` is handed of the single console it takes in (ADR-0370), for that one run. */
+  ADOPT_DATABASE_URL: z
+    .string()
+    .regex(/^postgres(ql)?:\/\//, "must be a postgres:// connection string")
+    .refine(
+      (value) => URL.canParse(value),
+      "must be an address, with what is no letter or digit in its password written as %XX",
+    )
+    .optional(),
+  ADOPT_AUTH_SECRET: z
+    .string()
+    .min(MIN_SECRET_LENGTH, `must be at least ${MIN_SECRET_LENGTH} characters`)
+    .optional(),
   DATABASE_POOL_MAX: integer(10, 1, 200),
   DATABASE_CA: z
     .string()
@@ -582,6 +599,12 @@ export interface ControlConfig {
   readonly idleMs: number;
   /** How many workspaces a process keeps built at once: past it, the longest unused is closed. */
   readonly awakeAtMost: number;
+  /**
+   * The single console `admin workspace adopt` takes in (ADR-0370): the address of its database,
+   * signed in as whoever owns it, and the secret its values are sealed under. Set for that run
+   * alone, and read by nothing else.
+   */
+  readonly adopt: { readonly databaseUrl: string | undefined; readonly secret: string | undefined };
 }
 
 /**
@@ -992,6 +1015,7 @@ function controlOf(
     poolMax,
     idleMs: (env.WORKSPACE_IDLE_SECONDS ?? WORKSPACE_IDLE_SECONDS) * 1000,
     awakeAtMost: env.WORKSPACES_AWAKE_AT_MOST ?? WORKSPACES_AWAKE_AT_MOST,
+    adopt: { databaseUrl: env.ADOPT_DATABASE_URL, secret: env.ADOPT_AUTH_SECRET },
   };
 }
 

@@ -25,6 +25,7 @@ role admin workspace check
 role admin workspace suspend <slug>
 role admin workspace resume <slug>
 role admin workspace export <slug> --to <file>
+role admin workspace adopt <slug> --host <host> [--name <name>] [--files <prefix>]
 role admin workspace delete <slug> --confirm <slug>
 role admin workspace rotate <slug> [--forget]
 role admin list --workspace <slug>
@@ -51,6 +52,12 @@ ACCESS_LOG
 ACCESS_LOG = "false"
 ACCESS_LOG = "true"
 ADMINS
+ADOPT_AUTH_SECRET
+ADOPT_AUTH_SECRET at least 32 characters
+ADOPT_AUTH_SECRET_FILE
+ADOPT_DATABASE_URL
+ADOPT_DATABASE_URL matches ^postgres(ql)?:\/\/
+ADOPT_DATABASE_URL_FILE
 AUTH_SECRET
 AUTH_SECRET at least 32 characters
 AUTH_SECRET_FILE

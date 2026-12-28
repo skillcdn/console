@@ -78,6 +78,9 @@ export interface S3BlobStore extends BlobStore {
    */
   empty(): Promise<Emptied>;
 
+  /** Whether the bucket has an object under the hash: where the bytes were kept before it is not asked. */
+  holds(sha256: string, shelf?: BlobShelf): Promise<boolean>;
+
   /**
    * Asks the bucket whether it is there, for boot: `bucket_not_found` and `misplaced` are
    * settings to fix; `forbidden` may be credentials that cannot list the bucket but can read
@@ -393,6 +396,12 @@ export function createS3BlobStore(options: S3Options): S3BlobStore {
         }
       }
       return { removed, refused, why };
+    },
+
+    async holds(sha256, shelf) {
+      const response = await request("HEAD", keyOf(sha256, shelf), undefined, EMPTY_SHA256);
+      await response.body?.cancel();
+      return response.status !== 404;
     },
 
     async put(bytes, _now, shelf) {
