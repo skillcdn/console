@@ -224,9 +224,10 @@ const SAYS = {
   // console's guides", "reads the guide for its role"), and neither does the Korean verb
   // ("안내합니다"): a description may hold those and say that the app is the console itself. In
   // Korean the noun closes a sentence ("안내서입니다"), a line ("... 안내") or a clause that says
-  // what the app is ("안내서로, ...").
+  // what the app is ("안내서로, ..."): before a comma it is "being a guide", where before a verb
+  // it is the way to one ("안내서로 이동합니다").
   "that it is a guide":
-    /\bguide (?:to|that)\b|\b(?:is|are) (?:a|the|your) (?:[\w-]+ )?guide\b|\breads? (?:the )?public [\w ]{0,30}guides\b|(?:안내서|가이드)(?:입니다|예요|이에요|로(?=[,\s]))|안내(?:입니다|예요|이에요)|(?:안내서?|가이드)(?=\s*(?:[.!,]|$))/i,
+    /\bguide (?:to|that)\b|\b(?:is|are) (?:a|the|your) (?:[\w-]+ )?guide\b|\breads? (?:the )?public [\w ]{0,30}guides\b|(?:안내서|가이드)(?:입니다|예요|이에요|로(?=,))|안내(?:입니다|예요|이에요)|(?:안내서?|가이드)(?=\s*(?:[.!,]|$))/i,
   "that it only reads":
     /\bread-only\b|\bonly reads?\b|\breads?,? and (?:writes|changes) nothing\b|읽기 전용|읽기만/i,
   "that it asks for no sign-in":
@@ -238,15 +239,19 @@ const SAYS = {
     /\b(?:cannot|can't|can not|does not|doesn't|is not|isn't|never|will not|won't) (?:be )?(?:access(?:es)?|reach(?:es)?|connect(?:s|ed)? to|open(?:s)?|touch(?:es)?|change(?:s)?|read(?:s)?|sees?|(?:act|work)s? on|have access to)\b[^.!?\n]{0,40}\bboards?\b|\bhas no (?:access|connection) to\b[^.!?\n]{0,30}\bboards?\b|\b(?:reaches|opens|touches|changes|accesses|reads|sees|connects to) no (?:\w+ )?boards?\b|보드(?:에는?|와는?) (?:연결|접속|접근)(?:하(?:지 않|거나[^.\n]{0,40}않)|되지 않|할 수 없)|보드(?:를|는|도)? (?:열|읽|바꾸|건드리)지 않/i,
 };
 /**
- * Asks each of a text. The test finds forms of words and not what they mean: a true sentence it
- * refuses is added to `SAYS` and to the table of forms below, and a person reads the words too.
+ * The way on that each of the three checks of words says when it refuses. They find forms of
+ * words and not what the words mean, so a sentence that is true may be refused: it is said
+ * another way, or its form goes into the patterns with a row in the table that holds them.
  */
+const wayOn = (patterns) =>
+  `a true sentence the test refuses is reworded, or its form is added to ${patterns} with a row in its table`;
+/** Asks each of a text, and a person reads the words too. */
 const says = (words, what, where) => {
   for (const one of what) {
     assert.match(
       words,
       SAYS[one],
-      `${where} says ${one} in no form the test knows: a true sentence it refuses is added to SAYS and its table`,
+      `${where} says ${one} in no form the test knows: ${wayOn("SAYS")}`,
     );
   }
 };
@@ -261,8 +266,9 @@ const PRICES = [
   // A sign of money or its code, before the figure or behind it.
   /[$€£¥₩]\s?\d|\d\s?[$€£¥₩]/,
   /\d[\d,.]*\s?(?:USD|KRW|EUR|JPY|won)\b|\b(?:USD|KRW|EUR|JPY)\s?\d/i,
-  // A unit of money in words is a price whatever stands before it: "eight dollars a month".
-  /\b(?:dollars?|euros?|bucks?)\b/i,
+  // A unit of money in words is a price whatever figure stands before it: "eight dollars a
+  // month". Behind "in" it is the unit a board counts a run's cost in, and no figure.
+  /(?<!\bin )\b(?:dollars?|euros?|bucks?)\b/i,
   // Korean writes a figure with its unit of a thousand or ten thousand, a space or none
   // ("3만 원", "1만5천원"), or wholly in words ("삼만 원", "수만 원"). The unit is the word "원"
   // and not the head of another ("원격", "원본", "원칙", "원문": "버전 2 원본", "제1원칙").
@@ -278,10 +284,12 @@ const PRICES = [
   /(?<!\bfeel |\byou are )\bfree\b|\bdiscount(?:s|ed)?\b|\bpricing\b|\bprice[ds]?\b|\bcheap(?:er|est)?\b|\baffordable\b/i,
   // A trial that is an offer: "your trial", "a 14-day trial", "a two-week trial", "a trial
   // period", "the trial ends". A trial of the console on one's own computer is the guide's own
-  // word for a first try, and no price, and neither is the console of such a trial.
-  /\b(?:your|free|(?:\d+|one|two|three)[- ](?:day|week|month)) trials?\b(?! console)|\btrial (?:period|offer)s?\b|\btrial (?:ends|expires)\b/i,
-  // The words of a payment.
-  /\bbill(?:ed|ing)\b|\bfees?\b|\bcoupons?\b|\bcredit cards?\b/i,
+  // word for a first try, and no price, and neither is "your trial console", the console of
+  // such a trial: one of so many days is an offer, a console or not.
+  /\b(?:free|(?:\d+|one|two|three)[- ](?:day|week|month)) trials?\b|\byour trials?\b(?! console)|\btrial (?:period|offer)s?\b|\btrial (?:ends|expires)\b/i,
+  // The words of a payment. A card is one where it is said that none is needed, which is an
+  // offer: that a cloud asks for one when an account is opened is what a step takes.
+  /\bbill(?:ed|ing)\b|\bfees?\b|\bcoupons?\b|\bno credit cards?\b|\bcredit cards? (?:required|needed)\b/i,
   /\bper (?:month|year|seat|user)\b/i,
   // What is given away is priced too, and so is what a plan holds.
   /\b(?:no|zero|without) (?:extra |added |additional )?(?:cost|charge|fee)s?\b|\bcosts? (?:you )?nothing\b/i,
@@ -290,11 +298,17 @@ const PRICES = [
   // none, and "Upgrade to Pro", where "upgrade to a newer version" is none.
   /\b(?:Pro|Plus|Premium|Team|Business|Enterprise|Starter|Basic|Free) (?:plan|tier)\b/,
   /\b[Uu]pgrade to (?:Pro|Plus|Premium|Team|Business|Enterprise)\b/,
-  // "요금" alone is what a cloud charges, which the guide says before anything is made, as
-  // "비용" is; "요금제" is a plan. A trial of so many days is the offer it is in English.
-  /무료|할인|특가|가격|요금제|유료|구독료|이용료|월정액|공짜|반값|세일|쿠폰|\d+\s?(?:일|주|개월)\s?체험/,
+  // "요금" behind the cloud's name ("AWS 요금", "클라우드 요금") is what a cloud charges, which
+  // the guide says before anything is made, as "비용" is; anywhere else it is a charge of the
+  // listing's own, given away or not ("추가 요금 없이"), and "요금제" is a plan wherever it
+  // stands. "세일" is a sale and "세일즈" is sales, the work of an employee. A trial of so many
+  // days is the offer it is in English.
+  /무료|할인|특가|가격|(?<!AWS |클라우드 )요금|요금제|유료|구독료|이용료|월정액|공짜|반값|세일(?!즈)|쿠폰|\d+\s?(?:일|주|개월)\s?체험/,
 ];
 const namesAPrice = (words) => PRICES.some((price) => price.test(words));
+/** Refuses a word of a listing that names one, and says the way on. */
+const noPrice = (words) =>
+  assert.ok(!namesAPrice(words), `names a price: ${words.slice(0, 80)}\n${wayOn("PRICES")}`);
 
 /**
  * What says a step as work the listing does, or as a thing a person gets from it. The guide
@@ -304,15 +318,20 @@ const PROMISES = [
   /\bwhat you get\b/i,
   /\b(?:does|do|done) (?:it|this|that|them) for you\b/i,
   // The listing, or the AI a person asks through it, by its name too, as who carries a step
-  // out, or can. What makes sense makes nothing, and neither does what makes a thing plain.
-  /\b(?:it|Claude|your (?:own )?AI|this (?:plugin|connector|guide|app)|the (?:plugin|connector|guide|app)) (?:will |can )?(?:installs?|installing|hires?|hiring|deploys?|deploying|sets? (?:\w+ ){0,4}up|setting (?:\w+ ){0,4}up|creates?|creating|builds?|building|runs?|running|makes?|making|finish(?:es|ing))\b(?! (?:no|nothing|sense)\b| (?:\w+ ){1,2}(?:plain|clear)\b)/i,
+  // out, or can. What makes sense makes nothing, and neither does what makes it, each step or
+  // every step plain: a thing that is made and is clear ("builds a clear board") is made.
+  /\b(?:it|Claude|your (?:own )?AI|this (?:plugin|connector|guide|app)|the (?:plugin|connector|guide|app)) (?:will |can )?(?:installs?|installing|hires?|hiring|deploys?|deploying|sets? (?:\w+ ){0,4}up|setting (?:\w+ ){0,4}up|creates?|creating|builds?|building|runs?|running|makes?|making|finish(?:es|ing))\b(?! (?:no|nothing|sense)\b| (?:it|each \w+|every \w+) (?:plain|clear)\b)/i,
   // What a person would have of it: a thing that runs where they sit, a board, a console or a
-  // team. A coding agent that runs there is who carries a step out, and no promise.
-  /(?<!\bagents? )\brunning on your (?:own )?computer\b/i,
+  // team. A coding agent that runs there, by that word or by its name, is who carries a step
+  // out, and Docker running there is what a step takes: neither is a promise.
+  /(?<!\b(?:agents?,?|Claude Code|Docker) )\brunning on your (?:own )?computer\b/i,
   // A step said as an order, at the head of a line, a sentence or a heading in bold.
   /(?:^|^[-*] |[.!?]\s+|\*\*)(?:Hire|Deploy|Launch)\b/m,
 ];
 const promises = (words) => PROMISES.some((promise) => promise.test(words));
+/** Refuses a word that says one, and says the way on. */
+const noPromise = (words) =>
+  assert.ok(!promises(words), `says a step as done: ${words.slice(0, 80)}\n${wayOn("PROMISES")}`);
 /** What names an app that is another directory's, or that directory. */
 const OTHERS = /ChatGPT|OpenAI|\bGPT\b|\bCodex\b/;
 const namesAnotherApp = (words) => OTHERS.test(words);
@@ -584,6 +603,9 @@ test("a sentence that says it otherwise is taken, and one that does not say it i
     ["that it is a guide", "이 앱은 SkillCDN Console입니다."],
     ["that it is a guide", "콘솔의 안내서와 문서를 지금 있는 그대로 읽고 답합니다."],
     ["that it is a guide", "그 앱에 안내서를 연결하는 한 줄과 그 앱에 할 말을 알려 드립니다."],
+    // "로" before a verb is the way to a guide, and says of nothing that it is one.
+    ["that it is a guide", "버튼을 누르면 안내서로 이동합니다."],
+    ["that it is a guide", "이 단계는 설치 안내서로 이어집니다."],
     ["that it is a guide", "This is SkillCDN Console, and it takes you there step by step."],
     ["that it is a guide", "It answers from the console's own guides and documents."],
     ["that it is a guide", "The guide gives you the one line that connects it."],
@@ -601,11 +623,17 @@ test("a sentence that says it otherwise is taken, and one that does not say it i
     ALL.filter((one) => !SAYS[one].test(none)),
     ["that it is a guide"],
   );
+  // Refused, a description is told the way on, in the words the two other checks say it in.
+  assert.match(wayOn("SAYS"), /is reworded, or its form is added to SAYS with a row in its table$/);
+  assert.throws(
+    () => says("It reads your board and updates your tasks.", ["that it only reads"], "a text"),
+    (refusal) => refusal.message.endsWith(`the test knows: ${wayOn("SAYS")}`),
+  );
 });
 
 test("no word of a listing names a price, and a word on what a step costs is told from one", () => {
   for (const words of [...claudeSaid, ...portableSaid]) {
-    assert.ok(!namesAPrice(words), `names a price: ${words.slice(0, 80)}`);
+    noPrice(words);
   }
   // What a team's console takes is a part of the guide's answer, and no price of the listing's.
   for (const about of [
@@ -640,8 +668,13 @@ test("no word of a listing names a price, and a word on what a step costs is tol
     "Feel free to ask in your own words.",
     "You are free to stop at any step.",
     "AWS 요금은 만들기 전에 말해 드립니다.",
+    "클라우드 요금은 만들기 전에 말해 드립니다.",
     "에이전트 직원은 팀의 일원으로 일합니다.",
     "사람 3명과 에이전트 직원 2명이 한 보드에서 일합니다.",
+    // The unit a board counts in, the card a cloud asks for, and sales, an employee's work.
+    "The board shows what each run cost, in dollars.",
+    "AWS asks for a credit card when you open an account.",
+    "세일즈 담당 에이전트 직원에게 첫 일을 맡기기",
   ]) {
     assert.ok(!namesAPrice(about), about);
   }
@@ -701,14 +734,32 @@ test("no word of a listing names a price, and a word on what a step costs is tol
     "유료 요금제가 있습니다.",
     "구독료는 따로 없습니다.",
     "공짜로 써 보세요.",
+    // A charge that is the listing's own, given away or not, where a cloud's is none.
+    "추가 요금 없이 쓸 수 있습니다.",
+    "요금이 없습니다.",
+    "월 요금은 팀 규모에 따라 다릅니다.",
+    "첫 달 요금을 받지 않습니다.",
+    "AWS 요금제를 고르세요.",
+    // A trial of so many days is an offer, of a console too.
+    "Get a 14-day trial console today.",
+    "A 30-day trial console for every team.",
+    // A card that is not asked for, or is, by the listing.
+    "Start with no credit card.",
+    "Credit card required after the first month.",
+    "Credit card needed to go on.",
   ]) {
     assert.ok(namesAPrice(price), price);
   }
+  // Refused, a word is told the way on.
+  assert.throws(
+    () => noPrice("Only $8 a month."),
+    (refusal) => refusal.message.endsWith(`\n${wayOn("PRICES")}`),
+  );
 });
 
 test("one directory's words say no step as work the listing does, and copy nothing of the other's", () => {
   for (const words of claudeSaid) {
-    assert.ok(!promises(words), `says a step as done: ${words.slice(0, 80)}`);
+    noPromise(words);
     // Another app is named by no word here, and its directory by none.
     assert.ok(!namesAnotherApp(words), `names another app: ${words.slice(0, 80)}`);
   }
@@ -725,6 +776,12 @@ test("one directory's words say no step as work the listing does, and copy nothi
     "A step that installs something is carried out by a coding agent running on your computer.",
     "It makes sense to begin with one task.",
     "The guide makes each step plain.",
+    "The guide makes it plain what each step takes.",
+    "The guide makes every step clear.",
+    // What a step takes, and the coding agent by its name or behind a comma.
+    "You need Docker running on your computer.",
+    "A step that installs something is carried out by Claude Code running on your computer.",
+    "A step that installs something is carried out by a coding agent, running on your computer.",
   ]) {
     assert.ok(!promises(kept), kept);
   }
@@ -748,9 +805,19 @@ test("one directory's words say no step as work the listing does, and copy nothi
     // What it can do, and the AI by its name.
     "It can set up your console.",
     "Claude installs the console.",
+    // A thing that is made and is clear is made: only a step is made plain.
+    "Your AI builds a clear board for your team.",
+    "It creates a clear plan and a board for your team.",
+    "It sets up a clear board for your team.",
+    "It makes your console clear and ready to use.",
   ]) {
     assert.ok(promises(promise), promise);
   }
+  // Refused, a word is told the way on.
+  assert.throws(
+    () => noPromise("Claude installs the console."),
+    (refusal) => refusal.message.endsWith(`\n${wayOn("PROMISES")}`),
+  );
   // A coding agent is named by the one app this directory is of.
   assert.ok(namesAnotherApp("A coding agent, such as Claude Code or Codex."));
   assert.ok(namesAnotherApp("Also listed for ChatGPT."));
