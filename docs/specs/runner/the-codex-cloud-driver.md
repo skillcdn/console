@@ -155,5 +155,9 @@ What the real command answered, each with nothing printed on its standard output
   and a conversation the provider did not know, in place of which a thread began, 36 seconds later, with the same message.
   Every call ran in the driver's folder with no variable handed to it, and left nothing there beside the picture the driver wrote.
 - **Held by tests** that call nobody (`codex-cloud.test.ts`, `runner-codex-cloud.test.ts`, `drivers.test.ts`), against the stand-in: each row of both tables, the runner's delivery over the driver as it ships, and what the command prints read as hostile.
-- **Not seen**: a usage limit, and what the product says of one; a sign-in that ran out; a call lost to the network, whose words are not known; a turn of hours; subagents; the driver on a Mac or on Linux; an agent account at work on a task under it, with a console.
+- **Read again**, byte for byte, for the stand-in (the same build, the same day, each refused before a thread opened): nobody signed in, `-m` beside `resume`, an `--env` the provider does not know, and a picture that is not there.
+  Each stood on one line that begins `Error: `; the last is the system's own words, in its language, before `(os error 2)`.
+- **Not seen**: `cloud.environment` with the id of a real environment, which no call was ever handed.
+  Every thread of the real runs began in the environment the product chose, and the row of the table above is the refusal of an id the provider does not know: that the desk's repository is there, and that the agent can write in it, is what the product's own pages say.
+  Nor: an environment with the `console` command in it; a usage limit, and what the product says of one; a sign-in that ran out; a call lost to the network, whose words are not known; a call that names no thread and does not end; a turn of hours; subagents; the driver on a Mac or on Linux; an agent account at work on a task under it, with a console.
   The words of the unknown outcome that the tests use are invented.
