@@ -60,7 +60,9 @@ const OF_THEM_ALL =
 /** What the operator's code may take of what is held (ADR-0367): the registry's rows, and the rules a word is read by. */
 const OPERATORS_MAY = (imported: string): boolean =>
   imported.startsWith("db/control/") ||
-  ["tenancy/host.ts", "tenancy/limits.ts", "tenancy/names.ts"].includes(imported);
+  ["tenancy/host.ts", "tenancy/limits.ts", "tenancy/names.ts", "tenancy/standing.ts"].includes(
+    imported,
+  );
 
 function crossings(): string[] {
   return sourcesUnder(SOURCES).flatMap((path) => {

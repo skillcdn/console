@@ -96,7 +96,7 @@ Spec: [deploy/README.md](../../deploy/README.md), "How much of a process a works
 Whoever operates a deployment of several workspaces does so at `/operator` of its own origin, by a grant the image's word `admin operator grant` gives a login and no page gives.
 Their session is the control database's: twelve hours, ended at once with the grant, in a cookie no workspace's host is sent; no token opens the operator's routes, and a write asks for the front door's own origin.
 A grant is bound to the account that first signs in with its login, so that a login given up and taken by another operates nothing.
-A workspace is made, renamed, moved to another host, held to other limits and given an administrator there; each is a line of the record with who, what it was before and after.
+A workspace is made, renamed, moved to another host, held to other limits, given an administrator, suspended and deleted there, the last by its short name typed again; each is a line of the record with who, what it was before and after.
 What a page shows of a workspace has its limit in the code, which is handed `WorkspaceFigures` and imports no query of a board: the registry's row, counts against bounds, the runners' versions, and kinds of trouble with how many.
 Looking wakes nothing: one short connection of the workspace's own role reads the numbers, and is not a use of it.
 Why: an operator can read a database with their own hands, and that is theirs to answer for; a page that could show a title would be a door into every workspace behind one browser.

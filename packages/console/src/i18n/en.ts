@@ -427,6 +427,8 @@ export const en = {
     "workspace.host_taken": "Another workspace has that address.",
     "workspace.keeper_not_found": "Nobody who is in has that id: the skills are kept by a member.",
     "workspace.login_invalid": "A login at the git host, or a whole email address at Google.",
+    "workspace.not_confirmed": "Type its short name to delete it.",
+    "workspace.not_deleted": "Nothing was deleted. The deployment's log says why.",
     "workspace.not_made": "The workspace could not be begun. The deployment's log says why.",
     "workspace.not_served": "Nothing can be changed in it while it is not served.",
     "workspace.pack_connect_refused": "SkillCDN refused the connection.",
@@ -1250,7 +1252,7 @@ export const en = {
         },
         {
           name: "What its operator reaches",
-          says: "Whoever runs this console has its database, its stored files and its log, as the group on who reads what says. They may also name an administrator of the workspace and suspend it, and both are kept in a record of what operators do.",
+          says: "Whoever runs this console has its database, its stored files and its log, as the group on who reads what says. They may also name an administrator of the workspace, suspend it or delete it, and each is kept in a record of what operators do.",
         },
         {
           name: "Which workspaces are yours",

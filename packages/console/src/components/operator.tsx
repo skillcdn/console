@@ -6,6 +6,7 @@ import {
   type OperatorFigures,
   type OperatorLimits,
   type OperatorNewWorkspace,
+  type OperatorStanding,
   type OperatorWorkspace,
   type OperatorWorkspaces,
   TROUBLE_DAYS,
@@ -55,14 +56,14 @@ const BOUND_OF: Readonly<Record<WorkspaceBound, string>> = {
 /** How a workspace stands, in a badge; an active one needs none. */
 export function StandingBadge(props: { readonly workspace: OperatorWorkspace }) {
   const words = useFrontWords();
-  const { state, making } = props.workspace;
+  const { state, making, removing } = props.workspace;
   if (state === "active") {
     return null;
   }
-  return making?.stopped === true ? (
+  return making?.stopped === true || removing?.stopped === true ? (
     <Badge tone="danger">{words.list.stopped}</Badge>
   ) : (
-    <Badge tone={state === "suspended" ? "warning" : "accent"} live={state === "making"}>
+    <Badge tone={state === "suspended" ? "warning" : "accent"} live={state !== "suspended"}>
       {words.state[state]}
     </Badge>
   );
@@ -484,6 +485,8 @@ export function FormEnd(props: {
   readonly busy: boolean;
   readonly error?: string | undefined;
   readonly submit: string;
+  /** Whether what it does cannot be undone. */
+  readonly danger?: boolean | undefined;
   readonly children?: ReactNode;
 }) {
   return (
@@ -494,7 +497,11 @@ export function FormEnd(props: {
         </p>
       )}
       <div className="sc-form-actions">
-        <Button type="submit" variant="primary" disabled={props.busy}>
+        <Button
+          type="submit"
+          variant={props.danger === true ? "danger" : "primary"}
+          disabled={props.busy}
+        >
           {props.submit}
         </Button>
         {props.children}
@@ -546,6 +553,105 @@ export function OneWordForm(props: {
         </Field>
         <FormEnd busy={props.busy} error={props.error} submit={props.submit} />
       </form>
+    </Pane>
+  );
+}
+
+/** Whether a workspace is served, and the button that suspends it or opens it again. */
+export function StandingPane(props: {
+  readonly suspended: boolean;
+  readonly busy: boolean;
+  readonly error?: string | undefined;
+  readonly onSubmit: (state: OperatorStanding["state"]) => void;
+}) {
+  const { suspend, resume } = useFrontWords().one.standing;
+  const words = props.suspended ? resume : suspend;
+  return (
+    <Pane title={words.title} lead={words.body}>
+      <form
+        className="sc-form"
+        aria-label={words.title}
+        onSubmit={(event) => {
+          event.preventDefault();
+          props.onSubmit(props.suspended ? "active" : "suspended");
+        }}
+      >
+        <FormEnd busy={props.busy} error={props.error} submit={words.submit} />
+      </form>
+    </Pane>
+  );
+}
+
+/** The taking away of a workspace for good, asked for with its short name typed again. */
+export function RemovalForm(props: {
+  readonly slug: string;
+  readonly busy: boolean;
+  readonly error?: string | undefined;
+  readonly onSubmit: (confirm: string) => void;
+}) {
+  const { removal: words, facts } = useFrontWords().one;
+  const [typed, setTyped] = useState("");
+  const same = typed.trim() === props.slug;
+  return (
+    <Pane title={words.title} lead={words.body}>
+      <form
+        className="sc-form"
+        aria-label={words.title}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (same) {
+            props.onSubmit(typed.trim());
+          }
+        }}
+      >
+        {/* What to type is the hint: a label may be set in capitals, and the name is not. */}
+        <Field label={facts.slug} hint={words.confirm(props.slug)} problem={undefined}>
+          {(field) => (
+            <input
+              {...field}
+              className="sc-input"
+              value={typed}
+              maxLength={40}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              required
+              onChange={(event) => setTyped(event.target.value)}
+            />
+          )}
+        </Field>
+        <FormEnd busy={props.busy || !same} error={props.error} submit={words.submit} danger />
+      </form>
+    </Pane>
+  );
+}
+
+/** A workspace that is being taken away: that it goes on by itself, or what stopped it and the button that goes on. */
+export function RemovalUnderWay(props: {
+  readonly removing: NonNullable<OperatorWorkspace["removing"]>;
+  readonly busy: boolean;
+  readonly error?: string | undefined;
+  readonly onGoOn: () => void;
+}) {
+  const words = useFrontWords().one.removal;
+  const { stopped, why } = props.removing;
+  return (
+    <Pane title={words.going} lead={stopped ? undefined : words.goingBody}>
+      {stopped && (
+        <Callout
+          tone="danger"
+          title={words.stopped}
+          action={
+            <Button variant="danger" disabled={props.busy} onClick={props.onGoOn}>
+              {words.goOn}
+            </Button>
+          }
+        >
+          {why !== null && <p>{why}</p>}
+          <p>{words.stoppedBody}</p>
+        </Callout>
+      )}
+      {props.error !== undefined && <Callout tone="danger">{props.error}</Callout>}
     </Pane>
   );
 }

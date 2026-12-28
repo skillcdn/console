@@ -23,7 +23,10 @@ import {
   OperatorUsage,
   OperatorWorkspaceRows,
   Pane,
+  RemovalForm,
+  RemovalUnderWay,
   StandingBadge,
+  StandingPane,
 } from "./components/operator.js";
 import { PageBoundary, ScreenBoundary } from "./components/page-boundary.js";
 import { Pager, ShowMore } from "./components/paged.js";
@@ -365,10 +368,13 @@ function WorkspacePage(props: OperatorPageProps & { readonly slug: string }) {
   const name = useAction();
   const host = useAction();
   const administrator = useAction();
+  const standing = useAction();
+  const removal = useAction();
   const [done, setDone] = useState<{ readonly of: string; readonly said: string }>();
   const { again } = one;
   const making = one.value?.workspace.making ?? null;
-  const goesOn = making !== null && !making.stopped;
+  const removing = one.value?.workspace.removing ?? null;
+  const goesOn = (making !== null && !making.stopped) || (removing !== null && !removing.stopped);
   useEffect(() => {
     if (!goesOn) {
       return;
@@ -376,6 +382,25 @@ function WorkspacePage(props: OperatorPageProps & { readonly slug: string }) {
     const looking = setInterval(again, MAKING_LOOK_MS);
     return () => clearInterval(looking);
   }, [goesOn, again]);
+  // One that was being taken away and is not there any more is gone: the list is what is left.
+  const wasGoing = useRef(false);
+  const gone = saysGone(one.failed);
+  const { go } = props;
+  const remove = (confirm: string): void =>
+    void removal.act(
+      () => client.remove(slug, confirm),
+      () => {
+        wasGoing.current = true;
+      },
+    );
+  useEffect(() => {
+    if (removing !== null) {
+      wasGoing.current = true;
+    }
+    if (gone && wasGoing.current) {
+      go(FRONT_PAGES.operator);
+    }
+  }, [removing, gone, go]);
   return (
     <Answered read={one}>
       {({ workspace, sets }) => {
@@ -412,6 +437,14 @@ function WorkspacePage(props: OperatorPageProps & { readonly slug: string }) {
                       {words.making.goOn}
                     </LinkButton>
                   }
+                />
+              )}
+              {workspace.removing !== null && (
+                <RemovalUnderWay
+                  removing={workspace.removing}
+                  busy={removal.busy}
+                  error={removal.error}
+                  onGoOn={() => remove(slug)}
                 />
               )}
               <OperatorFacts workspace={workspace} />
@@ -485,6 +518,22 @@ function WorkspacePage(props: OperatorPageProps & { readonly slug: string }) {
                       () => setDone({ of: "host", said: words.host.done }),
                     )
                   }
+                />
+              )}
+              {served && (
+                <StandingPane
+                  suspended={workspace.state === "suspended"}
+                  busy={standing.busy}
+                  error={standing.error}
+                  onSubmit={(state) => void standing.act(() => client.setStanding(slug, state))}
+                />
+              )}
+              {(served || workspace.making?.stopped === true) && (
+                <RemovalForm
+                  slug={slug}
+                  busy={removal.busy}
+                  error={removal.error}
+                  onSubmit={remove}
                 />
               )}
               <Pane

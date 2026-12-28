@@ -195,6 +195,8 @@ export const FRONT_DOOR_REFUSALS = {
   "workspace.host_needed": 400,
   "workspace.host_taken": 409,
   "workspace.login_invalid": 400,
+  "workspace.not_confirmed": 400,
+  "workspace.not_deleted": 409,
   "workspace.not_made": 409,
   "workspace.not_served": 409,
   "workspace.set_unknown": 400,

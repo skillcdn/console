@@ -42,6 +42,14 @@ export interface OperatorPorts {
   /** Begins to make a workspace, or goes on with one half made. */
   readonly make: (operatorId: string, asked: MakingAsked) => Promise<MakingBegun>;
   /**
+   * Begins to take a workspace away for good, or goes on with one that stopped half-way; or says
+   * why nothing was begun, in the server's words.
+   */
+  readonly remove: (
+    operatorId: string,
+    slug: string,
+  ) => Promise<{ readonly begun: true } | { readonly refused: string }>;
+  /**
    * Makes a login an administrator of a workspace: at once where it is in already, else at its
    * first sign-in. Answers whether it is so, and never whether the login was known there.
    */

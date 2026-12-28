@@ -12,6 +12,9 @@ import {
   OperatorTroubles,
   OperatorUsage,
   OperatorWorkspaceRows,
+  RemovalForm,
+  RemovalUnderWay,
+  StandingPane,
   slugOf,
 } from "./operator.js";
 
@@ -26,6 +29,7 @@ const workspaceOf = (over: Partial<OperatorWorkspace> = {}): OperatorWorkspace =
   url: "https://acme.console.example.com",
   state: "active",
   making: null,
+  removing: null,
   limits: { set: "default", known: true, held: { people: 10 }, own: null },
   schema: { version: "0100_made_up", current: true },
   createdAt: NOW,
@@ -74,6 +78,12 @@ describe("the workspaces of a deployment", () => {
     expect(rows(workspaceOf({ state: "suspended" }))).toContain(state.suspended);
     const stopped = { step: "schema", stopped: true, why: "no room" };
     expect(rows(workspaceOf({ state: "making", making: stopped }))).toContain(list.stopped);
+    // A deletion that stopped waits for an operator as a making does; one under way does not.
+    const removed = (is: boolean) =>
+      rows(workspaceOf({ state: "deleting", removing: { stopped: is, why: null } }));
+    expect(removed(true)).toContain(list.stopped);
+    expect(removed(false)).toContain(state.deleting);
+    expect(removed(false)).not.toContain(list.stopped);
   });
 });
 
@@ -128,6 +138,42 @@ describe("a making", () => {
       />,
     );
     expect(goesOn).not.toContain("<button");
+  });
+});
+
+describe("a workspace that is taken away", () => {
+  it("is asked for by its short name, and the button waits for it", () => {
+    const { removal } = frontEn.one;
+    const html = drawn(<RemovalForm slug="acme" busy={false} onSubmit={nothing} />);
+    // As a hint, as it is typed: a label is set in capitals, and ACME is not its name.
+    expect(html).toMatch(new RegExp(`<label[^>]*>${frontEn.one.facts.slug}</label>`));
+    expect(html).toContain(removal.confirm("acme"));
+    expect(html).toContain(removal.body);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>[^<]*Delete/);
+    const korean = drawnIn(KOREAN, <RemovalForm slug="acme" busy={false} onSubmit={nothing} />);
+    expect(korean).toContain(frontKo.one.removal.confirm("acme"));
+  });
+
+  it("goes on by itself, or says what stopped it beside the button that goes on", () => {
+    const { removal } = frontEn.one;
+    const way = (removing: { stopped: boolean; why: string | null }) =>
+      drawn(<RemovalUnderWay removing={removing} busy={false} onGoOn={nothing} />);
+    expect(way({ stopped: false, why: null })).toContain(removal.goingBody);
+    expect(way({ stopped: false, why: null })).not.toContain(removal.goOn);
+    const stopped = way({ stopped: true, why: "<b>no answer</b>" });
+    expect(stopped).toContain("&lt;b&gt;no answer&lt;/b&gt;");
+    expect(stopped).toContain(removal.goOn);
+    expect(stopped).not.toContain(removal.goingBody);
+  });
+
+  it("is suspended by one button, and opened again by the other", () => {
+    const { suspend, resume } = frontEn.one.standing;
+    const pane = (suspended: boolean) =>
+      drawn(<StandingPane suspended={suspended} busy={false} onSubmit={nothing} />);
+    expect(pane(false)).toContain(suspend.submit);
+    expect(pane(false)).not.toContain(resume.submit);
+    expect(pane(true)).toContain(resume.submit);
+    expect(pane(true)).not.toContain(suspend.submit);
   });
 });
 

@@ -243,6 +243,32 @@ export const frontEn = {
       done: "The address is changed.",
     },
 
+    standing: {
+      suspend: {
+        title: "Suspend it",
+        body: "Its people can read it, and nothing in it can be changed. Its agents stop.",
+        submit: "Suspend the workspace",
+      },
+      resume: {
+        title: "It is suspended",
+        body: "Its people can read it, and nothing in it can be changed. Its agents stand still.",
+        submit: "Open it again",
+      },
+    },
+
+    removal: {
+      title: "Delete it",
+      body: "Everything in it goes for good, its files too. This cannot be undone.",
+      confirm: (slug: string) => `Type ${slug} to go on`,
+      submit: "Delete the workspace",
+      going: "Being deleted",
+      goingBody:
+        "Nobody can open it any more. This goes on by itself, whether or not this page is open.",
+      stopped: "The deleting stopped here",
+      stoppedBody: "What is left of it goes once you go on. Mend what stopped it first.",
+      goOn: "Go on with it",
+    },
+
     record: { title: "What was done to it", all: "The whole record" },
   },
 

@@ -18,6 +18,7 @@ import {
   type OperatorOneWorkspace,
   type OperatorPart,
   type OperatorRecord,
+  type OperatorStanding,
   type OperatorWorkspaces,
   operatorFiguresSchema,
   operatorInvitationsSchema,
@@ -71,6 +72,10 @@ export interface FrontClient {
   setLimits(slug: string, input: OperatorLimits): Promise<OperatorOneWorkspace>;
   setHost(slug: string, host: string): Promise<OperatorOneWorkspace>;
   setName(slug: string, name: string): Promise<OperatorOneWorkspace>;
+  /** Suspends a workspace, or serves it again. */
+  setStanding(slug: string, state: OperatorStanding["state"]): Promise<OperatorOneWorkspace>;
+  /** Begins to take a workspace away for good, or goes on with it. */
+  remove(slug: string, confirm: string): Promise<void>;
   nameAdministrator(slug: string, login: string): Promise<void>;
   record(
     asked: { readonly workspace?: string | undefined; readonly before?: string | undefined },
@@ -195,6 +200,9 @@ export function createFrontClient(options: FrontClientOptions = {}): FrontClient
     setLimits: (slug, input) => change("PUT", slug, "limits", input),
     setHost: (slug, host) => change("PUT", slug, "host", { host }),
     setName: (slug, name) => change("PUT", slug, "name", { name }),
+    setStanding: (slug, state) => change("PUT", slug, "standing", { state }),
+    remove: (slug, confirm) =>
+      request("POST", operatorWorkspacePath(slug, "removal"), undefined, { confirm }),
     nameAdministrator: (slug, login) =>
       request("POST", operatorWorkspacePath(slug, "administrators"), undefined, {
         administrator: login,

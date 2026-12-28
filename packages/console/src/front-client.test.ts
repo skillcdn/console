@@ -13,6 +13,7 @@ const workspace = {
   url: "https://acme.console.example.com",
   state: "active",
   making: null,
+  removing: null,
   limits: { set: "default", known: true, held: {}, own: null },
   schema: { version: null, current: false },
   createdAt: NOW,
@@ -70,6 +71,24 @@ describe("the front door's client", () => {
         method: "PUT",
         path: "/operator/v1/workspaces/acme/name",
         body: { name: "Acme Orchards" },
+      },
+    ]);
+  });
+
+  it("suspends a workspace and takes it away by requests of their own", async () => {
+    const { client, asked } = asking(() => ({ body: { workspace, sets: [] } }));
+    await client.setStanding("acme", "suspended");
+    await client.remove("acme", "acme");
+    expect(asked).toEqual([
+      {
+        method: "PUT",
+        path: "/operator/v1/workspaces/acme/standing",
+        body: { state: "suspended" },
+      },
+      {
+        method: "POST",
+        path: "/operator/v1/workspaces/acme/removal",
+        body: { confirm: "acme" },
       },
     ]);
   });

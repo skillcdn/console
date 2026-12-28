@@ -16,6 +16,8 @@ import {
   operatorNameSchema,
   operatorNewInvitationSchema,
   operatorNewWorkspaceSchema,
+  operatorRemovalSchema,
+  operatorStandingSchema,
 } from "@skillcdn/console/front-door/api";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -49,6 +51,7 @@ import { type RefusalCode, statusOf } from "../refusals.js";
 import { frontDoorHostOf, workspaceHostOf, workspaceOriginOf } from "../tenancy/host.js";
 import { changeWorkspaceLimits, type LimitsRefusal, untilTyped } from "../tenancy/limits.js";
 import { nameProblem, nameSchema, slugSchema } from "../tenancy/names.js";
+import { changeStanding } from "../tenancy/standing.js";
 import type { OperatorPorts, WorkspaceFigures } from "./ports.js";
 import type { OperatorSessions, SignedInOperator } from "./sessions.js";
 
@@ -115,6 +118,9 @@ const actOf = (act: ActRead): OperatorAct => ({
     .map(([name, value]) => ({ name, value: lineOf(value) })),
 });
 
+/** Whether a workspace is being made or taken away, which one lock is held for. */
+const isMoving = (row: WorkspaceRow): boolean => row.state === "making" || row.state === "deleting";
+
 const figuresOf = (figures: WorkspaceFigures): OperatorFigures => ({
   readAt: figures.readAt.toISOString(),
   served: figures.served,
@@ -152,21 +158,22 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
     const limits = limitsOf(config.limits.sets, row);
     const ended =
       limits.own?.until !== undefined && limits.own.until.getTime() <= clock.now().getTime();
-    const stopped = row.state === "making" && (row.makingStoppedAt !== null || !underWay);
+    const stopped =
+      (row.state === "making" && (row.makingStoppedAt !== null || !underWay)) ||
+      (row.state === "deleting" && !underWay);
     const [last] = stopped
       ? await readOperatorActs(control, { workspaceId: row.id, limit: 1 })
       : [];
-    const why = last?.outcome === "failed" ? last.detail.said : undefined;
+    const told = last?.outcome === "failed" ? last.detail.said : undefined;
+    const why = typeof told === "string" ? told : null;
     return {
       slug: row.slug,
       name: row.name,
       host: row.host,
       url: workspaceOriginOf(publicUrl, row.host),
       state: row.state,
-      making:
-        row.state === "making"
-          ? { step: row.makingStep, stopped, why: typeof why === "string" ? why : null }
-          : null,
+      making: row.state === "making" ? { step: row.makingStep, stopped, why } : null,
+      removing: row.state === "deleting" ? { stopped, why } : null,
       limits: {
         set: row.limitSet ?? DEFAULT_LIMIT_SET,
         known: limits.unknownSet === undefined,
@@ -228,7 +235,7 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
     if (row === undefined) {
       return nothing(c);
     }
-    const underWay = row.state === "making" && (await isMakingUnderWay(control));
+    const underWay = isMoving(row) && (await isMakingUnderWay(control));
     return c.json({
       workspace: await workspaceOf(row, underWay),
       sets,
@@ -308,8 +315,7 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
       [row.slug, row.name.toLowerCase(), row.host].some((one) => one.includes(words)),
     );
     const page = rows.slice(query.data.offset, query.data.offset + PAGE);
-    const underWay =
-      page.some((row) => row.state === "making") && (await isMakingUnderWay(control));
+    const underWay = page.some(isMoving) && (await isMakingUnderWay(control));
     const items: OperatorWorkspace[] = [];
     for (const row of page) {
       items.push(await workspaceOf(row, underWay));
@@ -498,6 +504,42 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
       }
     }
     return answerOne(c, row.slug);
+  });
+
+  app.put("/workspaces/:slug/standing", async (c) => {
+    const row = await named(c);
+    if (row === undefined) {
+      return nothing(c);
+    }
+    const body = operatorStandingSchema.safeParse(await bodyOf(c));
+    if (!body.success) {
+      return invalid(c, "A workspace is active or suspended.");
+    }
+    const { refused } = await changeStanding(
+      { control: theirs(c), now: clock.now() },
+      body.data.state === "suspended" ? "suspend" : "resume",
+      row.slug,
+    );
+    return refused ? changedMeanwhile(c) : answerOne(c, row.slug);
+  });
+
+  // The one thing here that cannot be undone: asked for with the short name typed again, and
+  // held to it here whatever a page did.
+  app.post("/workspaces/:slug/removal", async (c) => {
+    const row = await named(c);
+    if (row === undefined) {
+      return nothing(c);
+    }
+    const body = operatorRemovalSchema.safeParse(await bodyOf(c));
+    if (!body.success || body.data.confirm !== row.slug) {
+      return refuse(c, "workspace.not_confirmed", "Type the workspace's short name to delete it.");
+    }
+    const begun = await ports.remove(c.get("operator").operator.id, row.slug);
+    if ("refused" in begun) {
+      return refuse(c, "workspace.not_deleted", begun.refused);
+    }
+    // Nothing of it is answered: it may be gone already.
+    return c.body(null, 204);
   });
 
   app.post("/workspaces/:slug/administrators", async (c) => {

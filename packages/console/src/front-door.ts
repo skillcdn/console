@@ -31,7 +31,8 @@ export const OPERATOR_ROUTES = {
 } as const;
 
 /** The parts of one workspace an operator reads or changes, under its path. */
-export type OperatorPart = "figures" | "limits" | "name" | "standing" | "host" | "administrators";
+export type OperatorPart =
+  "figures" | "limits" | "name" | "standing" | "host" | "administrators" | "removal";
 
 /** The path of one workspace for its operator, and of a part of it. */
 export function operatorWorkspacePath(slug: string, part?: OperatorPart): string {
@@ -145,6 +146,8 @@ export const operatorWorkspaceSchema = z.object({
       why: z.nullable(z.string()),
     }),
   ),
+  /** Where the taking away of it stands, while it is being deleted: whether it stopped, and why. */
+  removing: z.nullable(z.object({ stopped: z.boolean(), why: z.nullable(z.string()) })),
   limits: z.object({
     /** The set it is in, by the name the deployment gave it, and whether the deployment still has it. */
     set: z.string(),
@@ -304,6 +307,9 @@ export const operatorLimitsSchema = z.object({
 export type OperatorLimits = z.infer<typeof operatorLimitsSchema>;
 
 export const operatorStandingSchema = z.object({ state: z.enum(["active", "suspended"]) });
+export type OperatorStanding = z.infer<typeof operatorStandingSchema>;
+/** Takes a workspace away for good: its short name, typed again by whoever means it. */
+export const operatorRemovalSchema = z.object({ confirm: typed });
 export const operatorHostSchema = z.object({ host: typed });
 export const operatorNameSchema = z.object({ name: typed });
 export const operatorAdministratorSchema = z.object({ administrator: login });

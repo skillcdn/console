@@ -238,6 +238,31 @@ export const frontKo: FrontWords = {
       done: "주소를 바꿨습니다.",
     },
 
+    standing: {
+      suspend: {
+        title: "중지하기",
+        body: "구성원은 읽을 수만 있고 아무것도 바꿀 수 없습니다. 에이전트도 멈춥니다.",
+        submit: "워크스페이스 중지",
+      },
+      resume: {
+        title: "중지된 워크스페이스입니다",
+        body: "구성원은 읽을 수만 있고 아무것도 바꿀 수 없습니다. 에이전트도 멈춰 있습니다.",
+        submit: "다시 열기",
+      },
+    },
+
+    removal: {
+      title: "지우기",
+      body: "안에 있는 모든 것이 파일까지 영영 사라집니다. 되돌릴 수 없습니다.",
+      confirm: (slug) => `계속하려면 ${asObject(slug)} 입력하세요`,
+      submit: "워크스페이스 지우기",
+      going: "지우는 중",
+      goingBody: "이제 아무도 열 수 없습니다. 이 페이지를 닫아도 계속 진행됩니다.",
+      stopped: "지우다가 여기서 멈췄습니다",
+      stoppedBody: "멈춘 까닭을 먼저 해결하고 이어서 지우면 남은 것도 사라집니다.",
+      goOn: "이어서 지우기",
+    },
+
     record: { title: "그동안 한 일", all: "전체 기록" },
   },
 

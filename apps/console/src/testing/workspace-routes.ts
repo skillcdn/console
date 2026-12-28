@@ -199,6 +199,8 @@ export const GIVEN: Readonly<Record<string, Given>> = {
   "PUT /operator/v1/workspaces/:slug/host": {
     body: () => ({ host: "later.console.example.com" }),
   },
+  "PUT /operator/v1/workspaces/:slug/standing": { body: () => ({ state: "suspended" }) },
+  "POST /operator/v1/workspaces/:slug/removal": { body: () => ({ confirm: "acme" }) },
   "POST /operator/v1/workspaces/:slug/administrators": { body: () => ({ login: "bob" }) },
   "POST /operator/v1/invitations": { body: () => ({ set: "default", days: 7 }) },
   "DELETE /operator/v1/invitations/:id": NO_BODY,

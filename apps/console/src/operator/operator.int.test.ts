@@ -18,6 +18,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { readOperatorActs } from "../db/control/audit.js";
 import { findOperatorSession, signOperatorIn } from "../db/control/operators.js";
+import { findWorkspaceRow, setWorkspaceState } from "../db/control/workspaces.js";
 import { runWorkspaceAdmin } from "../tenancy/admin.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
 import { tokenIn } from "../testing/workspace-people.js";
@@ -512,5 +513,61 @@ describe("what an operator changes", () => {
       act: "workspace name",
       detail: { slug: "globex", after: "Globex Works" },
     });
+  }, 180_000);
+
+  it("is suspended and opened again, and taken away by whoever types its short name", async () => {
+    await deployment.make("birch", { name: "Birch Studio" });
+    const at = "birch.console.example.com";
+    const standing = async (state: string) =>
+      operatorOneWorkspaceSchema.parse(
+        (await alice.put(operatorWorkspacePath("birch", "standing"), { state })).json(),
+      ).workspace.state;
+    expect(await standing("suspended")).toBe("suspended");
+    // What it already is refuses nothing: two operators who press at once are both right.
+    expect(await standing("suspended")).toBe("suspended");
+    expect(await standing("active")).toBe("active");
+    expect(
+      codeOf(await alice.put(operatorWorkspacePath("birch", "standing"), { state: "deleting" })),
+    ).toBe("request.invalid");
+    await vi.waitFor(async () => {
+      expect((await serving.ask(at, REST_ROUTES.me)).status).toBe(200);
+    }, WAIT);
+
+    const removal = operatorWorkspacePath("birch", "removal");
+    for (const body of [{}, { confirm: "Birch Studio" }, { confirm: "acme" }]) {
+      expect(codeOf(await alice.post(removal, body))).toBe("workspace.not_confirmed");
+    }
+    const begun = await alice.post(removal, { confirm: "birch" });
+    expect(begun.status, begun.text).toBe(204);
+    await vi.waitFor(async () => {
+      expect((await alice.get(operatorWorkspacePath("birch"))).status).toBe(404);
+      expect((await serving.ask(at, REST_ROUTES.me)).status).toBe(404);
+    }, WAIT);
+    const acts = await readOperatorActs(deployment.control, { limit: 4 });
+    expect(acts.map(({ act, operator, outcome }) => [act, operator, outcome])).toEqual([
+      ["workspace delete", "Alice", "done"],
+      ["workspace resume", "Alice", "done"],
+      ["workspace suspend", "Alice", "done"],
+      ["workspace suspend", "Alice", "done"],
+    ]);
+    // Nobody else's went with it.
+    expect((await alice.get(operatorWorkspacePath("acme"))).status).toBe(200);
+  }, 180_000);
+
+  it("says where a taking away stopped, and goes on with it when asked again", async () => {
+    await deployment.make("cedar", { name: "Cedar Works" });
+    const row = await findWorkspaceRow(deployment.control, { slug: "cedar" });
+    await setWorkspaceState(deployment.control, row?.id ?? "", "deleting");
+    const one = operatorOneWorkspaceSchema.parse(
+      (await alice.get(operatorWorkspacePath("cedar"))).json(),
+    ).workspace;
+    expect(one).toMatchObject({ state: "deleting", removing: { stopped: true, why: null } });
+    const goesOn = await alice.post(operatorWorkspacePath("cedar", "removal"), {
+      confirm: "cedar",
+    });
+    expect(goesOn.status, goesOn.text).toBe(204);
+    await vi.waitFor(async () => {
+      expect((await alice.get(operatorWorkspacePath("cedar"))).status).toBe(404);
+    }, WAIT);
   }, 180_000);
 });

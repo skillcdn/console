@@ -6,6 +6,7 @@ import type { MakingBegun } from "../operator/ports.js";
 import type { Clock } from "../ports/clock.js";
 import type { Stop } from "../stop.js";
 import { type NewWorkspace, type Provisioned, provisionWorkspace } from "./provision.js";
+import { removeWorkspace } from "./removal.js";
 
 // The making of a workspace asked for from a page (ADR-0367): the same making as the operator's
 // word runs (`provision.ts`), begun in this process and watched from any. Whoever asked is
@@ -23,6 +24,14 @@ export interface Makings {
     asked: NewWorkspace,
     ended?: (made: Provisioned) => Promise<void>,
   ): Promise<MakingBegun>;
+  /**
+   * Begins to take a workspace away in the name of an operator, or goes on with one that stopped
+   * half-way: resolves once it is served to nobody, or with why nothing was begun.
+   */
+  remove(
+    operatorId: string,
+    slug: string,
+  ): Promise<{ readonly begun: true } | { readonly refused: string }>;
   /** Resolves once the makings under way have ended, or the process's grace is `over`, whichever is first. */
   close(over: Stop["over"]): Promise<void>;
 }
@@ -71,6 +80,43 @@ export function createMakings(options: {
           })
           .finally(() => underWay.delete(making));
         underWay.add(making);
+      });
+    },
+    remove(operatorId, slug) {
+      return new Promise((resolve, reject) => {
+        const removal = removeWorkspace(
+          {
+            config,
+            control: controlAs(control, operatorId),
+            logger,
+            now: clock.now(),
+            lockWaitMs: options.lockWaitMs ?? PAGE_LOCK_WAIT_MS,
+            afterStep: async (step) => {
+              if (step === "state") {
+                resolve({ begun: true });
+              }
+            },
+          },
+          slug,
+        )
+          .then(({ said, refused }) => {
+            if (refused) {
+              logger.warn({ said }, "a workspace was not taken away");
+              // Where it has begun already this says nothing: the row stays as it stood.
+              resolve({ refused: said });
+            } else {
+              logger.info("a workspace is taken away");
+              // One whose taking in stopped before anything was handed over is given up in one
+              // step, and never comes to be served to nobody: it was so all along.
+              resolve({ begun: true });
+            }
+          })
+          .catch((error: unknown) => {
+            logger.error({ err: error }, "the taking away of a workspace failed");
+            reject(error);
+          })
+          .finally(() => underWay.delete(removal));
+        underWay.add(removal);
       });
     },
     async close(over) {
