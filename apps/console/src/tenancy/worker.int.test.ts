@@ -1,0 +1,303 @@
+import { randomBytes } from "node:crypto";
+import process from "node:process";
+import { Client } from "pg";
+import { pino } from "pino";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  findWorkspaceRow,
+  setWorkspaceState,
+  WORKSPACE_AWAKE_CHANNEL,
+  type WorkspaceRow,
+} from "../db/control/workspaces.js";
+import { buildWorkerUnit } from "../roles/worker.js";
+import { workspacesOf } from "../testing/workspaces.js";
+import { runWorkspacesRole } from "./roles.js";
+import { startWorkspacesWorker, type WorkspacesWorker } from "./worker.js";
+
+// The `worker` role over the workspaces of a deployment (ADR-0369), against real databases: the
+// jobs of a workspace that is awake run and stay, a quiet one gets its pass and keeps no pool, a
+// suspended one gets nothing, a notification wakes one at once, one that fails keeps no other
+// waiting, and nothing is left at any database once it is closed. What a job did is read from
+// the workspace's own database: a request to connect that ended, which the sweep takes away.
+
+const deployment = workspacesOf(process.env.TEST_DATABASE_URL, ["awake", "quiet", "held"]);
+/** Long enough that a timer of the worker's never fires in a test that does not wait for it. */
+const NEVER_MS = 3_600_000;
+/** A making runs every migration, and so does the first pass of a workspace's jobs its queries. */
+const WORKING_MS = 120_000;
+const within = { timeout: 60_000, interval: 50 };
+
+/** A session of the server's superuser at the control database, for what only a test writes. */
+let registry: Client;
+let workers: WorkspacesWorker[] = [];
+
+beforeAll(async () => {
+  registry = new Client({ connectionString: deployment.adminUrlOf(deployment.controlDatabase) });
+  await registry.connect();
+});
+
+afterEach(async () => {
+  for (const worker of workers) {
+    await worker.close();
+  }
+  workers = [];
+});
+
+afterAll(async () => {
+  await registry?.end();
+});
+
+const rowOf = async (slug: string): Promise<WorkspaceRow> => {
+  const row = await findWorkspaceRow(deployment.control, { slug });
+  if (row === undefined) {
+    throw new Error(`no workspace is called ${slug}`);
+  }
+  return row;
+};
+
+/** Runs statements at a workspace's database as the server's superuser. */
+async function at<T>(row: WorkspaceRow, work: (session: Client) => Promise<T>): Promise<T> {
+  const session = new Client({ connectionString: deployment.adminUrlOf(row.databaseName) });
+  await session.connect();
+  try {
+    return await work(session);
+  } finally {
+    await session.end();
+  }
+}
+
+/** Leaves in a workspace's database something its jobs take away: a request to connect that ended. */
+const plant = (row: WorkspaceRow): Promise<unknown> =>
+  at(row, (session) =>
+    session.query(
+      "insert into connect_requests (workspace_id, code, secret_hash, agent, expires_at) select id, $1, $2, 'fixture', now() - interval '1 day' from workspaces limit 1",
+      [randomBytes(4).toString("hex"), randomBytes(16).toString("hex")],
+    ),
+  );
+
+const planted = (row: WorkspaceRow): Promise<number> =>
+  at(
+    row,
+    async (session) =>
+      (await session.query<{ left: number }>("select count(*)::int as left from connect_requests"))
+        .rows[0]?.left ?? -1,
+  );
+
+/** The sessions the worker holds at the databases of the deployment, by what each called itself. */
+async function sessions(): Promise<string[]> {
+  const rows = await Promise.all(["awake", "quiet", "held"].map(rowOf));
+  const { rows: found } = await deployment.admin.query<{ name: string }>(
+    "select application_name as name from pg_stat_activity where datname = any($1) and application_name in ('console-worker', 'console-awake', 'console-registry') order by 1",
+    [[deployment.controlDatabase, ...rows.map((row) => row.databaseName)]],
+  );
+  return found.map((row) => row.name);
+}
+
+/** Says when each workspace was last used, as a process that serves it does; never, where no time is given. */
+const used = (slug: string, when: "now" | "never"): Promise<unknown> =>
+  registry.query(
+    `update workspaces set last_active_at = ${when === "now" ? "now()" : "null"} where slug = $1`,
+    [slug],
+  );
+
+/** A worker over the deployment, with what it logged and which databases it built jobs over. */
+async function working(
+  options: Partial<Parameters<typeof startWorkspacesWorker>[0]> = {},
+): Promise<{
+  worker: WorkspacesWorker;
+  lines: Record<string, unknown>[];
+  built: string[];
+  stopped: string[];
+}> {
+  const lines: Record<string, unknown>[] = [];
+  const built: string[] = [];
+  const stopped: string[] = [];
+  const worker = await startWorkspacesWorker({
+    config: deployment.config,
+    logger: pino(
+      { level: "info" },
+      { write: (line: string) => void lines.push(JSON.parse(line) as Record<string, unknown>) },
+    ),
+    // The worker's own unit, over the real database, with which one it was built over kept.
+    build: async (config, logger, shared) => {
+      const name = new URL(config.database.url).pathname.slice(1);
+      const unit = await buildWorkerUnit(config, logger, shared);
+      built.push(name);
+      return {
+        close: async () => {
+          await unit.close();
+          stopped.push(name);
+        },
+      };
+    },
+    lookEveryMs: NEVER_MS,
+    quietPassEveryMs: NEVER_MS,
+    ...options,
+  });
+  workers.push(worker);
+  return { worker, lines, built, stopped };
+}
+
+describe("the worker, over the workspaces of a deployment", () => {
+  it("runs the jobs of a workspace that is awake, passes once over a quiet one, and gives a suspended one nothing", {
+    timeout: WORKING_MS,
+  }, async () => {
+    const [awake, quiet, held] = await Promise.all(["awake", "quiet", "held"].map(rowOf));
+    if (awake === undefined || quiet === undefined || held === undefined) {
+      throw new Error("the workspaces are not there");
+    }
+    await setWorkspaceState(deployment.control, held.id, "suspended");
+    await used("awake", "now");
+    await used("held", "now");
+    await Promise.all([awake, quiet, held].map(plant));
+
+    const { worker, lines, built, stopped } = await working();
+    await vi.waitFor(async () => {
+      expect(await planted(awake)).toBe(0);
+      expect(await planted(quiet)).toBe(0);
+      expect(stopped).toEqual([quiet.databaseName]);
+    }, within);
+    // The awake one keeps its jobs; the quiet one had its pass, and its pool is closed.
+    expect(worker.awake()).toEqual([awake.id]);
+    expect(built.sort()).toEqual([awake.databaseName, quiet.databaseName].sort());
+    expect(lines.filter((line) => line.msg === "worker running").map((line) => line.slug)).toEqual(
+      expect.arrayContaining(["awake", "quiet"]),
+    );
+    // The suspended one got nothing, though it was used a moment ago.
+    expect(await planted(held)).toBe(1);
+    expect(lines.some((line) => line.slug === "held")).toBe(false);
+
+    // Suspended, an awake workspace loses its jobs at once; taken back in, it has them again.
+    await setWorkspaceState(deployment.control, awake.id, "suspended");
+    await vi.waitFor(() => expect(worker.awake()).toEqual([]), within);
+    expect(stopped).toEqual([quiet.databaseName, awake.databaseName]);
+    await setWorkspaceState(deployment.control, awake.id, "active");
+    await vi.waitFor(() => expect(worker.awake()).toEqual([awake.id]), within);
+
+    // Its secret turned, its jobs are built again from the row as it is now.
+    expect(
+      await runWorkspacesRole(deployment.config, pino({ level: "silent" }), "admin", [
+        "workspace",
+        "rotate",
+        "awake",
+      ]),
+    ).toMatchObject({ refused: false });
+    await vi.waitFor(
+      () => expect(built.filter((name) => name === awake.databaseName)).toHaveLength(3),
+      within,
+    );
+    expect(worker.awake()).toEqual([awake.id]);
+
+    // Closed, it leaves no session at any database of the deployment.
+    await worker.close();
+    await vi.waitFor(async () => expect(await sessions()).toEqual([]), within);
+    await setWorkspaceState(deployment.control, held.id, "active");
+    await used("held", "never");
+  });
+
+  it("starts the jobs of a workspace it is told awake at once, and stops them when it falls quiet", {
+    timeout: WORKING_MS,
+  }, async () => {
+    const quiet = await rowOf("quiet");
+    await used("awake", "never");
+    let ahead = 0;
+    let asked = 0;
+    const { worker, built, stopped } = await working({
+      clock: {
+        now: () => {
+          asked += 1;
+          return new Date(Date.now() + ahead);
+        },
+      },
+      lookEveryMs: 50,
+    });
+    // Every workspace is quiet: each has its pass, and none keeps its jobs.
+    await vi.waitFor(() => expect(stopped).toHaveLength(3), within);
+    expect(worker.awake()).toEqual([]);
+
+    // Told on the channel alone: the registry's row still says it was never used.
+    await registry.query("select pg_notify($1, $2)", [WORKSPACE_AWAKE_CHANNEL, quiet.id]);
+    await vi.waitFor(() => expect(worker.awake()).toEqual([quiet.id]), within);
+    expect(built.filter((name) => name === quiet.databaseName)).toHaveLength(2);
+    // What is told there is an id, or it is not read.
+    await registry.query("select pg_notify($1, $2)", [WORKSPACE_AWAKE_CHANNEL, "quiet'; --"]);
+
+    // Ten minutes on, nobody having used it, its jobs stop and its pool closes.
+    ahead = 9 * 60_000;
+    const before = asked;
+    // The clock is read at every look: a few of them later, it is awake still.
+    await vi.waitFor(() => expect(asked).toBeGreaterThan(before + 3), within);
+    expect(worker.awake()).toEqual([quiet.id]);
+    ahead = 11 * 60_000;
+    await vi.waitFor(() => expect(worker.awake()).toEqual([]), within);
+    expect(stopped.filter((name) => name === quiet.databaseName)).toHaveLength(2);
+    await worker.close();
+    await vi.waitFor(async () => expect(await sessions()).toEqual([]), within);
+  });
+
+  it("goes on with the others while one workspace's database is away", {
+    timeout: WORKING_MS,
+  }, async () => {
+    const [awake, quiet] = await Promise.all(["awake", "quiet"].map(rowOf));
+    if (awake === undefined || quiet === undefined) {
+      throw new Error("the workspaces are not there");
+    }
+    await used("awake", "never");
+    await Promise.all([awake, quiet].map(plant));
+    const name = deployment.admin.escapeIdentifier(quiet.databaseName);
+    await deployment.admin.query(`alter database ${name} allow_connections false`);
+    try {
+      const { worker, lines } = await working({ quietPassEveryMs: 200 });
+      // The jobs of the one that is away say so, each in its own words; the other's pass is done.
+      await vi.waitFor(async () => {
+        expect(
+          lines
+            .filter((line) => line.slug === "quiet" && line.level === 40)
+            .map((line) => line.msg),
+        ).toContain("what time has ended was not removed");
+        expect(await planted(awake)).toBe(0);
+      }, within);
+      // And a workspace told awake has its jobs, the other still away.
+      await registry.query("select pg_notify($1, $2)", [WORKSPACE_AWAKE_CHANNEL, awake.id]);
+      await vi.waitFor(() => expect(worker.awake()).toEqual([awake.id]), within);
+    } finally {
+      await deployment.admin.query(`alter database ${name} allow_connections true`);
+    }
+    // Back, it gets the pass it missed.
+    await vi.waitFor(async () => expect(await planted(quiet)).toBe(0), within);
+  });
+
+  it("runs no job for a workspace whose schema is behind the build's, and says so once", {
+    timeout: WORKING_MS,
+  }, async () => {
+    const held = await rowOf("held");
+    // Its database holds nothing, and its row says a schema before this build's.
+    await at(held, async (session) => {
+      const { rows } = await session.query<{ name: string }>(
+        "select nspname as name from pg_namespace where nspname !~ '^pg_' and nspname <> 'information_schema'",
+      );
+      for (const { name } of rows) {
+        await session.query(`drop schema ${session.escapeIdentifier(name)} cascade`);
+      }
+      await session.query("create schema public authorization pg_database_owner");
+    });
+    await registry.query(
+      "update workspaces set schema_version = '0000_before', last_active_at = now() where slug = 'held'",
+    );
+    const { worker, lines, built } = await working({ lookEveryMs: 50, tryAgainAfterMs: 0 });
+    await vi.waitFor(
+      () =>
+        expect(lines.filter((line) => line.slug === "held" && line.level === 40)).toMatchObject([
+          {
+            msg: "workspace behind this build's schema, or not reachable: no job runs for it until migrate brings it there",
+          },
+        ]),
+      within,
+    );
+    // Looked at again and again, it is still given none, and said once.
+    await vi.waitFor(() => expect(built.length).toBeGreaterThanOrEqual(2), within);
+    expect(built).not.toContain(held.databaseName);
+    expect(worker.awake()).not.toContain(held.id);
+    expect(lines.filter((line) => line.slug === "held" && line.level === 40)).toHaveLength(1);
+  });
+});

@@ -16,6 +16,12 @@ import { controlMeta, controlWorkspaces, type WorkspaceState } from "./schema.js
 /** The channel a change of the registry is told on; the payload is the workspace's id. */
 export const CONTROL_CHANNEL = "control_changed";
 
+/**
+ * The channel a workspace that was just used is told on, by whoever serves it, as it writes
+ * `last_active_at`; the payload is the workspace's id. The `worker` starts its jobs at once.
+ */
+export const WORKSPACE_AWAKE_CHANNEL = "workspace_awake";
+
 /** A workspace as its row has it, the sealed values still sealed. */
 export type WorkspaceRow = typeof controlWorkspaces.$inferSelect;
 

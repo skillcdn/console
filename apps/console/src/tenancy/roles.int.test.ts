@@ -112,9 +112,9 @@ describe("the roles of a deployment that holds several workspaces", () => {
     });
   });
 
-  it("refuses to serve or to work over the control database, as a setting at fault", async () => {
+  it("refuses to serve over the control database, as a setting at fault", async () => {
     const { logger } = logged();
-    for (const role of ["api", "worker"] as const) {
+    for (const role of ["api"] as const) {
       const refused = runWorkspacesRole(deployment.config, logger, role, []);
       await expect(refused).rejects.toBeInstanceOf(ConfigError);
       await expect(refused).rejects.toThrow(

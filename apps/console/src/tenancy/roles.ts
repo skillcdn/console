@@ -146,9 +146,10 @@ async function withControl<T>(
  * Runs a role of the image over a deployment that holds several workspaces (ADR-0369). `migrate`
  * keeps the control database and rolls every workspace out; its `reseal`, `verify` and the
  * `admin` words of a single console work on the one workspace `--workspace` names, by the code a
- * single console runs, over that workspace's database and under its own secret. Serving the
- * workspaces and working for them are refused as a setting at fault until this build does them,
- * and never done over the control database as if it were a board's.
+ * single console runs, over that workspace's database and under its own secret. The `worker`
+ * runs the jobs of every workspace (`worker.ts`). Serving the workspaces is refused as a setting
+ * at fault until this build does it, and never done over the control database as if it were a
+ * board's.
  */
 export async function runWorkspacesRole(
   config: WorkspacesConfig,
@@ -183,6 +184,12 @@ export async function runWorkspacesRole(
   if (role === "admin") {
     return runWorkspaceAdmin(config, args, { logger });
   }
+  if (role === "worker") {
+    // Loaded here, as each role loads its own graph: `migrate` does not pay for the jobs.
+    const { runWorkspacesWorker } = await import("./worker.js");
+    await runWorkspacesWorker(config, logger);
+    return { left: 0 };
+  }
   if (role === "verify") {
     const flag = workspaceFlag(args);
     if ("unread" in flag) {
@@ -206,6 +213,6 @@ export async function runWorkspacesRole(
     });
   }
   throw new ConfigError([
-    `CONTROL_DATABASE_URL: the ${role} role does not run over several workspaces in this build: migrate and admin workspace keep them, and a console is served over DATABASE_URL`,
+    `CONTROL_DATABASE_URL: the ${role} role does not run over several workspaces in this build: migrate, worker, verify and admin keep them, and a console is served over DATABASE_URL`,
   ]);
 }

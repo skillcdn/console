@@ -52,7 +52,9 @@ The operator keeps the workspaces from the image: `migrate` brings the control d
 and `admin workspace new`, `list` and `check` make one, list them and read back what keeps them apart ([deploy/README.md](../../deploy/README.md#several-workspaces)).
 A workspace is made only by the build a rollout last ran with (`src/tenancy/rollout.ts`).
 `verify`, `migrate reseal` and the `admin` words of one console work on the workspace `--workspace` names, by the code a single console runs, over the configuration made of its row (`src/tenancy/unit-config.ts`): its own database, secret, name, host and place among the files.
-The `api` and the `worker` do not run over a control database yet: serving the workspaces, each as a unit of its own, is built on this.
+The `worker` builds the worker's unit for each workspace in use and keeps it while it is ([ADR-0369](../adr/workspaces.md), `src/tenancy/worker.ts`): a workspace is awake for ten minutes after it was last used, which the row says and a channel of the control database tells at once,
+and a quiet one gets one pass of every job every five minutes, its pool closed after it, so that the idle workspaces of a deployment hold no connection.
+The `api` does not run over a control database yet: serving the workspaces, each as a unit of its own, is built on this.
 
 ## Data and storage
 

@@ -38,12 +38,13 @@ Why: what keeps one workspace's rows from another's is the database's own refusa
 Rejected: a schema a workspace with row security, where one missed policy shows another's rows; one role for every database, which any process could cross; names made of the workspace's own, which put what a person typed into statements.
 Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deployment"; [deploy/README.md](../../deploy/README.md), "Several workspaces".
 
-## ADR-0369: The image's roles work over every workspace of a deployment: one rollout, and no workspace made beside it
+## ADR-0369: The image's roles work over every workspace of a deployment: one rollout, and jobs for the workspaces in use
 
 `migrate` brings the control database to its build's schema, writes that build's newest migration of the board as the deployment's target, and migrates every workspace that is made, a few at a time, each under its own lock.
 One that fails is left behind and named while the others go on, and the run ends with `1`; the next run goes on with it.
 Only the build whose schema is the target makes a workspace: the making reads the target as it begins and again, under a lock the rollout's write waits for, as it says the workspace made.
+The `worker` keeps a workspace's jobs running while it is in use; each quiet one gets a pass of every job every few minutes, and holds no connection between two.
 `verify`, `migrate reseal` and a single console's `admin` words name one workspace, and run a single console's code over its database under its own secret, which a word of its own rotates.
-Why: one command and one exit code are what a rollout waits for already; a workspace made by another build meanwhile would be at a schema no rollout looks at again.
-Rejected: stopping at the first workspace that fails, where one broken database keeps every other from a release; migrating a workspace when it is first served, where a person meets the failure at a request.
+Why: one command and one exit code are what a rollout waits for already; a workspace made by another build meanwhile would be at a schema no rollout looks at again; a workspace nobody uses must cost no connection.
+Rejected: stopping at the first workspace that fails, where one broken database keeps every other from a release; migrating a workspace when it is first served, where a person meets the failure at a request; timers for every workspace always, which spend the server's connections on the idle.
 Spec: [deploy/README.md](../../deploy/README.md), "Several workspaces".

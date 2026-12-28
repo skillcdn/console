@@ -66,7 +66,7 @@ A variable that is set to an empty value counts as unset; a value that does not 
 | `DATABASE_URL` | all | yes | **yes** | PostgreSQL connection string. |
 | `DATABASE_POOL_MAX` | `api` | no | no | Default `10` connections per process. The plugins' calls on `ctx` hold half of them at most, one at least ([ADR-0239](../docs/adr/plugins.md)). |
 | `DATABASE_CA` | all | no | no | The authority the database's certificate is checked against, as PEM, one certificate or a bundle, where the platform's authority is its own: the chain and the host name are verified, as `sslmode=verify-full` does. For a platform that hands a container no files; also as `DATABASE_CA_FILE`. With it, `DATABASE_URL` carries no `ssl` parameters of its own. |
-| `CONTROL_DATABASE_URL` | `migrate`, `verify`, `admin` | no | **yes** | In place of `DATABASE_URL`, never beside it: the control database of a deployment that holds several workspaces ([Several workspaces](#several-workspaces)). With it `PUBLIC_URL` and `AUTH_SECRET` are required. Also as `CONTROL_DATABASE_URL_FILE`. |
+| `CONTROL_DATABASE_URL` | `migrate`, `worker`, `verify`, `admin` | no | **yes** | In place of `DATABASE_URL`, never beside it: the control database of a deployment that holds several workspaces ([Several workspaces](#several-workspaces)). With it `PUBLIC_URL` and `AUTH_SECRET` are required. Also as `CONTROL_DATABASE_URL_FILE`. |
 | `WORKSPACE_HOST_PATTERN`, `WORKSPACE_CONNECTION_LIMIT` | `admin` | no | no | Read only with `CONTROL_DATABASE_URL`: the host a new workspace is given where none is said, `{label}` standing for its short name (`{label}.console.example.com`), and how many connections a workspace's database user may hold at once, default `20`. |
 | `WORKSPACE_NAME` | `api`, `worker` | no | no | What the board is called, on its pages and wherever the console names itself. Conventionally the organization or the person it is for, then Console, as `SkillCDN Console` is named: `Acme Console`, `Jin Console`. Up to 100 characters, one line. Default `Console`. The workspace row is made at boot by whichever role comes first and renamed from here. |
 | `WORKER_IN_PROCESS` | `api` | no | no | Default `false`. `true` makes the `api` role carry the worker's work itself, for an install with one container and no `worker`; the plugins' hooks and jobs then run in the `api` role's plugin hosts, else in hosts the `worker` role spawns of its own, which needs `PLUGINS_DIR` set for it as well. |
@@ -677,6 +677,12 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   Mend what the line says and run `migrate` again: it goes on with what is left, and does nothing where nothing is.
   A workspace half made is not migrated, and is said as a warning; `admin workspace new` with its name finishes it.
   `migrate reseal` reads what the control database keeps sealed when `AUTH_SECRET` is rotated ([Rotating the secret](#rotating-the-secret)).
+- **`worker`** does the worker's work for every workspace, from one process or several.
+  A workspace that was used in the last ten minutes is awake: its jobs run by their own timers, as one console's do, and start at once when it is used again.
+  A quiet one holds no connection: every five minutes each quiet workspace gets one pass of every job, four at a time, and its pool is closed after it.
+  A workspace that is suspended, half made or being taken away gets no job, and neither does one `migrate` left behind this build's schema, which is said once as a warning.
+  One workspace whose database is away or whose jobs fail keeps no other waiting.
+  It logs `worker running over the workspaces` at its start, `workspace awake: its jobs run` and `workspace's jobs stopped` as each comes and goes, with the workspace's short name (`slug`) on every line of its jobs.
 - **A rollout** is one console's: `migrate` with the new image first, then the roles that serve.
   From the moment `migrate` begins, its image alone makes a workspace: `admin workspace new` from another build is refused, and says to run `migrate` with its own image first, so that no workspace is made at a schema the rollout has passed.
 - **`admin workspace new <slug> <login> [--name <name>] [--host <host>]`** makes a workspace: its database and user, the schema, and `<login>` listed as its first administrator.
@@ -692,7 +698,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
 - **`verify --workspace <slug> [<month>...]`** checks the transcript of the workspace named, as `verify` checks one console's; without the name it is a usage error (`64`).
 - **`admin list`, `admin grant <login>` and `admin revoke <login>`** keep who administers the workspace `--workspace <slug>` names ([The first administrator](#the-first-administrator)), and are a usage error without it.
   Each is written to the operator's record with the workspace, and without the login.
-- **In this build** the `api` and the `worker` do not run over a control database, and end with `78`: the words above keep the workspaces, which later builds serve.
+- **In this build** the `api` does not run over a control database, and ends with `78`: the words above keep the workspaces, which later builds serve.
 
 Run each of these with the settings the `api` runs with: the secret that seals what the control database keeps is among them.
 
