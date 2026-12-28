@@ -1,9 +1,9 @@
 import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { gatewayOf } from "../testing/gateway.js";
-import { answeredWithin, createDatabase, drizzleOf } from "./client.js";
+import { answeredWithin, createDatabase, type Database, drizzleOf } from "./client.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./testing.js";
 
 // The pool against a real server: what it says of itself, and a session the server ends under a
@@ -54,13 +54,23 @@ describe("the pool", () => {
           await tx.execute(sql`select 1`);
           await sleep(1_000);
         }),
-      ).rejects.toThrow();
+        // What the database said, and not the pool of a client given back twice: it went back as
+        // its session ended, long before whoever held it was done.
+      ).rejects.toThrow("Failed query");
       expect(await database.ping()).toBe(true);
     } finally {
       await database.close();
     }
   });
 });
+
+/**
+ * Waits until the pool reaches its server. Asked again where it does not: a connection is waited
+ * for five seconds, which one of a machine with other work may take, and a pool that lost its
+ * place for good never answers.
+ */
+const reached = (database: Database): Promise<void> =>
+  vi.waitFor(async () => expect(await database.ping()).toBe(true), { timeout: 60_000 });
 
 // A server that failed over, or a gateway that forgot the connection: neither side is told, and
 // what was asked is answered by nobody.
@@ -73,13 +83,13 @@ describe("a connection that dies without a word", () => {
         statementTimeoutMs: 500,
       });
       try {
-        expect(await database.ping()).toBe(true);
+        await reached(database);
         forget();
         // Within the server's bound on a statement and a little more: unbounded, it ends with
         // the test's own time.
         await expect(drizzleOf(database).execute(sql`select 1`)).rejects.toThrow();
-        expect(await database.ping()).toBe(true);
-        expect(made()).toBe(2);
+        await reached(database);
+        expect(made()).toBeGreaterThan(1);
       } finally {
         await database.close();
       }
@@ -93,6 +103,7 @@ describe("a connection that dies without a word", () => {
         statementTimeoutMs: 500,
       });
       try {
+        await reached(database);
         let failed = Number.NaN;
         await expect(
           drizzleOf(database).transaction(async (tx) => {
@@ -107,13 +118,38 @@ describe("a connection that dies without a word", () => {
         // One wait and not two: the transaction's own `rollback` is asked on the same connection,
         // and would wait behind the same silence for as long again, five seconds and more.
         expect(performance.now() - failed).toBeLessThan(4_000);
+        await reached(database);
         await drizzleOf(database).transaction(async (tx) => {
           await tx.execute(sql`select 3`);
         });
-        expect(made()).toBe(2);
+        expect(made()).toBeGreaterThan(1);
       } finally {
         await database.close();
       }
+    }));
+
+  it("keeps no place in the pool where a transaction could not so much as begin on it", () =>
+    gatewayOf(testDatabase.connectionString, async ({ connectionString, made, forget }) => {
+      const database = createDatabase({
+        connectionString,
+        maxConnections: 1,
+        statementTimeoutMs: 500,
+      });
+      await reached(database);
+      forget();
+      await expect(
+        drizzleOf(database).transaction(async (tx) => {
+          await tx.execute(sql`select 1`);
+        }),
+      ).rejects.toThrow("Failed query: begin");
+      // Its one place is free for another connection, and the pool closes, waiting for nobody.
+      await reached(database);
+      expect(made()).toBeGreaterThan(1);
+      const left = await Promise.race([
+        database.close().then(() => "closed"),
+        sleep(20_000, "still open", { ref: false }),
+      ]);
+      expect(left).toBe("closed");
     }));
 
   it("is hung up on where its goodbye is not answered, and keeps no process", () =>

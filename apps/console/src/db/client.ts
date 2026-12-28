@@ -1,5 +1,5 @@
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import { Client, Pool } from "pg";
+import { Client, Pool, type PoolClient } from "pg";
 import * as schema from "./schema.js";
 
 export type Drizzle = NodePgDatabase<typeof schema>;
@@ -147,8 +147,21 @@ export function openPool(options: DatabaseOptions): Pool {
   // server ends while its transaction waits on other work (a timeout, a restart, a failover) would
   // end the process. The holder's next query fails instead, and the pool drops the client when it
   // comes back.
+  // And one that ended goes back by itself. The ORM asks a transaction's `begin` before it has
+  // anything that gives its client back: where that failed, nobody would, and the pool would count
+  // the dead client among its connections for as long as it is open, and wait for it as it closes.
+  const out = new Set<PoolClient>();
+  pool.on("acquire", (client) => out.add(client));
+  pool.on("release", (_error, client) => out.delete(client));
   pool.on("connect", (client) => {
     client.on("error", () => {});
+    client.on("end", () => {
+      if (out.has(client)) {
+        client.release(true);
+        // Whoever holds it gives it back too, where it comes to that, and the pool takes none twice.
+        client.release = () => {};
+      }
+    });
   });
   return pool;
 }
