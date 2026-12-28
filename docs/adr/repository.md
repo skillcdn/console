@@ -79,12 +79,12 @@ Spec: [versions.md](../specs/versions.md), "The line and the floors" and "The ch
 
 ## ADR-0339: From 0.9.0 a release keeps what its users rely on, and takes it away only with a line's notice
 
-From 0.9.0, the first beta release, a release breaks nothing its users rely on: the REST API, the `console` command, an agent account's machine, the contract of a plugin, an installation's variables, roles and data, and a command and a console of lines next to each other.
+From 0.9.0, the first beta release, a release keeps what its users rely on: the REST API, the `console` command, an agent account's machine, the contract of a plugin, an installation's variables, roles and data, and a command and a console of lines next to each other.
 A patch mends and adds.
 Something covered goes in three steps: a release announces it (`Deprecated:`), both ways work to the end of that line, and a line's first release, the next at the earliest, takes it away (`Breaking:`).
 Sooner come only the mend of a fault (`Security:`) and what something outside ended (`Forced:`).
 An installation that moved up runs the release it ran before, of its line or the line before.
-The words written for a model or a person, the pages, the numbers a release tunes and what the package exports beside the API and the plugin contract are not covered.
+The words written for a model or a person, the pages, the numbers a release tunes, what the package exports beside the API and the plugin contract, and in 0.9 what the new drivers `codex-cloud` and `claude-cloud` take and do, are not covered.
 Why: from beta, people who were not there when a thing was built run agents and installations on it, and each pays for a break alone; a line is the one step at which an operator already reads before moving.
 Rejected: a promise from 1.0 only, which leaves those who come in beta with none; a count of releases or of days of notice, since the lines come as SkillCDN's do; covering the components, which would hold the pages still; a pre-release suffix, which says of every release that it may break.
 Spec: [stability.md](../specs/stability.md), "What is covered", "Changing something covered" and "What is not covered".

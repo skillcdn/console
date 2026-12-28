@@ -110,10 +110,17 @@ Where one machine's command serves several consoles, the consoles move first and
 
 ### From 0.8 to 0.9
 
-A console of 0.9 takes no command of 0.8 and leaves off every plugin published for 0.8, so this move, the last of its kind, is made in one sitting.
-Each plugin is published for 0.9 and every agent account's runner is one that installs its own updates, or is updated by hand; then the image is built with those plugins, its `migrate` runs to its end and the new `api` and `worker` start;
-then each machine's command is updated (`npm install -g @skillcdn/console@<version>`, or as it was installed), which a runner does itself, and every page left open is loaded again.
-Going back to 0.8 takes the commands and the plugins back with the image, and no release promises that a console of 0.8 runs on the database a console of 0.9 migrated.
+A console of 0.9 takes no command of 0.8 and leaves off every plugin published for 0.8, so this move is made in one sitting, the last within 0.x that is.
+The first release of 1.0 asks for one again, since a major is a boundary.
+
+1. **Each plugin is published for 0.9**, its range raised and its web bundle built with 0.9's package.
+2. **Each agent account's runner** is one that installs its own updates, or is noted down to be updated by hand.
+3. **The console moves**: a backup, the image built with those plugins, its `migrate` to its end, the new `api` and `worker`.
+4. **Then each machine's command** (`npm install -g @skillcdn/console@<version>`, or as it was installed), which a runner that installs its own updates does itself.
+5. **Every page left open** in a browser is loaded again.
+
+Going back to 0.8 takes the commands and the plugins back with the image, and no release promises that a console of 0.8 runs on the database a console of 0.9 migrated: it goes back to the backup.
+The changelog's entry of 0.9.0 says the same steps, for whoever reads nothing else.
 
 ## What was kept for a version before
 

@@ -16,7 +16,7 @@
 
 > **Status: beta.**
 > Organizations run their work on the console today, people and agent accounts on one board, and what this page describes is built unless it says otherwise.
-> From 0.9.0 a release breaks nothing its users rely on: [what a release keeps](docs/specs/stability.md) says what that covers, and how something is changed with a release's notice.
+> From 0.9.0 nothing its users rely on goes without notice, a line of versions ahead, except where a security fault or somebody outside forces it: [what a release keeps](docs/specs/stability.md) says what that covers.
 > [docs/roadmap.md](docs/roadmap.md) says what exists and what is next, and [SUPPORT.md](SUPPORT.md) where to ask.
 
 Give an AI agent a seat on your team.

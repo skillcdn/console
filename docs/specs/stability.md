@@ -7,7 +7,7 @@
 The console is in beta.
 To whoever works a board with the command, runs an agent account, writes a plugin, calls the API or runs an installation, that means three things:
 
-1. Moving to the next release breaks nothing they use.
+1. Moving to the next release breaks nothing they use, but for what a line's first release takes away as announced, and [what cannot wait](#changing-something-covered).
 2. What is going to change is said a release ahead, and the way it was keeps working meanwhile.
 3. An installation that moved to a release can move back to the one it ran before.
 
@@ -53,6 +53,8 @@ Of [the runner](runner.md), so that an account set up on a release is run by the
 
 - The keys of an agent account's settings and of a desk's `runner.json`, and the words each takes ([the settings](runner/settings.md), [runner.json](runner/runner-json.md)), and the modules those keys name: the drivers, the wake sources and the services the package ships.
   A new key that may be left out and a new module are additions.
+  Two drivers stand outside this in 0.9, `codex-cloud` and `claude-cloud`, which are new: what `cloud`, the setting they alone read, takes under each of its keys, how they call the product and what they record may change in any release.
+  Their names are kept, and the names of those keys.
 - What a runner left on its machine is where the next release goes on from: the sign-in, the desk with its files, its state and what it had not sent yet.
 - The service a setup wrote keeps starting the runner across an update ([ADR-0101](../adr/runner.md)), with what it was written to set, `CONSOLE_RUNNER_KEEPER` among it.
 - The names of the console's own skills, which a desk's instructions and the help name.
@@ -99,6 +101,7 @@ A plugin in the image is its author's: whether the plugin of before reads what a
 
 From 0.9.0 a command and a console go together where their lines are the same or next to each other ([versions](versions.md#the-line-and-the-floors)).
 So the console of an installation moves to the next line, and back, while the commands on its people's and its agent accounts' machines stay where they are, and each of those follows when it does.
+A major is a boundary: a console of 1.0 takes no command of 0.x and a command of 1.0 works with no console of 0.x, so that move is made in one sitting, as the one to 0.9.0 is.
 Through the patches of a line a command that the console answered is answered by the next release, and a command goes on working with the consoles it worked with.
 A line's first release may ask for a newer command of the line before, no newer than the release that announced what the line takes away; a command older than that is refused with the line that updates it, and a runner that installs its own updates does.
 
@@ -113,13 +116,12 @@ Something covered is taken away, renamed or given another meaning in three steps
 3. **A line's first release takes it away**, the next one at the earliest.
    Its changelog entry begins with `Breaking:` and says what to do.
 
-Three things come sooner than that.
+Two things come sooner than that.
 
 - **The mend of a fault** through which someone could read or do what was not theirs to, or could keep an installation from serving, is released at once, in a patch where that is the next release.
   Its changelog entry begins with `Security:` and says what is different for someone who relied on how it was.
 - **What is forced from outside**: a git host, a messenger or an agent's product that ends what the console used of it.
   It is announced as soon as it is known, and the entry of the release that follows it begins with `Forced:`.
-- **What a page marks as experimental** is not covered until the mark is gone.
 
 ## What is not covered
 
@@ -139,7 +141,7 @@ Three things come sooner than that.
 ## How it is held
 
 - **The names** a program, an agent account, a plugin and an operator go by are written down, one a line, in `surface/` of the workspace that declares them.
-  `packages/console/surface/` holds the commands with their forms, options and exit codes, the keys of each answer of `--json` the command puts together, the variables the command and the runner read, the keys of `runner.json` with the modules and the skills;
+  `packages/console/surface/` holds the commands with their forms, options and exit codes, the keys of each answer of `--json` the command puts together, the variables the command and the runner read, an agent account's settings and the keys of `runner.json`, with the modules and the skills;
   and of a plugin the manifest, the capabilities, the members of `ctx`, the bridge and the refusals, with every name the entry points for `/api` and `/plugin` export.
   `apps/console/surface/` holds the routes of the API with what each reads of its query, the refusals each with its status, where a provider sends a person back to,
   and of the image the roles with their words, the exit codes, the variables and the settings it starts with.
@@ -153,6 +155,7 @@ Three things come sooner than that.
   0.9.0 is the first release so written down: before it there is none to hold anything to, and nothing is refused.
 - **What passes over the REST API** is every schema of the package, held to a snapshot both ways: what a side of an earlier release could no longer read or send fails `pnpm check` ([versions](versions.md#the-contract-held-to-a-snapshot)).
   So does what a request may say now and a console of an earlier release refuses, unless it is written down that only a console that takes it is sent it.
+  What `cloud` takes, of the two new drivers, is left out of both.
   The step that versions a release takes the snapshot, and it is taken by hand only beside a changeset that begins `Breaking:`, `Security:` or `Forced:`.
 - **The steps above** are held by `pnpm check` ([ADR-0341](../adr/repository.md)): a changeset that begins `Breaking:` is refused in a patch, and a line begins only in the change that adopts SkillCDN's next one, none skipped.
   From the release after 0.9.0 on such an entry names the release that announced it (`Announced in 0.9.4.`), one of the line before under which the changelog holds an entry that begins `Deprecated:`.
@@ -167,13 +170,22 @@ Three things come sooner than that.
   `pnpm check` runs `install.sh` between invented releases: `--update` takes the newest release of the line the installation is on, and neither a newer line nor a release before the one that runs is taken unless it is named ([ADR-0345](../adr/deploy.md)).
 - **A release is published** only from a commit whose checks passed: the release workflow waits for them before it packs ([ADR-0343](../adr/deploy.md)).
 
-What no check reads, a person does.
-A record holds a name, not what the name means: that an option still does what it did is held by the tests of the thing and by whoever reviews the change.
-A mark is found, not what it speaks of: that a `Breaking:` entry is about the line that went, and that its announcement was about the same thing, is read by whoever reviews the release.
+What no check reads, whoever reviews the change does:
+
+- **What a name means.**
+  A record holds that an option is there; that it still does what it did is held by the tests of the thing, where they say it.
+- **What a mark speaks of.**
+  That a `Breaking:` entry is about the line that went, and that its announcement was about the same thing, no check can tell.
+- **What a schema refuses by a function of its own**, two fields that exclude each other say: no record and no snapshot holds it, only the tests of that schema.
+- **What a newer command says to an older console.**
+  That it sends a new word of a request only to a console that takes it is a sentence somebody wrote; of a new word in a query there is not even that.
+- **What an earlier release left on a machine**: the command's files, a runner's state, the service a setup wrote.
+  The tests write them as the code does now, and in the older forms somebody wrote down; no file that a release wrote is kept to be read again.
+- **A page's address** that a specification or a skill sends a person to: nothing fails where a page moves and its old address leads nowhere.
 
 ## Where it is said, and where to ask
 
-- **What changed** in a release, for the package and the image alike, is in [the changelog](https://github.com/skillcdn/console/blob/main/packages/console/CHANGELOG.md), which the package carries, newest first: every entry that takes something away begins with `Breaking:`, and every announcement of one with `Deprecated:`.
+- **What changed** in a release, for the package and the image alike, is in [the changelog](https://github.com/skillcdn/console/blob/main/packages/console/CHANGELOG.md), which the package carries, newest first: every entry that takes something away begins with `Breaking:`, or with `Security:` or `Forced:` where it could not wait, and every announcement of one with `Deprecated:`.
 - **Fixes** go into the newest release, and an installation gets them by moving to it.
   No older release is mended.
 - **A question** about using the console is asked in the help channels of [the community's chat](https://discord.gg/uJ5BQ89pqD) or by mail to [hi@skillcdn.ai](mailto:hi@skillcdn.ai), in English or in Korean.

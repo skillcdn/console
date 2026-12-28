@@ -54,7 +54,7 @@ Spec: [versions.md](../specs/versions.md), "The contract, held to a snapshot".
 
 ## ADR-0340: The names a release keeps are recorded a line each, and a test holds each record to the code
 
-What a program, an agent account, a plugin and an operator go by is written down in `surface/` of the workspace that declares it, one name a line: the command's words, forms, options and exit codes, the keys of what `--json` prints where the command composes it, the variables it reads, the keys of `runner.json` with the modules and the skills,
+What a program, an agent account, a plugin and an operator go by is written down in `surface/` of the workspace that declares it, one name a line: the command's words, forms, options and exit codes, the keys of what `--json` prints where the command composes it, the variables it reads, an account's settings and the keys of `runner.json`, with the modules and the skills,
 the manifest, the capabilities, `ctx`, the bridge and the refusals of a plugin, the names `/api` and `/plugin` export, the routes with what each reads of its query, the refusals each with its status, and the roles, exit codes, variables and least settings of the image; beside a key, the words it takes and its bounds.
 A test prints each record from what the code declares, a schema, the dispatch, the usage lines of the help, a registry, the router, and fails on a difference; a plain run writes nothing, and `pnpm surface:write` writes the records again.
 A test holds each form's options to its own usage line, and the compiler each composed answer to one table of keys; a route reads the query it declared where it is registered, and a refusal's status is its code's.
