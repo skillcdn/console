@@ -212,6 +212,9 @@ function sessionOf(
     readonly holdMs: readonly number[];
     readonly holdAtMostMs: number;
     readonly overMs: number;
+    /** The clock the session waits by: the machine's, or a test's. */
+    readonly now: () => number;
+    readonly wait: (ms: number) => Promise<"timeout">;
     readonly openMs: number;
   },
   options: StartOptions,
@@ -342,7 +345,7 @@ function sessionOf(
   /** Ends a call: asked first, and by force where it has not ended a while after. */
   const endCall = async (mine: Child): Promise<void> => {
     mine.kill("SIGTERM");
-    if ((await Promise.race([mine.exited, wait(END_MS)])) === "timeout") {
+    if ((await Promise.race([mine.exited, host.wait(END_MS)])) === "timeout") {
       mine.kill("SIGKILL");
     }
   };
@@ -614,7 +617,7 @@ function sessionOf(
       }
     };
     giveUp = abandon;
-    void Promise.race([mine.exited, wait(host.openMs)]).then((how) => {
+    void Promise.race([mine.exited, host.wait(host.openMs)]).then((how) => {
       if (how === "timeout") {
         abandon(
           "The call named no conversation in the time a call is given for it, and was ended: nothing was sent.",
@@ -632,7 +635,7 @@ function sessionOf(
           // The turn is over, and the call with it: one that stays is ended, so that the
           // next message is not kept waiting behind it.
           leaving = true;
-          void Promise.race([mine.exited, wait(host.overMs)]).then((how) => {
+          void Promise.race([mine.exited, host.wait(host.overMs)]).then((how) => {
             if (how === "timeout") {
               void endCall(mine);
             }
@@ -764,7 +767,7 @@ function sessionOf(
   /** A wait that the session's stop ends at once. */
   const pause = async (ms: number): Promise<void> => {
     await Promise.race([
-      wait(ms),
+      host.wait(ms),
       new Promise<void>((resolve) => {
         wake = resolve;
       }),
@@ -781,7 +784,7 @@ function sessionOf(
     try {
       while (!over && !stopping && waiting.length > 0) {
         let messages = waiting.splice(0);
-        const since = Date.now();
+        const since = host.now();
         goesOnSaid = false;
         for (let tries = 0; ; tries += 1) {
           let outcome = await call(messages);
@@ -803,7 +806,7 @@ function sessionOf(
               ),
             );
           }
-          if (Date.now() - since >= host.holdAtMostMs) {
+          if (host.now() - since >= host.holdAtMostMs) {
             cannot(
               errorLine(
                 "turn_refused",
@@ -953,6 +956,8 @@ export function createCodexCloudDriver(host: DriverHost): Driver {
           holdAtMostMs: host.timing?.holdAtMostMs ?? HOLD_AT_MOST_MS,
           overMs: host.timing?.overMs ?? OVER_MS,
           openMs: host.timing?.openMs ?? OPEN_MS,
+          now: host.clock?.now ?? Date.now,
+          wait: host.clock?.wait ?? wait,
         },
         options,
       );

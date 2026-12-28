@@ -6,6 +6,7 @@ import type { FetchLike } from "../client.js";
 import { matchRoute } from "../router.js";
 import { linesOf } from "../runner/lines.js";
 import { claudeCloud } from "../runner/testing/claude-cloud.js";
+import { codexCloud } from "../runner/testing/codex-cloud.js";
 import { idOf } from "../testing/fixtures.js";
 import { type CliIo, deskGit, EXIT, keepRunning, oneInstall, runCli } from "./cli.js";
 import type { RunnerHost } from "./runner-host.js";
@@ -1316,6 +1317,99 @@ describe("the runner on the command line (ADR-0085)", () => {
     expect(calls()[0]?.env).toEqual({});
     expect(calls()[0]?.input).toContain("Deploy it.");
     await expect.poll(() => there.messages.length).toBe(1);
+    stop.resolve();
+    await run;
+    expect(folders).toEqual(["made", "removed"]);
+  });
+
+  it("hands such a driver the environment the desk's runner.json names, beside that folder (ADR-0382)", async () => {
+    const world = codexCloud({ environments: ["env-desk-1"], exists: () => true });
+    const tell = {
+      number: 5,
+      kind: "tell",
+      by: PERSON,
+      agent: null,
+      plugin: null,
+      source: "person",
+      key: null,
+      text: "Deploy it.",
+      set: null,
+      attachments: [],
+      at: WHEN,
+    };
+    const { cli } = fakeConsole(
+      {
+        "GET /api/v1/me": { body: MIRA },
+        "GET /api/v1/agents/me/secrets": { body: { items: [] } },
+        "GET /api/v1/agents/me/listens": NO_LISTENS,
+        "GET /api/v1/agents/me/signals/stream?after=4": {
+          file: new TextEncoder().encode(`event: signal\ndata: ${JSON.stringify(tell)}\n\n`),
+        },
+        "PUT /api/v1/agents/me/runner": {
+          body: {
+            latest: 5,
+            delivered: 4,
+            settings: { model: null, effort: null },
+            state: "running",
+            listens: 0,
+          },
+        },
+        "POST /api/v1/agents/me/sessions": {
+          body: {
+            id: idOf(42),
+            month: "2026-12",
+            startedAt: WHEN,
+            endedAt: null,
+            ended: null,
+            product: { driver: "codex-cloud", name: "Codex", version: null, tried: true },
+            model: null,
+            effort: null,
+            resumed: false,
+            machine: { name: "mac-mini", os: "Darwin 24.1.0", user: "mira" },
+            events: 0,
+            lastEventAt: null,
+            away: false,
+            older: null,
+          },
+        },
+      },
+      // What the runner writes of the session is not this test's.
+      { unlisted: true },
+    );
+    const stop = Promise.withResolvers<void>();
+    const folders: string[] = [];
+    const run = cli("runner", {
+      hostname: "mac-mini",
+      now: () => Date.now(),
+      sleep: () => wait(20),
+      runner: host({
+        spawn: world.spawn,
+        untilStopped: () => stop.promise,
+        readText: async (path) =>
+          path === "runner.json"
+            ? JSON.stringify({ driver: "codex-cloud", cloud: { environment: "env-desk-1" } })
+            : undefined,
+        scratch: async () => {
+          folders.push("made");
+          return {
+            path: "/tmp/console-runner-a2",
+            write: async (name) => `/tmp/console-runner-a2/${name}`,
+            remove: async () => {
+              folders.push("removed");
+            },
+          };
+        },
+      }),
+    });
+    const calls = () => world.calls.filter((call) => call.args[0] === "exec");
+    await expect.poll(() => calls().length, { timeout: 5000 }).toBe(1);
+    // The environment is two words of the command line, and the call runs in the driver's own
+    // folder, never in the desk, with no variable handed to it.
+    expect(calls()[0]?.args.slice(0, 4)).toEqual(["exec", "--cloud", "--env", "env-desk-1"]);
+    expect(calls()[0]?.cwd).toBe("/tmp/console-runner-a2");
+    expect(calls()[0]?.env).toEqual({});
+    expect(calls()[0]?.input).toContain("Deploy it.");
+    await expect.poll(() => [...world.threads.values()][0]?.turns.length).toBe(1);
     stop.resolve();
     await run;
     expect(folders).toEqual(["made", "removed"]);

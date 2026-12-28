@@ -94,6 +94,13 @@ export interface DriverHost {
   readonly cloud?: RunnerCloud | undefined;
   /** The ids a driver writes its messages under, where a test wants to know them; random otherwise. */
   readonly uuid?: (() => string) | undefined;
+  /**
+   * The clock a driver waits by, for a test that holds the driver's own durations: the moment
+   * in milliseconds, and a wait of so many. Left out, the machine's.
+   */
+  readonly clock?:
+    | { readonly now: () => number; readonly wait: (ms: number) => Promise<"timeout"> }
+    | undefined;
   /** The durations a driver waits, for a test to shorten. */
   readonly timing?:
     | {

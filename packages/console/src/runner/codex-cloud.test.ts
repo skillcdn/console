@@ -855,6 +855,160 @@ describe("the codex-cloud driver", () => {
     });
   });
 
+  // The driver's own waits, held by a clock the test moves: every other test here shortens
+  // them, and would pass whatever the driver waited by itself.
+  describe("the times of the driver's own", () => {
+    /** Lets what a wait's end began run to where it waits again: nothing here waits on the machine's clock. */
+    const settle = async (): Promise<void> => {
+      for (let turn = 0; turn < 3; turn += 1) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    };
+    /** A clock that stands until the test moves it, with every wait asked of it. */
+    const clockOf = () => {
+      let at = 0;
+      const waits: {
+        readonly ms: number;
+        readonly until: number;
+        end: (() => void) | undefined;
+      }[] = [];
+      return {
+        now: () => at,
+        wait: (ms: number) =>
+          new Promise<"timeout">((resolve) => {
+            waits.push({ ms, until: at + ms, end: () => resolve("timeout") });
+          }),
+        /** How long each wait asked was, in the order they were asked. */
+        asked: () => waits.map((one) => one.ms),
+        /** So much time passes: each wait that ends in it ends at its own moment, the earliest first. */
+        pass: async (ms: number): Promise<void> => {
+          const end = at + ms;
+          for (;;) {
+            const [next] = waits
+              .filter((one) => one.end !== undefined && one.until <= end)
+              .sort((one, other) => one.until - other.until);
+            if (next === undefined) {
+              break;
+            }
+            at = Math.max(at, next.until);
+            next.end?.();
+            next.end = undefined;
+            await settle();
+          }
+          at = end;
+          await settle();
+        },
+      };
+    };
+    /** The time a call is given to name its thread, which every call asks a wait of. */
+    const OPEN = 600_000;
+
+    it("tries a message that is held again after five seconds, ten, twenty, then every minute, and gives it back after two hours", async () => {
+      const clock = clockOf();
+      const world = codexCloud();
+      const kept = world.thread({ active: true });
+      const { session, calls, count, lines } = started({
+        on: world,
+        host: { timing: undefined, clock },
+        start: { resume: kept.id },
+      });
+      const holds = (): number[] => clock.asked().filter((ms) => ms !== OPEN);
+      await session.send(message("One."));
+      await settle();
+      expect(calls()).toHaveLength(1);
+      expect(holds()).toEqual([5_000]);
+      await clock.pass(4_999);
+      expect(calls()).toHaveLength(1);
+      await clock.pass(1);
+      expect(calls()).toHaveLength(2);
+      await clock.pass(10_000);
+      expect(calls()).toHaveLength(3);
+      await clock.pass(20_000);
+      expect(calls()).toHaveLength(4);
+      await clock.pass(60_000);
+      expect(calls()).toHaveLength(5);
+      await clock.pass(60_000);
+      expect(calls()).toHaveLength(6);
+      expect(holds()).toEqual([5_000, 10_000, 20_000, 60_000, 60_000, 60_000]);
+      // Held to the last moment of two hours, a try a minute: the try after it gives it back.
+      await clock.pass(2 * 3_600_000 - clock.now() - 1);
+      expect(count("cannot_go_on")).toBe(0);
+      expect(lines()).toEqual(["turn_waits"]);
+      expect(new Set(holds().slice(3))).toEqual(new Set([60_000]));
+      await clock.pass(60_000);
+      expect(lines()).toEqual(["turn_waits", "turn_refused"]);
+      expect(count("cannot_go_on")).toBe(1);
+      expect(kept.turns).toEqual([]);
+    });
+
+    it("gives a call ten seconds to end by itself once its turn is over, asks it to end, and ends it by force two seconds after", async () => {
+      const clock = clockOf();
+      const world = codexCloud({ environments: [ENVIRONMENT] });
+      const asked: string[] = [];
+      const { session, count } = started({
+        on: world,
+        host: {
+          timing: undefined,
+          clock,
+          // A program that stays whatever it is asked: what ends it by force alone ends it.
+          spawn: (command, args, options) => {
+            const child = world.spawn(command, args, options);
+            return {
+              ...child,
+              kill: (signal) => {
+                asked.push(signal);
+                if (signal === "SIGKILL") {
+                  child.kill(signal);
+                }
+              },
+            };
+          },
+        },
+      });
+      world.next({ stays: true });
+      await session.send(message("One."));
+      await settle();
+      expect(clock.asked().filter((ms) => ms !== OPEN)).toEqual([10_000]);
+      await clock.pass(9_999);
+      expect(asked).toEqual([]);
+      await clock.pass(1);
+      expect(asked).toEqual(["SIGTERM"]);
+      expect(clock.asked().filter((ms) => ms !== OPEN)).toEqual([10_000, 2_000]);
+      await clock.pass(1_999);
+      expect(asked).toEqual(["SIGTERM"]);
+      expect(count("turn_completed")).toBe(0);
+      await clock.pass(1);
+      expect(asked).toEqual(["SIGTERM", "SIGKILL"]);
+      expect(count("turn_completed")).toBe(1);
+    });
+
+    it("gives a call ten minutes to name its thread, and ends it then", async () => {
+      const clock = clockOf();
+      const world = codexCloud({ environments: [ENVIRONMENT] });
+      const { session, calls, lines, count } = started({
+        on: world,
+        host: {
+          timing: undefined,
+          clock,
+          // A call of a turn that prints nothing and does not end.
+          spawn: (command, args, options) => {
+            const child = world.spawn(command, args, options);
+            return args[0] === "exec" ? { ...child, end: () => undefined } : child;
+          },
+        },
+      });
+      await session.send(message("One."));
+      await settle();
+      expect(clock.asked()).toEqual([OPEN]);
+      await clock.pass(OPEN - 1);
+      expect(calls()[0]?.child.killed).toEqual([]);
+      await clock.pass(1);
+      expect(calls()[0]?.child.killed).toEqual(["SIGTERM"]);
+      expect(lines()).toEqual(["turn_refused"]);
+      expect(count("cannot_go_on")).toBe(1);
+    });
+  });
+
   describe("a call that names no thread", () => {
     /** The stand-in's command, which never answers a call of a turn: it prints nothing and does not end. */
     const silent = (world: World): DriverHost["spawn"] => {
