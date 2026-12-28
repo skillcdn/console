@@ -70,7 +70,7 @@ A variable that is set to an empty value counts as unset; a value that does not 
 | `WORKSPACE_HOST_PATTERN`, `WORKSPACE_CONNECTION_LIMIT` | `admin` | no | no | Read only with `CONTROL_DATABASE_URL`: the host a new workspace is given where none is said, `{label}` standing for its short name (`{label}.console.example.com`), and how many connections a workspace's database user may hold at once, default `20`. The limit reaches a workspace when it is made; `admin workspace check` says, as a thing to know, one that holds another. |
 | `WORKSPACE_POOL_MAX`, `WORKSPACE_IDLE_SECONDS`, `WORKSPACES_AWAKE_AT_MOST` | `api`; the last `worker` too | no | no | Read only with `CONTROL_DATABASE_URL`: what one process keeps of the workspaces it serves ([Several workspaces](#several-workspaces)). Defaults `4` connections a workspace, `300` seconds unused before its connections are closed, `100` workspaces kept at once, which is also how many at once a process runs the worker's jobs of. |
 | `WORKSPACE_NAME` | `api`, `worker` | no | no | What the board is called, on its pages and wherever the console names itself. Conventionally the organization or the person it is for, then Console, as `SkillCDN Console` is named: `Acme Console`, `Jin Console`. Up to 100 characters, one line. Default `Console`. The workspace row is made at boot by whichever role comes first and renamed from here. |
-| `WORKER_IN_PROCESS` | `api` | no | no | Default `false`. `true` makes the `api` role carry the worker's work itself, for an install with one container and no `worker`; the plugins' hooks and jobs then run in the `api` role's plugin hosts, else in hosts the `worker` role spawns of its own, which needs `PLUGINS_DIR` set for it as well. |
+| `WORKER_IN_PROCESS` | `api` | no | no | Default `false`. `true` makes the `api` role carry the worker's work itself, for an install with one container and no `worker`; the plugins' hooks and jobs then run in the `api` role's plugin hosts, else in hosts the `worker` role spawns of its own, which needs `PLUGINS_DIR` set for it as well. With `CONTROL_DATABASE_URL` it is the work of every workspace ([Several workspaces](#several-workspaces)). |
 | `TASK_ARCHIVE_AFTER_DAYS` | `worker` (`api` with `WORKER_IN_PROCESS`) | no | no | Default `30`. How many days after a task was done or dropped, and last touched, the console puts it away ([ADR-0029](../docs/adr/board.md)): out of the board and the lists, open by its number. `0` never puts a task away. |
 | `RUN_ENDED_AFTER_HOURS` | `worker` (`api` with `WORKER_IN_PROCESS`) | no | no | Default `12`. How many hours a run goes unheard, and not waiting for an answer, before the console ends it as abandoned ([ADR-0041](../docs/adr/runs-and-reviews.md)), so that an agent closed with its terminal leaves no run open for ever. `0` never ends a run. |
 | `TRANSCRIPT_PUT_AWAY_AFTER_DAYS` | `worker` (`api` with `WORKER_IN_PROCESS`) | no | no | Default `30`. How many days after the last session of a month of the transcript ended, and the month itself, the console puts the month away ([ADR-0230](../docs/adr/transcript-and-usage.md); [The transcript of a month that is past](#the-transcript-of-a-month-that-is-past)): its partitions detached and kept in the database. |
@@ -692,7 +692,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   Mend what the line says and run `migrate` again: it goes on with what is left, and does nothing where nothing is.
   A workspace half made is not migrated, and is said as a warning; `admin workspace new` with its name finishes it.
   `migrate reseal` reads what the control database keeps sealed when `AUTH_SECRET` is rotated ([Rotating the secret](#rotating-the-secret)).
-- **`worker`** does the worker's work for every workspace, from one process or several.
+- **`worker`** does the worker's work for every workspace, from one process or several; with `WORKER_IN_PROCESS=true` the `api` does it itself, as here, from when it is ready.
   A workspace that was used in the last ten minutes is awake: its jobs run by their own timers, as one console's do, and start at once when it is used again.
   A quiet one holds no connection: every five minutes each quiet workspace gets one pass of every job, four at a time, and its pool is closed after it.
   A process runs the jobs of `WORKSPACES_AWAKE_AT_MOST` workspaces at once: one that wakes past that takes no other's place, and gets the quiet ones' pass until there is room, which is said with every such pass as a warning (`passedOver` says how many).
@@ -718,7 +718,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   A name that is no workspace's, and a workspace being made, is answered `404`; one that cannot be served, `503` with `Retry-After`, and why is in the log by the workspace's id.
 - **What a process keeps of a workspace** is opened when someone asks something of it and closed `WORKSPACE_IDLE_SECONDS` after the last request or open stream: `WORKSPACE_POOL_MAX` connections to its database and one that listens.
   A process keeps `WORKSPACES_AWAKE_AT_MOST` workspaces open at once, and closes the one unused the longest for another.
-  A process that does the worker's work holds up to four connections to the database of each workspace whose jobs it runs.
+  A process that does the worker's work holds up to four connections to the database of each workspace whose jobs it runs, and an `api` that does it (`WORKER_IN_PROCESS`) holds them beside those it serves with.
   Every process of the deployment holds its own: what all of them may hold at one workspace's database, `WORKSPACE_POOL_MAX` plus one for each `api` and four for each that does the worker's work, stays under `WORKSPACE_CONNECTION_LIMIT`, and the workspaces in use at once times that, under what the server takes.
 - **The probes** `/healthz` and `/readyz` are answered at any host and open no workspace.
   The `api` listens before the control database answers, and is ready once it has read which workspaces there are, which needs `migrate` to have run; from then on it serves who is signed in while the control database is away.
@@ -731,7 +731,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   The command signs in at a workspace's own origin, as at one console.
   A suspended workspace still lets in whoever has signed in to it before: they read it, and nothing in it is changed, what it says of them included.
   Nobody signs in to it for the first time while it is suspended, listed or not, and the page says so.
-- **Not with it:** `ADMINS`, the organization's app at the git host (`GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_ORG`), `GOOGLE_WORKSPACE_DOMAIN` and `PLUGINS_DIR` stop the process at boot, and `WORKER_IN_PROCESS=true` stops the `api`.
+- **Not with it:** `ADMINS`, the organization's app at the git host (`GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_ORG`), `GOOGLE_WORKSPACE_DOMAIN` and `PLUGINS_DIR` stop the process at boot.
   Who is in a workspace is listed in it, so that no setting of the deployment lets anyone into all of them, and no plugin runs there yet.
 - **A workspace's own secret** seals what its database keeps, and is rotated by itself, `AUTH_SECRET` staying as it is, in three steps and in this order.
   `admin workspace rotate <slug>` turns it: a new secret is drawn, and the one it had is kept beside it, so that every value still opens.
@@ -761,7 +761,7 @@ Run each of these with the settings the `api` runs with: the secret that seals w
     Both end with `1` as well where they refuse the workspace named, which is one line on the standard error and none of those in the log.
     Where the control database or the workspace's own does not answer, both end with `70`: a server that was away is never told as a transcript that does not hold.
   - `admin` ends with `1` where the control database does not answer or is behind the image's schema, as one console's does over its database; `admin workspace rotate <slug> --forget` with `70` where the workspace's own does not answer.
-  - `api` ends with `78` where `PUBLIC_URL` names an address in numbers, or `WORKER_IN_PROCESS` is `true`.
+  - `api` ends with `78` where `PUBLIC_URL` names an address in numbers.
     A control database that does not answer, or is behind the image's schema, ends it neither at its start nor later: it listens and answers the probes, and is ready once it has read which workspaces there are.
   - `worker` ends with `70` where, at its start, the control database does not answer or is behind the image's schema: start it again once `migrate` has run.
     Once it runs it stays, and goes on with the workspaces it read while the control database is away.
@@ -780,7 +780,8 @@ Run each of these with the settings the `api` runs with: the secret that seals w
   Over a control database, `migrate` logs `control migrations applied`, then `the control database is closed to every role but its own`, or as a warning what its owner runs where it is not;
   then `workspace migrated` or, as an error, `workspace left behind` for each workspace (`slug`); and at its end `workspaces migrated` or, as an error, `workspaces left behind`, each with the schema it brings them to (`target`), how many it brought there (`migrated`) and those it could not (`behind`).
   An image older than the one that rolled out last logs, in place of all that follows the control database's lines, the one warning `the deployment's workspaces are at a later image's schema: this image migrates none of them and writes nothing`.
-  `migrate reseal --workspace` logs `sealed again` and `verify --workspace` logs `transcript verified`, each with the workspace's `slug`; `worker` logs `worker running over the workspaces`.
+  `migrate reseal --workspace` logs `sealed again` and `verify --workspace` logs `transcript verified`, each with the workspace's `slug`; `worker` logs `worker running over the workspaces`;
+  `api` logs `api listening for the workspaces of the deployment`, whose `worker` says whether it does the worker's work too, and then the `worker`'s line where it does.
 
 ## Verifying a release
 

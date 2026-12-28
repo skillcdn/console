@@ -16,6 +16,11 @@ import { createFrontDoor, type FrontDoorOptions } from "./front-door.js";
 import { frontDoorHostOf } from "./host.js";
 import { openRegistry, type RegistryOptions, type WorkspaceRegistry } from "./registry.js";
 import { createUnits, type UnitsOptions, WorkspaceUnserved } from "./units.js";
+import {
+  startWorkspacesWorker,
+  type WorkspacesWorker,
+  type WorkspacesWorkerOptions,
+} from "./worker.js";
 
 // The `api` role of a deployment that holds several workspaces (ADR-0360, ADR-0361): one HTTP
 // server for all of them, routed by host, over the registry in memory and a unit for each
@@ -39,6 +44,13 @@ export interface WorkspacesApiOptions {
     | undefined;
   readonly units?:
     | Pick<UnitsOptions, "clock" | "sweepEveryMs" | "failedForMs" | "build">
+    | undefined;
+  /** The times of the worker's work, where this process carries it (`WORKER_IN_PROCESS`), which a test shortens. */
+  readonly worker?:
+    | Pick<
+        WorkspacesWorkerOptions,
+        "clock" | "build" | "awakeForMs" | "lookEveryMs" | "quietPassEveryMs" | "tryAgainAfterMs"
+      >
     | undefined;
   readonly openAgainAfterMs?: number | undefined;
 }
@@ -69,11 +81,6 @@ export async function runWorkspacesApi(
   logger: Logger,
   options: WorkspacesApiOptions = {},
 ): Promise<void> {
-  if (config.worker.inProcess) {
-    throw new ConfigError([
-      "WORKER_IN_PROCESS: not read with CONTROL_DATABASE_URL in this build: the api role serves the workspaces and carries no worker's job for them",
-    ]);
-  }
   const host = frontHostOf(config);
   // What the entry point listened for before this module was loaded (stop.ts), as a console's
   // api is handed it: a signal that comes while the role still starts ends it once it has
@@ -95,6 +102,8 @@ export async function runWorkspacesApi(
   // One thread of previews for every unit (ADR-0287), started by the first picture drawn.
   const previews = new Previews({ worker: PREVIEW_WORKER, logger });
   let registry: WorkspaceRegistry | undefined;
+  /** The worker's work, where this process carries it: over the same registry, from when that is read. */
+  let worker: WorkspacesWorker | undefined;
   // Where people sign in (ADR-0362): the deployment's own origin runs the provider's flow for
   // every workspace, and each unit is handed the reading of its own tickets and of no other's.
   // It knows the workspaces the registry has in memory, so none until that is read.
@@ -180,7 +189,21 @@ export async function runWorkspacesApi(
       await sleep(openAgainAfterMs, undefined, { signal: stopping.signal }).catch(() => undefined);
     }
   };
-  const opening = open();
+  const opening = open().then(async () => {
+    if (registry === undefined || !config.worker.inProcess) {
+      return;
+    }
+    // Units of its own, beside those that serve: a workspace nobody asks anything of here has
+    // its jobs done too, and one that is used at another process wakes them through the control
+    // database, as it wakes a `worker`'s.
+    worker = await startWorkspacesWorker({
+      config,
+      logger,
+      registry,
+      previews,
+      ...options.worker,
+    });
+  });
 
   const front = createFront({
     host,
@@ -215,6 +238,7 @@ export async function runWorkspacesApi(
     // The port could not be taken: nothing stays open behind a process that did not start.
     stopping.abort();
     await opening;
+    await worker?.close();
     await registry?.close();
     await units.close();
     await previews.close();
@@ -222,7 +246,12 @@ export async function runWorkspacesApi(
     throw error;
   }
   logger.info(
-    { host: config.http.host, port: server.port, front: host },
+    {
+      host: config.http.host,
+      port: server.port,
+      front: host,
+      worker: config.worker.inProcess,
+    },
     "api listening for the workspaces of the deployment",
   );
   options.onListening?.(server.port);
@@ -235,9 +264,12 @@ export async function runWorkspacesApi(
   stopping.abort();
   front.drain();
   units.drain();
+  // The jobs end beside the requests, and not after them: a pass under way is finished, and none
+  // is begun while the last requests are answered.
+  const jobsEnded = opening.then(() => worker?.close());
   await server.close(config.http.shutdownGraceMs);
   await units.close();
-  await opening;
+  await jobsEnded;
   await registry?.close();
   await previews.close();
   await control.close();

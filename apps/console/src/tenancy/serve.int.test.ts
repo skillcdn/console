@@ -695,12 +695,7 @@ describe("a process whose port is taken", () => {
 });
 
 describe("the api role's own settings", () => {
-  it("refuses to carry the worker's jobs, and an origin that is an address", async () => {
-    await expect(
-      serveWorkspaces(deployment.configWith({ ...here, WORKER_IN_PROCESS: "true" })),
-    ).rejects.toThrow(
-      "WORKER_IN_PROCESS: not read with CONTROL_DATABASE_URL in this build: the api role serves the workspaces and carries no worker's job for them",
-    );
+  it("refuse an origin that is an address", async () => {
     await expect(
       serveWorkspaces(deployment.configWith({ ...here, PUBLIC_URL: "https://203.0.113.7" })),
     ).rejects.toThrow(

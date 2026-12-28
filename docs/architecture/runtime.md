@@ -32,7 +32,7 @@ The `api` and the `worker` each hold one worker thread of previews ([ADR-0287](.
 started when a picture's preview is first asked for, with an empty environment, it decodes a PNG or a JPEG with decoders written in JavaScript and draws one preview at a time, its picture weighed by its header first, within fifteen seconds before it is ended and another started, and ends after a minute with nothing to draw;
 what it drew is kept in the process's memory, 32 MiB of it, and never in storage.
 Its heap is bounded (`PREVIEW_HEAP_MB`), and a thread that ends or fails under a picture is that picture's failure: the process goes on.
-A flag (`WORKER_IN_PROCESS`) lets `api` run the worker loop in-process for a single-container install.
+A flag (`WORKER_IN_PROCESS`) lets `api` run the worker loop in-process for a single-container install, over one database or over every workspace of a deployment.
 `GET /healthz` reports liveness and `GET /readyz` readiness (database reachable, schema at the expected version, workspace found).
 On `SIGTERM` the process stops accepting work, drains what is in flight and exits within the grace period.
 The exit codes and the probes are the process contract in [`deploy/README.md`](../../deploy/README.md#process-contract).
@@ -67,6 +67,7 @@ The `worker` builds the worker's unit for each workspace in use and keeps it whi
 and a quiet one gets one pass of every job every five minutes, its pool closed after it, so that the idle workspaces of a deployment hold no connection.
 A process runs the jobs of `WORKSPACES_AWAKE_AT_MOST` workspaces at once and evicts none that is in use: one that wakes past that is passed over with the quiet ones until there is room.
 Before every start and every pass it reads over the workspace's own session what the `api` reads before it serves one (`src/tenancy/unserved.ts`), and runs no job where that does not hold.
+An `api` with `WORKER_IN_PROCESS` does the same work over the registry it routes by, with units of the worker's own beside those that serve.
 The `api` role serves them from one HTTP server, routed by host (`src/tenancy/front.ts`, [ADR-0361](../adr/workspaces.md)): the host is read from `Host`, or from `X-Forwarded-Host` where the peer is one of `TRUSTED_PROXIES`, and from nothing else of the request.
 The origin of `PUBLIC_URL` is the front door, where people sign in; a workspace's host is answered by its unit; any other name, and a workspace being made or taken away, is answered `404` with nothing of a workspace in it.
 A suspended workspace is read: a request that asks for a change, other than signing out, is answered `403 workspace.suspended`, and so is the stream a runner reads its signals from.

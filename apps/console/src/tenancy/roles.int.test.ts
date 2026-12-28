@@ -156,16 +156,16 @@ describe("the roles of a deployment that holds several workspaces", () => {
     });
   });
 
-  it("refuses an api told to carry the worker's jobs, as a setting at fault", async () => {
+  it("refuses an api whose origin is an address, as a setting at fault, before it asks any database", async () => {
     const { logger } = logged();
     const refused = runWorkspacesRole(
-      deployment.configWith({ WORKER_IN_PROCESS: "true" }),
+      deployment.configWith({ PUBLIC_URL: "https://203.0.113.7" }),
       logger,
       "api",
       [],
     );
     await expect(refused).rejects.toBeInstanceOf(ConfigError);
-    await expect(refused).rejects.toThrow("WORKER_IN_PROCESS: not read with CONTROL_DATABASE_URL");
+    await expect(refused).rejects.toThrow("PUBLIC_URL: with CONTROL_DATABASE_URL it is");
     // And made nothing there for it.
     const { rows } = await deployment.admin.query(
       "select count(*)::int as sessions from pg_stat_activity where datname = $1 and application_name in ('console-api', 'console-worker', 'console-listener')",
