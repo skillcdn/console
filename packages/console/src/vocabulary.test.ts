@@ -40,6 +40,9 @@ const ENDS_A_TURN: Readonly<Record<RunnerLine, boolean>> = {
   usage_near: false,
   update_told: false,
   unknown_output: false,
+  // A turn where the product works, which the product goes on with whatever is done here.
+  turn_waits: false,
+  turn_goes_on: false,
   // Where the product, or whoever stopped it, ended one.
   model_refused: true,
   turn_refused: true,
@@ -52,6 +55,8 @@ const ENDS_A_TURN: Readonly<Record<RunnerLine, boolean>> = {
   turn_at_requests: true,
   limit_met: true,
   limit_reached: true,
+  // Nothing says that a turn began with what was sent, and none is waited for (ADR-0384).
+  outcome_unknown: true,
   // The session's own end, which a fact says (`ended`), and a cut, which one says too (`cut`).
   session_ended: false,
   cut: false,

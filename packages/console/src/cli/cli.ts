@@ -100,7 +100,7 @@ import {
 } from "../runner/desk.js";
 import { jobsKeptFile, jobsKeptOf } from "../runner/jobs.js";
 import { keptBy } from "../runner/kept.js";
-import { quotedLines } from "../runner/message.js";
+import { deskName, quotedLines, sizeOf } from "../runner/message.js";
 import { ownRunnerModules } from "../runner/modules.js";
 import { oneTimeCode, oneTimeKeyOf } from "../runner/one-time-code.js";
 import { ownReader } from "../runner/own.js";
@@ -7566,13 +7566,27 @@ const agentSignals = async (args: readonly string[], io: CliIo): Promise<number>
   const { values, positionals } = parse(args, {
     limit: { type: "string" },
     before: { type: "string" },
+    files: { type: "string" },
   });
   const given = theOne(
     positionals,
-    "Say whose: console agent signals <handle|me> [--limit <n>] [--before <number>]",
+    "Say whose: console agent signals <handle|me> [--limit <n>] [--before <number>] [--files <number>]",
   );
   const limit = text(values, "limit");
   const before = text(values, "before");
+  const files = text(values, "files");
+  if (files !== undefined) {
+    if (!(Number.isSafeInteger(Number(files)) && Number(files) >= 1)) {
+      throw misuse(`Not a signal's number: ${files}`);
+    }
+    // The console answers a signal's files to the account they were sent to and to nobody else.
+    if (given !== "me" || limit !== undefined || before !== undefined) {
+      throw misuse(
+        "--files writes the files of one signal of your own: console agent signals me --files <number>",
+      );
+    }
+    return signalFiles(io, await open(io, values), Number(files));
+  }
   if (
     limit !== undefined &&
     !(
@@ -7616,6 +7630,57 @@ const agentSignals = async (args: readonly string[], io: CliIo): Promise<number>
   );
   return EXIT.ok;
 };
+
+/**
+ * The files of one signal of the account's own, written where the command runs (ADR-0381): for
+ * an account whose runner is not on the machine it works on, and so wrote it none. They go
+ * under `work/inbox/<number>/` of that folder, under the names a runner gives them on a desk,
+ * and for the OS account alone to read; a file of that name there is written over, so that a
+ * signal read twice is the same files.
+ */
+async function signalFiles(io: CliIo, session: Session, number: number): Promise<number> {
+  const host = io.runner;
+  if (host === undefined) {
+    throw failed("No file is written here.");
+  }
+  const { items } = await session.client.signals("me", { before: number + 1, limit: 1 });
+  const signal = items.find((item) => item.number === number);
+  if (signal === undefined) {
+    throw failed(`No signal #${number} of yours: console agent signals me`);
+  }
+  const taken = new Set<string>();
+  const written: {
+    id: string;
+    name: string;
+    contentType: string;
+    size: number;
+    path: string;
+  }[] = [];
+  for (const file of signal.attachments) {
+    const read = await session.client.readSignalFile(number, file.id);
+    const name = deskName(file.name, taken);
+    taken.add(name);
+    const path = `work/inbox/${number}/${name}`;
+    try {
+      await host.writePrivate(path, read.bytes);
+    } catch {
+      throw failed(`The file could not be written at ${path}.`);
+    }
+    written.push({
+      id: file.id,
+      name: file.name,
+      contentType: read.contentType,
+      size: read.bytes.byteLength,
+      path,
+    });
+  }
+  answer(io, session, { signal: number, files: written }, () =>
+    written.length === 0
+      ? `Signal #${number} has no file.`
+      : written.map((file) => `${file.path}  ${file.contentType}  ${sizeOf(file.size)}`).join("\n"),
+  );
+  return EXIT.ok;
+}
 
 const AGENT_TURNS_USAGE =
   "Say whose: console agent turns <handle|me> [--since <day>] [--before <moment>] [--limit <n>]";

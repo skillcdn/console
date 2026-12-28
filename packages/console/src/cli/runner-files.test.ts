@@ -111,6 +111,7 @@ const EVERY: Whole<RunnerState> = {
     until: 1_762_791_000_000,
     session: "0199c4d8-0000-7000-8000-0000000000ab",
   },
+  unsure: [5, 6],
 };
 
 describe("what the runner kept between its own restarts, as its file says it", () => {
@@ -182,6 +183,10 @@ describe("what the runner kept between its own restarts, as its file says it", (
       cut: [
         ["yes", undefined],
         [{ since: 9, at: 9, by: "a stranger", times: 1 }, undefined],
+      ],
+      unsure: [
+        ["5", undefined],
+        [["5", -1, 1.5, 6], [6]],
       ],
     };
     for (const [field, values] of Object.entries(spoilt)) {

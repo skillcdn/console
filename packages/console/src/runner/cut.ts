@@ -80,9 +80,14 @@ function ordinal(count: number): string {
   return `${count}${ends ?? "th"}`;
 }
 
-/** What cut it, as a clause: what ended the product or the runner, and that the machine started again where it did since. */
-function causeOf(cut: Pick<Cut, "by" | "booted" | "detail">, moment: Moment): string {
-  const again = `the machine started again${cut.booted === undefined ? "" : ` at ${moment(new Date(cut.booted).toISOString())}`}`;
+/**
+ * What cut it, as a clause: what ended the product or the runner, and that the machine started
+ * again where it did since. `away` says that the agent's product works on another machine
+ * (ADR-0381): the machine named is then the runner's, and what ended is the process that spoke
+ * to the product.
+ */
+function causeOf(cut: Pick<Cut, "by" | "booted" | "detail">, moment: Moment, away = false): string {
+  const again = `the ${away ? "runner's machine" : "machine"} started again${cut.booted === undefined ? "" : ` at ${moment(new Date(cut.booted).toISOString())}`}`;
   if (cut.by === "machine") {
     return again;
   }
@@ -90,7 +95,7 @@ function causeOf(cut: Pick<Cut, "by" | "booted" | "detail">, moment: Moment): st
     stopped: "the runner was ended from outside",
     updated: "the runner ended for an update of its command",
     changed: "the runner ended for a runner.json that changed",
-    product: `the product's process ended ${cut.detail ?? "by itself"}`,
+    product: `${away ? "the process that spoke to your product" : "the product's process"} ended ${cut.detail ?? "by itself"}`,
     lost: "the runner ended, and nothing says why",
   }[cut.by];
   return cut.booted === undefined ? why : `${why}, and ${again}`;
@@ -131,22 +136,39 @@ export function cutWords(
     readonly again: boolean;
     /** Whether the conversation goes on: one that does not holds nothing of what the agent was at. */
     readonly resumed: boolean;
+    /**
+     * Whether the agent's product works on a machine the runner cannot reach (ADR-0381). What
+     * was cut is then the runner's sight of the turn and not the turn, which may have gone on
+     * there to its end; nothing the agent ran is what cut it; and the machine it comes back to
+     * may be another, with the desk's repository alone kept.
+     */
+    readonly away?: boolean | undefined;
   },
 ): string {
   const { moment, named } = options;
+  const away = options.away === true;
+  const since = `You had been at work since ${moment(new Date(cut.since).toISOString())}.`;
   const lines = [
-    `${cut.turn ? "Your turn was cut" : "Your turn was over, and the sub-agents at work in your background were cut"} ${whenOf(cut, moment)}: ${causeOf(cut, moment)}. You had been at work since ${moment(new Date(cut.since).toISOString())}. ${goneOf(cut)} The runner brings you back.`,
+    away
+      ? `Your runner lost sight of your turn ${whenOf(cut, moment)}: ${causeOf(cut, moment, true)}. ${since} The turn itself runs where your product works: it may have gone on there to its end, and what you said or did after that moment is not on your record. The runner brings you back.`
+      : `${cut.turn ? "Your turn was cut" : "Your turn was over, and the sub-agents at work in your background were cut"} ${whenOf(cut, moment)}: ${causeOf(cut, moment)}. ${since} ${goneOf(cut)} The runner brings you back.`,
   ];
   if (cut.times > 1) {
     lines.push(
       `It is the ${ordinal(cut.times)} cut in a row${cut.times > MAX_GOES_ON ? ", after which the runner waits for a message" : ""}: where what you do may be why, do it another way.`,
     );
   }
-  lines.push(
-    `The last ${cut.call === undefined ? "command run" : "thing you ran"} may be what cut it: look whether it has done its work before you run it again.`,
-  );
-  if (cut.call !== undefined) {
-    lines.push(`> ${cut.call}`);
+  if (away) {
+    lines.push(
+      "The machine you work on may be a new one since: count on nothing there but what was pushed to your desk's repository.",
+    );
+  } else {
+    lines.push(
+      `The last ${cut.call === undefined ? "command run" : "thing you ran"} may be what cut it: look whether it has done its work before you run it again.`,
+    );
+    if (cut.call !== undefined) {
+      lines.push(`> ${cut.call}`);
+    }
   }
   lines.push(
     "Look first at what may be half done, a commit, a push, a file, a message you sent, and then go on with what you were doing. Where it was done, nothing is asked of you.",
@@ -171,7 +193,7 @@ export function cutWords(
     options.follow === 0
       ? "Nothing reached you meanwhile."
       : options.again
-        ? `${named.length > 0 ? "The rest of what" : "What"} the turn had been handed and what reached you meanwhile follow, in the order they came.`
+        ? `${named.length > 0 ? "The rest of what" : "What"} the turn had been handed and what reached you meanwhile follow, in the order they came.${away ? " Where this conversation holds one of them above already, it reached you before the cut, and is not asked of you twice." : ""}`
         : "What reached you meanwhile follows, in the order it came.",
   );
   return lines.join("\n");

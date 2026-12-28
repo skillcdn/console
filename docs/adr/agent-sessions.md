@@ -1,6 +1,6 @@
 # Decisions: agent sessions
 
-A runner's session with its product: the signals an agent account is sent and how they reach its product, when a message is recorded and delivered, files sent with a tell, what an account sends itself, what waits for the turn, and the three drivers.
+A runner's session with its product: the signals an agent account is sent and how they reach its product, when a message is recorded and delivered, files sent with a tell, what an account sends itself, what waits for the turn, a product that works elsewhere, and the drivers.
 The runner as a process on a machine, its service, its updates and its `runner.json` are in [runner.md](runner.md); what a session leaves, the transcript and the usage limit, in [transcript-and-usage.md](transcript-and-usage.md).
 What the board wakes an agent account for and what a briefing says are in [decisions-and-notifications.md](decisions-and-notifications.md), a wake from a messenger in [messenger.md](messenger.md), and what an agent is told in [agent-instructions.md](agent-instructions.md).
 How these pages are kept is in [README.md](README.md).
@@ -19,7 +19,7 @@ Spec: [runner/signals.md](../specs/runner/signals.md), "Signals"; [runner/how-a-
 ## ADR-0098, ADR-0131: A message is on the record where the product took it, and a signal is delivered then
 
 What an agent is sent is written on its session's record when the product takes it, which every driver says or a completed turn implies; what a session ends on untaken is written as never read or handed over again, and a `status` says where a turn ends.
-A signal is delivered when the record holds what became of it, never when it is handed over, and `delivered` is one number, the last signal delivered with every one before it: a runner started again is sent the rest, so a message may be handed over twice, and none is let go unrecorded.
+A signal is delivered when the record holds what became of it, never when it is handed over, and `delivered` is one number, the last signal delivered with every one before it: a runner started again is sent the rest, so a message may be handed over twice, and none is let go unrecorded; one of which nothing says whether the product took it is delivered too (ADR-0384).
 An `interrupt` may carry no words, and then stops the turn so that what was sent and not taken is read now.
 An event a sub-agent made names the call that started it, where the product says it, and a text a driver shows a part of is cut after its secrets are out.
 Why: words handed over during a turn are read later, and a record written at the hand-over shows them as read; a signal counted as delivered to a product that never started is sent again by nobody.
@@ -30,7 +30,7 @@ Spec: [runner/signals.md](../specs/runner/signals.md), "Signals"; [runner/how-a-
 
 A `tell` and an `interrupt` carry files of any kind, within `MAX_SIGNAL_ATTACHMENTS` and `MAX_FILE_BYTES` together.
 A picture is one by its bytes, whatever it was called, and is the one kind shown in place; any other file is handed over to save, and never run.
-The runner writes every file of a signal in the agent's desk, under a name made one segment, before the message is handed over, and the message says each on a line of its own under the session's mark: where it is, or that it could not be handed over.
+The runner writes every file of a signal in the agent's desk, under a name made one segment, before the message is handed over, or names with the command that writes it where the agent works (ADR-0381), and the message says each on a line of its own under the session's mark: where it is, or that it could not be handed over.
 A picture is handed to the product as a picture too where the product takes one, as bytes or by its path, and the record says what the product was not shown.
 The runner never opens, unpacks or runs a file, which is the agent's from then on.
 Why: every agent product lets a person hand it a file, and an agent has a place for one, its desk; a picture left out for a product that takes none, with nothing said, is lost to the agent and to whoever sent it.
@@ -79,6 +79,29 @@ Why: a power cut says nothing, and an agent left with a push half done tells nob
 Rejected: waking every agent at every start, a turn each for nothing; the console's record, which is as far as the last events it received; a wake the agent raises before a restart, which no fault announces; no bound, since what the agent runs may be what takes its machine down;
 a file with the runner's process number, which another process has once the machine started again; one name for the socket of every runner of a desk, since of two that start over what a power cut left one clears the other's away.
 Spec: [runner/a-sessions-life.md](../specs/runner/a-sessions-life.md), "A session's life".
+
+## ADR-0381: A driver says that its product works on a machine the runner cannot reach, and the runner writes nothing there
+
+A driver may say `desk: "away"`: its product works on a provider's machine, with the desk's repository checked out there, and the runner speaks to it from its own.
+Under such a driver the runner writes nothing for the product on its own machine and runs nothing for it: no file of a signal, no secret as a variable or a file, no permission mode, no browser, no commit and no push.
+A signal's files are named in the message with the command that writes them where the agent runs it, `console agent signals me --files <number>`, which answers the account's own alone.
+What only someone at the runner's machine could act on is said to people, by the heartbeat and the log, and never to the agent; an agent that was cut is told that its runner lost sight of the turn, and that the machine it comes back to may be a new one.
+The runner reads no driver's name and no account's kind for any of it, and a driver that says nothing is driven as before.
+Why: a file, a variable or a commit on the runner's machine reaches no agent that works elsewhere, and telling an agent to mend a machine it cannot reach costs a turn for nothing.
+Rejected: a second runner for such products, which would be every rule of delivery written twice; a secret handed to the provider's machine by the runner, which then holds a way into it; the files sent inside the message, which fits some kinds and sizes.
+Open: jobs and the machine's load stay the runner's machine's own; whether a hosted runner runs any is the next decision.
+Spec: [runner/a-desk-away.md](../specs/runner/a-desk-away.md), "A desk away".
+
+## ADR-0384: A message of which nothing says whether the product took it is never sent again by the runner
+
+A driver that hands a message over in a call of its own says `outcome_unknown` where it lost the call before the product said that a turn began with the message, and never where the product refused it, which is certain.
+The runner writes the message on the record as what the agent may have read, with a line that says so and ends the turn for whoever reads; it counts its signals delivered and hands them over no second time by itself, at a cool-down, a start that failed or a cut.
+The next message the agent takes opens with one line that names them and the command that reads exactly them, kept by number in the runner's state until the product took a message that said it.
+A word of the runner's own in such a message is owed again, and the runner waits out a cool-down first.
+Why: a signal acted on twice, a deploy, a message sent, costs more than one read late, and of the two only the late read can be put right, by the agent with one command or by whoever sent it, who reads the line.
+Rejected: sending it again, which is at-least-once where the product gives no key to tell a repeat by; letting it go with no word to the agent, which loses it; asking the product whether it holds the message, which no product answers.
+Open: nothing wakes the agent for the line alone, so a signal in doubt waits for the next message; a runner that itself ends between the hand-over and the product's word still sends again (ADR-0131), which an agent that works away is warned of.
+Spec: [runner/a-desk-away.md](../specs/runner/a-desk-away.md), "A message the product may have taken".
 
 ## ADR-0153: The `codex` driver speaks to the product's app server and takes a message in a turn
 

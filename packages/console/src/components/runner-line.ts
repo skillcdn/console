@@ -145,6 +145,9 @@ const SENTENCES: Readonly<
   turn_without_leave: (_, words) => words.turn_without_leave,
   turn_at_length: (_, words) => words.turn_at_length,
   turn_at_requests: (_, words) => words.turn_at_requests,
+  turn_waits: (_, words) => words.turn_waits,
+  turn_goes_on: (facts, words) =>
+    facts.not("seen") ? words.turn_goes_on_unseen : words.turn_goes_on,
   subagent_over: (facts, words) => named(words.subagent_over, facts.word("over")),
   subagent_again: (_, words) => words.subagent_again,
   no_browser: (facts, words) =>
@@ -234,6 +237,10 @@ const SENTENCES: Readonly<
   },
   sent_again: (facts, words) => withAll([facts.word("numbers")], words.sent_again),
   never_taken: (facts, words) => withAll([facts.word("numbers")], words.never_taken),
+  outcome_unknown: (facts, words) => {
+    const numbers = facts.word("numbers");
+    return numbers === undefined ? words.outcome_unknown_own : words.outcome_unknown(numbers);
+  },
   let_go_after_reset: (facts, words) => withAll([facts.word("let_go")], words.let_go_after_reset),
   own_reset_stopped: (facts, words) => withAll([facts.word("let_go")], words.own_reset_stopped),
   own_reset_replaced: (facts, words) =>

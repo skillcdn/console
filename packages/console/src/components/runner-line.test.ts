@@ -97,6 +97,13 @@ const WRITTEN: Readonly<Record<RunnerLine, readonly (readonly [Data, string, str
   turn_without_leave: [[{}, "거절되어"]],
   turn_at_length: [[{}, "쓸 수 있는 양"]],
   turn_at_requests: [[{}, "한 턴에 할 수 있는 요청"]],
+  turn_waits: [
+    [{}, "그 턴이 끝날 때까지 러너가 다시 시도합니다", "tries again until that turn is over"],
+  ],
+  turn_goes_on: [
+    [{}, "여기서는 멈출 수 없습니다", "nothing here stops one"],
+    [{ seen: false }, "여기에 보이지 않습니다", "is missing here"],
+  ],
   subagent_over: [
     [{ parent: "t1", subagent: "Explore", over: "completed" }, "일을 마쳤습니다"],
     [{ parent: "t1", over: "failed" }, "실패했습니다"],
@@ -224,6 +231,14 @@ const WRITTEN: Readonly<Record<RunnerLine, readonly (readonly [Data, string, str
   cut_back: [[{ cut: "back", by: "stopped", at: AT }, "다시 맡겼습니다. 러너가 밖에서"]],
   sent_again: [[{ numbers: "#3, #4" }, "#3, #4를 받기 전에"]],
   never_taken: [[{ numbers: "#3" }, "아직 필요하면"]],
+  outcome_unknown: [
+    [{}, "러너의 말을 받았는지 알 수 없습니다", "what its runner told it is not known"],
+    [
+      { numbers: "#3, #4" },
+      "#3, #4를 받았는지 알 수 없습니다",
+      "Whether the agent took #3, #4 is not known",
+    ],
+  ],
   let_go_after_reset: [[{ let_go: "#3" }, "전달하지 못했습니다"]],
   own_reset_stopped: [[{ let_go: "#7" }, "새 대화(#7)"]],
   own_reset_replaced: [

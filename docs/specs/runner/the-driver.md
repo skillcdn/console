@@ -20,6 +20,8 @@ interface Driver {
    * stands in the product's conversation whatever became of the turn; left out, the runner says it whole again after a usage limit.
    */
   readonly can: { readonly steer: boolean; readonly images: boolean; readonly imageFiles?: boolean; readonly resume: boolean; readonly set: boolean; readonly holdsTaken?: boolean };
+  /** `away` for a product that works on a machine the runner cannot reach: the runner then writes and runs nothing for it on its own ([a desk away](a-desk-away.md)). */
+  readonly desk?: "away";
   /** The product's permission modes, the one for a run nobody attends, and the one that allows the least. */
   readonly permissions: { readonly modes: readonly string[]; readonly unattended: string; readonly least: string };
   /**
@@ -36,6 +38,8 @@ interface DriverSession {
   /** The model and the effort, where the product takes them in a running session; false where it does not. */
   set(choice: { model?: string; effort?: string }): Promise<boolean>;
   stop(): Promise<void>;
+  /** One report of the product's own session, as the console kept it, for a driver that reads no process of its product; the runner hands none yet. */
+  told?(report: { signal: number; text: string }): void;
   /** What the product does, as whole blocks, until it ends. */
   readonly events: AsyncIterable<DriverEvent>;
 }
@@ -45,13 +49,15 @@ A `DriverEvent` is a transcript event before its number (`kind`, `text`, `data`,
 `taken`, once for every message it was sent, when the product reads it, said back by the product, started in a turn or prompted with; `turn_completed`, with the turn's tokens where the product counts them (`tokens`:
 `read`, the tokens the turn's requests of the session's own read, summed, each request reading its conversation whole; `cached`, how many of those were read from the product's cache, and `written`, what the requests wrote, each where the product says it;
 and `context`, the conversation as the last of them read it), which the runner writes on the `status` the turn ends with as the facts `read`, `cached`, `written` and `context` ([ADR-0233](../../adr/transcript-and-usage.md),
-[ADR-0265](../../adr/transcript-and-usage.md)), said by the `claude` and `codex` drivers;
+[ADR-0265](../../adr/transcript-and-usage.md)), said by the `claude` and `codex` drivers.
+A count the product did not say is left out, and a `read` of nothing is a product that counted nothing, which the runner leaves out too: what is not known is never written as zero ([ADR-0391](../../adr/transcript-and-usage.md));
 `compacted`, where the product put the conversation so far in fewer words of its own, by which the runner counts the agent's conversation as begun anew for what a wake source brought ([ADR-0166](../../adr/messenger.md));
 `background`, how many sub-agents are at work in the background of the session (`agents`), said as that changes, from the first that is, and by a driver whose product lists them alone; `turn_started`, that the product began a turn, one it starts by itself among them, said from then on;
 `cannot_go_on` with `refused` or `failed` and a reason of the heartbeat's list, for `usage_limit` the moment the limit resets (`until`), where the product says, and with `crashed` how its process ended (`exit`,
 a `code` and a `signal`) where it ended by itself and the driver knows nothing else of why, by which the runner brings an agent back that was at work ([ADR-0321](../../adr/agent-sessions.md));
 `usage`, how much of each window of the product's allowance is used (`windows`, each a `name` in plain words, `used` from 0 to 1, `resetsAt`, and `near` where the product itself calls it near its limit), said whenever the product says so and never by a driver whose product says nothing of it;
 `unknown`, that the product wrote something the driver has no reading for, with its kind in a few words of the driver's own (`what`) and never what was written, once for a kind in a session and eight kinds at the most, said by the `claude` driver alone, whose product's stream names no kind a client is to pass over;
+`outcome_unknown`, that nothing says whether the product took the oldest message it was sent, with what the product wrote as the call that handed it over ended (`what`), said by a driver that hands a message over in a call of its own, and never of a message the product refused ([ADR-0384](../../adr/agent-sessions.md), [a desk away](a-desk-away.md));
 `conversation`, the id the product resumes from next time, with `anew` where the product was asked to go on with a conversation and began this one in its place, by which the runner takes the agent's conversation to have begun with the session; `ended`, with how.
 
 ## Adding one

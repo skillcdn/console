@@ -1,3 +1,4 @@
+import { MAX_SIGNALS_PAGE_LIMIT } from "../limits.js";
 import type { RestSignal } from "../schemas.js";
 import { inHeader, wakePartsOf } from "../wake-text.js";
 import type { WakePart } from "./types.js";
@@ -74,7 +75,21 @@ export interface Attached {
   readonly size: number;
   /** Whether it is a picture, and whether the product was handed it as one. */
   readonly picture: "shown" | "unseen" | undefined;
+  /**
+   * The number of its signal, where the runner wrote the file nowhere because its product works
+   * on a machine the runner cannot reach (ADR-0381): the agent is named the command that writes
+   * the signal's files where it runs it.
+   */
+  readonly fetch?: number | undefined;
 }
+
+/**
+ * The command that writes the files of a signal of the account's own where it is run, into
+ * `work/inbox/<number>/` there: what an agent is named a file by that its runner did not write
+ * on its machine (ADR-0381).
+ */
+export const fetchCommand = (signal: number): string =>
+  `console agent signals me --files ${signal}`;
 
 /** A size as a line says it: bytes, then kilobytes and megabytes to a tenth. */
 export function sizeOf(bytes: number): string {
@@ -95,6 +110,12 @@ export function attachedLine(file: Attached, mark: string): string {
   const says = (what: string): string => `[console ${mark} · ${what}]`;
   if (file.picture === "shown") {
     return says(`attached picture, shown to you: ${file.path ?? inHeader(file.name)}`);
+  }
+  if (file.fetch !== undefined) {
+    // Not on the agent's machine: named with what writes it there, a whole line to run.
+    return says(
+      `attached ${file.picture === undefined ? "file" : "picture, not shown to you"}: ${inHeader(file.name)} · ${inHeader(file.contentType)} · ${sizeOf(file.size)} · not on your machine, this writes it to work/inbox/${file.fetch}/: ${fetchCommand(file.fetch)}`,
+    );
   }
   if (file.path === undefined) {
     return says(
@@ -459,6 +480,8 @@ export function sleptOf(
     readonly mark: string;
     /** A moment with its day, since a stretch may end on another day than it began on. */
     readonly moment: (iso: string) => string;
+    /** Whether the agent's product works on a machine the runner cannot reach (ADR-0381): the machine that slept is the runner's then, and not the agent's. */
+    readonly away?: boolean | undefined;
   },
 ): string {
   const at = (ms: number): string => options.moment(new Date(ms).toISOString());
@@ -469,6 +492,28 @@ export function sleptOf(
       : `for ${length} between ${at(slept.from)} and ${at(slept.to)}, in ${slept.times} stretches`;
   return [
     `[console ${options.mark} · runner]`,
-    `The runner did not run ${when}: this machine was asleep, most likely, and nothing reached you meanwhile. Say so to whom you report to, from when to when.`,
+    `The runner did not run ${when}: ${options.away === true ? "the machine it runs on, which is not the one you work on," : "this machine"} was asleep, most likely, and nothing reached you meanwhile. Say so to whom you report to, from when to when.`,
   ].join("\n");
+}
+
+/** How many signals a word of the runner's names by their numbers before it counts the rest. */
+const MAX_UNSURE_NAMED = 40;
+
+/**
+ * What the agent is told of the signals of which it is not known whether it took them
+ * (ADR-0384), ahead of what it is handed next: their numbers, why they are not said again, and
+ * the command that reads them. One line, without a header of its own: whoever says it puts it
+ * under the runner's.
+ */
+export function unsureWords(numbers: readonly number[]): string {
+  const rest = numbers.length - MAX_UNSURE_NAMED;
+  const named = `${numbers
+    .slice(0, MAX_UNSURE_NAMED)
+    .map((number) => `#${number}`)
+    .join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`;
+  const it = numbers.length === 1 ? "it" : "them";
+  // The record from the newest of them back to the oldest, whole words and no more of it.
+  const newest = Math.max(...numbers);
+  const span = Math.min(newest - Math.min(...numbers) + 1, MAX_SIGNALS_PAGE_LIMIT);
+  return `Whether you took ${named} is not known: the call that handed ${it} to your product ended before the product said that a turn began with ${it}. Your runner does not send ${it} again, since you may have acted on ${it} already. Where this conversation does not hold ${it} above, read ${it} now: console agent signals me --json --before ${newest + 1} --limit ${span}`;
 }

@@ -170,6 +170,8 @@ export function fakeDriver(
     steer?: boolean;
     /** The product's sign-in as the runner watches it (ADR-0261); a driver that knows nothing of it where nothing is said. */
     signIn?: Driver["signIn"];
+    /** Where the product works, seen from the runner (ADR-0381); beside it where nothing is said. */
+    desk?: Driver["desk"];
   } = {},
 ) {
   const sessions: ReturnType<typeof fakeSession>[] = [];
@@ -185,6 +187,7 @@ export function fakeDriver(
     },
     permissions: { modes: ["auto", "dontAsk"], unattended: "auto", least: "dontAsk" },
     signIn: over.signIn,
+    desk: over.desk,
     probe: async () => ({
       version: (typeof over.version === "function" ? over.version() : over.version) ?? "2.1.0",
       models: over.offers?.models ?? ["opus", "sonnet"],

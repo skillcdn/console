@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EXIT, ownWakeMoment } from "./cli.js";
+import type { RunnerHost } from "./runner-host.js";
 import { BOB, DECISION, ME, PERSON, RUN, TASK, WHEN } from "./testing/board.js";
 import {
   type Answer,
@@ -524,6 +525,104 @@ describe("configuring, as the person", () => {
     // The account's own, as `me`.
     const mine = await cli("agent signals me");
     expect(mine.out()).toBe("No signal yet.\n");
+  });
+
+  it("writes the files of a signal of the account's own where it runs (ADR-0381)", async () => {
+    const file = (id: string, name: string, size: number) => ({
+      id: `0199c4d8-0000-7000-8000-0000000000${id}`,
+      name,
+      size,
+      contentType: "text/markdown",
+    });
+    const signal = (number: number, attachments: unknown[]) => ({
+      number,
+      kind: "tell",
+      by: BOB,
+      agent: null,
+      plugin: null,
+      source: "person",
+      key: null,
+      text: "Read these.",
+      set: null,
+      attachments,
+      at: WHEN,
+    });
+    // Two files of one name, and one whose name says a path: each under a name of its own, inside.
+    const sent = [file("a1", "notes.md", 5), file("a2", "Notes.md", 6), file("a3", "../../x", 2)];
+    const bytes = (text: string) => ({
+      file: new TextEncoder().encode(text),
+      headers: { "content-type": "text/markdown; charset=utf-8" },
+    });
+    const { calls, cli, refuses } = fakeConsole({
+      "GET /api/v1/agents/me/signals?before=13&limit=1": {
+        body: { items: [signal(12, sent)], more: true, delivered: 12 },
+      },
+      "GET /api/v1/agents/me/signals?before=10&limit=1": {
+        body: { items: [signal(9, [])], more: true, delivered: 12 },
+      },
+      // The record's newest is older than the number asked for: no such signal of the account's.
+      "GET /api/v1/agents/me/signals?before=41&limit=1": {
+        body: { items: [signal(12, sent)], more: true, delivered: 12 },
+      },
+      [`GET /api/v1/agents/me/signals/12/files/${sent[0]?.id}`]: bytes("first"),
+      [`GET /api/v1/agents/me/signals/12/files/${sent[1]?.id}`]: bytes("second"),
+      [`GET /api/v1/agents/me/signals/12/files/${sent[2]?.id}`]: bytes("up"),
+    });
+    const written: { path: string; text: string }[] = [];
+    const runner = {
+      writePrivate: async (path: string, value: string | Uint8Array) => {
+        written.push({ path, text: new TextDecoder().decode(value as Uint8Array) });
+      },
+    } as unknown as RunnerHost;
+    const fetched = await cli("agent signals me --files 12", { runner });
+    expect(written).toEqual([
+      { path: "work/inbox/12/notes.md", text: "first" },
+      { path: "work/inbox/12/Notes-2.md", text: "second" },
+      { path: "work/inbox/12/.._.._x", text: "up" },
+    ]);
+    expect(fetched.out()).toBe(
+      [
+        "work/inbox/12/notes.md  text/markdown  5 B",
+        "work/inbox/12/Notes-2.md  text/markdown  6 B",
+        "work/inbox/12/.._.._x  text/markdown  2 B",
+        "",
+      ].join("\n"),
+    );
+    const whole = await cli("agent signals me --files 12 --json", { runner });
+    expect(JSON.parse(whole.out())).toEqual({
+      signal: 12,
+      files: sent.map((one, index) => ({
+        id: one.id,
+        name: one.name,
+        contentType: "text/markdown",
+        size: [5, 6, 2][index],
+        path: written[index]?.path,
+      })),
+    });
+    // A signal that carries none says so, and writes nothing.
+    const before = written.length;
+    expect((await cli("agent signals me --files 9", { runner })).out()).toBe(
+      "Signal #9 has no file.\n",
+    );
+    expect(written).toHaveLength(before);
+    await refuses("agent signals me --files 40", "No signal #40 of yours", {
+      runner,
+      exit: EXIT.failed,
+    });
+    // Another account's files are nobody's to read: refused before the console is asked.
+    const asked = calls.length;
+    const own = "--files writes the files of one signal of your own: console agent signals me";
+    await refuses("agent signals mira --files 12", own, { runner });
+    await refuses("agent signals me --files 12 --limit 2", own, { runner });
+    await refuses("agent signals me --files 12 --before 20", own, { runner });
+    await refuses("agent signals me --files 0", "Not a signal's number: 0", { runner });
+    await refuses("agent signals me --files twelve", "Not a signal's number: twelve", { runner });
+    expect(calls.length).toBe(asked);
+    // Where the command touches no machine, it says so.
+    await refuses("agent signals me --files 12", "No file is written here.", {
+      exit: EXIT.failed,
+    });
+    expect(written).toHaveLength(before);
   });
 
   it("tells an account a word that waits, and marks a signal that waits in the record (ADR-0214)", async () => {

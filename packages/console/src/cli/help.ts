@@ -746,10 +746,10 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ],
       },
       signals: {
-        usage: "agent signals <handle|me> [--limit <n>] [--before <number>]",
+        usage: "agent signals <handle|me> [--limit <n>] [--before <number>] [--files <number>]",
         synopsis: "The record of what the account was sent, and what became of each.",
         about:
-          "The record of what the account was sent, the newest first: who told the agent what, and when, and of each whether it is delivered, the product having taken it or the record saying what became of it, or waiting for that, as the account's runner last said (ADR-0131). A supervisor reads an account's; the account reads its own as console agent signals me. --before <number> reads on from an older one.",
+          "The record of what the account was sent, the newest first: who told the agent what, and when, and of each whether it is delivered, the product having taken it or the record saying what became of it, or waiting for that, as the account's runner last said (ADR-0131). A supervisor reads an account's; the account reads its own as console agent signals me. --before <number> reads on from an older one. --files <number>, of the account's own alone, prints no record: it writes the files of that signal under work/inbox/<number>/ of the folder it runs in, over a file of the same name there, for an account whose runner is not on the machine it works on.",
         refusals: ["agent.not_found: no agent account has that handle, or it is not yours to see"],
       },
       turns: {

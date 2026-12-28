@@ -103,6 +103,16 @@ export type DriverEvent =
    * over: under a protocol that names such kinds, a driver says it never.
    */
   | { readonly type: "unknown"; readonly what: string; readonly kind?: string }
+  /**
+   * Whether the product took a message is not known (ADR-0384): the oldest it was sent and the
+   * driver had not said `taken` of, as that word is counted. Said by a driver that hands a
+   * message over in a call of its own and lost the call before the product said that a turn
+   * began with it, and never where the product refused the message, which is certain. `what` is
+   * what the product wrote as the call ended, as an event shows it, bounded and through the
+   * session's `cutEnd`; empty where it wrote nothing. The runner hands such a message over no
+   * second time by itself.
+   */
+  | { readonly type: "outcome_unknown"; readonly what: string }
   /** The product's process is gone: by itself, or mid-turn. Always the last. */
   | { readonly type: "ended"; readonly how: "exited" | "crashed" };
 
@@ -167,7 +177,19 @@ export interface DriverMessage {
   readonly priority: "now" | "next";
 }
 
-/** One process of the product. */
+/**
+ * What a product's own session reported of itself through the console (ADR-0381), where the
+ * product works on a machine the runner cannot reach and its driver reads no process of it: one
+ * report, by the number of the signal that carried it and with its words as the console kept
+ * them. They are what an agent's session sent, untrusted data: a driver parses them by a schema,
+ * bounds what it keeps, and runs nothing of them.
+ */
+export interface DriverReport {
+  readonly signal: number;
+  readonly text: string;
+}
+
+/** One process of the product, or one stretch of calls to a product that works elsewhere. */
 export interface DriverSession {
   send(message: DriverMessage): Promise<void>;
   /** Stops the turn under way, and nothing else. */
@@ -185,6 +207,12 @@ export interface DriverSession {
    * driver whose product always answers as `can.images` says.
    */
   images?(): boolean | undefined;
+  /**
+   * Takes what the product's own session reported through the console (ADR-0381), and says
+   * what it reads of it as events, as it does of what a process writes. Left out by a driver
+   * that reads its product's process, which is told nothing this way.
+   */
+  told?(report: DriverReport): void;
   /** What the product does, as whole blocks, until it ends. Read once. */
   readonly events: AsyncIterable<DriverEvent>;
 }
@@ -305,6 +333,14 @@ export interface Driver {
      */
     readonly holdsTaken?: boolean | undefined;
   };
+  /**
+   * Where the product works (ADR-0381): `away` for a product that works on a machine the runner
+   * cannot reach, a provider's own, with the desk's repository checked out there. The runner
+   * then writes nothing for the product on its own machine and runs nothing for it there: no
+   * file of a signal, no secret as a variable or a file, no browser, no commit and no push. Left
+   * out by a driver whose product works in the desk the runner was started in.
+   */
+  readonly desk?: "away" | undefined;
   /**
    * The product's permission modes, in its own words: what runs without asking. `unattended` is
    * the one the driver starts the product in where `runner.json` names none, and `least` the

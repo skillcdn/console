@@ -354,6 +354,8 @@ export const RUNNER_LINES = [
   "turn_without_leave",
   "turn_at_length",
   "turn_at_requests",
+  "turn_waits",
+  "turn_goes_on",
   "subagent_over",
   "subagent_again",
   "no_browser",
@@ -383,6 +385,7 @@ export const RUNNER_LINES = [
   // What was sent and not read, and what the record lacks.
   "sent_again",
   "never_taken",
+  "outcome_unknown",
   "let_go_after_reset",
   "own_reset_stopped",
   "own_reset_replaced",
@@ -415,6 +418,7 @@ export const TURN_OVER_LINES = [
   "turn_at_requests",
   "limit_met",
   "limit_reached",
+  "outcome_unknown",
 ] as const satisfies readonly RunnerLine[];
 
 const TURN_OVER: ReadonlySet<unknown> = new Set(TURN_OVER_LINES);

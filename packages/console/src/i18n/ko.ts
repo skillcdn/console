@@ -2581,6 +2581,12 @@ export const ko: Messages = {
           turn_without_leave: "필요한 권한이 거절되어 에이전트가 턴을 끝냈습니다.",
           turn_at_length: "모델이 한 번에 쓸 수 있는 양을 다 써서 턴이 끝났습니다.",
           turn_at_requests: "한 턴에 할 수 있는 요청을 다 써서 턴이 끝났습니다.",
+          turn_waits:
+            "제품이 일하는 곳에서 턴이 진행 중이라 지금은 메시지를 받지 않습니다. 보낸 메시지는 기다리고, 그 턴이 끝날 때까지 러너가 다시 시도합니다.",
+          turn_goes_on:
+            "턴을 멈추지 못했습니다. 턴은 제품이 일하는 곳에서 진행되어 여기서는 멈출 수 없습니다. 끝까지 진행됩니다.",
+          turn_goes_on_unseen:
+            "턴은 제품이 일하는 곳에서 계속됩니다. 에이전트가 남은 턴에서 한 일은 여기에 보이지 않습니다.",
           subagent_over: {
             completed: "서브 에이전트가 일을 마쳤습니다.",
             failed: "서브 에이전트가 실패했습니다.",
@@ -2660,6 +2666,10 @@ export const ko: Messages = {
             `에이전트가 ${asObject(numbers)} 받기 전에 세션이 끝나 다시 보냅니다.`,
           never_taken: (numbers) =>
             `에이전트가 ${asObject(numbers)} 받기 전에 세션이 끝났습니다. 아직 필요하면 다시 보내 주세요.`,
+          outcome_unknown: (numbers) =>
+            `에이전트가 ${asObject(numbers)} 받았는지 알 수 없습니다. 제품이 받았다고 답하기 전에 전달하던 호출이 끝났습니다. 다시 보내지 않으며, 다음 메시지에서 에이전트에게 알립니다. 아직 필요하면 다시 보내 주세요.`,
+          outcome_unknown_own:
+            "에이전트가 러너의 말을 받았는지 알 수 없습니다. 제품이 받았다고 답하기 전에 전달하던 호출이 끝났습니다. 아직 유효한 말은 러너가 다시 전합니다.",
           let_go_after_reset: (numbers) =>
             `제품이 시작되지 않아 새 대화 전에 보낸 ${asObject(numbers)} 전달하지 못했습니다. 아직 필요하면 다시 보내 주세요.`,
           own_reset_stopped: (number) =>

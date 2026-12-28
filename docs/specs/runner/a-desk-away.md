@@ -1,0 +1,66 @@
+# A desk away
+
+A page of [the runner's specification](../runner.md).
+
+- Status: **Built** in the runner ([ADR-0381](../../adr/agent-sessions.md), [ADR-0384](../../adr/agent-sessions.md)), and outside what a version of 0.9 promises to keep: what a driver says of it, and what the runner then does, may change within the line.
+  What the product's own session reports through the console (`told`) is declared and not carried yet.
+- Where things live: what a driver says in `packages/console/src/runner/types.ts` (`Driver.desk`, the event `outcome_unknown`, `DriverSession.told`), what the runner does of it in `runner.ts`, the words an agent reads in `message.ts` and `cut.ts`.
+
+A driver's product works in the desk the runner was started in, or it works on a machine the runner cannot reach: a provider's own, with the desk's repository checked out there.
+The driver says which (`desk: "away"`), and the runner reads no name and no kind for it.
+Everything on this page holds for such a driver and for no other: a runner under a driver that says nothing of it does what it did before, to the letter.
+
+## What the runner leaves undone
+
+A runner whose product works away writes nothing for the product on its own machine and runs nothing for it there.
+
+| What a runner does beside its product | Under a desk away |
+|---|---|
+| Writes the files of a signal at `work/inbox/<number>/` | Writes none: the message names each file with the command that writes it where the agent runs it |
+| Hands the secrets `runner.json` maps as variables, and writes those it maps as files | Hands and writes none, and says so once in its log: the agent reads a secret with `console secret` where it works |
+| Asks the product when its sign-in ends, with those variables | Asks with none |
+| Starts the product with the permission mode and the browser `runner.json` names | Says neither: what runs unasked there, and a browser, are the environment's own |
+| Commits and pushes the desk when a session ends (`autosave`) | Asks git nothing: the agent commits and pushes where it works |
+| Tells the agent to keep its product current, of a newer command, of a command the console refuses as too old, of a `runner.json` that does not read, of the end of the product's sign-in there and a secret that carries no day, of a process that passed a day | Tells the agent none of it: each is about the runner's machine, where the agent can do nothing. The heartbeat and the runner's log say them to people as before |
+| Writes what an update asks of an account to a file where it is long | Says it in the message whole |
+
+The jobs of `runner.json`, the look at the machine's load, what keeps the runner and the heartbeat's `machine` are the runner's own machine's and stay as they are.
+A picture of a signal is read for the session's record as before, and handed to a product that takes one; no file of it is written in the desk.
+
+## What the agent reads in its place
+
+- A file its runner did not write stands on a line of its own under the session's mark, with its name, kind and size and the command, a whole line to run:
+  `[console k3f9a2 · attached file: export.csv · text/csv · 2.0 KB · not on your machine, this writes it to work/inbox/8812/: console agent signals me --files 8812]`.
+  The command writes every file of that signal under `work/inbox/<number>/` of the folder it is run in ([the command's page](../cli/agent-signals.md)).
+- An agent that was cut at work ([ADR-0321](../../adr/agent-sessions.md)) is told that its runner lost sight of its turn, and not that the turn was cut: the turn runs where the product works and may have gone on there to its end.
+  It is told that the machine it works on may be a new one, with nothing kept but what was pushed to its desk's repository, and never that its last command may be what cut it.
+  Where what the turn had been handed follows again, it is told that what the conversation holds above already reached it before the cut.
+- A stretch the runner did not run in is said as the sleep of the machine the runner is on, which is not the one the agent works on.
+
+## A message the product may have taken
+
+A driver that hands a message over in a call of its own may lose the call before the product says that a turn began with it.
+It then says `outcome_unknown`, of the oldest message it was sent and had not said `taken` of, with what the product wrote as the call ended (`what`, bounded, the secrets out).
+It says so only where nothing tells: a product that refused the message took nothing, and that is `cannot_go_on`.
+
+- The message is written on the session's record as what the agent may have read, with an `error` line under it (`outcome_unknown`) that names its signals and says that they are not sent again; a turn is over by that line for whoever reads the record.
+- Its signals are **delivered**: the runner hands none of them over a second time, not after a cool-down, not where the product then does not start, not where the agent is cut and brought back.
+  An agent that did take them would act on them twice, and nothing on the runner's side can tell.
+- The next message the agent takes opens with one line under the runner's header that names them and the command that reads exactly them:
+  `Whether you took #41, #42 is not known: … read them now: console agent signals me --json --before 43 --limit 2`.
+  The numbers are kept in `work/runner-state.json` (`unsure`, the latest fifty) until the product took a message that named them, so a runner started after says the line too.
+- A word of the runner's own that the message carried, that the agent was cut or is back from a usage limit, is owed again: said twice, it costs nothing.
+- The runner waits out a cool-down before it hands anything over by itself, as after a product that could not go on; a supervisor's word goes ahead of it.
+
+Nothing wakes the agent for the line alone: it is said with the next message, whenever that comes, and whoever sent the signal reads the record's line meanwhile.
+
+## What the product's own session reports
+
+`DriverSession.told(report)` takes one report of the product's own session, by the number of the signal that carried it and with its words as the console kept them.
+They are what an agent's session sent, untrusted data: a driver parses them by a schema, bounds what it keeps, and runs nothing of them.
+The runner hands a driver none yet; the seam is declared so that a driver and the command that sends a report are written against one shape.
+
+## What was seen run, and what was not
+
+- Run against a product of the tests' own (`runner-away.test.ts`): each row of the table above beside the same run under a driver that says nothing; the unknown outcome on the record, delivered, kept across a restart, named once and owed until taken.
+- Not seen: a turn that ran on while its runner was away for longer than a provider keeps a machine; two messages in doubt at once from a product that takes several in one call.

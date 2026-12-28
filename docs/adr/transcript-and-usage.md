@@ -97,6 +97,16 @@ Rejected: keeping the bytes for the turns no product counted, a second measure t
 a turn's cost in money, since a price is no fact of the console's, which holds no business model.
 Spec: [rest/agent-transcript.md](../specs/rest/agent-transcript.md), "The sessions and the transcript"; [runner/the-driver.md](../specs/runner/the-driver.md), "The driver".
 
+## ADR-0391: A count a product did not say is not known, and is never written as zero
+
+What a turn read is its product's own count or nothing: a driver whose product says no count says none, and the runner writes the turn's `status` without the facts.
+A `read` of nothing is a product that counted nothing, since a turn that completed read its conversation at least once, and is left out as well.
+Whoever reads the turns, the command, a page, a sum, reads a turn without a count as one that was not counted, and adds it to no total.
+Why: a zero is a number, and a sum that takes it says that an account's work cost less than it did; a product that works on a provider's machine prints a count of nothing for every turn.
+Rejected: zero where nothing was said, which no reader can tell from a turn that cost nothing; an estimate from the length of what was said, which is no count of the product's.
+Open: how a page says "not counted" beside a total is the pages' to settle.
+Spec: [runner/the-transcript.md](../specs/runner/the-transcript.md), "The transcript"; [runner/the-driver.md](../specs/runner/the-driver.md), "The driver".
+
 ## ADR-0150, ADR-0232: A runner waits out its product's usage limit, said with its window, and tells its agent before it
 
 A usage limit is a reason of its own under the state `failed`, with the moment it resets where the product names one, said by the heartbeat and kept with the account.

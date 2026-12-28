@@ -149,6 +149,7 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
   const product: unknown = "product" in json ? json.product : undefined;
   const signIn: unknown = "signIn" in json ? json.signIn : undefined;
   const lasting: unknown = "lasting" in json ? json.lasting : undefined;
+  const unsure: unknown = "unsure" in json ? json.unsure : undefined;
   /** A moment as the runner or the console writes one, kept as it is written. */
   const instantOf = (value: unknown): string | undefined =>
     typeof value === "string" &&
@@ -230,6 +231,9 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
     // that it is not done with (ADR-0321).
     ...(atWork === undefined ? {} : { atWork }),
     ...(cut === undefined ? {} : { cut }),
+    // The signals of which it is not known whether the product took them (ADR-0384), which the
+    // agent is named with its next message: each a signal's number, fifty at the most.
+    ...(Array.isArray(unsure) ? { unsure: numbersOf(unsure) } : {}),
     // The product as a runner kept it current (ADR-0206): the version it last started as, when
     // the agent was last told, the version of the command that told it, and the version it was
     // last asked of to tell whom it reports to, each left out where it reads as none.

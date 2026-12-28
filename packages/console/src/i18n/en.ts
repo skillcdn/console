@@ -2797,6 +2797,14 @@ export const en = {
           turn_without_leave: "The agent ended the turn where it was refused leave.",
           turn_at_length: "The turn ended at the most the model writes in one.",
           turn_at_requests: "The turn ended at the most requests the agent makes in one.",
+          /** Under a product that works on a machine of its own, which takes one message a turn. */
+          turn_waits:
+            "The product takes no message while a turn runs where it works. What was sent waits, and the runner tries again until that turn is over.",
+          turn_goes_on:
+            "The turn was not stopped: it runs where the product works, and nothing here stops one. It goes on to its end.",
+          /** Once nothing here reads it any more. */
+          turn_goes_on_unseen:
+            "The turn goes on where the product works. What the agent does in the rest of it is missing here.",
           subagent_over: {
             completed: "The sub-agent is done.",
             failed: "The sub-agent failed.",
@@ -2884,6 +2892,11 @@ export const en = {
             `The session ended before the agent took ${numbers}. It is sent again.`,
           never_taken: (numbers: string) =>
             `The session ended before the agent took ${numbers}. Say it again where it still matters.`,
+          outcome_unknown: (numbers: string) =>
+            `Whether the agent took ${numbers} is not known: the call that handed it over ended before the product said so. It is not sent again, and the agent is told with its next message. Say it again where it still matters.`,
+          /** A message that held the runner's own words alone, and no signal. */
+          outcome_unknown_own:
+            "Whether the agent took what its runner told it is not known: the call that handed it over ended before the product said so. The runner says again what still holds.",
           let_go_after_reset: (numbers: string) =>
             `The product did not start, so ${numbers} from before the new conversation was let go. Say it again where it still matters.`,
           own_reset_stopped: (number: string) =>

@@ -72,8 +72,10 @@ import {
   signalWaits,
   sizeOf,
   sleptOf,
+  unsureWords,
   wakeTextOf,
 } from "./message.js";
+import { withWhy } from "./record-line.js";
 import { cutShown, cutShownEnd, type Redactor, redactorOf } from "./redact.js";
 import {
   endOfDay,
@@ -390,6 +392,12 @@ export interface RunnerState {
   readonly atWork?: AtWork | undefined;
   /** The work that was cut and that the agent is not done with since, with how many times in a row (ADR-0321). */
   readonly cut?: Cut | undefined;
+  /**
+   * The numbers of the signals of which it is not known whether the product took them
+   * (ADR-0384), which the agent was not told of yet: delivered, handed over no second time by
+   * a runner, and named to the agent with the next message it takes, whichever runner hands it.
+   */
+  readonly unsure?: readonly number[] | undefined;
 }
 
 /** What a wake source keeps, as it is written down: each name with what stands under it, the oldest first. */
@@ -719,6 +727,10 @@ interface OpenSession {
     readonly signs?: { readonly lead: number; readonly end: string };
     /** When the secret was set of which it said that it carries no day (ADR-0261): kept once the product took it. */
     readonly noDay?: string;
+    /** Whether it carried word that the agent was cut (ADR-0321): owed again where nothing says the product took it. */
+    readonly cuts?: boolean;
+    /** The signals it named as ones of which it is not known whether the agent took them (ADR-0384): told once the product took it. */
+    readonly unsure?: readonly number[];
   }[];
   /**
    * Whether the product took a message of this session, or completed a turn of it. One that
@@ -888,13 +900,18 @@ const lineOf = (value: string | null | undefined): string | null => {
  * product counted it (ADR-0233, ADR-0265), `read` over its requests, `cached` of that from the
  * product's cache, `written` by them, and `context` at the last of them.
  */
-const turnFacts = (tokens: TurnTokens | undefined): Record<string, Fact> => ({
-  turn: "completed",
-  ...(tokens === undefined ? {} : { read: tokens.read }),
-  ...(tokens?.cached === undefined ? {} : { cached: tokens.cached }),
-  ...(tokens?.written === undefined ? {} : { written: tokens.written }),
-  ...(tokens?.context === undefined ? {} : { context: tokens.context }),
-});
+const turnFacts = (tokens: TurnTokens | undefined): Record<string, Fact> => {
+  // A turn that completed read its conversation at least once: a count of nothing read is a
+  // product that counted nothing, which is not known and is never written as zero (ADR-0391).
+  const counted = tokens === undefined || tokens.read === 0 ? undefined : tokens;
+  return {
+    turn: "completed",
+    ...(counted === undefined ? {} : { read: counted.read }),
+    ...(counted?.cached === undefined ? {} : { cached: counted.cached }),
+    ...(counted?.written === undefined ? {} : { written: counted.written }),
+    ...(counted?.context === undefined ? {} : { context: counted.context }),
+  };
+};
 
 /** What a wake source keeps, which says whether it changed since it was last written down. */
 class Kept extends Map<string, string> {
@@ -914,6 +931,12 @@ class Kept extends Map<string, string> {
 
 export function createRunner(options: RunnerOptions): Runner {
   const { driver, config } = options;
+  /**
+   * Whether the product works on a machine the runner cannot reach (ADR-0381). The runner then
+   * writes nothing for it on its own machine and runs nothing for it there, and tells the agent
+   * nothing that only someone at the runner's machine could act on.
+   */
+  const away = driver.desk === "away";
   /** Whether the time of the runner's end is over: what goes on of it writes nothing and, once all is said, says nothing. */
   let givenUp = false;
   let silent = false;
@@ -1141,6 +1164,12 @@ export function createRunner(options: RunnerOptions): Runner {
   const handedBefore = new Set<number>();
   /** Those the agent took in a turn that was cut, handed over again with the word of it alone: let go where nothing is gone on with. */
   const againForCut = new Set<number>();
+  /**
+   * The signals of which it is not known whether the product took them (ADR-0384), by number:
+   * delivered, handed over no second time by the runner, and named to the agent with the next
+   * message it takes.
+   */
+  let unsure: readonly number[] = [];
   let keptSaved = "";
   /** The next session begins a new conversation, and says who reset it, and under which header why. */
   let resetBy: { by: string; own?: boolean; number?: number } | undefined;
@@ -1364,6 +1393,7 @@ export function createRunner(options: RunnerOptions): Runner {
         ...(lastingTold.length === 0 ? {} : { lasting: lastingTold }),
         ...(atWork === undefined ? {} : { atWork }),
         ...(cut === undefined ? {} : { cut }),
+        ...(unsure.length === 0 ? {} : { unsure }),
       });
       sayOver("state", "the runner's state is written again");
     } catch {
@@ -1669,7 +1699,8 @@ export function createRunner(options: RunnerOptions): Runner {
       read = endsAt === undefined ? undefined : { endsAt, by: "secret", secret: name };
     } else if (watched.ends !== undefined) {
       const env: Record<string, string> = {};
-      for (const [variable, secret] of Object.entries(config.secrets.env)) {
+      // A product that works elsewhere is handed no secret (ADR-0381), when it is asked too.
+      for (const [variable, secret] of away ? [] : Object.entries(config.secrets.env)) {
         const value = secretValues.get(secret);
         if (value !== undefined) {
           env[variable] = value;
@@ -1698,9 +1729,13 @@ export function createRunner(options: RunnerOptions): Runner {
     }
   };
 
-  /** The lead a word of the sign-in's end is owed for (ADR-0261), where one is. */
+  /**
+   * The lead a word of the sign-in's end is owed for (ADR-0261), where one is. None to an agent
+   * whose product works elsewhere (ADR-0381): the sign-in is of the command on the runner's
+   * machine, which that agent cannot renew, and the heartbeat says its end to people.
+   */
   const signInOwed = (): number | undefined =>
-    signIn === undefined ? undefined : wordOwed(signInKept, signIn, options.now());
+    signIn === undefined || away ? undefined : wordOwed(signInKept, signIn, options.now());
 
   /**
    * The secret the product signs in with, where it carries no day and the agent was not told so
@@ -1708,7 +1743,8 @@ export function createRunner(options: RunnerOptions): Runner {
    */
   const noDayOwed = (): { readonly name: string; readonly setAt: string } | undefined => {
     const watched = driver.signIn;
-    const name = watched === undefined || watched.renews === true ? undefined : signInSecret();
+    const name =
+      watched === undefined || watched.renews === true || away ? undefined : signInSecret();
     const kept = name === undefined ? undefined : secretDays.get(name);
     return name === undefined ||
       kept === undefined ||
@@ -2397,6 +2433,12 @@ export function createRunner(options: RunnerOptions): Runner {
           target.cannot = false;
           // Written down as every turn is (ADR-0321).
           push({ t: "shown" });
+        } else if (event.type === "outcome_unknown") {
+          // Nothing says that a turn is under way (ADR-0384): one the driver said began is not
+          // waited for.
+          target.own = false;
+          target.calls.clear();
+          push({ t: "driver", session: target, event });
         } else if (event.type === "cannot_go_on") {
           // A turn the product began is under way still where its process alone ended.
           target.own &&= event.exit !== undefined;
@@ -2438,6 +2480,18 @@ export function createRunner(options: RunnerOptions): Runner {
   const handOver = async (): Promise<{ env: Record<string, string>; written: string[] }> => {
     const env: Record<string, string> = {};
     const written: string[] = [];
+    if (away) {
+      // The product works on a machine the runner cannot reach (ADR-0381): a variable or a file
+      // here would be handed to the command that speaks to it and never to the agent, which
+      // reads a secret with its own command where it works.
+      if (Object.keys(config.secrets.env).length + Object.keys(config.secrets.files).length > 0) {
+        sayOnce(
+          "secrets away",
+          `runner.json maps secrets for the product, which works on a machine this runner cannot reach under the driver ${driver.name}: none is handed over, and the agent reads a secret with console secret`,
+        );
+      }
+      return { env, written };
+    }
     for (const [variable, name] of Object.entries(config.secrets.env)) {
       const value = secretValues.get(name);
       if (value === undefined) {
@@ -2510,8 +2564,10 @@ export function createRunner(options: RunnerOptions): Runner {
         model: settings.model,
         effort: settings.effort,
         resume,
-        permissions: config.permissions,
-        browser: config.browser,
+        // Neither is the runner's to say of a product that works elsewhere (ADR-0381): what runs
+        // unasked there is its environment's own, and so is its browser.
+        permissions: away ? undefined : config.permissions,
+        browser: away ? undefined : config.browser,
         // Whatever the driver shows a part of is cut once the secrets, as the store has them
         // now, are out of it: no part of one stands where a text was cut.
         cut: (text, most, more) => cutShown(redact, text, most, more),
@@ -2735,7 +2791,9 @@ export function createRunner(options: RunnerOptions): Runner {
    */
   const autosave = async (): Promise<void> => {
     const git = options.git;
-    if (!config.autosave || git === undefined) {
+    // Nothing the agent wrote is in the desk on this machine where its product works on
+    // another (ADR-0381): the agent commits and pushes where it works, and the runner neither.
+    if (away || !config.autosave || git === undefined) {
       return;
     }
     try {
@@ -2796,9 +2854,13 @@ export function createRunner(options: RunnerOptions): Runner {
       });
   };
 
-  /** The account's processes that last and that the agent was not told of yet (ADR-0293). */
+  /**
+   * The account's processes that last and that the agent was not told of yet (ADR-0293). None
+   * to an agent whose product works elsewhere (ADR-0381): they are of the runner's machine,
+   * where that agent ended none and can end none.
+   */
   const lastingOwed = (): readonly LastingSeen[] =>
-    lasting.filter((one) => !wasTold(lastingTold, one));
+    away ? [] : lasting.filter((one) => !wasTold(lastingTold, one));
 
   /**
    * Looks whether the runner ran since it last looked, with every heartbeat's timer and before
@@ -2854,9 +2916,12 @@ export function createRunner(options: RunnerOptions): Runner {
    * the command was updated since it was, or a week went by.
    */
   const productDue = (): boolean =>
-    productSaid === undefined ||
-    (parseVersion(options.version) !== undefined && productUnder !== options.version) ||
-    options.now() - productSaid >= timing.productEveryMs;
+    // Never of a product that works elsewhere (ADR-0381): what is installed here is the command
+    // that speaks to it, on a machine the agent cannot reach.
+    !away &&
+    (productSaid === undefined ||
+      (parseVersion(options.version) !== undefined && productUnder !== options.version) ||
+      options.now() - productSaid >= timing.productEveryMs);
 
   /**
    * What the agent is told to keep its product current (ADR-0206): the product by its name and
@@ -3020,6 +3085,22 @@ export function createRunner(options: RunnerOptions): Runner {
       const taken = new Set<string>();
       for (const file of signal.attachments) {
         const picture = PICTURE_TYPES.has(file.contentType);
+        if (away && !picture) {
+          // Written nowhere on this machine, where the agent does not work (ADR-0381): named
+          // with the command that writes the signal's files where the agent runs it.
+          attached.set(signal.number, [
+            ...(attached.get(signal.number) ?? []),
+            {
+              name: file.name,
+              path: undefined,
+              contentType: file.contentType,
+              size: file.size,
+              picture: undefined,
+              fetch: signal.number,
+            },
+          ]);
+          continue;
+        }
         let bytes: Uint8Array | undefined;
         try {
           bytes = (await client.readSignalFile(signal.number, file.id, abort.signal)).bytes;
@@ -3033,7 +3114,9 @@ export function createRunner(options: RunnerOptions): Runner {
           log(`a file of signal #${signal.number} could not be read (${codeOf(error)})`);
         }
         let path: string | undefined;
-        if (bytes !== undefined) {
+        // A picture is read for the record, and for a product that takes its bytes: under a
+        // product that works elsewhere it is written nowhere all the same (ADR-0381).
+        if (bytes !== undefined && !away) {
           const name = deskName(file.name, taken);
           taken.add(name);
           try {
@@ -3065,6 +3148,7 @@ export function createRunner(options: RunnerOptions): Runner {
             contentType: file.contentType,
             size: file.size,
             picture: !picture ? undefined : shown ? "shown" : "unseen",
+            ...(away && !shown ? { fetch: signal.number } : {}),
           },
         ]);
       }
@@ -3151,6 +3235,10 @@ export function createRunner(options: RunnerOptions): Runner {
     // A process of the account's that passed a day outside the runner's own tree is said with
     // a message, once for the process, and nobody is woken for it (ADR-0293).
     const lasted = lastingOwed();
+    // The signals of which it is not known whether the agent took them (ADR-0384), until the
+    // product took a message that named them: not again while one that did is handed over
+    // and not taken yet.
+    const doubted = target.handed.some((message) => message.unsure !== undefined) ? [] : unsure;
     const text = [
       intro,
       gone === undefined
@@ -3170,6 +3258,7 @@ export function createRunner(options: RunnerOptions): Runner {
                 : [],
               again: batch.some((signal) => gone.signals.includes(signal.number)),
               resumed,
+              away,
             }),
           ),
       returned === undefined || gone !== undefined
@@ -3184,7 +3273,8 @@ export function createRunner(options: RunnerOptions): Runner {
               early,
             }),
           ),
-      told === undefined ? undefined : sleptOf(told, { mark: target.mark, moment }),
+      doubted.length === 0 ? undefined : runnerSays(target.mark, unsureWords(doubted)),
+      told === undefined ? undefined : sleptOf(told, { mark: target.mark, moment, away }),
       asks === undefined ? undefined : runnerSays(target.mark, asks.words),
       newer === undefined ? undefined : runnerSays(target.mark, newer.words),
       product === undefined ? undefined : runnerSays(target.mark, product.text),
@@ -3354,6 +3444,8 @@ export function createRunner(options: RunnerOptions): Runner {
         ? {}
         : { signs: { lead: signs, end: ending.endsAt } }),
       ...(noDay === undefined ? {} : { noDay: noDay.setAt }),
+      ...(gone === undefined ? {} : { cuts: true }),
+      ...(doubted.length === 0 ? {} : { unsure: doubted }),
     });
     target.turn = true;
     // Everything handed over since the agent was last done: what a product that took nothing is sent again.
@@ -3420,9 +3512,15 @@ export function createRunner(options: RunnerOptions): Runner {
       message.newer === undefined &&
       message.keeps !== true &&
       message.signs === undefined &&
-      message.noDay === undefined
+      message.noDay === undefined &&
+      message.unsure === undefined
     ) {
       return;
+    }
+    if (message.unsure !== undefined) {
+      // Named in a message the product took (ADR-0384): the agent reads them from here on.
+      const named = new Set(message.unsure);
+      unsure = unsure.filter((number) => !named.has(number));
     }
     if (
       message.signs !== undefined &&
@@ -3512,6 +3610,75 @@ export function createRunner(options: RunnerOptions): Runner {
   };
 
   /**
+   * Whether the product took the oldest message it was handed is not known (ADR-0384): its
+   * driver lost the call that handed the message over before the product said that a turn
+   * began with it. The message is on the record with a line that says so, and its signals are
+   * delivered: handed over a second time, an agent that did take them would act on them twice,
+   * and nothing here can tell. They are named to the agent with the next message it takes,
+   * with the command that reads them, and whoever sent them reads the line. A word of the
+   * runner's own that the message carried is owed still, since it is said twice at no cost;
+   * and the runner waits a cool-down before it hands anything over by itself, so that a
+   * product it cannot reach is not asked without a pause.
+   */
+  const outcomeUnknown = async (target: OpenSession, what: string): Promise<void> => {
+    const message = target.handed.shift();
+    if (message === undefined) {
+      return;
+    }
+    if (!message.written) {
+      message.write();
+    }
+    const numbers = message.signals.map((signal) => signal.number);
+    const named = numbers.map((number) => `#${number}`).join(", ");
+    record(
+      target,
+      "error",
+      withWhy(
+        numbers.length === 0
+          ? "Whether the product took what the runner said of its own is not known: the call that handed it over ended before the product said so. The runner says it again with the next message."
+          : `Whether the product took what it was sent is not known: ${named}. The call that handed it over ended before the product said so. The runner does not send it again, and tells the agent so with its next message. Whoever sent it says it again where it still matters.`,
+        what,
+      ),
+      { line: "outcome_unknown", ...(numbers.length === 0 ? {} : { numbers: named }) },
+    );
+    log(
+      numbers.length === 0
+        ? "whether the product took a word of the runner's own is not known: said again with the next message"
+        : `whether the product took ${named} is not known: not sent again, and named to the agent with the next message`,
+    );
+    // Sent again by nothing of the runner's own: not where a product that then does not start
+    // has what it was sent tried again, nor where the agent is cut and brought back.
+    const gone = new Set(numbers);
+    target.sent = target.sent.filter((signal) => !gone.has(signal.number));
+    for (const number of numbers) {
+      sentBefore.delete(number);
+      lastTry.delete(number);
+      reread.delete(number);
+      againForCut.delete(number);
+    }
+    if (atWork !== undefined) {
+      atWork = { ...atWork, signals: atWork.signals.filter((number) => !gone.has(number)) };
+    }
+    unsure = [...new Set([...unsure, ...numbers])].slice(-MAX_KEPT);
+    if (message.cuts === true) {
+      cutUnread();
+    }
+    if (message.returns === true && limited !== undefined) {
+      limited.handed = false;
+      limited.taken = false;
+    }
+    if (target.handed.length === 0) {
+      // Nothing more is handed over that a turn could be under way with, for all that is known.
+      target.turn = false;
+      target.returning = false;
+      target.sent = [];
+    }
+    waits = cooled(waits);
+    await count(message.signals);
+    await persist();
+  };
+
+  /**
    * Whether a turn that completes now is one that an agent back from its usage limit did: no
    * limit stands, or the product said that it took the runner's own try after it.
    */
@@ -3543,6 +3710,9 @@ export function createRunner(options: RunnerOptions): Runner {
         named = true;
       } else if (event.type === "taken") {
         await take(target);
+      } else if (event.type === "outcome_unknown") {
+        // Said as the session ended: on the record as that, and not as never taken (ADR-0384).
+        await outcomeUnknown(target, event.what);
       } else if (event.type === "turn_completed") {
         const tried = triesNow();
         await settle(target);
@@ -4329,6 +4499,13 @@ export function createRunner(options: RunnerOptions): Runner {
         await meetsUnknown(target, event.what, event.kind);
         return;
       }
+      case "outcome_unknown": {
+        await outcomeUnknown(target, event.what);
+        if (pending.length > 0 || goesBack() || limited !== undefined) {
+          scheduleDeliver(waits?.until);
+        }
+        return;
+      }
       case "cannot_go_on": {
         // The product's process ended with the agent at work, and nothing says more of why: what
         // it was at is gone on with, once the end is heard (ADR-0321).
@@ -4546,7 +4723,9 @@ export function createRunner(options: RunnerOptions): Runner {
     const seen = options.consoleVersion?.();
     const theirs = parseVersion(seen);
     const own = parseVersion(options.version);
-    if (seen === undefined || theirs === undefined || own === undefined) {
+    // An agent whose product works elsewhere (ADR-0381) cannot update a command on this
+    // machine: the heartbeat says the version to people, and the runner installs where it can.
+    if (away || seen === undefined || theirs === undefined || own === undefined) {
       return undefined;
     }
     const told = parseVersion(toldNewer);
@@ -4676,8 +4855,9 @@ export function createRunner(options: RunnerOptions): Runner {
       `the console no longer takes this version of the command: ${refusal}${install === undefined ? "" : ` What installs it: ${install}`}`,
     );
     // The agent is told, once: what installs the version the console takes, which the runner
-    // then sees and starts again for; and whom to tell where it cannot.
-    if (session !== undefined && !session.first) {
+    // then sees and starts again for; and whom to tell where it cannot. Not one whose product
+    // works elsewhere (ADR-0381), which can install nothing on this machine.
+    if (session !== undefined && !session.first && !away) {
       const target = session;
       const itself =
         failed === undefined ? "" : ` The runner could not install it itself: ${failed}.`;
@@ -5114,8 +5294,9 @@ export function createRunner(options: RunnerOptions): Runner {
       "config",
       `${now.problem}: the runner goes on with the runner.json it was started with`,
     );
-    // Told once it can be: a session that opens later is told then.
-    if (toldOf !== now.problem && session !== undefined && !session.first) {
+    // Told once it can be: a session that opens later is told then. Not an agent whose
+    // product works elsewhere (ADR-0381): the file that does not read is the one on this machine.
+    if (!away && toldOf !== now.problem && session !== undefined && !session.first) {
       const told = await sayToAgent(
         session,
         `The desk's runner.json does not read: ${now.problem}. The runner goes on with the one it was started with. Put the file right, and the runner takes it by itself once your turn is over.`,
@@ -5531,6 +5712,7 @@ export function createRunner(options: RunnerOptions): Runner {
         unknownSaid.add(what);
       }
       toldNewer = kept?.newer;
+      unsure = (kept?.unsure ?? []).slice(-MAX_KEPT);
       lastingTold = (kept?.lasting ?? []).slice(-MAX_LASTING_TOLD);
       // A moment after now is held to the clock, as when the conversation began is.
       chatSaid = kept?.chat === undefined ? undefined : Math.min(kept.chat, options.now());
@@ -5583,7 +5765,9 @@ export function createRunner(options: RunnerOptions): Runner {
             if (words === undefined) {
               ranAs = options.version;
               keepsVersion = true;
-            } else if (words.length <= UPDATE_WORDS_IN_MESSAGE_AT_MOST) {
+            } else if (words.length <= UPDATE_WORDS_IN_MESSAGE_AT_MOST || away) {
+              // In the message whole, however long, for an agent whose product works elsewhere
+              // (ADR-0381): a file written on this machine is none it reads.
               updateAsks = { words, from, count };
               log(
                 `the command the runner runs from was updated ${across}: the agent is told with the next message what that asks of an agent account, ${count} from the changelog`,
