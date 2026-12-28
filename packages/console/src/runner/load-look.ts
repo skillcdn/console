@@ -15,6 +15,7 @@ import {
   MAX_LISTING_LINES,
   macFree,
   macSwap,
+  spentBetween,
   WORK_EVERY_MS,
   WORK_REST_CORES,
   WORK_TURN_PROCESSES,
@@ -78,6 +79,9 @@ interface Taken extends Listing {
   readonly said: readonly ListedProcess[];
   /** How many processes the system read for it: what it cost. */
   readonly read: number;
+  /** The cores' time before the first of it was read, and after the last. */
+  readonly from: CoreTimes | undefined;
+  readonly till: CoreTimes | undefined;
 }
 
 /** How many files a listing reads over one for each process, to know who was handed what and what is still there. */
@@ -94,7 +98,7 @@ const counted = (value: number): number | null =>
  */
 export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
   /** The listing the next is counted from, the work counted since the last look, and from when. */
-  let before: Listing | undefined;
+  let before: Taken | undefined;
   let worked = 0;
   let since: number | undefined;
   /** The listing under way: one at a time, so that each is counted from the one before it. */
@@ -231,7 +235,11 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
     }
     return [...there.values()];
   };
-  const take = async (uid: number, at: number): Promise<Taken | undefined> => {
+  const take = async (
+    uid: number,
+    at: number,
+    from: CoreTimes | undefined,
+  ): Promise<Taken | undefined> => {
     let own: ListedProcess[] = [];
     let started: ListedProcess[] = [];
     let read = 0;
@@ -256,13 +264,14 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
       return undefined;
     }
     const listed = linux ? await exact([...own, ...started]) : own;
-    return { at, done: machine.now(), listed, said: own, read };
+    return { at, done: machine.now(), listed, said: own, read, from, till: machine.times() };
   };
-  const list = async (): Promise<Taken | undefined> => {
+  /** A listing, and what the cores' time was when it began, where whoever asks has it already. */
+  const list = async (from = machine.times()): Promise<Taken | undefined> => {
     if (!unix || machine.uid === undefined) {
       return undefined;
     }
-    const taken = await take(machine.uid, machine.now());
+    const taken = await take(machine.uid, machine.now(), from);
     // One that did not read at all costs what the longest does, and more where its program
     // ran to the end of its time: a system whose `ps` knows neither form, or a machine too
     // pressed to answer, is asked seldom and not at every turn.
@@ -280,12 +289,15 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
       worked = 0;
     } else {
       // What a process was handed is its children's whole lives, and what of that was never
-      // listed comes with it: no stretch is said to hold more than the cores could do in it.
+      // listed comes with it: no stretch is said to hold more than the machine's cores did in
+      // it, whoever's work that was, nor more than they could, which is all there is to go by
+      // where the runtime does not say what they did.
       const cores = machine.cores();
-      const most =
+      const could =
         Number.isFinite(cores) && cores > 0
           ? (Math.max(seen.done, seen.at) - before.at) * cores
           : Number.POSITIVE_INFINITY;
+      const most = Math.min(could, spentBetween(before.from, seen.till)?.busy ?? could);
       worked += Math.min(workedBetween(before, seen), most);
     }
     before = seen;
@@ -316,7 +328,7 @@ export function createLoadLook(machine: LoadMachine): () => Promise<LoadLook> {
     const dear = pause > 0;
     pause -= dear ? 1 : 0;
     if (under === undefined && !rests && !dear) {
-      alone(list().then((seen) => (seen === undefined ? undefined : count(seen))));
+      alone(list(due).then((seen) => (seen === undefined ? undefined : count(seen))));
     }
   };
   return async () => {

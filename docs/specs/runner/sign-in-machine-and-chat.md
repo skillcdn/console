@@ -46,7 +46,8 @@ A page of [the runner's specification](../runner.md), beside [A session's life](
   A look that fails says nothing but a line of the runner's log, and one whose figures are outside what the console takes is not said on, since a heartbeat is refused whole.
   The work done is the processor time the account's processes used since the look before, in hundredths of one core and no more than the machine has cores, so the first look says none ([ADR-0349](../../adr/runner-service.md)).
   It is counted from each listing to the next: what a process in both used since, all of what one that began since has used, and nothing of one listed for the first time that began before the listing before, which is counted from then on.
-  No stretch between two listings counts for more than the machine's cores could do from the beginning of the one listing to the end of the other.
+  No stretch between two listings counts for more than the machine's cores did from the beginning of the one listing to the end of the other, whoever's work that was, as the runtime says it;
+  nor for more than they could do, which alone holds it where the runtime says nothing of what they did.
   A process is the one that held its number before where it has run for longer than the time between, or says the same start in the system's own count.
   Between two looks the runner lists the account's processes again every two seconds, for that count alone and with nothing else read, one listing at a time;
   it takes none while all the cores together did less than a quarter of one core's work since its timer last fired, which the runtime says with no program run,
@@ -68,7 +69,7 @@ A page of [the runner's specification](../runner.md), beside [A session's life](
   What is found gone then is settled the same way, at most 64 files more in a listing; past those a process stands as it was last read, and the bound on a stretch holds what that may count twice.
   So a process that ends while a listing is taken is not counted as there beside one above it that was handed its whole time, whether its parent was still there or had ended before it.
   What ended between two listings is counted there through whoever waited for it: what the processes still there were handed since, less what the ended ones had used at the listing before, and one that nothing listed waited for is left out of both.
-  Work under another account that is not followed, as on a machine that shows an account its own processes alone or under a runner of root's, is counted when it ends, up to what the cores could do in that stretch.
+  Work under another account that is not followed, as on a machine that shows an account its own processes alone or under a runner of root's, is counted when it ends, up to what the cores did in that stretch.
   On a Mac nothing says what ended children used: the time a process used after it was last listed is not counted, that of its last two seconds as a rule and of more where the listing before was longer ago; nor is anything of one that began and ended between two listings, or of what runs under another account.
   A look whose listing fails says no work, and the count begins again with the next listing.
   A process lasts where it has run for more than a day, holds 64 MiB or more, is not the runner nor anything its tree started, and is not a program under `/System/`, `/usr/libexec/`, `/usr/sbin/`, `/sbin/` or `/Library/Apple/`.

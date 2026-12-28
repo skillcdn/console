@@ -863,7 +863,8 @@ describe("a look at the machine, by its system", () => {
     let answer: (out: string) => void = () => undefined;
     const said: Record<string, string> = { "/bin/ps": MAC };
     const mac = machineOf("darwin", said);
-    const slow = { ...mac.machine };
+    // A runtime that says no time of its cores: what they could do is all there is to go by.
+    const slow = { ...mac.machine, times: () => undefined };
     const look = createLoadLook(slow);
     await look();
     const between = mac.timers[0]?.run ?? (() => undefined);
@@ -895,7 +896,7 @@ describe("a look at the machine, by its system", () => {
     expect((await look()).load.account.cpu).toBe(1000);
   });
 
-  it("says of no stretch more work than the machine's cores could do in it, whatever a process was handed (ADR-0349)", async () => {
+  it("says of no stretch more work than the machine's cores did in it, whatever a process was handed (ADR-0349)", async () => {
     // A shell of the account's that waits for a build it ran under another account, which this
     // listing does not show: a machine that hides every account's processes from the others.
     const files: Record<string, string> = {
@@ -919,9 +920,63 @@ describe("a look at the machine, by its system", () => {
     between();
     await settled();
     linux.tick(300_000 - 2 * WORK_EVERY_MS, 0);
-    // Ten cores do twenty seconds of work in the two since the listing before: seven
-    // hundredths of a core over the five minutes, where all ten cores were said.
-    expect((await look()).load.account.cpu).toBe(7);
+    // Ten cores did eight seconds of work in the two since the listing before, of the twenty
+    // they could: three hundredths of a core over the five minutes.
+    expect((await look()).load.account.cpu).toBe(3);
+  });
+
+  it("holds root's figure to what the cores did as well: another account's login is handed to it whole at its end (ADR-0349)", async () => {
+    // Root's first process, its runner and what let the login in; the login is of another
+    // account, and had a build of an hour behind it.
+    const system =
+      "0 1 0 12000 10-00:00:00 00:10:00 systemd\n0 700 1 61440 02:10:05 00:00:12 node\n0 400 1 9000 02:00:00 00:00:01 sshd\n";
+    const files: Record<string, string> = {
+      "/proc/meminfo": "MemAvailable: 1024 kB\n",
+      "/proc/1/stat": stat(1, 0, 60_000, 0, 1),
+      "/proc/400/stat": stat(400, 1, 100, 0, 700),
+      "/proc/700/stat": stat(700, 1, 1200, 0, 5000),
+    };
+    const linux = machineOf(
+      "linux",
+      { ps: `${system}1000 410 400 9000 02:00:00 00:00:01 bash\n` },
+      files,
+    );
+    const look = createLoadLook({ ...linux.machine, uid: 0 });
+    await look();
+    linux.tick(300_000, 1);
+    files["/proc/400/stat"] = stat(400, 1, 100, 360_100, 700);
+    // The ten cores did thirty seconds of work in the five minutes.
+    expect((await look()).load.account).toMatchObject({ processes: 3, cpu: 10 });
+  });
+
+  it("holds a stretch to what the cores could do in it where the runtime does not say what they did (ADR-0349)", async () => {
+    // A runtime that says no time of the cores; one whose count stands still, as of a system
+    // that shows none of it to whoever runs in it; and one that counts the twenty cores of a
+    // machine of which the runner may use ten.
+    let clock = (): number => 0;
+    for (const times of [
+      () => undefined,
+      () => ({ busy: 0, idle: 0 }),
+      () => ({ busy: clock() * 15, idle: clock() * 5 }),
+    ]) {
+      const files: Record<string, string> = {
+        "/proc/meminfo": "MemAvailable: 1024 kB\n",
+        "/proc/700/stat": stat(700, 1, 1200, 0, 5000),
+      };
+      const linux = machineOf("linux", { ps: "502 700 1 61440 02:10:05 00:00:12 node\n" }, files);
+      clock = linux.machine.now;
+      const look = createLoadLook({ ...linux.machine, times });
+      await look();
+      const between = linux.timers[0]?.run ?? (() => undefined);
+      // Two hours of ended work, handed on in one stretch of two seconds: ten cores do twenty
+      // seconds in it, seven hundredths of a core over the five minutes.
+      linux.tick(WORK_EVERY_MS, 40);
+      files["/proc/700/stat"] = stat(700, 1, 1200, 720_000, 5000);
+      between();
+      await settled();
+      linux.tick(300_000 - WORK_EVERY_MS, 0);
+      expect((await look()).load.account.cpu).toBe(7);
+    }
   });
 
   it("holds a stretch to no bound where the runtime says no cores, and says what was counted (ADR-0349)", async () => {
@@ -977,6 +1032,39 @@ describe("a look at the machine, by its system", () => {
     linux.tick(300_000 - 2 * WORK_EVERY_MS - 4000, 0);
     // Fifty seconds over the five minutes, where twenty were said.
     expect((await look()).load.account.cpu).toBe(17);
+  });
+
+  it("counts a stretch from the beginning of the listing before: what was done while its files were read is in the next (ADR-0349)", async () => {
+    const files: Record<string, string> = {
+      "/proc/meminfo": "MemAvailable: 1024 kB\n",
+      "/proc/700/stat": stat(700, 1, 1200, 0, 5000),
+      "/proc/710/stat": stat(710, 700, 100, 0, 6000),
+      "/proc/720/stat": stat(720, 700, 100, 0, 6001),
+    };
+    const linux = machineOf(
+      "linux",
+      {
+        ps: "502 700 1 61440 02:10:05 00:00:12 node\n502 710 700 4096 01:00:00 00:00:01 make\n502 720 700 4096 01:00:00 00:00:01 bash\n",
+      },
+      files,
+    );
+    let first = true;
+    const look = createLoadLook({
+      ...linux.machine,
+      read: async (path) => {
+        if (first && path === "/proc/720/stat") {
+          // The build's file was read. The reading takes four seconds more, every core at work,
+          // and the build does thirty seconds of it.
+          first = false;
+          linux.tick(4000, 100);
+          files["/proc/710/stat"] = stat(710, 700, 3100, 0, 6000);
+        }
+        return linux.machine.read(path);
+      },
+    });
+    await look();
+    linux.tick(296_000, 0);
+    expect((await look()).load.account.cpu).toBe(10);
   });
 
   describe("a child that ends while a listing is taken (ADR-0349)", () => {

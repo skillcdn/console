@@ -402,7 +402,7 @@ function stayed(earlier: ListedProcess, later: ListedProcess, between: number): 
  *
  * What a process was handed is the whole life of each child it waited for, and whatever of
  * that was never listed, of a child under another account or of one before the count began,
- * comes with it: whoever counts bounds a stretch by what the machine's cores can do in it.
+ * comes with it: whoever counts bounds a stretch by what the machine's cores did in it.
  *
  * One that is listed for the first time and began before the listing before it is counted
  * from this listing on: what it used before is nobody's to say here, as of a process that
@@ -458,24 +458,36 @@ export interface CoreTimes {
 }
 
 /**
+ * The time a machine's cores spent between two moments, at work and idle. Nothing where either
+ * moment gave none, where no time passed, or where a count ran backwards: a count that stands
+ * still is of a system that shows none of it.
+ */
+export function spentBetween(
+  before: CoreTimes | undefined,
+  now: CoreTimes | undefined,
+): CoreTimes | undefined {
+  if (before === undefined || now === undefined) {
+    return undefined;
+  }
+  const busy = now.busy - before.busy;
+  const idle = now.idle - before.idle;
+  return busy >= 0 && idle >= 0 && busy + idle > 0 ? { busy, idle } : undefined;
+}
+
+/**
  * The work a machine's cores did between two looks, in hundredths of one core, as an account's
  * is said: the share of their time they were at work, of as many cores as the machine has.
- * Nothing where there was no look before, where no time passed, or where a count ran backwards.
+ * Nothing where nothing says what they spent between the two.
  */
 export function busyBetween(
   before: CoreTimes | undefined,
   now: CoreTimes | undefined,
   cores: number | null,
 ): number | null {
-  if (before === undefined || now === undefined || cores === null) {
-    return null;
-  }
-  const busy = now.busy - before.busy;
-  const idle = now.idle - before.idle;
-  if (!(busy >= 0) || !(idle >= 0) || busy + idle <= 0) {
-    return null;
-  }
-  return Math.round((busy / (busy + idle)) * cores * 100);
+  const spent = spentBetween(before, now);
+  return spent === undefined || cores === null
+    ? null
+    : Math.round((spent.busy / (spent.busy + spent.idle)) * cores * 100);
 }
 
 /** A count of kilobytes on a line of `/proc/meminfo`, in bytes. */
