@@ -383,6 +383,27 @@ describe.concurrent("the runner, of what an update asks of its account (ADR-0187
     ],
   ]);
 
+  it("says all of it in the message, however long, to an agent whose product works elsewhere, and writes no file on this machine (ADR-0381)", async ({
+    setup,
+  }) => {
+    const { changelog } = read(LONG);
+    const { files, log, begun } = setup({
+      driver: { desk: "away" },
+      changelog,
+      state: { delivered: 0, conversation: undefined, version: "0.4.8" },
+    });
+    await until("the changelog to be read", () =>
+      log.some((line) => line.includes("what that asks of an agent account")),
+    );
+    const session = await begun();
+    const first = session.sent[0]?.text ?? "";
+    expect(first.length).toBeGreaterThan(UPDATE_WORDS_IN_MESSAGE_AT_MOST);
+    expect(first).toContain("older 0");
+    expect(first).toContain("thing 5");
+    expect(first).not.toContain("work/update-0.4.8-to-0.5.0.md");
+    expect(files.written).toEqual([]);
+  });
+
   it("writes all of it whole to a file of its own where it comes to more than a message carries, names it in the message, and leaves no line of it to be read as a header (ADR-0221)", async ({
     setup,
   }) => {

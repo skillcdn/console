@@ -241,6 +241,43 @@ describe.concurrent("the runner", () => {
     expect(await blind.done).toBe("stopped");
   });
 
+  it("tells an agent whose product works elsewhere nothing of a command too old, which it can install nowhere on this machine (ADR-0381)", async ({
+    setup,
+  }) => {
+    const { console, log, begun } = setup({
+      driver: { desk: "away" },
+      updateCommand: () => "npm install -g @skillcdn/console@0.5.3",
+    });
+    const session = await begun();
+    session.emit(...STARTED, { type: "turn_completed" });
+    console.says.tooOld = true;
+    // Said to whoever reads the runner's log, as before.
+    await until("the runner's own line", () =>
+      log.some((line) => line.includes("What installs it:")),
+    );
+    await sleep(150);
+    expect(session.sent).toHaveLength(1);
+  });
+
+  it("tells an agent whose product works elsewhere nothing of a runner.json that does not read, a file of this machine (ADR-0381)", async ({
+    setup,
+  }) => {
+    let now: "same" | { readonly problem: string } = "same";
+    const { log, begun } = setup({ driver: { desk: "away" }, reconfigured: async () => now });
+    const session = await begun();
+    session.emit(
+      ...STARTED,
+      { type: "event", kind: "assistant", text: "Begun." },
+      { type: "turn_completed" },
+    );
+    now = { problem: "runner.json is not readable JSON" };
+    await until("the runner's own line", () =>
+      log.some((line) => line.includes("goes on with the runner.json it was started with")),
+    );
+    await sleep(150);
+    expect(session.sent).toHaveLength(1);
+  });
+
   it("goes on with what it has where runner.json does not read, and tells its agent what is wrong with it, once", async ({
     setup,
   }) => {
@@ -434,6 +471,22 @@ describe.concurrent("the runner, of a newer command (ADR-0182, ADR-0204)", () =>
     session.emit({ type: "taken" });
     await until("it to be kept", () => saved.at(-1)?.newer === "0.5.3");
     expect(product.sessions).toHaveLength(1);
+  });
+
+  it("wakes no agent whose product works elsewhere for a newer command, and says none with a message (ADR-0381)", async ({
+    setup,
+  }) => {
+    const { console, product, begun } = setup({
+      driver: { desk: "away" },
+      consoleVersion: () => "0.5.2",
+      updateCommand: () => INSTALL,
+    });
+    await console.quiet();
+    await sleep(120);
+    expect(product.sessions).toHaveLength(0);
+    const session = await begun();
+    expect(says(session.sent[0]?.text)).toBe(false);
+    expect(session.sent[0]?.text).toContain("Begin.");
   });
 
   it("tries the wake again once the cool-down is over, where the session it began could not be begun at the console", async ({

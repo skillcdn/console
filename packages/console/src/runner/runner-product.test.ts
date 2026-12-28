@@ -699,6 +699,71 @@ describe.concurrent("the runner, of the end of its product's sign-in (ADR-0261)"
     expect(silent.product.sessions).toHaveLength(0);
   });
 
+  it("asks a product that works elsewhere of its sign-in's end with no secret, and says no word of the end to its agent (ADR-0381)", async ({
+    setup,
+  }) => {
+    const end = new Date(Date.now() + 2.5 * DAY).toISOString();
+    const VALUE = "an-invented-value-of-a-test";
+    const world = (desk?: "away") => {
+      const asked: Readonly<Record<string, string>>[] = [];
+      const made = setup({
+        config: { secrets: { env: { GIT_TOKEN: "git.token" }, files: {} } },
+        before: (at) => at.secrets.set("git.token", VALUE),
+        signInLookMs: 20,
+        state: NOTHING_KEPT,
+        driver: {
+          ...(desk === undefined ? {} : { desk }),
+          signIn: {
+            ends: async (env) => {
+              asked.push(env);
+              return { endsAt: end };
+            },
+          },
+        },
+      });
+      return { ...made, asked };
+    };
+    // Beside its product: asked with what a session is handed of the store, and woken at the lead.
+    const beside = world();
+    const near = await sessionOf(beside.product);
+    await until("the message", () => near.sent.length === 1);
+    expect(says(near.sent[0]?.text)).toBe(true);
+    await until("the question with the secret", () =>
+      beside.asked.some((env) => env.GIT_TOKEN === VALUE),
+    );
+    // Elsewhere: asked with nothing, the end said to the console for people, and the agent,
+    // which can renew nothing on this machine, neither woken for it nor told with a message.
+    const away = world("away");
+    await until("the heartbeat", () => away.console.beats.at(-1)?.signIn?.endsAt === end);
+    await until("a few questions", () => away.asked.length >= 3);
+    expect(away.asked.every((env) => Object.keys(env).length === 0)).toBe(true);
+    await sleep(120);
+    expect(away.product.sessions).toHaveLength(0);
+    const session = await away.begun();
+    expect(says(session.sent[0]?.text)).toBe(false);
+    expect(session.sent[0]?.text).toContain("Begin.");
+  });
+
+  it("says nothing of a sign-in secret that carries no day to an agent whose product works elsewhere (ADR-0381)", async ({
+    setup,
+  }) => {
+    const world = (desk?: "away") =>
+      setup({
+        config: { secrets: { env: { PRODUCT_TOKEN: "product.token" }, files: {} } },
+        before: (at) => at.secrets.set("product.token", "an-invented-value-of-a-test"),
+        state: NOTHING_KEPT,
+        driver: {
+          ...(desk === undefined ? {} : { desk }),
+          signIn: { variable: "PRODUCT_TOKEN", secret: "product.token" },
+        },
+      });
+    const near = await world().begun();
+    expect(near.sent[0]?.text).toContain("which carries no day");
+    const session = await world("away").begun();
+    expect(session.sent[0]?.text).not.toContain("carries no day");
+    expect(session.sent[0]?.text).toContain("Begin.");
+  });
+
   it("goes on from what a runner before it kept: a lead that was said is not said again, and the one after it is", async ({
     setup,
   }) => {

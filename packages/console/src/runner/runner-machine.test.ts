@@ -138,6 +138,48 @@ describe.concurrent("the runner", () => {
     expect(session.sent[1]?.text).not.toContain("more than a day");
   });
 
+  it("says nothing of such a process to an agent whose product works elsewhere, which can end none on this machine (ADR-0381)", async ({
+    setup,
+  }) => {
+    const started = Date.parse("2031-02-14T09:00:00.000Z");
+    const lasting = [{ pid: 4242, started, name: "node", memory: 400 * 1024 ** 2, days: 17 }];
+    const { console, saved, begun } = setup({
+      driver: { desk: "away" },
+      loadFirstMs: 0,
+      loadEveryMs: 60_000,
+      load: async () => ({ load: LOAD, lasting }),
+    });
+    await until("a heartbeat with the load", () => console.beats.at(-1)?.load !== undefined);
+    const session = await begun();
+    expect(session.sent[0]?.text).not.toContain("more than a day");
+    expect(session.sent[0]?.text).toContain("Begin.");
+    session.emit(...STARTED, { type: "taken" }, { type: "turn_completed" });
+    await console.turnOver();
+    // Told of none, it is kept as told of none.
+    expect(saved.some((state) => state.lasting !== undefined)).toBe(false);
+  });
+
+  it("says to an agent whose product works elsewhere that the machine that slept is its runner's, and not the one it works on (ADR-0381)", async ({
+    setup,
+  }) => {
+    const time = heldClock();
+    const { console, log, begun } = setup({ driver: { desk: "away" }, now: time.now });
+    const session = await begun();
+    session.emit(
+      ...STARTED,
+      { type: "event", kind: "assistant", text: "Begun." },
+      { type: "turn_completed" },
+    );
+    await sleep(120);
+    time.pass(3 * 60 * 60_000);
+    await until("the runner's own line", () => log.some((line) => line.includes("did not run")));
+    console.signal({ text: "Go on." });
+    await until("the next message", () => session.sent.length === 2);
+    expect(session.sent[1]?.text).toContain(
+      "the machine it runs on, which is not the one you work on, was asleep",
+    );
+  });
+
   it("says nothing again of a process a runner before it told its agent of, and says one that came since (ADR-0293)", async ({
     setup,
   }) => {
