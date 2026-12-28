@@ -1,13 +1,20 @@
 import { randomBytes } from "node:crypto";
 import process from "node:process";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createRotation, createSecrets } from "../../auth/secrets.js";
 import { deploymentOf } from "../../testing/workspaces.js";
 import { getSchemaStatus, MigrationLockHeldError } from "../migrate.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../testing.js";
 import { listOperatorActs, recordOperatorAct } from "./audit.js";
-import { readMeta, readSchemaTarget, SCHEMA_TARGET, writeMeta, writeSchemaTarget } from "./meta.js";
+import {
+  moveSchemaTarget,
+  readMeta,
+  readSchemaTarget,
+  SCHEMA_TARGET,
+  writeMeta,
+  writeSchemaTarget,
+} from "./meta.js";
 import { getControlSchemaStatus, migrateControlDatabase } from "./migrate.js";
 import { CONTROL_RESEALED_PURPOSES, CONTROL_SEALED_KINDS, resealControl } from "./reseal.js";
 import {
@@ -399,5 +406,96 @@ describe("the rotation of the deployment's secret, over the control database", (
       "workspace-database",
       "workspace-secret",
     ]);
+  });
+});
+
+describe("the rollout's target", () => {
+  /** When the target was last written, as the row says. */
+  const writtenAt = async (): Promise<Date | undefined> =>
+    (
+      await own.query<{ at: Date }>("select updated_at as at from meta where key = $1", [
+        SCHEMA_TARGET,
+      ])
+    ).rows[0]?.at;
+  /** Waits until a statement at the control database waits for a lock another session holds. */
+  const waiting = (): Promise<void> =>
+    vi.waitFor(
+      async () => {
+        const { rows } = await superuser.query(
+          "select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'",
+        );
+        expect(rows).toHaveLength(1);
+      },
+      { timeout: 10_000, interval: 20 },
+    );
+
+  it("is moved to a build's newest migration from one before it, and never from a later build's", async () => {
+    const { control } = deployment;
+    const later = new Date(now.getTime() + 60_000);
+    await own.query("delete from meta where key = $1", [SCHEMA_TARGET]);
+    // The first rollout writes it.
+    expect(await moveSchemaTarget(control, { ships: ["0001_x", "0002_y"], now })).toBe("0002_y");
+    expect(await readSchemaTarget(control)).toBe("0002_y");
+    // The same build again finds it there.
+    expect(await moveSchemaTarget(control, { ships: ["0001_x", "0002_y"], now: later })).toBe(
+      "0002_y",
+    );
+    expect(await writtenAt()).toEqual(now);
+    // A build that ships more moves it on.
+    expect(
+      await moveSchemaTarget(control, { ships: ["0001_x", "0002_y", "0003_z"], now: later }),
+    ).toBe("0003_z");
+    expect(await readSchemaTarget(control)).toBe("0003_z");
+    expect(await writtenAt()).toEqual(later);
+    // The build before, run after it, does not know the target, and leaves it: answered as it
+    // stands, not as that build would have it.
+    expect(await moveSchemaTarget(control, { ships: ["0001_x", "0002_y"], now })).toBe("0003_z");
+    expect(await readSchemaTarget(control)).toBe("0003_z");
+    expect(await writtenAt()).toEqual(later);
+  });
+
+  it("is compared as the run before left it: an older build that began while a later one wrote takes nothing back, and a making and a rollout wait for each other", async () => {
+    const { control } = deployment;
+    await writeSchemaTarget(control, "0002_y", now);
+    // A later build's rollout has written its target and not yet committed, when the build
+    // before begins its own: it waits, and then finds a target it does not know.
+    await own.query("begin");
+    try {
+      await own.query("update meta set value = '0003_z' where key = $1", [SCHEMA_TARGET]);
+      const moved = moveSchemaTarget(control, { ships: ["0001_x", "0002_y"], now });
+      await waiting();
+      await own.query("commit");
+      expect(await moved).toBe("0003_z");
+    } finally {
+      await own.query("rollback");
+    }
+    expect(await readSchemaTarget(control)).toBe("0003_z");
+
+    // A workspace being made at that version is said made, or not, by the target as a rollout
+    // under way leaves it: the making's last reading waits for the rollout's write.
+    const row = await newRow("initech");
+    expect(await insertWorkspaceRow(control, row)).toBe("inserted");
+    await own.query("begin");
+    try {
+      await own.query("update meta set value = '0004_w' where key = $1", [SCHEMA_TARGET]);
+      const marked = markWorkspaceMade(control, row.id, { schemaVersion: "0003_z", now });
+      await waiting();
+      await own.query("commit");
+      expect(await marked).toBe("off_target");
+    } finally {
+      await own.query("rollback");
+    }
+    expect((await findWorkspaceRow(control, { id: row.id }))?.state).toBe("making");
+    // And a rollout's write waits for a making that is saying its workspace made.
+    await own.query("begin");
+    try {
+      await own.query("select value from meta where key = $1 for share", [SCHEMA_TARGET]);
+      const moved = moveSchemaTarget(control, { ships: ["0004_w", "0005_v"], now });
+      await waiting();
+      await own.query("commit");
+      expect(await moved).toBe("0005_v");
+    } finally {
+      await own.query("rollback");
+    }
   });
 });

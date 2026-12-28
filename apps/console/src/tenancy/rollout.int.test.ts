@@ -2,13 +2,14 @@ import { randomBytes } from "node:crypto";
 import process from "node:process";
 import { Client } from "pg";
 import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createDatabase } from "../db/client.js";
 import { listOperatorActs } from "../db/control/audit.js";
 import { readSchemaTarget, writeSchemaTarget } from "../db/control/meta.js";
 import {
   findWorkspaceRow,
   insertWorkspaceRow,
+  listWorkspaceRows,
   newWorkspaceId,
   setWorkspaceState,
   type WorkspaceRow,
@@ -18,7 +19,7 @@ import { workspacesOf } from "../testing/workspaces.js";
 import { runWorkspaceAdmin } from "./admin.js";
 import { openWorkspaceKeys } from "./keys.js";
 import { MIGRATE_USAGE, runWorkspacesRole } from "./roles.js";
-import { rollOutWorkspaces } from "./rollout.js";
+import { ROLLED_OUT_BY_LATER, rollOutWorkspaces } from "./rollout.js";
 
 // A rollout over the workspaces of a deployment (ADR-0369), against real databases: `migrate`
 // brings each to this build's schema, leaves behind the one it cannot and says which, and goes on
@@ -27,6 +28,8 @@ import { rollOutWorkspaces } from "./rollout.js";
 const deployment = workspacesOf(process.env.TEST_DATABASE_URL, ["acme", "globex", "initech"]);
 /** This build's newest migration of the board, and the one before it. */
 const [PREVIOUS = "none", LATEST = "none"] = shippedMigrations().slice(-2);
+/** What the image before this one ships: every migration but the newest. */
+const OLDER = shippedMigrations().slice(0, -1);
 /** A run migrates a database whole here, at a server every other test file works at. */
 const ROLLOUT_MS = 240_000;
 
@@ -131,7 +134,8 @@ describe("migrate, over the workspaces of a deployment", () => {
     await setWorkspaceState(control, (await rowOf("initech")).id, "suspended");
     await rowOnly("umbrella");
     await setWorkspaceState(control, await rowOnly("vandelay"), "deleting");
-    await writeSchemaTarget(control, "0000_before", new Date());
+    // The image before this one rolled out last.
+    await writeSchemaTarget(control, PREVIOUS, new Date());
 
     const first = logged();
     expect(await runWorkspacesRole(config, first.logger, "migrate", [])).toEqual({ left: 1 });
@@ -283,6 +287,82 @@ describe("migrate, over the workspaces of a deployment", () => {
     expect(await runWorkspacesRole(config, logged().logger, "migrate", [])).toEqual({ left: 0 });
     expect(await rowOf("acme")).toMatchObject({ schemaVersion: LATEST, state: "active" });
   });
+
+  it("moves the target before it reads which workspaces there are: one said made while it waited is migrated by it", {
+    timeout: ROLLOUT_MS,
+  }, async () => {
+    const { config, control } = deployment;
+    // The image before rolled out last, and is saying a workspace made: its last step holds
+    // the target, as the making's does, and has not committed.
+    await writeSchemaTarget(control, PREVIOUS, new Date());
+    await registry.query(
+      "update workspaces set state = 'making', schema_version = null where slug = 'acme'",
+    );
+    const { logger, lines } = logged();
+    let rolling: Promise<{ readonly left: number }> | undefined;
+    await registry.query("begin");
+    try {
+      await registry.query("select value from meta where key = 'schema_target' for share");
+      rolling = rollOutWorkspaces(config, logger);
+      // The rollout waits for it at the target, and has read no workspace yet.
+      await vi.waitFor(
+        async () => {
+          const { rows } = await deployment.admin.query(
+            "select 1 from pg_stat_activity where datname = $1 and application_name = 'console-migrate' and wait_event_type = 'Lock'",
+            [deployment.controlDatabase],
+          );
+          expect(rows).toHaveLength(1);
+        },
+        { timeout: 10_000, interval: 20 },
+      );
+      await registry.query(
+        "update workspaces set state = 'active', schema_version = $1 where slug = 'acme'",
+        [PREVIOUS],
+      );
+      await registry.query("commit");
+    } finally {
+      await registry.query("rollback");
+    }
+    expect(await rolling).toEqual({ left: 0 });
+    // Made at the version before as the rollout began, it is in the rollout's list.
+    expect(
+      lines.filter((line) => line.msg === "workspace migrated" && line.slug === "acme"),
+    ).toMatchObject([{ from: PREVIOUS, latest: LATEST }]);
+    expect(lines.at(-1)).toMatchObject({ msg: "workspaces migrated", target: LATEST });
+    expect(lines.at(-1)?.making).not.toContain("acme");
+    expect(await rowOf("acme")).toMatchObject({ state: "active", schemaVersion: LATEST });
+  });
+
+  it("takes nothing back where the image before runs after this one's rollout, and makes no workspace", {
+    timeout: ROLLOUT_MS,
+  }, async () => {
+    const { config, control } = deployment;
+    // This image's rollout, then the one before's: a container of the older version that
+    // starts late, or an operator who runs what a refusal told them to.
+    expect(await runWorkspacesRole(config, logged().logger, "migrate", [])).toEqual({ left: 0 });
+    expect(await readSchemaTarget(control)).toBe(LATEST);
+    const rows = await listWorkspaceRows(control);
+    const acts = await listOperatorActs(control, 1);
+    const { logger, lines } = logged();
+    expect(await rollOutWorkspaces(config, logger, { ships: OLDER })).toEqual({ left: 0 });
+    // One line, and nothing else: no workspace is read, migrated or written.
+    expect(lines).toMatchObject([
+      { level: 40, msg: ROLLED_OUT_BY_LATER, target: LATEST, latest: PREVIOUS },
+    ]);
+    expect(lines).toHaveLength(1);
+    expect(await readSchemaTarget(control)).toBe(LATEST);
+    expect(await listWorkspaceRows(control)).toEqual(rows);
+    // It makes no workspace either, and is not told to run its own migrate, which would do
+    // nothing: the image that rolled out makes it.
+    const words = ["workspace", "new", "stark", "ada", "--host", "stark.console.example.com"];
+    expect(await runWorkspaceAdmin(config, words, { control, ships: OLDER })).toEqual({
+      refused: true,
+      said: `the deployment's workspaces are at a later image's schema (${LATEST}) than this image's (${PREVIOUS}): make the workspace with the image migrate last ran with`,
+    });
+    expect(await findWorkspaceRow(control, { slug: "stark" })).toBeUndefined();
+    expect(await readSchemaTarget(control)).toBe(LATEST);
+    expect((await listOperatorActs(control, 2))[1]).toEqual(acts[0]);
+  });
 });
 
 describe("the making of a workspace, beside a rollout", () => {
@@ -290,10 +370,17 @@ describe("the making of a workspace, beside a rollout", () => {
 
   it("is refused by a build that is not the one the deployment's workspaces are brought to", async () => {
     const { config, control } = deployment;
-    await writeSchemaTarget(control, "9999_another", new Date());
+    // The image before rolled out last: this one's migrate has not run yet.
+    await writeSchemaTarget(control, PREVIOUS, new Date());
     expect(await runWorkspaceAdmin(config, words, { control })).toEqual({
       refused: true,
-      said: `this image's schema (${LATEST}) is not the one the deployment's workspaces are being brought to (9999_another): run migrate with this image first, or make the workspace with the image migrate last ran with`,
+      said: `this image's schema (${LATEST}) is not the one the deployment's workspaces are being brought to (${PREVIOUS}): run migrate with this image first, or make the workspace with the image migrate last ran with`,
+    });
+    // A later image did: its migrate is not this one's to run again.
+    await writeSchemaTarget(control, "9999_later", new Date());
+    expect(await runWorkspaceAdmin(config, words, { control })).toEqual({
+      refused: true,
+      said: `the deployment's workspaces are at a later image's schema (9999_later) than this image's (${LATEST}): make the workspace with the image migrate last ran with`,
     });
     // And before any rollout wrote one at all.
     await registry.query("delete from meta where key = 'schema_target'");
@@ -303,7 +390,8 @@ describe("the making of a workspace, beside a rollout", () => {
     });
     // Nothing was written of it but the refusals.
     expect(await findWorkspaceRow(control, { slug: "hooli" })).toBeUndefined();
-    expect((await listOperatorActs(control, 2)).map((act) => [act.outcome, act.detail])).toEqual([
+    expect((await listOperatorActs(control, 3)).map((act) => [act.outcome, act.detail])).toEqual([
+      ["refused", { slug: "hooli", host: "hooli.console.example.com", step: "version" }],
       ["refused", { slug: "hooli", host: "hooli.console.example.com", step: "version" }],
       ["refused", { slug: "hooli", host: "hooli.console.example.com", step: "version" }],
     ]);
@@ -317,7 +405,7 @@ describe("the making of a workspace, beside a rollout", () => {
     // The target turns once the making is past its first reading of it: as its name is drawn.
     let turned: Promise<void> | undefined;
     const random = (bytes: number): Buffer => {
-      turned ??= writeSchemaTarget(control, "9999_another", new Date());
+      turned ??= writeSchemaTarget(control, PREVIOUS, new Date());
       return randomBytes(bytes);
     };
     expect(await runWorkspaceAdmin(config, words, { control, random })).toEqual({

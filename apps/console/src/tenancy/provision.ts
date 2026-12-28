@@ -29,7 +29,7 @@ import {
   reviseUnmadeWorkspace,
   type WorkspaceRow,
 } from "../db/control/workspaces.js";
-import { latestMigration, migrateDatabase } from "../db/migrate.js";
+import { migrateDatabase, shippedMigrations } from "../db/migrate.js";
 import { listAdministratorAlone } from "../db/queries/admins.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { scramVerifier } from "../plugins/sql.js";
@@ -105,6 +105,8 @@ export interface ProvisionOptions {
   readonly random?: Random | undefined;
   /** How long it waits for another making at the deployment to end, before it says so. */
   readonly lockWaitMs?: number | undefined;
+  /** The migrations this build ships, oldest first: its journal's, or what a test has stand for another build's. */
+  readonly ships?: readonly string[] | undefined;
 }
 
 /** How long a making waits for another's end: a making runs every migration of the board. */
@@ -384,14 +386,18 @@ async function makeWorkspace(options: ProvisionOptions, asked: NewWorkspace): Pr
   }
   // The version every workspace is being brought to is this build's, or nothing is made: said
   // before anything is written, and read once more, under a lock, as the workspace is said made.
-  const building = latestMigration()?.tag ?? "none";
+  const ships = options.ships ?? shippedMigrations();
+  const building = ships.at(-1) ?? "none";
   const target = await readSchemaTarget(control);
   if (target !== building) {
     return refused(
       "version",
       target === undefined
         ? "no rollout has run over this deployment yet: run migrate with this image first"
-        : `this image's schema (${building}) is not the one the deployment's workspaces are being brought to (${target}): run migrate with this image first, or make the workspace with the image migrate last ran with`,
+        : ships.includes(target)
+          ? `this image's schema (${building}) is not the one the deployment's workspaces are being brought to (${target}): run migrate with this image first, or make the workspace with the image migrate last ran with`
+          : // A later build's, which this one's `migrate` would take nothing back from.
+            `the deployment's workspaces are at a later image's schema (${target}) than this image's (${building}): make the workspace with the image migrate last ran with`,
     );
   }
 

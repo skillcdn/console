@@ -334,6 +334,7 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   `src/tenancy/host.test.ts` the host a request names, and `src/tenancy/admin.test.ts` the operator's words, each with what a stranger could write; `src/tenancy/roles.int.test.ts` the image's roles over a control database.
   `src/tenancy/rollout.int.test.ts` runs `migrate` over workspaces at a real server ([ADR-0369](../../docs/adr/workspaces.md)): one whose database takes no connection is left behind and named while the others are migrated,
   the run after it, by two at once, migrates it whole; one left behind has the schema its database holds written into its row, and nothing where another run holds its migrations' lock;
+  the target is moved before the workspaces are read, and the image before, run after this one's rollout, migrates nothing, writes nothing and makes no workspace;
   and a making is refused by a build that is not the rollout's, or stays half made where a rollout began meanwhile.
   `src/tenancy/words.int.test.ts` says the words of one workspace over two: its secret turned, its values sealed again and the one before forgotten while the other's values still open;
   `verify` and `admin list`, `grant` and `revoke` with the workspace named and refused without, and the operator's record without a login.
@@ -355,7 +356,8 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   the deployment's own host answers as the front door and as nothing else, each unit reads its own tickets, a session is one workspace's, and the front door's lines say where a request came from and no ticket;
   a ticket the deployment's secret sealed and the front door did not issue signs nobody in, over the row of the forger's own sign-in too, nor one sealed under the secret before while a rotation lasts;
   and a suspended workspace lets in whoever it has written down, writing the session and nothing else of them, and nobody new, whose sign-in leaves no person, listing or event behind.
-- `src/db/control/control.int.test.ts` covers the control database ([ADR-0363](../../docs/adr/workspaces.md)): its own migrations and their lock, a board's database refused, the record no row of which is changed or removed, and the rotation of what it keeps sealed;
+- `src/db/control/control.int.test.ts` covers the control database ([ADR-0363](../../docs/adr/workspaces.md)): its own migrations and their lock, a board's database refused, the record no row of which is changed or removed, the rotation of what it keeps sealed,
+  and the rollout's target: moved forward only, and what a rollout and a making wait for of each other;
   `src/config/workspaces.test.ts` the configuration of the mode, one database or a control database and never both, the form the control database's address is held to, and a single console read as before.
 - `src/roles/migrate.int.test.ts` covers the `migrate` role with a plugin in the image, and `src/roles/reseal.int.test.ts` a console while its secret is rotated ([ADR-0127](../../docs/adr/deploy.md)).
 - `src/pack-notes.int.test.ts` covers the notes on the pack and who keeps it ([ADR-0178](../../docs/adr/skills.md)): a note left by a person, through an agent and for a job no skill fit, telling nobody; who reads everyone's and who their own, and that a project is named only to whoever may see it;

@@ -2,17 +2,17 @@ import { systemClock } from "../adapters/system-clock.js";
 import type { WorkspacesConfig } from "../config/config.js";
 import { createDatabase } from "../db/client.js";
 import { createControlDatabase } from "../db/control/client.js";
-import { writeSchemaTarget } from "../db/control/meta.js";
+import { moveSchemaTarget } from "../db/control/meta.js";
 import {
   listWorkspaceRows,
   noteWorkspaceMigrated,
   noteWorkspaceSchema,
 } from "../db/control/workspaces.js";
 import {
-  latestMigration,
   MIGRATE_ROLE_LOCK_WAIT_MS,
   migrateDatabase,
   noteAppliedMigration,
+  shippedMigrations,
 } from "../db/migrate.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
@@ -26,6 +26,12 @@ import { severalAtATime } from "./several.js";
 // no build but this one makes a workspace from then on, and then migrates each workspace's
 // database as `migrate` migrates a console's one, a few at a time. One that fails is left behind
 // and said; the others are not kept waiting for it, and a run after this one goes on with it.
+// The version is only ever moved forward: a build older than the one that last rolled out
+// migrates nothing and writes nothing, as `migrate` over a console's database that is ahead.
+
+/** What an older build's `migrate` says, once, where a later build rolled the deployment out. */
+export const ROLLED_OUT_BY_LATER =
+  "the deployment's workspaces are at a later image's schema: this image migrates none of them and writes nothing";
 
 /** How many workspaces are migrated at once. */
 export const ROLLOUT_AT_A_TIME = 4;
@@ -34,6 +40,8 @@ export interface RolloutOptions {
   /** How long it waits, each time it asks, while another run holds a workspace's migrations' lock. */
   readonly lockWaitMs?: number | undefined;
   readonly clock?: Clock | undefined;
+  /** The migrations this build ships, oldest first: its journal's, or what a test has stand for another build's. */
+  readonly ships?: readonly string[] | undefined;
 }
 
 /**
@@ -41,7 +49,8 @@ export interface RolloutOptions {
  * one too, which is served again as it is. One still being made is left to `admin workspace new`,
  * which finishes it at this build's schema, and is said. Safe to run again, and by several at
  * once: each workspace's migrations run under its own database's lock, and a workspace that is
- * at this build's schema already is found so. Answers how many were left behind.
+ * at this build's schema already is found so. Answers how many were left behind: none, with
+ * nothing migrated and nothing written, where a later build rolled the deployment out.
  */
 export async function rollOutWorkspaces(
   config: WorkspacesConfig,
@@ -50,7 +59,8 @@ export async function rollOutWorkspaces(
 ): Promise<{ readonly left: number }> {
   const clock = options.clock ?? systemClock;
   const lockWaitMs = options.lockWaitMs ?? MIGRATE_ROLE_LOCK_WAIT_MS;
-  const target = latestMigration()?.tag ?? "none";
+  const ships = options.ships ?? shippedMigrations();
+  const target = ships.at(-1) ?? "none";
   const control = createControlDatabase({
     connectionString: config.control.url,
     ca: config.database.ca,
@@ -60,7 +70,13 @@ export async function rollOutWorkspaces(
   try {
     // Before any workspace is read: one made from here on is made by this build, or not at all,
     // and one made until now is in the list below.
-    await writeSchemaTarget(control, target, clock.now());
+    const stands = await moveSchemaTarget(control, { ships, now: clock.now() });
+    if (stands !== target) {
+      // No migration of this build's: a later build wrote it, and its workspaces are ahead of
+      // this one. Nothing of theirs is this build's to write, their rows least of all.
+      logger.warn({ target: stands, latest: target }, ROLLED_OUT_BY_LATER);
+      return { left: 0 };
+    }
     const rows = await listWorkspaceRows(control);
     const making = rows.filter((row) => row.state === "making");
     const due = rows.filter((row) => row.state === "active" || row.state === "suspended");

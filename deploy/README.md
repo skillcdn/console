@@ -700,7 +700,10 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   One workspace whose database is away or whose jobs fail keeps no other waiting.
   It logs `worker running over the workspaces` at its start, `workspace awake: its jobs run` and `workspace's jobs stopped` as each comes and goes, with the workspace's short name (`slug`) on every line of its jobs.
 - **A rollout** is one console's: `migrate` with the new image first, then the roles that serve.
-  From the moment `migrate` begins, its image alone makes a workspace: `admin workspace new` from another build is refused, and says to run `migrate` with its own image first, so that no workspace is made at a schema the rollout has passed.
+  From the moment `migrate` begins, its image alone makes a workspace, so that none is made at a schema the rollout has passed.
+  `admin workspace new` from the image before is refused, and says to make the workspace with the image `migrate` last ran with; from a newer image whose `migrate` has not run, it says to run that first.
+  The version only moves forward: `migrate` of an image older than the one that rolled out last migrates no workspace and writes nothing.
+  It logs `the deployment's workspaces are at a later image's schema` as a warning and ends with `0`, as `migrate` of one console does over a database that is ahead.
 - **`admin workspace new <slug> <login> [--name <name>] [--host <host>]`** makes a workspace: its database and user, the schema, and `<login>` listed as its first administrator.
   Its host is its own: `PUBLIC_URL`'s host is the deployment's front door, and no workspace's, so a workspace asked for there is refused, and `admin workspace check` names one found there after `PUBLIC_URL` was changed.
   Every right is read back from the server before the workspace is said made; one that stopped halfway is `making`, served to nobody, and the same words again finish it.

@@ -197,6 +197,8 @@ export interface WorkspaceAdminOptions {
   readonly clock?: Clock | undefined;
   /** Random bytes for a new workspace's name and secrets; a test's own where it must know them. */
   readonly random?: Random | undefined;
+  /** The migrations the build that makes a workspace ships: its journal's, or what a test has stand for another build's. */
+  readonly ships?: readonly string[] | undefined;
   /** An open control database, where the caller holds one; the words open and close their own otherwise. */
   readonly control?: ControlDatabase | undefined;
   /** Where a step that seals values again says how many: the role's own, or one made here. */
@@ -309,7 +311,7 @@ export async function runWorkspaceAdmin(
     }
     const { step: _step, ...workspace } = asked;
     const made = await provisionWorkspace(
-      { config, control, now, random: options.random },
+      { config, control, now, random: options.random, ships: options.ships },
       workspace,
     );
     switch (made.outcome) {
