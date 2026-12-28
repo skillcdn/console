@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import process from "node:process";
 import { Client } from "pg";
 import { pino } from "pino";
@@ -12,9 +11,10 @@ import {
 } from "../db/control/workspaces.js";
 import { latestMigration } from "../db/migrate.js";
 import { buildWorkerUnit } from "../roles/worker.js";
+import { atWorkspace, plantedAt, plantFor } from "../testing/workspace-jobs.js";
 import { workspacesOf } from "../testing/workspaces.js";
 import { runWorkspacesRole } from "./roles.js";
-import { startWorkspacesWorker, type WorkspacesWorker } from "./worker.js";
+import { NO_JOB, startWorkspacesWorker, type WorkspacesWorker } from "./worker.js";
 
 // The `worker` role over the workspaces of a deployment (ADR-0369), against real databases: the
 // jobs of a workspace that is awake run and stay, a quiet one gets its pass and keeps no pool, a
@@ -29,9 +29,6 @@ const NEVER_MS = 3_600_000;
 const WORKING_MS = 120_000;
 const within = { timeout: 60_000, interval: 50 };
 const LATEST = latestMigration()?.tag ?? "none";
-/** What the worker says, once, of a workspace it runs no job for. */
-const NO_JOB =
-  "workspace behind this build's schema, or not reachable: no job runs for it until migrate brings it there";
 
 /** A session of the server's superuser at the control database, for what only a test writes. */
 let registry: Client;
@@ -71,33 +68,10 @@ const rowOf = async (slug: string): Promise<WorkspaceRow> => {
   return row;
 };
 
-/** Runs statements at a workspace's database as the server's superuser. */
-async function at<T>(row: WorkspaceRow, work: (session: Client) => Promise<T>): Promise<T> {
-  const session = new Client({ connectionString: deployment.adminUrlOf(row.databaseName) });
-  await session.connect();
-  try {
-    return await work(session);
-  } finally {
-    await session.end();
-  }
-}
-
-/** Leaves in a workspace's database something its jobs take away: a request to connect that ended. */
-const plant = (row: WorkspaceRow): Promise<unknown> =>
-  at(row, (session) =>
-    session.query(
-      "insert into connect_requests (workspace_id, code, secret_hash, agent, expires_at) select id, $1, $2, 'fixture', now() - interval '1 day' from workspaces limit 1",
-      [randomBytes(4).toString("hex"), randomBytes(16).toString("hex")],
-    ),
-  );
-
-const planted = (row: WorkspaceRow): Promise<number> =>
-  at(
-    row,
-    async (session) =>
-      (await session.query<{ left: number }>("select count(*)::int as left from connect_requests"))
-        .rows[0]?.left ?? -1,
-  );
+const at = <T>(row: WorkspaceRow, work: (session: Client) => Promise<T>): Promise<T> =>
+  atWorkspace(deployment, row, work);
+const plant = (row: WorkspaceRow): Promise<unknown> => plantFor(deployment, row);
+const planted = (row: WorkspaceRow): Promise<number> => plantedAt(deployment, row);
 
 /** The sessions the worker holds at the databases of the deployment, by what each called itself. */
 async function sessions(): Promise<string[]> {
@@ -295,9 +269,12 @@ describe("the worker, over the workspaces of a deployment", () => {
       // The one that is away is asked first what schema it holds, and does not answer: no job
       // is built over it, which is said; the other's pass is done.
       const away = (): unknown[] =>
-        lines.filter((line) => line.slug === "quiet" && line.level !== 30).map((line) => line.msg);
+        lines
+          .filter((line) => line.slug === "quiet" && line.level !== 30)
+          .map((line) => [line.level, line.msg, line.why]);
+      const noAnswer = [40, NO_JOB, "its database did not answer"];
       await vi.waitFor(async () => {
-        expect(away()).toEqual([NO_JOB]);
+        expect(away()).toEqual([noAnswer]);
         expect(await planted(awake)).toBe(0);
       }, within);
       expect(built).not.toContain(quiet.databaseName);
@@ -306,12 +283,51 @@ describe("the worker, over the workspaces of a deployment", () => {
       await registry.query("select pg_notify($1, $2)", [WORKSPACE_AWAKE_CHANNEL, awake.id]);
       await vi.waitFor(() => expect(worker.awake()).toEqual([awake.id]), within);
       // Passed over at every quiet pass since, it was said once.
-      expect(away()).toEqual([NO_JOB]);
+      expect(away()).toEqual([noAnswer]);
     } finally {
       await deployment.admin.query(`alter database ${name} allow_connections true`);
     }
     // Back, it gets the pass it missed.
     await vi.waitFor(async () => expect(await planted(quiet)).toBe(0), within);
+  });
+
+  it("runs no job for a workspace that is not held apart from the others, until it is", {
+    timeout: WORKING_MS,
+  }, async () => {
+    const [awake, quiet] = await Promise.all(["awake", "quiet"].map(rowOf));
+    if (awake === undefined || quiet === undefined) {
+      throw new Error("the workspaces are not there");
+    }
+    await Promise.all([awake, quiet].map(plant));
+    // The role of the one is let into the other's database: a job of the first would run in a
+    // session that reaches the second.
+    const pair = `connect on database ${deployment.admin.escapeIdentifier(awake.databaseName)}`;
+    const role = deployment.admin.escapeIdentifier(quiet.databaseName);
+    await deployment.admin.query(`grant ${pair} to ${role}`);
+    try {
+      const { lines, built } = await working({ quietPassEveryMs: 50 });
+      const refused = (slug: string): unknown[] =>
+        lines
+          .filter((line) => line.slug === slug && line.msg === NO_JOB)
+          .map((line) => [line.level, line.why]);
+      const apart = "it is not held apart from the others: admin workspace check reads the same";
+      await vi.waitFor(() => {
+        expect(refused("quiet")).toEqual([[50, apart]]);
+        // So is the one whose database it is let into: somebody else may read what a job writes.
+        expect(refused("awake")).toEqual([[50, apart]]);
+      }, within);
+      expect(built).not.toContain(quiet.databaseName);
+      expect(built).not.toContain(awake.databaseName);
+      expect(await planted(quiet)).toBe(1);
+      await deployment.admin.query(`revoke ${pair} from ${role}`);
+      // Held apart again, the next pass is run.
+      await vi.waitFor(async () => {
+        expect(await planted(quiet)).toBe(0);
+        expect(await planted(awake)).toBe(0);
+      }, within);
+    } finally {
+      await deployment.admin.query(`revoke ${pair} from ${role}`);
+    }
   });
 
   it("asks a workspace's database what schema it holds, whatever its row says: one behind the build's gets no job, quiet or awake, and it is said once", {
@@ -345,7 +361,17 @@ describe("the worker, over the workspaces of a deployment", () => {
     const said = (): Record<string, unknown>[] =>
       lines.filter((line) => line.slug === "held" && line.level === 40);
     // Quiet, it gets no pass, and why is said.
-    await vi.waitFor(() => expect(said()).toMatchObject([{ msg: NO_JOB }]), within);
+    await vi.waitFor(
+      () =>
+        expect(said()).toMatchObject([
+          {
+            msg: NO_JOB,
+            why: "its database is behind this build's schema, until migrate brings it there",
+            expected: LATEST,
+          },
+        ]),
+      within,
+    );
     // Awake, it is looked at again and again, the clock read at every look, and still given
     // none; the others have their passes meanwhile.
     await listening();

@@ -11,12 +11,12 @@ import {
   type WorkspaceRow,
 } from "../db/control/workspaces.js";
 import { latestMigration } from "../db/migrate.js";
-import { Previews } from "../previews/previews.js";
+import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
 import type { buildWorkerUnit } from "../roles/worker.js";
 import { workspacesOf } from "../testing/workspaces.js";
 import { drawWorkspaceKeys, openWorkspaceKeys } from "./keys.js";
 import { openRegistry, type WorkspaceRegistry } from "./registry.js";
-import { startWorkspacesWorker, type WorkspacesWorker } from "./worker.js";
+import { NO_ROOM, startWorkspacesWorker, type WorkspacesWorker } from "./worker.js";
 
 // How the `worker` starts and ends the jobs of many workspaces at once (ADR-0369): a few sets of
 // jobs are started at a time and the others wait their turn, and a workspace is read again when
@@ -378,6 +378,69 @@ describe("the worker's starts, over many workspaces", () => {
     expect(last.at(-1)).toBe("closed");
     expect(new Set(last.slice(0, -1))).toEqual(new Set(["end console-worker"]));
     await vi.waitFor(async () => expect(await sessions()).toEqual([]), within);
+  });
+
+  it("runs the jobs of as many workspaces as a process keeps, passes over the others in use, and hands on a place given up", async () => {
+    const rows = await invent(["w1", "w2", "w3", "w4"], "now");
+    const registry = await registryOpened();
+    const jobs = standIn();
+    const { logger, lines } = logged();
+    const previews = new Previews({ worker: PREVIEW_WORKER, logger });
+    let worker: WorkspacesWorker | undefined;
+    let most = 0;
+    let looks = 0;
+    worker = await working({
+      config: {
+        ...deployment.config,
+        control: { ...deployment.config.control, awakeAtMost: 2 },
+      },
+      registry,
+      previews,
+      logger,
+      build: jobs.build,
+      // Read at every look and as each step is decided: how many are kept is counted at each.
+      clock: {
+        now: () => {
+          looks += 1;
+          most = Math.max(most, worker?.awake().length ?? 0);
+          return new Date();
+        },
+      },
+      lookEveryMs: 10,
+      quietPassEveryMs: 20,
+    });
+    const slugOf = (id: string): string => rows.find((row) => row.id === id)?.slug ?? "";
+    await vi.waitFor(() => expect(worker?.awake()).toHaveLength(2), within);
+    const kept = worker.awake().map(slugOf);
+    const others = rows.map((row) => row.slug).filter((slug) => !kept.includes(slug));
+    // The two there is no room for have their passes, each set of jobs closed after it.
+    await vi.waitFor(() => expect(new Set(jobs.closed())).toEqual(new Set(others)), within);
+    expect(lines.find((line) => line.msg === NO_ROOM)).toMatchObject({
+      level: 40,
+      awakeAtMost: 2,
+      passedOver: 2,
+    });
+    // Looked at again and again, a place is not taken from one that is in use: every such turn
+    // would start its jobs anew.
+    const before = looks;
+    await vi.waitFor(() => expect(looks).toBeGreaterThan(before + 100), within);
+    expect(worker.awake().map(slugOf)).toEqual(kept);
+    // One gives its place up: another in use has it, and the third waits still.
+    const [first] = rows.filter((row) => row.slug === kept[0]);
+    await setWorkspaceState(deployment.control, first?.id ?? "", "suspended");
+    await vi.waitFor(() => {
+      const now = worker?.awake().map(slugOf) ?? [];
+      expect(now).toHaveLength(2);
+      expect(now).toContain(kept[1]);
+      expect(others).toContain(now.find((slug) => slug !== kept[1]));
+    }, within);
+    expect(most).toBe(2);
+    await worker.close();
+    // The thread of previews it was handed is its owner's to close, as the registry is.
+    expect([...jobs.threads]).toEqual([previews]);
+    expect(jobs.events).not.toContain("previews");
+    expect(registry.all().length).toBeGreaterThan(0);
+    await previews.close();
   });
 
   it("leaves a workspace whose jobs could not be started for a while, and tries again after it", async () => {

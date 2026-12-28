@@ -6,13 +6,8 @@ import type { WorkspaceRow } from "../db/control/workspaces.js";
 import type { SessionReach } from "../db/queries/separation.js";
 import type { ApiUnit, ApiUnitShared } from "../roles/api.js";
 import { drawWorkspaceKeys, openWorkspaceKeys } from "./keys.js";
-import {
-  createUnits,
-  reachAmiss,
-  type UnitsOptions,
-  unitConfigOf,
-  WorkspaceUnserved,
-} from "./units.js";
+import { createUnits, type UnitsOptions, unitConfigOf, WorkspaceUnserved } from "./units.js";
+import { reachAmiss } from "./unserved.js";
 
 // The units a process keeps (ADR-0360), over units a test makes: one build however many ask,
 // what closes one, and that a request is never handed a unit on its way out. What a unit reads

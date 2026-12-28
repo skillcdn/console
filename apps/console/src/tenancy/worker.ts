@@ -1,5 +1,6 @@
 import { systemClock } from "../adapters/system-clock.js";
 import type { Config, WorkspacesConfig } from "../config/config.js";
+import { createDatabase } from "../db/client.js";
 import { type ControlDatabase, createControlDatabase } from "../db/control/client.js";
 import { getControlSchemaStatus } from "../db/control/migrate.js";
 import { WORKSPACE_AWAKE_CHANNEL, type WorkspaceRow } from "../db/control/workspaces.js";
@@ -12,17 +13,20 @@ import { shutdownSignal, untilStopped } from "../stop.js";
 import { APP_NAME } from "../version.js";
 import { openRegistry, type WorkspaceRegistry } from "./registry.js";
 import { atMost, severalAtATime } from "./several.js";
-import { workspaceConfigOf, workspaceSchemaOf } from "./unit-config.js";
+import { workspaceConfigOf } from "./unit-config.js";
+import { unservedOver } from "./unserved.js";
 
-// The `worker` role over a deployment that holds several workspaces (ADR-0369). A workspace's
-// jobs are the worker's unit over its database (ADR-0360), the code a single console runs. One
-// that is awake, used in the last minutes, keeps its unit: its jobs run by their own timers, as
-// a single console's do. One that is quiet holds no pool and no timer: every few minutes each
-// quiet workspace gets one pass of every job, a few at a time, and its pool is closed after it.
-// So a deployment of many workspaces, most of them idle, holds the connections of the few in
-// use. A workspace that is suspended, half made or being taken away gets no job. Each workspace
-// is settled in a lane of its own: one whose database is away or whose jobs fail keeps no other
-// waiting.
+// The worker's work over a deployment that holds several workspaces (ADR-0369), which the
+// `worker` role does, or an `api` that carries it (`WORKER_IN_PROCESS`). A workspace's jobs are
+// the worker's unit over its database (ADR-0360), the code a single console runs. One that is
+// awake, used in the last minutes, keeps its unit: its jobs run by their own timers, as a single
+// console's do. One that is quiet holds no pool and no timer: every few minutes each quiet
+// workspace gets one pass of every job, a few at a time, and its pool is closed after it. So a
+// deployment of many workspaces, most of them idle, holds the connections of the few in use, and
+// of no more than a process keeps at once (`WORKSPACES_AWAKE_AT_MOST`): one that wakes past that
+// gets the quiet ones' pass until another falls quiet. A workspace that is suspended, half made
+// or being taken away gets no job. Each workspace is settled in a lane of its own: one whose
+// database is away or whose jobs fail keeps no other waiting.
 
 /** How long after it was last used a workspace keeps its jobs running. */
 export const AWAKE_FOR_MS = 10 * 60_000;
@@ -35,6 +39,20 @@ const LOOK_EVERY_MS = 30_000;
 /** How long a workspace whose jobs could not be started is left before they are tried again. */
 const TRY_AGAIN_AFTER_MS = 60_000;
 
+/** Why a workspace gets no job, in the one line that says it gets none. */
+const NO_JOB_SAID = {
+  keys: "what the control database keeps sealed of it does not open under the deployment's secret",
+  unreachable: "its database did not answer",
+  separation: "it is not held apart from the others: admin workspace check reads the same",
+  schema: "its database is behind this build's schema, until migrate brings it there",
+} as const;
+type NoJob = keyof typeof NO_JOB_SAID;
+/** The line of a workspace that gets no job, with `why`: said once, until that changes. */
+export const NO_JOB = "no job runs for a workspace";
+/** The line of a process that runs the jobs of as many workspaces as it keeps, and of how many it passes over instead. */
+export const NO_ROOM =
+  "more workspaces are in use than this process keeps the jobs of (WORKSPACES_AWAKE_AT_MOST): the others get the quiet ones' pass";
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export interface WorkspacesWorkerOptions {
@@ -46,6 +64,8 @@ export interface WorkspacesWorkerOptions {
    * the worker's work. Left out, one is opened here over a control database of its own.
    */
   readonly registry?: WorkspaceRegistry | undefined;
+  /** The thread of previews a process has already, its own to close as well; one is made here where left out. */
+  readonly previews?: Previews | undefined;
   /** Builds a workspace's jobs and runs the first pass of each: the worker's unit, unless a test says otherwise. */
   readonly build?: typeof buildWorkerUnit | undefined;
   readonly awakeForMs?: number | undefined;
@@ -63,8 +83,9 @@ export interface WorkspacesWorker {
   awake(): readonly string[];
   /**
    * Stops everything, and builds nothing more: a start and a quiet one's pass under way are
-   * finished first, then every workspace's jobs and pool, the thread they draw with, the
-   * listening connection, and the registry and the control database where they were opened here.
+   * finished first, then every workspace's jobs and pool, the thread they draw with where it
+   * was made here, the listening connection, and the registry and the control database where
+   * they were opened here.
    */
   close(): Promise<void>;
 }
@@ -133,10 +154,15 @@ export async function startWorkspacesWorker(
     registry = options.registry;
   }
   // The thread that draws previews is the process's own, and one for every workspace.
-  const previews = new Previews({ worker: PREVIEW_WORKER, logger });
+  const previews = options.previews ?? new Previews({ worker: PREVIEW_WORKER, logger });
+  const keepAtMost = config.control.awakeAtMost;
 
   /** The workspaces whose jobs run by their timers, with the row each was built from. */
   const units = new Map<string, { readonly unit: WorkerUnit; readonly row: WorkspaceRow }>();
+  /** The workspaces whose jobs are being started, each of which will hold a place among `units`. */
+  const beginning = new Set<string>();
+  /** Whether this process runs the jobs of as many workspaces as it keeps at once. */
+  const full = (): boolean => units.size + beginning.size >= keepAtMost;
   /** When a workspace was last told awake on the channel: the registry's own reading may be older. */
   const heard = new Map<string, number>();
   /** When a workspace's jobs last could not be started. */
@@ -155,37 +181,47 @@ export async function startWorkspacesWorker(
     now - Math.max(row.lastActiveAt?.getTime() ?? 0, heard.get(row.id) ?? 0) < awakeForMs;
 
   /** Says why a workspace gets no job, once for each state of its row it is true of. */
-  const sayOnce = (row: WorkspaceRow, why: string): void => {
+  const sayOnce = (row: WorkspaceRow, why: NoJob, detail: Record<string, unknown> = {}): void => {
     const key = `${why}|${row.schemaVersion}|${row.secretSealed}|${row.databasePasswordSealed}`;
     if (said.get(row.id) !== key) {
       said.set(row.id, key);
-      logger.warn({ slug: row.slug }, why);
+      // What a rollout or an answer of its server mends passes; the others are a fault to mend.
+      const level = why === "schema" || why === "unreachable" ? "warn" : "error";
+      logger[level]({ slug: row.slug, ...detail, why: NO_JOB_SAID[why] }, NO_JOB);
     }
   };
 
   /**
-   * Whether a workspace's database holds this build's schema, or a later one's: asked of the
-   * database itself, before every start and every pass, whatever its row says. One behind gets
-   * no job from a build its schema is older than, and neither does one that does not answer.
+   * What stops a workspace's jobs, asked of its own database before every start and every pass,
+   * whatever its row says, on a connection that is closed after: the same as stops it from being
+   * served (`unservedOver`). A job is code that writes: it is not run through a session that
+   * reaches further than its workspace, nor over a schema the build is ahead of.
    */
-  const atSchema = async (unit: Config): Promise<boolean> =>
-    (await workspaceSchemaOf(unit, `${APP_NAME}-worker`)).current;
+  const stoppedBy = async (row: WorkspaceRow, unit: Config): ReturnType<typeof unservedOver> => {
+    const database = createDatabase({
+      connectionString: unit.database.url,
+      ca: unit.database.ca,
+      maxConnections: 1,
+      applicationName: `${APP_NAME}-worker`,
+    });
+    try {
+      const others = registry.all().map((one) => one.databaseName);
+      return await unservedOver(config, row, database, others);
+    } finally {
+      await database.close();
+    }
+  };
 
   /** A workspace's jobs, built and passed once; nothing, and why said, where it gets none. Rejects where they cannot be built. */
   const open = async (row: WorkspaceRow): Promise<WorkerUnit | undefined> => {
     const unit = workspaceConfigOf(config, row);
     if (unit === undefined) {
-      sayOnce(
-        row,
-        "what the control database keeps sealed of the workspace does not open under the deployment's secret: no job runs for it",
-      );
+      sayOnce(row, "keys");
       return undefined;
     }
-    if (!(await atSchema(unit))) {
-      sayOnce(
-        row,
-        "workspace behind this build's schema, or not reachable: no job runs for it until migrate brings it there",
-      );
+    const stopped = await stoppedBy(row, unit);
+    if (stopped !== undefined) {
+      sayOnce(row, stopped.reason, stopped.said);
       return undefined;
     }
     said.delete(row.id);
@@ -252,9 +288,15 @@ export async function startWorkspacesWorker(
           // Read again as its turn comes: it may have waited behind others' starts, and what
           // was true of it when it was queued, awake and of this row, may not be any more.
           const current = registry.byId(id);
-          if (closed || current === undefined || !isAwake(current, clock.now().getTime())) {
+          if (
+            closed ||
+            current === undefined ||
+            !isAwake(current, clock.now().getTime()) ||
+            full()
+          ) {
             return "passed" as const;
           }
+          beginning.add(id);
           const unit = await open(current);
           return unit === undefined ? undefined : { unit, row: current };
         });
@@ -273,31 +315,36 @@ export async function startWorkspacesWorker(
       } catch (error) {
         failed.set(id, clock.now().getTime());
         logger.error({ err: error, slug: row.slug }, "a workspace's jobs could not be started");
+      } finally {
+        beginning.delete(id);
       }
     });
   };
 
-  /** One pass of every job for each workspace that is quiet, a few at a time, each pool closed after its pass. */
+  /** Whether a workspace is served, and its jobs are not running nor about to: it is quiet, or there is no room for it. */
+  const passedOver = (row: WorkspaceRow): boolean =>
+    row.state === "active" &&
+    !units.has(row.id) &&
+    !beginning.has(row.id) &&
+    (!isAwake(row, clock.now().getTime()) || full());
+
+  /** One pass of every job for each workspace whose jobs do not run, a few at a time, each pool closed after its pass. */
   let passing: Promise<void> | undefined;
   const passQuiet = (): void => {
     if (closed || passing !== undefined) {
       return;
     }
+    const quiet = registry.all().filter(passedOver);
     const now = clock.now().getTime();
-    const quiet = registry
-      .all()
-      .filter((row) => row.state === "active" && !isAwake(row, now) && !units.has(row.id));
+    const inUse = quiet.filter((row) => isAwake(row, now)).length;
+    if (inUse > 0) {
+      logger.warn({ awakeAtMost: keepAtMost, passedOver: inUse }, NO_ROOM);
+    }
     passing = severalAtATime(quiet, WORKSPACES_AT_A_TIME, ({ id }) =>
       inLane(id, async () => {
         // Read again in its lane: one that woke meanwhile has its jobs running, or soon will.
         const row = registry.byId(id);
-        if (
-          closed ||
-          row === undefined ||
-          row.state !== "active" ||
-          units.has(id) ||
-          isAwake(row, clock.now().getTime())
-        ) {
+        if (closed || row === undefined || !passedOver(row)) {
           return;
         }
         try {
@@ -381,7 +428,9 @@ export async function startWorkspacesWorker(
       // workspaces, which a step may still read while it ends.
       await Promise.all([...lanes.values()]);
       await Promise.all([...units.keys()].map(shut));
-      await previews.close();
+      if (options.previews === undefined) {
+        await previews.close();
+      }
       await listener.close();
       if (control !== undefined) {
         await registry.close();

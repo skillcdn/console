@@ -67,10 +67,10 @@ Spec: [runtime.md](../architecture/runtime.md), "Several workspaces in one deplo
 
 ## ADR-0369: The image's roles work over every workspace of a deployment: one rollout, and jobs for the workspaces in use
 
-`migrate` brings the control database to its build's schema, writes that build's newest migration of the board as the deployment's target, never over a later build's, and migrates every made workspace, a few at a time, each under its own lock.
+`migrate` brings the control database to its build's schema, writes its newest migration as the deployment's target, never over a later build's, and migrates every made workspace, a few at a time, each under its own lock.
 One that fails is left behind and named while the others go on, and the run ends with `1`; the next takes it up.
 Only the build whose schema is the target makes a workspace: the making reads it as it begins, and again as it ends, under a lock the rollout's write waits for.
-The `worker` runs a workspace's jobs while it is in use, and passes over a quiet one every few minutes with no connection between; never where its database is behind the build's schema.
+The `worker` runs a workspace's jobs while it is in use, so many at once, and passes over the others every few minutes with no connection between; never where the `api` would not serve it.
 `verify`, `migrate reseal` and a console's `admin` words name one workspace, and run over its database under its own secret.
 A word turns that secret, and forgets the one before only once the turn is minutes old and a sealing finds nothing it opens.
 Why: a rollout waits for one command and one exit code already; a workspace made by another build would be at a schema no rollout looks at again; a workspace nobody uses must cost no connection.
