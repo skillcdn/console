@@ -5,16 +5,23 @@
 //
 // Usage: node deploy/test-installation.mjs upgrade --image REF [--from REF] [--back]
 //
-//   upgrade   Moves an installation up, and back where that is promised. The release before
-//             runs `migrate`, `api` and `worker` on an empty database, and a little work is put
-//             in: an administrator with a token, a project, a task with a comment and a file,
-//             an agent account, and a secret sealed for it. The image under test then runs its
-//             `migrate` beside those roles, as a rollout does, and its own roles on the same
-//             database, where everything must be as it was, the file byte for byte and the
-//             secret opened with the same key. From 0.9.0 on the release before then runs
-//             again, its `migrate` first as the compose bundle runs it, on the database as the
-//             image left it, and must hold everything too, what was made after moving up among
-//             it (ADR-0344). Before 0.9.0 that way back is not promised, and is not tried.
+//   upgrade   Moves an installation up, and back where that is promised. The release before runs
+//             `migrate`, `api` and `worker` on an empty database, and a little work is put in:
+//             an administrator with a token, a project, a goal, a task with a comment and a
+//             file, a page, a run with a report and a link, a decision that waits, an agent
+//             account, and a secret sealed for it. The `migrate` of the image under test first
+//             runs on a copy of that database, and the copy is compared with one left alone:
+//             every row of every table must be there after it, with the value it had in every
+//             column both schemas share, and a table or a column gone is a difference too. A
+//             difference fails the test unless the list in this file answers for it, by table
+//             and column, with the reason. The image then runs its `migrate` beside the running
+//             roles, as a rollout does, and its own roles on the same database, where every read
+//             must answer what was written, the file byte for byte and the secret opened with
+//             the same key. From 0.9.0 on the release before then runs again, its `migrate`
+//             first as the compose bundle runs it, on the database as the image left it: that
+//             `migrate` is held to the same comparison, and the release to everything, what was
+//             made after moving up among it (ADR-0344). Before 0.9.0 that way back is not
+//             promised, and is not tried.
 //
 //   --image REF   the image under test, which this host has: skillcdn-console:ci in CI, or one
 //                 built with `docker build -f deploy/Dockerfile -t skillcdn-console:local .`
@@ -30,6 +37,7 @@
 // machine. Nobody signs in through a provider here: the two rows a sign-in would make, a person
 // and what they present, are written into the database, and everything else goes over REST.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
@@ -56,8 +64,30 @@ const PROVIDER = { id: "i".repeat(20), secret: "x".repeat(20) };
 
 // The work of an invented survey office, which every release must answer as it was written.
 const PERSON = { login: "tide-surveys-dana", name: "Dana of Tidewater Surveys" };
-const PROJECT = { key: "survey", name: "North channel survey" };
+const PROJECT = {
+  key: "survey",
+  name: "North channel survey",
+  description: "Soundings of the north channel, charted before the dredging begins.",
+};
+const GOAL = { title: "A chart the pilots sail by", body: "Reached when the harbour signs it." };
 const TASK = "Chart the north channel before the spring tides";
+const TASK_BODY = "Two runs at slack water, a line every twenty metres, depths to the decimetre.";
+const PAGE = {
+  path: "guides/soundings",
+  title: "How a sounding is taken",
+  body: "Lower the lead until the line slackens, and read the mark at the water.",
+};
+const RUN = {
+  agent: "the survey boat",
+  report: "The first run is done: forty lines, the shoal off the east bank among them.",
+  link: { url: "https://charts.example.test/north-channel", label: "The chart as it stands" },
+  summary: "Both runs are charted, and the shoal is marked.",
+};
+const DECISION = {
+  question: "Is the shoal off the east bank charted as a hazard?",
+  body: "It dries at the lowest tides alone.",
+  options: ["A hazard, marked", "A note in the margin"],
+};
 const COMMENT = "The soundings of the first run are attached.";
 const LATER = "A second run, noted after the console moved up.";
 const FILE_NAME = "soundings.bin";
@@ -90,12 +120,13 @@ function lastLines(text, count = 3) {
   return text.trim().split("\n").slice(-count).join("\n").trim();
 }
 
-/** Runs docker and gives back how it went; what it printed is kept, not shown. */
+/** Runs docker and gives back how it went; what it printed is kept, not shown. `input` is what it reads. */
 function docker(args, options = {}) {
   const ran = spawnSync("docker", args, {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
     timeout: options.timeoutMs,
+    input: options.input,
   });
   if (ran.error?.code === "ENOENT") {
     throw new Failure("docker is not installed, and the test runs everything in containers");
@@ -232,17 +263,19 @@ function versionOf(text) {
   return found === null ? undefined : found.slice(1, 4).map(Number);
 }
 
-/** Whether the way back from a release is promised: from 0.9.0 on, and not known for an image with no version to its name. */
-function backIsPromised(version) {
-  if (version === undefined) {
-    return false;
-  }
+/** Whether a release is another one or comes after it. */
+function notBefore(version, other) {
   for (let at = 0; at < 3; at += 1) {
-    if (version[at] !== BACK_FROM[at]) {
-      return version[at] > BACK_FROM[at];
+    if (version[at] !== other[at]) {
+      return version[at] > other[at];
     }
   }
   return true;
+}
+
+/** Whether the way back from a release is promised: from 0.9.0 on, and not known for an image with no version to its name. */
+function backIsPromised(version) {
+  return version !== undefined && notBefore(version, BACK_FROM);
 }
 
 /** The image to move up from, on this host: the one named, or the newest release there is one of. */
@@ -290,7 +323,15 @@ function releaseBefore(from) {
 // --- the installation ------------------------------------------------------------------------
 
 const DATABASE = `${run}-database`;
-const DATABASE_URL = `postgres://console:${DATABASE_PASSWORD}@${DATABASE}:5432/console`;
+const databaseUrl = (name) => `postgres://console:${DATABASE_PASSWORD}@${DATABASE}:5432/${name}`;
+/** The installation's own database, which the roles serve. */
+const SERVED = "console";
+const DATABASE_URL = databaseUrl(SERVED);
+// Copies of it that nothing serves, so that what a `migrate` did to one is all that tells it
+// from the one left alone: the roles write to the database they serve the whole time.
+const KEPT = "console_kept";
+const MOVED = "console_moved";
+const LEFT = "console_left";
 
 /** PostgreSQL as the bundle runs it, and a network for the roles. */
 function startDatabase() {
@@ -330,9 +371,46 @@ function sql(statement, what) {
   ).split("\n")[0];
 }
 
-function migrate(release, when) {
+/** A script at a database of the run, and what it printed. Its words are this file's own and the names of the schema, never anyone's input. */
+function psql(database, script, what) {
+  return mustDocker(
+    [
+      ...["exec", "-i", DATABASE, "psql", "-U", "console", "-d", database],
+      ...["-v", "ON_ERROR_STOP=1", "-q", "-A", "-t", "-F", " ", "-f", "-"],
+    ],
+    what,
+    { input: script },
+  );
+}
+
+/**
+ * A copy of a database of the run under another name. The one the roles serve is dumped and
+ * read back, since a database in use is no template; a copy, which nothing serves, is one, and
+ * a copy made of it holds the same rows to the last, where a second dump would hold what the
+ * roles wrote meanwhile.
+ */
+function copyDatabase(from, name) {
+  const dump = `/tmp/${name}.dump`;
+  const at = ["exec", DATABASE];
+  const user = ["-U", "console"];
+  if (from !== SERVED) {
+    mustDocker([...at, "createdb", ...user, "-T", from, name], `no copy of ${from} was made`);
+    return;
+  }
+  mustDocker(
+    [...at, "pg_dump", ...user, "-d", SERVED, "-Fc", "-f", dump],
+    `the database was not dumped for the copy ${name}`,
+  );
+  mustDocker([...at, "createdb", ...user, "-T", "template0", name], `no database ${name} was made`);
+  mustDocker(
+    [...at, "pg_restore", ...user, "-d", name, "--exit-on-error", dump],
+    `the dump was not read back into ${name}`,
+  );
+}
+
+function migrate(release, when, database = SERVED) {
   const ran = docker([
-    ...["run", "--rm", "--network", run, "-e", `DATABASE_URL=${DATABASE_URL}`],
+    ...["run", "--rm", "--network", run, "-e", `DATABASE_URL=${databaseUrl(database)}`],
     ...[release.image, "migrate"],
   ]);
   expect(
@@ -340,6 +418,215 @@ function migrate(release, when) {
     `migrate of ${release.name} ${when} failed with exit code ${ran.status}:\n${lastLines(ran.stdout + ran.stderr, 12)}`,
   );
   say(`   migrate of ${release.name} ${when}: done`);
+}
+
+// --- what a migrate keeps --------------------------------------------------------------------
+
+// What a move takes away on purpose. A difference the comparison finds fails the test unless an
+// entry here answers for it: `table`, and `column` for one column of it or none for the table
+// as a whole, `why` it is meant, and `since`, the release whose migrations do it. An entry is
+// read only where the release moved up from is before that one, so that it never excuses a loss
+// a later release would make of the same name.
+const ANSWERED = [];
+
+const answersFor = (version) =>
+  ANSWERED.filter(({ since }) => version === undefined || !notBefore(version, versionOf(since)));
+
+const quoted = (name) => `"${name.replaceAll('"', '""')}"`;
+/** A value as the database writes it out, or that there is none, as a digest of one length. */
+const digestOf = (column) => `md5(coalesce('v' || ${quoted(column)}::text, 'n'))`;
+const NOTHING = createHash("md5").update("n").digest("hex");
+
+/**
+ * The tables of a database with their columns, by name. PostgreSQL's own are left out, and the
+ * record the migrations keep of themselves, which is the one thing every `migrate` writes to. A
+ * partition is read through its table, which answers its rows wherever they lie.
+ */
+function tablesOf(database) {
+  const answered = psql(
+    database,
+    `select coalesce(jsonb_agg(jsonb_build_array(n.nspname, c.relname, a.attname) order by n.nspname, c.relname, a.attnum), '[]')
+  from pg_class c
+  join pg_namespace n on n.oid = c.relnamespace
+  join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+  where c.relkind in ('r', 'p') and not c.relispartition and n.nspname not in ('information_schema', 'drizzle') and n.nspname !~ '^pg_';
+`,
+    `the tables of ${database} were not read`,
+  );
+  const tables = new Map();
+  for (const [schema, table, column] of JSON.parse(answered)) {
+    const name = schema === "public" ? table : `${schema}.${table}`;
+    if (!tables.has(name)) {
+      tables.set(name, { from: `${quoted(schema)}.${quoted(table)}`, columns: [] });
+    }
+    tables.get(name).columns.push(column);
+  }
+  return tables;
+}
+
+/** Every row of the tables named, each as the digests of its columns named, in their order. */
+function rowsOf(database, tables) {
+  const names = [...tables.keys()];
+  const script = names.map((name, at) => {
+    const { from, columns } = tables.get(name);
+    const row = columns.length === 0 ? "''" : columns.map(digestOf).join(" || ");
+    return `select ${at}, count(*), coalesce(string_agg(${row}, ','), '') from ${from};\n`;
+  });
+  const rows = new Map();
+  const answered = psql(database, script.join(""), `the rows of ${database} were not read`);
+  for (const line of answered.split("\n").filter((each) => each !== "")) {
+    const [at, count, digests = ""] = line.split(" ");
+    const { columns } = tables.get(names[Number(at)]);
+    const each = columns.length === 0 ? Array(Number(count)).fill("") : digests.split(",");
+    rows.set(
+      names[Number(at)],
+      (digests === "" && columns.length > 0 ? [] : each).map((row) =>
+        columns.map((_, column) => row.slice(column * 32, column * 32 + 32)),
+      ),
+    );
+  }
+  expect(rows.size === names.length, `not every table of ${database} answered its rows`);
+  return rows;
+}
+
+/** What of `kept` is not in `moved`, a value counted as often as it is there. */
+function lostOf(kept, moved) {
+  const left = new Map();
+  for (const value of moved) {
+    left.set(value, (left.get(value) ?? 0) + 1);
+  }
+  return kept.filter((value) => {
+    const count = left.get(value) ?? 0;
+    if (count > 0) {
+      left.set(value, count - 1);
+    }
+    return count === 0;
+  });
+}
+
+/** The rows of a table by some of its columns, each row as one word. */
+function by({ columns, rows }, names) {
+  const at = names.map((name) => columns.indexOf(name));
+  return rows.map((row) => at.map((column) => row[column]).join(""));
+}
+
+/**
+ * What a table lost between `kept` and `moved`, by the columns `compared`: nothing where every
+ * row it held is there with the values it had, rows added beside them or not. Rows gone are said
+ * of the table; values changed are said of each column they changed in; and rows whose values
+ * are all somewhere, and not together any more, of the table.
+ */
+function lossesOf(kept, moved, compared) {
+  const lost = lostOf(by(kept, compared), by(moved, compared));
+  const held = kept.rows.length;
+  if (lost.length === 0) {
+    return [];
+  }
+  if (moved.rows.length < held) {
+    return [{ what: `${held - moved.rows.length} of its ${held} rows are gone` }];
+  }
+  const columns = compared
+    .map((column) => ({ column, lost: lostOf(by(kept, [column]), by(moved, [column])).length }))
+    .filter((each) => each.lost > 0)
+    .map((each) => ({
+      column: each.column,
+      what: `${each.lost} of its ${held} values are not what they were`,
+    }));
+  return columns.length > 0
+    ? columns
+    : [{ what: `${lost.length} of its ${held} rows hold values that were in different rows` }];
+}
+
+/**
+ * Holds a `migrate` to what the database held before it ran: `before` is the database left
+ * alone, `after` the one it ran on. Every row of every table must be there with the value it
+ * had in every column both have, and a table or a column that is gone is a difference as well.
+ * A difference fails unless one of `answers` names its table, and its column where it is one
+ * column's.
+ */
+function keeps(before, after, answers, who) {
+  const was = tablesOf(before);
+  const is = tablesOf(after);
+  const both = new Map();
+  for (const [name, table] of was) {
+    const now = is.get(name);
+    if (now !== undefined) {
+      const columns = table.columns.filter((column) => now.columns.includes(column));
+      both.set(name, { from: now.from, columns });
+    }
+  }
+  const rowsBefore = rowsOf(before, was);
+  const rowsAfter = rowsOf(after, both);
+  const answerTo = (table, column) =>
+    answers.find((each) => each.table === table && [undefined, column].includes(each.column));
+
+  const differences = [];
+  const empty = [];
+  let count = 0;
+  for (const [name, { columns }] of was) {
+    const kept = { columns, rows: rowsBefore.get(name) };
+    const held = kept.rows.length;
+    count += held;
+    if (held === 0) {
+      empty.push(name);
+    }
+    const found = [];
+    if (both.has(name)) {
+      const moved = { columns: both.get(name).columns, rows: rowsAfter.get(name) };
+      for (const column of columns.filter((each) => !moved.columns.includes(each))) {
+        const valued = by(kept, [column]).filter((value) => value !== NOTHING).length;
+        found.push({
+          column,
+          what: `the column is gone, which held a value in ${valued} of ${held} rows`,
+        });
+      }
+      // A column whose change is answered is left out, and the rest compared again without it:
+      // what else changed in the table is then found as if that column had never been.
+      let compared = moved.columns;
+      for (;;) {
+        const losses = lossesOf(kept, moved, compared);
+        const meant = losses.filter(
+          ({ column }) => column !== undefined && answerTo(name, column) !== undefined,
+        );
+        found.push(...(meant.length > 0 ? meant : losses));
+        if (meant.length === 0) {
+          break;
+        }
+        compared = compared.filter((column) => !meant.some((each) => each.column === column));
+      }
+    } else {
+      found.push({ what: `the table is gone, which held ${held} rows` });
+    }
+    for (const { column, what } of found) {
+      const where = column === undefined ? name : `${name}.${column}`;
+      differences.push({ where, what, answer: answerTo(name, column) });
+    }
+  }
+
+  for (const { where, what, answer } of differences.filter((each) => each.answer !== undefined)) {
+    say(`   ${where}: ${what}, which is meant: ${answer.why}`);
+  }
+  for (const answer of answers.filter((each) => !differences.some((d) => d.answer === each))) {
+    const where = answer.column === undefined ? answer.table : `${answer.table}.${answer.column}`;
+    say(`   the answer this test keeps for ${where} answers nothing in this move`);
+  }
+  const open = differences.filter((each) => each.answer === undefined);
+  expect(
+    open.length === 0,
+    `${who} did not keep what the database held:\n${open
+      .map(({ where, what }) => `  ${where}: ${what}`)
+      .join(
+        "\n",
+      )}\n  A loss that is meant is answered in the list of deploy/test-installation.mjs, by table and column, with the reason.`,
+  );
+  say(
+    `   ${who} kept every row, ${count} of them in ${was.size - empty.length} tables, with its value in every column both schemas have`,
+  );
+  if (empty.length > 0) {
+    say(
+      `   ${empty.length} tables hold no row here, so nothing is proved of them: ${empty.join(", ")}`,
+    );
+  }
 }
 
 /** A role of a release, `api` or `worker`, on the database of the run. */
@@ -452,21 +739,45 @@ async function settle(at) {
     "no token was written into the database",
   );
 
+  const post = (path, body) => ask(inProject(at, path), { method: "POST", as: PERSON_TOKEN, body });
   const project = await ask(api(at, "/projects"), {
     method: "POST",
     as: PERSON_TOKEN,
-    body: { key: PROJECT.key, name: PROJECT.name },
+    body: PROJECT,
   });
   expect(project.status === 201, `no project was made: ${project.said}`);
-  const task = await ask(inProject(at, "/tasks"), {
-    method: "POST",
-    as: PERSON_TOKEN,
-    body: { title: TASK },
-  });
+  const goal = await post("/goals", GOAL);
+  expect(goal.status === 201, `no goal was set: ${goal.said}`);
+  const task = await post("/tasks", { title: TASK, body: TASK_BODY, goalId: goal.body.id });
   expect(task.status === 201, `no task was made: ${task.said}`);
   const written = await comment(at, task.body.id, COMMENT, FILE);
   const fileId = written.files?.[0]?.id;
   expect(typeof fileId === "string", "the comment was answered without its file");
+  const page = await ask(inProject(at, `/docs/${encodeURIComponent(PAGE.path)}`), {
+    method: "PUT",
+    as: PERSON_TOKEN,
+    body: { title: PAGE.title, body: PAGE.body },
+  });
+  expect(page.status === 201, `no page was written: ${page.said}`);
+  // A run from its start to its end, and a question about the task that waits for a person.
+  const begun = await post("/runs", { taskId: task.body.id, agent: RUN.agent });
+  expect(begun.status === 201, `no run began: ${begun.said}`);
+  const reported = await post(`/runs/${begun.body.id}/reports`, { body: RUN.report });
+  expect(reported.status === 201, `the run's report was not taken: ${reported.said}`);
+  const handedIn = await post(`/runs/${begun.body.id}/artifacts`, RUN.link);
+  expect(handedIn.status === 201, `the run's link was not taken: ${handedIn.said}`);
+  const ended = await post(`/runs/${begun.body.id}/end`, {
+    status: "finished",
+    summary: RUN.summary,
+  });
+  expect(ended.status === 200, `the run did not end: ${ended.said}`);
+  const decision = await post("/decisions", {
+    question: DECISION.question,
+    body: DECISION.body,
+    options: DECISION.options.map((label) => ({ label })),
+    taskId: task.body.id,
+  });
+  expect(decision.status === 201, `no decision was raised: ${decision.said}`);
 
   const agent = await ask(api(at, "/agents"), {
     method: "POST",
@@ -485,13 +796,23 @@ async function settle(at) {
     `insert into sessions (person_id, kind, name, token_hash, expires_at, last_seen_at) values ('${agent.body.person.id}', 'command', 'the upgrade test', ${hashOf(AGENT_SESSION)}, now() + interval '1 day', now())`,
     "no session of the agent account was written into the database",
   );
-  return { personId, taskId: task.body.id, fileId, comments: [COMMENT], events: [] };
+  return {
+    personId,
+    goalId: goal.body.id,
+    taskId: task.body.id,
+    fileId,
+    runId: begun.body.id,
+    decisionId: decision.body.id,
+    comments: [COMMENT],
+    events: [],
+  };
 }
 
 /**
  * Holds a release to what the installation held: the person and their token, the project, the
- * task, its comments, the file byte for byte, the agent account, the secret sealed for it, and
- * every event of the project's record seen so far.
+ * goal, the task, its comments, the file byte for byte, the page, the run, the decision that
+ * waits, the agent account, the secret sealed for it, and every event of the project's record
+ * seen so far.
  */
 async function holds(at, held, who) {
   const me = await ask(api(at, "/me"), { as: PERSON_TOKEN });
@@ -501,13 +822,49 @@ async function holds(at, held, who) {
   );
   const projects = await ask(api(at, "/projects"), { as: PERSON_TOKEN });
   expectSame(
-    projects.body?.items?.map(({ key, name }) => [key, name]),
-    [[PROJECT.key, PROJECT.name]],
+    projects.body?.items?.map(({ key, name, description }) => [key, name, description]),
+    [[PROJECT.key, PROJECT.name, PROJECT.description]],
     `the projects under ${who}`,
   );
-  const task = await ask(inProject(at, `/tasks/${held.taskId}`), { as: PERSON_TOKEN });
+  const read = (path) => ask(inProject(at, path), { as: PERSON_TOKEN });
+  const goal = await read(`/goals/${held.goalId}`);
+  expectSame([goal.body?.title, goal.body?.body], [GOAL.title, GOAL.body], `the goal under ${who}`);
+  const task = await read(`/tasks/${held.taskId}`);
   expect(task.status === 200, `the task is not answered under ${who}: ${task.said}`);
-  expectSame(task.body.title, TASK, `the task's title under ${who}`);
+  expectSame(
+    [task.body.title, task.body.body, task.body.goalId],
+    [TASK, TASK_BODY, held.goalId],
+    `the task under ${who}`,
+  );
+  const page = await read(`/docs/${encodeURIComponent(PAGE.path)}`);
+  expectSame(
+    [page.body?.title, page.body?.body, page.body?.version],
+    [PAGE.title, PAGE.body, 1],
+    `the page under ${who}`,
+  );
+  const ran = await read(`/runs/${held.runId}`);
+  expectSame(
+    [
+      ran.body?.status,
+      ran.body?.agent,
+      ran.body?.summary,
+      ran.body?.reports?.map((each) => each.body),
+      ran.body?.artifacts?.map(({ url, label }) => [url, label]),
+    ],
+    ["finished", RUN.agent, RUN.summary, [RUN.report], [[RUN.link.url, RUN.link.label]]],
+    `the run under ${who}`,
+  );
+  const decision = await read(`/decisions/${held.decisionId}`);
+  expectSame(
+    [
+      decision.body?.question,
+      decision.body?.body,
+      decision.body?.options?.map(({ label }) => label),
+      decision.body?.answer,
+    ],
+    [DECISION.question, DECISION.body, DECISION.options, null],
+    `the decision that waits under ${who}`,
+  );
   const comments = await ask(inProject(at, `/tasks/${held.taskId}/comments`), {
     as: PERSON_TOKEN,
   });
@@ -583,10 +940,16 @@ async function upgrade({ image, from, back }) {
   const held = await settle(at);
   const was = await holds(at, held, before.name);
   say(
-    `   it answers as ${was}: a person, a project, a task with a comment and a file, an agent account and a secret sealed for it`,
+    `   it answers as ${was}: a person, a project, a goal, a task with a comment and a file, a page, a run, a decision that waits, an agent account and a secret sealed for it`,
   );
 
   say(`2. Moving up to ${under.name}`);
+  // First on a copy nothing serves, beside a copy left alone: what tells the two apart is what
+  // this `migrate` did, and nothing a role wrote meanwhile.
+  copyDatabase(SERVED, KEPT);
+  copyDatabase(KEPT, MOVED);
+  migrate(under, "on a copy of the database", MOVED);
+  keeps(KEPT, MOVED, answersFor(before.version), `the migrate of ${under.name}`);
   // A rollout migrates first and rolls the roles after: those of the release before keep
   // serving on the migrated database meanwhile (deploy/README.md, "Rollout contract").
   migrate(under, "beside the running roles");
@@ -605,7 +968,7 @@ async function upgrade({ image, from, back }) {
   await comment(at, held.taskId, LATER);
   held.comments.push(LATER);
   await holds(at, held, under.name);
-  say(`   it answers as ${now}, and everything the installation held is there`);
+  say(`   it answers as ${now}, and every read answers what the installation was given`);
   await up.stop();
 
   if (!promised && !back) {
@@ -617,7 +980,10 @@ async function upgrade({ image, from, back }) {
   say(`3. Moving back to ${before.name}`);
   // The bundle runs `migrate` of the image it is told before its roles, so moving back runs the
   // one of the release before on a schema that may be newer than it knows.
+  // No role runs now, so the database itself is compared with a copy of what it was.
+  copyDatabase(SERVED, LEFT);
   migrate(before, "on the database as the image left it");
+  keeps(LEFT, SERVED, [], `the migrate of ${before.name}`);
   const again = await serve("back", before, at);
   const then = await holds(at, held, `${before.name} after moving back`);
   expect(then === was, `the release moved back to answers as ${then}, and was ${was}`);

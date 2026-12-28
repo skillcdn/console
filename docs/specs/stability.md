@@ -146,7 +146,10 @@ Three things come sooner than that.
 - **A migration only adds.**
   `pnpm check` passes the statements it knows to only add and refuses every other one, unless a comment above the statement answers for it; what takes something away comes only with the first release of a line ([ADR-0344](../adr/deploy.md)).
 - **A move between releases is tried on every change.**
-  CI moves an installation of the release before, with work in it, up to the image of the change, and where that release is 0.9.0 or later runs it again on the migrated database, which is the way back.
+  CI moves an installation of the release before, with work in it, up to the image of the change: the image's `migrate` must leave every row the database held, with its value in every column both schemas have, and a difference fails unless the test answers for it by table and column.
+  Where that release is 0.9.0 or later it is run again on the migrated database, which is the way back, its own `migrate` held to the same ([ADR-0344](../adr/deploy.md)).
+- **The install script moves an installation within its line.**
+  `pnpm check` runs `install.sh` between invented releases: `--update` takes the newest release of the line the installation is on, and neither a newer line nor a release before the one that runs is taken unless it is named ([ADR-0345](../adr/deploy.md)).
 - **A release is published** only from a commit whose checks passed: the release workflow waits for them before it packs ([ADR-0343](../adr/deploy.md)).
 
 A record holds a name, not what the name means: that an option still does what it did is held by the tests of the thing and by whoever reviews the change.

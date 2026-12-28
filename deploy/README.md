@@ -847,9 +847,13 @@ The definitions of a particular deployment (accounts, networks, hostnames, sizes
 
 What a release keeps for whoever runs an installation is tried on the image itself ([ADR-0344](../docs/adr/deploy.md)).
 [`test-installation.mjs`](test-installation.mjs) starts the release before as an installation of its own, a database, a network and the roles `api` and `worker`, and puts work into it:
-a person with a token, a project, a task, a comment with a file, an agent account, a secret sealed for it and a session of its own.
-It then runs the `migrate` of the image under test beside the running roles, starts that image on the same database, and holds it to all of it: every read answers what was written, the file byte for byte, the secret opened by the account, the events of before in the feed, and the release that answers is the one of the checkout.
-Where the way back is promised, from a release before that is 0.9.0 or later, it also holds the release before on the migrated database, before the new image starts and again after it wrote.
+a person with a token, a project, a goal, a task, a comment with a file, a page, a run with a report and a link, a decision that waits, an agent account, a secret sealed for it and a session of its own.
+It first runs the `migrate` of the image under test on a copy of that database, and compares the copy with one left alone: every row of every table must be there after it, with the value it had in every column both schemas have, and a table or a column that is gone is a difference too.
+A difference fails the test, unless the list the script keeps (`ANSWERED`) answers for it by table and column, with the reason and the release whose migrations make it: a statement that changes rows, or takes something away, wants its entry there as well as its comment in the migration.
+Rows a migration adds are no difference.
+It proves this of the tables that hold a row, and names the ones that hold none, of which it proves nothing: work of a new kind is put in where a migration is to be held to it.
+It then runs that `migrate` beside the running roles, starts the image on the same database, and holds it to what was written: every read answers it, the file byte for byte, the secret opened by the account, the events of before in the feed, and the release that answers is the one of the checkout.
+Where the way back is promised, from a release before that is 0.9.0 or later, it also holds the release before on the migrated database, before the new image starts and again after it wrote, and holds that release's own `migrate` there to the same comparison.
 
 ```sh
 docker build -f deploy/Dockerfile -t skillcdn-console .
@@ -860,7 +864,7 @@ node deploy/test-installation.mjs upgrade --image skillcdn-console --from ghcr.i
 
 The release before is the newest version of the changelog that the registry of the releases has an image of, which is public: the test signs in nowhere, and needs docker, Node.js 24 and nothing else.
 What it starts carries the name of its run and is removed however it ends; it publishes no port but on the loopback, and touches no installation of the host.
-CI runs it in the image job on every change, so a change that would lose what an installation holds, or that the release before cannot run beside, fails before it is merged or released.
+CI runs it in the image job on every change, so a change whose migrations lose a row or a value of what this installation holds, or that the release before cannot run beside, fails before it is merged or released.
 The moves an operator makes by hand, with the scripts, are [upgrading.md](upgrading.md).
 
 ## Repository settings checklist
