@@ -566,6 +566,8 @@ function sessionOf(
   let turn: Turn | undefined;
   /** The messages the product was not handed yet: the next turn's, or the next put into the one under way. */
   let waiting: DriverMessage[] = [];
+  /** How many messages the session was handed: with none of them waiting, what a turn's end is an end for. */
+  let given = 0;
   let handed: Handed[] = [];
   /** Whether a request that hands messages over is on its way: they are handed over one request at a time, in order. */
   let busy = false;
@@ -749,8 +751,8 @@ function sessionOf(
       tokens = undefined;
       emit(
         counted === undefined
-          ? { type: "turn_completed" }
-          : { type: "turn_completed", tokens: counted },
+          ? { type: "turn_completed", messages: given }
+          : { type: "turn_completed", tokens: counted, messages: given },
       );
     }
   };
@@ -1289,6 +1291,7 @@ function sessionOf(
       if (stopping || gaveUp || over) {
         throw new Error("the session takes no more input");
       }
+      given += 1;
       waiting.push(message);
       // One that is to be read now stops the turn under way, and is the turn after.
       if (message.priority === "now") {

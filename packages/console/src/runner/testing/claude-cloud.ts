@@ -58,6 +58,8 @@ export interface CloudCall {
   input: string;
   /** Answers the call it holds, as the provider does once it took the message. */
   finish(): void;
+  /** Ends the call it holds as any other may end. */
+  answer(answer: CloudAnswer): void;
 }
 
 export function claudeCloud(
@@ -92,6 +94,7 @@ export function claudeCloud(
       child,
       input: "",
       finish: () => undefined,
+      answer: () => undefined,
     };
     calls.push(call);
     /** On the standard error alone: the call was refused before anything was asked of the provider. */
@@ -191,32 +194,35 @@ export function claudeCloud(
         fail(session, CLAUDE_CLOUD_REFUSALS.notFound(session));
         return;
       }
-      const does = scripted.shift();
-      if (does !== undefined && "refuses" in does) {
-        fail(session, does.refuses);
-        return;
-      }
-      if (does !== undefined && "lost" in does) {
-        if (does.sent === true) {
-          there.messages.push(prompt);
-        }
-        refuse(does.lost);
-        return;
-      }
       const takes = (): void => {
         there.messages.push(prompt);
         // INVENTED: never seen, since no session could be made from a script.
         child.says({ ok: true, session_id: session });
         child.exits(0);
       };
-      if (does !== undefined && "holds" in does) {
-        call.finish = takes;
-        return;
-      }
-      if (does !== undefined && "prints" in does) {
-        child.says(...does.prints);
-      }
-      takes();
+      const answers = (does: CloudAnswer | undefined): void => {
+        if (does !== undefined && "refuses" in does) {
+          fail(session, does.refuses);
+          return;
+        }
+        if (does !== undefined && "lost" in does) {
+          if (does.sent === true) {
+            there.messages.push(prompt);
+          }
+          refuse(does.lost);
+          return;
+        }
+        if (does !== undefined && "holds" in does) {
+          call.finish = takes;
+          call.answer = answers;
+          return;
+        }
+        if (does !== undefined && "prints" in does) {
+          child.says(...does.prints);
+        }
+        takes();
+      };
+      answers(scripted.shift());
     };
     return child.child;
   };

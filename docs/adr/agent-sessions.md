@@ -95,9 +95,10 @@ Spec: [runner/a-desk-away.md](../specs/runner/a-desk-away.md), "A desk away".
 ## ADR-0384: A message of which nothing says whether the product took it is never sent again by the runner
 
 A driver that hands a message over in a call of its own says `outcome_unknown` where it lost the call before the product said that a turn began with the message, and never where the product refused it, which is certain.
-The runner writes the message on the record as what the agent may have read, with a line that says so and ends the turn for whoever reads; it counts its signals delivered and hands them over no second time by itself, at a cool-down, a start that failed or a cut.
-The next message the agent takes opens with one line that names them, as ranges, and the command that reads them, a page of the record at a time; they are kept in the runner's state until the product took a message that said it, and one the runner can keep or name no more is counted, in the line and on the record.
+The runner writes the message on the record as what the agent may have read, with a line that says so; it counts its signals delivered and hands them over no second time by itself.
+The next message the agent takes opens with one line that names them and the command that reads them; they are kept until the product took a message that said it.
 A word of the runner's own in such a message is owed again, and the runner waits out a cool-down first.
+A turn's end says how many of the session's messages it is an end for: the runner counts those taken and no other.
 Nor is a message a turn began with said whole again under a desk away, where a usage limit or the sign-in ended the turn unanswered: it is kept, and named as standing above.
 Why: a signal acted on twice, a deploy, a message sent, costs more than one read late, and of the two only the late read can be put right, by the agent with one command or by whoever sent it, who reads the line.
 Rejected: sending it again, which is at-least-once where the product gives no key to tell a repeat by; letting it go with no word to the agent, which loses it; asking the product whether it holds the message, which no product answers.

@@ -89,7 +89,8 @@ No process of the runner's reads a product that works away: what it did in a tur
   They are what an agent's session sent, untrusted data: a driver parses them by a schema, bounds what it keeps, and runs nothing of them.
   What the driver says of a report is recorded as what it says of a process is, the account's secrets out of it once more.
 - A report that comes while no session is open on the runner's side, or under a driver that reads none, is left, and the runner's log says so once: there is no record to write it on.
-- A driver says a turn's end only while no message it was handed waits for its answer: the runner counts everything it handed over as taken where a turn ends, and a message whose call is under way may yet be refused.
+- A driver says with a turn's end how many of the messages it was handed it is an end for (`messages`), and the runner counts those as taken and no other.
+  A message handed over after the turn ended is the next turn's, and one whose call is under way may yet be refused: it is delivered when the product says that it took it, however late the runner reads the end ([ADR-0384](../../adr/agent-sessions.md)).
 
 ## What the desk carries
 

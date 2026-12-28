@@ -398,7 +398,7 @@ describe("the claude-cloud driver", () => {
       await made.session.send(message("Go."));
       await until("the turn to be let go", () => made.count("turn_completed") === 1);
       expect(made.lines().at(-1)).toBe("turn_unheard");
-      expect(made.events.at(-1)).toEqual({ type: "turn_completed", known: false });
+      expect(made.events.at(-1)).toEqual({ type: "turn_completed", known: false, messages: 1 });
       // Said once: nothing more comes of a turn nobody waits for.
       await new Promise((resolve) => setTimeout(resolve, 30));
       expect(made.count("turn_completed")).toBe(1);
@@ -440,6 +440,7 @@ describe("the claude-cloud driver", () => {
         {
           type: "turn_completed",
           tokens: { read: 70_788, cached: 53_157, written: 88, context: 35_443 },
+          messages: 1,
         },
       ]);
     });
@@ -450,7 +451,11 @@ describe("the claude-cloud driver", () => {
       await until("the message to be taken", () => made.count("taken") === 1);
       made.session.told?.({ text: report() });
       await until("the turn to be over", () => made.count("turn_completed") === 1);
-      expect(made.events.at(-1)).toEqual({ type: "turn_completed", tokens: undefined });
+      expect(made.events.at(-1)).toEqual({
+        type: "turn_completed",
+        tokens: undefined,
+        messages: 1,
+      });
       // A count of nothing read is no report at all.
       expect(agentReportSchema.safeParse(JSON.parse(report({ tokens: { read: 0 } }))).success).toBe(
         false,
@@ -465,14 +470,14 @@ describe("the claude-cloud driver", () => {
       await until("the first turn to be over", () => made.count("turn_completed") === 1);
       await made.session.send(message("Second."));
       await until("the second to be let go", () => made.count("turn_completed") === 2);
-      expect(made.events.at(-1)).toEqual({ type: "turn_completed", known: false });
+      expect(made.events.at(-1)).toEqual({ type: "turn_completed", known: false, messages: 2 });
       made.session.told?.({
         text: report({ key: "turn-2", events: [{ kind: "assistant", text: "late" }] }),
       });
       await until("the report to be read", () => made.count("turn_completed") === 3);
       expect(made.events.slice(-2)).toEqual([
         { type: "event", kind: "assistant", text: "late" },
-        { type: "turn_completed", tokens: undefined },
+        { type: "turn_completed", tokens: undefined, messages: 2 },
       ]);
     });
 
@@ -922,9 +927,9 @@ describe("the stand-in for the command", () => {
 });
 
 describe("a turn's end that comes while a message has no answer yet", () => {
-  // The runner counts everything it handed over as taken where a turn ends: an end said while
-  // a call is under way would count a message as taken that the call may yet refuse.
-  it("is not said by itself where the message is then taken: the turn goes on with it, and its end says what both read", async () => {
+  // An end says how many of the messages handed over it is an end for: one whose call is under
+  // way may yet be refused, and the runner counts it as read where an end counts it.
+  it("is said at once for the turn under way, whatever becomes of the message: not of it, and with what that turn read", async () => {
     const made = started();
     await made.session.send(message("Go."));
     await until("the first to be taken", () => made.count("taken") === 1);
@@ -934,21 +939,47 @@ describe("a turn's end that comes while a message has no answer yet", () => {
     made.session.told?.({
       text: report({ key: "turn-1", tokens: { read: 100, written: 5, context: 100 } }),
     });
-    await tick();
-    await tick();
-    expect(made.count("turn_completed")).toBe(0);
+    await until("the first turn to be over", () => made.count("turn_completed") === 1);
+    expect(made.count("taken")).toBe(1);
+    expect(made.events.at(-1)).toEqual({
+      type: "turn_completed",
+      tokens: { read: 100, cached: undefined, written: 5, context: 100 },
+      messages: 1,
+    });
+    // The message is then taken: a turn goes on with it, and its end is the next one's to say.
     made.calls()[1]?.finish();
     await until("the second to be taken", () => made.count("taken") === 2);
     await tick();
-    expect(made.count("turn_completed")).toBe(0);
+    expect(made.count("turn_completed")).toBe(1);
     made.session.told?.({
       text: report({ key: "turn-2", tokens: { read: 40, cached: 30, written: 2, context: 140 } }),
     });
-    await until("the end", () => made.count("turn_completed") === 1);
+    await until("the end", () => made.count("turn_completed") === 2);
     expect(made.events.at(-1)).toEqual({
       type: "turn_completed",
-      tokens: { read: 140, cached: 30, written: 7, context: 140 },
+      tokens: { read: 40, cached: 30, written: 2, context: 140 },
+      messages: 2,
     });
+  });
+
+  it("is said where another message waits behind the call, and the call is then refused", async () => {
+    const made = started();
+    await made.session.send(message("Go."));
+    await until("the first to be taken", () => made.count("taken") === 1);
+    made.world.next({ holds: true });
+    await made.session.send(message("More."));
+    await until("the second call", () => made.calls().length === 2);
+    await made.session.send(message("And more."));
+    made.session.told?.({ text: report({ key: "turn-1", tokens: { read: 100 } }) });
+    await until("the first turn to be over", () => made.count("turn_completed") === 1);
+    expect(made.events.at(-1)).toMatchObject({ type: "turn_completed", messages: 1 });
+    await made.session.interrupt();
+    await until("what waited to be taken", () => made.count("taken") === 2);
+    await tick();
+    expect(made.count("turn_completed")).toBe(1);
+    made.session.told?.({ text: report({ key: "turn-3" }) });
+    await until("the end", () => made.count("turn_completed") === 2);
+    expect(made.events.at(-1)).toMatchObject({ type: "turn_completed", messages: 3 });
   });
 
   it("is the message's own where no turn was under way as it was sent, and is said once the call answered", async () => {
@@ -962,7 +993,14 @@ describe("a turn's end that comes while a message has no answer yet", () => {
     expect(made.count("turn_completed")).toBe(0);
     made.calls()[0]?.finish();
     await until("the end", () => made.count("turn_completed") === 1);
-    expect(made.events.slice(-2).map((event) => event.type)).toEqual(["taken", "turn_completed"]);
+    expect(made.events.slice(-2)).toEqual([
+      { type: "taken" },
+      {
+        type: "turn_completed",
+        tokens: { read: 100, cached: undefined, written: 1, context: undefined },
+        messages: 1,
+      },
+    ]);
     // The next one finds no turn under way, and its end is waited for as any other's.
     await made.session.send(message("Go."));
     await until("the second to be taken", () => made.count("taken") === 2);
@@ -970,47 +1008,42 @@ describe("a turn's end that comes while a message has no answer yet", () => {
     expect(made.count("turn_completed")).toBe(1);
   });
 
-  it("is said after the call's own end where nothing tells whether the message was taken", async () => {
-    const made = started();
-    await made.session.send(message("Go."));
-    await until("the first to be taken", () => made.count("taken") === 1);
-    made.world.next({ holds: true });
-    await made.session.send(message("More."));
-    await until("the second call", () => made.calls().length === 2);
-    made.session.told?.({ text: report({ tokens: { read: 100, written: 5 } }) });
-    await tick();
-    expect(made.count("turn_completed")).toBe(0);
-    await made.session.interrupt();
-    await until("the end", () => made.count("turn_completed") === 1);
-    expect(made.events.slice(-2).map((event) => event.type)).toEqual([
-      "outcome_unknown",
-      "turn_completed",
-    ]);
-    expect(made.events.at(-1)).toEqual({
-      type: "turn_completed",
-      tokens: { read: 100, cached: undefined, written: 5, context: undefined },
-    });
-  });
+  it.each([
+    ["ends with nothing that tells", { lost: "" }, "outcome_unknown", 1],
+    ["is refused as signed out", { refuses: CLAUDE_CLOUD_REFUSALS.signedOut }, "cannot_go_on", 0],
+    ["meets the usage limit", { refuses: "You've hit your usage limit" }, "cannot_go_on", 0],
+  ] as const)(
+    "is said where no turn was known and the call %s: a turn nobody here began",
+    async (_what, answer, said, messages) => {
+      const made = started();
+      made.world.next({ holds: true });
+      await made.session.send(message("Go."));
+      await until("the call", () => made.calls().length === 1);
+      made.session.told?.({ text: report({ tokens: { read: 100, written: 5 } }) });
+      await tick();
+      expect(made.count("turn_completed")).toBe(0);
+      made.calls()[0]?.answer(answer);
+      await until("the end", () => made.count("turn_completed") === 1);
+      await until("the call's own end", () => made.count(said) === 1);
+      expect(made.events.find((event) => event.type === "turn_completed")).toEqual({
+        type: "turn_completed",
+        tokens: { read: 100, cached: undefined, written: 5, context: undefined },
+        messages,
+      });
+    },
+  );
 
-  it("holds the word that nothing was heard of a turn the same way", async () => {
+  it("lets a turn go of which nothing was heard while the call is under way, and not the message", async () => {
     const made = started({ host: { timing: { reportMs: [30, 30] } } });
     await made.session.send(message("Go."));
     await until("the first to be taken", () => made.count("taken") === 1);
     made.world.next({ holds: true });
     await made.session.send(message("More."));
-    await until("the second call", () => made.calls().length === 2);
-    // Longer than a turn is waited for: nothing is said while the call has no answer.
-    await new Promise((resolve) => setTimeout(resolve, 90));
-    expect(made.lines()).not.toContain("turn_unheard");
-    expect(made.count("turn_completed")).toBe(0);
-    await made.session.interrupt();
-    await until("the end", () => made.count("turn_completed") === 1);
-    expect(made.events.slice(-3).map((event) => event.type)).toEqual([
-      "outcome_unknown",
-      "event",
-      "turn_completed",
-    ]);
+    await until("the turn to be let go", () => made.count("turn_completed") === 1);
     expect(made.lines().at(-1)).toBe("turn_unheard");
-    expect(made.events.at(-1)).toEqual({ type: "turn_completed", known: false });
+    expect(made.events.at(-1)).toEqual({ type: "turn_completed", known: false, messages: 1 });
+    await made.session.interrupt();
+    await until("the call's end", () => made.count("outcome_unknown") === 1);
+    expect(made.count("turn_completed")).toBe(1);
   });
 });

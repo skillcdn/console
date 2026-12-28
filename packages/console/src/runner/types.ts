@@ -80,6 +80,14 @@ export type DriverEvent =
        * runner writes no word of a completion.
        */
       readonly known?: false | undefined;
+      /**
+       * How many of the messages the session was handed the end is an end for, counted from its
+       * first (ADR-0384): the runner takes those as read, and no other. The runner reads the
+       * word of an end some time after the driver said it, and a message handed over in between
+       * is the next turn's, which the product may yet refuse. Left out by a driver that says an
+       * event no sooner than the runner reads it: every message handed over by then.
+       */
+      readonly messages?: number | undefined;
     }
   /**
    * The product put the conversation so far in fewer words of its own, as one does whose

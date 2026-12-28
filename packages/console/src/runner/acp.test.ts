@@ -420,7 +420,7 @@ describe("the acp driver", () => {
         ],
       },
       eventOf("assistant", "Done."),
-      { type: "turn_completed" },
+      { type: "turn_completed", messages: 1 },
     ]);
     await session.stop();
   });
@@ -701,7 +701,7 @@ describe("the acp driver", () => {
         pictures: [],
       },
       eventOf("tool_call", "Sleep", { tool: "Sleep", id: "call-3" }),
-      { type: "turn_completed" },
+      { type: "turn_completed", messages: 1 },
     ]);
     await session.stop();
   });
@@ -832,7 +832,7 @@ describe("the acp driver", () => {
         data: { id: "call-1", error: false },
         pictures: [],
       },
-      { type: "turn_completed" },
+      { type: "turn_completed", messages: 1 },
     ]);
     expect(second).toEqual([
       eventOf("tool_call", "echo 2", { tool: "Bash", id: "call-1" }),
@@ -843,7 +843,7 @@ describe("the acp driver", () => {
         data: { id: "call-1", error: false },
         pictures: [],
       },
-      { type: "turn_completed" },
+      { type: "turn_completed", messages: 2 },
     ]);
     await session.stop();
   });
@@ -900,7 +900,7 @@ describe("the acp driver", () => {
       eventOf("status", "The turn was stopped for a message.", {
         line: "turn_stopped_for_message",
       }),
-      { type: "turn_completed" },
+      { type: "turn_completed", messages: 3 },
     ]);
     // What arrived together is one turn, each a block of its own; the agent is done after it.
     expect(prompts.map((one) => (one.params as { prompt: unknown }).prompt)).toEqual([
@@ -942,7 +942,7 @@ describe("the acp driver", () => {
     expect(await until(session, [], isType("turn_completed"))).toEqual([
       eventOf("assistant", "Stopping."),
       eventOf("status", "The turn was stopped.", { line: "turn_stopped" }),
-      { type: "turn_completed" },
+      { type: "turn_completed", messages: 1 },
     ]);
     // The session is there for the next message.
     await session.send(message("Go on."));
@@ -1026,6 +1026,7 @@ describe("the acp driver", () => {
     await session.send(message("Again."));
     expect((await until(session, [], isType("turn_completed"))).at(-1)).toEqual({
       type: "turn_completed",
+      messages: 2,
     });
     await session.stop();
   });
@@ -1423,7 +1424,7 @@ describe("the acp driver", () => {
         data: { id: "page-2", error: true },
         pictures: [],
       },
-      { type: "turn_completed" },
+      { type: "turn_completed", messages: 1 },
     ]);
     await session.stop();
   });
@@ -1572,7 +1573,7 @@ describe("the acp driver", () => {
       eventOf("error", "The index could not be read."),
       eventOf("thinking", "**Reading the file**"),
       eventOf("assistant", "Done."),
-      { type: "turn_completed" },
+      { type: "turn_completed", messages: 1 },
     ]);
     await session.stop();
   });
@@ -1611,7 +1612,7 @@ describe("the acp driver", () => {
         "The agent could not compact the conversation.\nNot enough messages to compact.",
         { line: "not_compacted" },
       ),
-      { type: "turn_completed" },
+      { type: "turn_completed", messages: 1 },
     ]);
     await session.stop();
   });
@@ -1670,7 +1671,7 @@ describe("the acp driver", () => {
       eventOf("status", "The agent ended the turn where it was refused leave.", {
         line: "turn_without_leave",
       }),
-      { type: "turn_completed" },
+      { type: "turn_completed", messages: 1 },
     ]);
     await session.stop();
   });

@@ -258,7 +258,7 @@ describe("the codex-cloud driver", () => {
       { type: "taken" },
       { type: "event", kind: "assistant", text: "ready", data: { phase: "final_answer" } },
       // The product counts nothing of a turn there: no count is said, and none is zero.
-      { type: "turn_completed", tokens: undefined },
+      { type: "turn_completed", messages: 1, tokens: undefined },
     ]);
   });
 
@@ -393,6 +393,7 @@ describe("the codex-cloud driver", () => {
     await until("the turn's end", () => count("turn_completed") === 1);
     expect(events.at(-1)).toEqual({
       type: "turn_completed",
+      messages: 1,
       tokens: { read: 1200, cached: 800, written: 40, context: undefined },
     });
   });
@@ -555,7 +556,7 @@ describe("the codex-cloud driver", () => {
     expect(calls()).toHaveLength(2);
     expect(calls()[1]?.input).toBe("Two.\n\nThree.");
     expect(count("taken")).toBe(3);
-    expect(events.at(-1)).toEqual({ type: "turn_completed", tokens: undefined });
+    expect(events.at(-1)).toEqual({ type: "turn_completed", messages: 3, tokens: undefined });
     const [thread] = [...world.threads.values()];
     expect(thread?.turns.map((turn) => turn.text)).toEqual(["One.", "Two.\n\nThree."]);
   });

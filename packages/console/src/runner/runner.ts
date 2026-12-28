@@ -754,6 +754,8 @@ interface OpenSession {
    * it where a turn was under way.
    */
   handed: {
+    /** Which message of the session it is, counted from 1: what a turn's end says it is an end for is counted so. */
+    readonly nth: number;
     written: boolean;
     /** Writes its signals on the record, as never read where so, and only those asked for where some are. */
     readonly write: (unread?: boolean, only?: (signal: RestSignal) => boolean) => void;
@@ -783,6 +785,8 @@ interface OpenSession {
     /** The signals it named as ones of which it is not known whether the agent took them, and how many more it counted (ADR-0384): told once the product took it. */
     readonly unsure?: { readonly ranges: readonly NumberRange[]; readonly more: number };
   }[];
+  /** How many messages the product was handed in the session. */
+  given: number;
   /**
    * Whether the product took a message of this session, or completed a turn of it. One that
    * has not is still starting, for all the runner knows: it took nothing it was handed.
@@ -2563,6 +2567,14 @@ export function createRunner(options: RunnerOptions): Runner {
             if (target.reportBy > 0) {
               target.reportBy = options.now() + timing.reportMs;
             }
+            // What it is an end for, noted as it leaves the driver where the driver did not say:
+            // the queue is behind what is read, and a message may be handed over ahead of it.
+            push({
+              t: "driver",
+              session: target,
+              event: { ...event, messages: event.messages ?? target.given },
+            });
+            continue;
           }
           push({ t: "driver", session: target, event });
         }
@@ -2708,6 +2720,7 @@ export function createRunner(options: RunnerOptions): Runner {
       calls: new Set(),
       sent: [],
       handed: [],
+      given: 0,
       took: false,
       taken: [],
       unread: 0,
@@ -3456,6 +3469,8 @@ export function createRunner(options: RunnerOptions): Runner {
       await begins(open.id, batch);
       open.cannot = false;
     }
+    // Counted before it is sent: a product may take it, and be done, before that returns.
+    target.given += 1;
     try {
       await target.driver.send({
         text,
@@ -3465,6 +3480,7 @@ export function createRunner(options: RunnerOptions): Runner {
       });
     } catch (error) {
       // Not handed over: kept, and what the product says of itself decides what is next.
+      target.given -= 1;
       log(`a message could not be handed to the product (${codeOf(error)})`);
       pending = [...batch, ...pending].sort((one, other) => one.number - other.number);
       return;
@@ -3600,6 +3616,7 @@ export function createRunner(options: RunnerOptions): Runner {
       write();
     }
     target.handed.push({
+      nth: target.given,
       written: waited,
       write,
       ...(mayRefuse
@@ -3772,16 +3789,21 @@ export function createRunner(options: RunnerOptions): Runner {
   };
 
   /**
-   * The agent is done with what it was sent: what the product was handed and did not say it
-   * took is taken, on the record where the record does not hold it yet, and delivered.
+   * The agent is done with what it was sent, the first `upTo` messages of the session: what
+   * the product was handed of them and did not say it took is taken, on the record where the
+   * record does not hold it yet, and delivered. One handed over after the turn ended is no part
+   * of it (ADR-0384): it stays handed over, for the product to take or refuse.
    */
-  const settle = async (target: OpenSession): Promise<void> => {
+  const settle = async (target: OpenSession, upTo: number): Promise<void> => {
     target.took = true;
     target.taken = [];
     const counted: RestSignal[] = [];
     let asked = false;
     let returns = false;
-    const messages = target.handed.splice(0);
+    const messages = target.handed.splice(
+      0,
+      target.handed.filter((message) => message.nth <= upTo).length,
+    );
     for (const message of messages) {
       if (!message.written) {
         message.write();
@@ -3802,6 +3824,28 @@ export function createRunner(options: RunnerOptions): Runner {
     if (returns && limited !== undefined) {
       limited.taken = true;
     }
+  };
+
+  /**
+   * A turn is over, and what it was an end for is settled. What was handed over after it ended
+   * is a turn's of its own: one is under way for the runner until the product says what became
+   * of it, and its signals are what a product that took nothing is sent again.
+   */
+  const turnOver = (target: OpenSession): void => {
+    const rest = new Set(
+      target.handed.flatMap((message) => message.signals.map((signal) => signal.number)),
+    );
+    for (const signal of target.sent) {
+      if (!rest.has(signal.number)) {
+        sentBefore.delete(signal.number);
+        lastTry.delete(signal.number);
+      }
+    }
+    target.sent = target.sent.filter((signal) => rest.has(signal.number));
+    target.turn = target.handed.length > 0;
+    target.returning = target.handed.some(
+      (message) => message.returns === true || message.cuts === true,
+    );
   };
 
   /**
@@ -3931,13 +3975,14 @@ export function createRunner(options: RunnerOptions): Runner {
         await outcomeUnknown(target, event.what);
       } else if (event.type === "turn_completed") {
         const tried = triesNow();
-        await settle(target);
+        await settle(target, event.messages ?? target.given);
         if (event.known !== false) {
           record(target, "status", "The turn completed.", turnFacts(event.tokens));
         }
         if (tried) {
-          // Done in the time its end took: nothing of it is left to go on with (ADR-0321).
-          target.turn = false;
+          // Done in the time its end took: nothing of it is left to go on with (ADR-0321), but
+          // where something was handed over after it.
+          target.turn = target.handed.length > 0;
           target.reportBy = 0;
           limited = undefined;
         }
@@ -4657,8 +4702,9 @@ export function createRunner(options: RunnerOptions): Runner {
         // that it took the message with the word that the agent is back. Read before what the
         // product did not say it took is taken with the rest.
         const tried = triesNow();
-        // The agent is done with everything it was sent: what a product did not say it took is taken.
-        await settle(target);
+        // The agent is done with everything the end is an end for: what a product did not say
+        // it took of that is taken.
+        await settle(target, event.messages ?? target.given);
         // The record says where a turn ends, so that whoever reads it live knows the agent is
         // done, and what the turn read where the product counted it (ADR-0233). A turn whose
         // end nothing said is over in a line of its driver's own, and is not said to have
@@ -4666,13 +4712,7 @@ export function createRunner(options: RunnerOptions): Runner {
         if (event.known !== false) {
           record(target, "status", "The turn completed.", turnFacts(event.tokens));
         }
-        target.turn = false;
-        for (const signal of target.sent) {
-          sentBefore.delete(signal.number);
-          lastTry.delete(signal.number);
-        }
-        target.sent = [];
-        target.returning = false;
+        turnOver(target);
         // A turn the runner began none of since a usage limit stopped the agent says nothing
         // of the allowance: the turn the limit cut, or one the product began by itself for
         // what a sub-agent left in the background, which the limit refuses in turn. The limit
@@ -4684,9 +4724,15 @@ export function createRunner(options: RunnerOptions): Runner {
         if (!tried) {
           return;
         }
-        // The agent is done with all it was handed: nothing of it is owed a second saying.
+        // The agent is done with all it was handed: nothing of it is owed a second saying,
+        // but for what was handed over after the turn ended.
         const named = above.size > 0;
-        above.clear();
+        const rest = new Set(target.sent.map((signal) => signal.number));
+        for (const number of [...above]) {
+          if (!rest.has(number)) {
+            above.delete(number);
+          }
+        }
         if (limited !== undefined || named) {
           // The turn the runner's own try began completed: whatever stopped the agent is over.
           limited = undefined;
@@ -4696,11 +4742,11 @@ export function createRunner(options: RunnerOptions): Runner {
           waits = undefined;
           setState("running", "completed");
         }
-        if (target.keeps) {
+        if (target.keeps && !target.handed.some((message) => message.keeps === true)) {
           target.keeps = false;
           await seeProduct(target);
         }
-        if (target.signs) {
+        if (target.signs && !target.handed.some((message) => message.signs !== undefined)) {
           // What the agent did of its sign-in is seen now (ADR-0261): in its store, and by
           // the product's own word.
           target.signs = false;
@@ -5150,6 +5196,7 @@ export function createRunner(options: RunnerOptions): Runner {
   const sayToAgent = async (target: OpenSession, words: string): Promise<boolean> => {
     await begins(target.id, []);
     target.cannot = false;
+    target.given += 1;
     try {
       await target.driver.send({
         text: `[console ${target.mark} · runner]\n${words}`,
@@ -5157,9 +5204,15 @@ export function createRunner(options: RunnerOptions): Runner {
         priority: "next",
       });
       target.turn = true;
-      target.handed.push({ written: true, write: () => undefined, signals: [] });
+      target.handed.push({
+        nth: target.given,
+        written: true,
+        write: () => undefined,
+        signals: [],
+      });
       return true;
     } catch {
+      target.given -= 1;
       return false;
     }
   };

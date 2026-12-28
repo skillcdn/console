@@ -814,7 +814,7 @@ describe("the codex driver", () => {
     product.says(answer("item-1", "Hello."), turnCompleted(TURN));
     expect((await said(5)).slice(3)).toEqual([
       eventOf("assistant", "Hello."),
-      { type: "turn_completed" },
+      { type: "turn_completed", messages: 1 },
     ]);
     // Said back at its beginning and at its end: taken once.
     expect(taken.count).toBe(1);
@@ -856,6 +856,7 @@ describe("the codex driver", () => {
       // read the conversation as it stands.
       {
         type: "turn_completed",
+        messages: 1,
         tokens: {
           read: 14493 + 14752,
           cached: 11648 + 14336,
@@ -879,6 +880,7 @@ describe("the codex driver", () => {
       eventOf("assistant", "done"),
       {
         type: "turn_completed",
+        messages: 2,
         tokens: { read: 17532, cached: 11648, written: 5, context: 17532 },
       },
     ]);
@@ -1158,7 +1160,7 @@ describe("the codex driver", () => {
     // Nothing of it took the message, and nothing of it ended the turn.
     expect(taken.count).toBe(0);
     product.says(turnCompleted(TURN));
-    expect((await said(7)).at(6)).toEqual({ type: "turn_completed" });
+    expect((await said(7)).at(6)).toEqual({ type: "turn_completed", messages: 1 });
     // A turn began with its message, which is the product's from then on.
     expect(taken.count).toBe(1);
   });
@@ -1296,7 +1298,7 @@ describe("the codex driver", () => {
       ...saidBack("m-3", "One more thing.\n\nAnd another.", NEXT_TURN),
       turnCompleted(NEXT_TURN),
     );
-    expect((await said(4)).at(3)).toEqual({ type: "turn_completed" });
+    expect((await said(4)).at(3)).toEqual({ type: "turn_completed", messages: 3 });
     expect(taken.count).toBe(3);
   });
 
@@ -1333,7 +1335,7 @@ describe("the codex driver", () => {
       ...saidBack("m-3", "Skip the slow ones.\n\nStop, and read this.", NEXT_TURN),
       turnCompleted(NEXT_TURN),
     );
-    expect((await said(5)).at(4)).toEqual({ type: "turn_completed" });
+    expect((await said(5)).at(4)).toEqual({ type: "turn_completed", messages: 3 });
     expect(taken.count).toBe(3);
   });
 
@@ -1361,7 +1363,7 @@ describe("the codex driver", () => {
       ...saidBack("m-2", "Also the linter."),
       turnCompleted(TURN),
     );
-    expect((await said(4)).at(3)).toEqual({ type: "turn_completed" });
+    expect((await said(4)).at(3)).toEqual({ type: "turn_completed", messages: 2 });
     expect(taken.count).toBe(2);
   });
 
@@ -1374,7 +1376,7 @@ describe("the codex driver", () => {
     expect((await answers("turn/steer", { turnId: TURN })).expectedTurnId).toBe(TURN);
     expect(count("turn/start")).toBe(0);
     product.says(...saidBack("m-1", "Hold the release."), turnCompleted(TURN));
-    expect((await said(5)).at(4)).toEqual({ type: "turn_completed" });
+    expect((await said(5)).at(4)).toEqual({ type: "turn_completed", messages: 1 });
     expect(taken.count).toBe(1);
   });
 
@@ -1394,7 +1396,7 @@ describe("the codex driver", () => {
     product.says(turnCompleted(TURN, "interrupted"));
     expect((await said(5)).slice(3)).toEqual([
       eventOf("status", "The turn was stopped.", { line: "turn_stopped" }),
-      { type: "turn_completed" },
+      { type: "turn_completed", messages: 1 },
     ]);
     // The turn began with its message, which was the product's from then on.
     expect(taken.count).toBe(1);
@@ -1416,7 +1418,7 @@ describe("the codex driver", () => {
     });
     // A turn that completed all the same was not stopped, and is not said to have been.
     product.says(turnCompleted(NEXT_TURN));
-    expect((await said(6)).at(5)).toEqual({ type: "turn_completed" });
+    expect((await said(6)).at(5)).toEqual({ type: "turn_completed", messages: 2 });
   });
 
   it("says a build that has no app server", async () => {
@@ -1493,7 +1495,7 @@ describe("the codex driver", () => {
       textOf("Try again."),
     ]);
     product.says(...saidBack("m-2", "Try again.", NEXT_TURN), turnCompleted(NEXT_TURN));
-    expect((await said(7)).at(6)).toEqual({ type: "turn_completed" });
+    expect((await said(7)).at(6)).toEqual({ type: "turn_completed", messages: 2 });
 
     // The product's own word for it, and its words, are read the same.
     for (const error of [
@@ -1537,7 +1539,7 @@ describe("the codex driver", () => {
         { line: "asking_again", attempt: null },
       ),
       eventOf("error", "The model is overloaded."),
-      { type: "turn_completed" },
+      { type: "turn_completed", messages: 1 },
     ]);
 
     // One that says nothing of why is said all the same.
@@ -1546,7 +1548,7 @@ describe("the codex driver", () => {
     product.says(turnCompleted(NEXT_TURN, "failed"));
     expect((await said(8)).slice(6)).toEqual([
       eventOf("error", "The turn ended with an error.", { line: "turn_failed" }),
-      { type: "turn_completed" },
+      { type: "turn_completed", messages: 2 },
     ]);
   });
 
@@ -1766,7 +1768,7 @@ describe("the codex driver", () => {
       model: "gpt-6-luna",
     });
     product.says(turnCompleted(TURN));
-    expect((await said(7)).slice(6)).toEqual([{ type: "turn_completed" }]);
+    expect((await said(7)).slice(6)).toEqual([{ type: "turn_completed", messages: 3 }]);
   });
 
   it("stops by closing the product's input, which ends it, and takes nothing after", async () => {
@@ -1917,7 +1919,7 @@ describe("the codex driver", () => {
         turnStarted(TURN),
         turnCompleted(TURN, "failed", { message: "Try again later.", codexErrorInfo: info }),
       );
-      expect((await other.said(5)).at(4), info).toEqual({ type: "turn_completed" });
+      expect((await other.said(5)).at(4), info).toEqual({ type: "turn_completed", messages: 1 });
     }
   });
 
@@ -2104,7 +2106,7 @@ describe("the codex driver", () => {
     product.says(...saidBack("m-1", "Run the tests."));
     expect((await answers("turn/steer", { turnId: TURN })).clientUserMessageId).toBe("m-2");
     product.says(...saidBack("m-2", "Also the linter."), turnCompleted(TURN));
-    expect((await said(4)).at(3)).toEqual({ type: "turn_completed" });
+    expect((await said(4)).at(3)).toEqual({ type: "turn_completed", messages: 2 });
     expect(taken.count).toBe(2);
   });
 

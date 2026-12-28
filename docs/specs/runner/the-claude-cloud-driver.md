@@ -73,8 +73,9 @@ The call ends when the session took the message, and the turn then runs where no
   The driver reads one by a schema (`agentReportSchema`), as untrusted data, and says its lines on the record: what the agent said and thought, its tool calls and their results, each cut to the record's bound, then the turn's end with the counts the report carries.
   A report that carries no count says none, never zero ([ADR-0391](../../adr/transcript-and-usage.md)).
   One that does not read as a report is said once as a line of an unknown kind and changes nothing; one heard a second time, by its key, is read once.
-  An end that comes while a call has not answered is not said by itself: where the call's message is then taken, the turn is read as going on with it, and its end says what both read; where it is not, the end is said after what the call's own end says.
-  Where no turn was under way as the call began, the end is the message's own, of a turn that was over before the call was, and is said once the message is taken.
+  An end is an end for the messages whose calls have answered, and says how many they are (`messages`, [The driver](the-driver.md)).
+  One that comes while a call has not answered is the end of the turn that is under way, and is said at once, whatever becomes of the call's message.
+  Where no turn was under way as the call began, it is the message's own, of a turn that was over before the call was, or of a turn that nobody here began: it is said once the call answered, with the message counted where it was taken.
 - **With no report**, the driver waits ten minutes for the first word of a turn, and two hours after a report that did not end it, and then lets the turn go: the record says that nothing told its end (`turn_unheard`), a turn is over by that line for whoever reads the record, and the runner writes no word that it completed, with no count.
   A report that arrives after that is read all the same.
 - **Nothing here stops a turn.**

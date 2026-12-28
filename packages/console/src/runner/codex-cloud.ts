@@ -301,6 +301,8 @@ function sessionOf(
   let choice = { model: word(options.model), effort: word(options.effort) };
   /** The messages no call was begun with yet. */
   let waiting: DriverMessage[] = [];
+  /** How many messages the session was handed: with none of them waiting, what a turn's end is an end for. */
+  let given = 0;
   /** Whether a call, or the wait before one is tried again, is under way. */
   let busy = false;
   /** The call under way, and whether the product said in it that a turn began. */
@@ -882,7 +884,7 @@ function sessionOf(
           }
           if (outcome !== "active") {
             if (outcome === "over" && waiting.length === 0 && !over && !stopping) {
-              emit({ type: "turn_completed", tokens: lastTokens });
+              emit({ type: "turn_completed", tokens: lastTokens, messages: given });
             }
             break;
           }
@@ -948,6 +950,7 @@ function sessionOf(
       if (over || stopping) {
         throw new Error("the session takes no more input");
       }
+      given += 1;
       waiting.push(message);
       if (message.priority === "now") {
         // A message to stop for, while a call names no thread yet: that call has sent nothing,

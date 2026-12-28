@@ -471,6 +471,8 @@ function sessionOf(
   let turns = 0;
   /** The messages that wait for the session to open, or for the turn under way to end. */
   let waiting: DriverMessage[] = [];
+  /** How many messages the session was handed: with none of them waiting, what a turn's end is an end for. */
+  let given = 0;
   /** Whether the session is open: a process that ends before is one that did not start, whatever it answered. */
   let ready = false;
   let results = 0;
@@ -944,7 +946,7 @@ function sessionOf(
         waiting = [];
         prompt(next);
       } else {
-        emit({ type: "turn_completed" });
+        emit({ type: "turn_completed", messages: given });
       }
     })();
   };
@@ -1141,6 +1143,7 @@ function sessionOf(
       if (stopping || gaveUp || gone) {
         throw new Error("the session takes no more input");
       }
+      given += 1;
       if (!ready || turn !== undefined) {
         waiting.push(message);
         // The protocol takes no message in a turn: one to be read now stops the turn, and is
