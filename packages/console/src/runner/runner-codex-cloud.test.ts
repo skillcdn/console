@@ -469,3 +469,49 @@ describe.concurrent("a refusal behind a line that is no thread, under the codex-
     expect(calls()[1]?.input).toContain("Deploy it.");
   });
 });
+
+// The product keeps the model a thread began with and does not say which one a thread runs
+// (ADR-0382): the driver says it as it begins a thread, and the runner keeps it with the
+// conversation, so that a session after knows what a choice is compared with.
+describe.concurrent("the model a thread was begun with, under the codex-cloud driver", () => {
+  it("is kept with the conversation, and a session after says that another is chosen", async ({
+    setup,
+  }) => {
+    const first = cloud();
+    const one = setup({
+      ships: first.driver,
+      config: { driver: "codex-cloud" },
+      before: (at: FakeConsole) => {
+        at.says.settings = { model: "gpt-6-luna", effort: null };
+      },
+    });
+    one.console.signal({ text: "First." });
+    await one.console.turnOver();
+    expect(one.saved.at(-1)?.begunWith).toBe("gpt-6-luna");
+    one.runner.stop();
+    await one.done;
+    const kept = runnerStateOf(JSON.stringify(one.saved.at(-1)));
+    expect(kept?.begunWith).toBe("gpt-6-luna");
+    // Another model is chosen while no session is open: the thread does not take it.
+    const next = cloud({}, first.world);
+    const two = setup({
+      ships: next.driver,
+      config: { driver: "codex-cloud" },
+      state: kept,
+      before: (at: FakeConsole) => {
+        at.says.delivered = 1;
+        at.signal({ text: "First." });
+        at.says.settings = { model: "gpt-6-sol", effort: null };
+      },
+    });
+    two.console.signal({ text: "Second." });
+    await two.console.turnOver();
+    expect(two.console.lines("model_kept")).toEqual([{ model: "gpt-6-sol" }]);
+    expect(next.calls().at(-1)?.args).not.toContain("-m");
+    // A reset lets the model go with the conversation: the next thread begins with the one chosen.
+    two.console.signal({ kind: "reset", text: "Begin anew." });
+    await turnsOver(two, 2);
+    expect(next.calls().at(-1)?.args).toContain("gpt-6-sol");
+    expect(two.saved.at(-1)?.begunWith).toBe("gpt-6-sol");
+  });
+});

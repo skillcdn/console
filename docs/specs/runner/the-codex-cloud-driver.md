@@ -90,7 +90,9 @@ Read as the third, every signal of a desk whose `runner.json` names an environme
 ## The model, the effort and pictures
 
 - **The model** is said with the call that begins a thread, and the thread keeps it.
-  One chosen later is kept by the driver for the next thread, and the record says so once for each (`model_kept`); the account's page shows the model chosen, and the product does not say which a thread runs.
+  One chosen later is kept by the driver for the next thread, and the record says so once for each in a session (`model_kept`): as it is chosen, as the thread is named where it was chosen while the thread opened, and as a session goes on with a thread begun with another.
+  The product does not say which model a thread runs, so the driver says the one it began a thread with to the runner, which keeps it with the conversation (`begunWith` in its state) and says it to every session that goes on.
+  What the driver says it runs with is the thread's model where that is known, whatever is chosen since, and nothing of a thread it did not begin.
   A new conversation takes it ([An account's own reset](an-accounts-own-reset.md)).
   A thread begun with a model the provider does not have fails each of its turns in the product's words, and a new conversation mends that too.
 - **The effort** is said with every call.

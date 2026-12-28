@@ -49,9 +49,17 @@ export type DriverEvent =
    * The id the product resumes the conversation from next time. With `anew`, the product was
    * asked to go on with a conversation and began this one in its place, since it kept the other
    * no more or goes on with none (ADR-0166): the runner then takes the agent's conversation to
-   * have begun with the session, which holds nothing it was handed before.
+   * have begun with the session, which holds nothing it was handed before. With `model`, the
+   * model the conversation was begun with, `null` for none said, by a driver whose product
+   * keeps a conversation's model for its life and does not say it (ADR-0382): the runner keeps
+   * it with the conversation, and says it to the session that goes on (`begunWith`).
    */
-  | { readonly type: "conversation"; readonly id: string; readonly anew?: boolean | undefined }
+  | {
+      readonly type: "conversation";
+      readonly id: string;
+      readonly anew?: boolean | undefined;
+      readonly model?: string | null | undefined;
+    }
   /**
    * The product took a message: the oldest it was sent and had not said so of. Said once for
    * every message sent, when the product reads it, so that a message handed over in a turn is
@@ -247,6 +255,12 @@ export interface StartOptions {
    * (ADR-0382) begins a new one all the same. Nothing is said where none was let go.
    */
   readonly fresh?: boolean | undefined;
+  /**
+   * The model the conversation to go on with was begun with, `null` for none said, where its
+   * driver said so as it named the conversation (`conversation` with `model`); nothing where
+   * none did.
+   */
+  readonly begunWith?: string | null | undefined;
   /**
    * The permission mode the product is started in, in the product's own word, as `runner.json`
    * names it; the driver's own for a run nobody attends where nothing names one.

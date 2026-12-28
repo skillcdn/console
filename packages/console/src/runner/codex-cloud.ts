@@ -226,6 +226,16 @@ function sessionOf(
    * not what it is for ever.
    */
   let thread = word(options.resume) ?? (options.fresh === true ? undefined : host.named);
+  /**
+   * The model the thread was begun with, `null` for none said: the one of the call that began
+   * it, or what the runner kept with the conversation. Nothing while it is not known, of a
+   * thread that was not begun under this driver's eyes: the product does not say which model a
+   * thread runs.
+   */
+  let threadModel: string | null | undefined =
+    word(options.resume) === undefined ? undefined : options.begunWith;
+  /** The call under way that begins a thread, with the model it said: the one the thread it opens runs. */
+  let opening: { readonly model: string | null } | undefined;
   /** The conversation the runner holds for the session: the one it asked for, then the last one said to it. */
   let known = word(options.resume);
   let choice = { model: word(options.model), effort: word(options.effort) };
@@ -256,12 +266,40 @@ function sessionOf(
     choice.effort !== undefined && EFFORTS.includes(choice.effort) ? choice.effort : undefined;
   const runs = (): DriverEvent => ({
     type: "running",
-    // A thread keeps the model it began with, which the product does not say: nothing is said
-    // of one that is gone on with.
-    model: thread === undefined ? (choice.model ?? null) : null,
+    // A thread keeps the model it began with, which the product does not say: the one this
+    // driver began it with where that is known, and nothing else of a thread gone on with.
+    // While a call opens a thread, the model of that call, whatever was chosen since.
+    model:
+      thread !== undefined
+        ? (threadModel ?? null)
+        : opening !== undefined
+          ? opening.model
+          : (choice.model ?? null),
     effort: effortOf() ?? null,
     version: null,
   });
+
+  /**
+   * Says, once for a model in a session, that the thread does not run the model chosen
+   * (ADR-0382): as it is chosen, and as the thread is named, for a choice made while the thread
+   * opened or before a session that goes on with a thread begun with another. Where the model
+   * the thread began with is not known, the one the session started with stands for it.
+   */
+  const saysKept = (): void => {
+    const model = choice.model;
+    const stands = threadModel === undefined ? word(options.model) : threadModel;
+    if (thread === undefined || model === undefined || model === stands || modelsSaid.has(model)) {
+      return;
+    }
+    modelsSaid.add(model);
+    emit(
+      lineEvent(
+        "model_kept",
+        "The product keeps the model a conversation began with: the model chosen is taken once a new conversation begins.",
+        { model },
+      ),
+    );
+  };
 
   const end = (how: "exited" | "crashed"): void => {
     if (over) {
@@ -327,17 +365,27 @@ function sessionOf(
         const first = !opened;
         opened = true;
         thread = id;
+        if (opening !== undefined) {
+          // The thread this call began runs the model the call said, whatever was chosen since.
+          threadModel = opening.model;
+          opening = undefined;
+        }
         if (first || id !== known) {
           const anew = known !== undefined && known !== id;
           known = id;
           emit(
-            // One begun in place of the conversation the runner holds, or named by the
-            // account's settings in its place, is a new one to the runner.
-            { type: "conversation", id, ...(anew ? { anew: true } : {}) },
+            // One begun in place of the conversation the runner holds is a new one to the
+            // runner. The model it was begun with is the runner's to keep with it.
+            {
+              type: "conversation",
+              id,
+              ...(anew ? { anew: true } : {}),
+              ...(threadModel === undefined ? {} : { model: threadModel }),
+            },
             ...(first
               ? [
                   lineEvent("started", "The product started.", {
-                    model: null,
+                    model: threadModel ?? null,
                     effort: effortOf() ?? null,
                     version: null,
                   }),
@@ -345,6 +393,7 @@ function sessionOf(
               : []),
           );
         }
+        saysKept();
         return;
       }
       case "turn.started": {
@@ -452,6 +501,7 @@ function sessionOf(
     });
     const turn: Turn = { opened: false, done: false };
     began = false;
+    opening = thread === undefined ? { model: choice.model ?? null } : undefined;
     let mine: Child;
     try {
       mine = host.spawn(host.command, args, { cwd: folder?.path ?? host.cwd, env: {} });
@@ -482,6 +532,7 @@ function sessionOf(
     }
     const exit = await mine.exited;
     child = undefined;
+    opening = undefined;
     lastTokens = turn.tokens;
     if (turn.done) {
       return "over";
@@ -555,6 +606,8 @@ function sessionOf(
       // settings name is theirs to mend, and is refused as it is below.
       emit(conversationAnew("product", shown));
       thread = undefined;
+      threadModel = undefined;
+      modelsSaid.clear();
       return "anew";
     }
     if (!turn.opened && !TURN_ASKED.test(written)) {
@@ -683,19 +736,7 @@ function sessionOf(
         model: next.model === undefined ? choice.model : word(next.model),
         effort: next.effort === undefined ? choice.effort : word(next.effort),
       };
-      const model = choice.model;
-      if (thread !== undefined && model !== undefined && model !== word(options.model)) {
-        if (!modelsSaid.has(model)) {
-          modelsSaid.add(model);
-          emit(
-            lineEvent(
-              "model_kept",
-              "The product keeps the model a conversation began with: the model chosen is taken once a new conversation begins.",
-              { model },
-            ),
-          );
-        }
-      }
+      saysKept();
       emit(runs());
       return true;
     },

@@ -238,13 +238,14 @@ describe("the codex-cloud driver", () => {
     expect(folders.made).toBe(1);
     const [thread] = [...world.threads.values()];
     expect(thread?.turns).toEqual([{ text: "Say ready.", pictures: 0, effort: "low" }]);
+    // The thread runs the model the call said, which the runner keeps with the conversation.
     expect(events.slice(1)).toEqual([
-      { type: "conversation", id: thread?.id },
+      { type: "conversation", id: thread?.id, model: "gpt-6-luna" },
       {
         type: "event",
         kind: "status",
         text: "The product started.",
-        data: { line: "started", model: null, effort: "low", version: null },
+        data: { line: "started", model: "gpt-6-luna", effort: "low", version: null },
       },
       { type: "taken" },
       { type: "event", kind: "assistant", text: "ready", data: { phase: "final_answer" } },
@@ -553,7 +554,12 @@ describe("the codex-cloud driver", () => {
     ]);
     const [thread] = [...world.threads.values()];
     expect(lines()).toEqual(["conversation_anew", "started"]);
-    expect(events).toContainEqual({ type: "conversation", id: thread?.id, anew: true });
+    expect(events).toContainEqual({
+      type: "conversation",
+      id: thread?.id,
+      anew: true,
+      model: "gpt-6-luna",
+    });
     expect(thread?.turns.map((turn) => turn.text)).toEqual(["One."]);
     expect(count("taken")).toBe(1);
   });
@@ -1012,7 +1018,9 @@ describe("the codex-cloud driver", () => {
 
   describe("the model and the effort", () => {
     it("are said with the call that begins a thread, and the effort with every call after", async () => {
-      const { session, events, calls, count } = started({ start: { model: null, effort: null } });
+      const { world, session, events, calls, count, lines } = started({
+        start: { model: null, effort: null },
+      });
       expect(await session.set({ model: "gpt-6-sol", effort: "high" })).toBe(true);
       await session.send(message("One."));
       await until("the first turn's end", () => count("turn_completed") === 1);
@@ -1022,12 +1030,106 @@ describe("the codex-cloud driver", () => {
       expect(calls()[0]?.args.slice(-5)).toEqual(["-m", "gpt-6-sol", "--effort", "high", "-"]);
       expect(calls()[1]?.args.slice(-3)).toEqual(["--effort", "medium", "-"]);
       expect(calls()[1]?.args).not.toContain("-m");
+      // The thread runs the model it was begun with, which is the one chosen: said as that.
       expect(events.filter((event) => event.type === "running")).toEqual([
         { type: "running", model: null, effort: null, version: null },
         { type: "running", model: "gpt-6-sol", effort: "high", version: null },
-        { type: "running", model: null, effort: "medium", version: null },
+        { type: "running", model: "gpt-6-sol", effort: "medium", version: null },
       ]);
+      expect(lines()).not.toContain("model_kept");
+      expect(events).toContainEqual({
+        type: "conversation",
+        id: [...world.threads.keys()][0],
+        model: "gpt-6-sol",
+      });
     });
+
+    it("show the model a thread is begun with while it opens, and say as it is named that one chosen meanwhile is kept", async () => {
+      const world = codexCloud({ environments: [ENVIRONMENT] });
+      let open = (): void => undefined;
+      const opens = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      const { session, events, calls, count, lines } = started({
+        on: world,
+        host: {
+          // The product names a thread half a minute after the call began: nothing is printed until the test says.
+          spawn: (command, args, options) => {
+            const child = world.spawn(command, args, options);
+            return args[0] !== "exec"
+              ? child
+              : {
+                  ...child,
+                  lines: (async function* () {
+                    await opens;
+                    yield* child.lines;
+                  })(),
+                };
+          },
+        },
+      });
+      const running = () => events.filter((event) => event.type === "running");
+      await session.send(message("One."));
+      await until("the call", () => calls().length === 1);
+      await session.set({ model: "gpt-6-sol" });
+      await until("what it runs with to be said again", () => running().length === 2);
+      expect(running()[1]).toEqual({
+        type: "running",
+        model: "gpt-6-luna",
+        effort: "low",
+        version: null,
+      });
+      expect(lines()).not.toContain("model_kept");
+      open();
+      await until("the turn's end", () => count("turn_completed") === 1);
+      expect([...world.threads.values()][0]?.model).toBe("gpt-6-luna");
+      expect(events).toContainEqual({
+        type: "event",
+        kind: "status",
+        text: expect.stringContaining("keeps the model a conversation began with"),
+        data: { line: "model_kept", model: "gpt-6-sol" },
+      });
+      // Once for a model: the same choice again adds no line, and the thread's model stands.
+      await session.set({ model: "gpt-6-sol", effort: "high" });
+      await until("what it runs with to be said again", () => running().length === 3);
+      expect(running()[2]).toEqual({
+        type: "running",
+        model: "gpt-6-luna",
+        effort: "high",
+        version: null,
+      });
+      expect(lines().filter((line) => line === "model_kept")).toHaveLength(1);
+    });
+
+    const begun: readonly (readonly [string, string | null, string | null, boolean])[] = [
+      ["another model than the one chosen", "gpt-6-luna", "gpt-6-sol", true],
+      ["no model said, and one is chosen now", null, "gpt-6-sol", true],
+      ["the model that is chosen", "gpt-6-sol", "gpt-6-sol", false],
+      ["a model, and none is chosen now", "gpt-6-luna", null, false],
+    ];
+    it.each(begun)(
+      "go by the model the conversation was begun with, as the runner kept it: %s",
+      async (_name, begunWith, chosen, said) => {
+        const world = codexCloud();
+        const kept = world.thread({ model: begunWith ?? undefined });
+        const { session, events, count, lines } = started({
+          on: world,
+          start: { resume: kept.id, begunWith, model: chosen },
+        });
+        await until("what it runs with", () => events.length > 0);
+        expect(events[0]).toEqual({
+          type: "running",
+          model: begunWith,
+          effort: "low",
+          version: null,
+        });
+        await session.send(message("Go on."));
+        await until("the turn's end", () => count("turn_completed") === 1);
+        // Said as the thread is named, and to the runner again with the conversation.
+        expect(lines().filter((line) => line === "model_kept")).toHaveLength(said ? 1 : 0);
+        expect(events).toContainEqual({ type: "conversation", id: kept.id, model: begunWith });
+      },
+    );
 
     it("say once that a thread keeps its model, and send none beside it", async () => {
       const { session, events, calls, count, lines } = started();
@@ -1143,7 +1245,7 @@ describe("the codex-cloud driver", () => {
       const [thread] = [...world.threads.values()];
       // The thread's id is the one the product gave first, and no other word.
       expect(events.filter((event) => event.type === "conversation")).toEqual([
-        { type: "conversation", id: thread?.id },
+        { type: "conversation", id: thread?.id, model: "gpt-6-luna" },
       ]);
       // A kind it has no reading for is said once, and a few of them at the most.
       const unknown = events.flatMap((event) => (event.type === "unknown" ? [event.what] : []));

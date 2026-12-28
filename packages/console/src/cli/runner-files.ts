@@ -61,6 +61,9 @@ const rangesIn = (value: readonly unknown[]): NumberRange[] =>
     }),
   ).slice(-50);
 
+/** How long the name of a model may be, as a runner keeps the one a conversation was begun with. */
+const MAX_MODEL_LENGTH = 200;
+
 /** How long the line that names a tool call may be, and how the product's process ended (ADR-0321). */
 const MAX_CALL_LENGTH = 200;
 const MAX_DETAIL_LENGTH = 60;
@@ -171,6 +174,7 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
   const unsure: unknown = "unsure" in json ? json.unsure : undefined;
   const unsureMore: unknown = "unsureMore" in json ? json.unsureMore : undefined;
   const fresh: unknown = "fresh" in json ? json.fresh : undefined;
+  const begunWith: unknown = "begunWith" in json ? json.begunWith : undefined;
   /** A moment as the runner or the console writes one, kept as it is written. */
   const instantOf = (value: unknown): string | undefined =>
     typeof value === "string" &&
@@ -259,6 +263,13 @@ export function runnerStateOf(text: string | undefined): RunnerState | undefined
     ...(momentOf(unsureMore) === undefined ? {} : { unsureMore: momentOf(unsureMore) }),
     // Whether the conversation before was let go and the product named none since (ADR-0382).
     ...(fresh === true ? { fresh: true as const } : {}),
+    // The model the conversation was begun with, where its driver said one (ADR-0382): a name
+    // in a line, or `null` for none said.
+    ...(begunWith === null
+      ? { begunWith: null }
+      : wordsOf(begunWith, MAX_MODEL_LENGTH) === undefined
+        ? {}
+        : { begunWith: wordsOf(begunWith, MAX_MODEL_LENGTH) }),
     // The product as a runner kept it current (ADR-0206): the version it last started as, when
     // the agent was last told, the version of the command that told it, and the version it was
     // last asked of to tell whom it reports to, each left out where it reads as none.

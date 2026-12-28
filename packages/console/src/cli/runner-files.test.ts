@@ -117,6 +117,7 @@ const EVERY: Whole<RunnerState> = {
   ],
   unsureMore: 3,
   fresh: true,
+  begunWith: "gpt-6-luna",
 };
 
 describe("what the runner kept between its own restarts, as its file says it", () => {
@@ -211,6 +212,14 @@ describe("what the runner kept between its own restarts, as its file says it", (
         ["yes", undefined],
         [1, undefined],
         [false, undefined],
+      ],
+      begunWith: [
+        [7, undefined],
+        ["", undefined],
+        ["m".repeat(201), undefined],
+        ["two\nlines", undefined],
+        // Known to have been begun with none said.
+        [null, null],
       ],
     };
     for (const [field, values] of Object.entries(spoilt)) {

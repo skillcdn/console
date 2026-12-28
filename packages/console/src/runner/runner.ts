@@ -422,6 +422,12 @@ export interface RunnerState {
    * (ADR-0382) begins a new one all the same, under a runner started meanwhile too.
    */
   readonly fresh?: true | undefined;
+  /**
+   * The model the conversation was begun with, `null` for none said, where its driver said so:
+   * said again to every session that goes on with it, since such a product keeps a
+   * conversation's model and does not say which one that is (ADR-0382).
+   */
+  readonly begunWith?: string | null | undefined;
 }
 
 /** What a wake source keeps, as it is written down: each name with what stands under it, the oldest first. */
@@ -1082,6 +1088,8 @@ export function createRunner(options: RunnerOptions): Runner {
    * name (ADR-0382).
    */
   let fresh = false;
+  /** The model the conversation kept was begun with, where its driver said one (ADR-0382): kept with it, and let go with it. */
+  let begunWith: string | null | undefined;
   /**
    * When the agent was last told how it writes at a team's chat (ADR-0248): its conversation
    * holds the word for as long as it began before that moment, as a wake source counts what
@@ -1440,6 +1448,7 @@ export function createRunner(options: RunnerOptions): Runner {
         ...(unsure.length === 0 ? {} : { unsure }),
         ...(unsureMore === 0 ? {} : { unsureMore }),
         ...(fresh ? { fresh: true as const } : {}),
+        ...(begunWith === undefined ? {} : { begunWith }),
       });
       sayOver("state", "the runner's state is written again");
     } catch {
@@ -1498,6 +1507,7 @@ export function createRunner(options: RunnerOptions): Runner {
     event: Extract<DriverEvent, { type: "conversation" }>,
   ): void => {
     conversation = event.id;
+    begunWith = event.model;
     fresh = false;
     if (event.anew === true) {
       began = beginsAt([...target.sent, ...target.handed.flatMap((message) => message.signals)]);
@@ -1547,6 +1557,7 @@ export function createRunner(options: RunnerOptions): Runner {
    */
   const letGo = (): void => {
     conversation = undefined;
+    begunWith = undefined;
     began = beginsAt();
     renewed = true;
     fresh = true;
@@ -2626,6 +2637,7 @@ export function createRunner(options: RunnerOptions): Runner {
         effort: settings.effort,
         resume,
         ...(fresh ? { fresh: true } : {}),
+        ...(resume === undefined || begunWith === undefined ? {} : { begunWith }),
         // Neither is the runner's to say of a product that works elsewhere (ADR-0381): what runs
         // unasked there is its environment's own, and so is its browser.
         permissions: away ? undefined : config.permissions,
@@ -5878,6 +5890,7 @@ export function createRunner(options: RunnerOptions): Runner {
       const kept = await options.state.load().catch(() => undefined);
       delivered = kept?.delivered ?? 0;
       conversation = kept?.conversation;
+      begunWith = kept?.begunWith;
       // A moment after now is none the conversation began at: held to the clock here, and
       // wherever a wake source asks.
       began = Math.min(kept?.began ?? 0, options.now());
