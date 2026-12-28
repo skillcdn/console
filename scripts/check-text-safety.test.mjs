@@ -54,7 +54,13 @@ function checkOf(files, before = () => {}, environment = SCRATCH, undo = () => {
       writeFileSync(join(root, name), content);
     }
     before(root);
-    return spawnSync(process.execPath, [SCRIPT], { cwd: root, env: environment, encoding: "utf8" });
+    // A run that waits for something is ended, and its exit code is then none.
+    return spawnSync(process.execPath, [SCRIPT], {
+      cwd: root,
+      env: environment,
+      encoding: "utf8",
+      timeout: 120_000,
+    });
   } finally {
     undo(root);
     rmSync(root, { recursive: true, force: true });
@@ -438,6 +444,30 @@ test("the check itself fails for a listed file it cannot look at or read, and na
   );
   assert.equal(closed.status, 1, closed.stdout);
   assert.match(closed.stderr, /^listed by git and not read:\n {2}closed\.md: EACCES\n/);
+  // Beside a character that is found, it is named all the same.
+  const both = checkOf({ "closed.md": "a page\n", "hidden.md": `hidden ${of(0x200b)}\n` }, (root) =>
+    chmodSync(join(root, "closed.md"), 0o000),
+  );
+  assert.equal(both.status, 1, both.stdout);
+  assert.match(both.stderr, /^ {2}hidden\.md:1: U\+200B, /m);
+  assert.match(both.stderr, /^listed by git and not read:\n {2}closed\.md: EACCES$/m);
+});
+
+test("the check itself names what is no file, no folder and no link, and does not wait for it", {
+  skip: process.platform === "win32" ? "Windows has no pipe under a name of a folder" : false,
+}, () => {
+  // A tracked name that is a pipe now: a read of it ends when somebody writes to it, and nobody
+  // does.
+  const pipe = checkOf({ "a.md": "a page\n", "README.md": "# A page\n" }, (root) => {
+    git(root, "add", "--all");
+    rmSync(join(root, "a.md"));
+    execFileSync("mkfifo", [join(root, "a.md")]);
+  });
+  assert.equal(pipe.status, 1, pipe.stdout);
+  assert.match(
+    pipe.stderr,
+    /^listed by git and not read:\n {2}a\.md: no file, no folder and no link\n/,
+  );
 });
 
 test("the check itself names a folder under a listed name, reads its name and no text of it", () => {
@@ -465,10 +495,13 @@ test("the check itself names a folder under a listed name, reads its name and no
     mkdirSync(join(root, "clone"));
     git(join(root, "clone"), "init", "--quiet");
     writeFileSync(join(root, "clone/page.md"), "another repository's page\n");
+    // Listed behind the folder, and read: the check goes on.
+    writeFileSync(join(root, "last.md"), "a clean page\n");
   });
   assert.equal(nested.status, 0, nested.stderr);
   assert.equal(nested.stderr, "");
   assert.deepEqual(foldersOf(nested), ["clone/"]);
+  assert.match(nested.stdout, /^text safety: 2 files clean$/m);
   // A submodule's entry, its folder there and nothing fetched into it.
   const submodule = checkOf({ "README.md": "# A page\n" }, (root) => {
     git(root, "update-index", "--add", "--cacheinfo", `160000,${"1".repeat(40)},sub`);
@@ -491,11 +524,23 @@ test("the check itself reads a link as its own text, which is where it points, a
 }, () => {
   // git keeps of a link the place it points at, and that is its text: hidden in a link that
   // points nowhere, it is in the repository all the same.
-  const broken = checkOf({ "README.md": "# A page\n" }, (root) =>
-    symlinkSync(`nowhere${of(0x200b)}.md`, join(root, "link.md")),
-  );
+  const broken = checkOf({ "README.md": "# A page\n" }, (root) => {
+    symlinkSync(`nowhere${of(0x200b)}.md`, join(root, "link.md"));
+    // Under the name of a picture too: a link's text is text, whatever it points at.
+    symlinkSync(`nowhere${of(0x200b)}.png`, join(root, "link.png"));
+  });
   assert.equal(broken.status, 1, broken.stdout);
   assert.match(broken.stderr, /^ {2}link\.md:1: U\+200B, /m);
+  assert.match(broken.stderr, /^ {2}link\.png:1: U\+200B, /m);
+  // A tracked file whose folder is a link to itself now: nobody can say what is there, so it is
+  // not gone.
+  const looped = checkOf({ "loop/page.md": "a page\n", "README.md": "# A page\n" }, (root) => {
+    git(root, "add", "--all");
+    rmSync(join(root, "loop"), { recursive: true });
+    symlinkSync("loop", join(root, "loop"));
+  });
+  assert.equal(looped.status, 1, looped.stdout);
+  assert.match(looped.stderr, /^listed by git and not read:\n {2}loop\/page\.md: ELOOP$/m);
   // A link to a folder, to itself and to a file outside: each is read, and none is followed,
   // so that what a file outside holds is no text of this repository.
   const outside = realpathSync(mkdtempSync(join(tmpdir(), "text-safety-outside-")));

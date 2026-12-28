@@ -208,6 +208,10 @@ function main() {
       if (state.isSymbolicLink()) {
         // A link's own text is where it points, which is what git keeps of it, broken or not.
         text = readlinkSync(path, "utf8");
+      } else if (!state.isFile()) {
+        // A pipe, a socket, a device: to read one is to wait for whoever writes to it.
+        unread.push(`${shown}: no file, no folder and no link`);
+        continue;
       } else if (BINARY.test(file)) {
         continue;
       } else {
