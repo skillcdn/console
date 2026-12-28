@@ -37,8 +37,8 @@ interface Driver {
 }
 
 interface DriverSession {
-  /** A message for the agent, with pictures; `now` stops the turn first, `next` goes after the current tool call. */
-  send(message: { text: string; images: Picture[]; priority: "now" | "next" }): Promise<void>;
+  /** A message for the agent, with pictures; `now` stops the turn first, `next` goes after the current tool call. `unshown`: the message as it reads where the product is handed none of its pictures, said to a session that keeps them ahead. */
+  send(message: { text: string; images: Picture[]; unshown?: string; priority: "now" | "next" }): Promise<void>;
   interrupt(): Promise<void>;
   /** The model and the effort, where the product takes them in a running session; false where it does not. */
   set(choice: { model?: string; effort?: string }): Promise<boolean>;
@@ -66,6 +66,7 @@ a `code` and a `signal`) where it ended by itself and the driver knows nothing e
 `usage`, how much of each window of the product's allowance is used (`windows`, each a `name` in plain words, `used` from 0 to 1, `resetsAt`, and `near` where the product itself calls it near its limit), said whenever the product says so and never by a driver whose product says nothing of it;
 `unknown`, that the product wrote something the driver has no reading for, with its kind in a few words of the driver's own (`what`) and never what was written, once for a kind in a session and eight kinds at the most, said by the `claude` driver alone, whose product's stream names no kind a client is to pass over;
 `outcome_unknown`, that nothing says whether the product took the oldest message it was sent, with what the product wrote as the call that handed it over ended (`what`), said by a driver that hands a message over in a call of its own, and never of a message the product refused ([ADR-0384](../../adr/agent-sessions.md), [a desk away](a-desk-away.md));
+`unshown`, that the product is not handed these pictures after all (`pictures`), since it refused a call that carried them, said before `taken` by a driver with `keep`, by which the record marks each as not shown;
 `conversation`, the id the product resumes from next time, with `anew` where the product was asked to go on with a conversation and began this one in its place, by which the runner takes the agent's conversation to have begun with the session,
 and with the model it was begun with (`model`, `null` for none said) where the product keeps a conversation's model for its life and does not say it, which the runner keeps and says to the session that goes on (`begunWith`); `ended`, with how.
 

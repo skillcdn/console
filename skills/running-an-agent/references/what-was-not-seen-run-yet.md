@@ -57,6 +57,7 @@ Not seen: any product behind the `acp` driver but the adapters of Codex and Clau
 
 On 2026-12-28 the `codex-cloud` driver was run against Codex 0.180.0-alpha.5.1, signed in, on Windows, the driver alone with no runner and no console: a thread begun and gone on with on the provider's machines, a message held while a turn ran there and taken once it was over,
 a turn that went on after the call that began it was ended, a picture, and a conversation the provider did not know, begun anew.
+A picture the product does not take was refused to its command alone, and what the driver then does is held by tests.
 Not seen: `cloud.environment` with the id of a real environment, which no call was handed, and so the desk's repository checked out where the agent works and a file written there: every thread of those runs began in the environment the product chose, where a turn could write none.
 Nor: the `console` command in such an environment, an account at work on a task under the driver, its usage limit, a sign-in that ran out, a call lost to the network, a call that names no thread and does not end, a turn of hours, subagents, and the driver on a Mac or on Linux.
 It ships outside what a version of 0.9 promises to keep ([the driver's page](/docs/specs/runner/the-codex-cloud-driver.md)).

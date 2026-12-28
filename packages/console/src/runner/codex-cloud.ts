@@ -116,9 +116,24 @@ const MAX_UNKNOWN = 8;
  * picture it was named, before it opens a thread (seen: `(os error 2)`).
  */
 const FILE_REFUSED = /(?:^|\n)Error: [^:\n]*\(os error \d+\)$/;
-/** What a message ends with whose picture the command was not handed, with the command that writes it where the agent works. */
-const notShown = (count: number): string =>
-  `(${count === 1 ? "A picture that came with this was" : `${count} pictures that came with this were`} not shown to you after all: no file of ${count === 1 ? "it" : "them"} could be handed to your product. This writes the files of a signal where you work, by the number in its header: console agent signals me --files <number>)`;
+/**
+ * The product refused a call for a picture it read and does not take, before it opened a
+ * thread: one that is none to it, or whose data does not decode (both seen, of a file that
+ * holds no picture and of a PNG that is broken inside). It says nothing of the next picture.
+ */
+const PICTURE_REFUSED =
+  /(?:^|\n)Error: (?:unsupported image `|failed to decode image at picture-\d)/;
+/**
+ * What it says before it opens a thread, or as it does, that is of something else than a
+ * picture: the step that opens the thread, which comes after the pictures were read, the
+ * thread, the environment and the model it keeps, the effort, and a word of the call it does
+ * not take. That nobody is signed in and that a limit is reached are read apart.
+ */
+const OF_SOMETHING_ELSE =
+  /\bthread\/(?:start|resume)\b|\bthread UUID\b|\bsaved environment\b|--effort\b|unexpected argument/i;
+/** What the record says as a call that carried pictures is made again without them. */
+const PICTURES_REFUSED =
+  "The product refused a call that carried pictures, before it named a conversation: nothing was sent, and what it carried is handed over again without them.";
 /** The ending a picture's file is given, by its kind: a name of the driver's own, never the sender's. */
 const PICTURE_ENDINGS: Readonly<Record<string, string>> = {
   "image/png": "png",
@@ -134,6 +149,8 @@ type Json = Record<string, unknown>;
  * its turn, that it completed, with what it read, or why it failed.
  */
 interface Turn {
+  /** Whether the call printed a line of any kind on its standard output. */
+  printed: boolean;
   opened: boolean;
   done: boolean;
   failed?: string;
@@ -202,6 +219,11 @@ type Outcome =
    * the product refused nothing, so what it carried is handed over again at once, with what waits.
    */
   | "interrupted"
+  /**
+   * The product refused the call before it named a thread, and a picture it carried may be why:
+   * nothing was sent, and what it carried is handed over again at once without its pictures.
+   */
+  | "unshown"
   /** The session cannot go on, and said why. */
   | "ended"
   /** The session is being stopped. */
@@ -294,6 +316,8 @@ function sessionOf(
   /** The pictures kept as files, each under its name, and the numbers of the names taken. */
   const kept = new WeakMap<Picture, { readonly name: string; readonly number: number }>();
   const numbers = new Set<number>();
+  /** The pictures of messages under way that the product is not handed: each message goes in its other words. */
+  const leftOut = new WeakSet<Picture>();
   let opened = false;
   /** Whether it was said, of the turn under way, that nothing here stops it; and which models were said to wait for a new conversation. */
   let goesOnSaid = false;
@@ -569,6 +593,30 @@ function sessionOf(
     }
   };
 
+  /** Leaves pictures out of the messages they came with, and says so to the runner, once for each. */
+  const leaveOut = (pictures: readonly Picture[]): void => {
+    const more = pictures.filter((picture) => !leftOut.has(picture));
+    for (const picture of more) {
+      leftOut.add(picture);
+    }
+    if (more.length > 0) {
+      emit({ type: "unshown", pictures: more });
+    }
+  };
+
+  /** The names of a message's pictures as files of the folder; nothing where one is left out, or cannot be one. */
+  const namesOf = async (images: readonly Picture[]): Promise<string[] | undefined> => {
+    const names: string[] = [];
+    for (const picture of images) {
+      const name = leftOut.has(picture) ? undefined : await keepPicture(picture);
+      if (name === undefined) {
+        return undefined;
+      }
+      names.push(name);
+    }
+    return names;
+  };
+
   /** One call: the messages as one turn's words, read to its end. */
   const call = async (messages: readonly DriverMessage[]): Promise<Outcome> => {
     try {
@@ -580,21 +628,20 @@ function sessionOf(
       );
     }
     // Each picture as a file of that folder, however many: one the runner had kept ahead of
-    // its message is that file already. A message whose picture is not handed over says so
-    // itself, since what the runner wrote of it says that it was shown.
+    // its message is that file already. A message is handed over with all of its pictures or,
+    // where one cannot be, with none and in its other words: it never says of a picture that
+    // it was shown where the product was not handed it.
     const pictures: string[] = [];
     const words: string[] = [];
     for (const message of messages) {
-      let left = 0;
-      for (const picture of message.images) {
-        const name = await keepPicture(picture);
-        if (name === undefined) {
-          left += 1;
-        } else {
-          pictures.push(name);
-        }
+      const names = await namesOf(message.images);
+      if (names === undefined) {
+        leaveOut(message.images);
+        words.push(message.unshown ?? message.text);
+      } else {
+        pictures.push(...names);
+        words.push(message.text);
       }
-      words.push(left === 0 ? message.text : `${message.text}\n\n${notShown(left)}`);
     }
     // Asked to stop meanwhile: nothing is started, and nothing was sent.
     if (stopping) {
@@ -607,7 +654,7 @@ function sessionOf(
       effort: effortOf(),
       pictures,
     });
-    const turn: Turn = { opened: false, done: false };
+    const turn: Turn = { printed: false, opened: false, done: false };
     began = false;
     opening = thread === undefined ? { model: choice.model ?? null } : undefined;
     let mine: Child;
@@ -639,6 +686,7 @@ function sessionOf(
     try {
       let leaving = false;
       for await (const line of mine.lines) {
+        turn.printed ||= line.trim().length > 0;
         read(line, messages.length, turn);
         if (!leaving && (turn.done || turn.failed !== undefined)) {
           // The turn is over, and the call with it: one that stays is ended, so that the
@@ -750,21 +798,27 @@ function sessionOf(
       modelsSaid.clear();
       return "anew";
     }
-    if (!turn.opened && pictures.length > 0 && FILE_REFUSED.test(written.trimEnd())) {
-      // It could not read a file, and it was named none but the pictures: no thread was opened
-      // and nothing sent. No session of this driver hands it a picture from here on, so that
-      // the message the runner sends again names each with what writes it where the agent works.
-      host.pictures.refuse();
-      return cannot(
-        errorLine(
-          "turn_refused",
-          withWhy(
-            "The product refused the turn.",
-            `${shown}\nIt was handed a picture as a file with it. None is handed over from here on: a message names each picture with what writes it where the agent works.`,
-          ),
-        ),
-        "start",
-      );
+    const unread = FILE_REFUSED.test(written.trimEnd());
+    if (
+      !turn.opened &&
+      pictures.length > 0 &&
+      !TURN_ASKED.test(written) &&
+      (unread ||
+        PICTURE_REFUSED.test(written) ||
+        // A form nobody has seen: the product printed nothing, and its words are of nothing
+        // the driver knows. A picture may be why, and no picture is worth a message that is
+        // refused at every try, with every signal after it behind it.
+        (!turn.printed && !OF_SOMETHING_ELSE.test(written)))
+    ) {
+      // The pictures are read before a thread is opened, so nothing was sent.
+      emit(lineEvent("pictures_refused", withWhy(PICTURES_REFUSED, shown)));
+      if (unread) {
+        // It could not read a file the driver wrote for it, which is the machine's doing and
+        // not the picture's: no session of this driver hands it one from here on.
+        host.pictures.refuse();
+      }
+      leaveOut(messages.flatMap((message) => [...message.images]));
+      return "unshown";
     }
     if (!turn.opened && !TURN_ASKED.test(written)) {
       // It printed no thread, whatever else it printed: a turn is asked for on an open thread alone,
@@ -805,7 +859,11 @@ function sessionOf(
         goesOnSaid = false;
         for (let tries = 0; ; tries += 1) {
           let outcome = await call(messages);
-          while ((outcome === "anew" || outcome === "interrupted") && !over && !stopping) {
+          while (
+            (outcome === "anew" || outcome === "interrupted" || outcome === "unshown") &&
+            !over &&
+            !stopping
+          ) {
             if (outcome === "interrupted") {
               // Handed over again at once with what waits: the words of whoever stopped the
               // call first, as an interrupt's are read, then what it carried, then the rest.
@@ -816,7 +874,8 @@ function sessionOf(
                 ...more.filter((message) => message.priority !== "now"),
               ];
             }
-            // After `anew`, once: the call that begins a thread names none to go on with.
+            // After `anew`, once: the call that begins a thread names none to go on with. After
+            // `unshown`, once for the pictures it carried: the call that follows carries none.
             outcome = await call(messages);
           }
           if (outcome !== "active") {

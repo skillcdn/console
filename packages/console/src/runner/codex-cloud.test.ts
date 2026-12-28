@@ -1475,13 +1475,12 @@ describe("the codex-cloud driver", () => {
         message("What is in them?", {
           images: [
             png("../../.ssh/id.png"),
-            { name: "notes.svg", contentType: "image/svg+xml", bytes: PNG },
             { name: "b.jpeg", contentType: "image/jpeg", bytes: PNG },
           ],
         }),
       );
       await until("the turn's end", () => count("turn_completed") === 1);
-      // A kind the driver has no ending for is left out; the sender's name is never a path.
+      // The sender's name is never a path.
       expect([...written.keys()]).toEqual([`${FOLDER}/picture-1.png`, `${FOLDER}/picture-2.jpg`]);
       // Named from the folder the call runs in: no word of that folder's path is the command's.
       expect(calls()[0]?.cwd).toBe(FOLDER);
@@ -1493,10 +1492,21 @@ describe("the codex-cloud driver", () => {
         ...READS,
       ]);
       expect([...world.threads.values()][0]?.turns[0]?.pictures).toBe(2);
-      // The one that was left out is said so, in the words the turn begins with.
-      expect(calls()[0]?.input).toBe(
-        "What is in them?\n\n(A picture that came with this was not shown to you after all: no file of it could be handed to your product. This writes the files of a signal where you work, by the number in its header: console agent signals me --files <number>)",
-      );
+      expect(calls()[0]?.input).toBe("What is in them?");
+      expect(count("unshown")).toBe(0);
+    });
+
+    it("are none of them handed over with a message of which one cannot be, which then goes in its other words", async () => {
+      const { session, events, calls, count } = started();
+      const images = [
+        png("a.png"),
+        { name: "notes.svg", contentType: "image/svg+xml", bytes: PNG },
+      ];
+      await session.send(message("Shown: two.", { images, unshown: "Not shown: two." }));
+      await until("the turn's end", () => count("turn_completed") === 1);
+      expect(calls()[0]?.args).not.toContain("-i");
+      expect(calls()[0]?.input).toBe("Not shown: two.");
+      expect(events).toContainEqual({ type: "unshown", pictures: images });
     });
 
     it("are read from a folder whose path holds a comma, at which the command splits what it is named", async () => {
@@ -1578,34 +1588,147 @@ describe("the codex-cloud driver", () => {
       expect(await none.session.keep?.(png("a.png"))).toBe(false);
     });
 
-    it("are handed to the product no more, by a session of the driver, once it refused one as a file it could not read", async () => {
-      // The file is not there for the command, whatever the driver wrote: it refuses, in the
-      // system's words for a file, before it opens a thread.
-      const { driver, session, events, read, lines } = started({ world: { exists: () => false } });
-      expect(session.images?.()).toBe(true);
-      await session.send(message("Look.", { images: [png("a.png")] }));
+    // The forms the real command refuses a picture in, each before it opens a thread, and one
+    // that is invented: a form nobody has seen is no reason to hold a message up either.
+    it.each([
+      ["whose bytes are no picture", CLOUD_REFUSALS.notAPicture, true],
+      ["it could not decode", CLOUD_REFUSALS.brokenPicture, true],
+      [
+        "in words that were never seen",
+        "Error: image too large: 9000 px on its longest side",
+        true,
+      ],
+      ["it could not read as a file", CLOUD_REFUSALS.noPicture, false],
+    ] as const)(
+      "are left out of the message at once where the product refuses one %s, and said not to be shown",
+      async (_name, words, others) => {
+        const { driver, session, events, lines, count, calls } = started({
+          world: { refusesPicture: () => words },
+        });
+        const images = [png("a.png"), png("b.png")];
+        await session.send(message("Shown: two.", { images, unshown: "Not shown: two." }));
+        await until("the turn's end", () => count("turn_completed") === 1);
+        // Tried once more without them, in the same session, with no cool-down asked for.
+        expect(calls()).toHaveLength(2);
+        expect(calls()[0]?.args.filter((word) => word === "-i")).toHaveLength(2);
+        expect(calls()[1]?.args).not.toContain("-i");
+        expect(calls()[1]?.input).toBe("Not shown: two.");
+        expect(count("cannot_go_on")).toBe(0);
+        expect(count("ended")).toBe(0);
+        // Said to the runner ahead of the word that the product took the message.
+        expect(events.filter((event) => event.type === "unshown")).toEqual([
+          { type: "unshown", pictures: images },
+        ]);
+        expect(events.findIndex((event) => event.type === "unshown")).toBeLessThan(
+          events.findIndex((event) => event.type === "taken"),
+        );
+        expect(lines()).toEqual(["pictures_refused", "started"]);
+        expect(events).toContainEqual(
+          expect.objectContaining({
+            kind: "status",
+            text: expect.stringContaining(words.split("\n")[0] ?? words),
+          }),
+        );
+        // One that could not be read as a file is the machine's doing, and true of every one;
+        // a picture that is none, or is broken, says nothing of the next.
+        expect(session.images?.()).toBe(others);
+        const next = driver.start({
+          cwd: DESK,
+          env: {},
+          model: null,
+          effort: null,
+          resume: undefined,
+        });
+        expect(next.images?.()).toBe(others);
+        expect(await next.keep?.(png("c.png"))).toBe(others);
+        await next.stop();
+      },
+    );
+
+    it("are not why a message is refused where the call without them is refused too: the message is the runner's again", async () => {
+      const { world, session, events, read, lines, calls, count } = started();
+      const words = "Error: something of the product's own went wrong";
+      world.next({ refuses: words }, { refuses: words });
+      await session.send(message("Look.", { images: [png("a.png")], unshown: "Not shown." }));
       await read;
-      expect(lines()).toEqual(["turn_refused"]);
-      expect(events).toContainEqual(
-        expect.objectContaining({
-          kind: "error",
-          text: expect.stringContaining("(os error 2)"),
-        }),
-      );
+      expect(calls()).toHaveLength(2);
+      expect(lines()).toEqual(["pictures_refused", "turn_refused"]);
       expect(events).toContainEqual({ type: "cannot_go_on", state: "failed", reason: "start" });
-      // The message is the runner's again, and it names the picture with what writes it where
-      // the agent works: no session of this driver takes one from here on.
-      expect(session.images?.()).toBe(false);
-      const next = driver.start({
-        cwd: DESK,
-        env: {},
-        model: null,
-        effort: null,
-        resume: undefined,
+      expect(count("taken")).toBe(0);
+      expect(session.images?.()).toBe(true);
+    });
+
+    // What the driver knows as another refusal says nothing of a picture, and the message goes
+    // back as it is: a number of the system's behind words of the network's among them.
+    it.each([
+      ["nobody is signed in", CLOUD_REFUSALS.signedOut, "sign_in"],
+      ["the environment is not known", CLOUD_REFUSALS.unknownEnvironment, "start"],
+      ["the thread keeps its model", CLOUD_REFUSALS.kept, "start"],
+      ["the effort is none it takes", CLOUD_REFUSALS.effort, "start"],
+      [
+        "the network is down",
+        "Error: thread/start failed: tcp connect error: No connection could be made (os error 10061)",
+        "start",
+      ],
+    ] as const)("stay with a message that is refused because %s", async (_name, words, reason) => {
+      const { world, session, events, read, calls, count } = started();
+      world.next({ refuses: words });
+      await session.send(message("Look.", { images: [png("a.png")], unshown: "Not shown." }));
+      await read;
+      expect(calls()).toHaveLength(1);
+      expect(count("unshown")).toBe(0);
+      expect(events).toContainEqual({ type: "cannot_go_on", state: "failed", reason });
+      expect(session.images?.()).toBe(true);
+    });
+
+    // A command that printed something first said more than a refusal: a form the driver knows
+    // is one all the same, and words it does not know are then left to the runner.
+    it.each([
+      ["a form the driver knows", CLOUD_REFUSALS.brokenPicture, 1],
+      ["words it does not know", "Error: something of the product's own went wrong", 0],
+    ] as const)(
+      "are read as refused behind a line on the standard output where it is %s, and not guessed at else",
+      async (_name, words, again) => {
+        const world = codexCloud({ environments: [ENVIRONMENT], exists: () => true });
+        let first = true;
+        const { session, calls, count } = started({
+          on: world,
+          host: {
+            spawn: (command, args, options) => {
+              if (args[0] !== "exec" || !first) {
+                return world.spawn(command, args, options);
+              }
+              first = false;
+              const child = fakeChild({
+                written: () => undefined,
+                closed: () => {
+                  child.says({ type: "notice" });
+                  child.writes(words);
+                  child.exits(1);
+                },
+                signalled: () => undefined,
+              });
+              return child.child;
+            },
+          },
+        });
+        await session.send(message("Look.", { images: [png("a.png")], unshown: "Not shown." }));
+        await until("what follows", () => count("turn_completed") + count("ended") === 1);
+        expect(calls()).toHaveLength(again);
+        expect(count("cannot_go_on")).toBe(1 - again);
+      },
+    );
+
+    it("are left out for as long as the message they came with is held", async () => {
+      const { world, session, calls, count } = started({
+        world: { refusesPicture: () => CLOUD_REFUSALS.brokenPicture },
       });
-      expect(next.images?.()).toBe(false);
-      expect(await next.keep?.(png("b.png"))).toBe(false);
-      await next.stop();
+      world.next({ refuses: CLOUD_REFUSALS.active }, { refuses: CLOUD_REFUSALS.active });
+      await session.send(message("Look.", { images: [png("a.png")], unshown: "Not shown." }));
+      await until("the turn's end", () => count("turn_completed") === 1);
+      expect(calls().map((call) => call.args.includes("-i"))).toEqual([true, false, false, false]);
+      expect(calls().at(-1)?.input).toBe("Not shown.");
+      expect(count("unshown")).toBe(1);
     });
 
     it("are handed over still after a call that carried none was refused in the system's words", async () => {
@@ -1831,9 +1954,19 @@ describe("the stand-in for the command", () => {
     );
     // The words before the code are the system's own, in its language.
     expect(CLOUD_REFUSALS.noPicture).toBe("Error: No such file or directory (os error 2)");
-    // The one of more lines is the usage the command prints for an argument it does not know.
+    // Of a file that is no picture, or its signature alone; and of a PNG of whole chunks whose
+    // data does not unpack, with the causes under it (read on 2026-12-29, the same build).
+    expect(CLOUD_REFUSALS.notAPicture).toBe("Error: unsupported image `image/png`");
+    expect(CLOUD_REFUSALS.brokenPicture.split("\n")).toEqual([
+      "Error: failed to decode image at picture-1.png: Format error decoding Png: Corrupt deflate stream. BadZlibHeader",
+      "",
+      "Caused by:",
+      "    0: Format error decoding Png: Corrupt deflate stream. BadZlibHeader",
+      "    1: Corrupt deflate stream. BadZlibHeader",
+    ]);
+    // The ones of more lines are that and the usage the command prints for an argument it does not know.
     for (const [name, words] of Object.entries(CLOUD_REFUSALS)) {
-      expect(words.includes("\n"), name).toBe(name === "sandboxOnResume");
+      expect(words.includes("\n"), name).toBe(["sandboxOnResume", "brokenPicture"].includes(name));
     }
   });
 

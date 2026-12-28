@@ -3047,6 +3047,9 @@ export const en = {
           /** A call the runner itself ended, before the product named a conversation: the product refused nothing. */
           call_interrupted:
             "The call was ended at an interrupt, before the product named a conversation. Nothing was sent, and what it carried is handed over again.",
+          /** A picture the product does not take, or may not: the message goes without it. */
+          pictures_refused:
+            "The product refused a call that carried pictures. Nothing was sent, and what it carried is handed over again without them.",
           /** Under a product whose conversation keeps the model it began with. */
           model_kept: (model: string) =>
             `The product keeps the model a conversation began with. ${model} is taken once a new conversation begins.`,

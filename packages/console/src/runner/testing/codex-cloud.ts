@@ -18,8 +18,9 @@ export const NO_USAGE = {
 
 /**
  * The refusals, in the product's own words, each as it stood on its standard error, whole: one
- * line each, but for the usage it prints for an argument it does not know. What it says of a
- * file that is not there is the system's own, in the system's language, before the code.
+ * line each, but for the usage it prints for an argument it does not know and the causes it
+ * lists for a picture it could not decode. What it says of a file that is not there is the
+ * system's own, in the system's language, before the code.
  */
 export const CLOUD_REFUSALS = {
   active: "Error: remote thread already has an active turn",
@@ -37,6 +38,9 @@ export const CLOUD_REFUSALS = {
   effort: "Error: Unsupported --effort level for --cloud. Try low, medium, or high.",
   noPrompt: "No prompt provided via stdin.",
   noPicture: "Error: No such file or directory (os error 2)",
+  notAPicture: "Error: unsupported image `image/png`",
+  brokenPicture:
+    "Error: failed to decode image at picture-1.png: Format error decoding Png: Corrupt deflate stream. BadZlibHeader\n\nCaused by:\n    0: Format error decoding Png: Corrupt deflate stream. BadZlibHeader\n    1: Corrupt deflate stream. BadZlibHeader",
 } as const;
 
 /** The models the stand-in's provider knows. */
@@ -89,12 +93,21 @@ export interface CloudCall {
   fail(words: string): void;
 }
 
+/**
+ * The calls one stand-in answers, far past what a test makes. It keeps every call, so a driver
+ * that calls again without end would fill the memory of the tests: it fails to start instead,
+ * and the test fails by what it expects.
+ */
+const MOST_CALLS = 500;
+
 export function codexCloud(
   over: {
     signedIn?: boolean;
     environments?: readonly string[];
     /** Whether a file is there for the command to read as a picture; none is where left out. */
     exists?: (path: string) => boolean;
+    /** What the command says of a picture it is named and does not take, by its path; nothing for one it takes. */
+    refusesPicture?: (path: string) => string | undefined;
   } = {},
 ) {
   const threads = new Map<string, CloudThread>();
@@ -142,6 +155,9 @@ export function codexCloud(
   };
 
   const spawn: Spawn = (_command, args, options) => {
+    if (calls.length >= MOST_CALLS) {
+      throw new Error(`the stand-in was called ${MOST_CALLS} times`);
+    }
     const child = fakeChild({
       written: (line) => {
         call.input = call.input.length === 0 ? line : `${call.input}\n${line}`;
@@ -238,6 +254,11 @@ export function codexCloud(
         /^(?:\/|[A-Za-z]:[\\/])/.test(path) ? path : `${options.cwd}/${path}`;
       if (said.pictures.some((path) => over.exists?.(whole(path)) !== true)) {
         refuse(CLOUD_REFUSALS.noPicture);
+        return;
+      }
+      const unread = said.pictures.map((path) => over.refusesPicture?.(whole(path))).find(Boolean);
+      if (unread !== undefined) {
+        refuse(unread);
         return;
       }
       if (

@@ -115,11 +115,23 @@ Read as the third, every signal of a desk whose `runner.json` names an environme
 - **A picture is said to be shown where it is handed over, and nowhere else.**
   The runner asks the driver to write the file before it writes the message (`keep` of [the driver](the-driver.md)).
   One whose file could not be written is named in the message as not shown, with the command that writes it where the agent works, `console agent signals me --files <number>`, and marked `unseen` on the record.
-  A picture the driver is handed with a message and cannot hand on, it says so in that message's last words.
+  A message is handed over with all of its pictures or with none: the runner writes it both ways, and where one cannot be handed on it goes in its other words (`unshown`), which say of each that it was not shown, with that command.
+  A message with pictures is on the record once the product took it, and not as it is handed over, since only then is it known which of them the agent was shown.
   Where the driver was handed no folder to write in, it takes no picture.
-- **The product refuses a picture as a file** in the system's own words, before it opens a thread: `Error:`, the words, and `(os error 2)`, with nothing between.
-  A call that carried a picture and ended so sent nothing: the record says it, and no session of the driver hands the product a picture for as long as that runner runs.
-  The message is handed over again after the cool-down, with each picture named as not shown and the command beside it.
+- **A picture the product does not take holds up no message.**
+  The product reads the pictures before it opens a thread, so a call it refuses for one sent nothing.
+  The record says so with the product's words (`pictures_refused`), and the driver hands over again at once, in the same session, what the call carried without its pictures, each named as not shown with the command beside it.
+  It refuses one in three forms that were seen, each with code 1 and nothing on the standard output:
+
+  | What it says | Of what | What the driver does with the next picture |
+  |---|---|---|
+  | `Error:`, the system's words and `(os error 2)`, with nothing between | A file it could not read | Hands over none, by any session, for as long as that runner runs: that is the machine's doing, and true of every picture |
+  | ``Error: unsupported image `image/png` `` | A file that holds no picture, or the signature of one alone | Hands it over |
+  | `Error: failed to decode image at picture-1.png: …`, with the causes under it | A PNG whose data does not unpack, or is too little for its size | Hands it over |
+
+  A refusal in other words, of a call that carried pictures, printed nothing and named no thread, may be for a picture in a form nobody has seen: it is tried once more without them in the same way.
+  Not where the words are of something the driver knows: the sign-in, a usage limit, a turn that runs already, the step that opens the thread, the thread, the environment or the effort.
+  Where the call without them is refused too, the pictures were not why: the message is the runner's again, with its pictures, after its cool-down.
 
 ## Signing in, and setting a machine up
 
@@ -159,6 +171,7 @@ What the real command answered, each with nothing printed on its standard output
 - **Held by tests** that call nobody (`codex-cloud.test.ts`, `runner-codex-cloud.test.ts`, `drivers.test.ts`), against the stand-in: each row of both tables, the runner's delivery over the driver as it ships, and what the command prints read as hostile.
 - **Read again**, byte for byte, for the stand-in (the same build, the same day, each refused before a thread opened): nobody signed in, `-m` beside `resume`, an `--env` the provider does not know, and a picture that is not there.
   Each stood on one line that begins `Error: `; the last is the system's own words, in its language, before `(os error 2)`.
+  And a day later: a file that holds no picture, the signature of a PNG alone, a PNG whose data does not unpack, and one with too few rows, in the two forms of the table above; a whole PNG, JPEG, GIF and WebP each got past them, to the refusal of the environment.
 - **Not seen**: `cloud.environment` with the id of a real environment, which no call was ever handed.
   Every thread of the real runs began in the environment the product chose, and the row of the table above is the refusal of an id the provider does not know: that the desk's repository is there, and that the agent can write in it, is what the product's own pages say.
   Nor: an environment with the `console` command in it; a usage limit, and what the product says of one; a sign-in that ran out; a call lost to the network, whose words are not known; a call that names no thread and does not end; a turn of hours; subagents; the driver on a Mac or on Linux; an agent account at work on a task under it, with a console.

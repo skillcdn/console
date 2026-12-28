@@ -366,6 +366,7 @@ export const RUNNER_LINES = [
   "turn_waits",
   "turn_goes_on",
   "call_interrupted",
+  "pictures_refused",
   "model_kept",
   "session_kept",
   "turn_unheard",

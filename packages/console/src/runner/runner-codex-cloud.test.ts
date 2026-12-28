@@ -840,28 +840,70 @@ describe.concurrent("pictures, under the codex-cloud driver", () => {
     expect(sent?.data?.unseen).toBe("one-2.png");
   });
 
-  it("names a picture with the command once the product refused one as a file, and hands it none", async ({
-    setup,
-  }) => {
-    // The command finds no file where the driver wrote one, and refuses before it opens a thread.
-    const world = codexCloud({ environments: [ENVIRONMENT], exists: () => false });
-    const { driver, calls } = cloud({ scratch: scratch().make }, world);
-    const made = setup({ ships: driver, config: { driver: "codex-cloud" }, coolDownMs: 20 });
-    made.console.signal({ text: "Look.", attachments: pictures("one", 1) });
-    await until("the signal to be taken", () => made.saved.at(-1)?.delivered === 1);
-    await turnsOver(made, 1);
-    expect(calls()).toHaveLength(2);
-    expect(flags(calls()[0]?.args)).toBe(1);
-    expect(calls()[0]?.input).toContain("attached picture, shown to you");
-    await until("the refusal on the record", () =>
-      made.console.record().join("\n").includes("(os error 2)"),
-    );
-    // Handed over again after the cool-down, without the picture and with what writes it.
-    expect(flags(calls()[1]?.args)).toBe(0);
-    expect(calls()[1]?.input).toContain(
-      "attached picture, not shown to you: one-1.png · image/png · 3 B · not on your machine, this writes it to work/inbox/1/: console agent signals me --files 1]",
-    );
-  });
+  /** The signals on the record, each by its words, with the pictures of it that were not shown. */
+  const recorded = (made: { readonly console: FakeConsole }, text: string) =>
+    [...made.console.kept.values()]
+      .flat()
+      .filter((event) => event.text === text)
+      .map((event) => event.data?.unseen);
+
+  for (const [which, words, others] of [
+    ["is no picture to it", CLOUD_REFUSALS.notAPicture, true],
+    ["it cannot decode", CLOUD_REFUSALS.brokenPicture, true],
+    ["it refuses in words never seen", "Error: image too large: 9000 px on its longest side", true],
+    ["it cannot read as a file", CLOUD_REFUSALS.noPicture, false],
+  ] as const) {
+    it(`hold up no message where the product is handed one that ${which}: it is named with the command, and marked on the record`, async ({
+      setup,
+    }) => {
+      // The first picture alone is one the product does not take.
+      let bad = true;
+      const world = codexCloud({
+        environments: [ENVIRONMENT],
+        exists: () => true,
+        refusesPicture: () => (bad ? words : undefined),
+      });
+      const { driver, calls } = cloud({ scratch: scratch().make }, world);
+      // A cool-down no test waits out: nothing here is left to one.
+      const made = setup({
+        ships: driver,
+        config: { driver: "codex-cloud" },
+        coolDownMs: 600_000,
+        maxCoolDownMs: 600_000,
+      });
+      made.console.signal({ text: "Look.", attachments: pictures("one", 2) });
+      await until("the signal to be taken", () => made.saved.at(-1)?.delivered === 1);
+      await turnsOver(made, 1);
+      expect(calls().map((call) => flags(call.args))).toEqual([2, 0]);
+      // The words the agent reads never say of either that it was shown.
+      const read = calls()[1]?.input ?? "";
+      expect(read).toContain("Look.");
+      expect(read).not.toContain("attached picture, shown to you");
+      for (const name of ["one-1.png", "one-2.png"]) {
+        expect(read).toContain(
+          `attached picture, not shown to you: ${name} · image/png · 3 B · not on your machine, this writes it to work/inbox/1/: console agent signals me --files 1]`,
+        );
+      }
+      // On the record once, with what the agent was not shown, and with the product's own words.
+      expect(recorded(made, "Look.")).toEqual(["one-1.png, one-2.png"]);
+      expect(made.console.lines("pictures_refused")).toHaveLength(1);
+      expect(made.console.record().join("\n")).toContain(words.split("\n")[0] ?? words);
+      expect(made.console.ended).toEqual([]);
+      expect(made.console.beats.some((beat) => beat.state === "failed")).toBe(false);
+      // What came after is not held behind it. A picture the product takes is shown, but where
+      // the product could read none as a file.
+      bad = false;
+      made.console.signal({ text: "And this.", attachments: pictures("two", 1) });
+      await until("the next to be taken", () => made.saved.at(-1)?.delivered === 2);
+      await turnsOver(made, 2);
+      expect(calls()).toHaveLength(3);
+      expect(flags(calls()[2]?.args)).toBe(others ? 1 : 0);
+      expect(calls()[2]?.input).toContain(
+        others ? "attached picture, shown to you: two-1.png" : "not shown to you: two-1.png",
+      );
+      expect(recorded(made, "And this.")).toEqual([others ? undefined : "two-1.png"]);
+    });
+  }
 });
 
 // What the driver says as its session is ended is heard behind whatever ended it (ADR-0384):

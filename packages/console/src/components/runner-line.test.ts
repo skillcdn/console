@@ -112,6 +112,7 @@ const WRITTEN: Readonly<Record<RunnerLine, readonly (readonly [Data, string, str
   call_interrupted: [
     [{}, "호출에 담겼던 메시지는 다시 전달됩니다", "what it carried is handed over again"],
   ],
+  pictures_refused: [[{}, "그림 없이 다시 전달합니다", "is handed over again without them"]],
   model_kept: [[{ model: "gpt-6-sol" }, "새 대화가 시작되면", "once a new conversation begins"]],
   session_kept: [[{}, "제품 페이지에서 정합니다", "chosen at the product's page, not from here"]],
   turn_unheard: [[{}, "더 기다리지 않습니다", "it is waited for no longer"]],

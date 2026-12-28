@@ -744,6 +744,8 @@ interface OpenSession {
     written: boolean;
     /** Writes its signals on the record, as never read where so, and only those asked for where some are. */
     readonly write: (unread?: boolean, only?: (signal: RestSignal) => boolean) => void;
+    /** Marks pictures of it as not shown to the agent, before it is written: the product was not handed them after all. */
+    readonly unshown?: (pictures: readonly Picture[]) => void;
     /** Its signals: counted as delivered once the product took the message. */
     readonly signals: readonly RestSignal[];
     /** Whether it carried what an update asks of the account (ADR-0187): told once the product took it. */
@@ -3174,6 +3176,8 @@ export function createRunner(options: RunnerOptions): Runner {
     const pictures = new Map<number, Picture[]>();
     const attached = new Map<number, Attached[]>();
     const images: Picture[] = [];
+    /** The line of each picture that is handed over, by the picture. */
+    const shownAs = new Map<Picture, Attached>();
     // What the session says of itself where it knows, an agent that said what it takes; else
     // what the driver says of its product.
     const takesPictures = target.driver.images?.() ?? driver.can.images;
@@ -3227,6 +3231,7 @@ export function createRunner(options: RunnerOptions): Runner {
             log(`a file of signal #${signal.number} could not be written (${codeOf(error)})`);
           }
         }
+        let handed: Picture | undefined;
         // A product that takes a picture as a file takes it by its path in the desk.
         let shown =
           picture &&
@@ -3244,34 +3249,45 @@ export function createRunner(options: RunnerOptions): Runner {
             }
           }
           pictures.set(signal.number, [...(pictures.get(signal.number) ?? []), kept]);
-          if (shown) {
-            images.push(kept);
-          }
+          handed = shown ? kept : undefined;
         }
-        attached.set(signal.number, [
-          ...(attached.get(signal.number) ?? []),
-          {
-            name: file.name,
-            // A picture that could not be written is still handed over where its bytes are taken.
-            path: bytes === undefined ? undefined : path,
-            contentType: file.contentType,
-            size: file.size,
-            picture: !picture ? undefined : shown ? "shown" : "unseen",
-            ...(away && !shown ? { fetch: signal.number } : {}),
-          },
-        ]);
+        const line: Attached = {
+          name: file.name,
+          // A picture that could not be written is still handed over where its bytes are taken.
+          path: bytes === undefined ? undefined : path,
+          contentType: file.contentType,
+          size: file.size,
+          picture: !picture ? undefined : shown ? "shown" : "unseen",
+          ...(away && !shown ? { fetch: signal.number } : {}),
+        };
+        if (handed !== undefined) {
+          images.push(handed);
+          shownAs.set(handed, line);
+        }
+        attached.set(signal.number, [...(attached.get(signal.number) ?? []), line]);
       }
     }
+    // A product that is handed a picture as a file may refuse it all the same, and its driver
+    // then hands the message over without: a picture of it is then one that was not shown.
+    const mayRefuse = images.length > 0 && target.driver.keep !== undefined;
+    const notShown = (number: number, which?: ReadonlySet<Attached | undefined>): Attached[] =>
+      (attached.get(number) ?? []).map((file) =>
+        file.picture !== "shown" || which?.has(file) === false
+          ? file
+          : { ...file, picture: "unseen", ...(away ? { fetch: number } : {}) },
+      );
     // What the conversation holds already, the product having taken it there as the limit was
     // reached, is named and not said again (ADR-0166).
     const named = batch.filter((signal) => above.has(signal.number)).length;
-    const composed = composeSignals(batch, {
-      mark: target.mark,
-      time: options.time,
-      attached: (signal) => attached.get(signal.number) ?? [],
-      own: options.account,
-      above: (signal) => above.has(signal.number),
-    });
+    const signalsAs = (filesOf: (number: number) => readonly Attached[]) =>
+      composeSignals(batch, {
+        mark: target.mark,
+        time: options.time,
+        attached: (signal) => filesOf(signal.number),
+        own: options.account,
+        above: (signal) => above.has(signal.number),
+      });
+    const composed = signalsAs((number) => attached.get(number) ?? []);
     const intro = target.first ? introOf(target.mark, resetBy) : undefined;
     // What the runner says of its own goes ahead of the signals, under its own header: that
     // the agent is back from a usage limit, and a stretch the runner did not run in, which is
@@ -3351,61 +3367,68 @@ export function createRunner(options: RunnerOptions): Runner {
       unsure.length === 0 || target.handed.some((message) => message.unsure !== undefined)
         ? undefined
         : { ranges: unsure, more: unsureMore };
-    const text = [
-      intro,
-      gone === undefined
-        ? undefined
-        : runnerSays(
-            target.mark,
-            cutWords(gone, {
-              moment,
-              follow: batch.length,
-              // What follows is not named, nor what is kept for a later message.
-              named: holdsHanded()
-                ? gone.signals.filter(
-                    (number) =>
-                      !reread.has(number) &&
-                      ![...batch, ...pending].some((signal) => signal.number === number),
-                  )
-                : [],
-              again: batch.some((signal) => gone.signals.includes(signal.number)),
-              resumed,
-              away,
-            }),
-          ),
-      returned === undefined || gone !== undefined
-        ? undefined
-        : runnerSays(
-            target.mark,
-            limitWords(returned, {
-              now: options.now(),
-              moment,
-              follow: batch.length - named,
-              above: named,
-              early,
-            }),
-          ),
-      doubted === undefined
-        ? undefined
-        : runnerSays(target.mark, unsureWords(doubted.ranges, doubted.more)),
-      told === undefined ? undefined : sleptOf(told, { mark: target.mark, moment, away }),
-      asks === undefined ? undefined : runnerSays(target.mark, asks.words),
-      newer === undefined ? undefined : runnerSays(target.mark, newer.words),
-      product === undefined ? undefined : runnerSays(target.mark, product.text),
-      signed === undefined ? undefined : runnerSays(target.mark, signed),
-      noDay === undefined ? undefined : runnerSays(target.mark, noDayWords(noDay.name)),
-      lasted.length === 0 ? undefined : runnerSays(target.mark, lastingWords(lasted)),
-      chats ? runnerSays(target.mark, AT_A_CHAT) : undefined,
-      composed.text,
-    ]
-      .filter((part) => part !== undefined)
-      .join("\n\n");
+    const textWith = (signals: string | undefined): string =>
+      [
+        intro,
+        gone === undefined
+          ? undefined
+          : runnerSays(
+              target.mark,
+              cutWords(gone, {
+                moment,
+                follow: batch.length,
+                // What follows is not named, nor what is kept for a later message.
+                named: holdsHanded()
+                  ? gone.signals.filter(
+                      (number) =>
+                        !reread.has(number) &&
+                        ![...batch, ...pending].some((signal) => signal.number === number),
+                    )
+                  : [],
+                again: batch.some((signal) => gone.signals.includes(signal.number)),
+                resumed,
+                away,
+              }),
+            ),
+        returned === undefined || gone !== undefined
+          ? undefined
+          : runnerSays(
+              target.mark,
+              limitWords(returned, {
+                now: options.now(),
+                moment,
+                follow: batch.length - named,
+                above: named,
+                early,
+              }),
+            ),
+        doubted === undefined
+          ? undefined
+          : runnerSays(target.mark, unsureWords(doubted.ranges, doubted.more)),
+        told === undefined ? undefined : sleptOf(told, { mark: target.mark, moment, away }),
+        asks === undefined ? undefined : runnerSays(target.mark, asks.words),
+        newer === undefined ? undefined : runnerSays(target.mark, newer.words),
+        product === undefined ? undefined : runnerSays(target.mark, product.text),
+        signed === undefined ? undefined : runnerSays(target.mark, signed),
+        noDay === undefined ? undefined : runnerSays(target.mark, noDayWords(noDay.name)),
+        lasted.length === 0 ? undefined : runnerSays(target.mark, lastingWords(lasted)),
+        chats ? runnerSays(target.mark, AT_A_CHAT) : undefined,
+        signals,
+      ]
+        .filter((part) => part !== undefined)
+        .join("\n\n");
+    const text = textWith(composed.text);
     if (open !== undefined) {
       await begins(open.id, batch);
       open.cannot = false;
     }
     try {
-      await target.driver.send({ text, images, priority });
+      await target.driver.send({
+        text,
+        images,
+        ...(mayRefuse ? { unshown: textWith(signalsAs((number) => notShown(number)).text) } : {}),
+        priority,
+      });
     } catch (error) {
       // Not handed over: kept, and what the product says of itself decides what is next.
       log(`a message could not be handed to the product (${codeOf(error)})`);
@@ -3536,14 +3559,25 @@ export function createRunner(options: RunnerOptions): Runner {
     // A product that waited for a message takes this one at once, and the record says so here.
     // One at a turn takes it when it comes to it, after the tool call under way or after the
     // turn: the record is written then, where the agent read it, and until then the page shows
-    // it as waiting.
-    const waited = !target.turn;
+    // it as waiting. So is one with a picture that the product may refuse yet: the record says
+    // of each whether the agent was shown it, which is known once the product took the message.
+    const waited = !target.turn && !mayRefuse;
     if (waited) {
       write();
     }
     target.handed.push({
       written: waited,
       write,
+      ...(mayRefuse
+        ? {
+            unshown: (gone: readonly Picture[]): void => {
+              const lines = new Set(gone.map((picture) => shownAs.get(picture)));
+              for (const number of attached.keys()) {
+                attached.set(number, notShown(number, lines));
+              }
+            },
+          }
+        : {}),
       signals: batch,
       ...(asks === undefined ? {} : { asks: true }),
       ...(product === undefined
@@ -3688,6 +3722,19 @@ export function createRunner(options: RunnerOptions): Runner {
         limited.taken = true;
       }
     }
+  };
+
+  /**
+   * The product is not handed these pictures after all: the record of the messages they came
+   * with, written once the product took them, says that the agent was not shown them.
+   */
+  const unshown = (target: OpenSession, pictures: readonly Picture[]): void => {
+    for (const message of target.handed) {
+      message.unshown?.(pictures);
+    }
+    log(
+      `the product was not handed ${pictures.length === 1 ? "a picture" : `${pictures.length} pictures`} it refused: the agent is told what writes ${pictures.length === 1 ? "it" : "them"} where it works`,
+    );
   };
 
   /**
@@ -3841,6 +3888,8 @@ export function createRunner(options: RunnerOptions): Runner {
       } else if (event.type === "compacted") {
         summarized(target);
         named = true;
+      } else if (event.type === "unshown") {
+        unshown(target, event.pictures);
       } else if (event.type === "taken") {
         await take(target);
       } else if (event.type === "outcome_unknown") {
@@ -4642,6 +4691,10 @@ export function createRunner(options: RunnerOptions): Runner {
       }
       case "unknown": {
         await meetsUnknown(target, event.what, event.kind);
+        return;
+      }
+      case "unshown": {
+        unshown(target, event.pictures);
         return;
       }
       case "outcome_unknown": {

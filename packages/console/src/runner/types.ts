@@ -136,6 +136,13 @@ export type DriverEvent =
    * second time by itself.
    */
   | { readonly type: "outcome_unknown"; readonly what: string }
+  /**
+   * The product is not handed these pictures, of messages it was sent, though the session had
+   * made them ready (`DriverSession.keep`): it refused a call that carried them. The messages
+   * go to it in their other words (`DriverMessage.unshown`). Said before the product takes
+   * them, so that the record says of each picture that the agent was not shown it.
+   */
+  | { readonly type: "unshown"; readonly pictures: readonly Picture[] }
   /** The product's process is gone: by itself, or mid-turn. Always the last. */
   | { readonly type: "ended"; readonly how: "exited" | "crashed" };
 
@@ -197,6 +204,13 @@ export interface UsageWindow {
 export interface DriverMessage {
   readonly text: string;
   readonly images: readonly Picture[];
+  /**
+   * What the message reads as where the product is handed none of its pictures after all: each
+   * is named as not shown, where `text` says that it was, with what the agent opens or runs for
+   * it. Said with every message that carries pictures to a session that makes them ready ahead
+   * (`DriverSession.keep`), whose product may refuse one all the same.
+   */
+  readonly unshown?: string | undefined;
   readonly priority: "now" | "next";
 }
 

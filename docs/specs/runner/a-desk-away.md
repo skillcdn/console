@@ -27,7 +27,7 @@ A runner whose product works away writes nothing for the product on its own mach
 
 The jobs of `runner.json`, the look at the machine's load, what keeps the runner and the heartbeat's `machine` are the runner's own machine's and stay as they are.
 A picture of a signal is read for the session's record as before, and handed to a product that takes one; no file of it is written in the desk.
-One the product is not handed, for its kind or for a file its driver could not write, is named as not shown, with the command that writes it where the agent works.
+One the product is not handed, for its kind, for a file its driver could not write or since the product refused it, is named as not shown, with the command that writes it where the agent works.
 
 ## What the agent reads in its place
 
