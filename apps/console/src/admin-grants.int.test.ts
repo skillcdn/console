@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import {
   grantAdministrator,
+  listAdministratorAlone,
   listAdministrators,
   listFormerAdmins,
   revokeAdministrator,
@@ -303,5 +304,61 @@ describe("a login two members carry (ADR-0244)", () => {
       .from(listings)
       .where(and(eq(listings.workspaceId, workspaceId), eq(listings.login, "gina")));
     expect(kept).toEqual({ role: null });
+  });
+});
+
+describe("the administrator of a workspace still being made (ADR-0364)", () => {
+  it("is the login asked for alone, whatever a run before listed, and is left as it is once somebody is in it", async () => {
+    const fresh = await createTestDatabase(process.env.TEST_DATABASE_URL ?? DEV_DATABASE_URL);
+    try {
+      const { database } = fresh;
+      const id = (await ensureWorkspace(database, { name: "Acme", now: now() })).id;
+      // A harness whose own listings are made, so that what is listed after stays.
+      const h = createHarness(fresh, { providers: [createFixtureProvider("gh")], listed: [] });
+      await h.request(REST_ROUTES.me);
+      const alone = (login: string) =>
+        listAdministratorAlone(database, { workspaceId: id, host: "gh", login, now: now() });
+      expect(await alone("alcie")).toEqual({ outcome: "listed", unlisted: [] });
+      // The same login again, however it is spelled, changes nothing.
+      expect(await alone("Alcie")).toEqual({ outcome: "listed", unlisted: [] });
+      // A login somebody let in without the role stays let in: only the role's listings go.
+      await drizzleOf(database)
+        .insert(listings)
+        .values({ workspaceId: id, host: "gh", login: "carol", personId: null, listedById: null });
+      expect(await alone("alice")).toEqual({ outcome: "listed", unlisted: ["alcie"] });
+      expect(await listAdministrators(database, id)).toEqual({
+        people: [],
+        waiting: [{ host: "gh", login: "alice" }],
+      });
+      const kept = await drizzleOf(database)
+        .select({ login: listings.login, role: listings.role })
+        .from(listings)
+        .orderBy(asc(listings.login));
+      expect(kept).toEqual([
+        { login: "alice", role: "admin" },
+        { login: "carol", role: null },
+      ]);
+      // The board is told of each, by nobody.
+      const told = await drizzleOf(database)
+        .select({ kind: events.kind, data: events.data })
+        .from(events)
+        .where(and(eq(events.workspaceId, id), sql`${events.kind} like 'person.%'`))
+        .orderBy(asc(events.id));
+      expect(told).toEqual([
+        { kind: "person.listed", data: { login: "alcie" } },
+        { kind: "person.unlisted", data: { login: "alcie" } },
+        { kind: "person.listed", data: { login: "alice" } },
+      ]);
+
+      // Once somebody is in it, who administers it is theirs: nothing is listed or taken away.
+      await h.signIn("alice");
+      expect(await alone("mallory")).toEqual({ outcome: "peopled" });
+      expect(await listAdministrators(database, id)).toMatchObject({
+        people: [{ host: "gh", login: "Alice" }],
+        waiting: [],
+      });
+    } finally {
+      await fresh.drop();
+    }
   });
 });

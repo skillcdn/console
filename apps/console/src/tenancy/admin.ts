@@ -315,10 +315,10 @@ export async function runWorkspaceAdmin(
     switch (made.outcome) {
       case "made":
         return {
-          said: `${made.workspace.slug} is ${made.resumed ? "made whole" : "made"}, and answers at ${made.workspace.host}: ${asked.administrator} ${
-            made.administrator === "listed"
-              ? "is let in, and made its administrator at the first sign-in"
-              : "administers it"
+          said: `${made.workspace.slug} is ${made.resumed ? "made whole" : "made"}, and answers at ${made.workspace.host}: ${asked.administrator} is let in, and made its administrator at the first sign-in${
+            made.unlisted.length === 0
+              ? ""
+              : `; ${made.unlisted.join(", ")}, listed by a run before, ${made.unlisted.length === 1 ? "is" : "are"} listed no more`
           }`,
           refused: false,
         };

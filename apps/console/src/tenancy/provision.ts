@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { hostOfLogin } from "@skillcdn/console/api";
 import type { WorkspacesConfig } from "../config/config.js";
 import { createDatabase } from "../db/client.js";
-import { recordOperatorAct } from "../db/control/audit.js";
+import { type OperatorAct, recordOperatorAct } from "../db/control/audit.js";
 import type { ControlDatabase } from "../db/control/client.js";
 import {
   ClusterRefusal,
@@ -17,6 +17,7 @@ import {
   readLetIn,
   readRoles,
 } from "../db/control/cluster.js";
+import { holdMakingLock } from "../db/control/making.js";
 import { readSchemaTarget } from "../db/control/meta.js";
 import {
   findWorkspaceRow,
@@ -28,7 +29,7 @@ import {
   type WorkspaceRow,
 } from "../db/control/workspaces.js";
 import { latestMigration, migrateDatabase } from "../db/migrate.js";
-import { grantAdministrator } from "../db/queries/admins.js";
+import { listAdministratorAlone } from "../db/queries/admins.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { scramVerifier } from "../plugins/sql.js";
 import { APP_NAME } from "../version.js";
@@ -79,8 +80,10 @@ export type Provisioned =
       readonly workspace: WorkspaceRow;
       /** Whether a run before this one had left it half made. */
       readonly resumed: boolean;
-      /** Whether its administrator signed in before (`granted`, `already`), or is let in at the first sign-in (`listed`). */
-      readonly administrator: "granted" | "already" | "listed";
+      /** Its administrator is let in, and made one, at the first sign-in: nobody is in a workspace that is being made. */
+      readonly administrator: "listed";
+      /** The logins a run before had listed as its administrator, and this one took away. */
+      readonly unlisted: readonly string[];
     }
   /** Nothing was made or changed: what was asked cannot be, or the server is not one to make it at. */
   | { readonly outcome: "refused"; readonly step: ProvisionStep; readonly said: string }
@@ -98,7 +101,12 @@ export interface ProvisionOptions {
   readonly now: Date;
   /** Random bytes, for the name and the secrets; a test's own where it must know the name. */
   readonly random?: Random | undefined;
+  /** How long it waits for another making at the deployment to end, before it says so. */
+  readonly lockWaitMs?: number | undefined;
 }
+
+/** How long a making waits for another's end: a making runs every migration of the board. */
+const MAKING_LOCK_WAIT_MS = 120_000;
 
 /** The step a making stopped at, with what to say of it. */
 class Stopped extends Error {
@@ -275,29 +283,53 @@ export function wordsOf(error: unknown): string {
 
 /**
  * Makes a workspace, or goes on making one a run before left `making`. Answers what came of it,
- * and writes it to the operator's record either way.
+ * and writes it to the operator's record either way. One making runs at a time in a deployment:
+ * a second waits for the first to end, and then finds what it left.
  */
 export async function provisionWorkspace(
   options: ProvisionOptions,
   asked: NewWorkspace,
 ): Promise<Provisioned> {
   const { config, control, now } = options;
+  const waitMs = options.lockWaitMs ?? MAKING_LOCK_WAIT_MS;
+  const lock = await holdMakingLock(config.control.url, { ca: config.database.ca, waitMs });
+  if (lock === undefined) {
+    await recordOperatorAct(control, {
+      act: "workspace new",
+      outcome: "refused",
+      detail: { slug: asked.slug, host: asked.host, step: "control" },
+      now,
+    });
+    return {
+      outcome: "refused",
+      step: "control",
+      said: `another workspace is being made at this deployment, and was for longer than ${waitMs / 1000} s: run the same words again once it has ended`,
+    };
+  }
+  try {
+    return await makeWorkspace(options, asked);
+  } finally {
+    await lock.release();
+  }
+}
+
+/** The making itself, under the lock of `provisionWorkspace`. */
+async function makeWorkspace(options: ProvisionOptions, asked: NewWorkspace): Promise<Provisioned> {
+  const { config, control, now } = options;
   const random = options.random ?? randomBytes;
-  const record = async (
+  const actOf = (
     outcome: "done" | "refused" | "failed",
     workspaceId: string | undefined,
     detail: Record<string, unknown>,
-  ): Promise<void> => {
-    await recordOperatorAct(control, {
-      act: "workspace new",
-      workspaceId,
-      outcome,
-      detail: { slug: asked.slug, host: asked.host, ...detail },
-      now,
-    });
-  };
+  ): OperatorAct => ({
+    act: "workspace new",
+    workspaceId,
+    outcome,
+    detail: { slug: asked.slug, host: asked.host, ...detail },
+    now,
+  });
   const refused = async (step: ProvisionStep, said: string): Promise<Provisioned> => {
-    await record("refused", undefined, { step });
+    await recordOperatorAct(control, actOf("refused", undefined, { step }));
     return { outcome: "refused", step, said };
   };
 
@@ -384,6 +416,8 @@ export async function provisionWorkspace(
   }
   const workspace = row;
   const name = workspace.databaseName;
+  /** The logins a run before listed as its administrator, taken away by this one. */
+  let unlisted: readonly string[] = [];
 
   try {
     password ??= openDatabasePassword(config, workspace);
@@ -427,7 +461,7 @@ export async function provisionWorkspace(
     // with what the registry keeps, and may make its own schema, is proved by doing it.
     const url = workspaceDatabaseUrl(config.control.url, name, opened);
     const { latest } = await at("schema", () => migrateDatabase(url, { ca: config.database.ca }));
-    const administrator = await at("administrator", async () => {
+    await at("administrator", async () => {
       const database = createDatabase({
         connectionString: url,
         ca: config.database.ca,
@@ -436,21 +470,21 @@ export async function provisionWorkspace(
       });
       try {
         const board = await ensureWorkspace(database, { name: workspace.name, now, rename: true });
-        const granted = await grantAdministrator(database, {
+        // The login asked for now, and no other: a run before may have listed another, and
+        // nobody it was not meant for is let in by a making that went on.
+        const listed = await listAdministratorAlone(database, {
           workspaceId: board.id,
           host: hostOfLogin(asked.administrator),
           login: asked.administrator,
           now,
         });
-        if (granted === "deactivated" || granted === "ambiguous") {
+        if (listed.outcome === "peopled") {
           throw new Stopped(
             "administrator",
-            granted === "deactivated"
-              ? `${asked.administrator} is deactivated in it`
-              : `two members of it carry ${asked.administrator}`,
+            "somebody is in it already, though it was never served: who administers it is not changed by a making",
           );
         }
-        return granted;
+        unlisted = listed.unlisted;
       } finally {
         await database.close();
       }
@@ -475,7 +509,17 @@ export async function provisionWorkspace(
         ),
       );
     });
-    const marked = await markWorkspaceMade(control, workspace.id, { schemaVersion: latest, now });
+    // Said made on its row and in the record at once: neither is ever without the other.
+    const marked = await markWorkspaceMade(
+      control,
+      workspace.id,
+      { schemaVersion: latest, now },
+      actOf("done", workspace.id, {
+        resumed,
+        administrator: "listed",
+        unlisted: unlisted.length,
+      }),
+    );
     if (marked === "off_target") {
       throw new Stopped(
         "version",
@@ -485,13 +529,24 @@ export async function provisionWorkspace(
     if (marked === "not_making") {
       throw new Stopped("row", "another run made it, or took it away, meanwhile");
     }
-    await record("done", workspace.id, { resumed, administrator });
     const made = await findWorkspaceRow(control, { id: workspace.id });
-    return { outcome: "made", workspace: made ?? workspace, resumed, administrator };
+    return {
+      outcome: "made",
+      workspace: made ?? workspace,
+      resumed,
+      administrator: "listed",
+      unlisted,
+    };
   } catch (error) {
+    // What is said is what is so: a workspace that is made is said made, whatever failed after
+    // its row said it, and never half made.
+    const standing = await findWorkspaceRow(control, { id: workspace.id }).catch(() => undefined);
+    if (standing?.state === "active") {
+      return { outcome: "made", workspace: standing, resumed, administrator: "listed", unlisted };
+    }
     const step = error instanceof Stopped ? error.step : "row";
     const said = wordsOf(error);
-    await record("failed", workspace.id, { step, resumed, said });
+    await recordOperatorAct(control, actOf("failed", workspace.id, { step, resumed, said }));
     return { outcome: "failed", step, said, workspaceId: workspace.id };
   }
 }

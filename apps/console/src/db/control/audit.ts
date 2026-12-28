@@ -1,5 +1,10 @@
 import { desc } from "drizzle-orm";
-import { type ControlDatabase, controlDrizzleOf } from "./client.js";
+import {
+  type ControlDatabase,
+  type ControlDrizzle,
+  type ControlTransaction,
+  controlDrizzleOf,
+} from "./client.js";
 import { type AuditOutcome, operatorAudit } from "./schema.js";
 
 // What an operator did to the deployment's workspaces (ADR-0363): written once, an act a row,
@@ -34,6 +39,18 @@ function bounded(value: unknown): unknown {
 
 /** Writes what an operator did. The operator is nobody here: an act run from the image's `admin` role. */
 export async function recordOperatorAct(control: ControlDatabase, act: OperatorAct): Promise<void> {
+  await writeOperatorAct(controlDrizzleOf(control), act);
+}
+
+/**
+ * Writes an act with the change it tells of, in that change's own transaction: what the record
+ * says was done is then never something the row does not show, nor the other way round. For
+ * this directory only.
+ */
+export async function writeOperatorAct(
+  handle: ControlDrizzle | ControlTransaction,
+  act: OperatorAct,
+): Promise<void> {
   const detail: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(act.detail ?? {})) {
     const kept = bounded(value);
@@ -41,7 +58,7 @@ export async function recordOperatorAct(control: ControlDatabase, act: OperatorA
       detail[key] = kept;
     }
   }
-  await controlDrizzleOf(control).insert(operatorAudit).values({
+  await handle.insert(operatorAudit).values({
     at: act.now,
     act: act.act,
     workspaceId: act.workspaceId,

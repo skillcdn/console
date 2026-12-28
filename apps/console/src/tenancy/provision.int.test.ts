@@ -9,6 +9,7 @@ import {
   makeWorkspaceRole,
   WORKSPACE_DATABASE_NAME,
 } from "../db/control/cluster.js";
+import { holdMakingLock } from "../db/control/making.js";
 import { findWorkspaceRow, listWorkspaceRows } from "../db/control/workspaces.js";
 import { getSchemaStatus, latestMigration } from "../db/migrate.js";
 import { listAdministrators } from "../db/queries/admins.js";
@@ -548,6 +549,135 @@ describe("the operator's words", () => {
     expect("said" in other ? other.said : "").toContain(
       "  acme: what the control database keeps sealed of it does not open under the deployment's secret",
     );
+  });
+});
+
+describe("a making that goes on", () => {
+  it("stops at its last reading while a role is let in where it must not be, and lists the login asked for now alone", {
+    timeout: 4 * MAKING_MS,
+  }, async () => {
+    const { admin, config, control } = deployment;
+    const acme = await findWorkspaceRow(control, { slug: "acme" });
+    if (acme === undefined) {
+      throw new Error("the first workspace is not there");
+    }
+    // Stopped at its database first, so that its role is there to be let in elsewhere.
+    const drawn = randomBytes(8);
+    const name = `cw_${drawn.toString("hex")}`;
+    deployment.dropLater("database", name);
+    await admin.query(`create database "${name}"`);
+    const random = (bytes: number): Buffer => (bytes === 8 ? drawn : randomBytes(bytes));
+    const words = (login: string): string[] => [
+      "workspace",
+      "new",
+      "initech",
+      login,
+      "--host",
+      "initech.console.example.com",
+    ];
+    expect(await runWorkspaceAdmin(config, words("alcie"), { control, random })).toMatchObject({
+      refused: true,
+      said: expect.stringContaining("it stopped at its database"),
+    });
+    await admin.query(`drop database "${name}"`);
+
+    // Its role let in at another workspace's database: everything is made, the login is listed,
+    // and the last reading stops it.
+    await admin.query(`grant connect on database "${acme.databaseName}" to "${name}"`);
+    expect(await runWorkspaceAdmin(config, words("alcie"), { control })).toEqual({
+      refused: true,
+      said: "initech is half made, and served to nobody: it stopped at its separation: its role may connect to another workspace's database. Run the same words again once that is mended",
+    });
+    await admin.query(`revoke connect on database "${acme.databaseName}" from "${name}"`);
+    // Another workspace's role let in at its database, which is there now.
+    await admin.query(`grant connect on database "${name}" to "${acme.databaseName}"`);
+    expect(await runWorkspaceAdmin(config, words("alcie"), { control })).toEqual({
+      refused: true,
+      said: "initech is half made, and served to nobody: it stopped at its separation: another workspace's role may connect to its database. Run the same words again once that is mended",
+    });
+    await admin.query(`revoke connect on database "${name}" from "${acme.databaseName}"`);
+    expect(await findWorkspaceRow(control, { slug: "initech" })).toMatchObject({
+      state: "making",
+    });
+
+    // Finished under the login as it was meant: the one of the runs before is listed no more.
+    expect(await runWorkspaceAdmin(config, words("alice"), { control })).toEqual({
+      refused: false,
+      said: "initech is made whole, and answers at initech.console.example.com: alice is let in, and made its administrator at the first sign-in; alcie, listed by a run before, is listed no more",
+    });
+    const row = await findWorkspaceRow(control, { slug: "initech" });
+    const keys = row === undefined ? undefined : openWorkspaceKeys(config, row);
+    const board = createDatabase({ connectionString: keys?.databaseUrl ?? "", maxConnections: 1 });
+    try {
+      const workspace = await ensureWorkspace(board, { name: "unused", now, rename: false });
+      expect(await listAdministrators(board, workspace.id)).toEqual({
+        people: [],
+        waiting: [{ host: "gh", login: "alice" }],
+      });
+    } finally {
+      await board.close();
+    }
+    // The record says that one was taken away, and names no login.
+    const [act] = await listOperatorActs(control);
+    expect(act).toMatchObject({
+      act: "workspace new",
+      workspaceId: row?.id,
+      outcome: "done",
+      detail: { slug: "initech", resumed: true, administrator: "listed", unlisted: 1 },
+    });
+    expect(JSON.stringify(act)).not.toMatch(/alcie|alice/);
+  });
+
+  it("is one making at a time: of two runs of the same words, one makes and the other finds it made", {
+    timeout: 2 * MAKING_MS,
+  }, async () => {
+    const { config, control } = deployment;
+    const words = ["workspace", "new", "umbrella", "ada"];
+    const hosted = [...words, "--host", "umbrella.console.example.com"];
+    const answers = await Promise.all([
+      runWorkspaceAdmin(config, hosted, { control }),
+      runWorkspaceAdmin(config, hosted, { control }),
+    ]);
+    expect(answers).toContainEqual({
+      refused: false,
+      said: "umbrella is made, and answers at umbrella.console.example.com: ada is let in, and made its administrator at the first sign-in",
+    });
+    expect(answers).toContainEqual({
+      refused: true,
+      said: "a workspace is called umbrella already, and it is active",
+    });
+    const row = await findWorkspaceRow(control, { slug: "umbrella" });
+    expect(row).toMatchObject({ state: "active" });
+    // Said made once, in the record as on the row, and never half made.
+    const acts = (await listOperatorActs(control)).filter(
+      (act) => act.workspaceId === row?.id || act.detail?.slug === "umbrella",
+    );
+    expect(acts.map((act) => act.outcome).sort()).toEqual(["done", "refused"]);
+  });
+
+  it("gives up where another making holds on for longer than it waits, and says so", async () => {
+    const { config, control } = deployment;
+    const held = await holdMakingLock(config.control.url, { waitMs: 1000 });
+    try {
+      expect(
+        await provisionWorkspace(
+          { config, control, now, lockWaitMs: 300 },
+          {
+            slug: "vandelay",
+            name: "Vandelay",
+            host: "vandelay.console.example.com",
+            administrator: "ada",
+          },
+        ),
+      ).toEqual({
+        outcome: "refused",
+        step: "control",
+        said: "another workspace is being made at this deployment, and was for longer than 0.3 s: run the same words again once it has ended",
+      });
+      expect(await findWorkspaceRow(control, { slug: "vandelay" })).toBeUndefined();
+    } finally {
+      await held?.release();
+    }
   });
 });
 

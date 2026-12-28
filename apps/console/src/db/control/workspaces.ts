@@ -1,4 +1,5 @@
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { type OperatorAct, writeOperatorAct } from "./audit.js";
 import {
   type ControlDatabase,
   type ControlDrizzle,
@@ -177,12 +178,14 @@ export async function reviseUnmadeWorkspace(
  * bringing every workspace to (ADR-0369): the target is read under a lock the rollout's own
  * write waits for, so that a workspace is either made before a rollout began, and migrated by
  * it, or refused here (`off_target`) and finished by the build that rolls out. Never made at a
- * version no rollout will look at again.
+ * version no rollout will look at again. `act` is what the operator's record says of it, written
+ * with the row or not at all: a workspace is never made with nothing in the record that says so.
  */
 export async function markWorkspaceMade(
   control: ControlDatabase,
   id: string,
   made: { readonly schemaVersion: string; readonly now: Date },
+  act?: OperatorAct,
 ): Promise<"made" | "not_making" | "off_target"> {
   return controlDrizzleOf(control).transaction(async (tx) => {
     const [target] = await tx
@@ -200,6 +203,9 @@ export async function markWorkspaceMade(
       .returning({ id: controlWorkspaces.id });
     if (changed.length === 0) {
       return "not_making";
+    }
+    if (act !== undefined) {
+      await writeOperatorAct(tx, act);
     }
     await told(tx, id);
     return "made";

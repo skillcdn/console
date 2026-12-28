@@ -1,5 +1,5 @@
 import { hostOfLogin, type ProviderKey } from "@skillcdn/console/api";
-import { and, asc, eq, isNull, or, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, or, type SQL } from "drizzle-orm";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { listings, people, workspaces } from "../schema.js";
 import { recordEvent } from "./events.js";
@@ -207,6 +207,96 @@ export async function grantAdministrator(
       now,
     });
     return "listed";
+  });
+}
+
+/**
+ * Lists a login as the administrator of a workspace that is still being made, and as the only
+ * one: whatever a run before listed with the role is taken away with it, so that a making which
+ * goes on under a corrected login leaves nobody let in who was not meant. Nothing is changed
+ * where somebody is in the workspace already (`peopled`): nobody signs in to one that is being
+ * made, and whoever administers one that people are in is theirs to change. Answers the logins
+ * it took away. Under the lock on the workspace's row, as every change to the directory is.
+ */
+export async function listAdministratorAlone(
+  database: Database,
+  input: {
+    readonly workspaceId: string;
+    readonly host: ProviderKey;
+    readonly login: string;
+    readonly now: Date;
+  },
+): Promise<
+  | { readonly outcome: "listed"; readonly unlisted: readonly string[] }
+  | { readonly outcome: "peopled" }
+> {
+  const { workspaceId, host, login, now } = input;
+  return drizzleOf(database).transaction(async (tx) => {
+    await tx
+      .select({ id: workspaces.id })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId))
+      .for("update");
+    const [somebody] = await tx
+      .select({ id: people.id })
+      .from(people)
+      .where(eq(people.workspaceId, workspaceId))
+      .limit(1);
+    if (somebody !== undefined) {
+      return { outcome: "peopled" };
+    }
+    const [asked] = await tx
+      .select(listingColumns)
+      .from(listings)
+      .where(
+        and(
+          eq(listings.workspaceId, workspaceId),
+          eq(listings.host, host),
+          sameLogin(listings.login, login),
+        ),
+      )
+      .limit(1);
+    const others = await tx
+      .delete(listings)
+      .where(
+        and(
+          eq(listings.workspaceId, workspaceId),
+          eq(listings.role, "admin"),
+          asked === undefined ? undefined : ne(listings.id, asked.id),
+        ),
+      )
+      .returning({ login: listings.login });
+    for (const other of others) {
+      await recordEvent(tx, {
+        workspaceId,
+        kind: "person.unlisted",
+        actor: undefined,
+        data: { login: other.login },
+        now,
+      });
+    }
+    if (asked === undefined) {
+      await tx
+        .insert(listings)
+        .values({ workspaceId, host, login, personId: null, listedById: null, role: "admin" });
+      await recordEvent(tx, {
+        workspaceId,
+        kind: "person.listed",
+        actor: undefined,
+        data: { login },
+        now,
+      });
+    } else if (toListing(asked).role !== "admin") {
+      await tx.update(listings).set({ role: "admin" }).where(eq(listings.id, asked.id));
+      await recordEvent(tx, {
+        workspaceId,
+        kind: "person.role_changed",
+        actor: undefined,
+        data: { login: asked.login, role: "admin" },
+        now,
+      });
+    }
+    return { outcome: "listed", unlisted: others.map((other) => other.login).sort() };
   });
 }
 
