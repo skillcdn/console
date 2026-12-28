@@ -397,5 +397,6 @@ describe("the preview console", () => {
       "icon",
       "medium",
     ]);
-  }, 120_000);
+    // Several hundred requests one after another: the bound is for a hang, not for a busy machine.
+  }, 300_000);
 });

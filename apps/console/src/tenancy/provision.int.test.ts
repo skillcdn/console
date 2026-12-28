@@ -185,7 +185,8 @@ describe("a workspace made by a role that is no superuser", () => {
         administrator: "listed",
       },
     });
-    expect(JSON.stringify(act)).not.toContain("ada");
+    // As a word: a random id may hold the three letters.
+    expect(JSON.stringify(act)).not.toMatch(/\bada\b/);
   });
 
   it("refuses what is asked again under the same short name, or at another's host, and makes nothing", async () => {
