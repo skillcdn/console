@@ -2,7 +2,7 @@ import { and, asc, eq, lte, ne, sql } from "drizzle-orm";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { agentWakes, people } from "../schema.js";
-import { type PersonRecord, personColumns, toPerson } from "./people.js";
+import { type PersonRecord, personColumns, stillIn, toPerson } from "./people.js";
 
 // The wakes an agent account keeps for itself for later (ADR-0145): kept by its own command,
 // one under a name at a time, and raised by the worker as a signal of the account's record when
@@ -53,6 +53,7 @@ export async function keepOwnWake(
 ): Promise<OwnWakeRecord> {
   const { account, key, now } = input;
   return drizzleOf(database).transaction(async (tx) => {
+    await stillIn(tx, account.id);
     // One account's wakes are kept one at a time, so that two kept at once are counted in turn.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`agent_wakes:${account.id}`}))`);
     const [others] = await tx

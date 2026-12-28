@@ -1,6 +1,7 @@
 import {
   type AgentState,
   type AgentStateReason,
+  ERASED_AGENT,
   MAX_RUNNER_USAGE_WINDOWS,
   type RestRunnerHeartbeatInput,
   SIGN_IN_TOLD_DAYS,
@@ -32,7 +33,14 @@ import { agentRunners, agentSignalFiles, agentSignals, events, people } from "..
 import { tellAgent } from "./changes.js";
 import { type Actor, recordEvent } from "./events.js";
 import { withoutRemoved } from "./outsiders-removed.js";
-import { notErased, type PersonRecord, personColumns, stillIn, toPerson } from "./people.js";
+import {
+  isErased,
+  notErased,
+  type PersonRecord,
+  personColumns,
+  stillIn,
+  toPerson,
+} from "./people.js";
 
 // What the console knows of an agent account's runner, and what it sends it (ADR-0085): the
 // heartbeat, which says how the agent stands; the signals, a record numbered per account; and
@@ -711,6 +719,11 @@ export interface SignalInput {
   readonly source: SignalSource;
   readonly key: string | undefined;
   readonly text: string;
+  /**
+   * The members the console's own words call by a login or a handle, by id: none where the words
+   * are somebody else's. One erased since the words were put together (ADR-0352) refuses them.
+   */
+  readonly names: readonly string[];
   /** For `set`: what to change, a field left out staying as it is, `null` for the product's own. */
   readonly set:
     | { model?: string | null | undefined; effort?: string | null | undefined }
@@ -768,6 +781,20 @@ export async function sendSignal(database: Database, input: SignalInput): Promis
  */
 export async function writeSignal(tx: Transaction, input: SignalInput): Promise<number> {
   const { account, kind, by, now } = input;
+  // Before any row is held. What a member sends is theirs only while they are in. What the board
+  // tells was done while they were, whenever it is told, and names them by id: of one erased
+  // since, the agent they did it through is no longer said.
+  let agent = by?.agent ?? null;
+  if (by !== undefined && input.source === "board") {
+    if (agent !== null && (await isErased(tx, by.id))) {
+      agent = ERASED_AGENT;
+    }
+  } else if (by !== undefined) {
+    await stillIn(tx, by.id);
+  }
+  for (const named of input.names) {
+    await notErased(tx, named);
+  }
   const before = await lockedRunner(tx, account.id, now);
   const next = before.nextSignal;
   if (input.own === true && before.stopSignal !== null) {
@@ -816,7 +843,7 @@ export async function writeSignal(tx: Transaction, input: SignalInput): Promise<
     number: next,
     kind,
     byId: by?.id ?? null,
-    agent: by?.agent ?? null,
+    agent,
     plugin: by?.plugin ?? null,
     source: input.source,
     key: input.key ?? null,

@@ -5,7 +5,7 @@ import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { agentRunners, agentSignals, packNotes, people, projects, workspaces } from "../schema.js";
 import type { Actor } from "./events.js";
-import { type PersonRecord, personColumns, toPerson } from "./people.js";
+import { type PersonRecord, personColumns, stillIn, toPerson } from "./people.js";
 
 // The notes on the pack (ADR-0178): what a run showed a skill or a page of the pack to lack or
 // to say wrong, and the jobs the pack has no skill for, left by whoever met them for whoever
@@ -172,6 +172,7 @@ export async function leavePackNote(
   const { workspaceId, actor, now } = input;
   return drizzleOf(database).transaction(async (tx) => {
     await tx.select({ id: people.id }).from(people).where(eq(people.id, actor.id)).for("update");
+    await stillIn(tx, actor.id);
     const [held] = await tx
       .select({ count: count() })
       .from(packNotes)
@@ -293,6 +294,7 @@ export async function closePackNote(
 ): Promise<PackNoteRecord> {
   const { workspaceId, id, actor, now } = input;
   return drizzleOf(database).transaction(async (tx) => {
+    await stillIn(tx, actor.id);
     const [found] = await tx
       .select({ authorId: packNotes.authorId, state: packNotes.state })
       .from(packNotes)

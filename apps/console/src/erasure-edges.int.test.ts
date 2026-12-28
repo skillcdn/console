@@ -1014,6 +1014,7 @@ describe("a request under way while its member is erased", () => {
         source: "person",
         key: undefined,
         text: "Are you there?",
+        names: [],
         set: undefined,
         now: clock.now(),
       });

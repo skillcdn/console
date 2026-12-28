@@ -5,7 +5,7 @@ import { DomainError, MemberOutError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { agentSecretAccesses, agentSecrets, people } from "../schema.js";
 import type { Actor } from "./events.js";
-import { type PersonRecord, personColumns, toPerson } from "./people.js";
+import { type PersonRecord, personColumns, stillIn, toPerson } from "./people.js";
 
 // An agent account's secret store (ADR-0087): named values, sealed with the console's key, which
 // the account alone reads back. A supervisor seeds one, write-only, and removes one. Every time
@@ -122,7 +122,10 @@ function opened(
   }
 }
 
-/** Writes a line of the account's record, in the transaction that does what it says. */
+/**
+ * Writes a line of the account's record, in the transaction that does what it says, which does
+ * nothing for a member who is out (ADR-0352).
+ */
 export async function note(
   tx: Transaction,
   access: {
@@ -135,6 +138,7 @@ export async function note(
     readonly now: Date;
   },
 ): Promise<void> {
+  await stillIn(tx, access.actor.id);
   await tx.insert(agentSecretAccesses).values({
     personId: access.accountId,
     name: access.name,

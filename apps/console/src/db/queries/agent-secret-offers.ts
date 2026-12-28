@@ -11,7 +11,7 @@ import {
   type SignInAt,
 } from "./agent-secrets.js";
 import type { Actor } from "./events.js";
-import { type PersonRecord, personColumns, toPerson } from "./people.js";
+import { type PersonRecord, personColumns, stillIn, toPerson } from "./people.js";
 
 // The secrets a member offers an agent account (ADR-0169): a value sealed at once and kept apart
 // from the account's store, which nothing uses and nobody is answered, until the account takes
@@ -220,6 +220,7 @@ export async function offerSecret(
 ): Promise<SecretOfferRecord> {
   const { accountId, actor, now } = input;
   return drizzleOf(database).transaction(async (tx) => {
+    await stillIn(tx, actor.id);
     // The account's row, so that two offers made at once cannot both be the last one allowed.
     await lockStore(tx, accountId);
     await lapse(tx, accountId, now);

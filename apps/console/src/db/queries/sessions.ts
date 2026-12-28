@@ -3,7 +3,7 @@ import { and, desc, eq, gt, inArray, isNull, lte, ne, type SQL, sql } from "driz
 import { type Database, drizzleOf } from "../client.js";
 import { people, sessions } from "../schema.js";
 import { tellAgent, tellPeople } from "./changes.js";
-import { type PersonRecord, personColumns, toPerson } from "./people.js";
+import { type PersonRecord, personColumns, stillIn, toPerson } from "./people.js";
 
 /** An address and its place, as kept with a session (ADR-0241): each part null when unknown. */
 export interface SessionPlace {
@@ -184,31 +184,35 @@ export async function createSession(
     readonly signedInWith?: ProviderKey | null | undefined;
   },
 ): Promise<SessionRow> {
-  const [row] = await drizzleOf(database)
-    .insert(sessions)
-    .values({
-      personId: session.personId,
-      tokenHash: session.tokenHash,
-      expiresAt: session.expiresAt,
-      lastSeenAt: session.now,
-      userAgent: session.userAgent,
-      hintBrands: session.hints?.brands ?? null,
-      hintMobile: session.hints?.mobile ?? null,
-      hintPlatform: session.hints?.platform ?? null,
-      // Where it signs in from is where it was last seen, until it is seen again.
-      address: session.from.address,
-      country: session.from.country,
-      region: session.from.region,
-      city: session.from.city,
-      signedInAddress: session.from.address,
-      signedInCountry: session.from.country,
-      signedInRegion: session.from.region,
-      signedInCity: session.from.city,
-      kind: session.kind ?? "browser",
-      name: session.name ?? null,
-      signedInWith: session.signedInWith ?? null,
-    })
-    .returning(selected);
+  const [row] = await drizzleOf(database).transaction(async (tx) => {
+    // A sign-in that was under way as its member was let go, or erased, is none (ADR-0352).
+    await stillIn(tx, session.personId);
+    return await tx
+      .insert(sessions)
+      .values({
+        personId: session.personId,
+        tokenHash: session.tokenHash,
+        expiresAt: session.expiresAt,
+        lastSeenAt: session.now,
+        userAgent: session.userAgent,
+        hintBrands: session.hints?.brands ?? null,
+        hintMobile: session.hints?.mobile ?? null,
+        hintPlatform: session.hints?.platform ?? null,
+        // Where it signs in from is where it was last seen, until it is seen again.
+        address: session.from.address,
+        country: session.from.country,
+        region: session.from.region,
+        city: session.from.city,
+        signedInAddress: session.from.address,
+        signedInCountry: session.from.country,
+        signedInRegion: session.from.region,
+        signedInCity: session.from.city,
+        kind: session.kind ?? "browser",
+        name: session.name ?? null,
+        signedInWith: session.signedInWith ?? null,
+      })
+      .returning(selected);
+  });
   if (row === undefined) {
     throw new Error("session insert returned no row");
   }

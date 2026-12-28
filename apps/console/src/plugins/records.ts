@@ -27,7 +27,7 @@ import {
 import { and, asc, desc, eq, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { projectVisibleTo } from "../auth/policy.js";
 import { type Database, drizzleOf, type Transaction } from "../db/client.js";
-import type { PersonRecord } from "../db/queries/people.js";
+import { notErased, type PersonRecord, refuseOut } from "../db/queries/people.js";
 import {
   pluginLinks,
   pluginRecordFiles,
@@ -357,6 +357,7 @@ export class RecordStore {
     const projectId = await this.projectIdOf(scope, options.project);
     const now = this.clock.now();
     return drizzleOf(this.database).transaction(async (tx) => {
+      await this.refuseErased(tx, writer);
       const [counted] = await tx
         .select({ count: sql<number>`count(*)`.mapWith(Number) })
         .from(pluginRecords)
@@ -396,6 +397,16 @@ export class RecordStore {
       }
       return toRecord(row);
     });
+  }
+
+  /**
+   * Refuses a write caused by a member who was erased since they asked (ADR-0352): the record
+   * would say the agent they asked through. Before any other row is held.
+   */
+  private async refuseErased(tx: Transaction, writer: Writer): Promise<void> {
+    if (writer.personId !== undefined) {
+      await notErased(tx, writer.personId);
+    }
   }
 
   private async read(
@@ -443,6 +454,7 @@ export class RecordStore {
     }
     const now = this.clock.now();
     return drizzleOf(this.database).transaction(async (tx) => {
+      await this.refuseErased(tx, writer);
       const [current] = await tx
         .select(recordColumns)
         .from(pluginRecords)
@@ -871,6 +883,7 @@ export class RecordStore {
         `the plugin's files hold ${this.fileBytesAtMost} bytes at most together`,
       );
     }
+    await refuseOut(this.database, personId);
     const now = this.clock.now();
     // A picture without what is written beside its image, whichever plugin it is for (ADR-0263).
     const kept = await keepHandedIn(this.blobs, keptBytesOf(bytes), now);
@@ -947,6 +960,7 @@ export class RecordStore {
     }
     const now = this.clock.now();
     return drizzleOf(this.database).transaction(async (tx) => {
+      await this.refuseErased(tx, writer);
       const record = await this.read(tx, scope, id);
       if (record === undefined) {
         throw new PluginRefusal("plugin.not_found", `${scope.collection.name}: no record ${id}`);

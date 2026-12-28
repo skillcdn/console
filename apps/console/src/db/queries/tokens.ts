@@ -3,7 +3,7 @@ import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf } from "../client.js";
 import { people, tokens } from "../schema.js";
 import { tellPeople } from "./changes.js";
-import { type PersonRecord, personColumns, toPerson } from "./people.js";
+import { type PersonRecord, personColumns, stillIn, toPerson } from "./people.js";
 
 // The tokens people made for their agents, scripts and consoles of their own. The holder
 // presents the secret and the database holds its hash, as with sessions, so that any replica
@@ -97,6 +97,7 @@ export async function createToken(
     if (person === undefined) {
       throw new Error("the person was not found");
     }
+    await stillIn(tx, token.personId);
     const [held] = await tx
       .select({ count: count() })
       .from(tokens)

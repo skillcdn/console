@@ -4,6 +4,7 @@ import { DomainError } from "../../errors.js";
 import type { ClientPlace } from "../../http/client-place.js";
 import { type Database, drizzleOf } from "../client.js";
 import { connectRequests, workspaces } from "../schema.js";
+import { stillIn } from "./people.js";
 
 // An agent asking to connect (ADR-0011): the code a person approves, the hash of the secret the
 // command claims the token with, what the agent calls itself, and the approval once given. The
@@ -260,6 +261,7 @@ export async function approveConnectRequest(
   },
 ): Promise<ConnectRequestRecord | undefined> {
   return drizzleOf(database).transaction(async (tx) => {
+    await stillIn(tx, approval.personId);
     const [found] = await tx
       .select(columns)
       .from(connectRequests)

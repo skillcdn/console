@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { type Database, drizzleOf } from "../client.js";
 import { packConnects, workspacePackConnects } from "../schema.js";
+import { stillIn } from "./people.js";
 
 // A pack asking to be connected (ADR-0036): one request at a time per holder, a project or the
 // workspace, kept while the person has not approved at the deployment; the secret the console
@@ -69,23 +70,24 @@ export async function startPackConnect(
     expiresAt: input.expiresAt,
     createdAt: input.now,
   };
-  const handle = drizzleOf(database);
-  const row =
-    "project" in input.holder
+  const row = await drizzleOf(database).transaction(async (tx) => {
+    await stillIn(tx, input.startedById);
+    return "project" in input.holder
       ? (
-          await handle
+          await tx
             .insert(packConnects)
             .values({ projectId: input.holder.project, ...values })
             .onConflictDoUpdate({ target: [packConnects.projectId], set: values })
             .returning(projectColumns)
         )[0]
       : (
-          await handle
+          await tx
             .insert(workspacePackConnects)
             .values({ workspaceId: input.holder.workspace, ...values })
             .onConflictDoUpdate({ target: [workspacePackConnects.workspaceId], set: values })
             .returning(workspaceColumns)
         )[0];
+  });
   if (row === undefined) {
     throw new Error("pack connect upsert returned no row");
   }

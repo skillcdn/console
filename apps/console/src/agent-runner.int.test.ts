@@ -1723,6 +1723,7 @@ describe("when the reason an agent account stands for was said", () => {
       by: undefined,
       source: "person",
       key: undefined,
+      names: [],
       set: undefined,
     } as const;
     await sendSignal(h.database, {

@@ -26,7 +26,7 @@ import {
   taskFollows,
 } from "../schema.js";
 import { tellPeople } from "./changes.js";
-import { type PersonRecord, personColumns, toPerson } from "./people.js";
+import { type PersonRecord, personColumns, stillIn, toPerson } from "./people.js";
 
 // What a member is told of what happens on the board (ADR-0157): the notifications the worker
 // makes as it reads the feed, what a member made of one task for themselves, and what they
@@ -143,13 +143,16 @@ export async function setFollow(
       .where(and(eq(taskFollows.taskId, taskId), eq(taskFollows.personId, personId)));
     return;
   }
-  await drizzleOf(database)
-    .insert(taskFollows)
-    .values({ taskId, personId, state, updatedAt: now })
-    .onConflictDoUpdate({
-      target: [taskFollows.taskId, taskFollows.personId],
-      set: { state, updatedAt: now },
-    });
+  await drizzleOf(database).transaction(async (tx) => {
+    await stillIn(tx, personId);
+    await tx
+      .insert(taskFollows)
+      .values({ taskId, personId, state, updatedAt: now })
+      .onConflictDoUpdate({
+        target: [taskFollows.taskId, taskFollows.personId],
+        set: { state, updatedAt: now },
+      });
+  });
 }
 
 /** What a notification is made of. */

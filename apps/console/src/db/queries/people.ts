@@ -827,14 +827,19 @@ export async function stillIn(tx: Transaction, personId: string): Promise<void> 
  * an account that is out is theirs to write, and nothing is kept for one that is erased.
  */
 export async function notErased(tx: Transaction, personId: string): Promise<void> {
+  if (await isErased(tx, personId)) {
+    throw new MemberOutError("erased");
+  }
+}
+
+/** Whether the member was erased, under the lock `notErased` asks under: for a writer that goes on without who they were. */
+export async function isErased(tx: Transaction, personId: string): Promise<boolean> {
   const [row] = await tx
     .select({ erasedAt: people.erasedAt })
     .from(people)
     .where(eq(people.id, personId))
     .for("key share");
-  if (row === undefined || row.erasedAt !== null) {
-    throw new MemberOutError("erased");
-  }
+  return row === undefined || row.erasedAt !== null;
 }
 
 /** Whether the member is in, read once and with no lock: what a writer asks before it stores bytes, which no transaction takes back. */

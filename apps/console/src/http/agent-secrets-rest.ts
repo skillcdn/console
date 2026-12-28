@@ -326,7 +326,13 @@ export function registerAgentSecretsRest(
   const tellOfStore = async (
     c: Context<AppEnv>,
     agent: PersonRecord,
-    told: { readonly key: string; readonly text: string; readonly secret: string },
+    told: {
+      readonly key: string;
+      readonly text: string;
+      readonly secret: string;
+      /** Whom the text names. */
+      readonly by: PersonRecord;
+    },
     now: Date,
   ): Promise<void> => {
     try {
@@ -337,6 +343,7 @@ export function registerAgentSecretsRest(
         source: "console",
         key: told.key,
         text: told.text,
+        names: [told.by.id],
         set: undefined,
         now,
       });
@@ -533,6 +540,7 @@ export function registerAgentSecretsRest(
         source: "console",
         key: `secret-offer:${offer.id}`,
         text: secretOfferWake(offer, found.caller.person),
+        names: [found.caller.person.id],
         set: undefined,
         now,
       });
@@ -642,6 +650,7 @@ export function registerAgentSecretsRest(
           key: `secret-approved:${approval.id}`,
           text: secretApprovedWake(approval, found.caller.person),
           secret: name,
+          by: found.caller.person,
         },
         now,
       );
@@ -687,6 +696,7 @@ export function registerAgentSecretsRest(
         key: `secret-revoked:${id}`,
         text: secretRevokedWake(revoked, found.caller.person),
         secret: revoked.name,
+        by: found.caller.person,
       },
       now,
     );
@@ -891,6 +901,7 @@ export function registerAgentSecretsRest(
         key: `secret-seed:${name}`,
         text: secretSeedWake(seeded.secret, found.caller.person, seeded.replaced),
         secret: name,
+        by: found.caller.person,
       },
       now,
     );
@@ -927,6 +938,7 @@ export function registerAgentSecretsRest(
         key: `secret-removed:${name}`,
         text: secretRemovedWake(name, found.caller.person),
         secret: name,
+        by: found.caller.person,
       },
       now,
     );

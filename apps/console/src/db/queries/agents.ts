@@ -335,6 +335,7 @@ export async function createAgentAccount(
       source: "console",
       key: first.key,
       text: first.text,
+      names: [],
       set: undefined,
       now,
     });

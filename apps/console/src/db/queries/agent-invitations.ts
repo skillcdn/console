@@ -2,7 +2,7 @@ import { and, eq, gt } from "drizzle-orm";
 import { type Database, drizzleOf } from "../client.js";
 import { agentInvitations, people } from "../schema.js";
 import type { Actor } from "./events.js";
-import { type PersonRecord, personColumns, toPerson } from "./people.js";
+import { type PersonRecord, personColumns, stillIn, toPerson } from "./people.js";
 
 // The invitation that leads a machine to an agent account (ADR-0088): a code that says which
 // account a setup is for and opens its guide, and gives nobody the account. One per account,
@@ -35,10 +35,13 @@ export async function makeInvitation(
     createdAt: now,
     expiresAt,
   };
-  await drizzleOf(database)
-    .insert(agentInvitations)
-    .values({ personId: account.id, ...row })
-    .onConflictDoUpdate({ target: agentInvitations.personId, set: row });
+  await drizzleOf(database).transaction(async (tx) => {
+    await stillIn(tx, by.id);
+    await tx
+      .insert(agentInvitations)
+      .values({ personId: account.id, ...row })
+      .onConflictDoUpdate({ target: agentInvitations.personId, set: row });
+  });
 }
 
 /** The account's invitation as it stands, or nothing: none was made, or its day has passed. */

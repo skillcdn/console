@@ -18,7 +18,7 @@ import { ProjectArchivedError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { events, projects } from "../schema.js";
 import { holdEventOrder, maybeShort, settledEnd } from "./event-order.js";
-import { actors, type PersonRecord, personColumns, toPerson } from "./people.js";
+import { actors, type PersonRecord, personColumns, stillIn, toPerson } from "./people.js";
 
 // Everything that happened to the board, written in the same transaction as the change it
 // records, and told to every process of the deployment through the database itself.
@@ -146,7 +146,9 @@ async function refuseInArchived(
  * database delivers when the transaction commits and not before. The one place an event of the
  * console is inserted: it holds the feed's order (ADR-0125) from before the event is numbered to
  * the end of the transaction, so that no reader by number passes over it. A change in a project
- * that is archived is refused here, before the order is held (ADR-0193).
+ * that is archived is refused here, before the order is held (ADR-0193). So is one by a member
+ * who is out, by whom nothing happens any more (ADR-0352): whoever sent a request was decided
+ * before its body was read, and every change of the board comes through here.
  */
 export async function recordEvent(
   tx: Transaction,
@@ -168,6 +170,9 @@ export async function recordEvent(
     readonly now: Date;
   },
 ): Promise<number> {
+  if (event.actor !== undefined) {
+    await stillIn(tx, event.actor.id);
+  }
   await refuseInArchived(tx, event);
   await holdEventOrder(tx, "console");
   const [row] = await tx

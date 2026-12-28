@@ -30,6 +30,7 @@ import {
 } from "../db/queries/pack-notes.js";
 import { forgetTelling, holdTold, noticeToldOf } from "../db/queries/plugin-notices.js";
 import { readWorkspaceSettings } from "../db/queries/workspaces.js";
+import { MemberOutError } from "../errors.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import {
@@ -248,6 +249,7 @@ export class BoardWakes {
                 source: wake.source,
                 key: wake.key,
                 text: wake.text,
+                names: [],
                 set: undefined,
                 now,
               });
@@ -361,6 +363,8 @@ export class BoardWakes {
         source: "board",
         key: telling.key,
         text: telling.text,
+        // The account a telling is about is the one it calls by its handle.
+        names: telling.aboutId === undefined ? [] : [telling.aboutId],
         set: undefined,
         // News that asks nothing of the account begins no turn (ADR-0214).
         waits: telling.waits,
@@ -375,6 +379,11 @@ export class BoardWakes {
     } catch (error) {
       if (error instanceof AlreadyTold) {
         await untold();
+        return 0;
+      }
+      // The account it was for, or the one it is about, was erased since the telling was read
+      // (ADR-0352): there is nobody to tell, or nothing to tell of.
+      if (error instanceof MemberOutError) {
         return 0;
       }
       throw error;
@@ -449,6 +458,7 @@ export class BoardWakes {
           source: "schedule",
           key: kind,
           text,
+          names: [],
           set: undefined,
           now: at.now,
         });
@@ -478,6 +488,7 @@ export class BoardWakes {
         source: "console",
         key: `secret:${secret.name}`,
         text: secretWake(secret.name, secret.expiresOn),
+        names: [],
         set: undefined,
         now: at.now,
       });
@@ -544,6 +555,7 @@ export class BoardWakes {
       source: "schedule",
       key: PACK_ROUND_KEY,
       text: packRoundWake(waiting.open, waiting.fresh),
+      names: [],
       set: undefined,
       within: (tx) => notePackRounded(tx, workspaceId, at.now),
       now: at.now,
@@ -575,6 +587,7 @@ export class BoardWakes {
           source: "person",
           key: wake.key,
           text: wake.text.length === 0 ? OWN_WAKE_WORDS : wake.text,
+          names: [],
           set: undefined,
           perHour: this.#ownWakesPerHour,
           within: (tx) => takeOwnWake(tx, account.id, wake),
