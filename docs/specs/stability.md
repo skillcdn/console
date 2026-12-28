@@ -80,6 +80,7 @@ Of [the contract for its operator](../../deploy/README.md):
   A new variable has a default under which the installation behaves as it did.
 - The settings an installation starts with: no later release asks for one more.
 - The roles of the image (`api`, `worker`, `migrate`, `verify`, `admin`), the words a role takes after it (`admin grant`, `migrate reseal`), what each exits with, and the routes `GET /healthz` and `GET /readyz`.
+- The address an operator registers at the provider people sign in with: `/auth/gh/callback` and `/auth/google/callback`.
 - **Moving up.**
   An installation at any release since 0.9.0 moves to a later one by running `migrate` of the new release and then its roles.
   One that passes over a line reads the changelog of the line it passed over: what that line announced is gone in the next.
@@ -140,7 +141,7 @@ Three things come sooner than that.
 - **The names** a program, an agent account, a plugin and an operator go by are written down, one a line, in `surface/` of the workspace that declares them.
   `packages/console/surface/` holds the commands with their forms, options and exit codes, the keys of each answer of `--json` the command puts together, the variables the command and the runner read, the keys of `runner.json` with the modules and the skills;
   and of a plugin the manifest, the capabilities, the members of `ctx`, the bridge and the refusals, with every name the entry points for `/api` and `/plugin` export.
-  `apps/console/surface/` holds the routes of the API,
+  `apps/console/surface/` holds the routes of the API with what each reads of its query, the refusals each with its status, where a provider sends a person back to,
   and of the image the roles with their words, the exit codes, the variables and the settings it starts with.
   Beside a key stand the words it takes and its bounds, where a schema says them.
   A test prints each from what the code declares and fails where the two differ; `pnpm surface:write` writes the records again.

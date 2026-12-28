@@ -24,7 +24,7 @@ export function fixedCredentials(credentials: Credentials): CredentialsSource {
 }
 
 /** The platform's credentials could not be read: the endpoint is away, refused, or answered something else. */
-export class CredentialsError extends DomainError {
+export class CredentialsError extends DomainError<string> {
   constructor(message: string, options?: { readonly cause?: unknown }) {
     super("credentials.unavailable", message, options);
   }

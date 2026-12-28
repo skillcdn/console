@@ -346,6 +346,7 @@ describe("how many of a thing there may be", () => {
     {
       what: "a comment's files",
       most: MAX_FILES_PER_COMMENT,
+      code: "comment.too_many_files",
       make: async () => ({
         path: `${IN}/tasks/${await task()}/comments`,
         parts: { body: "Here." },
@@ -354,12 +355,13 @@ describe("how many of a thing there may be", () => {
     {
       what: "a decision's files",
       most: MAX_FILES_PER_DECISION,
+      code: "decision.too_many_files",
       make: async () => ({
         path: `${IN}/decisions`,
         parts: { decision: { question: "Which?", options: [{ label: "a" }, { label: "b" }] } },
       }),
     },
-  ])("$what: $most, and a form with one more is refused whole", async ({ most, make }) => {
+  ])("$what: $most, and a form with one more is refused whole", async ({ most, code, make }) => {
     const { path, parts } = await make();
     const filled = await send(
       admin,
@@ -381,6 +383,6 @@ describe("how many of a thing there may be", () => {
       ),
     );
     expect(over.status).toBe(400);
-    expect(await errorOf(over)).toBe("request.invalid");
+    expect(await errorOf(over)).toBe(code);
   });
 });

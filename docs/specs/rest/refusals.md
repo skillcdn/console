@@ -1,6 +1,9 @@
 # The refusals
 
 A page of [the REST API's specification](../rest.md), whose conventions hold for every route here.
+A code has one status wherever it is answered, and a release keeps the two together ([what a release keeps](../stability.md#the-rest-api)).
+Every one is recorded with its status in `surface/refusals.txt` of the app, printed from the table the server answers by (`src/refusals.ts`).
+Below are those a project's board, its files and any route answers; those of one part, an agent account's secrets, a team or a plugin, stand on that part's page.
 
 | Status | `code` | When |
 |---|---|---|
@@ -30,6 +33,7 @@ A page of [the REST API's specification](../rest.md), whose conventions hold for
 | 400 | `token.expiry_at_most` | A token that would not expire, or would outlast `TOKEN_DAYS_AT_MOST`, where the organization requires an expiry. |
 | 400 | `document.invalid_path` | The path a page is written at is not one: segments of lowercase letters, digits and hyphens, separated by slashes. |
 | 400 | `run.too_many_reports`, `run.too_many_artifacts` | The run carries as many as one may (`MAX_REPORTS_PER_RUN`, `MAX_ARTIFACTS_PER_RUN`). |
+| 400 | `comment.empty` | The comment says nothing and carries no file. |
 | 400 | `comment.too_many`, `comment.too_many_files` | The task carries as many comments as one may (`MAX_COMMENTS_PER_TASK`), or the comment more files than one may (`MAX_FILES_PER_COMMENT`). |
 | 401 | `auth.required` | Nobody is signed in, or the session has ended, or the token is nothing. The cookie is taken away when the operator no longer lists the login. |
 | 401 | `auth.another_person` | A page of the console said whom it is shown to (`console-person`), and the browser's session is another person's by now ([ADR-0334](../../adr/sign-in.md)). Nothing is answered and nothing was done; the page asks `GET /api/v1/me` who is signed in, and opens anew for them. |
@@ -75,7 +79,7 @@ A page of [the REST API's specification](../rest.md), whose conventions hold for
 | 409 | `listing.exists` | The login is let in already, or is one an active person signs in as. |
 | 409 | `run.over`, `run.task_closed` | The run has ended already; the task is done or dropped. A run open on a task is no refusal: a new run takes it over ([ADR-0020](../../adr/runs-and-reviews.md)). |
 | 413 | `request.too_large` | The body is over the limit; for a file handed in or attached, the file is over `MAX_FILE_BYTES`. |
-| 426 | `client.outdated`, `client.too_new` | The command named a version outside the range the console takes ([ADR-0025](../../adr/cli.md), [ADR-0038](../../adr/cli.md)): below the floor the console names, of an older line, or of a line it does not take yet. An older runner's open session is still written. The message names both versions and the range, as `console-version` and `console-client-range` do. `console.outdated` is the command's own refusal of an older console, in this form. |
+| 426 | `client.outdated`, `client.too_new` | The command named a version outside the range the console takes ([ADR-0025](../../adr/cli.md), [ADR-0038](../../adr/cli.md)): below the floor the console names, or of a line neither the console's own nor next to it. An older runner's open session is still written. The message names both versions and the range, as `console-version` and `console-client-range` do. `console.outdated` is the command's own refusal of an older console, in this form. |
 | 403 | `workspace.suspended` | In a deployment that holds several workspaces, the workspace is suspended ([ADR-0361](../../adr/workspaces.md)): it is read as before, and every request that changes something, other than signing out, is refused, as is the stream a runner reads its signals from; signing in is not, for whoever signed in to it before. Answered before anything of the workspace is asked. |
 | 503 | `workspace.unavailable` | In a deployment that holds several workspaces, the workspace cannot be served for now ([ADR-0361](../../adr/workspaces.md)); `retry-after` says when to try again, and the answer says nothing of why. |
 | 503 | `file.store_unavailable` | The bytes of files are kept in a bucket, and it did not answer or refused the console; `retry-after` says when to try again. Nothing was written on the run or the page. |

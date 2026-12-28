@@ -41,7 +41,6 @@ import {
   MAX_PLUGIN_ENDPOINT_BODY_BYTES,
   PLUGIN_KEY_PATTERN,
   PLUGIN_LIST_LIMIT,
-  PLUGIN_REFUSALS,
   PluginRefusal,
   type RecordQuery,
   SETTING_KEY_PATTERN,
@@ -62,9 +61,11 @@ import { frameFile } from "../plugins/frame-holds.js";
 import type { Caller, Invocation, Plugins } from "../plugins/registry.js";
 import { createPluginSkills, pluginSkillsAddress } from "../plugins/skills.js";
 import type { Clock } from "../ports/clock.js";
+import { statusOf } from "../refusals.js";
 import { errorBody } from "./app.js";
 import { type Access, administratorRequired, foreignOrigin, signInRequired } from "./auth.js";
 import type { PictureCache } from "./pictures.js";
+import { askedOf, takes } from "./query.js";
 import { feedUnsettled } from "./quotas.js";
 import type { AppEnv } from "./request-context.js";
 import { restEvent } from "./rest-shapes.js";
@@ -166,6 +167,11 @@ const queryQuery = z.object({
   project: z.string().max(40).optional(),
 });
 /** The reads of a plugin's skills, asked as a project's are (http/rest.ts). */
+/** One of the two: the page or the widget the frame shows. */
+const frameQuery = z.object({
+  page: z.string().regex(PLUGIN_KEY_PATTERN).optional(),
+  widget: z.string().regex(PLUGIN_KEY_PATTERN).optional(),
+});
 const skillQuery = z.object({
   path: z.string().min(1).max(500),
   cursor: z.string().max(4000).optional(),
@@ -363,22 +369,15 @@ export function registerPluginsRest(
   /** A refusal of the plugins, in the console's form, with the status its code has. */
   const failure = (c: Context<AppEnv>, error: unknown): Response => {
     if (error instanceof PluginRefusal) {
-      return c.json(errorBody(error.code, error.message), error.status as 400);
+      // A refusal of the plugin's own words too, `plugin.<key>.<code>`, which no table has.
+      return c.json({ error: { code: error.code, message: error.message } }, error.status as 400);
     }
-    if (error instanceof PluginStoreError) {
-      // By a key of the table's own: a code read as a property could name what every object has.
-      const statuses: Readonly<Record<string, number>> = PLUGIN_REFUSALS;
-      const status = Object.hasOwn(statuses, error.code) ? (statuses[error.code] ?? 400) : 400;
-      return c.json(errorBody(error.code, error.message), status as 400);
-    }
-    if (error instanceof ProjectError) {
-      return c.json(
-        errorBody(error.code, error.message),
-        error.code === "project.not_found" ? 404 : 409,
-      );
-    }
-    if (error instanceof UnreadablePictureError) {
-      return c.json(errorBody(error.code, error.message), 400);
+    if (
+      error instanceof PluginStoreError ||
+      error instanceof ProjectError ||
+      error instanceof UnreadablePictureError
+    ) {
+      return c.json(errorBody(error.code, error.message), statusOf(error.code));
     }
     throw error;
   };
@@ -630,7 +629,7 @@ export function registerPluginsRest(
     return PLUGIN_KEY_PATTERN.test(name) ? name : undefined;
   };
 
-  app.get(`${PLUGIN}/records/:collection`, async (c) => {
+  app.get(`${PLUGIN}/records/:collection`, takes(recordsQuery), async (c) => {
     const caller = await asking(c);
     if (caller instanceof Response) {
       return caller;
@@ -640,7 +639,7 @@ export function registerPluginsRest(
     if (key === undefined || collection === undefined) {
       return notFound(c);
     }
-    const query = recordsQuery.safeParse(c.req.query());
+    const query = askedOf(c, recordsQuery);
     if (!query.success) {
       return invalid(c, query.error.issues[0]?.message ?? "The query is not readable.");
     }
@@ -683,7 +682,7 @@ export function registerPluginsRest(
     }
   });
 
-  app.get(`${PLUGIN}/records/:collection/:id`, async (c) => {
+  app.get(`${PLUGIN}/records/:collection/:id`, takes(versionQuery), async (c) => {
     const caller = await asking(c);
     if (caller instanceof Response) {
       return caller;
@@ -694,7 +693,7 @@ export function registerPluginsRest(
     if (key === undefined || collection === undefined || !UUID.test(id)) {
       return notFound(c);
     }
-    const query = versionQuery.safeParse(c.req.query());
+    const query = askedOf(c, versionQuery);
     if (!query.success) {
       return invalid(c, query.error.issues[0]?.message ?? "The query is not readable.");
     }
@@ -912,7 +911,7 @@ export function registerPluginsRest(
     }
   });
 
-  app.get(`${PLUGIN}/plugin-events`, async (c) => {
+  app.get(`${PLUGIN}/plugin-events`, takes(pluginEventsQuery), async (c) => {
     const caller = await asking(c);
     if (caller instanceof Response) {
       return caller;
@@ -933,7 +932,7 @@ export function registerPluginsRest(
         403,
       );
     }
-    const query = pluginEventsQuery.safeParse(c.req.query());
+    const query = askedOf(c, pluginEventsQuery);
     if (!query.success) {
       return invalid(c, query.error.issues[0]?.message ?? "The query is not readable.");
     }
@@ -950,7 +949,7 @@ export function registerPluginsRest(
   // administrator every one, anyone else those of a project they may see and, of the rest, their
   // own and the console's word of the plugin (auth/policy.ts, `pluginEventReadableBy`). What is
   // not theirs is left out of the pages and of `more`, with no word that it is there.
-  app.get(`${PLUGIN}/events`, async (c) => {
+  app.get(`${PLUGIN}/events`, takes(eventsQuery), async (c) => {
     const caller = await asking(c);
     if (caller instanceof Response) {
       return caller;
@@ -959,7 +958,7 @@ export function registerPluginsRest(
     if (key === undefined || (await plugins.get(key, caller.person)) === undefined) {
       return notFound(c);
     }
-    const query = eventsQuery.safeParse(c.req.query());
+    const query = askedOf(c, eventsQuery);
     if (!query.success) {
       return invalid(c, query.error.issues[0]?.message ?? "The query is not readable.");
     }
@@ -1054,7 +1053,7 @@ export function registerPluginsRest(
     }
   });
 
-  app.get(`${PLUGIN}/queries/:name`, async (c) => {
+  app.get(`${PLUGIN}/queries/:name`, takes(queryQuery), async (c) => {
     const caller = await asking(c);
     if (caller instanceof Response) {
       return caller;
@@ -1064,7 +1063,7 @@ export function registerPluginsRest(
     if (key === undefined || name === undefined) {
       return notFound(c);
     }
-    const query = queryQuery.safeParse(c.req.query());
+    const query = askedOf(c, queryQuery);
     if (!query.success) {
       return invalid(c, query.error.issues[0]?.message ?? "The query is not readable.");
     }
@@ -1231,15 +1230,12 @@ export function registerPluginsRest(
     return c.json(body);
   });
 
-  app.get(`${PLUGIN}/skills/one`, async (c) => {
+  app.get(`${PLUGIN}/skills/one`, takes(skillQuery), async (c) => {
     const key = await skillsOf(c);
     if (key instanceof Response) {
       return key;
     }
-    const query = skillQuery.safeParse({
-      path: c.req.query("path"),
-      cursor: c.req.query("cursor"),
-    });
+    const query = askedOf(c, skillQuery);
     if (!query.success) {
       return invalid(c, `query: ${query.error.message}`);
     }
@@ -1250,16 +1246,12 @@ export function registerPluginsRest(
     return c.json(body);
   });
 
-  app.get(`${PLUGIN}/skills/file`, async (c) => {
+  app.get(`${PLUGIN}/skills/file`, takes(fileQuery), async (c) => {
     const key = await skillsOf(c);
     if (key instanceof Response) {
       return key;
     }
-    const query = fileQuery.safeParse({
-      path: c.req.query("path"),
-      offset: c.req.query("offset"),
-      limit: c.req.query("limit"),
-    });
+    const query = askedOf(c, fileQuery);
     if (!query.success) {
       return invalid(c, `query: ${query.error.message}`);
     }
@@ -1270,16 +1262,12 @@ export function registerPluginsRest(
     return c.json(body);
   });
 
-  app.get(`${PLUGIN}/skills/browse`, async (c) => {
+  app.get(`${PLUGIN}/skills/browse`, takes(browseQuery), async (c) => {
     const key = await skillsOf(c);
     if (key instanceof Response) {
       return key;
     }
-    const query = browseQuery.safeParse({
-      path: c.req.query("path"),
-      cursor: c.req.query("cursor"),
-      limit: c.req.query("limit"),
-    });
+    const query = askedOf(c, browseQuery);
     if (!query.success) {
       return invalid(c, `query: ${query.error.message}`);
     }
@@ -1295,17 +1283,12 @@ export function registerPluginsRest(
     return c.json(body);
   });
 
-  app.get(`${PLUGIN}/skills/find`, async (c) => {
+  app.get(`${PLUGIN}/skills/find`, takes(findQuery), async (c) => {
     const key = await skillsOf(c);
     if (key instanceof Response) {
       return key;
     }
-    const query = findQuery.safeParse({
-      query: c.req.query("query"),
-      path: c.req.query("path"),
-      cursor: c.req.query("cursor"),
-      limit: c.req.query("limit"),
-    });
+    const query = askedOf(c, findQuery);
     if (!query.success) {
       return invalid(c, `query: ${query.error.message}`);
     }
@@ -1318,17 +1301,12 @@ export function registerPluginsRest(
 
   // The tables and the code blocks of the plugin's documents as data, as a project's pack
   // answers them (ADR-0100).
-  app.get(`${PLUGIN}/skills/rows`, async (c) => {
+  app.get(`${PLUGIN}/skills/rows`, takes(rowsQuery), async (c) => {
     const key = await skillsOf(c);
     if (key instanceof Response) {
       return key;
     }
-    const query = rowsQuery.safeParse({
-      path: c.req.query("path"),
-      heading: c.req.query("heading"),
-      cursor: c.req.query("cursor"),
-      limit: c.req.query("limit"),
-    });
+    const query = askedOf(c, rowsQuery);
     if (!query.success) {
       return invalid(c, `query: ${query.error.message}`);
     }
@@ -1339,17 +1317,12 @@ export function registerPluginsRest(
     return c.json(body);
   });
 
-  app.get(`${PLUGIN}/skills/code`, async (c) => {
+  app.get(`${PLUGIN}/skills/code`, takes(codeQuery), async (c) => {
     const key = await skillsOf(c);
     if (key instanceof Response) {
       return key;
     }
-    const query = codeQuery.safeParse({
-      path: c.req.query("path"),
-      heading: c.req.query("heading"),
-      cursor: c.req.query("cursor"),
-      limit: c.req.query("limit"),
-    });
+    const query = askedOf(c, codeQuery);
     if (!query.success) {
       return invalid(c, `query: ${query.error.message}`);
     }
@@ -1380,18 +1353,17 @@ export function registerPluginsRest(
     c.header("cache-control", "no-store");
   };
 
-  app.get(`${PLUGIN}/frame`, async (c) => {
+  app.get(`${PLUGIN}/frame`, takes(frameQuery), async (c) => {
     const key = keyOf(c);
     const origin = embedderOf(c);
-    const page = c.req.query("page");
-    const widget = c.req.query("widget");
+    const query = askedOf(c, frameQuery);
+    const { page, widget } = query.data ?? {};
     const name = page ?? widget;
     if (
       key === undefined ||
       origin === undefined ||
       name === undefined ||
-      (page !== undefined && widget !== undefined) ||
-      !PLUGIN_KEY_PATTERN.test(name)
+      (page !== undefined && widget !== undefined)
     ) {
       return notFound(c);
     }

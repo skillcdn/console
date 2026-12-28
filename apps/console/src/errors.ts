@@ -1,11 +1,15 @@
+import type { RefusalCode } from "./refusals.js";
+
 /**
  * Base class for errors that cross a boundary. `code` is stable and safe to show; `message` is
- * for logs. Edges translate the code into an HTTP status and never forward the message blindly.
+ * for logs. Edges translate the code into an HTTP status and never forward the message blindly:
+ * a code is one the API answers with, whose status is said once (`refusals.ts`), but for a
+ * port's, which reaches nobody by its code.
  */
-export class DomainError extends Error {
-  readonly code: string;
+export class DomainError<Code extends string = RefusalCode> extends Error {
+  readonly code: Code;
 
-  constructor(code: string, message: string, options?: { readonly cause?: unknown }) {
+  constructor(code: Code, message: string, options?: { readonly cause?: unknown }) {
     super(message, options);
     this.name = new.target.name;
     this.code = code;

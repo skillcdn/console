@@ -1,7 +1,9 @@
-# The routes of the REST API and the image's two probes as the app registers them
-# (src/http): each by its method and its path, a segment that stands for a name behind a
-# colon. What a route takes and answers is held by the snapshot of the schemas
-# (scripts/rest-schemas.snapshot.json), and is not written here a second time.
+# The routes of the REST API, the image's two probes and the addresses an operator
+# registers at the provider people sign in with, as the app registers them (src/http):
+# each by its method and its path, a segment that stands for a name behind a colon, and
+# what it reads of its query behind a question mark, with the words and the bounds of
+# each. What a route takes as a body and what it answers is held by the snapshot of the
+# schemas (scripts/rest-schemas.snapshot.json), and is not written here a second time.
 
 ANY /api/v1/plugins/:key/x/:name
 ANY /api/v1/plugins/:key/x/:name/*
@@ -35,98 +37,577 @@ GET /api/v1/agents/:handle
 GET /api/v1/agents/:handle/invitation
 GET /api/v1/agents/:handle/listens
 GET /api/v1/agents/:handle/secret-accesses
+GET /api/v1/agents/:handle/secret-accesses ?before
+GET /api/v1/agents/:handle/secret-accesses ?before at least 1
+GET /api/v1/agents/:handle/secret-accesses ?limit
+GET /api/v1/agents/:handle/secret-accesses ?limit at least 1
+GET /api/v1/agents/:handle/secret-accesses ?limit at most 200
 GET /api/v1/agents/:handle/secret-approvals
 GET /api/v1/agents/:handle/secret-offers
 GET /api/v1/agents/:handle/secrets
 GET /api/v1/agents/:handle/sessions
+GET /api/v1/agents/:handle/sessions ?before
+GET /api/v1/agents/:handle/sessions ?limit
+GET /api/v1/agents/:handle/sessions ?limit at least 1
+GET /api/v1/agents/:handle/sessions ?limit at most 200
 GET /api/v1/agents/:handle/sessions/:id
 GET /api/v1/agents/:handle/sessions/:id/events
+GET /api/v1/agents/:handle/sessions/:id/events ?after
+GET /api/v1/agents/:handle/sessions/:id/events ?after at least 0
+GET /api/v1/agents/:handle/sessions/:id/events ?after at most 2147483647
+GET /api/v1/agents/:handle/sessions/:id/events ?limit
+GET /api/v1/agents/:handle/sessions/:id/events ?limit at least 1
+GET /api/v1/agents/:handle/sessions/:id/events ?limit at most 500
 GET /api/v1/agents/:handle/sessions/:id/events/:n/text
 GET /api/v1/agents/:handle/sessions/:id/events/stream
+GET /api/v1/agents/:handle/sessions/:id/events/stream ?after
+GET /api/v1/agents/:handle/sessions/:id/events/stream ?after at least 0
+GET /api/v1/agents/:handle/sessions/:id/events/stream ?after at most 2147483647
 GET /api/v1/agents/:handle/sessions/:id/files/:file
+GET /api/v1/agents/:handle/sessions/:id/files/:file ?preview
+GET /api/v1/agents/:handle/sessions/:id/files/:file ?preview = "1024"
+GET /api/v1/agents/:handle/sessions/:id/files/:file ?preview = "1600"
+GET /api/v1/agents/:handle/sessions/:id/files/:file ?preview = "2048"
+GET /api/v1/agents/:handle/sessions/:id/files/:file ?preview = "512"
 GET /api/v1/agents/:handle/settings
 GET /api/v1/agents/:handle/sign-ins
 GET /api/v1/agents/:handle/signals
+GET /api/v1/agents/:handle/signals ?before
+GET /api/v1/agents/:handle/signals ?before at least 1
+GET /api/v1/agents/:handle/signals ?before at most 2147483647
+GET /api/v1/agents/:handle/signals ?limit
+GET /api/v1/agents/:handle/signals ?limit at least 1
+GET /api/v1/agents/:handle/signals ?limit at most 200
 GET /api/v1/agents/:handle/signals/:number/files/:file
+GET /api/v1/agents/:handle/signals/:number/files/:file ?preview
+GET /api/v1/agents/:handle/signals/:number/files/:file ?preview = "1024"
+GET /api/v1/agents/:handle/signals/:number/files/:file ?preview = "1600"
+GET /api/v1/agents/:handle/signals/:number/files/:file ?preview = "2048"
+GET /api/v1/agents/:handle/signals/:number/files/:file ?preview = "512"
 GET /api/v1/agents/:handle/turns
+GET /api/v1/agents/:handle/turns ?before
+GET /api/v1/agents/:handle/turns ?limit
+GET /api/v1/agents/:handle/turns ?limit at least 1
+GET /api/v1/agents/:handle/turns ?limit at most 200
+GET /api/v1/agents/:handle/turns ?since
 GET /api/v1/agents/:handle/wakes
 GET /api/v1/agents/me/secret-approvals
 GET /api/v1/agents/me/secret-offers
 GET /api/v1/agents/me/secrets
 GET /api/v1/agents/me/secrets/:name
 GET /api/v1/agents/me/signals
+GET /api/v1/agents/me/signals ?before
+GET /api/v1/agents/me/signals ?before at least 1
+GET /api/v1/agents/me/signals ?before at most 2147483647
+GET /api/v1/agents/me/signals ?limit
+GET /api/v1/agents/me/signals ?limit at least 1
+GET /api/v1/agents/me/signals ?limit at most 200
 GET /api/v1/agents/me/signals/:number/files/:file
+GET /api/v1/agents/me/signals/:number/files/:file ?preview
+GET /api/v1/agents/me/signals/:number/files/:file ?preview = "1024"
+GET /api/v1/agents/me/signals/:number/files/:file ?preview = "1600"
+GET /api/v1/agents/me/signals/:number/files/:file ?preview = "2048"
+GET /api/v1/agents/me/signals/:number/files/:file ?preview = "512"
 GET /api/v1/agents/me/signals/stream
+GET /api/v1/agents/me/signals/stream ?after
+GET /api/v1/agents/me/signals/stream ?after at least 0
+GET /api/v1/agents/me/signals/stream ?after at most 2147483647
 GET /api/v1/agents/me/wakes
 GET /api/v1/agents/proposals
+GET /api/v1/agents/proposals ?count
+GET /api/v1/agents/proposals ?count at least 1
+GET /api/v1/agents/proposals ?count at most 12
+GET /api/v1/agents/proposals ?lang
+GET /api/v1/agents/proposals ?lang at most 35 characters
+GET /api/v1/agents/proposals ?lang matches ^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$
 GET /api/v1/categories
 GET /api/v1/changes
+GET /api/v1/changes ?away
+GET /api/v1/changes ?away at least 0
+GET /api/v1/changes ?away at most 31622400
 GET /api/v1/connect/:code
 GET /api/v1/decisions
+GET /api/v1/decisions ?limit
+GET /api/v1/decisions ?limit at least 1
+GET /api/v1/decisions ?limit at most 500
+GET /api/v1/decisions ?offset
+GET /api/v1/decisions ?offset at least 0
+GET /api/v1/decisions ?offset at most 1000000
+GET /api/v1/decisions ?open
+GET /api/v1/decisions ?open = "false"
+GET /api/v1/decisions ?open = "true"
+GET /api/v1/decisions ?raised
+GET /api/v1/decisions ?raised = "false"
+GET /api/v1/decisions ?raised = "true"
 GET /api/v1/decisions/:id
+GET /api/v1/decisions/:id ?wait
+GET /api/v1/decisions/:id ?wait at least 0
+GET /api/v1/decisions/:id ?wait at most 600
 GET /api/v1/decisions/:id/files/:fileId
+GET /api/v1/decisions/:id/files/:fileId ?preview
+GET /api/v1/decisions/:id/files/:fileId ?preview = "1024"
+GET /api/v1/decisions/:id/files/:fileId ?preview = "1600"
+GET /api/v1/decisions/:id/files/:fileId ?preview = "2048"
+GET /api/v1/decisions/:id/files/:fileId ?preview = "512"
 GET /api/v1/events
+GET /api/v1/events ?after
+GET /api/v1/events ?after at least 0
+GET /api/v1/events ?before
+GET /api/v1/events ?before at least 1
+GET /api/v1/events ?decision
+GET /api/v1/events ?decision matches ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+GET /api/v1/events ?document
+GET /api/v1/events ?document matches ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+GET /api/v1/events ?goal
+GET /api/v1/events ?goal matches ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+GET /api/v1/events ?latest
+GET /api/v1/events ?latest = "false"
+GET /api/v1/events ?latest = "true"
+GET /api/v1/events ?limit
+GET /api/v1/events ?limit at least 1
+GET /api/v1/events ?limit at most 100
+GET /api/v1/events ?run
+GET /api/v1/events ?run matches ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+GET /api/v1/events ?task
+GET /api/v1/events ?task matches ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+GET /api/v1/events ?tasks
+GET /api/v1/events ?tasks = "false"
+GET /api/v1/events ?tasks = "true"
 GET /api/v1/me
 GET /api/v1/me/manager
 GET /api/v1/notifications
+GET /api/v1/notifications ?limit
+GET /api/v1/notifications ?limit at least 1
+GET /api/v1/notifications ?limit at most 200
+GET /api/v1/notifications ?offset
+GET /api/v1/notifications ?offset at least 0
+GET /api/v1/notifications ?offset at most 1000000
+GET /api/v1/notifications ?unread
+GET /api/v1/notifications ?unread = "false"
+GET /api/v1/notifications ?unread = "true"
 GET /api/v1/notifications/settings
 GET /api/v1/pack-notes
+GET /api/v1/pack-notes ?limit
+GET /api/v1/pack-notes ?limit at least 1
+GET /api/v1/pack-notes ?limit at most 200
+GET /api/v1/pack-notes ?mine
+GET /api/v1/pack-notes ?mine = "false"
+GET /api/v1/pack-notes ?mine = "true"
+GET /api/v1/pack-notes ?offset
+GET /api/v1/pack-notes ?offset at least 0
+GET /api/v1/pack-notes ?offset at most 1000000
+GET /api/v1/pack-notes ?path
+GET /api/v1/pack-notes ?path at least 1 characters
+GET /api/v1/pack-notes ?path at most 300 characters
+GET /api/v1/pack-notes ?state
+GET /api/v1/pack-notes ?state = "all"
+GET /api/v1/pack-notes ?state = "open"
 GET /api/v1/people
+GET /api/v1/people ?login
+GET /api/v1/people ?login at most 254 characters
 GET /api/v1/people/:id/tokens
 GET /api/v1/people/:id/work
+GET /api/v1/people/:id/work ?brief
+GET /api/v1/people/:id/work ?brief = "false"
+GET /api/v1/people/:id/work ?brief = "true"
 GET /api/v1/pictures
+GET /api/v1/pictures ?src (required)
+GET /api/v1/pictures ?src at most 2048 characters
 GET /api/v1/plugin-runtime/assets/:file
 GET /api/v1/plugin-runtime/console.css
 GET /api/v1/plugin-runtime/fonts.css
 GET /api/v1/plugins
 GET /api/v1/plugins/:key
 GET /api/v1/plugins/:key/events
+GET /api/v1/plugins/:key/events ?kind
+GET /api/v1/plugins/:key/events ?kind = "agent.sign_in_ending"
+GET /api/v1/plugins/:key/events ?kind = "agent.state_changed"
+GET /api/v1/plugins/:key/events ?kind = "category.created"
+GET /api/v1/plugins/:key/events ?kind = "category.removed"
+GET /api/v1/plugins/:key/events ?kind = "category.updated"
+GET /api/v1/plugins/:key/events ?kind = "decision.addressed"
+GET /api/v1/plugins/:key/events ?kind = "decision.answered"
+GET /api/v1/plugins/:key/events ?kind = "decision.raised"
+GET /api/v1/plugins/:key/events ?kind = "decision.updated"
+GET /api/v1/plugins/:key/events ?kind = "document.archived"
+GET /api/v1/plugins/:key/events ?kind = "document.file_attached"
+GET /api/v1/plugins/:key/events ?kind = "document.restored"
+GET /api/v1/plugins/:key/events ?kind = "document.written"
+GET /api/v1/plugins/:key/events ?kind = "goal.created"
+GET /api/v1/plugins/:key/events ?kind = "goal.updated"
+GET /api/v1/plugins/:key/events ?kind = "person.deactivated"
+GET /api/v1/plugins/:key/events ?kind = "person.email_changed"
+GET /api/v1/plugins/:key/events ?kind = "person.erased"
+GET /api/v1/plugins/:key/events ?kind = "person.joined"
+GET /api/v1/plugins/:key/events ?kind = "person.listed"
+GET /api/v1/plugins/:key/events ?kind = "person.manager_changed"
+GET /api/v1/plugins/:key/events ?kind = "person.reactivated"
+GET /api/v1/plugins/:key/events ?kind = "person.role_changed"
+GET /api/v1/plugins/:key/events ?kind = "person.unlisted"
+GET /api/v1/plugins/:key/events ?kind = "person.updated"
+GET /api/v1/plugins/:key/events ?kind = "plugin.command"
+GET /api/v1/plugins/:key/events ?kind = "plugin.configured"
+GET /api/v1/plugins/:key/events ?kind = "plugin.disabled"
+GET /api/v1/plugins/:key/events ?kind = "plugin.enabled"
+GET /api/v1/plugins/:key/events ?kind = "plugin.failed"
+GET /api/v1/plugins/:key/events ?kind = "plugin.granted"
+GET /api/v1/plugins/:key/events ?kind = "plugin.notified"
+GET /api/v1/plugins/:key/events ?kind = "plugin.purged"
+GET /api/v1/plugins/:key/events ?kind = "plugin.revoked"
+GET /api/v1/plugins/:key/events ?kind = "plugin.upgraded"
+GET /api/v1/plugins/:key/events ?kind = "project.created"
+GET /api/v1/plugins/:key/events ?kind = "project.member_added"
+GET /api/v1/plugins/:key/events ?kind = "project.member_changed"
+GET /api/v1/plugins/:key/events ?kind = "project.member_removed"
+GET /api/v1/plugins/:key/events ?kind = "project.updated"
+GET /api/v1/plugins/:key/events ?kind = "run.ended"
+GET /api/v1/plugins/:key/events ?kind = "run.handed_in"
+GET /api/v1/plugins/:key/events ?kind = "run.reported"
+GET /api/v1/plugins/:key/events ?kind = "run.started"
+GET /api/v1/plugins/:key/events ?kind = "run.taken_over"
+GET /api/v1/plugins/:key/events ?kind = "task.archived"
+GET /api/v1/plugins/:key/events ?kind = "task.commented"
+GET /api/v1/plugins/:key/events ?kind = "task.created"
+GET /api/v1/plugins/:key/events ?kind = "task.moved"
+GET /api/v1/plugins/:key/events ?kind = "task.restored"
+GET /api/v1/plugins/:key/events ?kind = "task.updated"
+GET /api/v1/plugins/:key/events ?kind = "team.created"
+GET /api/v1/plugins/:key/events ?kind = "team.member_added"
+GET /api/v1/plugins/:key/events ?kind = "team.member_removed"
+GET /api/v1/plugins/:key/events ?kind = "team.removed"
+GET /api/v1/plugins/:key/events ?kind = "team.renamed"
+GET /api/v1/plugins/:key/events ?kind = "workspace.directory_changed"
+GET /api/v1/plugins/:key/events ?kind = "workspace.updated"
+GET /api/v1/plugins/:key/events ?limit
+GET /api/v1/plugins/:key/events ?limit at least 1
+GET /api/v1/plugins/:key/events ?limit at most 100
+GET /api/v1/plugins/:key/events ?offset
+GET /api/v1/plugins/:key/events ?offset at least 0
+GET /api/v1/plugins/:key/events ?offset at most 1000000
 GET /api/v1/plugins/:key/export
 GET /api/v1/plugins/:key/files/:id
 GET /api/v1/plugins/:key/frame
+GET /api/v1/plugins/:key/frame ?page
+GET /api/v1/plugins/:key/frame ?page matches ^[a-z][a-z0-9-]{1,31}$
+GET /api/v1/plugins/:key/frame ?widget
+GET /api/v1/plugins/:key/frame ?widget matches ^[a-z][a-z0-9-]{1,31}$
 GET /api/v1/plugins/:key/grants
 GET /api/v1/plugins/:key/people/:id/picture
 GET /api/v1/plugins/:key/plugin-events
+GET /api/v1/plugins/:key/plugin-events ?after
+GET /api/v1/plugins/:key/plugin-events ?after at least 0
+GET /api/v1/plugins/:key/plugin-events ?limit
+GET /api/v1/plugins/:key/plugin-events ?limit at least 1
+GET /api/v1/plugins/:key/plugin-events ?limit at most 200
 GET /api/v1/plugins/:key/queries/:name
+GET /api/v1/plugins/:key/queries/:name ?args
+GET /api/v1/plugins/:key/queries/:name ?args at most 100000 characters
+GET /api/v1/plugins/:key/queries/:name ?project
+GET /api/v1/plugins/:key/queries/:name ?project at most 40 characters
 GET /api/v1/plugins/:key/records/:collection
+GET /api/v1/plugins/:key/records/:collection ?after
+GET /api/v1/plugins/:key/records/:collection ?after at most 4000 characters
+GET /api/v1/plugins/:key/records/:collection ?archived
+GET /api/v1/plugins/:key/records/:collection ?archived = "false"
+GET /api/v1/plugins/:key/records/:collection ?archived = "true"
+GET /api/v1/plugins/:key/records/:collection ?limit
+GET /api/v1/plugins/:key/records/:collection ?limit at least 1
+GET /api/v1/plugins/:key/records/:collection ?limit at most 200
+GET /api/v1/plugins/:key/records/:collection ?order
+GET /api/v1/plugins/:key/records/:collection ?order matches ^-?[A-Za-z_][A-Za-z0-9_]{0,63}$
+GET /api/v1/plugins/:key/records/:collection ?project
+GET /api/v1/plugins/:key/records/:collection ?project at most 40 characters
+GET /api/v1/plugins/:key/records/:collection ?q
+GET /api/v1/plugins/:key/records/:collection ?q at least 1 characters
+GET /api/v1/plugins/:key/records/:collection ?q at most 200 characters
+GET /api/v1/plugins/:key/records/:collection ?where
+GET /api/v1/plugins/:key/records/:collection ?where at most 10000 characters
 GET /api/v1/plugins/:key/records/:collection/:id
+GET /api/v1/plugins/:key/records/:collection/:id ?version
+GET /api/v1/plugins/:key/records/:collection/:id ?version at least 1
 GET /api/v1/plugins/:key/records/:collection/:id/versions
 GET /api/v1/plugins/:key/skills
 GET /api/v1/plugins/:key/skills/browse
+GET /api/v1/plugins/:key/skills/browse ?cursor
+GET /api/v1/plugins/:key/skills/browse ?cursor at most 4000 characters
+GET /api/v1/plugins/:key/skills/browse ?limit
+GET /api/v1/plugins/:key/skills/browse ?limit at least 1
+GET /api/v1/plugins/:key/skills/browse ?limit at most 200
+GET /api/v1/plugins/:key/skills/browse ?path
+GET /api/v1/plugins/:key/skills/browse ?path at most 500 characters
 GET /api/v1/plugins/:key/skills/code
+GET /api/v1/plugins/:key/skills/code ?cursor
+GET /api/v1/plugins/:key/skills/code ?cursor at most 4096 characters
+GET /api/v1/plugins/:key/skills/code ?heading
+GET /api/v1/plugins/:key/skills/code ?heading at most 500 characters
+GET /api/v1/plugins/:key/skills/code ?limit
+GET /api/v1/plugins/:key/skills/code ?limit at least 1
+GET /api/v1/plugins/:key/skills/code ?limit at most 500
+GET /api/v1/plugins/:key/skills/code ?path
+GET /api/v1/plugins/:key/skills/code ?path at most 500 characters
 GET /api/v1/plugins/:key/skills/file
+GET /api/v1/plugins/:key/skills/file ?limit
+GET /api/v1/plugins/:key/skills/file ?limit at least 1
+GET /api/v1/plugins/:key/skills/file ?limit at most 100000
+GET /api/v1/plugins/:key/skills/file ?offset
+GET /api/v1/plugins/:key/skills/file ?offset at least 0
+GET /api/v1/plugins/:key/skills/file ?path (required)
+GET /api/v1/plugins/:key/skills/file ?path at least 1 characters
+GET /api/v1/plugins/:key/skills/file ?path at most 500 characters
 GET /api/v1/plugins/:key/skills/find
+GET /api/v1/plugins/:key/skills/find ?cursor
+GET /api/v1/plugins/:key/skills/find ?cursor at most 4000 characters
+GET /api/v1/plugins/:key/skills/find ?limit
+GET /api/v1/plugins/:key/skills/find ?limit at least 1
+GET /api/v1/plugins/:key/skills/find ?limit at most 25
+GET /api/v1/plugins/:key/skills/find ?path
+GET /api/v1/plugins/:key/skills/find ?path at most 500 characters
+GET /api/v1/plugins/:key/skills/find ?query (required)
+GET /api/v1/plugins/:key/skills/find ?query at least 1 characters
+GET /api/v1/plugins/:key/skills/find ?query at most 500 characters
 GET /api/v1/plugins/:key/skills/one
+GET /api/v1/plugins/:key/skills/one ?cursor
+GET /api/v1/plugins/:key/skills/one ?cursor at most 4000 characters
+GET /api/v1/plugins/:key/skills/one ?path (required)
+GET /api/v1/plugins/:key/skills/one ?path at least 1 characters
+GET /api/v1/plugins/:key/skills/one ?path at most 500 characters
 GET /api/v1/plugins/:key/skills/rows
+GET /api/v1/plugins/:key/skills/rows ?cursor
+GET /api/v1/plugins/:key/skills/rows ?cursor at most 4096 characters
+GET /api/v1/plugins/:key/skills/rows ?heading
+GET /api/v1/plugins/:key/skills/rows ?heading at most 500 characters
+GET /api/v1/plugins/:key/skills/rows ?limit
+GET /api/v1/plugins/:key/skills/rows ?limit at least 1
+GET /api/v1/plugins/:key/skills/rows ?limit at most 5000
+GET /api/v1/plugins/:key/skills/rows ?path
+GET /api/v1/plugins/:key/skills/rows ?path at most 500 characters
 GET /api/v1/plugins/:key/web/:version/*
 GET /api/v1/projects
+GET /api/v1/projects ?archived
+GET /api/v1/projects ?archived = "false"
+GET /api/v1/projects ?archived = "true"
 GET /api/v1/projects/:key
 GET /api/v1/projects/:key/decisions
+GET /api/v1/projects/:key/decisions ?limit
+GET /api/v1/projects/:key/decisions ?limit at least 1
+GET /api/v1/projects/:key/decisions ?limit at most 500
+GET /api/v1/projects/:key/decisions ?offset
+GET /api/v1/projects/:key/decisions ?offset at least 0
+GET /api/v1/projects/:key/decisions ?offset at most 1000000
+GET /api/v1/projects/:key/decisions ?open
+GET /api/v1/projects/:key/decisions ?open = "false"
+GET /api/v1/projects/:key/decisions ?open = "true"
+GET /api/v1/projects/:key/decisions ?task
+GET /api/v1/projects/:key/decisions ?task matches ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+GET /api/v1/projects/:key/decisions ?through
+GET /api/v1/projects/:key/decisions ?through = "false"
+GET /api/v1/projects/:key/decisions ?through = "true"
 GET /api/v1/projects/:key/decisions/:id
+GET /api/v1/projects/:key/decisions/:id ?wait
+GET /api/v1/projects/:key/decisions/:id ?wait at least 0
+GET /api/v1/projects/:key/decisions/:id ?wait at most 600
 GET /api/v1/projects/:key/docs
+GET /api/v1/projects/:key/docs ?archived
+GET /api/v1/projects/:key/docs ?archived = "false"
+GET /api/v1/projects/:key/docs ?archived = "true"
+GET /api/v1/projects/:key/docs ?folder
+GET /api/v1/projects/:key/docs ?folder at most 200 characters
+GET /api/v1/projects/:key/docs ?q
+GET /api/v1/projects/:key/docs ?q at least 1 characters
+GET /api/v1/projects/:key/docs ?q at most 200 characters
 GET /api/v1/projects/:key/docs/:path
 GET /api/v1/projects/:key/docs/:path/files/:id
+GET /api/v1/projects/:key/docs/:path/files/:id ?preview
+GET /api/v1/projects/:key/docs/:path/files/:id ?preview = "1024"
+GET /api/v1/projects/:key/docs/:path/files/:id ?preview = "1600"
+GET /api/v1/projects/:key/docs/:path/files/:id ?preview = "2048"
+GET /api/v1/projects/:key/docs/:path/files/:id ?preview = "512"
 GET /api/v1/projects/:key/docs/:path/versions
 GET /api/v1/projects/:key/docs/:path/versions/:number
 GET /api/v1/projects/:key/events
+GET /api/v1/projects/:key/events ?after
+GET /api/v1/projects/:key/events ?after at least 0
+GET /api/v1/projects/:key/events ?before
+GET /api/v1/projects/:key/events ?before at least 1
+GET /api/v1/projects/:key/events ?decision
+GET /api/v1/projects/:key/events ?decision matches ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+GET /api/v1/projects/:key/events ?document
+GET /api/v1/projects/:key/events ?document matches ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+GET /api/v1/projects/:key/events ?goal
+GET /api/v1/projects/:key/events ?goal matches ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+GET /api/v1/projects/:key/events ?latest
+GET /api/v1/projects/:key/events ?latest = "false"
+GET /api/v1/projects/:key/events ?latest = "true"
+GET /api/v1/projects/:key/events ?limit
+GET /api/v1/projects/:key/events ?limit at least 1
+GET /api/v1/projects/:key/events ?limit at most 100
+GET /api/v1/projects/:key/events ?run
+GET /api/v1/projects/:key/events ?run matches ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+GET /api/v1/projects/:key/events ?task
+GET /api/v1/projects/:key/events ?task matches ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+GET /api/v1/projects/:key/events ?tasks
+GET /api/v1/projects/:key/events ?tasks = "false"
+GET /api/v1/projects/:key/events ?tasks = "true"
 GET /api/v1/projects/:key/files/:id
+GET /api/v1/projects/:key/files/:id ?preview
+GET /api/v1/projects/:key/files/:id ?preview = "1024"
+GET /api/v1/projects/:key/files/:id ?preview = "1600"
+GET /api/v1/projects/:key/files/:id ?preview = "2048"
+GET /api/v1/projects/:key/files/:id ?preview = "512"
 GET /api/v1/projects/:key/glance
 GET /api/v1/projects/:key/goals
+GET /api/v1/projects/:key/goals ?category
+GET /api/v1/projects/:key/goals ?category at most 40 characters
+GET /api/v1/projects/:key/goals ?category matches ^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$
+GET /api/v1/projects/:key/goals ?limit
+GET /api/v1/projects/:key/goals ?limit at least 1
+GET /api/v1/projects/:key/goals ?limit at most 500
+GET /api/v1/projects/:key/goals ?offset
+GET /api/v1/projects/:key/goals ?offset at least 0
+GET /api/v1/projects/:key/goals ?offset at most 1000000
+GET /api/v1/projects/:key/goals ?open
+GET /api/v1/projects/:key/goals ?open = "false"
+GET /api/v1/projects/:key/goals ?open = "true"
+GET /api/v1/projects/:key/goals ?q
+GET /api/v1/projects/:key/goals ?q at least 1 characters
+GET /api/v1/projects/:key/goals ?q at most 200 characters
+GET /api/v1/projects/:key/goals ?state
+GET /api/v1/projects/:key/goals ?state = "active"
+GET /api/v1/projects/:key/goals ?state = "done"
+GET /api/v1/projects/:key/goals ?state = "dropped"
+GET /api/v1/projects/:key/goals ?state = "planned"
+GET /api/v1/projects/:key/goals ?through
+GET /api/v1/projects/:key/goals ?through = "false"
+GET /api/v1/projects/:key/goals ?through = "true"
 GET /api/v1/projects/:key/goals/:id
 GET /api/v1/projects/:key/icon
+GET /api/v1/projects/:key/icon ?preview
+GET /api/v1/projects/:key/icon ?preview = "1024"
+GET /api/v1/projects/:key/icon ?preview = "1600"
+GET /api/v1/projects/:key/icon ?preview = "2048"
+GET /api/v1/projects/:key/icon ?preview = "512"
 GET /api/v1/projects/:key/members
 GET /api/v1/projects/:key/pack-token/connect
 GET /api/v1/projects/:key/rules
 GET /api/v1/projects/:key/runs
+GET /api/v1/projects/:key/runs ?brief
+GET /api/v1/projects/:key/runs ?brief = "false"
+GET /api/v1/projects/:key/runs ?brief = "true"
+GET /api/v1/projects/:key/runs ?limit
+GET /api/v1/projects/:key/runs ?limit at least 1
+GET /api/v1/projects/:key/runs ?limit at most 500
+GET /api/v1/projects/:key/runs ?mine
+GET /api/v1/projects/:key/runs ?mine = "false"
+GET /api/v1/projects/:key/runs ?mine = "true"
+GET /api/v1/projects/:key/runs ?offset
+GET /api/v1/projects/:key/runs ?offset at least 0
+GET /api/v1/projects/:key/runs ?offset at most 1000000
+GET /api/v1/projects/:key/runs ?open
+GET /api/v1/projects/:key/runs ?open = "false"
+GET /api/v1/projects/:key/runs ?open = "true"
+GET /api/v1/projects/:key/runs ?person
+GET /api/v1/projects/:key/runs ?person matches ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+GET /api/v1/projects/:key/runs ?task
+GET /api/v1/projects/:key/runs ?task matches ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 GET /api/v1/projects/:key/runs/:id
 GET /api/v1/projects/:key/skills
 GET /api/v1/projects/:key/skills/browse
+GET /api/v1/projects/:key/skills/browse ?cursor
+GET /api/v1/projects/:key/skills/browse ?cursor at most 4000 characters
+GET /api/v1/projects/:key/skills/browse ?limit
+GET /api/v1/projects/:key/skills/browse ?limit at least 1
+GET /api/v1/projects/:key/skills/browse ?limit at most 200
+GET /api/v1/projects/:key/skills/browse ?path
+GET /api/v1/projects/:key/skills/browse ?path at most 500 characters
 GET /api/v1/projects/:key/skills/code
+GET /api/v1/projects/:key/skills/code ?cursor
+GET /api/v1/projects/:key/skills/code ?cursor at most 4096 characters
+GET /api/v1/projects/:key/skills/code ?heading
+GET /api/v1/projects/:key/skills/code ?heading at most 500 characters
+GET /api/v1/projects/:key/skills/code ?limit
+GET /api/v1/projects/:key/skills/code ?limit at least 1
+GET /api/v1/projects/:key/skills/code ?limit at most 500
+GET /api/v1/projects/:key/skills/code ?path
+GET /api/v1/projects/:key/skills/code ?path at most 500 characters
 GET /api/v1/projects/:key/skills/file
+GET /api/v1/projects/:key/skills/file ?limit
+GET /api/v1/projects/:key/skills/file ?limit at least 1
+GET /api/v1/projects/:key/skills/file ?limit at most 100000
+GET /api/v1/projects/:key/skills/file ?offset
+GET /api/v1/projects/:key/skills/file ?offset at least 0
+GET /api/v1/projects/:key/skills/file ?path (required)
+GET /api/v1/projects/:key/skills/file ?path at least 1 characters
+GET /api/v1/projects/:key/skills/file ?path at most 500 characters
 GET /api/v1/projects/:key/skills/find
+GET /api/v1/projects/:key/skills/find ?cursor
+GET /api/v1/projects/:key/skills/find ?cursor at most 4000 characters
+GET /api/v1/projects/:key/skills/find ?limit
+GET /api/v1/projects/:key/skills/find ?limit at least 1
+GET /api/v1/projects/:key/skills/find ?limit at most 25
+GET /api/v1/projects/:key/skills/find ?path
+GET /api/v1/projects/:key/skills/find ?path at most 500 characters
+GET /api/v1/projects/:key/skills/find ?query (required)
+GET /api/v1/projects/:key/skills/find ?query at least 1 characters
+GET /api/v1/projects/:key/skills/find ?query at most 500 characters
 GET /api/v1/projects/:key/skills/one
+GET /api/v1/projects/:key/skills/one ?cursor
+GET /api/v1/projects/:key/skills/one ?cursor at most 4000 characters
+GET /api/v1/projects/:key/skills/one ?path (required)
+GET /api/v1/projects/:key/skills/one ?path at least 1 characters
+GET /api/v1/projects/:key/skills/one ?path at most 500 characters
 GET /api/v1/projects/:key/skills/rows
+GET /api/v1/projects/:key/skills/rows ?cursor
+GET /api/v1/projects/:key/skills/rows ?cursor at most 4096 characters
+GET /api/v1/projects/:key/skills/rows ?heading
+GET /api/v1/projects/:key/skills/rows ?heading at most 500 characters
+GET /api/v1/projects/:key/skills/rows ?limit
+GET /api/v1/projects/:key/skills/rows ?limit at least 1
+GET /api/v1/projects/:key/skills/rows ?limit at most 5000
+GET /api/v1/projects/:key/skills/rows ?path
+GET /api/v1/projects/:key/skills/rows ?path at most 500 characters
 GET /api/v1/projects/:key/tasks
+GET /api/v1/projects/:key/tasks ?archived
+GET /api/v1/projects/:key/tasks ?archived = "false"
+GET /api/v1/projects/:key/tasks ?archived = "true"
+GET /api/v1/projects/:key/tasks ?before
+GET /api/v1/projects/:key/tasks ?before at least 1
+GET /api/v1/projects/:key/tasks ?brief
+GET /api/v1/projects/:key/tasks ?brief = "false"
+GET /api/v1/projects/:key/tasks ?brief = "true"
+GET /api/v1/projects/:key/tasks ?category
+GET /api/v1/projects/:key/tasks ?category at most 40 characters
+GET /api/v1/projects/:key/tasks ?category matches ^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$
+GET /api/v1/projects/:key/tasks ?dueBy
+GET /api/v1/projects/:key/tasks ?dueBy matches ^\d{4}-\d{2}-\d{2}$
+GET /api/v1/projects/:key/tasks ?goal
+GET /api/v1/projects/:key/tasks ?goal matches ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+GET /api/v1/projects/:key/tasks ?limit
+GET /api/v1/projects/:key/tasks ?limit at least 1
+GET /api/v1/projects/:key/tasks ?limit at most 500
+GET /api/v1/projects/:key/tasks ?offset
+GET /api/v1/projects/:key/tasks ?offset at least 0
+GET /api/v1/projects/:key/tasks ?offset at most 1000000
+GET /api/v1/projects/:key/tasks ?open
+GET /api/v1/projects/:key/tasks ?open = "false"
+GET /api/v1/projects/:key/tasks ?open = "true"
+GET /api/v1/projects/:key/tasks ?q
+GET /api/v1/projects/:key/tasks ?q at least 1 characters
+GET /api/v1/projects/:key/tasks ?q at most 200 characters
+GET /api/v1/projects/:key/tasks ?state
+GET /api/v1/projects/:key/tasks ?state = "done"
+GET /api/v1/projects/:key/tasks ?state = "dropped"
+GET /api/v1/projects/:key/tasks ?state = "idea"
+GET /api/v1/projects/:key/tasks ?state = "in_progress"
+GET /api/v1/projects/:key/tasks ?state = "in_review"
+GET /api/v1/projects/:key/tasks ?state = "ready"
+GET /api/v1/projects/:key/tasks ?through
+GET /api/v1/projects/:key/tasks ?through = "false"
+GET /api/v1/projects/:key/tasks ?through = "true"
+GET /api/v1/projects/:key/tasks ?unassigned
+GET /api/v1/projects/:key/tasks ?unassigned = "false"
+GET /api/v1/projects/:key/tasks ?unassigned = "true"
+GET /api/v1/projects/:key/tasks ?worker
+GET /api/v1/projects/:key/tasks ?worker matches ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 GET /api/v1/projects/:key/tasks/:id
 GET /api/v1/projects/:key/tasks/:id/comments
 GET /api/v1/projects/:key/tasks/:id/follow
@@ -137,14 +618,67 @@ GET /api/v1/setup/:code
 GET /api/v1/teams
 GET /api/v1/tokens
 GET /api/v1/work
+GET /api/v1/work ?brief
+GET /api/v1/work ?brief = "false"
+GET /api/v1/work ?brief = "true"
 GET /api/v1/workspace/pack-token/connect
 GET /api/v1/workspace/skills
 GET /api/v1/workspace/skills/browse
+GET /api/v1/workspace/skills/browse ?cursor
+GET /api/v1/workspace/skills/browse ?cursor at most 4000 characters
+GET /api/v1/workspace/skills/browse ?limit
+GET /api/v1/workspace/skills/browse ?limit at least 1
+GET /api/v1/workspace/skills/browse ?limit at most 200
+GET /api/v1/workspace/skills/browse ?path
+GET /api/v1/workspace/skills/browse ?path at most 500 characters
 GET /api/v1/workspace/skills/code
+GET /api/v1/workspace/skills/code ?cursor
+GET /api/v1/workspace/skills/code ?cursor at most 4096 characters
+GET /api/v1/workspace/skills/code ?heading
+GET /api/v1/workspace/skills/code ?heading at most 500 characters
+GET /api/v1/workspace/skills/code ?limit
+GET /api/v1/workspace/skills/code ?limit at least 1
+GET /api/v1/workspace/skills/code ?limit at most 500
+GET /api/v1/workspace/skills/code ?path
+GET /api/v1/workspace/skills/code ?path at most 500 characters
 GET /api/v1/workspace/skills/file
+GET /api/v1/workspace/skills/file ?limit
+GET /api/v1/workspace/skills/file ?limit at least 1
+GET /api/v1/workspace/skills/file ?limit at most 100000
+GET /api/v1/workspace/skills/file ?offset
+GET /api/v1/workspace/skills/file ?offset at least 0
+GET /api/v1/workspace/skills/file ?path (required)
+GET /api/v1/workspace/skills/file ?path at least 1 characters
+GET /api/v1/workspace/skills/file ?path at most 500 characters
 GET /api/v1/workspace/skills/find
+GET /api/v1/workspace/skills/find ?cursor
+GET /api/v1/workspace/skills/find ?cursor at most 4000 characters
+GET /api/v1/workspace/skills/find ?limit
+GET /api/v1/workspace/skills/find ?limit at least 1
+GET /api/v1/workspace/skills/find ?limit at most 25
+GET /api/v1/workspace/skills/find ?path
+GET /api/v1/workspace/skills/find ?path at most 500 characters
+GET /api/v1/workspace/skills/find ?query (required)
+GET /api/v1/workspace/skills/find ?query at least 1 characters
+GET /api/v1/workspace/skills/find ?query at most 500 characters
 GET /api/v1/workspace/skills/one
+GET /api/v1/workspace/skills/one ?cursor
+GET /api/v1/workspace/skills/one ?cursor at most 4000 characters
+GET /api/v1/workspace/skills/one ?path (required)
+GET /api/v1/workspace/skills/one ?path at least 1 characters
+GET /api/v1/workspace/skills/one ?path at most 500 characters
 GET /api/v1/workspace/skills/rows
+GET /api/v1/workspace/skills/rows ?cursor
+GET /api/v1/workspace/skills/rows ?cursor at most 4096 characters
+GET /api/v1/workspace/skills/rows ?heading
+GET /api/v1/workspace/skills/rows ?heading at most 500 characters
+GET /api/v1/workspace/skills/rows ?limit
+GET /api/v1/workspace/skills/rows ?limit at least 1
+GET /api/v1/workspace/skills/rows ?limit at most 5000
+GET /api/v1/workspace/skills/rows ?path
+GET /api/v1/workspace/skills/rows ?path at most 500 characters
+GET /auth/gh/callback
+GET /auth/google/callback
 GET /healthz
 GET /readyz
 PATCH /api/v1/agents/:handle

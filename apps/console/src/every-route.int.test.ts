@@ -1,17 +1,22 @@
+import { readdir, readFile } from "node:fs/promises";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 import {
   AUTH_ROUTES,
   MAX_FILE_BYTES,
   PERSON_HEADER,
+  PROVIDER_KEYS,
   pluginPath,
   projectPath,
   REST_ROUTES,
 } from "@skillcdn/console/api";
 import { beforeAll, describe, expect, it } from "vitest";
+import * as z from "zod";
+import { declaredBy } from "./http/query.js";
 import { apiOf, errorOf, fromPages } from "./testing/api.js";
 import { pluginsOn } from "./testing/plugin-console.js";
 import { VAULT_PLUGIN_DIR } from "./testing/plugins.js";
-import { expectRecorded } from "./testing/surface.js";
+import { expectRecorded, limitsOf } from "./testing/surface.js";
 
 // What holds on every route of the API that changes something, asked of the routes as they are
 // registered: a body larger than the route can hold is refused before it is read, and a request
@@ -103,26 +108,74 @@ const pathOf = (path: string) =>
     .replace(/:\w+(?:\{[^}]*\})?/g, "none");
 
 describe("the surface of the API", () => {
+  it("reads of a query what the route declares, and nothing beside it", async () => {
+    // Read with the names a route declares (`http/query.ts`), which the record prints; a schema
+    // the route did not declare is refused when it is read. What reads one past that: signing
+    // in, with where to lead back to and what a provider sends a person back with, in both of
+    // its places; and a plugin's own endpoint, which is handed the query whole.
+    const folder = fileURLToPath(new URL("./http/", import.meta.url));
+    const past: Record<string, number> = {};
+    for (const name of (await readdir(folder, { recursive: true })).sort()) {
+      if (name.endsWith(".ts") && !name.endsWith(".test.ts")) {
+        const text = await readFile(`${folder}${name}`, "utf8");
+        const reads = [...text.matchAll(/\.req\.quer(?:y|ies)\(|searchParams/g)].length;
+        if (reads > 0) {
+          past[name] = reads;
+        }
+      }
+    }
+    expect(past).toEqual({
+      "auth.ts": 4,
+      "directory-rest.ts": 1,
+      "plugins-rest.ts": 1,
+      "query.ts": 1,
+    });
+  });
+
   it("answers at the routes that are recorded, by method and path", async () => {
     // What a program and the image's keeper go by: the API, and the two probes. What stands
     // before the routes (`*`, `/api/*`) is none of them; a route for every method is a
     // plugin's endpoint, said as ANY.
-    const routes = new Set(
-      h.app.routes
-        .filter(({ path }) => path.startsWith("/api/v1/") || PROBES.includes(path))
-        .map(({ method, path }) => `${method === "ALL" ? "ANY" : method} ${path}`),
-    );
+    const routes = new Set<string>();
+    const parameters = new Set<string>();
+    for (const { method, path, handler } of h.app.routes) {
+      if (!path.startsWith("/api/v1/") && !PROBES.includes(path)) {
+        continue;
+      }
+      const route = `${method === "ALL" ? "ANY" : method} ${path}`;
+      routes.add(route);
+      const declared = declaredBy(handler);
+      for (const [name, schema] of Object.entries(declared?.shape ?? {})) {
+        const parameter = `${route} ?${name}`;
+        parameters.add(schema.safeParse(undefined).success ? parameter : `${parameter} (required)`);
+        const said = z.toJSONSchema(schema, { io: "input", unrepresentable: "any" });
+        for (const line of limitsOf(parameter, said)) {
+          parameters.add(line);
+        }
+      }
+    }
+    // Where a provider sends a person back to, which an operator registered there.
+    for (const provider of PROVIDER_KEYS) {
+      const back = AUTH_ROUTES.callback(provider);
+      const registered = back.replace(`/${provider}/`, "/:provider/");
+      if (h.app.routes.some(({ method, path }) => method === "GET" && path === registered)) {
+        routes.add(`GET ${back}`);
+      }
+    }
     // Fewer, and the routes are not read as they are registered.
     expect(routes.size).toBeGreaterThan(200);
+    expect(parameters.size).toBeGreaterThan(150);
     await expectRecorded(
       "routes",
       [
-        "The routes of the REST API and the image's two probes as the app registers them",
-        "(src/http): each by its method and its path, a segment that stands for a name behind a",
-        "colon. What a route takes and answers is held by the snapshot of the schemas",
-        "(scripts/rest-schemas.snapshot.json), and is not written here a second time.",
+        "The routes of the REST API, the image's two probes and the addresses an operator",
+        "registers at the provider people sign in with, as the app registers them (src/http):",
+        "each by its method and its path, a segment that stands for a name behind a colon, and",
+        "what it reads of its query behind a question mark, with the words and the bounds of",
+        "each. What a route takes as a body and what it answers is held by the snapshot of the",
+        "schemas (scripts/rest-schemas.snapshot.json), and is not written here a second time.",
       ],
-      [...routes].sort(),
+      [...routes, ...parameters].sort(),
     );
   });
 });

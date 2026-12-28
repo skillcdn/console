@@ -130,9 +130,8 @@ export class Membership {
   }
 }
 
-/** Why a request that names somebody the console knows is answered as nobody's, and with which status. */
+/** Why a request that names somebody the console knows is answered as nobody's. */
 export interface AccessRefusal {
-  readonly status: 401 | 403;
   readonly code: "auth.another_person" | "auth.deactivated" | "auth.not_admitted";
   readonly message: string;
 }
@@ -146,13 +145,11 @@ export interface AccessRefusal {
 export function refusalOf(person: PersonRecord): AccessRefusal {
   return person.status === "deactivated"
     ? {
-        status: 403,
         code: "auth.deactivated",
         message:
           "The person this token acts as is deactivated. The token is kept, and works again when they are taken back in.",
       }
     : {
-        status: 403,
         code: "auth.not_admitted",
         message:
           "The person this token acts as is no longer let in: what let them in, the domain or the organization, is no longer named here. The token is kept, and works again when they are back in.",

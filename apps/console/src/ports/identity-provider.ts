@@ -20,7 +20,7 @@ export interface ProviderAccount {
 export type ProviderErrorKind = "unauthorized" | "rate_limited" | "transient" | "invalid";
 
 /** The provider did not answer as asked. `kind` says what to do about it; `message` is for logs. */
-export class ProviderError extends DomainError {
+export class ProviderError extends DomainError<string> {
   readonly kind: ProviderErrorKind;
 
   constructor(kind: ProviderErrorKind, message: string, options?: { readonly cause?: unknown }) {

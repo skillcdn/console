@@ -1,7 +1,9 @@
 import { AUTH_ROUTES, REST_ROUTES } from "@skillcdn/console/api";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
+import { errorBody } from "../http/app.js";
 import type { ClientAddressResolver } from "../http/client-address.js";
 import { peerAddressOf } from "../http/request-context.js";
+import { type RefusalCode, statusOf } from "../refusals.js";
 import { normalizeHost } from "./host.js";
 import { type Units, WorkspaceUnserved } from "./units.js";
 
@@ -94,9 +96,12 @@ function answer(status: number, body: unknown, headers: Record<string, string> =
   });
 }
 
+/** A refusal in the API's form, with the status its code has. */
+const refused = (code: RefusalCode, message: string, headers?: Record<string, string>): Response =>
+  answer(statusOf(code), errorBody(code, message), headers);
+
 /** What every name that is no workspace's is answered, in the words the API has for a path with nothing at it. */
-const nothingHere = (): Response =>
-  answer(404, { error: { code: "not_found", message: "There is nothing at this path." } });
+const nothingHere = (): Response => refused("not_found", "There is nothing at this path.");
 
 /** What tells the connection a request came on that its answer has ended, where there is one. */
 function whenEnded(env: unknown, ended: () => void): boolean {
@@ -172,27 +177,17 @@ export function createFront(options: FrontOptions): Front {
         return nothingHere();
       }
       if (row.state === "suspended" && refusedWhileSuspended(request.method, path)) {
-        return answer(403, {
-          error: {
-            code: "workspace.suspended",
-            message:
-              "This workspace is suspended: it can be read, and nothing in it can be changed.",
-          },
-        });
+        return refused(
+          "workspace.suspended",
+          "This workspace is suspended: it can be read, and nothing in it can be changed.",
+        );
       }
       entered = await units.enter(row);
     } catch (error) {
       if (error instanceof WorkspaceUnserved) {
-        return answer(
-          503,
-          {
-            error: {
-              code: error.code,
-              message: "This workspace cannot be reached for now. Try again shortly.",
-            },
-          },
-          { "retry-after": String(error.retryAfterSeconds) },
-        );
+        return refused(error.code, "This workspace cannot be reached for now. Try again shortly.", {
+          "retry-after": String(error.retryAfterSeconds),
+        });
       }
       throw error;
     }

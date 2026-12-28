@@ -32,6 +32,7 @@ import {
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
+import * as z from "zod";
 import {
   administers,
   sealsTranscriptOf,
@@ -64,12 +65,14 @@ import { keptBytesOf, UnreadablePictureError } from "../picture-bytes.js";
 import { type BlobStore, BlobStoreError } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
 import type { Previews } from "../previews/previews.js";
+import { type RefusalCode, statusOf } from "../refusals.js";
 import { createAgentGuards } from "./agent-guards.js";
 import { errorBody } from "./app.js";
 import type { Access } from "./auth.js";
 import { imageTypeOf, type KeptPictureType, pictureResponse } from "./kept-pictures.js";
 import type { LiveFeed } from "./live-feed.js";
-import { previewAsked, previewResponse, readOnce } from "./preview-response.js";
+import { previewAsked, previewQuery, previewResponse, readOnce } from "./preview-response.js";
+import { askedOf, takes } from "./query.js";
 import { type Quotas, tooManyStreams } from "./quotas.js";
 import type { AppEnv } from "./request-context.js";
 import { restPerson } from "./rest-shapes.js";
@@ -94,23 +97,34 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** The largest number an event has: what the column that keeps it takes. */
 const MAX_NUMBER = 2_147_483_647;
 
+/** A moment as a query names one: whatever the runtime reads as a date. */
+const moment = z.string().refine((value) => !Number.isNaN(new Date(value).getTime()));
+const sessionsQuery = z.object({
+  before: moment.optional(),
+  limit: z.coerce.number().int().min(1).max(MAX_SESSIONS_PAGE_LIMIT).default(SESSIONS_PAGE_LIMIT),
+});
+const turnsQuery = z.object({
+  since: moment.optional(),
+  before: moment.optional(),
+  limit: z.coerce.number().int().min(1).max(MAX_TURNS_PAGE_LIMIT).default(TURNS_PAGE_LIMIT),
+});
+/** From after which event a session is read; the number of one, or 0 for its beginning. */
+const after = z.coerce.number().int().min(0).max(MAX_NUMBER).default(0);
+const transcriptStreamQuery = z.object({ after });
+const transcriptQuery = z.object({
+  after,
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_TRANSCRIPT_PAGE_LIMIT)
+    .default(TRANSCRIPT_PAGE_LIMIT),
+});
+
 const PICTURE_TYPES: ReadonlySet<string> = new Set(TRANSCRIPT_PICTURE_TYPES);
 
-/** How the API answers each thing that is wrong with what was asked of a transcript. */
-const STATUS = {
-  "transcript.session_not_found": 404,
-  "transcript.event_not_found": 404,
-  "transcript.session_over": 409,
-  "transcript.gap": 409,
-  "transcript.away": 409,
-  "transcript.out_of_order": 400,
-  "transcript.unknown_file": 400,
-  "transcript.too_fast": 429,
-  "transcript.too_many": 429,
-  "transcript.too_many_sessions": 429,
-} as const;
-
-const WORDS: Record<keyof typeof STATUS, string> = {
+/** What the API says of each thing that is wrong with what was asked of a transcript. */
+const WORDS = {
   "transcript.session_not_found": "The session was not found.",
   "transcript.event_not_found": "The event was not found.",
   "transcript.session_over": "The session is over: nothing more is added to it.",
@@ -123,7 +137,7 @@ const WORDS: Record<keyof typeof STATUS, string> = {
     "The session took as many events within the hour as one may. What is sent again later is taken.",
   "transcript.too_many_sessions":
     "The account began as many sessions within the hour as it may. Begin one later.",
-};
+} as const satisfies Partial<Record<RefusalCode, string>>;
 
 /**
  * What of a session its reader reads through the console now (ADR-0230): its events after
@@ -218,13 +232,13 @@ export function registerAgentTranscriptRest(
   /** What went wrong, as the API says it; anything that is neither the transcript's own nor the store's is thrown on. */
   const failure = (c: Context<AppEnv>, error: unknown): Response => {
     if (error instanceof TranscriptError) {
-      const code = error.code as keyof typeof STATUS;
+      const code = error.code as keyof typeof WORDS;
       const next = error.expected === undefined ? "" : ` The next is ${error.expected}.`;
       // An hour's bound says when the hour has room again.
       if (error.retryAfter !== undefined) {
         c.header("retry-after", String(error.retryAfter));
       }
-      return c.json(errorBody(code, `${WORDS[code]}${next}`), STATUS[code]);
+      return c.json(errorBody(code, `${WORDS[code]}${next}`), statusOf(code));
     }
     if (error instanceof BlobStoreError) {
       // The store is the deployment's to fix, and the log says what it refused; what was asked
@@ -434,7 +448,7 @@ export function registerAgentTranscriptRest(
       return c.json(restFile(kept), 201);
     } catch (error) {
       if (error instanceof UnreadablePictureError) {
-        return c.json(errorBody(error.code, error.message), 400);
+        return c.json(errorBody(error.code, error.message), statusOf(error.code));
       }
       return failure(c, error);
     }
@@ -478,27 +492,20 @@ export function registerAgentTranscriptRest(
   });
 
   // The account's sessions, the newest first, for its supervisors and for the account.
-  app.get(THEIRS, async (c) => {
+  app.get(THEIRS, takes(sessionsQuery), async (c) => {
     const found = await reading(c);
     if (found instanceof Response) {
       return found;
     }
-    const before = c.req.query("before");
-    const limit = c.req.query("limit");
-    const page = {
-      before: before === undefined ? undefined : new Date(before),
-      limit: limit === undefined ? SESSIONS_PAGE_LIMIT : (wholeOf(limit, 1) ?? 0),
-    };
-    if (
-      (page.before !== undefined && Number.isNaN(page.before.getTime())) ||
-      page.limit < 1 ||
-      page.limit > MAX_SESSIONS_PAGE_LIMIT
-    ) {
+    const query = askedOf(c, sessionsQuery);
+    if (!query.success) {
       return invalid(
         c,
         `before: the moment a session began; limit: from 1 to ${MAX_SESSIONS_PAGE_LIMIT}.`,
       );
     }
+    const { before, limit } = query.data;
+    const page = { before: before === undefined ? undefined : new Date(before), limit };
     const [listed, attached] = await Promise.all([
       listSessions(database, found.agent.id, page),
       attachedMonths(database),
@@ -525,32 +532,26 @@ export function registerAgentTranscriptRest(
   // its supervisors and for the account, the turns begun from as far back as the asker reads
   // its events on (ADR-0230), and its conversation as it stands: since when it is counted and
   // what the last turn the product counted cost, in tokens (ADR-0265).
-  app.get(`${REST_ROUTES.agents}/:handle/turns`, async (c) => {
+  app.get(`${REST_ROUTES.agents}/:handle/turns`, takes(turnsQuery), async (c) => {
     const found = await reading(c);
     if (found instanceof Response) {
       return found;
     }
-    const since = c.req.query("since");
-    const before = c.req.query("before");
-    const limit = c.req.query("limit");
-    const now = clock.now();
-    const reach = transcriptReadFrom(found.caller.person, now);
-    const page = {
-      since: since === undefined ? reach : new Date(since),
-      before: before === undefined ? undefined : new Date(before),
-      limit: limit === undefined ? TURNS_PAGE_LIMIT : (wholeOf(limit, 1) ?? 0),
-    };
-    if (
-      Number.isNaN(page.since.getTime()) ||
-      (page.before !== undefined && Number.isNaN(page.before.getTime())) ||
-      page.limit < 1 ||
-      page.limit > MAX_TURNS_PAGE_LIMIT
-    ) {
+    const query = askedOf(c, turnsQuery);
+    if (!query.success) {
       return invalid(
         c,
         `since and before: moments a turn began after and before; limit: from 1 to ${MAX_TURNS_PAGE_LIMIT}.`,
       );
     }
+    const { since, before, limit } = query.data;
+    const now = clock.now();
+    const reach = transcriptReadFrom(found.caller.person, now);
+    const page = {
+      since: since === undefined ? reach : new Date(since),
+      before: before === undefined ? undefined : new Date(before),
+      limit,
+    };
     const from = new Date(Math.max(page.since.getTime(), reach.getTime()));
     const read = await readAccountTurns(database, found.agent.id, {
       ...page,
@@ -628,18 +629,13 @@ export function registerAgentTranscriptRest(
   // The events of a session after a number, in order, a page at a time. Of a session whose
   // month is put away there are none to read, and the session says so; nor of those older than
   // its reader reads (ADR-0230), which the session says too.
-  app.get(`${THEIRS}/:id/events`, async (c) => {
+  app.get(`${THEIRS}/:id/events`, takes(transcriptQuery), async (c) => {
     const found = await sessionOf(c);
     if (found instanceof Response) {
       return found;
     }
-    const after = c.req.query("after");
-    const limit = c.req.query("limit");
-    const page = {
-      after: after === undefined ? 0 : wholeOf(after, 0),
-      limit: limit === undefined ? TRANSCRIPT_PAGE_LIMIT : (wholeOf(limit, 1) ?? 0),
-    };
-    if (page.after === undefined || page.limit < 1 || page.limit > MAX_TRANSCRIPT_PAGE_LIMIT) {
+    const query = askedOf(c, transcriptQuery);
+    if (!query.success) {
       return invalid(
         c,
         `after: the number of an event, or 0; limit: from 1 to ${MAX_TRANSCRIPT_PAGE_LIMIT}.`,
@@ -649,8 +645,8 @@ export function registerAgentTranscriptRest(
     const listed = await listSessionEvents(
       database,
       found.session,
-      Math.max(page.after, upTo),
-      page.limit,
+      Math.max(query.data.after, upTo),
+      query.data.limit,
     );
     const body: RestTranscriptEvents = {
       items: listed.items.map(restTranscriptEvent),
@@ -661,15 +657,16 @@ export function registerAgentTranscriptRest(
 
   // The same as they happen: each `event` with an event as its data and its number as its id,
   // and an `end` with the session once it is over and everything of it was sent.
-  app.get(`${THEIRS}/:id/events/stream`, async (c) => {
+  app.get(`${THEIRS}/:id/events/stream`, takes(transcriptStreamQuery), async (c) => {
     const found = await sessionOf(c);
     if (found instanceof Response) {
       return found;
     }
-    const asked = wholeOf(c.req.query("after") ?? "0", 0);
-    if (asked === undefined) {
+    const query = askedOf(c, transcriptStreamQuery);
+    if (!query.success) {
       return invalid(c, "after: the number of an event, or 0.");
     }
+    const asked = query.data.after;
     const lastSeen = wholeOf(c.req.header("last-event-id"), 0);
     // From after what is older than the reader reads (ADR-0230): what is appended later is new.
     const { upTo } = await readingOf(found.session, found.reader, clock.now());
@@ -787,7 +784,7 @@ export function registerAgentTranscriptRest(
 
   // A picture of a session, shown in place: one of the kinds a transcript keeps, never sniffed
   // and never run.
-  app.get(`${THEIRS}/:id/files/:file`, async (c) => {
+  app.get(`${THEIRS}/:id/files/:file`, takes(previewQuery), async (c) => {
     const found = await sessionOf(c);
     if (found instanceof Response) {
       return found;

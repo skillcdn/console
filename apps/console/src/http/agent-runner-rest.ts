@@ -41,6 +41,7 @@ import { redactorOf } from "@skillcdn/console/runner";
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
+import * as z from "zod";
 import { signalsReadFrom } from "../auth/policy.js";
 import type { Secrets } from "../auth/secrets.js";
 import type { Database } from "../db/client.js";
@@ -88,6 +89,7 @@ import type { Plugins } from "../plugins/registry.js";
 import type { BlobStore } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
 import type { Previews } from "../previews/previews.js";
+import { statusOf } from "../refusals.js";
 import { createAgentGuards } from "./agent-guards.js";
 import { reportWithheld } from "./agent-report.js";
 import { errorBody } from "./app.js";
@@ -99,7 +101,8 @@ import {
   pictureResponse,
 } from "./kept-pictures.js";
 import type { LiveFeed } from "./live-feed.js";
-import { previewAsked, previewResponse, readOnce } from "./preview-response.js";
+import { previewAsked, previewQuery, previewResponse, readOnce } from "./preview-response.js";
+import { askedOf, takes } from "./query.js";
 import { type Quotas, tooManyStreams } from "./quotas.js";
 import type { AppEnv } from "./request-context.js";
 import { restPerson } from "./rest-shapes.js";
@@ -144,7 +147,15 @@ const REPORTS_PAGE = 20;
 const STREAM_PAGE = 100;
 /** The largest number a signal has: what the column that keeps it takes. */
 const MAX_NUMBER = 2_147_483_647;
-/** A number of a record as a query or a path names one: whole, and no larger than any is. */
+/** A page of a record of signals. A number past what any signal has is no number of one: refused here, not by the database. */
+const signalsQuery = z.object({
+  before: z.coerce.number().int().min(1).max(MAX_NUMBER).optional(),
+  limit: z.coerce.number().int().min(1).max(MAX_SIGNALS_PAGE_LIMIT).default(SIGNALS_PAGE_LIMIT),
+});
+const signalStreamQuery = z.object({
+  after: z.coerce.number().int().min(0).max(MAX_NUMBER).default(0),
+});
+/** A number of a record as a path or a header names one: whole, and no larger than any is. */
 const numberOf = (value: string | undefined): number | undefined => {
   const number = Number(value);
   return value !== undefined && /^[0-9]+$/.test(value) && number <= MAX_NUMBER ? number : undefined;
@@ -243,18 +254,8 @@ export function registerAgentRunnerRest(
   const pageOf = (
     c: Context<AppEnv>,
   ): { readonly before: number | undefined; readonly limit: number } | undefined => {
-    const before = c.req.query("before");
-    const limit = c.req.query("limit");
-    // A number past what any signal has is no number of one: refused here, not by the database.
-    const page = {
-      before: before === undefined ? undefined : (numberOf(before) ?? 0),
-      limit: limit === undefined ? SIGNALS_PAGE_LIMIT : (numberOf(limit) ?? 0),
-    };
-    return (page.before !== undefined && page.before < 1) ||
-      page.limit < 1 ||
-      page.limit > MAX_SIGNALS_PAGE_LIMIT
-      ? undefined
-      : page;
+    const query = askedOf(c, signalsQuery);
+    return query.success ? { before: query.data.before, limit: query.data.limit } : undefined;
   };
   /**
    * A page of an account's record, with how far the record is delivered (ADR-0131): the number
@@ -399,16 +400,17 @@ export function registerAgentRunnerRest(
   });
 
   // The runner's stream of signals, from the number after `after` on, in order.
-  app.get(`${OWN}/signals/stream`, async (c) => {
+  app.get(`${OWN}/signals/stream`, takes(signalStreamQuery), async (c) => {
     const caller = await running(c);
     if (caller instanceof Response) {
       return caller;
     }
-    const asked = numberOf(c.req.query("after") ?? "0");
+    const query = askedOf(c, signalStreamQuery);
     const lastSeen = numberOf(c.req.header("last-event-id"));
-    if (asked === undefined) {
+    if (!query.success) {
       return invalid(c, "after: the number of a signal, or 0.");
     }
+    const asked = query.data.after;
     let cursor = lastSeen !== undefined && lastSeen > asked ? lastSeen : asked;
     const accountId = caller.person.id;
     // Counted with the streams the account holds, as a stream of the feed is: a runner holds one.
@@ -665,7 +667,7 @@ export function registerAgentRunnerRest(
   });
 
   // The account's own record of what it was told.
-  app.get(`${OWN}/signals`, async (c) => {
+  app.get(`${OWN}/signals`, takes(signalsQuery), async (c) => {
     const caller = await own(c);
     if (caller instanceof Response) {
       return caller;
@@ -913,7 +915,7 @@ export function registerAgentRunnerRest(
         bytes = keptBytesOf(new Uint8Array(await part.arrayBuffer()));
       } catch (error) {
         if (error instanceof UnreadablePictureError) {
-          return c.json(errorBody(error.code, error.message), 400);
+          return c.json(errorBody(error.code, error.message), statusOf(error.code));
         }
         throw error;
       }
@@ -1071,17 +1073,21 @@ export function registerAgentRunnerRest(
 
   // The files of a signal: for the account, whose runner hands them to the product, and for
   // its supervisors, who sent them.
-  app.get(`${OWN}/signals/:number/files/:file`, async (c) => {
+  app.get(`${OWN}/signals/:number/files/:file`, takes(previewQuery), async (c) => {
     const caller = await own(c);
     return caller instanceof Response ? caller : fileOf(c, undefined, caller.person.id);
   });
 
-  app.get(`${REST_ROUTES.agents}/:handle/signals/:number/files/:file`, async (c) => {
-    const found = await supervising(c, false);
-    return found instanceof Response ? found : fileOf(c, found.caller.person, found.agent.id);
-  });
+  app.get(
+    `${REST_ROUTES.agents}/:handle/signals/:number/files/:file`,
+    takes(previewQuery),
+    async (c) => {
+      const found = await supervising(c, false);
+      return found instanceof Response ? found : fileOf(c, found.caller.person, found.agent.id);
+    },
+  );
 
-  app.get(`${REST_ROUTES.agents}/:handle/signals`, async (c) => {
+  app.get(`${REST_ROUTES.agents}/:handle/signals`, takes(signalsQuery), async (c) => {
     const found = await supervising(c, false);
     if (found instanceof Response) {
       return found;

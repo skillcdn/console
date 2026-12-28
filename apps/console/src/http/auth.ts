@@ -52,6 +52,7 @@ import {
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import type { OrganizationDirectory } from "../ports/organization.js";
+import { statusOf } from "../refusals.js";
 import { errorBody } from "./app.js";
 import type { AppEnv } from "./request-context.js";
 import { restPersonWithEmail } from "./rest-shapes.js";
@@ -260,7 +261,6 @@ export function createAccess(auth: AppAuth | undefined): Access {
 
 /** Why a page of the console's own is answered nothing where another person is signed in by now. */
 const ANOTHER_PERSON: AccessRefusal = {
-  status: 401,
   code: "auth.another_person",
   message:
     "Another person is signed in on this browser by now, and this page was shown to somebody else. Nothing was done.",
@@ -275,7 +275,7 @@ export const signInRequired = (c: Context<AppEnv>): Response => {
   const refusal = c.get("refusal");
   return refusal === undefined
     ? c.json(errorBody("auth.required", "Sign in to continue."), 401)
-    : c.json(errorBody(refusal.code, refusal.message), refusal.status);
+    : c.json(errorBody(refusal.code, refusal.message), statusOf(refusal.code));
 };
 
 export const foreignOrigin = (c: Context<AppEnv>): Response =>

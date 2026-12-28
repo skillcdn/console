@@ -106,6 +106,14 @@ describe("what is not there", () => {
     expect(answer.status).toBe(code === "team.not_a_member" ? 409 : 404);
   });
 
+  it("puts nobody in a team who is not an active person of the workspace, and says so", async () => {
+    const refused = await send(alice, "POST", `${REST_ROUTES.teams}/crew/members`, {
+      personId: NOBODY,
+    });
+    expect(await errorOf(refused)).toBe("team.invalid_member");
+    expect(refused.status).toBe(400);
+  });
+
   const bobsToken = async () => {
     const { items } = await readAs(restTokensSchema, bob, REST_ROUTES.tokens);
     return items[0]?.id ?? "";

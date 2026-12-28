@@ -39,6 +39,7 @@ import {
 } from "@skillcdn/console/api";
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import * as z from "zod";
 import { type AccessSettings, personVisibleTo, supervises } from "../auth/policy.js";
 import type { Secrets } from "../auth/secrets.js";
 import type { Database } from "../db/client.js";
@@ -78,8 +79,10 @@ import type { PersonRecord } from "../db/queries/people.js";
 import { readWorkspaceSettings } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
+import { statusOf } from "../refusals.js";
 import { errorBody } from "./app.js";
 import { type Access, type AccessCaller, foreignOrigin, signInRequired } from "./auth.js";
+import { askedOf, takes } from "./query.js";
 import type { AppEnv } from "./request-context.js";
 import { restPerson } from "./rest-shapes.js";
 
@@ -96,6 +99,10 @@ const MAX_BODY_BYTES = 64 * 1024;
 /** How many lines of the record one page carries when none is asked for, and the most it may. */
 const ACCESSES_PAGE = 50;
 const MAX_ACCESSES_PAGE = 200;
+const accessesQuery = z.object({
+  before: z.coerce.number().int().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(MAX_ACCESSES_PAGE).default(ACCESSES_PAGE),
+});
 
 const restSecret = (secret: SecretRecord): RestAgentSecret => ({
   name: secret.name,
@@ -132,11 +139,6 @@ const restApproval = (approval: SecretApprovalRecord): RestAgentSecretApproval =
 });
 
 /** What of the store answers 404 where it is not there; every other refusal of it is a 409. */
-const NOT_THERE: readonly string[] = [
-  "secret.not_found",
-  "secret.offer_not_found",
-  "secret.approval_not_found",
-];
 
 /** Who a change is attributed to: the member, and the agent they act as when with a token. */
 const actorOf = (caller: AccessCaller): Actor =>
@@ -168,10 +170,7 @@ export function registerAgentSecretsRest(
     c.json(errorBody("agent.not_found", "The agent account was not found."), 404);
   const failure = (c: Context<AppEnv>, error: unknown): Response => {
     if (error instanceof SecretError) {
-      return c.json(
-        errorBody(error.code, error.message),
-        NOT_THERE.includes(error.code) ? 404 : 409,
-      );
+      return c.json(errorBody(error.code, error.message), statusOf(error.code));
     }
     throw error;
   };
@@ -934,26 +933,19 @@ export function registerAgentSecretsRest(
     return c.body(null, 204);
   });
 
-  app.get(`${REST_ROUTES.agents}/:handle/secret-accesses`, async (c) => {
+  app.get(`${REST_ROUTES.agents}/:handle/secret-accesses`, takes(accessesQuery), async (c) => {
     const found = await supervising(c, false);
     if (found instanceof Response) {
       return found;
     }
-    const before = c.req.query("before");
-    const limit = c.req.query("limit");
-    const page = {
-      before: before === undefined ? undefined : Number(before),
-      limit: limit === undefined ? ACCESSES_PAGE : Number(limit),
-    };
-    if (
-      (page.before !== undefined && (!Number.isSafeInteger(page.before) || page.before < 1)) ||
-      !Number.isInteger(page.limit) ||
-      page.limit < 1 ||
-      page.limit > MAX_ACCESSES_PAGE
-    ) {
+    const query = askedOf(c, accessesQuery);
+    if (!query.success) {
       return invalid(c, `before: a line's id; limit: from 1 to ${MAX_ACCESSES_PAGE}.`);
     }
-    const listed = await listSecretAccesses(database, found.agent.id, page);
+    const listed = await listSecretAccesses(database, found.agent.id, {
+      before: query.data.before,
+      limit: query.data.limit,
+    });
     const body: RestAgentSecretAccesses = {
       items: listed.items.map((line) => ({
         id: line.id,

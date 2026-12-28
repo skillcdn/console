@@ -326,6 +326,7 @@ import type { Clock } from "../ports/clock.js";
 import { pictureUrlOf } from "../ports/picture-source.js";
 import { type PackConnector, PackError } from "../ports/skill-source.js";
 import type { Previews } from "../previews/previews.js";
+import { type RefusalCode, statusOf } from "../refusals.js";
 import type { Skills } from "../skills.js";
 import { errorBody } from "./app.js";
 import {
@@ -340,7 +341,8 @@ import {
 import { filenameParameters, imageTypeOf } from "./kept-pictures.js";
 import type { LiveFeed } from "./live-feed.js";
 import type { PictureCache } from "./pictures.js";
-import { previewAsked, previewResponse, readOnce } from "./preview-response.js";
+import { previewAsked, previewQuery, previewResponse, readOnce } from "./preview-response.js";
+import { askedOf, takes } from "./query.js";
 import { feedUnsettled, type Quotas, tooManyStreams } from "./quotas.js";
 import type { AppEnv } from "./request-context.js";
 import {
@@ -531,6 +533,23 @@ const decisionsQuery = z.object({
   task: z.string().regex(UUID).optional(),
   through,
   ...page,
+});
+/** A picture's address elsewhere, which the console may fetch it from. */
+const pictureQuery = z.object({
+  src: z
+    .string()
+    .max(MAX_URL_LENGTH)
+    .refine((src) => pictureUrlOf(src) !== undefined),
+});
+const peopleQuery = z.object({
+  login: z
+    .string()
+    .max(MAX_LOGIN_LENGTH)
+    .refine((login) => login.trim().length > 0 && !hasForbiddenCodePoint(login))
+    .optional(),
+});
+const workQuery = z.object({
+  brief: z.enum(["true", "false"]).optional(),
 });
 const projectsQuery = z.object({
   archived: z.enum(["true", "false"]).optional(),
@@ -731,8 +750,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     }
   };
 
-  const notFound = (c: Context<AppEnv>, code: string, message: string): Response =>
-    c.json(errorBody(code, message), 404);
+  const notFound = (c: Context<AppEnv>, code: RefusalCode, message: string): Response =>
+    c.json(errorBody(code, message), statusOf(code));
   const noSuchProject = (c: Context<AppEnv>) =>
     notFound(c, "project.not_found", "The project was not found.");
   const noSuchRun = (c: Context<AppEnv>) => notFound(c, "run.not_found", "The run was not found.");
@@ -929,108 +948,26 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
 
   /** What a task, a decision, a run, a person or a project that could not be worked on answers with. */
   const failure = (c: Context<AppEnv>, error: unknown): Response => {
-    if (error instanceof TaskError) {
-      const status =
-        error.code === "task.not_found"
-          ? 404
-          : error.code === "task.too_many" || error.code === "task.not_in_review"
-            ? 409
-            : 400;
-      return c.json(errorBody(error.code, error.message), status);
-    }
-    if (error instanceof DecisionError) {
-      const status =
-        error.code === "decision.not_found"
-          ? 404
-          : error.code === "decision.answered" ||
-              error.code === "decision.too_many" ||
-              error.code === "decision.plugin_addressed"
-            ? 409
-            : 400;
-      return c.json(errorBody(error.code, error.message), status);
-    }
-    if (error instanceof PersonError) {
-      return c.json(
-        errorBody(error.code, error.message),
-        error.code === "person.not_found" ? 404 : 409,
-      );
-    }
-    if (error instanceof ListingError) {
-      return c.json(
-        errorBody(error.code, error.message),
-        error.code === "listing.not_found" ? 404 : 409,
-      );
-    }
-    if (error instanceof TeamError) {
-      const status =
-        error.code === "team.not_found"
-          ? 404
-          : error.code === "team.invalid_member" || error.code === "team.invalid_name"
-            ? 400
-            : 409;
-      return c.json(errorBody(error.code, error.message), status);
-    }
     if (error instanceof ProjectArchivedError) {
       return projectArchived(c);
     }
-    if (error instanceof ProjectError) {
-      const status =
-        error.code === "project.not_found" || error.code === "member.not_found"
-          ? 404
-          : error.code === "member.invalid_person"
-            ? 400
-            : 409;
-      return c.json(errorBody(error.code, error.message), status);
-    }
-    if (error instanceof RunError) {
-      const status =
-        error.code === "run.not_found" || error.code === "run.task_not_found"
-          ? 404
-          : error.code === "run.not_yours"
-            ? 403
-            : error.code === "run.over" ||
-                error.code === "run.task_closed" ||
-                error.code === "run.too_many"
-              ? 409
-              : 400;
-      return c.json(errorBody(error.code, error.message), status);
-    }
-    if (error instanceof TokenError) {
-      return c.json(
-        errorBody(error.code, error.message),
-        error.code === "token.not_found" ? 404 : error.code === "token.expiry_at_most" ? 400 : 409,
-      );
-    }
-    if (error instanceof ConnectError) {
-      return c.json(
-        errorBody(error.code, error.message),
-        error.code === "connect.not_found" ? 404 : error.code === "connect.too_many" ? 429 : 409,
-      );
-    }
-    if (error instanceof DocumentError) {
-      const status =
-        error.code === "document.not_found" || error.code === "document.version_not_found"
-          ? 404
-          : 409;
-      return c.json(errorBody(error.code, error.message), status);
-    }
-    if (error instanceof CommentError) {
-      return c.json(errorBody(error.code, error.message), 400);
-    }
-    if (error instanceof GoalError) {
-      return c.json(
-        errorBody(error.code, error.message),
-        error.code === "goal.not_found" ? 404 : error.code === "goal.too_many" ? 409 : 400,
-      );
-    }
-    if (error instanceof CategoryError) {
-      return c.json(
-        errorBody(error.code, error.message),
-        error.code === "category.not_found" ? 404 : 409,
-      );
-    }
-    if (error instanceof UnreadablePictureError) {
-      return c.json(errorBody(error.code, error.message), 400);
+    if (
+      error instanceof TaskError ||
+      error instanceof DecisionError ||
+      error instanceof PersonError ||
+      error instanceof ListingError ||
+      error instanceof TeamError ||
+      error instanceof ProjectError ||
+      error instanceof RunError ||
+      error instanceof TokenError ||
+      error instanceof ConnectError ||
+      error instanceof DocumentError ||
+      error instanceof CommentError ||
+      error instanceof GoalError ||
+      error instanceof CategoryError ||
+      error instanceof UnreadablePictureError
+    ) {
+      return c.json(errorBody(error.code, error.message), statusOf(error.code));
     }
     if (error instanceof BlobStoreError) {
       // The store is the deployment's to fix; a client can only try again later.
@@ -1109,11 +1046,12 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     c: Context<AppEnv>,
     form: FormData,
     limit: number,
-    what: string,
+    what: "comment" | "decision",
   ): readonly FilePart[] | Response => {
     const parts = form.getAll("file");
     if (parts.length > limit) {
-      return invalid(c, `file: at most ${limit} files on one ${what}.`);
+      const code = `${what}.too_many_files` as const;
+      return c.json(errorBody(code, `At most ${limit} files on one ${what}.`), statusOf(code));
     }
     const files: FilePart[] = [];
     for (const part of parts) {
@@ -1312,27 +1250,29 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   // A picture from elsewhere, for a page that shows one (ADR-0048): fetched by the console and
   // kept a while, so that the person's browser reaches nobody's server; for whoever is signed
   // in, with a session or a token. The address is in the query, which the access log leaves out.
-  app.get(REST_ROUTES.pictures, async (c) => {
+  app.get(REST_ROUTES.pictures, takes(pictureQuery), async (c) => {
     const person = await asking(c);
     if (person instanceof Response) {
       return person;
     }
-    const src = c.req.query("src") ?? "";
-    if (src.length > MAX_URL_LENGTH || pictureUrlOf(src) === undefined) {
+    const query = askedOf(c, pictureQuery);
+    if (!query.success) {
       return invalid(c, "src: an https URL, on its default port and without credentials");
     }
-    const answer = await pictures.get(src, person.id);
+    const answer = await pictures.get(query.data.src, person.id);
     if (answer.kind === "refused") {
-      const never = answer.reason === "private_address" || answer.reason === "not_https";
-      return c.json(
-        errorBody(
-          never ? "picture.refused" : "picture.unavailable",
-          never
-            ? "The console fetches no picture from that address."
-            : "The picture could not be fetched from where it is named.",
-        ),
-        never ? 403 : 502,
-      );
+      return answer.reason === "private_address" || answer.reason === "not_https"
+        ? c.json(
+            errorBody("picture.refused", "The console fetches no picture from that address."),
+            403,
+          )
+        : c.json(
+            errorBody(
+              "picture.unavailable",
+              "The picture could not be fetched from where it is named.",
+            ),
+            502,
+          );
     }
     const etag = `"${answer.picture.sha256}"`;
     c.header("etag", etag);
@@ -1352,18 +1292,16 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   // one person they may find by that login, so as to list them in a project they configure. The
   // logins let in and the organization's reading say who is in beyond that, so they go with the
   // listing only, and only to whom the policy shows everyone.
-  app.get(REST_ROUTES.people, async (c) => {
+  app.get(REST_ROUTES.people, takes(peopleQuery), async (c) => {
     const person = await asking(c);
     if (person instanceof Response) {
       return person;
     }
-    const login = c.req.query("login");
-    if (
-      login !== undefined &&
-      (login.trim().length === 0 || login.length > MAX_LOGIN_LENGTH || hasForbiddenCodePoint(login))
-    ) {
+    const query = askedOf(c, peopleQuery);
+    if (!query.success) {
       return invalid(c, "login: must be a login");
     }
+    const { login } = query.data;
     const settings = await readWorkspaceSettings(database, person.workspaceId);
     const visible = personVisibleTo(person, settings);
     const whole = login === undefined && readsListings(person, settings);
@@ -1924,8 +1862,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
 
   // The projects the asker may see that are in use; with `archived=true`, the archived ones
   // alone (ADR-0193), which whoever could see them still reads, by this list and by their key.
-  app.get(REST_ROUTES.projects, async (c) => {
-    const query = projectsQuery.safeParse(c.req.query());
+  app.get(REST_ROUTES.projects, takes(projectsQuery), async (c) => {
+    const query = askedOf(c, projectsQuery);
     if (!query.success) {
       return invalid(c, firstProblem(query));
     }
@@ -2147,8 +2085,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   // the waiting first, each with its project, for the person's own page of them; with `open`,
   // those that wait alone or the answered alone, each a list the page counts by itself
   // (ADR-0291).
-  app.get(REST_ROUTES.decisions, async (c) => {
-    const query = myDecisionsQuery.safeParse(c.req.query());
+  app.get(REST_ROUTES.decisions, takes(myDecisionsQuery), async (c) => {
+    const query = askedOf(c, myDecisionsQuery);
     if (!query.success) {
       return invalid(c, firstProblem(query));
     }
@@ -2182,8 +2120,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   // what they are told of. Each is the asker's own, a person's or an agent account's alike, and
   // their agent's with their token (ADR-0021). A notification is answered only while the asker
   // may still see the thing it is of.
-  app.get(REST_ROUTES.notifications, async (c) => {
-    const query = notificationsQuery.safeParse(c.req.query());
+  app.get(REST_ROUTES.notifications, takes(notificationsQuery), async (c) => {
+    const query = askedOf(c, notificationsQuery);
     if (!query.success) {
       return invalid(c, firstProblem(query));
     }
@@ -2345,8 +2283,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   // that reaches them from elsewhere, addressed to them, raised by them, or a plugin's addressed
   // to someone they manage, a person's own while they are in its project (ADR-0077); with
   // `wait`, held while it waits, as the project's route holds.
-  app.get(`${REST_ROUTES.decisions}/:id`, async (c) => {
-    const query = decisionQuery.safeParse(c.req.query());
+  app.get(`${REST_ROUTES.decisions}/:id`, takes(decisionQuery), async (c) => {
+    const query = askedOf(c, decisionQuery);
     if (!query.success) {
       return invalid(c, firstProblem(query));
     }
@@ -2395,7 +2333,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   // whoever the decision reaches, wherever it is, as its question and its answer are, and only a
   // file of that decision, never another of its project. A decision out of reach and a file not
   // its own are the same answer, so that neither is learned of; served as the project's files are.
-  app.get(`${REST_ROUTES.decisions}/:id/files/:fileId`, async (c) => {
+  app.get(`${REST_ROUTES.decisions}/:id/files/:fileId`, takes(previewQuery), async (c) => {
     const person = await asking(c);
     if (person instanceof Response) {
       return person;
@@ -2470,7 +2408,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     }
   });
 
-  app.get(REST_ROUTES.work, async (c) => {
+  app.get(REST_ROUTES.work, takes(workQuery), async (c) => {
     const person = await asking(c);
     if (person instanceof Response) {
       return person;
@@ -2479,7 +2417,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     // weigh more than the rest of the plate together; the command reads it whole. What the
     // asker reviews later is the week's on the page (ADR-0253), and the brief form's alone: the
     // command's plate is what waits now.
-    const brief = c.req.query("brief") === "true";
+    const brief = askedOf(c, workQuery).data?.brief === "true";
     const [projects, tasks, closed, reviews, reviewing, decisions] = await Promise.all([
       listProjectsFor(database, person.workspaceId, person),
       listTasksOf(database, person.workspaceId, person, person, LIST_LIMIT),
@@ -2511,7 +2449,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   // project the person is in; the tasks within the projects the asker may see and no other,
   // those up for the person's verdict among them (ADR-0253). The decisions are left out, since
   // they wait for anyone.
-  app.get(`${REST_ROUTES.people}/:id/work`, async (c) => {
+  app.get(`${REST_ROUTES.people}/:id/work`, takes(workQuery), async (c) => {
     const asker = await asking(c);
     if (asker instanceof Response) {
       return asker;
@@ -2533,7 +2471,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         403,
       );
     }
-    const brief = c.req.query("brief") === "true";
+    const brief = askedOf(c, workQuery).data?.brief === "true";
     const [projects, tasks, closed, reviews, reviewing] = await Promise.all([
       listProjectsFor(database, asker.workspaceId, asker),
       listTasksOf(database, asker.workspaceId, subject, asker, LIST_LIMIT),
@@ -2561,8 +2499,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
 
   // The workspace's own events: what happened to its people, which no project holds; read by
   // whom the policy shows everyone (ADR-0035).
-  app.get(REST_ROUTES.events, async (c) => {
-    const query = eventsQuery.safeParse(c.req.query());
+  app.get(REST_ROUTES.events, takes(eventsQuery), async (c) => {
+    const query = askedOf(c, eventsQuery);
     if (!query.success) {
       return invalid(c, firstProblem(query));
     }
@@ -2596,8 +2534,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   // The names of what changed, as it changes (ADR-0316): a window holds one stream while it is
   // looked at, and reads again what it shows of what is named. What is told is decided for its
   // person at the moment it is told, and the stream ends with what let it in.
-  app.get(REST_ROUTES.changes, async (c) => {
-    const query = changesQuery.safeParse(c.req.query());
+  app.get(REST_ROUTES.changes, takes(changesQuery), async (c) => {
+    const query = askedOf(c, changesQuery);
     if (!query.success) {
       return invalid(c, firstProblem(query));
     }
@@ -3166,7 +3104,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   });
 
   // The image's bytes, kept by their hash: a browser keeps them for a day, and asks again by the hash.
-  app.get(`${PROJECT}/icon`, async (c) => {
+  app.get(`${PROJECT}/icon`, takes(previewQuery), async (c) => {
     const found = await reading(c);
     if (found instanceof Response) {
       return found;
@@ -3317,8 +3255,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       : { through: await latestEventOf(database, scope, end) };
   };
 
-  app.get(`${PROJECT}/tasks`, async (c) => {
-    const query = tasksQuery.safeParse(c.req.query());
+  app.get(`${PROJECT}/tasks`, takes(tasksQuery), async (c) => {
+    const query = askedOf(c, tasksQuery);
     if (!query.success) {
       return invalid(c, firstProblem(query));
     }
@@ -3628,9 +3566,6 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       body = input.body;
       sent = [];
     }
-    if (body.trim().length === 0 && sent.length === 0) {
-      return invalid(c, "body: say something, or put a file in.");
-    }
     if (
       sent.length > 0 &&
       (await overFileBytes(
@@ -3658,8 +3593,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     }
   });
 
-  app.get(`${PROJECT}/decisions`, async (c) => {
-    const query = decisionsQuery.safeParse(c.req.query());
+  app.get(`${PROJECT}/decisions`, takes(decisionsQuery), async (c) => {
+    const query = askedOf(c, decisionsQuery);
     if (!query.success) {
       return invalid(c, firstProblem(query));
     }
@@ -3756,8 +3691,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
 
   // One decision; with `wait`, the request is held while the decision waits, up to what the
   // server allows, so that an agent learns the answer without asking again and again.
-  app.get(`${PROJECT}/decisions/:id`, async (c) => {
-    const query = decisionQuery.safeParse(c.req.query());
+  app.get(`${PROJECT}/decisions/:id`, takes(decisionQuery), async (c) => {
+    const query = askedOf(c, decisionQuery);
     if (!query.success) {
       return invalid(c, firstProblem(query));
     }
@@ -3882,8 +3817,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
 
   // The runs: agents at work, and what they did. An agent writes them as its person, with its
   // token; a person reads them, and gives up on one that will not come back.
-  app.get(`${PROJECT}/runs`, async (c) => {
-    const query = runsQuery.safeParse(c.req.query());
+  app.get(`${PROJECT}/runs`, takes(runsQuery), async (c) => {
+    const query = askedOf(c, runsQuery);
     if (!query.success) {
       return invalid(c, firstProblem(query));
     }
@@ -4088,7 +4023,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   // The bytes of a file of the project, whichever way it came: handed in by a run, put in a
   // comment or on a decision, or attached to a page; one address for all of them, for whoever
   // may see the project.
-  app.get(`${PROJECT}/files/:id`, async (c) => {
+  app.get(`${PROJECT}/files/:id`, takes(previewQuery), async (c) => {
     const found = await reading(c);
     if (found instanceof Response) {
       return found;
@@ -4153,8 +4088,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   });
 
   // The roadmap (ADR-0019): the project's goals, read by whoever may see it, set by an owner.
-  app.get(`${PROJECT}/goals`, async (c) => {
-    const query = goalsQuery.safeParse(c.req.query());
+  app.get(`${PROJECT}/goals`, takes(goalsQuery), async (c) => {
+    const query = askedOf(c, goalsQuery);
     if (!query.success) {
       return invalid(c, firstProblem(query));
     }
@@ -4345,15 +4280,12 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       const body: RestSkills = await skills.read(pack.address, pack.token);
       return c.json(body);
     });
-    app.get(`${root}/one`, async (c) => {
+    app.get(`${root}/one`, takes(skillQuerySchema), async (c) => {
       const pack = await asked(c);
       if (pack instanceof Response) {
         return pack;
       }
-      const query = skillQuerySchema.safeParse({
-        path: c.req.query("path"),
-        cursor: c.req.query("cursor"),
-      });
+      const query = askedOf(c, skillQuerySchema);
       if (!query.success) {
         return c.json(errorBody("request.invalid", `query: ${query.error.message}`), 400);
       }
@@ -4366,16 +4298,12 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       logger.info(logged(c, pack, body, query.data.path), "a skill of the pack was read");
       return c.json(body);
     });
-    app.get(`${root}/file`, async (c) => {
+    app.get(`${root}/file`, takes(fileQuerySchema), async (c) => {
       const pack = await asked(c);
       if (pack instanceof Response) {
         return pack;
       }
-      const query = fileQuerySchema.safeParse({
-        path: c.req.query("path"),
-        offset: c.req.query("offset"),
-        limit: c.req.query("limit"),
-      });
+      const query = askedOf(c, fileQuerySchema);
       if (!query.success) {
         return c.json(errorBody("request.invalid", `query: ${query.error.message}`), 400);
       }
@@ -4384,16 +4312,12 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       return c.json(body);
     });
 
-    app.get(`${root}/browse`, async (c) => {
+    app.get(`${root}/browse`, takes(browseQuerySchema), async (c) => {
       const pack = await asked(c);
       if (pack instanceof Response) {
         return pack;
       }
-      const query = browseQuerySchema.safeParse({
-        path: c.req.query("path"),
-        cursor: c.req.query("cursor"),
-        limit: c.req.query("limit"),
-      });
+      const query = askedOf(c, browseQuerySchema);
       if (!query.success) {
         return c.json(errorBody("request.invalid", `query: ${query.error.message}`), 400);
       }
@@ -4407,17 +4331,12 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       logger.info(logged(c, pack, body, query.data.path ?? ""), "a folder of the pack was browsed");
       return c.json(body);
     });
-    app.get(`${root}/find`, async (c) => {
+    app.get(`${root}/find`, takes(findQuerySchema), async (c) => {
       const pack = await asked(c);
       if (pack instanceof Response) {
         return pack;
       }
-      const query = findQuerySchema.safeParse({
-        query: c.req.query("query"),
-        path: c.req.query("path"),
-        cursor: c.req.query("cursor"),
-        limit: c.req.query("limit"),
-      });
+      const query = askedOf(c, findQuerySchema);
       if (!query.success) {
         return c.json(errorBody("request.invalid", `query: ${query.error.message}`), 400);
       }
@@ -4430,17 +4349,12 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     // The tables and the fenced code blocks of the pack's documents as data (ADR-0100): a page of
     // them as the pack answers it, read with the token the other reads are read with, so that a
     // table is taken whole by a program and never copied out of a document by a model.
-    app.get(`${root}/rows`, async (c) => {
+    app.get(`${root}/rows`, takes(rowsQuerySchema), async (c) => {
       const pack = await asked(c);
       if (pack instanceof Response) {
         return pack;
       }
-      const query = rowsQuerySchema.safeParse({
-        path: c.req.query("path"),
-        heading: c.req.query("heading"),
-        cursor: c.req.query("cursor"),
-        limit: c.req.query("limit"),
-      });
+      const query = askedOf(c, rowsQuerySchema);
       if (!query.success) {
         return c.json(errorBody("request.invalid", `query: ${query.error.message}`), 400);
       }
@@ -4451,17 +4365,12 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       );
       return c.json(body);
     });
-    app.get(`${root}/code`, async (c) => {
+    app.get(`${root}/code`, takes(codeQuerySchema), async (c) => {
       const pack = await asked(c);
       if (pack instanceof Response) {
         return pack;
       }
-      const query = codeQuerySchema.safeParse({
-        path: c.req.query("path"),
-        heading: c.req.query("heading"),
-        cursor: c.req.query("cursor"),
-        limit: c.req.query("limit"),
-      });
+      const query = askedOf(c, codeQuerySchema);
       if (!query.success) {
         return c.json(errorBody("request.invalid", `query: ${query.error.message}`), 400);
       }
@@ -5076,8 +4985,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     return c.json(body);
   });
 
-  app.get(`${PROJECT}/docs`, async (c) => {
-    const query = documentsQuery.safeParse(c.req.query());
+  app.get(`${PROJECT}/docs`, takes(documentsQuery), async (c) => {
+    const query = askedOf(c, documentsQuery);
     if (!query.success) {
       return invalid(c, firstProblem(query));
     }
@@ -5304,7 +5213,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     }
   });
 
-  app.get(`${PROJECT}/docs/:path/files/:id`, async (c) => {
+  app.get(`${PROJECT}/docs/:path/files/:id`, takes(previewQuery), async (c) => {
     const found = await reading(c);
     if (found instanceof Response) {
       return found;
@@ -5321,8 +5230,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     return serveFile(c, file.file, { documentFile: file.id }, found.person.id);
   });
 
-  app.get(`${PROJECT}/events`, async (c) => {
-    const query = eventsQuery.safeParse(c.req.query());
+  app.get(`${PROJECT}/events`, takes(eventsQuery), async (c) => {
+    const query = askedOf(c, eventsQuery);
     if (!query.success) {
       return invalid(c, firstProblem(query));
     }

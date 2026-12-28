@@ -16,6 +16,7 @@ import {
   MAX_TRANSCRIPT_EVENTS_PER_HOUR,
 } from "@skillcdn/console/api";
 import type { Context } from "hono";
+import { errorBody } from "./app.js";
 import type { LiveFeed } from "./live-feed.js";
 
 // How much of the board a workspace, a project, a task or a person holds at once: the bounds
@@ -94,13 +95,10 @@ export function tooManyStreams(
   }
   c.header("retry-after", "30");
   return c.json(
-    {
-      error: {
-        code: "feed.too_many",
-        message:
-          "As many streams of the feed are open as one may hold at once. Close one, or try again later.",
-      },
-    },
+    errorBody(
+      "feed.too_many",
+      "As many streams of the feed are open as one may hold at once. Close one, or try again later.",
+    ),
     429,
   );
 }
@@ -115,12 +113,7 @@ export function tooManyStreams(
 export function feedUnsettled(c: Context): Response {
   c.header("retry-after", "1");
   return c.json(
-    {
-      error: {
-        code: "feed.unsettled",
-        message: "The feed cannot be read yet. Try again in a moment.",
-      },
-    },
+    errorBody("feed.unsettled", "The feed cannot be read yet. Try again in a moment."),
     503,
   );
 }

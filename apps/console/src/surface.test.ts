@@ -1,6 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { ConfigError, environmentNames, loadDeployment } from "./config/config.js";
+import { REFUSALS } from "./refusals.js";
 import { ADMIN_USAGE } from "./roles/admin.js";
 import { IMAGE_EXIT, ROLE_USAGE, ROLES } from "./roles.js";
 import { WORKSPACE_ADMIN_USAGE } from "./tenancy/admin.js";
@@ -120,6 +121,24 @@ describe("the surface of the image", () => {
           ])
           .sort(),
       ],
+    );
+  });
+});
+
+describe("the surface of a refusal", () => {
+  it("answers each code with the status that is recorded", async () => {
+    await expectRecorded(
+      "refusals",
+      [
+        "The codes the REST API refuses with (src/refusals.ts), each with the status it is",
+        "answered with. When each is answered stands in docs/specs/rest/refusals.md; its words",
+        "may change in any release. A refusal in a plugin's own words, plugin.<key>.<code>, is",
+        "that plugin's, and a code SkillCDN answered, which the console hands on inside an",
+        "answer about skills, is SkillCDN's.",
+      ],
+      Object.entries(REFUSALS)
+        .map(([code, status]) => `${code} ${status}`)
+        .sort(),
     );
   });
 });

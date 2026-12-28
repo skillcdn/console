@@ -38,8 +38,10 @@ import { findProjectFor, listProjectsFor } from "../db/queries/projects.js";
 import { readWorkspaceSettings, type WorkspaceSettings } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
+import { statusOf } from "../refusals.js";
 import { errorBody } from "./app.js";
 import { type Access, type AccessCaller, foreignOrigin, signInRequired } from "./auth.js";
+import { askedOf, takes } from "./query.js";
 import type { AppEnv } from "./request-context.js";
 import { restPerson } from "./rest-shapes.js";
 
@@ -115,10 +117,7 @@ export function registerPackNotesRest(
     c.json(errorBody("note.not_found", "The note was not found."), 404);
   const failure = (c: Context<AppEnv>, error: unknown): Response => {
     if (error instanceof PackNoteError) {
-      return c.json(
-        errorBody(error.code, error.message),
-        error.code === "note.not_found" ? 404 : 409,
-      );
+      return c.json(errorBody(error.code, error.message), statusOf(error.code));
     }
     throw error;
   };
@@ -236,13 +235,13 @@ export function registerPackNotesRest(
   // The notes the asker reads: everyone's for an administrator and, as the policy has it, for
   // whoever keeps the pack; their own for anyone else, who is answered nothing of another's
   // whatever they ask for.
-  app.get(REST_ROUTES.packNotes, async (c) => {
+  app.get(REST_ROUTES.packNotes, takes(notesQuery), async (c) => {
     c.header("cache-control", "no-store");
     const caller = await asking(c);
     if (caller instanceof Response) {
       return caller;
     }
-    const query = notesQuery.safeParse(c.req.query());
+    const query = askedOf(c, notesQuery);
     if (!query.success) {
       return invalid(c, "The list is asked for by state, mine, path, limit and offset.");
     }

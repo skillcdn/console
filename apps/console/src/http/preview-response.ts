@@ -1,8 +1,10 @@
-import { isPreviewEdge, type PreviewEdge } from "@skillcdn/console/api";
+import { isPreviewEdge, PREVIEW_EDGES, type PreviewEdge } from "@skillcdn/console/api";
 import type { Context } from "hono";
+import * as z from "zod";
 import type { Previews } from "../previews/previews.js";
 import { errorBody } from "./app.js";
 import { filenameParameters } from "./kept-pictures.js";
+import { askedOf } from "./query.js";
 import type { AppEnv } from "./request-context.js";
 
 // A picture's preview over the API (ADR-0287): `?preview=<size>` on an address that serves a
@@ -11,13 +13,18 @@ import type { AppEnv } from "./request-context.js";
 // own kind, read off its bytes, with the policies every file is served with; where none is drawn,
 // the file itself, said so in a header.
 
+/** What an address that serves a file reads of its query: the size of a preview, where one is asked. */
+export const previewQuery = z.object({
+  preview: z.enum(PREVIEW_EDGES.map((edge) => String(edge))).optional(),
+});
+
 /** The size a request asks a preview at, nothing where it asks none, or the refusal of one no size is. */
 export function previewAsked(c: Context<AppEnv>): PreviewEdge | undefined | Response {
-  const asked = c.req.query("preview");
-  if (asked === undefined) {
+  const query = askedOf(c, previewQuery);
+  if (query.success && query.data.preview === undefined) {
     return undefined;
   }
-  const edge = /^\d{1,5}$/.test(asked) ? Number(asked) : Number.NaN;
+  const edge = Number(query.data?.preview);
   return isPreviewEdge(edge)
     ? edge
     : c.json(

@@ -796,9 +796,10 @@ describe("the discussion on a task", () => {
     expect(pictured.status).toBe(201);
     const silent = await send(auth, "POST", at, form("   ", []));
     expect(silent.status).toBe(400);
-    expect(await errorOf(silent)).toBe("request.invalid");
+    expect(await errorOf(silent)).toBe("comment.empty");
     const blank = await send(alice, "POST", at, { body: "" });
     expect(blank.status).toBe(400);
+    expect(await errorOf(blank)).toBe("comment.empty");
     // Read back oldest first, whole, by anyone who may see the project; by the task's number too.
     const listed = await readAs(restCommentsSchema, bob, at);
     expect(listed.items.map((comment) => comment.id)).toEqual([
@@ -861,7 +862,7 @@ describe("the discussion on a task", () => {
       ),
     );
     expect(many.status).toBe(400);
-    expect(await errorOf(many)).toBe("request.invalid");
+    expect(await errorOf(many)).toBe("comment.too_many_files");
     const empty = await post(
       form("one is empty", [{ name: "nothing.png", type: "image/png", bytes: new Uint8Array() }]),
     );

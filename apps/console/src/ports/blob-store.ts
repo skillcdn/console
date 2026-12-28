@@ -62,7 +62,7 @@ export interface StoredBlob {
 export type BlobStoreErrorKind =
   "unavailable" | "forbidden" | "bucket_not_found" | "misplaced" | "corrupt";
 
-export class BlobStoreError extends DomainError {
+export class BlobStoreError extends DomainError<string> {
   readonly kind: BlobStoreErrorKind;
 
   constructor(kind: BlobStoreErrorKind, message: string, options?: { readonly cause?: unknown }) {

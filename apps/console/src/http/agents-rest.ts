@@ -29,6 +29,7 @@ import {
 } from "@skillcdn/console/api";
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import * as z from "zod";
 import {
   type AccessSettings,
   configuresWorkspace,
@@ -63,6 +64,7 @@ import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
 import { ProviderError } from "../ports/identity-provider.js";
 import type { OrganizationDirectory } from "../ports/organization.js";
+import { statusOf } from "../refusals.js";
 import { errorBody } from "./app.js";
 import {
   type Access,
@@ -71,6 +73,7 @@ import {
   sessionRequired,
   signInRequired,
 } from "./auth.js";
+import { askedOf, takes } from "./query.js";
 import type { AppEnv } from "./request-context.js";
 import { restAgent, restPerson, restSession } from "./rest-shapes.js";
 
@@ -92,6 +95,14 @@ export interface AgentsRestDependencies {
 
 const MAX_BODY_BYTES = 256 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const proposalsQuery = z.object({
+  count: z.coerce.number().int().min(1).max(MAX_PROPOSALS).default(DEFAULT_PROPOSALS),
+  lang: z
+    .string()
+    .max(MAX_LANGUAGE_TAG_LENGTH)
+    .regex(/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/)
+    .optional(),
+});
 
 interface Caller {
   readonly person: PersonRecord;
@@ -211,16 +222,8 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
     onError: (c) => c.json(errorBody("request.too_large", "The request body is too large."), 413),
   });
   const failure = (c: Context<AppEnv>, error: unknown): Response => {
-    if (error instanceof AgentError) {
-      const status =
-        error.code === "agent.not_found" ? 404 : error.code === "agent.invalid_manager" ? 400 : 409;
-      return c.json(errorBody(error.code, error.message), status);
-    }
-    if (error instanceof PersonError) {
-      return c.json(
-        errorBody(error.code, error.message),
-        error.code === "person.not_found" ? 404 : 409,
-      );
+    if (error instanceof AgentError || error instanceof PersonError) {
+      return c.json(errorBody(error.code, error.message), statusOf(error.code));
     }
     throw error;
   };
@@ -441,7 +444,7 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
   // A few personas to choose from, for whoever makes an account (ADR-0084): a name in the
   // language asked for, a handle nobody has, and an avatar, rolled again at each asking. A
   // suggestion: what is sent to make the account is whatever its maker settled on.
-  app.get(`${REST_ROUTES.agents}/proposals`, async (c) => {
+  app.get(`${REST_ROUTES.agents}/proposals`, takes(proposalsQuery), async (c) => {
     const caller = await asking(c);
     if (caller instanceof Response) {
       return caller;
@@ -450,18 +453,16 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
     if (!configuresWorkspace(person)) {
       return administratorRequired(c);
     }
-    const asked = c.req.query("count");
-    const count = asked === undefined ? DEFAULT_PROPOSALS : Number(asked);
-    if (!Number.isInteger(count) || count < 1 || count > MAX_PROPOSALS) {
-      return invalid(c, `count: must be a whole number from 1 to ${MAX_PROPOSALS}`);
+    const query = askedOf(c, proposalsQuery);
+    if (!query.success) {
+      return invalid(
+        c,
+        query.error.issues[0]?.path[0] === "count"
+          ? `count: must be a whole number from 1 to ${MAX_PROPOSALS}`
+          : "lang: must be a language tag",
+      );
     }
-    const lang = c.req.query("lang");
-    if (
-      lang !== undefined &&
-      (lang.length > MAX_LANGUAGE_TAG_LENGTH || !/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/.test(lang))
-    ) {
-      return invalid(c, "lang: must be a language tag");
-    }
+    const { count, lang } = query.data;
     const settings = await readWorkspaceSettings(database, person.workspaceId);
     const body: RestAgentProposals = {
       items: proposeAgents(

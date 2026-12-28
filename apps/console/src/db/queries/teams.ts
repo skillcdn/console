@@ -1,4 +1,4 @@
-import { hasForbiddenCodePoint, MAX_TEAM_NAME_LENGTH, MAX_TEAMS } from "@skillcdn/console/api";
+import { MAX_TEAMS } from "@skillcdn/console/api";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
@@ -26,7 +26,6 @@ export interface TeamRecord {
 export type TeamErrorCode =
   | "team.not_found"
   | "team.key_taken"
-  | "team.invalid_name"
   | "team.name_taken"
   | "team.too_many"
   | "team.invalid_member"
@@ -35,7 +34,6 @@ export type TeamErrorCode =
 const MESSAGES: Record<TeamErrorCode, string> = {
   "team.not_found": "The team was not found.",
   "team.key_taken": "A team or a project of that key is there already.",
-  "team.invalid_name": "A team's name is one line of words.",
   "team.name_taken": "A team of that name is there already.",
   "team.too_many": `The workspace holds ${MAX_TEAMS} teams already.`,
   "team.invalid_member": "The person is not an active person of the workspace.",
@@ -211,15 +209,6 @@ async function lockedTeam(tx: Transaction, workspaceId: string, key: string): Pr
   return row;
 }
 
-/** The name as it is kept: trimmed, one line within the bound; the REST edge holds it to that already. */
-function nameOf(given: string): string {
-  const name = given.trim();
-  if (name.length === 0 || name.length > MAX_TEAM_NAME_LENGTH || hasForbiddenCodePoint(name)) {
-    throw new TeamError("team.invalid_name");
-  }
-  return name;
-}
-
 /** Makes a team under a key no team and no project has, named once in the workspace, and tells the board. */
 export async function createTeam(
   database: Database,
@@ -232,8 +221,7 @@ export async function createTeam(
     readonly now: Date;
   },
 ): Promise<TeamRecord> {
-  const { workspaceId, actor, key, now } = input;
-  const name = nameOf(input.name);
+  const { workspaceId, actor, key, name, now } = input;
   return drizzleOf(database).transaction(async (tx) => {
     await lockWorkspace(tx, workspaceId);
     const [counted] = await tx
@@ -278,8 +266,7 @@ export async function renameTeam(
     readonly now: Date;
   },
 ): Promise<TeamRecord> {
-  const { workspaceId, actor, key, now } = input;
-  const name = nameOf(input.name);
+  const { workspaceId, actor, key, name, now } = input;
   return drizzleOf(database).transaction(async (tx) => {
     await lockWorkspace(tx, workspaceId);
     const current = await lockedTeam(tx, workspaceId, key);

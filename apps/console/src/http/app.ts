@@ -11,6 +11,7 @@ import type { BlobStore } from "../ports/blob-store.js";
 import type { Clock } from "../ports/clock.js";
 import type { PackConnector } from "../ports/skill-source.js";
 import type { Previews } from "../previews/previews.js";
+import type { RefusalCode } from "../refusals.js";
 import type { Skills } from "../skills.js";
 import { registerAgentInvitationsRest } from "./agent-invitations-rest.js";
 import { registerAgentRunnerRest } from "./agent-runner-rest.js";
@@ -83,7 +84,7 @@ export interface AppDependencies {
   };
 }
 
-export function errorBody(code: string, message: string) {
+export function errorBody(code: RefusalCode, message: string) {
   return { error: { code, message } };
 }
 
