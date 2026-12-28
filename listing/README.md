@@ -33,7 +33,9 @@ A directory reads none of it.
 ## The words
 
 The name is the product's, SkillCDN Console, written as a name in every language and never translated ([ADR-0300](../docs/adr/repository.md)).
-The listing is its guide and not the console itself, and every description says so, whatever its sentences: a guide that only reads, asks for no sign-in, and reaches no live board ([ADR-0351](../docs/adr/repository.md)).
+The listing is its guide and not the console itself, and its words say so, whatever their sentences ([ADR-0351](../docs/adr/repository.md)).
+Every full description says that it is a guide that only reads, asks for no sign-in and reaches no live board: the description of a connection, Claude's manifest and its page, the marketplace's entry, ChatGPT's `longDescription` and each translation of it.
+A short one says at the least that it is a guide: the one line of a connection, the marketplace's own line, a subtitle, and the few sentences of the portable `description`.
 What the guide explains, trying a console, hiring an AI employee, opening one for a team, is a step a person carries out elsewhere, and no page here says it as work the listing does or as a thing it makes.
 
 Each directory has words of its own, for what its app does with the connection, and what is one fact is the same in both.
@@ -55,8 +57,8 @@ They are written as skillcdn.ai writes, for a person who is no developer ([ADR-0
 The first paragraph says what the listing is, a guide, before anything else it could be taken for, and each thing it offers is said as what it explains, never as work it does.
 A word a stranger would stop at is said in plain words where it first stands: a coding agent is an AI app that runs commands on a computer.
 They name no price, compare with nothing, and claim nothing that a person who installs it cannot see: a directory refuses a listing that is there to advertise.
-A word on what a step takes is no price, that the cost of a team's console is said before anything is made: a figure of money is one, and a word that sells.
-Claude's words name nothing that is another app's alone, and no paragraph of one description is copied into the other.
+A word on what a step takes is no price, that the cost of a team's console is said before anything is made: a figure of money is one, however a language writes it, and so is a word that sells, a plan's name or a thing given away among them.
+Claude's words name no app that is another directory's, a coding agent among them, and no paragraph of one description is copied into the other.
 
 ## What is typed at Claude's portal
 
@@ -126,13 +128,14 @@ The form lists the address's tools and its one prompt as they are synced from th
   One commit gives the same bytes wherever it is packed, and `--list` says what the ZIP holds.
 
   The recording a review asks for is named at the portal alone: its address is never written in this repository.
+  An address in a manifest, on the plugin's page or on this one is at the pack's host, the repository's, the publisher's or the portable format's own, and at no other.
 
 ## Checks
 
 - `node --test scripts/listing.test.mjs`, part of `pnpm check`: each folder holds the files of its directory and no other;
   what is one fact is the same in both manifests and the marketplace;
-  every description says that the listing is a guide that only reads, asks for no sign-in and reaches no live board, in whatever sentence says it;
-  the words are within the limits above and name no price;
+  every full description says that the listing is a guide that only reads, asks for no sign-in and reaches no live board, in whatever sentence says it, and every short one that it is a guide;
+  the words are within the limits above, name no price, say no step as the listing's work, and hold no address but the listing's own;
   a review has its five cases and its three, each naming tools the address has;
   every picture named is there;
   and the ZIP holds what the portable manifest names and nothing git does not track, the same bytes each time, each member's own header saying what the ZIP's directory says of it.
@@ -147,6 +150,7 @@ The form lists the address's tools and its one prompt as they are synced from th
   Its directory follows the repository; the words of a connection are typed again at the portal.
 - **ChatGPT's words:** in `chatgpt/plugin.json`, with its version raised, and a new ZIP uploaded, which is reviewed.
   A version under review is not changed in its words: the next words are the next version.
+  Its `description` went to review without a word on the board, and says all four from its next version on, which the test then asks of it.
 - **What both say,** the name, the publisher, the links, the license, the keywords: in both manifests, which the test holds equal.
 - **The skill:** once, in `plugin/skills/`, with both versions raised, since both carry it.
 - **The pack's address, a tool's name, the first page's path:** both connections, the skill and the review's cases name them.

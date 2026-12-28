@@ -109,9 +109,9 @@ Spec: `listing/README.md`, "The words" and "The plugin's files"; [start.md](../s
 
 ## ADR-0351: Each directory's listing says what that listing does, in words of its own
 
-Every description says that the listing is a guide that only reads the console's public guides, asks for no sign-in and reaches no live board; a step the guide explains is carried out elsewhere, and is nowhere said as the listing's work.
+Every full description says that the listing is a guide that only reads the console's public guides, asks for no sign-in and reaches no live board, and a short one that it is a guide; a step the guide explains is carried out elsewhere, never as the listing's work.
 Each directory has a description and a version of its own; the name, the publisher, the links and the keywords are one fact, held equal.
-The test takes a statement in whatever sentence says it, and tells a figure of money from a word on what a step costs.
-Why: a directory reviews a listing against what its connection does, and one description for two apps carries one app's words into the other's listing; a check bound to one sentence refuses a truer one.
-Rejected: one description held equal in both manifests; the words of a portal's form kept at the portal, where no test reads them; refusing every word on cost, which the guide's answer on a team's console needs.
+The test takes a statement in whatever sentence says it, and tells a price from a word on what a step costs.
+Why: a directory reviews a listing against what its connection does, and one description for two apps carries one app's words into the other's; a check bound to one sentence refuses a truer one.
+Rejected: one description held equal in both manifests; the words of a portal's form kept at the portal, read by no test; refusing every word on cost, which the guide's answer on a team's console needs.
 Spec: `listing/README.md`, "The words" and "What is typed at Claude's portal".

@@ -1,10 +1,12 @@
 // Holds listing/, what the console is listed with in the directories of AI apps (ADR-0175), to
 // what those directories take: each folder holds the files of its directory and no other, what is
 // one fact is the same in both manifests, each directory's words say what that listing does
-// (ADR-0351) within the directory's limits, the review cases are as many as a review asks for and
+// (ADR-0351) within the directory's limits, name no price, say no step as the listing's work and
+// hold no address but the listing's own, the review cases are as many as a review asks for and
 // name tools the pack's address has, every file a manifest names is there, and the ZIP one
-// directory is given holds what its manifest names. A directory's own validation, at its portal,
-// is the last word; this keeps an edit from breaking what is known of it.
+// directory is given holds what its manifest names and git tracks, as an archive every reader
+// takes. A directory's own validation, at its portal, is the last word; this keeps an edit from
+// breaking what is known of it.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -190,7 +192,7 @@ const portableSaid = [
  * not know and that says it as truly is added here, so that no one sentence is the only right one.
  */
 const SAYS = {
-  "that it is a guide": /\bguides?\b|안내서|가이드/i,
+  "that it is a guide": /\bguides?\b|안내|가이드/i,
   "that it only reads":
     /\bread-only\b|\bonly reads?\b|\breads?,? and (?:writes|changes) nothing\b|읽기 전용|읽기만/i,
   "that it asks for no sign-in":
@@ -204,19 +206,29 @@ const says = (words, what, where) => {
 const ALL = Object.keys(SAYS);
 
 /**
- * What names a price: a figure of money, or a word that sells. A word on what a step costs, that
- * the cost of a team's console is said before anything is made, is none, and neither is a
- * subscription a person brings.
+ * What names a price: a figure of money, in whatever way a language writes one, or a word that
+ * sells, a plan's name among them. A word on what a step costs, that the cost of a team's console
+ * is said before anything is made, is none, and neither is a subscription a person brings.
  */
 const PRICES = [
-  /[$€£¥₩]\s?\d/,
-  /\d[\d,.]*\s?(?:USD|KRW|EUR|JPY|dollars?|euros?|won)\b/i,
-  /\d\s?(?:원|달러)/,
+  // A sign of money or its code, before the figure or behind it.
+  /[$€£¥₩]\s?\d|\d\s?[$€£¥₩]/,
+  /\d[\d,.]*\s?(?:USD|KRW|EUR|JPY|dollars?|euros?|won|bucks?)\b|\b(?:USD|KRW|EUR|JPY)\s?\d/i,
+  // Korean writes a figure with its unit of a thousand or ten thousand, a space or none
+  // ("3만 원", "1만5천원"), or wholly in words ("삼만 원", "수만 원"), which begin a word: the
+  // end of "하지만" before "원하는" is no figure.
+  /\d\s?[십백천만억]*\s?(?:원|달러|불)/,
+  /(?<![가-힣])[수몇]?(?:[일이삼사오육칠팔구]?[십백천만억]\s?)+원/,
   /\d\s?% off\b/i,
-  /\bfree\b|\bdiscount(?:s|ed)?\b|\bpricing\b|\bprices?\b|\bcheap(?:er|est)?\b|\baffordable\b/i,
-  /\btrial (?:period|offer)\b|\b\d+[- ]day trial\b/i,
+  /\bfree\b|\bdiscount(?:s|ed)?\b|\bpricing\b|\bprice[ds]?\b|\bcheap(?:er|est)?\b|\baffordable\b/i,
+  /\btrials?\b|\bbill(?:ed|ing)\b|\bfees?\b|\bcoupons?\b/i,
   /\bper (?:month|year|seat|user)\b/i,
-  /무료|할인|특가|가격/,
+  // What is given away is priced too, and so is what a plan holds.
+  /\b(?:no|zero|without) (?:extra |added |additional )?(?:cost|charge|fee)s?\b|\bcosts? (?:you )?nothing\b/i,
+  /\b(?:paid|premium|pro) (?:plan|tier|version|account)s?\b|\bplans? (?:start|begin)s? (?:at|from)\b|\bupgrade to\b/i,
+  // A plan by its name, which is written as one: "the Team plan", where "your team plans" is none.
+  /\b(?:Pro|Plus|Premium|Team|Business|Enterprise|Starter|Basic|Free) (?:plan|tier)\b/,
+  /무료|할인|특가|가격|요금|유료|구독료|이용료|월정액|공짜/,
 ];
 const namesAPrice = (words) => PRICES.some((price) => price.test(words));
 
@@ -227,9 +239,54 @@ const namesAPrice = (words) => PRICES.some((price) => price.test(words));
 const PROMISES = [
   /\bwhat you get\b/i,
   /\b(?:does|do|done) (?:it|this|that|them) for you\b/i,
-  /\b(?:it|this (?:plugin|connector|guide|app)|the (?:plugin|connector|guide|app)) (?:will )?(?:installs?|hires?|deploys?|sets? up|creates?|builds?|runs?|makes?)\b(?! (?:no|nothing)\b)/i,
+  // The listing, or the AI a person asks through it, as who carries a step out.
+  /\b(?:it|your (?:own )?AI|this (?:plugin|connector|guide|app)|the (?:plugin|connector|guide|app)) (?:will )?(?:installs?|installing|hires?|hiring|deploys?|deploying|sets? (?:\w+ ){0,4}up|setting (?:\w+ ){0,4}up|creates?|creating|builds?|building|runs?|running|makes?|making|finish(?:es|ing))\b(?! (?:no|nothing)\b)/i,
+  // What a person would have of it: a board that runs where they sit.
+  /\brunning on your (?:own )?computer\b/i,
+  // A step said as an order, at the head of a line, a sentence or a heading in bold.
+  /(?:^|^[-*] |[.!?]\s+|\*\*)(?:Hire|Deploy|Launch)\b/m,
 ];
 const promises = (words) => PROMISES.some((promise) => promise.test(words));
+/** What names an app that is another directory's, or that directory. */
+const OTHERS = /ChatGPT|OpenAI|\bGPT\b|\bCodex\b/;
+const namesAnotherApp = (words) => OTHERS.test(words);
+
+/**
+ * The hosts an address in a listing may be at: the pack's, the repository's, the publisher's and
+ * the portable format's own. The recording a review asks for is at none of them, and neither is
+ * anything else that is the organization's own to keep.
+ */
+const HOSTS = ["skillcdn.ai", "github.com", "kdxlabs.com", "agent-plugins.org"];
+/** A name that ends as an address does, written with no scheme: "skillcdn.ai/start". */
+const BARE =
+  /(?<![\w@./-])((?:[a-z0-9-]+\.)+(?:com|net|org|io|ai|app|dev|be|tv|gl|ly|me|co|kr|so|to|sh|gg|us|link|page|video))(?=\/|[\s,;:)"'`\]]|\.(?:\s|$)|$)/gi;
+/** The hosts of every address a text holds, with its scheme or without one, that it may not be at. */
+const strangeHostsIn = (text) =>
+  [
+    ...[...text.matchAll(/https?:\/\/([^\s/"'`<>)\]]+)/gi)].map((found) => found[1]),
+    ...[...text.replace(/https?:\/\/\S+/gi, " ").matchAll(BARE)].map((found) => found[1]),
+  ]
+    .map((host) => host.toLowerCase())
+    .filter((host) => !HOSTS.includes(host));
+/** Every text a value holds, however deep, and every key it is held under. */
+const textsOf = (value) =>
+  typeof value === "string"
+    ? [value]
+    : value !== null && typeof value === "object"
+      ? Object.values(value).flatMap(textsOf)
+      : [];
+const keysOf = (value) =>
+  value !== null && typeof value === "object"
+    ? Object.entries(value).flatMap(([key, held]) => [
+        ...(Array.isArray(value) ? [] : [key]),
+        ...keysOf(held),
+      ])
+    : [];
+/** What a manifest holds that names a recording or an address not the listing's own. */
+const strangeIn = (manifest) => [
+  ...textsOf(manifest).flatMap(strangeHostsIn),
+  ...keysOf(manifest).filter((key) => /demo|record|video|screencast/i.test(key)),
+];
 
 test("each folder holds the files of its directory, and nothing of the other format", () => {
   // A directory refuses a submission for a file it does not take, the other format's among them.
@@ -328,32 +385,45 @@ test("the words are within what the directories take", () => {
   }
 });
 
-test("each description says that the listing is a guide that only reads, with no sign-in, and reaches no live board", () => {
-  // One directory's words, in its manifest, its form and the plugin's own page.
+test("every full description says that the listing is a guide that only reads, with no sign-in, and reaches no live board, and a short one that it is a guide", () => {
+  // A full description has the room to say all four, in one directory's words and the other's.
+  const full = {
+    "the description of a connection": connection.description,
+    "the plugin's description": claude.description,
+    "the plugin's own page": pageSaid,
+    "the long description": face.longDescription,
+    ...Object.fromEntries(marketplace.plugins.map((listed) => [listed.name, listed.description])),
+    ...Object.fromEntries(
+      Object.entries(openai.publication.translations).map(([locale, words]) => [
+        locale,
+        words.description,
+      ]),
+    ),
+  };
+  for (const [where, words] of Object.entries(full)) says(words, ALL, where);
+  // A short one, a line or a few sentences, says at the least that it is a guide, and what more
+  // it says today is held too, so that an edit takes nothing true out of it.
   says(connection.line, ["that it is a guide", "that it only reads"], "the one line");
-  says(connection.description, ALL, "the description of a connection");
-  says(claude.description, ALL, "the plugin's description");
-  says(pageSaid, ALL, "the plugin's own page");
   says(
     marketplace.metadata.description,
     ["that it is a guide", "that it only reads"],
     "the marketplace",
   );
-  for (const listed of marketplace.plugins)
-    says(listed.description, ALL, "the marketplace's entry");
-  // The other directory's, in the portable manifest and in each language it is translated to.
-  says(face.longDescription, ALL, "the long description");
+  says(face.shortDescription, ["that it is a guide"], "the subtitle");
+  for (const [locale, words] of Object.entries(openai.publication.translations)) {
+    says(words.subtitle, ["that it is a guide"], `${locale}: the subtitle`);
+  }
+  // The portable manifest's few sentences went to review at 1.0.0 without the board. The words of
+  // a version under review are not changed: its next version says all four.
   says(
     portable.description,
-    ["that it is a guide", "that it only reads", "that it asks for no sign-in"],
+    portable.version === "1.0.0"
+      ? ["that it is a guide", "that it only reads", "that it asks for no sign-in"]
+      : ALL,
     "the portable description",
   );
-  for (const [locale, words] of Object.entries(openai.publication.translations)) {
-    says(words.description, ALL, locale);
-  }
   // The name is the product's (ADR-0300): the subtitle and the first paragraph say guide.
   assert.doesNotMatch(face.displayName, /\b(MCP|plugin|server|official)\b/i);
-  says(face.shortDescription, ["that it is a guide"], "the subtitle");
   says(face.longDescription.split("\n\n")[0], ["that it is a guide"], "the first paragraph");
   says(connection.description.split("\n\n")[0], ["that it is a guide"], "the first paragraph");
 });
@@ -402,7 +472,14 @@ test("no word of a listing names a price, and a word on what a step costs is tol
     "If asked how much it costs, reads the figures from the sizing page.",
     "An AI employee needs a subscription of its own to its AI product.",
     "A first try on your own computer.",
+    "How to plan the work, and where to answer the questions that wait for you.",
+    "This plugin sells nothing and takes no payment.",
+    "Ten people and 3 AI employees on one board.",
     "비용은 만들기 전에 알려 드립니다.",
+    "에이전트 직원마다 AI 제품의 구독이 따로 필요합니다.",
+    "하지만 원하는 만큼 물어보세요.",
+    "에이전트 직원은 팀의 일원으로 일합니다.",
+    "사람 3명과 에이전트 직원 2명이 한 보드에서 일합니다.",
   ]) {
     assert.ok(!namesAPrice(about), about);
   }
@@ -416,6 +493,31 @@ test("no word of a listing names a price, and a word on what a step costs is tol
     "The best price for your team.",
     "월 9,900원부터.",
     "지금 무료로 시작하세요.",
+    // A figure with its sign behind it, or its code before it.
+    "9€ a month.",
+    "KRW 9,900 a seat.",
+    "USD 8 for a team.",
+    // No figure at all, and a price all the same: a plan, a trial, a thing given away.
+    "Paid plans start at eight.",
+    "Upgrade to the Pro plan.",
+    "The Team plan has more.",
+    "Start your trial today.",
+    "Try it at no cost.",
+    "It costs nothing.",
+    "Billed monthly.",
+    // What a figure of money is written as in Korean: a unit of ten thousand or a thousand, a
+    // space or none, the figure in digits or in words.
+    "월 3만원부터 씁니다.",
+    "한 달에 3만 원입니다.",
+    "9천원이면 됩니다.",
+    "1만5천원부터.",
+    "월 만 원이면 충분합니다.",
+    "한 달에 삼만 원입니다.",
+    "수만 원이 듭니다.",
+    "5달러부터.",
+    "유료 요금제가 있습니다.",
+    "구독료는 따로 없습니다.",
+    "공짜로 써 보세요.",
   ]) {
     assert.ok(namesAPrice(price), price);
   }
@@ -425,13 +527,18 @@ test("one directory's words say no step as work the listing does, and copy nothi
   for (const words of claudeSaid) {
     assert.ok(!promises(words), `says a step as done: ${words.slice(0, 80)}`);
     // Another app is named by no word here, and its directory by none.
-    assert.doesNotMatch(words, /ChatGPT|OpenAI|\bGPT\b/);
+    assert.ok(!namesAnotherApp(words), `names another app: ${words.slice(0, 80)}`);
   }
   for (const kept of [
     "The guide explains each step, and you carry it out elsewhere.",
     "It makes no ad, deck or web page.",
     "It makes nothing itself.",
     "A step that installs something is carried out by a coding agent on your computer.",
+    "A step that installs or sets something up is carried out by a coding agent.",
+    "What computer and which accounts do I prepare before I hire an AI employee?",
+    "Ask how the work goes there, and your AI answers from the console's public guides.",
+    "What it takes to try one on your own computer, and to open one for your whole team.",
+    "It reaches no live board, changes no task, and runs nothing on your computer.",
   ]) {
     assert.ok(!promises(kept), kept);
   }
@@ -441,9 +548,20 @@ test("one directory's words say no step as work the listing does, and copy nothi
     "This connector hires your first AI employee.",
     "The plugin will deploy your team's console.",
     "Say the word and it does it for you.",
+    // The words this page had before, each under a heading the test does not know.
+    "A board running on your own computer, and your AI finishing its first task on it.",
+    "Hire an AI team, step by step.",
+    "- **Hire your first AI employee.**\n  What to prepare, and what to do in which order.",
+    "Your AI sets the console up for you.",
+    "It sets the whole console up while you wait.",
+    "Ask once, and your AI hires the team.",
   ]) {
     assert.ok(promises(promise), promise);
   }
+  // A coding agent is named by the one app this directory is of.
+  assert.ok(namesAnotherApp("A coding agent, such as Claude Code or Codex."));
+  assert.ok(namesAnotherApp("Also listed for ChatGPT."));
+  assert.ok(!namesAnotherApp("A coding agent, such as Claude Code."));
   // Each description is written for its own app: no paragraph of one stands in the other, a
   // line that only opens a list, as "Good to know:" does, being no paragraph of either's own.
   const theirs = new Set(face.longDescription.split("\n\n"));
@@ -466,9 +584,62 @@ test("the other directory's words say each thing as what the guide explains, and
   // A starter prompt is one a review runs, so that what a person first asks is known to work.
   const run = openai.review.test_cases.positive.map((one) => one.prompt);
   for (const prompt of face.defaultPrompt) assert.ok(run.includes(prompt), prompt);
-  // The recording a review asks for is named at the portal alone, never in this repository.
+});
+
+test("no manifest and no page of the listing holds an address that is not the listing's own", () => {
+  // The recording a review asks for is named at the portal alone, never in this repository: an
+  // address is taken at the pack's host, the repository's, the publisher's and the format's.
   assert.equal(openai.review.demo_recording_url, undefined);
-  assert.doesNotMatch(JSON.stringify(openai.review), /https?:\/\//);
+  assert.deepEqual(strangeIn(portable), []);
+  assert.deepEqual(strangeIn(json(PORTABLE, "mcp.json")), []);
+  assert.deepEqual(strangeIn(claude), []);
+  assert.deepEqual(strangeIn(json(CLAUDE, ".mcp.json")), []);
+  assert.deepEqual(strangeIn(marketplace), []);
+  assert.deepEqual(strangeHostsIn(page), []);
+  assert.deepEqual(strangeHostsIn(plain("listing/README.md")), []);
+  // Wherever one is put, with a scheme or without, under a key of the review's or any other.
+  const withIt = (change) => {
+    const manifest = structuredClone(portable);
+    change(manifest.extensions["com.openai"]);
+    return strangeIn(manifest);
+  };
+  assert.deepEqual(
+    withIt((own) => {
+      own.review.demo_recording_url = "https://recordings.example.com/a-review";
+    }),
+    ["recordings.example.com", "demo_recording_url"],
+  );
+  assert.deepEqual(
+    withIt((own) => {
+      own.publication.release_notes += " Watch it at https://youtu.be/a-recording.";
+    }),
+    ["youtu.be"],
+  );
+  assert.deepEqual(
+    withIt((own) => {
+      own.interface.demoURL = "https://skillcdn.ai/a-recording";
+    }),
+    ["demoURL"],
+  );
+  assert.deepEqual(
+    withIt((own) => {
+      own.review.test_cases.positive[0].description += " (recorded at www.loom.com/share/abc)";
+    }),
+    ["www.loom.com"],
+  );
+  assert.deepEqual(
+    strangeHostsIn(
+      "The recording of the review is at https://vimeo.com/1 and at drive.google.com.",
+    ),
+    ["vimeo.com", "drive.google.com"],
+  );
+  // What is no address is none: a path, a file, a key of the manifest, a version.
+  assert.deepEqual(
+    strangeHostsIn(
+      "docs/a-persons-guide.md, `extensions.com.openai.auth.type`, plugin.json, 1.0.0, skillcdn.ai/start and skillcdn.ai.",
+    ),
+    [],
+  );
 });
 
 test("a review is given five cases that pass and three that do not, each naming the pack's own tools", () => {
