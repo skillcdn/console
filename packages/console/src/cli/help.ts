@@ -952,7 +952,8 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ].join("\n\n"),
         limits: [
           `a line: at most ${MAX_WORKSPACE_LINE_LENGTH} characters`,
-          "an address: over https",
+          "an address: over https, with no space and no user or password in it",
+          "a line: something in it a reader sees",
         ],
         refusals: [
           "auth.forbidden: only an administrator changes the workspace's settings",

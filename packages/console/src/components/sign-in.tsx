@@ -1,6 +1,7 @@
 import { type MouseEvent, useEffect, useState } from "react";
 import { loginPath, type ProviderKey, type RestProvider, type SignInFailure } from "../api.js";
 import { useWords } from "../i18n/index.js";
+import { outsideHref } from "../workspace-lines.js";
 import type { Brand } from "./shell.js";
 import { Callout, cx } from "./ui.js";
 
@@ -11,16 +12,11 @@ import { Callout, cx } from "./ui.js";
 /**
  * What an administrator wrote for whoever cannot sign in (ADR-0346): a line, and the address it
  * leads to; `null` each for none. Anyone reads it, so it is shown as text, and as a link only
- * where the address is one over `https`.
+ * where the address is one the console takes (`outsideHref`).
  */
 export interface SignInHelp {
   readonly note?: string | null | undefined;
   readonly link?: string | null | undefined;
-}
-
-/** The address as a link's, where it is one over `https`; nothing for anything else. */
-export function outsideHref(address: string | null | undefined): string | undefined {
-  return typeof address === "string" && /^https:\/\/[^\s]+$/i.test(address) ? address : undefined;
 }
 
 /**

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { SERVICE_KINDS, serviceShapeOf } from "../api.js";
-import { DEFAULT_LANGUAGES, KOREAN } from "../i18n/index.js";
+import { type RestWorkspace, SERVICE_KINDS, serviceShapeOf } from "../api.js";
+import { DEFAULT_LANGUAGES, ENGLISH, KOREAN } from "../i18n/index.js";
 import { servicesAnswerOf } from "../services.js";
 import { drawn, drawnIn, nothing } from "../testing/drawing.js";
 import {
@@ -980,6 +980,42 @@ describe("the workspace's settings", () => {
     const korean = drawnIn(KOREAN, <WorkspaceSettingsView workspace={said} />);
     expect(korean).toContain("<dt>로그인 화면 안내</dt>");
     expect(korean).toContain("<dt>문의처</dt>");
+  });
+
+  it("refuses at its field a line the console would not take: an address not over https, one with a user, words nobody sees", () => {
+    /** The fields of the form that are said to be wrong, by what they hold. */
+    const wrong = (lines: Partial<RestWorkspace>): string[] =>
+      [
+        ...drawn(
+          <WorkspaceSettingsForm workspace={{ ...workspace, ...lines }} onSubmit={nothing} />,
+        ).matchAll(/<input[^>]*>/g),
+      ]
+        .filter(([field]) => field.includes('aria-invalid="true"'))
+        .map(([field]) => / value="([^"]*)"/.exec(field)?.[1] ?? "");
+    // What the workspace says as the console takes it: nothing is wrong.
+    expect(
+      wrong({
+        signInNote: "Ask to join.",
+        signInLink: "https://chat.example/join",
+        contact: "privacy@acme.example",
+        policyLink: "https://acme.example/privacy",
+      }),
+    ).toEqual([]);
+    // An address that is not over https, at its field and at no other.
+    expect(wrong({ signInNote: "Ask to join.", signInLink: "http://chat.example/join" })).toEqual([
+      "http://chat.example/join",
+    ]);
+    // One no page would show, and one with a user and a password in it.
+    expect(wrong({ signInLink: "https:chat.example/join" })).toEqual(["https:chat.example/join"]);
+    expect(wrong({ policyLink: "https://user:pass@chat.example/" })).toEqual([
+      "https://user:pass@chat.example/",
+    ]);
+    // Words of fillers alone, which would be drawn as an empty line.
+    expect(wrong({ contact: "\u3164\u2800" })).toHaveLength(1);
+    // The words said at the field, in both languages.
+    expect(ENGLISH.messages.settings.workspace.addressProblem).toContain("https://");
+    expect(KOREAN.messages.settings.workspace.addressProblem).toContain("https://");
+    expect(KOREAN.messages.settings.workspace.lineProblem).not.toBe("");
   });
 
   it("names the console's version first, with the commands it takes, where the page knows it", () => {

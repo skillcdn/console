@@ -34,13 +34,19 @@ import {
 } from "../services.js";
 import { NotSent } from "../use-action.js";
 import { CONSOLE_LANGUAGES } from "../vocabulary.js";
+import {
+  outsideHref,
+  WORKSPACE_ADDRESSES,
+  WORKSPACE_LINES,
+  type WorkspaceLine,
+  workspaceLineProblem,
+} from "../workspace-lines.js";
 import { changedOf } from "./changed.js";
 import { Field, unlessTold } from "./field.js";
 import { Icon } from "./icon.js";
 import { Picker } from "./picker.js";
 import { POPOVERS, useListPopover } from "./popover.js";
 import { peopleSearch } from "./searches.js";
-import { outsideHref } from "./sign-in.js";
 import { Button, PersonChip, PersonOption, personName } from "./ui.js";
 
 // The workspace's own settings (ADR-0035), as an administrator keeps them on the Settings page:
@@ -76,9 +82,8 @@ export function workspaceLanguageOf(workspace: RestWorkspace | undefined): strin
  * line of the sign-in page and the address it leads to, whom to ask about what the console
  * keeps, and the address of a policy of its own; empty each for none.
  */
-const LINES = ["signInNote", "signInLink", "contact", "policyLink"] as const;
-type WorkspaceLine = (typeof LINES)[number];
-const ADDRESSES: readonly WorkspaceLine[] = ["signInLink", "policyLink"];
+const LINES = WORKSPACE_LINES;
+const ADDRESSES = WORKSPACE_ADDRESSES;
 
 /**
  * What changed of the workspace's lines, as the patch says it: each trimmed, and `null` where
@@ -296,11 +301,14 @@ export function WorkspaceSettingsForm(props: WorkspaceSettingsFormProps) {
     >,
   }));
   const [lines, setLines] = useState(current.lines);
-  // An address the console will not take is said at its field, and the form is not sent.
-  const notAnAddress = (line: WorkspaceLine): boolean =>
-    ADDRESSES.includes(line) &&
-    lines[line].trim() !== "" &&
-    outsideHref(lines[line].trim()) === undefined;
+  // A line the console will not take is said at its field, and the form is not sent: an address
+  // its pages would not show, or words with nothing in them a reader sees (`workspaceLineProblem`).
+  const problemOf = (line: WorkspaceLine): string | undefined => {
+    const problem = workspaceLineProblem(line, lines[line]);
+    return problem === undefined
+      ? undefined
+      : settings[problem === "address" ? "addressProblem" : "lineProblem"];
+  };
   const [peopleVisibility, setPeopleVisibility] = useState<PeopleVisibility>(
     current.peopleVisibility,
   );
@@ -327,7 +335,8 @@ export function WorkspaceSettingsForm(props: WorkspaceSettingsFormProps) {
   const changed = Object.keys(patch).length > 0;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (changed) {
+    // The browser holds a form with a field it was told is wrong; so does the form itself.
+    if (changed && !LINES.some((line) => problemOf(line) !== undefined)) {
       props.onSubmit(patch);
     }
   };
@@ -442,7 +451,7 @@ export function WorkspaceSettingsForm(props: WorkspaceSettingsFormProps) {
       </div>
       {LINES.map((line) => {
         const address = ADDRESSES.includes(line);
-        const wrong = notAnAddress(line);
+        const problem = problemOf(line);
         return (
           <div key={line} className="sc-settings-row">
             <div>
@@ -456,7 +465,7 @@ export function WorkspaceSettingsForm(props: WorkspaceSettingsFormProps) {
             <div className="sc-settings-control">
               <input
                 id={`${lineId}-${line}`}
-                ref={unlessTold(wrong ? settings.addressProblem : undefined)}
+                ref={unlessTold(problem)}
                 className="sc-input"
                 type={address ? "url" : "text"}
                 inputMode={address ? "url" : undefined}
@@ -464,7 +473,7 @@ export function WorkspaceSettingsForm(props: WorkspaceSettingsFormProps) {
                 maxLength={address ? MAX_URL_LENGTH : MAX_WORKSPACE_LINE_LENGTH}
                 placeholder={address ? "https://" : undefined}
                 autoComplete="off"
-                aria-invalid={wrong}
+                aria-invalid={problem !== undefined}
                 aria-describedby={`${lineId}-${line}-hint`}
                 onChange={(event) => setLines({ ...lines, [line]: event.target.value })}
               />

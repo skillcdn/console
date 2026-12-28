@@ -484,6 +484,32 @@ describe("configuring, as the person", () => {
       ].join("\n"),
     );
     await refuses("workspace public", "Say what to change: --sign-in-note");
+    // What no page would show is refused before anything is sent, by the rule the console
+    // refuses it with, and an address is not printed back: it may hold a password.
+    for (const address of [
+      "https:chat.example/join",
+      "https://chat.example/join us",
+      "https://user:pass@chat.example/",
+      "https://github.com@evil.example/",
+      "http://chat.example/join",
+    ]) {
+      for (const flag of ["--sign-in-link", "--policy-link"]) {
+        await refuses(
+          ["workspace", "public", flag, address],
+          new RegExp(
+            `^(?![\\s\\S]*chat\\.example)[\\s\\S]*Not an address the pages show: say ${flag} <https address>, with no space and no user or password in it, or none\\.`,
+          ),
+        );
+      }
+    }
+    for (const line of ["\u3164", "\u2800", "\u00ad"]) {
+      for (const flag of ["--sign-in-note", "--contact"]) {
+        await refuses(
+          ["workspace", "public", flag, line],
+          `Nothing a reader sees in ${flag}: say a line, or none.`,
+        );
+      }
+    }
     // The settings print the lines where the workspace says any.
     const shown = await fakeConsole({
       "GET /api/v1/me": { body: { ...ME, workspace: { ...ME.workspace, ...said } } },

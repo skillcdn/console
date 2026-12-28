@@ -2,8 +2,9 @@ import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import { drawn, nothing } from "../testing/drawing.js";
 import { ALICE } from "../testing/fixtures.js";
+import { outsideHref } from "../workspace-lines.js";
 import { HeadNotice, Shell } from "./shell.js";
-import { outsideHref, SignIn } from "./sign-in.js";
+import { SignIn } from "./sign-in.js";
 
 describe("the shell and signing in", () => {
   it("opens a group of plugins from a tab over the page, and lists them one by one in the menu", () => {

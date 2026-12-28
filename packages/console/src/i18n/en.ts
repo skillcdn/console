@@ -1740,7 +1740,9 @@ export const en = {
       policyLink: "Policy",
       policyLinkHint: "The https address of your own policy, shown on the same page.",
       lineNone: "None",
-      addressProblem: "An address that begins with https://",
+      addressProblem:
+        "An address that begins with https://, with no space and no user name or password in it",
+      lineProblem: "Words a reader can see",
       save: "Save the settings",
     },
   },

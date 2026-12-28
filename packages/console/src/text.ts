@@ -33,6 +33,34 @@ export function hasForbiddenCodePoint(value: string, multiline = false): boolean
 }
 
 /**
+ * What a reader does not see where it stands: a space of any kind, a control or a format
+ * character, whatever Unicode has a reader leave out, the fillers and the soft hyphen among
+ * them, and the blank of the braille patterns, which is drawn as nothing.
+ */
+const UNSEEN = /[\p{White_Space}\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u;
+const UNSEEN_ALL = new RegExp(UNSEEN.source, "gu");
+/** As {@link UNSEEN}, but for a plain space, which words have between them. */
+const UNSEEN_BUT_SPACE =
+  /(?! )[\p{White_Space}\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u;
+
+/**
+ * Whether a text has something in it a reader sees. A line of spaces, fillers or soft hyphens
+ * alone is accepted by {@link hasForbiddenCodePoint}, which refuses what misleads, and is drawn
+ * as an empty line: where a line is shown to anyone under the console's name, ask this too.
+ */
+export function hasVisibleCharacter(value: string): boolean {
+  return value.replace(UNSEEN_ALL, "") !== "";
+}
+
+/**
+ * Whether a text holds a character a reader does not see, a plain space aside. For an address,
+ * which has no use for one and reads as another address with one in it.
+ */
+export function hasUnseenCharacter(value: string): boolean {
+  return UNSEEN_BUT_SPACE.test(value);
+}
+
+/**
  * The string with what the console accepts of it and nothing else: well-formed, and without its
  * forbidden code points. For words that came from elsewhere and are carried on as someone's,
  * a message of a messenger say, where refusing the whole for one invisible character would

@@ -169,6 +169,7 @@ import {
 } from "../vocabulary.js";
 import type { WakePart } from "../wake-text.js";
 import { loadWebRoot, type WebRoot, WebRootError } from "../web.js";
+import { workspaceLineProblem } from "../workspace-lines.js";
 import { allKept, callsCameTo } from "./calls.js";
 import { type Clipboard, ClipboardError } from "./clipboard.js";
 import {
@@ -10283,6 +10284,21 @@ const workspace: Command = async (args, io) => {
     });
     if (said.length === 0) {
       throw misuse(`Say what to change: ${WORKSPACE_PUBLIC_FLAGS}`);
+    }
+    // What no page would show is refused here as the console refuses it, by the same rule
+    // (`workspaceLineProblem`), and never printed back: an address may hold a password.
+    for (const [flag, field] of Object.entries(WORKSPACE_PUBLIC)) {
+      const value = text(values, flag);
+      const problem =
+        value === undefined || value === "none" ? undefined : workspaceLineProblem(field, value);
+      if (problem === "address") {
+        throw misuse(
+          `Not an address the pages show: say --${flag} <https address>, with no space and no user or password in it, or none.`,
+        );
+      }
+      if (problem === "unseen") {
+        throw misuse(`Nothing a reader sees in --${flag}: say a line, or none.`);
+      }
     }
     const session = await open(io, values);
     const changed = await session.client.updateWorkspace(Object.fromEntries(said));

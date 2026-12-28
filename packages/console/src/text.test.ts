@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasForbiddenCodePoint } from "./text.js";
+import { hasForbiddenCodePoint, hasUnseenCharacter, hasVisibleCharacter } from "./text.js";
 
 describe("hasForbiddenCodePoint", () => {
   it("lets ordinary text through, in any script", () => {
@@ -27,5 +27,31 @@ describe("hasForbiddenCodePoint", () => {
 
   it("refuses malformed UTF-16", () => {
     expect(hasForbiddenCodePoint("\ud800")).toBe(true);
+  });
+});
+
+describe("what a reader sees of a text", () => {
+  // Written as escapes: a source holds none of these as it is.
+  const unseen = ["\u3164", "\u2800", "\u00ad", "\u115f", "\u1160", "\uffa0", "\u034f", "\ufe0f"];
+
+  it("is nothing where it is spaces, fillers, soft hyphens or blanks alone", () => {
+    for (const text of ["", " ", "\u00a0\u3000", ...unseen, unseen.join(" ")]) {
+      expect(hasVisibleCharacter(text), JSON.stringify(text)).toBe(false);
+    }
+  });
+
+  it("is something with one letter, digit, mark or picture in it, in any script", () => {
+    for (const text of ["a", "7", "배", "…", "🚀", "\u2764\ufe0f", "\u3164a\u3164"]) {
+      expect(hasVisibleCharacter(text), JSON.stringify(text)).toBe(true);
+    }
+  });
+
+  it("names a character nobody sees among others, a plain space aside", () => {
+    for (const one of [...unseen, "\t", "\u00a0", "\u200b"]) {
+      expect(hasUnseenCharacter(`a${one}b`), JSON.stringify(one)).toBe(true);
+    }
+    for (const text of ["", "a b", "https://chat.example/join", "배포하기 🚀"]) {
+      expect(hasUnseenCharacter(text), text).toBe(false);
+    }
   });
 });

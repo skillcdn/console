@@ -167,6 +167,11 @@ describe("what a workspace says to whoever is not in (ADR-0346, ADR-0347)", () =
     await refused({ contact: "Ask Dana\nor Eli" }, "contact");
     await refused({ contact: "Ask\u0000Dana" }, "contact");
     await refused({ contact: 7 }, "contact");
+    // Nor a line of fillers, soft hyphens or blanks alone, which would be drawn as an empty one.
+    for (const unseen of ["\u3164", "\u2800", "\u00ad", "\u3164 \u2800"]) {
+      await refused({ signInNote: unseen }, "signInNote");
+      await refused({ contact: unseen }, "contact");
+    }
     // An address: over https, and nothing that runs.
     for (const address of [
       "http://chat.example/join",
@@ -175,6 +180,13 @@ describe("what a workspace says to whoever is not in (ADR-0346, ADR-0347)", () =
       "//chat.example/join",
       "chat.example/join",
       `https://chat.example/${"x".repeat(2100)}`,
+      // What the pages would not show, and what would show anyone a user or a password.
+      "https:chat.example/join",
+      "https://chat.example/join us",
+      "https://user:pass@chat.example/",
+      "https://github.com@evil.example/",
+      "https://chat.example\\@evil.example/",
+      "https://chat.example/\u3164",
     ]) {
       await refused({ signInLink: address }, "signInLink");
       await refused({ policyLink: address }, "policyLink");

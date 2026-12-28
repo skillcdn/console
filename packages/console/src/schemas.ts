@@ -100,7 +100,7 @@ import {
 import { MAX_NOTIFICATION_PROJECTS_OFF, MAX_NOTIFICATIONS_READ } from "./notifications.js";
 import { PLUGIN_WIDGET_SIZE_NAMES } from "./plugin/manifest.js";
 import { isSecretHost } from "./secret-host.js";
-import { hasForbiddenCodePoint } from "./text.js";
+import { hasForbiddenCodePoint, hasVisibleCharacter } from "./text.js";
 import {
   AGENT_STATE_REASONS,
   AGENT_STATES,
@@ -150,6 +150,7 @@ import {
   WEEK_STARTS,
   WRITER_HOWS,
 } from "./vocabulary.js";
+import { outsideHref } from "./workspace-lines.js";
 
 /** A line of text a person wrote: trimmed, bounded, and free of characters that hide. */
 const line = (maxLength: number) =>
@@ -186,6 +187,26 @@ const link = (protocol: RegExp) =>
 
 /** A link a person adds to a task: the web, over https, and nothing that runs. */
 const url = link(/^https$/);
+
+/**
+ * A line a workspace says to anyone (ADR-0346, ADR-0347): a line, with something in it a reader
+ * sees, since nobody signed in is shown it under the console's name.
+ */
+const publicLine = line(MAX_WORKSPACE_LINE_LENGTH).check(
+  z.refine(hasVisibleCharacter, "must hold something a reader sees"),
+);
+
+/**
+ * The address beside it: one the pages show, asked of the function they show it with
+ * (`outsideHref`), so that none is kept that no page shows, and none with a user or a password
+ * in it, which anyone would be shown.
+ */
+const publicAddress = url.check(
+  z.refine(
+    (value) => outsideHref(value) !== undefined,
+    "must be an https address with no space and no user or password in it",
+  ),
+);
 
 const uuid = z.uuid();
 /** An ISO 8601 instant, as the server writes it. */
@@ -908,11 +929,11 @@ export const restWorkspacePatchSchema = z
      * What whoever cannot sign in is told (ADR-0346): a line, and the `https` address it leads
      * to; `null` for none. Read by anyone, so text and an address over `https` alone.
      */
-    signInNote: z.optional(z.nullable(line(MAX_WORKSPACE_LINE_LENGTH))),
-    signInLink: z.optional(z.nullable(url)),
+    signInNote: z.optional(z.nullable(publicLine)),
+    signInLink: z.optional(z.nullable(publicAddress)),
     /** Whom to ask about what the console keeps (ADR-0347), in a line, and the `https` address of the installation's own policy; `null` for none. */
-    contact: z.optional(z.nullable(line(MAX_WORKSPACE_LINE_LENGTH))),
-    policyLink: z.optional(z.nullable(url)),
+    contact: z.optional(z.nullable(publicLine)),
+    policyLink: z.optional(z.nullable(publicAddress)),
     /**
      * The services named anew, by role: one left out stays as it is, `null` takes one away.
      * `messengers` is the list of them named anew (ADR-0324), an empty one for none.

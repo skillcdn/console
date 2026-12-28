@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useWords } from "../i18n/index.js";
 import { TRANSCRIPT_CONSOLE_DAYS, TRANSCRIPT_READ_DAYS } from "../limits.js";
 import { NOTIFICATIONS_KEPT_DAYS } from "../notifications.js";
-import { outsideHref } from "./sign-in.js";
+import { outsideHref } from "../workspace-lines.js";
 
 // What the console keeps (ADR-0347): of a person and of an agent account, who reads it, for how
 // long, and how it is removed, said to whoever is asked to sign in before they do and to every
