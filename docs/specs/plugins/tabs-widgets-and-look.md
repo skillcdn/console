@@ -32,6 +32,7 @@ Over the grid stand the plugins' notices to the person, a line each ([Notices](n
 
 There is no default layout.
 On a width the person arranged, what they have not seen yet takes the first room reading from the top, at the size it starts at: a project made since, the widgets of a plugin as soon as it is enabled.
+Where several arrived, on a page with any width arranged, they take their rooms in the order such a page always had: the widgets placed `home:top`, the projects, then the widgets placed `home:bottom`, so that an arranged page stands as it stood ([ADR-0348](../../adr/pages.md)).
 For someone who has arranged nothing, every tile they may see stands in the page's order: the projects first, in rows of their own, and under them the widgets placed `home:top`, then those placed `home:bottom`, each at the size it starts at, at the first room reading from the top ([ADR-0147, ADR-0348](../../adr/pages.md)):
 a widget at its `defaultSize` where the grid fits it, else at the largest of its `sizes` that fits, a project an icon on one cell.
 The page is the same looked at and being arranged, and no size is chosen for the person: no widget is drawn larger or smaller than that to lead the page or to close a row, and a frame is told the size of the cells it has.

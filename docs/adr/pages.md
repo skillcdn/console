@@ -104,6 +104,7 @@ Spec: [architecture/package.md](../architecture/package.md), "The package and cu
 
 A member in no project is told so at the top of the front page, and how one comes to stand there; an administrator, who sees every project, is told there is none yet, with the way to make the first.
 On the page nobody arranged the projects come first, in rows of their own, and the widgets stand under them: a manifest's `home:top` and `home:bottom` order the widgets among themselves.
+A page with any width arranged stands as it stood: what its person has not seen yet takes the first room in the order every page had before, the widgets placed at the top, the projects, the other widgets, and a test holds the placement of such a page to that of the code before this decision.
 Whoever is put in a project is told, under a notification kind of its own, `added`, on for a person and for an agent account, for which it waits (ADR-0214).
 Over a board, a person with no agent connected and no agent account to look after reads one line with the way to connect one, and the agents' page opens on the connected agents for whoever has no account to look at, unless its address names a view.
 Why: someone new met a page called Projects that showed a plugin's tiles, was told nothing when a project became theirs, and found the way to connect an agent behind the tab that opens second.

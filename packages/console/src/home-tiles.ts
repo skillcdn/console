@@ -15,9 +15,10 @@ import type {
 // for each width of the grid. Where nothing was kept the tiles stand in their order, each at the
 // size it was kept at elsewhere or starts at, at the first room reading from the top: the page
 // looked at and the page being arranged are one, and no size is ever chosen for the person
-// (ADR-0147). On a width they arranged, what is new takes the first room. What they took off
-// stays off, and what they may no longer see waits out of sight for its place. Pure functions, so
-// that the page and the tests read the same arrangement.
+// (ADR-0147). On a page they arranged, what is new takes the first room, in the order such a
+// page always took it in. What they took off stays off, and what they may no longer see waits out
+// of sight for its place. Pure functions, so that the page and the tests read the same
+// arrangement.
 
 /** The grid's columns at each width: wide, a laptop's, a tablet's, a phone's. */
 export const HOME_COLUMNS = [12, 8, 6, 4] as const;
@@ -198,6 +199,22 @@ export function homeTiles(
   ];
 }
 
+/**
+ * The tiles in the order an arranged page takes in what its person has not seen yet: the widgets
+ * a manifest places at the top, the projects, then the other widgets, each kind in the page's
+ * own order. Every page stood in this order before the projects came to lead the one nobody
+ * arranged (ADR-0348), and a page somebody arranged keeps it: two tiles that arrive on it stand
+ * where they would have stood, and the page stays what it was.
+ */
+function inArrangedOrder(tiles: readonly HomeTile[]): HomeTile[] {
+  const atTop = (tile: HomeTile) => tile.kind === "widget" && tile.widget.place === "home:top";
+  return [
+    ...tiles.filter(atTop),
+    ...tiles.filter((tile) => tile.kind === "project"),
+    ...tiles.filter((tile) => tile.kind === "widget" && !atTop(tile)),
+  ];
+}
+
 interface Footprint {
   readonly w: number;
   readonly h: number;
@@ -353,7 +370,9 @@ function packed(wanted: readonly Wanted[], columns: number, under = 0): PlacedTi
  * they may no longer see stays out, a size it no longer comes in, or that is too wide for this
  * grid, becomes the one it starts at here, and a tile on another's cells moves to the nearest
  * room. What they have not seen yet takes the first room of a width they arranged, a plugin's
- * widgets as soon as it is on; what they took off stays off.
+ * widgets as soon as it is on; what they took off stays off. On a page they arranged, at any
+ * width, what they have not seen yet comes in the order such a page always took it in
+ * ({@link inArrangedOrder}), not in the order of the page nobody arranged.
  */
 export function arranged(
   tiles: readonly HomeTile[],
@@ -376,12 +395,14 @@ export function arranged(
         seen.add(tile.id);
       }
     }
-    for (const tile of tiles) {
+    const theirs = !nobodyArranged(home);
+    for (const tile of theirs ? inArrangedOrder(tiles) : tiles) {
       if (!hidden.has(tile.id) && !seen.has(tile.id)) {
         wanted.push({ tile, size: startingSizeAt(tile, columns) });
       }
     }
-    if (entries.length > 0) {
+    if (theirs) {
+      // Another width arranged, were it down to no tile: packed as such a page always was.
       return packed(wanted, columns);
     }
     // No width arranged: the projects first, in rows the widgets do not reach into (ADR-0348).
@@ -419,7 +440,7 @@ export function arranged(
       put(tile, sizeHere(tile, entry.size), { x: entry.x, y: entry.y });
     }
   }
-  for (const tile of tiles) {
+  for (const tile of inArrangedOrder(tiles)) {
     if (!hidden.has(tile.id) && !seen.has(tile.id)) {
       put(tile, startingSizeAt(tile, columns), undefined);
     }
