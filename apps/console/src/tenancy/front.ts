@@ -3,7 +3,7 @@ import type { WorkspaceRow } from "../db/control/workspaces.js";
 import { errorBody } from "../http/app.js";
 import { type RefusalCode, statusOf } from "../refusals.js";
 import { normalizeHost } from "./host.js";
-import { type Units, WorkspaceUnserved } from "./units.js";
+import { type Entered, type Units, WorkspaceUnserved } from "./units.js";
 
 // What answers every request of a process that serves several workspaces (ADR-0361): the host a
 // request names says whose it is, and nothing else of the request does. A workspace is an origin
@@ -97,8 +97,37 @@ function answer(status: number, body: unknown, headers: Record<string, string> =
 const refused = (code: RefusalCode, message: string, headers?: Record<string, string>): Response =>
   answer(statusOf(code), errorBody(code, message), headers);
 
-/** What every name that is no workspace's is answered, in the words the API has for a path with nothing at it. */
-const nothingHere = (): Response => refused("not_found", "There is nothing at this path.");
+/** Why a request is answered in a workspace's place, as far as whoever asked is told. */
+export type InPlace =
+  /** Nobody's name, or a workspace being made or taken away: one answer, so that none says there is one. */
+  | { readonly is: "nothing" }
+  /** The workspace is suspended, and the request asks for what that refuses. */
+  | { readonly is: "suspended" }
+  /** The workspace cannot be served for now; why is in the log alone. */
+  | { readonly is: "unavailable"; readonly retryAfterSeconds: number };
+
+/**
+ * What is answered in a workspace's place: the one place that writes it, whichever of the cases
+ * it is and whoever asked.
+ */
+export function answerInPlace(why: InPlace): Response {
+  switch (why.is) {
+    case "nothing":
+      // In the words the API has for a path with nothing at it.
+      return refused("not_found", "There is nothing at this path.");
+    case "suspended":
+      return refused(
+        "workspace.suspended",
+        "This workspace is suspended: it can be read, and nothing in it can be changed.",
+      );
+    case "unavailable":
+      return refused(
+        "workspace.unavailable",
+        "This workspace cannot be reached for now. Try again shortly.",
+        { "retry-after": String(why.retryAfterSeconds) },
+      );
+  }
+}
 
 /** What tells the connection a request came on that its answer has ended, where there is one. */
 function whenEnded(env: unknown, ended: () => void): boolean {
@@ -163,29 +192,36 @@ export function createFront(options: FrontOptions): Front {
   const { units } = options;
   let draining = false;
 
-  const serve = async (request: Request, env: unknown, host: string, path: string) => {
-    let entered: Awaited<ReturnType<Units["enter"]>>;
+  /** Lets a request into the unit of the workspace its host names, or says why it is not. */
+  const admitted = async (
+    method: string,
+    host: string,
+    path: string,
+  ): Promise<{ readonly entered: Entered } | { readonly why: InPlace }> => {
     try {
       const row = await options.workspaceOf(host);
       if (row === undefined || row.state === "making" || row.state === "deleting") {
         // A stranger's name costs nothing: no query, and no line of the log.
-        return nothingHere();
+        return { why: { is: "nothing" } };
       }
-      if (row.state === "suspended" && refusedWhileSuspended(request.method, path)) {
-        return refused(
-          "workspace.suspended",
-          "This workspace is suspended: it can be read, and nothing in it can be changed.",
-        );
+      if (row.state === "suspended" && refusedWhileSuspended(method, path)) {
+        return { why: { is: "suspended" } };
       }
-      entered = await units.enter(row);
+      return { entered: await units.enter(row) };
     } catch (error) {
       if (error instanceof WorkspaceUnserved) {
-        return refused(error.code, "This workspace cannot be reached for now. Try again shortly.", {
-          "retry-after": String(error.retryAfterSeconds),
-        });
+        return { why: { is: "unavailable", retryAfterSeconds: error.retryAfterSeconds } };
       }
       throw error;
     }
+  };
+
+  const serve = async (request: Request, env: unknown, host: string, path: string) => {
+    const admittance = await admitted(request.method, host, path);
+    if ("why" in admittance) {
+      return answerInPlace(admittance.why);
+    }
+    const { entered } = admittance;
     // The request is the unit's until its answer has been sent whole or its connection is gone,
     // a stream as long as it stays open; with no connection to ask, until the answer is made.
     const waits = whenEnded(env, entered.leave);
@@ -222,10 +258,12 @@ export function createFront(options: FrontOptions): Front {
       }
       const host = hostOfRequest(request);
       if (host === undefined) {
-        return nothingHere();
+        return answerInPlace({ is: "nothing" });
       }
       if (host === options.host) {
-        return options.frontDoor === undefined ? nothingHere() : options.frontDoor(request, env);
+        return options.frontDoor === undefined
+          ? answerInPlace({ is: "nothing" })
+          : options.frontDoor(request, env);
       }
       return serve(request, env, host, path);
     },
