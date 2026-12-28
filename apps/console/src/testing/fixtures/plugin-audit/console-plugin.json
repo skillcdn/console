@@ -7,7 +7,7 @@
   "pluginApi": 1,
   "server": "server/index.js",
   "capabilities": ["board:tasks", "events:plugins", "plugins:leave", "people:act"],
-  "optionalCapabilities": ["board:read"],
+  "optionalCapabilities": ["board:read", "events:console"],
   "roles": {
     "auditor": { "name": { "en": "Auditor" }, "description": { "en": "Reads the audit." } }
   },

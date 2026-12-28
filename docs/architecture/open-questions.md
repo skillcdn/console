@@ -20,7 +20,7 @@ Decided when the work that needs them starts; a decision with lasting consequenc
    whether the interval at which what is written where an account is a member is handed to it gathered is the account's own to set, as what it leaves out is ([ADR-0216](../adr/messenger.md)).
    Decided since: which member of the console an account at a messenger is, said by a plugin under `people:accounts` and written into a wake by the runner ([ADR-0164](../adr/messenger.md)).
 4. Decided: for a person's agent, the reports, as before;
-   for an agent account, the whole transcript of every session, never deleted by the console, bounded at the edge with the large parts in the blob store, laid out by the month for whoever keeps the database, read through the console for a week, by an administrator for thirty days,
+   for an agent account, the whole transcript of every session, deleted by the console only with an account an administrator erased ([ADR-0352](../adr/workspace.md)), bounded at the edge with the large parts in the blob store, laid out by the month for whoever keeps the database, read through the console for a week, by an administrator for thirty days,
    and a month put away by the worker once every session of it is thirty days past ([ADR-0230](../adr/transcript-and-usage.md)),
    with secrets taken out by the runner and an event sealed by an administrator where something slipped through ([ADR-0086](../adr/transcript-and-usage.md)).
    What stays open: how much of its thinking a product's streaming protocol carries, which the driver records as given.

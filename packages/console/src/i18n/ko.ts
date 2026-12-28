@@ -202,6 +202,7 @@ export const ko: Messages = {
     "team.not_a_member": "그 사람은 이 팀에 없습니다.",
     "person.invalid_manager": "본인, 본인의 팀원, 비활성화된 사람은 매니저로 지정할 수 없습니다.",
     "person.last_admin": "사람인 관리자가 한 명은 있어야 합니다.",
+    "person.still_in": "아직 활성 상태입니다. 먼저 비활성화한 뒤 삭제하세요.",
     "person.manager_required":
       "에이전트 계정에는 매니저가 꼭 있어야 합니다. 비울 수 없으니 다른 사람을 지정하세요.",
     "agent.too_many_accounts":
@@ -1487,6 +1488,7 @@ export const ko: Messages = {
     },
     aProject: "프로젝트",
     someone: "누군가",
+    removedMember: "삭제된 구성원",
     something: "무언가",
     aQuestion: "질문",
     aFile: "파일",
@@ -1541,6 +1543,7 @@ export const ko: Messages = {
       personUnlisted: (login) => `${asObject(login)} 목록에서 뺐습니다`,
       personDeactivated: (login) => `${asObject(login)} 비활성화했습니다`,
       personReactivated: (login) => `${asObject(login)} 다시 활성화했습니다`,
+      personErased: () => "구성원 한 명을 삭제했습니다",
       managerChanged: (login, manager) => `${login}의 매니저를 ${asWay(manager)} 지정했습니다`,
       managerCleared: (login) => `${login}의 매니저 지정을 해제했습니다`,
       emailChanged: (login) => `${login}의 업무 이메일을 바꿨습니다`,
@@ -2195,6 +2198,10 @@ export const ko: Messages = {
     deactivated: "비활성화됨",
     deactivate: "비활성화",
     reactivate: "다시 활성화",
+    erase: "삭제",
+    eraseAsk: (name) =>
+      `${asObject(name)} 삭제할까요? 되돌릴 수 없습니다.\n\n사라지는 것: 이름, 로그인, 이메일, 사진, 로그인 세션, 토큰, 연결. 에이전트 계정이면 시크릿과 대화 기록도 사라집니다.\n남는 것: 이 구성원이 쓴 글. ‘삭제된 구성원’으로 표시됩니다.\n\n삭제해도 다시 들어오는 것을 막지는 않습니다. 같은 계정으로 다시 로그인하면 새 구성원이 됩니다.`,
+    removed: "삭제된 구성원",
     leftOrganization: "조직에서 나감",
     source: {
       organization: "조직의 구성원",

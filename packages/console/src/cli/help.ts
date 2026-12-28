@@ -368,6 +368,19 @@ const PERSON_IN: PageHelp = {
   ],
 };
 
+const PERSON_ERASED: PageHelp = {
+  usage: "person erase <member> --for-good",
+  synopsis:
+    "Erases a member who was taken out: what says who they were goes, what they wrote stays.",
+  about:
+    "For an administrator, of a member taken out already: person deactivate first, or the organization for one it let in. What says who they were goes: name, login, e-mail, picture, sign-ins, tokens, connections, notifications, settings and listings; of an agent account its secrets, what it was told, its machines and its conversation records too. What they wrote stays, tasks, comments, reports, decisions, pages and files, under a member with no name, whom a page calls a removed member. Words that name them in a text stay as written. Erasing keeps nobody out: the same account signing in again is a new member, wherever a sign-in is let in. An agent account's handle stays taken. Nothing brings any of it back, so --for-good is asked for every time. Named by the id the erasure answered, a member erased already is finished where records were left.",
+  refusals: [
+    "auth.forbidden: only an administrator erases, and never themselves or whoever supervises them",
+    "person.still_in: the member is in; console person deactivate <member> first",
+    "person.not_found: nobody has that id",
+  ],
+};
+
 const PROJECT_WRITTEN: PageHelp = {
   usage:
     'project new <key> "<name>" [--description <markdown>|--file <path>] [--visibility workspace|private] [--skills <address>|none] [--color <name>] [--symbol <text>] [--glyph <name>]  |  project edit <key> [--name "<name>"] [the same flags; none clears]',
@@ -964,6 +977,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       remove: PERSON_IN,
       deactivate: PERSON_IN,
       reactivate: PERSON_IN,
+      erase: PERSON_ERASED,
     },
   },
   project: {

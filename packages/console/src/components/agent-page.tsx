@@ -83,8 +83,8 @@ import {
   cx,
   formatBytes,
   Meter,
-  personName,
   Spinner,
+  shownName,
   Time,
 } from "./ui.js";
 
@@ -2013,6 +2013,7 @@ export interface TalkWaitingProps {
  */
 export function TalkWaiting(props: TalkWaitingProps) {
   const words = useWords().agents.page.live;
+  const removed = useWords().people.removed;
   const waits = words.waiting;
   if (props.signals.length === 0) {
     return null;
@@ -2059,7 +2060,7 @@ export function TalkWaiting(props: TalkWaitingProps) {
             </div>
             <div className="sc-talk-meta sc-fine">
               <span className="sc-name">
-                {signal.by === null ? words.kinds.person : personName(signal.by)}
+                {signal.by === null ? words.kinds.person : shownName(signal.by, removed)}
               </span>
               {signal.kind !== "tell" && <Badge>{wordOf(words.signalKinds, signal.kind)}</Badge>}
               <Time iso={signal.at} precision="clock" />
@@ -3482,13 +3483,14 @@ const OFFER_TONES = {
  */
 export function AgentSecretOfferList(props: AgentSecretOfferListProps) {
   const words = useWords().agents.page.offers;
+  const removed = useWords().people.removed;
   return (
     <ul className="sc-divided sc-agent-secret-list" aria-label={words.title}>
       {props.offers.map((offer) => (
         <li key={offer.id} className="sc-small sc-agent-secret">
           <code>{offer.name}</code>
           <span className="sc-muted">
-            {offer.by === null ? words.someone : personName(offer.by)}
+            {offer.by === null ? words.someone : shownName(offer.by, removed)}
             {" · "}
             <Time iso={offer.at} precision="day" />
             {offer.takenAs !== null && offer.takenAs !== offer.name && (
@@ -4092,7 +4094,9 @@ export function AgentApprovalList(props: AgentApprovalListProps) {
               {words.box(one.host)} · {one.name}
             </span>
             <span className="sc-fine">
-              {one.by === null ? all.agents.page.settings.record.someone : personName(one.by)}
+              {one.by === null
+                ? all.agents.page.settings.record.someone
+                : shownName(one.by, all.people.removed)}
               {one.agent !== null && (
                 <>
                   {" "}
@@ -4173,7 +4177,7 @@ export function AgentSecretAccessList(props: AgentSecretAccessListProps) {
                 </span>
               )}
               <span className="sc-muted">
-                {line.by === null ? words.someone : personName(line.by)}
+                {line.by === null ? words.someone : shownName(line.by, all.people.removed)}
                 {line.agent !== null && (
                   <>
                     {" "}

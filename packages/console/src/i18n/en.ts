@@ -252,6 +252,7 @@ export const en = {
     "person.invalid_manager":
       "A manager must be another active person, and not one of this person's own team.",
     "person.last_admin": "The workspace needs at least one administrator who is a person.",
+    "person.still_in": "They are still in. Deactivate them first, then erase.",
     "person.manager_required":
       "An agent account always has a manager. Name another; the manager is never taken away.",
     "agent.too_many_accounts": "The account records as many accounts held elsewhere as one may.",
@@ -1617,6 +1618,7 @@ export const en = {
     } as Readonly<Record<string, string>>,
     aProject: "a project",
     someone: "someone",
+    removedMember: "a removed member",
     something: "something",
     aQuestion: "a question",
     aFile: "a file",
@@ -1672,6 +1674,7 @@ export const en = {
       personUnlisted: (login: string) => `took ${login} off the list`,
       personDeactivated: (login: string) => `deactivated ${login}`,
       personReactivated: (login: string) => `reactivated ${login}`,
+      personErased: () => "erased a member",
       managerChanged: (login: string, manager: string) => `set ${login}'s manager to ${manager}`,
       managerCleared: (login: string) => `cleared ${login}'s manager`,
       emailChanged: (login: string) => `changed ${login}'s work email`,
@@ -2353,6 +2356,10 @@ export const en = {
     deactivated: "Deactivated",
     deactivate: "Deactivate",
     reactivate: "Reactivate",
+    erase: "Erase",
+    eraseAsk: (name: string) =>
+      `Erase ${name}? This cannot be undone.\n\nGoes: their name, login, e-mail, picture, sign-ins, tokens and connections, and of an agent account its secrets and conversation records.\nStays: what they wrote, shown under “Removed member”.\n\nErasing keeps nobody out: the same account signing in again is a new member.`,
+    removed: "Removed member",
     leftOrganization: "Left the organization",
     source: {
       organization: "Of the organization",

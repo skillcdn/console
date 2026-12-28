@@ -28,7 +28,7 @@ import { MentionField } from "./mention-field.js";
 import { Lightbox, PictureThumb, thumbOf, usePicture } from "./pictures.js";
 import { RunCard } from "./runs.js";
 import { afterSent, afterTold, outcomeOf, takenBy, useRefocus } from "./taken.js";
-import { Button, formatBytes, PersonChip, personName, Time } from "./ui.js";
+import { Button, formatBytes, PersonChip, shownName, Time } from "./ui.js";
 
 // The discussion on a task (ADR-0024): what people and agents said about it, each word with
 // the files put in it, read in one thread with the runs on the task and the decisions about
@@ -68,7 +68,7 @@ export function CommentCard(props: CommentCardProps) {
   return (
     <article
       className="sc-panel sc-panel-small sc-comment"
-      aria-label={words.comments.label(personName(comment.author))}
+      aria-label={words.comments.label(shownName(comment.author, words.people.removed))}
       id={comment.id}
     >
       <header className="sc-comment-header">

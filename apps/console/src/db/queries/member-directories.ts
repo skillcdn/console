@@ -203,6 +203,48 @@ export async function disconnectMemberDirectory(
 }
 
 /**
+ * Lets the Workspace's directory go where the member being erased connected it (ADR-0352): the
+ * grant was given by their account at Google and names it, so it goes with them, and the board
+ * is told that the directory is not connected, by whoever erased them. In the erasure's own
+ * transaction; nothing where another member connected it, or nobody did. The grant is dropped
+ * here and taken back nowhere: nothing can use it any more, and it stands at Google until the
+ * account that gave it, or the Workspace, removes it there.
+ */
+export async function forgetDirectoryGrantOf(
+  tx: Transaction,
+  input: {
+    readonly workspaceId: string;
+    readonly personId: string;
+    readonly actor: Actor;
+    readonly now: Date;
+  },
+): Promise<void> {
+  const { workspaceId, personId, now } = input;
+  const gone = await tx
+    .update(memberDirectories)
+    .set({
+      token: null,
+      account: null,
+      connectedById: null,
+      connectedAt: null,
+      failingSince: null,
+      failure: null,
+      toldAt: now,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(memberDirectories.workspaceId, workspaceId),
+        eq(memberDirectories.connectedById, personId),
+      ),
+    )
+    .returning({ host: memberDirectories.host });
+  for (const { host } of gone) {
+    await tell(tx, { workspaceId, host, directory: "unconnected", actor: input.actor, now });
+  }
+}
+
+/**
  * A reading of a directory that went through: when, and how many it listed. Where the
  * administrators were told it was failing, they are told it is read again.
  */

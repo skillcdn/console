@@ -208,7 +208,14 @@ export function leaveBoard(env: Readonly<Record<string, string | undefined>>): L
     // The board project is private: bob is listed in it, so that he requests there.
     await listIn(admin, BOARD, bobId);
     await enable(admin, "audit", {
-      consent: ["board:read", "board:tasks", "events:plugins", "plugins:leave", "people:act"],
+      consent: [
+        "board:read",
+        "board:tasks",
+        "events:console",
+        "events:plugins",
+        "plugins:leave",
+        "people:act",
+      ],
       board: { project: BOARD },
       projects: [BOARD],
     });

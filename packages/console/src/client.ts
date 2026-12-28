@@ -67,6 +67,7 @@ import {
   type RestDocumentInput,
   type RestDocuments,
   type RestDrawnPicture,
+  type RestErased,
   type RestEvents,
   type RestGoal,
   type RestGoalInput,
@@ -215,6 +216,7 @@ import {
   restDocumentSchema,
   restDocumentsSchema,
   restDrawnPictureSchema,
+  restErasedSchema,
   restErrorSchema,
   restEventsSchema,
   restGoalSchema,
@@ -932,6 +934,12 @@ export interface ConsoleClient {
   findPerson(login: string, signal?: AbortSignal): Promise<RestPerson | undefined>;
   /** Changes what a person is, or whether they are in; for an administrator. */
   updatePerson(id: string, patch: RestPersonPatch): Promise<RestPerson>;
+  /**
+   * Erases a member who is out already (ADR-0352), for an administrator: what says who they
+   * were goes, an agent account's conversation records with it, and what they wrote stays. It
+   * cannot be undone.
+   */
+  erasePerson(id: string): Promise<RestErased>;
   /** Whom whoever asks reports to, and the administrators, who stand in where there is nobody (ADR-0084). */
   manager(signal?: AbortSignal): Promise<RestManager>;
   /**
@@ -2144,6 +2152,8 @@ export function createClient(options: ClientOptions = {}): ConsoleClient {
       ),
     updatePerson: (id, patch) =>
       request("PATCH", `${base}${restPath("people", id)}`, patch, restPersonSchema),
+    erasePerson: (id) =>
+      request("POST", `${base}${restPath("people", id)}/erase`, undefined, restErasedSchema),
     manager: (signal) =>
       request("GET", `${base}${REST_ROUTES.meManager}`, undefined, restManagerSchema, signal),
     secrets: (signal) =>

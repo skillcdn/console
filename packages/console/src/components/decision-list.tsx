@@ -17,7 +17,7 @@ import { isPicture, namedPicture } from "./files.js";
 import { Markdown, useMarkdown } from "./markdown.js";
 import { Pager, pageOf, RECORD_PAGE_SIZE } from "./paged.js";
 import { Lightbox, PictureThumb, thumbOf, usePicture } from "./pictures.js";
-import { Badge, Button, cx, formatBytes, PersonChip, personName, Time } from "./ui.js";
+import { Badge, Button, cx, formatBytes, PersonChip, personName, shownName, Time } from "./ui.js";
 
 // The decisions: the ones that wait, each a card with the way to answer it, since they are what
 // a person came for; and the ones answered, the record, a row each, since they are read back
@@ -65,8 +65,10 @@ function answeredWord(words: ReturnType<typeof useWords>, agent: string | null) 
 }
 
 /** The names of everyone a decision is addressed to, one after another. */
-export function deciderNames(decision: RestDecision): string {
-  return decision.deciders.map(personName).join(", ");
+export function deciderNames(decision: RestDecision, removed?: string): string {
+  return decision.deciders
+    .map((person) => (removed === undefined ? personName(person) : shownName(person, removed)))
+    .join(", ");
 }
 
 /**
@@ -88,7 +90,10 @@ function Asked(props: { readonly decision: RestDecision; readonly day?: boolean 
       {addressed && (
         <span className="sc-decision-for">
           <span className="sc-visually-hidden">
-            {words.decisions.peopleLabel(personName(decision.raisedBy), deciderNames(decision))}
+            {words.decisions.peopleLabel(
+              shownName(decision.raisedBy, words.people.removed),
+              deciderNames(decision, words.people.removed),
+            )}
           </span>
           <span className="sc-decision-arrow" aria-hidden="true">
             →
@@ -531,7 +536,7 @@ export function DecisionCard(props: DecisionCardProps) {
       ) : props.onAnswer === undefined ? (
         <>
           <p className="sc-decision-waiting">
-            {words.decisions.waitingFor(deciderNames(decision))}
+            {words.decisions.waitingFor(deciderNames(decision, words.people.removed))}
           </p>
           {handOn !== false && <div className="sc-form-actions">{handOn}</div>}
         </>

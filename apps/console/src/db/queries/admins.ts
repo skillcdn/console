@@ -112,6 +112,7 @@ async function carriersOf(
       and(
         eq(people.workspaceId, workspaceId),
         eq(people.host, host),
+        isNull(people.erasedAt),
         sameLogin(people.login, login),
       ),
     );
@@ -322,6 +323,7 @@ export async function listFormerAdmins(
           and(
             eq(people.workspaceId, workspaceId),
             eq(people.host, host),
+            isNull(people.erasedAt),
             sameLogin(people.login, login),
           ),
         )

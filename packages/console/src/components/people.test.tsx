@@ -367,6 +367,33 @@ describe("people", () => {
       expect(others.match(/>Deactivate</g)).toHaveLength(1);
     });
 
+    it("offers to erase a member who is out, and nobody who is in (ADR-0352)", () => {
+      const people = [ALICE, BOB, carol, dave];
+      // Read, nobody is erased here.
+      expect(drawPeopleList({ people, me: ALICE, onChangeStatus: nothing })).not.toContain(
+        ">Erase<",
+      );
+      const erased: string[] = [];
+      const kept = drawPeopleList({
+        people,
+        me: ALICE,
+        onChangeStatus: nothing,
+        onErase: (person) => void erased.push(person.login),
+      });
+      // Carol, whom an administrator took out, and Dave, whom the organization did: never Bob, who is in.
+      expect(kept.match(/>Erase</g)).toHaveLength(2);
+      expect(kept.indexOf(">Erase<")).toBeGreaterThan(kept.indexOf("Deactivated"));
+      // Whom the console would refuse is not offered: the caller says who.
+      const narrowed = drawPeopleList({
+        people,
+        me: ALICE,
+        onErase: nothing,
+        mayErase: (person) => person.id !== carol.id,
+      });
+      expect(narrowed.match(/>Erase</g)).toHaveLength(1);
+      expect(drawPeopleList({ people, me: ALICE, onErase: nothing }, KOREAN)).toContain(">삭제<");
+    });
+
     it("names the organization that says who is in, and when it was last read", () => {
       const unread = drawPeopleList({
         me: undefined,

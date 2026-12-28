@@ -364,6 +364,7 @@ export {
   Spinner,
   STATE_LABELS,
   StateBadge,
+  shownName,
   Time,
   Workers,
 } from "./components/ui.js";

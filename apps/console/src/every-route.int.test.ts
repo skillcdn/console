@@ -51,6 +51,7 @@ const BY_A_RUNNER = [
 const READ_NO_BODY = [
   `POST ${AUTH_ROUTES.logout}`,
   `POST ${REST_ROUTES.connect}/:code/deny`,
+  `POST ${REST_ROUTES.people}/:id/erase`,
   `POST ${REST_ROUTES.projects}/:key/archive`,
   `POST ${REST_ROUTES.projects}/:key/restore`,
   `POST ${REST_ROUTES.projects}/:key/tasks/:id/archive`,

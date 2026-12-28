@@ -5,6 +5,7 @@ import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { agentAccounts, listings, people, workspaces } from "../schema.js";
 import { writeSignal } from "./agent-runners.js";
+import { handleDigest } from "./erasure.js";
 import { type Actor, recordEvent } from "./events.js";
 import {
   lastAdministrator,
@@ -152,7 +153,14 @@ export async function createAgentAccount(
     const [taken] = await tx
       .select({ id: people.id })
       .from(people)
-      .where(and(eq(people.workspaceId, workspaceId), eq(people.handle, handle)))
+      .where(
+        and(
+          eq(people.workspaceId, workspaceId),
+          // An erased account's handle stays taken (ADR-0353): what was written to it is never
+          // read as written to a later account.
+          or(eq(people.handle, handle), eq(people.erasedHandle, handleDigest(handle))),
+        ),
+      )
       .limit(1);
     if (taken !== undefined) {
       throw new AgentError("agent.handle_taken");
@@ -184,6 +192,8 @@ export async function createAgentAccount(
         and(
           eq(people.workspaceId, workspaceId),
           eq(people.host, host),
+          // An erased row is nobody's to become (ADR-0352).
+          isNull(people.erasedAt),
           hostAccountId === undefined
             ? sameLogin(login)
             : or(
@@ -356,6 +366,8 @@ const readable = (workspaceId: string, reader: AgentReader): SQL | undefined =>
   and(
     eq(people.workspaceId, workspaceId),
     eq(people.kind, "agent"),
+    // An erased account has no page (ADR-0352).
+    isNull(people.erasedAt),
     or(reader.visible, reader.supervises),
   );
 

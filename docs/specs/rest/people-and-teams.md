@@ -75,6 +75,7 @@ A sign-in at which the provider calls the person something else than before writ
 `status: "deactivated"` takes the person out: refused on every request from the next one, their agents' tokens with them, listed nowhere and offered to no picker, kept with everything they did; the listing they came in on goes with it, so that signing in again admits nobody.
 `status: "active"` takes them back in, and lists them again where a listing let them in.
 Each writes `person.deactivated` or `person.reactivated` with `login`; what is already so writes nothing.
+A member who is out is erased with `POST /api/v1/people/<id>/erase` ([Erasing a member](erasing-a-member.md)).
 A person the organization let in is neither (`person.of_organization`): the organization says, on the schedule the worker reads it on.
 
 ## `POST /api/v1/listings` and `DELETE /api/v1/listings/<id>`

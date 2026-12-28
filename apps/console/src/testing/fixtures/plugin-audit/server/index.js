@@ -225,6 +225,14 @@ export default {
       // Leave writes on the board for this plugin calling as itself: for nobody, through no one.
       await leave.api.note({ title: `Noted ${event.data.requestId}` });
     },
+    // That a member was erased reaches every plugin, whatever it may read (ADR-0352): this one
+    // reads no directory, and is told their id, by which it removes what it keeps of them.
+    "console:person.erased": async (ctx, event) => {
+      await ctx.events.emit("erased", {
+        personId: event.data.personId ?? null,
+        login: event.data.login ?? null,
+      });
+    },
   },
   jobs: {},
   upgrades: [],

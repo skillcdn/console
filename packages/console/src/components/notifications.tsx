@@ -13,7 +13,7 @@ import { Icon } from "./icon.js";
 import { RECORD_PAGE_SIZE, useMoreWords } from "./paged.js";
 import { useMenu } from "./popover.js";
 import { isPlainClick } from "./shell.js";
-import { Avatar, Button, cx, personName, Spinner, Time } from "./ui.js";
+import { Avatar, Button, cx, Spinner, shownName, Time } from "./ui.js";
 
 // What a member is told of what happens on the board (ADR-0157): their notifications as a list
 // that opens under a bell in the page's head, what they chose to be told of, and whether one
@@ -220,7 +220,9 @@ export function NotificationsMenu(props: NotificationsMenuProps) {
                     >
                       {noticed === undefined && (
                         <span className="sc-menu-row-who">
-                          {event.actor === null ? words.feed.console : personName(event.actor)}
+                          {event.actor === null
+                            ? words.feed.console
+                            : shownName(event.actor, words.people.removed)}
                         </span>
                       )}
                       {event.agent !== null && (

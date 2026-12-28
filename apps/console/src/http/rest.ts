@@ -43,6 +43,7 @@ import {
   type RestDecisionInput,
   type RestDecisions,
   type RestDocuments,
+  type RestErased,
   type RestEvents,
   type RestGoals,
   type RestMembers,
@@ -196,6 +197,7 @@ import {
   setArchived,
   writeDocument,
 } from "../db/queries/documents.js";
+import { erasePerson, eraseTranscriptOf } from "../db/queries/erasure.js";
 import { highestCommitted, settledEnd } from "../db/queries/event-order.js";
 import {
   type Actor,
@@ -1513,6 +1515,68 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       return c.json(
         configuresWorkspace(person) ? restPersonWithEmail(changed) : restPerson(changed),
       );
+    } catch (error) {
+      return failure(c, error);
+    }
+  });
+
+  // Erases a member who is out already (ADR-0352): an administrator's, never of themselves and
+  // never of whoever supervises them, which an agent account that administers has (ADR-0180).
+  // The member's row and what is kept for them first, in one transaction with its event; then
+  // an agent account's transcript, a session at a time. Asked again of a member erased already
+  // it goes on where a store that refused left it, and writes no second event.
+  app.post(`${REST_ROUTES.people}/:id/erase`, async (c) => {
+    const caller = await changingCaller(c);
+    if (caller instanceof Response) {
+      return caller;
+    }
+    const { person } = caller;
+    if (!configuresWorkspace(person)) {
+      return administratorRequired(c);
+    }
+    const id = c.req.param("id");
+    const member = UUID.test(id) ? await findPerson(database, person.workspaceId, id) : undefined;
+    if (member === undefined) {
+      return notFound(c, "person.not_found", "The person was not found.");
+    }
+    if (
+      member.id === person.id ||
+      (await isSupervised(database, person.workspaceId, person.id, supervises(member)))
+    ) {
+      return c.json(
+        errorBody(
+          "auth.forbidden",
+          "Nobody erases themselves, or whoever supervises them: another administrator does.",
+        ),
+        403,
+      );
+    }
+    try {
+      const erased = await erasePerson(database, {
+        workspaceId: person.workspaceId,
+        actor: actorOf(caller),
+        personId: id,
+        now: clock.now(),
+      });
+      const records = await eraseTranscriptOf(database, blobs, { personId: id });
+      // The ids, the count and the months alone: nothing of who the member was is logged.
+      logger.info(
+        {
+          person: person.id,
+          subject: id,
+          sessions: records.sessions,
+          monthsAway: records.monthsAway,
+          again: !erased.now,
+          requestId: c.get("requestId"),
+        },
+        "a member was erased",
+      );
+      const body: RestErased = {
+        person: restPerson(erased.person),
+        erasedAt: erased.erasedAt.toISOString(),
+        monthsAway: records.monthsAway,
+      };
+      return c.json(body);
     } catch (error) {
       return failure(c, error);
     }

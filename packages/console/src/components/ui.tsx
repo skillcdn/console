@@ -121,6 +121,22 @@ export function personName(person: {
   return name === "" ? person.login : name;
 }
 
+/**
+ * What a member is called where a page shows them: their name, and for a member who was erased
+ * (ADR-0352), who has none, `removed`, the words of whoever reads. `personName` alone answers
+ * the console's own token for them, which is English.
+ */
+export function shownName(
+  person: {
+    readonly login: string;
+    readonly name: string | null;
+    readonly erased?: boolean | undefined;
+  },
+  removed: string,
+): string {
+  return person.erased === true ? removed : personName(person);
+}
+
 /** What a member is addressed by: an agent account's handle, `@mira`, or a person's login. */
 export function personAddress(person: {
   readonly login: string;
@@ -178,8 +194,9 @@ export function AvatarPicture(props: {
  */
 export function Avatar(props: { readonly person: RestPerson; readonly size?: AvatarSize }) {
   const remote = useRemotePictureSrc();
+  const removed = useWords().people.removed;
   const size = props.size ?? "md";
-  const initial = personName(props.person).slice(0, 1).toUpperCase();
+  const initial = shownName(props.person, removed).slice(0, 1).toUpperCase();
   const parts = props.person.avatarParts ?? undefined;
   const src = props.person.avatar === null ? undefined : remote(props.person.avatar);
   // A picture that would not load gives way to the initial, and never to a broken image.
@@ -257,10 +274,11 @@ export function KindMark(props: {
  * an agent account carries its mark after the name.
  */
 export function PersonChip(props: { readonly person: RestPerson; readonly size?: "sm" | "md" }) {
+  const name = shownName(props.person, useWords().people.removed);
   return (
-    <span className="sc-person" title={props.person.login}>
+    <span className="sc-person" title={props.person.erased === true ? name : props.person.login}>
       <Avatar person={props.person} size={props.size ?? "sm"} />
-      <span className="sc-person-login">{personName(props.person)}</span>
+      <span className="sc-person-login">{name}</span>
       <KindMark person={props.person} />
     </span>
   );
@@ -272,17 +290,21 @@ export function PersonChip(props: { readonly person: RestPerson; readonly size?:
  */
 export function PersonOption(props: { readonly person: RestPerson }) {
   const { person } = props;
+  const name = shownName(person, useWords().people.removed);
   const title = person.title ?? "";
   return (
-    <span className="sc-person sc-person-option" title={person.login}>
+    <span
+      className="sc-person sc-person-option"
+      title={person.erased === true ? name : person.login}
+    >
       <Avatar person={person} size="sm" />
       <span className="sc-person-option-who">
         <span className="sc-person-option-name">
-          <span className="sc-person-login">{personName(person)}</span>
+          <span className="sc-person-login">{name}</span>
           <KindMark person={person} />
         </span>
         <span className="sc-person-option-note">
-          {title === "" ? personAddress(person) : title}
+          {title !== "" ? title : person.erased === true ? null : personAddress(person)}
         </span>
       </span>
     </span>
@@ -335,7 +357,8 @@ export function Workers(props: {
   /** How many are shown as pictures; the rest are a count. */
   readonly shown?: number;
 }) {
-  const mark = useWords().people.kindMark.agent;
+  const { kindMark, removed } = useWords().people;
+  const mark = kindMark.agent;
   if (props.workers.length === 0) {
     return null;
   }
@@ -343,7 +366,7 @@ export function Workers(props: {
   const rest = props.workers.length - shown;
   // Pictures alone say little of who is an agent account: the names on hover say it.
   const names = props.workers
-    .map((worker) => `${personName(worker)}${worker.kind === "agent" ? ` (${mark})` : ""}`)
+    .map((worker) => `${shownName(worker, removed)}${worker.kind === "agent" ? ` (${mark})` : ""}`)
     .join(", ");
   return (
     <span className="sc-workers" title={names}>

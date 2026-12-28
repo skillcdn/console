@@ -4,7 +4,7 @@ import { useWords } from "../i18n/index.js";
 import { isPicture, namedPicture } from "./files.js";
 import { Markdown } from "./markdown.js";
 import { Lightbox, type Picture, PictureThumb, thumbOf, usePicture } from "./pictures.js";
-import { Badge, Button, formatBytes, PersonChip, personName, Time } from "./ui.js";
+import { Badge, Button, formatBytes, PersonChip, shownName, Time } from "./ui.js";
 
 // A run: one agent at work on one task for one person, with what it reported, what it handed
 // in, and what it waits for. A picture handed in is seen small where it is listed and large
@@ -54,6 +54,7 @@ export interface RunCardProps {
 
 export function RunCard(props: RunCardProps) {
   const words = useWords().runs;
+  const removed = useWords().people.removed;
   const { run } = props;
   const open = run.status === "running" || run.status === "waiting";
   const pictures = usePicture();
@@ -66,7 +67,7 @@ export function RunCard(props: RunCardProps) {
   return (
     <article
       className="sc-panel sc-panel-small sc-run"
-      aria-label={words.label(run.agent, personName(run.person))}
+      aria-label={words.label(run.agent, shownName(run.person, removed))}
     >
       <header className="sc-divider-below sc-run-header">
         <span className="sc-run-agent" title={run.agent}>

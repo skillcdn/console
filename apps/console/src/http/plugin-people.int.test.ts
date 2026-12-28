@@ -467,6 +467,25 @@ describe("what a plugin reads of the people (ADR-0063)", () => {
     });
   });
 
+  it("tells every plugin that a member was erased, by their id alone, whatever it may read (ADR-0352)", async () => {
+    // Carol is out since the test before. Audit reads no directory: it hears of no other
+    // people event, and of this one, so that it removes what it keeps of the member.
+    const { items } = restPeopleSchema.parse(await (await get(admin, REST_ROUTES.people)).json());
+    const carolId = items.find((person) => person.login === "carol")?.id ?? "";
+    const erased = await send(admin, "POST", `${REST_ROUTES.people}/${carolId}/erase`);
+    expect(erased.status, await erased.clone().text()).toBe(200);
+    await dispatcher.dispatch();
+    const emitted = await readAs(
+      restPluginEventsSchema,
+      admin,
+      pluginPath("audit", "plugin-events"),
+    );
+    expect(
+      emitted.items.filter((event) => event.kind === "erased").map((event) => event.data),
+    ).toEqual([{ personId: carolId, login: null }]);
+    expect(emitted.items.some((event) => event.kind === "left")).toBe(false);
+  });
+
   it("tells a plugin a person's language, and keeps the one text it writes in it (ADR-0065)", async () => {
     const set = async (language: string | null) => {
       const answer = await send(admin, "PATCH", REST_ROUTES.me, { language });

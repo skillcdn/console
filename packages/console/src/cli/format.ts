@@ -37,6 +37,7 @@ import type {
   RestDocument,
   RestDocumentSummary,
   RestDocuments,
+  RestErased,
   RestEvent,
   RestEvents,
   RestGoal,
@@ -197,6 +198,15 @@ export function formatProject(project: RestProject): string {
  */
 export const formatProjectChanged = (project: RestProject, fields: readonly string[]): string =>
   `Changed on project ${project.key}: ${fields.join(", ")}.\n${formatProjectHead(project)}`;
+
+/** A member erased (ADR-0352): the id what they wrote stays under and when, never who they were; and the months of records the erasure did not reach. */
+export function formatErased(erased: RestErased): string {
+  const away =
+    erased.monthsAway.length === 0
+      ? ""
+      : `\nThe records of ${erased.monthsAway.join(", ")} are put away and were not reached: the deployment's operator removes them.`;
+  return `Erased for good: member ${erased.person.id}, ${erased.erasedAt}. What they wrote stays under that id.${away}`;
+}
 
 /** One person: their login, their name where the host gives one, what they are in the workspace, that they are out when they are, and whom they report to where known. */
 export function formatPersonLine(person: RestPerson, reportsTo?: string | undefined): string {

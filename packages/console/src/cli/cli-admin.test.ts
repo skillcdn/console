@@ -153,6 +153,45 @@ describe("configuring, as the person", () => {
     await refuses("person forget bob", "Say what to do: console person role");
   });
 
+  it("erases a member for good, only when told so, and prints their id alone (ADR-0352)", async () => {
+    const out = { ...BOB, status: "deactivated", deactivatedAt: WHEN };
+    const anchor = { ...out, login: "removed member", name: null, erased: true };
+    const erase = `POST /api/v1/people/${BOB.id}/erase`;
+    const { calls, cli, refuses } = fakeConsole({
+      "GET /api/v1/people?login=bob": peopleOf(out),
+      "GET /api/v1/people?login=erin": peopleOf(PERSON),
+      [erase]: [
+        { body: { person: anchor, erasedAt: WHEN, monthsAway: [] } },
+        { body: { person: anchor, erasedAt: WHEN, monthsAway: ["2031-03"] } },
+      ],
+      [`POST /api/v1/people/${PERSON.id}/erase`]: refusalOf(
+        409,
+        "person.still_in",
+        "the member is still in: let them go first, then erase them",
+      ),
+    });
+    // Without the flag nothing is asked of the console, and the refusal says what to type.
+    await refuses("person erase bob", "console person erase <member> --for-good");
+    await refuses("person erase --for-good", "Say whom: console person erase");
+    const erased = await cli("person erase bob --for-good");
+    expect(calls.filter((call) => call.key === erase)).toHaveLength(1);
+    expect(erased.out()).toBe(
+      `Erased for good: member ${BOB.id}, ${WHEN}. What they wrote stays under that id.\n`,
+    );
+    expect(erased.out()).not.toMatch(/bob|Bob Example/);
+    // By the id the erasure answered, where nobody finds them by a name any more.
+    const again = await cli(`person erase ${BOB.id} --for-good`);
+    expect(calls.filter((call) => call.key === erase)).toHaveLength(2);
+    expect(again.out()).toContain(
+      "The records of 2031-03 are put away and were not reached: the deployment's operator removes them.",
+    );
+    // A member who is in is refused by the console, and the command says what to do first.
+    const refused = await cli("person erase erin --for-good", { exit: EXIT.failed });
+    expect(refused.err()).toContain("person.still_in");
+    expect(refused.err()).toContain("console person deactivate <member>");
+    expect(refused.out()).toBe("");
+  });
+
   it("makes a project, reads it, changes it, and gives it an image or takes it away", async () => {
     const { calls, cli, refuses } = fakeConsole({
       "POST /api/v1/projects": { status: 201, body: OPS },

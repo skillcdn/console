@@ -22,6 +22,7 @@ import {
   type RestDocument,
   type RestDocumentInput,
   type RestDocuments,
+  type RestErased,
   type RestEvent,
   type RestEvents,
   type RestGoal,
@@ -264,6 +265,8 @@ export interface ConsoleActions {
   attachDocumentFile(path: string, input: FileUpload): Promise<RestDocument>;
   /** Changes what a person is, or whether they are in; for an administrator. */
   updatePerson(id: string, patch: RestPersonPatch): Promise<RestPerson>;
+  /** Erases a member who is out already (ADR-0352); for an administrator. The people are read again. */
+  erasePerson(id: string): Promise<RestErased>;
   /** Lets a login in (ADR-0022); for an administrator. */
   createListing(input: RestListingInput): Promise<RestListing>;
   /** Makes an agent account (ADR-0084); for an administrator. The people and the accounts are read again. */
@@ -1322,6 +1325,11 @@ export function useConsoleData(client: ConsoleClient, projectKey: string | undef
         setMe((current) => (current?.person?.id === id ? { ...current, person } : current));
         await refreshWorkspace();
         return person;
+      },
+      async erasePerson(id) {
+        const erased = await client.erasePerson(id);
+        await refreshWorkspace();
+        return erased;
       },
       async createAgent(input) {
         const agent = await client.createAgent(input);

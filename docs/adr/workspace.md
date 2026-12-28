@@ -9,12 +9,33 @@ How these pages are kept is in [README.md](README.md).
 
 A member's row says whether they are in and what let them in at their last sign-in: the organization at the git host, the Workspace domain, or an administrator's listing of their login.
 The configuration names what vouches, never who, and what it no longer names takes its people out.
-Nobody is deleted: a member taken out is kept with everything they did and refused on every request, their tokens too (ADR-0044).
+Nobody is deleted: a member taken out is kept with everything they did and refused on every request, their tokens too (ADR-0044), until an administrator erases them (ADR-0352).
 An administrator lets a login in, by a listing or an agent account made for it (ADR-0084), bound to the provider's account at its first sign-in at the latest (ADR-0126), and takes a member out; of those the organization let in the organization alone says, read through a GitHub App at sign-in and on a schedule, by the account's id.
 A Workspace domain is read as ADR-0242 says, and ADR-0244 says who administers.
 Why: a list in the configuration needs a redeployment to change, an organization at a git host knows who is in it, and what is on the board names the people who made it.
 Rejected: reading the organization with the person's own token, since the console keeps nothing of it; roles taken from the organization's, where an owner is no administrator here.
 Spec: [rest/people-and-teams.md](../specs/rest/people-and-teams.md), "`GET /api/v1/people?login=`", "`PATCH /api/v1/people/<id>`" and "`POST /api/v1/listings` and `DELETE /api/v1/listings/<id>`"; [deploy/README.md](../../deploy/README.md), "Signing in".
+
+## ADR-0352: An administrator erases a member who is out: what says who they were goes, what they wrote stays
+
+A member taken out is erased by an administrator, for good.
+Their row stays as an anchor, marked erased and holding nothing that says who they were, and everything they wrote stays under it, called a removed member in each reader's words.
+Their sessions, tokens, connections, notifications, settings and listing go, and an agent account's secrets, signals, machines and transcript with them, which amends ADR-0086: a session at a time, so that every other session's chain still verifies.
+The feed is rewritten this once, where an event named them by login, and keeps of the erasure who did it and the anchor's id.
+A member who is in is refused, since taking out is where the last person who administers is kept; nobody erases themselves or whoever supervises them.
+The same account signing in again is a stranger, let in by whatever lets anyone in.
+Why: people from outside the organization come in and ask to be forgotten, and what they wrote is the team's work, which would lose its thread with its author's row.
+Rejected: deleting the row, which every task and comment refers to; erasing a member who is in, in one act, an easier mistake than two; searching texts for their name, which finds some and promises all.
+Spec: [rest/erasing-a-member.md](../specs/rest/erasing-a-member.md), "`POST /api/v1/people/<id>/erase`".
+
+## ADR-0353: An erased account's handle stays taken by its digest, and a plugin that hears the console is told of every erasure
+
+The anchor of an erased agent account keeps the SHA-256 of its handle and nothing else of it, and no account is made with a handle whose digest stands there.
+An erased member's login becomes `removed member`, which no provider's login can be, for a client that knows nothing of `erased`; the pages put their reader's words in its place.
+`person.erased` reaches every plugin that holds `events:console` and names the hook, whatever else it may read, with the member's id and no name: a plugin that keeps data of a person removes it then.
+Why: a mention is stored by id and names nobody new, but `@mira` in an old comment would read as whoever took the handle next; a person's login is the provider's to give again and cannot be held back; a plugin's tables are out of the console's reach, and the id is what it finds its rows by.
+Rejected: the handle kept in the clear, which is the name; the handle freed; telling only the plugins that read the directory, since one that never did may hold a member's id beside data of theirs.
+Spec: [rest/erasing-a-member.md](../specs/rest/erasing-a-member.md), "What goes and what stays"; [plugins/events-hooks-and-jobs.md](../specs/plugins/events-hooks-and-jobs.md), "Events, hooks and jobs".
 
 ## ADR-0244: Who administers is the database's record, and the operator makes the first with the role `admin`
 

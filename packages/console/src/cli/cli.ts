@@ -210,6 +210,7 @@ import {
   formatDecisionStands,
   formatDocument,
   formatDocuments,
+  formatErased,
   formatGoal,
   formatGoalChanged,
   formatGoalLine,
@@ -10138,7 +10139,7 @@ const workspace: Command = async (args, io) => {
 };
 
 const PERSON_USAGE =
-  'Say what to do: console person role <member> <admin|member>  |  person manager <member> <manager|none>  |  person email <member> <address|none>  |  person title <member> "<title>"|none  |  person add <login> [--host gh|google]  |  person remove <login>  |  person deactivate <member>  |  person reactivate <member>';
+  'Say what to do: console person role <member> <admin|member>  |  person manager <member> <manager|none>  |  person email <member> <address|none>  |  person title <member> "<title>"|none  |  person add <login> [--host gh|google]  |  person remove <login>  |  person deactivate <member>  |  person reactivate <member>  |  person erase <member> --for-good';
 
 const person: Command = async (args, io) => {
   const what = args[0];
@@ -10232,6 +10233,22 @@ const person: Command = async (args, io) => {
       status: what === "deactivate" ? "deactivated" : "active",
     });
     answer(io, session, changed, () => formatPersonLine(changed));
+    return EXIT.ok;
+  }
+  if (what === "erase") {
+    const { values, positionals } = parse(args.slice(1), { "for-good": { type: "boolean" } });
+    const word = theOne(positionals, "Say whom: console person erase <member> --for-good");
+    // Nothing brings an erased member back (ADR-0352): the flag is asked for every time.
+    if (!on(values, "for-good")) {
+      throw misuse(
+        "Erasing is for good: what says who the member was goes, and what they wrote stays under a member with no name. Say so: console person erase <member> --for-good",
+      );
+    }
+    const session = await open(io, values);
+    // By the id an erasure answered too, for one that is finished: nobody finds them by a name.
+    const id = NOTE_ID.test(word) ? word : (await personOf(session, word)).id;
+    const erased = await session.client.erasePerson(id);
+    answer(io, session, erased, () => formatErased(erased));
     return EXIT.ok;
   }
   throw misuse(PERSON_USAGE);
@@ -11029,6 +11046,8 @@ function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
       return "Tasks are sorted into the category. Move them out first: console task edit <number> --category <other|none>\n";
     case "person.last_admin":
       return "The board keeps at least one administrator in who is a person. Make another person one first.\n";
+    case "person.still_in":
+      return "The member is in, and only one taken out is erased: console person deactivate <member>, then erase.\n";
     case "person.of_organization":
       return "The organization says who is in: a person it let in comes and goes with it, and is listed by login to stay.\n";
     case "agent.login_is_member":

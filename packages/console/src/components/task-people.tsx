@@ -2,7 +2,7 @@ import type { RestPerson, RestTaskBrief } from "../api.js";
 import { useWords } from "../i18n/index.js";
 import { judgeShownOf } from "../judge.js";
 import { Icon } from "./icon.js";
-import { Avatar, personName, Workers } from "./ui.js";
+import { Avatar, shownName, Workers } from "./ui.js";
 
 // The people of a task where a row has room for pictures alone (ADR-0253): who works on it, and
 // apart from them who judges it. Takes its data as props and nothing from the
@@ -13,7 +13,7 @@ export function JudgeMark(props: { readonly judge: RestPerson; readonly size?: "
   const words = useWords();
   const { judge } = props;
   const mark = judge.kind === "agent" ? ` (${words.people.kindMark.agent})` : "";
-  const said = `${words.task.reviewer}: ${personName(judge)}${mark}`;
+  const said = `${words.task.reviewer}: ${shownName(judge, words.people.removed)}${mark}`;
   return (
     <span className="sc-workers-judge" title={said}>
       <Icon name="approval" size="sm" label={said} />

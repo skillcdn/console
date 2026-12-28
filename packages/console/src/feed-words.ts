@@ -1,7 +1,7 @@
 import { usageWindowName } from "./agent-usage.js";
 import { en, type Messages } from "./i18n/en.js";
 import type { RestEvent } from "./schemas.js";
-import type { AgentState, AgentStateReason } from "./vocabulary.js";
+import { type AgentState, type AgentStateReason, ERASED_LOGIN } from "./vocabulary.js";
 
 // What an event of the feed says, as a sentence a person reads at a glance, in a language's
 // words (ADR-0012). Apart from the component that shows the feed, which is a page's, so that
@@ -44,7 +44,9 @@ function sentenceOf(event: RestEvent, words: Messages): string {
         : value === "member"
           ? feed.role.member
           : feed.role.other;
-  const login = data.login ?? feed.someone;
+  // A member who was erased is named in the feed by the console's own token (ADR-0352).
+  const named = (one: string): string => (one === ERASED_LOGIN ? feed.removedMember : one);
+  const login = data.login === undefined ? feed.someone : named(data.login);
   const question = data.question ?? feed.aQuestion;
   const goal = data.title ?? feed.aGoal;
   const category = data.name ?? data.key ?? feed.aCategory;
@@ -57,7 +59,7 @@ function sentenceOf(event: RestEvent, words: Messages): string {
         : data.team !== undefined
           ? feed.theTeam(data.team)
           : data.login !== undefined
-            ? data.login
+            ? named(data.login)
             : data.key !== undefined
               ? feed.membersOf(data.name ?? data.key)
               : feed.someone;
@@ -74,10 +76,12 @@ function sentenceOf(event: RestEvent, words: Messages): string {
       return feed.event.personDeactivated(login);
     case "person.reactivated":
       return feed.event.personReactivated(login);
+    case "person.erased":
+      return feed.event.personErased();
     case "person.manager_changed":
       return data.manager === null || data.manager === undefined
         ? feed.event.managerCleared(login)
-        : feed.event.managerChanged(login, data.manager);
+        : feed.event.managerChanged(login, named(data.manager));
     case "person.email_changed":
       return data.set === true ? feed.event.emailChanged(login) : feed.event.emailCleared(login);
     case "person.updated": {
@@ -207,7 +211,7 @@ function sentenceOf(event: RestEvent, words: Messages): string {
     case "decision.answered":
       return feed.event.decisionAnswered(question, data.option ?? "");
     case "decision.addressed":
-      return feed.event.decisionAddressed(question, (data.deciders ?? []).join(", "));
+      return feed.event.decisionAddressed(question, (data.deciders ?? []).map(named).join(", "));
     case "decision.updated":
       return feed.event.decisionUpdated(fields, data.question ?? "");
     case "run.started":

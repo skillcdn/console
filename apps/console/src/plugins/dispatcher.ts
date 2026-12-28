@@ -467,6 +467,11 @@ export class PluginDispatcher {
     if (isPeopleEvent(event.kind) && target.consent.includes("people:read:all")) {
       return true;
     }
+    // That a member was erased concerns every plugin (ADR-0352): one may keep something of a
+    // member by their id without reading the directory.
+    if (event.kind === ERASED_KIND) {
+      return true;
+    }
     if (
       TOLD_OF_THE_WORKSPACE.includes(event.kind) &&
       target.consent.includes("notifications:read")
@@ -559,7 +564,7 @@ export class PluginDispatcher {
       at: event.createdAt.toISOString(),
       plugin: event.plugin ?? null,
       project: project === undefined ? null : { id: project.id, key: project.key },
-      data: { ...ids, ...content, ...answer, ...told },
+      data: { ...ids, ...erasedOf(event), ...content, ...answer, ...told },
     };
   }
 
@@ -625,6 +630,23 @@ export function lifecycleOf(event: {
   return LIFECYCLE_KINDS.includes(event.kind) && typeof event.data.key === "string"
     ? event.data.key
     : undefined;
+}
+
+/** The kind of the event that says a member was erased (ADR-0352), which every plugin hears. */
+export const ERASED_KIND = "person.erased";
+
+/**
+ * What every hook is told of a member who was erased, whatever its plugin may read (ADR-0352):
+ * their id, which is all that is left of them and all a plugin needs to remove what it keeps of
+ * them. Nothing for any other event.
+ */
+export function erasedOf(event: {
+  readonly kind: string;
+  readonly data: { readonly personId?: string | undefined };
+}): { readonly personId?: string } {
+  return event.kind === ERASED_KIND && typeof event.data.personId === "string"
+    ? { personId: event.data.personId }
+    : {};
 }
 
 /**

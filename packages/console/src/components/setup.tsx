@@ -18,7 +18,17 @@ import {
 } from "../setup-guide.js";
 import { stateReasonWords } from "./agent-page.js";
 import { supervisedBy } from "./people.js";
-import { AvatarPicture, Badge, Button, Callout, CopyButton, cx, personName, Time } from "./ui.js";
+import {
+  AvatarPicture,
+  Badge,
+  Button,
+  Callout,
+  CopyButton,
+  cx,
+  personName,
+  shownName,
+  Time,
+} from "./ui.js";
 
 // The way a machine is led to an agent account (ADR-0088): the setup handed to an agent
 // (ADR-0336), the invitation as a supervisor sees it under the account, with the one line to say
@@ -294,6 +304,7 @@ export interface AgentInvitationPanelProps {
  */
 export function AgentInvitationPanel(props: AgentInvitationPanelProps) {
   const words = useWords().agents.page.settings.machine;
+  const removed = useWords().people.removed;
   const { invitation, made } = props;
   const busy = props.busy === true;
   const standing = made?.invitation ?? invitation;
@@ -318,7 +329,7 @@ export function AgentInvitationPanel(props: AgentInvitationPanelProps) {
       ) : (
         <p>
           {words.stands} <Time iso={standing.expiresAt} />
-          {standing.by !== null && ` · ${words.by(personName(standing.by))}`}
+          {standing.by !== null && ` · ${words.by(shownName(standing.by, removed))}`}
           {". "}
           {words.shownOnce}
         </p>

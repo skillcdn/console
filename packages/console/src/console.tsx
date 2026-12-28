@@ -4927,6 +4927,17 @@ function WorkspacePage(props: {
                     void act(() => data.actions.updatePerson(person.id, { status }))
                 : undefined
             }
+            onErase={
+              administrator
+                ? (person) => {
+                    // What says who they were goes for good: asked first, by their name.
+                    if (window.confirm(words.people.eraseAsk(personName(person)))) {
+                      void act(() => data.actions.erasePerson(person.id));
+                    }
+                  }
+                : undefined
+            }
+            mayErase={(person) => me === undefined || !supervisedBy(person, me, data.people)}
             onChangeManager={
               administrator
                 ? (person, managerId) =>

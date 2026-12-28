@@ -8,7 +8,7 @@ import {
   type RestSkills,
 } from "../api.js";
 import { useWords } from "../i18n/index.js";
-import { Badge, Button, Callout, EmptyState, PersonChip, personName, Spinner, Time } from "./ui.js";
+import { Badge, Button, Callout, EmptyState, PersonChip, Spinner, shownName, Time } from "./ui.js";
 
 // A project's skills, as the pack lists them: at a SkillCDN deployment, where a person reads
 // each and what an agent loads it by; or from a directory on the console's machine (ADR-0031),
@@ -267,7 +267,7 @@ export function SkillNoteList(props: SkillNoteListProps) {
             </Badge>
           </p>
           <p className="sc-fine sc-skill-note-from">
-            {note.by === null ? words.someone : personName(note.by)}
+            {note.by === null ? words.someone : shownName(note.by, all.people.removed)}
             {note.agent !== null && (
               <>
                 {" "}
@@ -291,7 +291,8 @@ export function SkillNoteList(props: SkillNoteListProps) {
             <p className="sc-note sc-skill-note-outcome">
               {note.outcome}
               {" · "}
-              {note.closedBy !== null && words.closedBy(personName(note.closedBy))}
+              {note.closedBy !== null &&
+                words.closedBy(shownName(note.closedBy, all.people.removed))}
               {note.closedAgent !== null && (
                 <>
                   {" "}

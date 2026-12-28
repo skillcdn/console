@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   contentFor,
   dispatchLockOf,
+  erasedOf,
   hookEventId,
   isPeopleEvent,
   lanesFor,
@@ -69,6 +70,18 @@ describe("the workspace's people events", () => {
     expect(lifecycleOf({ kind: "plugin.enabled", data: {} })).toBeUndefined();
     expect(contentFor(["people:read"], "person.deactivated")).toBe(false);
     expect(contentFor(["board:read"], "task.created")).toBe(true);
+  });
+});
+
+describe("a member erased (ADR-0352)", () => {
+  it("is told to every hook by the id alone, whatever its plugin may read, and of no other event", () => {
+    const id = "0193a2b4-0000-7000-8000-000000000001";
+    expect(erasedOf({ kind: "person.erased", data: { personId: id } })).toEqual({ personId: id });
+    expect(erasedOf({ kind: "person.erased", data: {} })).toEqual({});
+    expect(erasedOf({ kind: "person.deactivated", data: { personId: id } })).toEqual({});
+    // Nothing more comes with it for a plugin that reads neither the board nor the directory.
+    expect(contentFor([], "person.erased")).toBe(false);
+    expect(contentFor(["people:read"], "person.erased")).toBe(false);
   });
 });
 

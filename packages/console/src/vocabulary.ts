@@ -508,6 +508,13 @@ export const PERSON_STATUSES = ["active", "deactivated"] as const;
 export type PersonStatus = (typeof PERSON_STATUSES)[number];
 
 /**
+ * What stands where the login of a member stood whom an administrator erased (ADR-0352): no
+ * login of any provider, which spells none with a space, and what a reader that knows nothing
+ * of `erased` shows in its place. The pages say it in the reader's language.
+ */
+export const ERASED_LOGIN = "removed member";
+
+/**
  * What let a person in (ADR-0022): the organization at the git host the deployment names,
  * whose members come and go with it; the Workspace domain the deployment names; or an
  * administrator, who listed their login on the People page.
@@ -607,6 +614,7 @@ export const EVENT_KINDS = [
   "person.unlisted",
   "person.deactivated",
   "person.reactivated",
+  "person.erased",
   "person.manager_changed",
   "person.email_changed",
   "person.updated",

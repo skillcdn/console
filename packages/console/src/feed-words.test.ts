@@ -26,6 +26,13 @@ const SENTENCES: [EventKind, Data, string, string?][] = [
   ["person.unlisted", bob, "took bob off the list"],
   ["person.deactivated", bob, "deactivated bob"],
   ["person.reactivated", bob, "reactivated bob"],
+  // Of the erased, the feed holds their id alone (ADR-0352).
+  [
+    "person.erased",
+    { personId: "0199c4d8-0000-7000-8000-000000000009" },
+    "erased a member",
+    "구성원 한 명을 삭제했습니다",
+  ],
   ["person.manager_changed", { ...bob, manager: "alice" }, "set bob's manager to alice"],
   ["person.manager_changed", { ...bob, manager: null }, "cleared bob's manager"],
   ["person.email_changed", { ...bob, set: true }, "changed bob's work email"],
@@ -266,6 +273,26 @@ describe("what an event of the feed says", () => {
 
   it("has a sentence above for every kind of event", () => {
     expect([...new Set(SENTENCES.map(([kind]) => kind))].sort()).toEqual([...EVENT_KINDS].sort());
+  });
+
+  it("says a member who was erased in the reader's words, wherever an old event named them (ADR-0352)", () => {
+    const gone: Data = { login: "removed member" };
+    expect(says({ kind: "person.deactivated", data: gone })).toBe("deactivated a removed member");
+    expect(saysInKorean({ kind: "person.deactivated", data: gone })).toBe(
+      "삭제된 구성원을 비활성화했습니다",
+    );
+    expect(
+      says({ kind: "person.manager_changed", data: { ...bob, manager: "removed member" } }),
+    ).toBe("set bob's manager to a removed member");
+    expect(
+      says({
+        kind: "decision.addressed",
+        data: { ...which, deciders: ["removed member", "alice"] },
+      }),
+    ).toContain("a removed member, alice");
+    for (const kind of EVENT_KINDS) {
+      expect(saysInKorean({ kind, data: gone })).not.toContain("removed member");
+    }
   });
 
   it("says through which plugin an event of the board came, and of a plugin's own no such word (ADR-0052)", () => {

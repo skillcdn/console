@@ -910,6 +910,7 @@ async function agentTellings(database: Database, event: EventRecord): Promise<Bo
         eq(people.workspaceId, event.workspaceId),
         eq(people.login, login),
         eq(people.kind, "agent"),
+        isNull(people.erasedAt),
       ),
     )
     .limit(1);
@@ -997,6 +998,7 @@ async function signInTellings(database: Database, event: EventRecord): Promise<B
         eq(people.workspaceId, event.workspaceId),
         eq(people.login, login),
         eq(people.kind, "agent"),
+        isNull(people.erasedAt),
       ),
     )
     .limit(1);

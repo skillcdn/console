@@ -20,6 +20,7 @@ Read the conventions below, then the page of the resource at hand.
 | Page | What it answers |
 |---|---|
 | [The workspace](rest/workspace.md) | `/workspace`: the language, the week, the time zone, who sees whom, the services, the pack's keeper; the directory who is in is read from (`/workspace/directory`), `/categories`, `/pictures` |
+| [Erasing a member](rest/erasing-a-member.md) | A member who is out erased for good (`/people/<id>/erase`): what goes, what stays under `removed member`, who may, the feed and the transcript, what a plugin is told |
 | [People and teams](rest/people-and-teams.md) | Who is asking and what they may do (`/me`); a member found, their role, title, manager and email, deactivating (`/people`); a login let in (`/listings`); what a member works on (`/people/<id>/work`); `/teams` |
 | [Signing in, tokens and sessions](rest/tokens-and-sessions.md) | Connecting an agent with a code (`/connect`); tokens and their expiry (`/tokens`, `/me/token`); sessions with their browser and place (`/sessions`) |
 | [A project](rest/projects.md) | `/projects`: making one, its visibility, skills address and settings, archiving, `/glance`, `/icon`, its members and their roles (`/members`) |

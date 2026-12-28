@@ -297,6 +297,13 @@ export const restPersonSchema = z.object({
    * of the directory. Left out otherwise.
    */
   invited: z.optional(z.boolean()),
+  /**
+   * `true` for a member an administrator erased (ADR-0352): what they wrote is still theirs, by
+   * this `id`, and nothing says who they were; `login` is `ERASED_LOGIN`, every name is `null`,
+   * and whoever shows them says "a removed member" in the reader's language. Such a member is on
+   * no list of people. Left out otherwise.
+   */
+  erased: z.optional(z.boolean()),
 });
 export type RestPerson = z.infer<typeof restPersonSchema>;
 
@@ -1035,6 +1042,20 @@ export const restPersonPatchSchema = z
     ),
   );
 export type RestPersonPatch = z.infer<typeof restPersonPatchSchema>;
+
+/**
+ * What `POST /api/v1/people/<id>/erase` answers (ADR-0352): the member as they stand now,
+ * erased, and the months of an agent account's transcript that were not with the database, so
+ * that whoever keeps them elsewhere removes the account's sessions there.
+ */
+export const restErasedSchema = z.object({
+  person: restPersonSchema,
+  /** When they were erased. */
+  erasedAt: instant,
+  /** The months, as `2026-11`, whose events were moved out of the database: what they hold of the account is not the console's to reach. Empty for a person. */
+  monthsAway: z.array(z.string()),
+});
+export type RestErased = z.infer<typeof restErasedSchema>;
 
 /**
  * The words that are the console's own, which no agent account may be called: what stands under
@@ -3357,6 +3378,8 @@ export const restEventDataSchema = z.object({
   manager: z.optional(z.nullable(z.string())),
   /** For the events about a team (ADR-0073), and for a role granted to one: its name; `team.renamed` holds the name before in `name`, and each event of a team its `key` (ADR-0074). */
   team: z.optional(z.string()),
+  /** For `person.erased` (ADR-0352): the id of the member who was erased, which is all the console still says of them. */
+  personId: z.optional(uuid),
   /** For `person.email_changed`: whether the person has an address now; never the address itself. */
   set: z.optional(z.boolean()),
   /**

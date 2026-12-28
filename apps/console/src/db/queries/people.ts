@@ -69,10 +69,16 @@ export interface PersonRecord {
   readonly title: string | undefined;
   /** What an agent account's avatar is drawn from; none for a person. */
   readonly avatarParts: RestAvatarParts | undefined;
+  /**
+   * Whether an administrator erased the member (ADR-0352): the row is what their writing is
+   * attributed to, and says nothing of who they were. Left out for everyone else.
+   */
+  readonly erased?: boolean | undefined;
 }
 
 /** Whether nobody has signed in with the account yet: an agent account an administrator made, until its first sign-in. */
-export const isInvited = (person: PersonRecord): boolean => !person.signedIn;
+export const isInvited = (person: PersonRecord): boolean =>
+  !person.signedIn && person.erased !== true;
 
 /** What is wrong with a change to a person. `code` is what the API answers with. */
 export class PersonError extends DomainError {
@@ -83,7 +89,8 @@ export class PersonError extends DomainError {
       | "person.of_organization"
       | "person.invalid_manager"
       | "person.email_taken"
-      | "person.manager_required",
+      | "person.manager_required"
+      | "person.still_in",
   ) {
     super(code, PERSON_ERROR_WORDS[code]);
   }
@@ -98,6 +105,7 @@ const PERSON_ERROR_WORDS = {
   "person.email_taken": "the address is another person's in this workspace",
   "person.manager_required":
     "an agent account always has a manager: name another, the manager is never taken away",
+  "person.still_in": "the member is still in: let them go first, then erase them",
 } as const;
 
 /** What is wrong with a listing. `code` is what the API answers with. */
@@ -155,6 +163,7 @@ interface PersonTable {
   readonly title: AnyPgColumn;
   readonly avatarParts: AnyPgColumn;
   readonly lastLoginAt: AnyPgColumn;
+  readonly erasedAt: AnyPgColumn;
 }
 
 /** For this directory only: the columns a {@link PersonRecord} is made of, from `table`. */
@@ -180,6 +189,7 @@ export const personColumns = <T extends PersonTable>(
   title: table.title,
   avatarParts: table.avatarParts,
   lastLoginAt: table.lastLoginAt,
+  erasedAt: table.erasedAt,
 });
 
 type PersonRow = {
@@ -203,6 +213,8 @@ type PersonRow = {
   readonly avatarParts: RestAvatarParts | null;
   /** When the member last signed in, as the column or as JSON carries it: only whether it is there is read. */
   readonly lastLoginAt: Date | string | null;
+  /** When the member was erased, as the column or as JSON carries it: only whether it is there is read. */
+  readonly erasedAt?: Date | string | null | undefined;
 };
 
 export const toPerson = (row: PersonRow): PersonRecord => ({
@@ -225,6 +237,7 @@ export const toPerson = (row: PersonRow): PersonRecord => ({
   handle: row.handle ?? undefined,
   title: row.title ?? undefined,
   avatarParts: row.avatarParts ?? undefined,
+  ...(row.erasedAt === null || row.erasedAt === undefined ? {} : { erased: true }),
 });
 
 /**
@@ -233,7 +246,7 @@ export const toPerson = (row: PersonRow): PersonRecord => ({
  * names; read back with {@link peopleFromJson}.
  */
 export const personJson = (table: PersonTable): SQL =>
-  sql`json_build_object('id', ${table.id}, 'workspaceId', ${table.workspaceId}, 'kind', ${table.kind}, 'host', ${table.host}, 'hostAccountId', ${table.hostAccountId}, 'login', ${table.login}, 'name', ${table.name}, 'avatarUrl', ${table.avatarUrl}, 'role', ${table.role}, 'status', ${table.status}, 'source', ${table.source}, 'deactivatedAt', ${table.deactivatedAt}, 'managerId', ${table.managerId}, 'language', ${table.language}, 'email', ${table.email}, 'handle', ${table.handle}, 'title', ${table.title}, 'avatarParts', ${table.avatarParts}, 'lastLoginAt', ${table.lastLoginAt})`;
+  sql`json_build_object('id', ${table.id}, 'workspaceId', ${table.workspaceId}, 'kind', ${table.kind}, 'host', ${table.host}, 'hostAccountId', ${table.hostAccountId}, 'login', ${table.login}, 'name', ${table.name}, 'avatarUrl', ${table.avatarUrl}, 'role', ${table.role}, 'status', ${table.status}, 'source', ${table.source}, 'deactivatedAt', ${table.deactivatedAt}, 'managerId', ${table.managerId}, 'language', ${table.language}, 'email', ${table.email}, 'handle', ${table.handle}, 'title', ${table.title}, 'avatarParts', ${table.avatarParts}, 'lastLoginAt', ${table.lastLoginAt}, 'erasedAt', ${table.erasedAt})`;
 
 const avatarPartsRow = z.object({
   set: z.number(),
@@ -265,6 +278,7 @@ const personJsonRow = z.object({
   title: z.nullable(z.string()),
   avatarParts: z.nullable(avatarPartsRow),
   lastLoginAt: z.nullable(z.string()),
+  erasedAt: z.optional(z.nullable(z.string())),
 });
 const personJsonRows = z.array(personJsonRow);
 
@@ -524,6 +538,7 @@ export async function savePerson(
             eq(people.status, "active"),
             isNotNull(people.hostAccountId),
             isNull(people.lastLoginAt),
+            isNull(people.erasedAt),
             sameLogin(people.login, account.login),
           ),
         )
@@ -539,6 +554,8 @@ export async function savePerson(
         eq(people.workspaceId, workspaceId),
         eq(people.host, host),
         isNull(people.hostAccountId),
+        // An erased row is bound to no account and is nobody's to become (ADR-0352).
+        isNull(people.erasedAt),
         sameLogin(people.login, account.login),
       );
       if (login.bindsByLogin === false) {
@@ -1322,6 +1339,8 @@ export async function listPeople(
     .where(
       and(
         eq(people.workspaceId, workspaceId),
+        // An erased member is on no list (ADR-0352): the row is there for what they wrote.
+        isNull(people.erasedAt),
         query.visible,
         query.login === undefined ? undefined : sql`lower(${people.login}) = lower(${query.login})`,
         query.handle === undefined ? undefined : eq(people.handle, query.handle),
@@ -1388,6 +1407,7 @@ export async function createListing(
           eq(people.workspaceId, workspaceId),
           eq(people.host, host),
           eq(people.status, "active"),
+          isNull(people.erasedAt),
           sameLogin(people.login, login),
         ),
       )

@@ -5,9 +5,10 @@ The session itself, its signals and when a message is on the record are in [agen
 What is kept of a picture is in [documents-and-files.md](documents-and-files.md), and whom the board tells of a limit in [decisions-and-notifications.md](decisions-and-notifications.md).
 How these pages are kept is in [README.md](README.md).
 
-## ADR-0086: A session of an agent account leaves a transcript that the console keeps and never deletes
+## ADR-0086: A session of an agent account leaves a transcript that the console keeps
 
 Every session of an agent account's runner leaves a transcript: every event of the driver, a whole block each, numbered and append-only, with no route that edits or deletes one and no retention period.
+Only an erased account's go (ADR-0352).
 It lies in a schema of its own, without foreign keys: a row a session, which stays, and the events, the pictures and the long texts under the month the session began in, so that a month is moved alone with the database's and the bucket's own tools.
 The runner takes the account's secrets (ADR-0087) out of an event before it leaves the machine, and an administrator's seal, on the record, is the one way anything leaves it, and all the blob store ever removes.
 Its supervisors and the account read it, outside the board's feed; it records what the runner reported, and is no proof against an agent that deceives its recorder.

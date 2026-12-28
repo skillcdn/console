@@ -4,7 +4,7 @@ A page of [the REST API's specification](../rest.md), whose conventions hold for
 
 ## The sessions and the transcript
 
-A session is the lifetime of one process of an agent account's product, and leaves a transcript that the console keeps for good ([ADR-0086](../../adr/transcript-and-usage.md)).
+A session is the lifetime of one process of an agent account's product, and leaves a transcript that the console keeps for good ([ADR-0086](../../adr/transcript-and-usage.md)), and deletes only with an account an administrator erased ([Erasing a member](erasing-a-member.md)).
 The bodies and their bounds are in [runner.md](../runner/the-transcript.md); the routes, who asks them and what they refuse are here.
 Nothing of it is an event of the board's feed.
 

@@ -244,31 +244,57 @@ export const people = pgTable(
      * deactivated stays so.
      */
     outOfDirectoryAt: instant(),
+    /**
+     * When an administrator erased the member (ADR-0352); null for everyone else. The row stays
+     * as what their writing is attributed to and holds nothing that says who they were: no
+     * account, no name, no address, no handle, and `ERASED_LOGIN` where a login stood.
+     */
+    erasedAt: instant(),
+    /**
+     * For an erased agent account: the SHA-256 of the handle it had, so that the handle stays
+     * taken and words written to it never read as written to a later account (ADR-0353).
+     */
+    erasedHandle: text(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (table) => [
     uniqueIndex("people_host_account_key").on(table.workspaceId, table.host, table.hostAccountId),
-    // A row bound to no account is found by its login at its first sign-in: one per login.
+    // A row bound to no account is found by its login at its first sign-in: one per login. An
+    // erased row is bound to none and found by nothing.
     uniqueIndex("people_unbound_login_key")
       .on(table.workspaceId, table.host, sql`lower(${table.login})`)
-      .where(sql`${table.hostAccountId} is null`),
+      .where(sql`${table.hostAccountId} is null and ${table.erasedAt} is null`),
+    uniqueIndex("people_erased_handle_key")
+      .on(table.workspaceId, table.erasedHandle)
+      .where(sql`${table.erasedHandle} is not null`),
     uniqueIndex("people_handle_key")
       .on(table.workspaceId, table.handle)
       .where(sql`${table.handle} is not null`),
     check("people_kind_check", sql`${table.kind} in (${sql.raw(literals(PERSON_KINDS))})`),
-    // An agent account has a handle and a manager, in either role (ADR-0180); a person has signed in.
+    // An agent account has a handle and a manager, in either role (ADR-0180); a person has signed
+    // in. An erased member has none of it (ADR-0352).
     check(
       "people_agent_check",
-      sql`(${table.kind} = 'agent') = (${table.handle} is not null) and (${table.kind} = 'agent') = (${table.avatarParts} is not null)`,
+      sql`${table.erasedAt} is not null or ((${table.kind} = 'agent') = (${table.handle} is not null) and (${table.kind} = 'agent') = (${table.avatarParts} is not null))`,
     ),
     check(
       "people_agent_standing_check",
-      sql`${table.kind} <> 'agent' or ${table.managerId} is not null`,
+      sql`${table.kind} <> 'agent' or ${table.managerId} is not null or ${table.erasedAt} is not null`,
     ),
     check(
       "people_signed_in_check",
-      sql`${table.kind} = 'agent' or (${table.hostAccountId} is not null and ${table.lastLoginAt} is not null)`,
+      sql`${table.kind} = 'agent' or ${table.erasedAt} is not null or (${table.hostAccountId} is not null and ${table.lastLoginAt} is not null)`,
+    ),
+    // What an erased row may still hold is held by the database too: whatever writes one that
+    // says who the member was is refused.
+    check(
+      "people_erased_check",
+      sql`${table.erasedAt} is null or (${table.status} = 'deactivated' and ${table.role} = 'member' and ${table.hostAccountId} is null and ${table.name} is null and ${table.avatarUrl} is null and ${table.email} is null and ${table.handle} is null and ${table.title} is null and ${table.avatarSeed} is null and ${table.avatarParts} is null and ${table.managerId} is null and ${table.language} is null and ${table.home} is null and ${table.notifications} is null and ${table.lastLoginAt} is null)`,
+    ),
+    check(
+      "people_erased_handle_check",
+      sql`${table.erasedHandle} is null or ${table.erasedAt} is not null`,
     ),
     uniqueIndex("people_email_key")
       .on(table.workspaceId, table.email)
@@ -1985,7 +2011,8 @@ export const eventsOrder = feedOrder.table("events", { nothing: boolean() }, () 
 
 /**
  * Everything that happened to the board, in order: the live feed and the audit trail. Append
- * only. Numbered rather than keyed by uuid, since the feed is read from a point on and a number
+ * only, but for the names of a member who was erased, which the erasure takes out of `data`
+ * (ADR-0352). Numbered rather than keyed by uuid, since the feed is read from a point on and a number
  * says where; the row's own time is kept for people.
  */
 export const events = pgTable(

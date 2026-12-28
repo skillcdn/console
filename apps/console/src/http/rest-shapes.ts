@@ -106,6 +106,8 @@ export function restPerson(person: PersonRecord): RestPerson {
     avatarParts: person.avatarParts ?? null,
     // Said only of an agent account nobody has signed in with yet (ADR-0084).
     ...(isInvited(person) ? { invited: true } : {}),
+    // Said only of a member an administrator erased (ADR-0352).
+    ...(person.erased === true ? { erased: true } : {}),
   };
 }
 

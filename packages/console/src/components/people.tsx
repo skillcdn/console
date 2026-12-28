@@ -64,6 +64,14 @@ export interface PeopleListProps {
    * with it.
    */
   readonly onChangeStatus?: ((person: RestPerson, status: PersonStatus) => void) | undefined;
+  /**
+   * Called when an administrator erases a member who is out already (ADR-0352): what says who
+   * they were goes for good, and what they wrote stays. The caller asks first, since nothing
+   * brings it back. Left out, nobody is erased here.
+   */
+  readonly onErase?: ((person: RestPerson) => void) | undefined;
+  /** Whom whoever is looking may erase, where `onErase` is given; everyone but themselves when left out. */
+  readonly mayErase?: ((person: RestPerson) => boolean) | undefined;
   /** Called with the manager an administrator chose for the person, or null for none. Left out, managers are read here, not changed. */
   readonly onChangeManager?: ((person: RestPerson, managerId: string | null) => void) | undefined;
   /** Called with the work email an administrator wrote for the person, or null for none. Left out, an address is read here where the console answers one. */
@@ -201,6 +209,8 @@ export function PeopleList(props: PeopleListProps) {
     props.onChangeStatus !== undefined &&
     person.source !== "organization" &&
     props.me?.id !== person.id;
+  const mayErase = (person: RestPerson): boolean =>
+    props.onErase !== undefined && props.me?.id !== person.id && (props.mayErase?.(person) ?? true);
   const organization = props.organization ?? undefined;
   const byId = new Map(props.people.map((person) => [person.id, person]));
   const accountOf = new Map((props.agents ?? []).map((account) => [account.person.id, account]));
@@ -548,6 +558,16 @@ export function PeopleList(props: PeopleListProps) {
                     onClick={() => props.onChangeStatus?.(person, "active")}
                   >
                     {people.reactivate}
+                  </Button>
+                )}
+                {mayErase(person) && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => props.onErase?.(person)}
+                  >
+                    {people.erase}
                   </Button>
                 )}
               </li>

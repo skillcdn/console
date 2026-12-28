@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { drawn, nothing } from "../testing/drawing.js";
+import { KOREAN } from "../i18n/index.js";
+import { drawn, drawnIn, nothing } from "../testing/drawing.js";
 import { ALICE, agentAccount, BOB, TODAY } from "../testing/fixtures.js";
 import {
   Avatar,
@@ -11,6 +12,7 @@ import {
   PriorityBadge,
   personName,
   StateBadge,
+  shownName,
   Time,
   Workers,
 } from "./ui.js";
@@ -66,6 +68,33 @@ describe("a person's name", () => {
     expect(drawn(<PersonChip person={{ ...ALICE, name: null }} />)).toContain(">alice</span>");
     expect(personName({ login: "carol", name: "  " })).toBe("carol");
     expect(drawn(<Avatar person={{ ...ALICE, avatar: null }} />)).toContain(">A<");
+  });
+
+  it("is the reader's words for a member who was erased, and never the console's token (ADR-0352)", () => {
+    const gone = {
+      ...ALICE,
+      login: "removed member",
+      name: null,
+      avatar: null,
+      status: "deactivated" as const,
+      erased: true,
+    };
+    const chip = drawn(<PersonChip person={gone} />);
+    expect(chip).toContain(">Removed member</span>");
+    // On hover too: the token is what a client that knows nothing of it shows, and no more.
+    expect(chip).toContain('title="Removed member"');
+    expect(chip).not.toContain("removed member");
+    expect(chip).toContain(">R<");
+    const korean = drawnIn(KOREAN, <PersonChip person={gone} />);
+    expect(korean).toContain(">삭제된 구성원</span>");
+    expect(korean).toContain('title="삭제된 구성원"');
+    expect(drawn(<PersonOption person={gone} />)).not.toContain("removed member");
+    expect(drawn(<Workers workers={[gone, BOB]} />)).toContain('title="Removed member, bob"');
+    // Without words, the token: what the command prints, and a client of before.
+    expect(personName(gone)).toBe("removed member");
+    expect(shownName(gone, "Removed member")).toBe("Removed member");
+    // Whoever is still here is called as before.
+    expect(shownName(ALICE, "Removed member")).toBe("Alice Example");
   });
 
   it("carries a mark after it where the member is an agent account, and none for a person", () => {
