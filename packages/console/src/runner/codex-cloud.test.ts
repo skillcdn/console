@@ -1191,6 +1191,26 @@ describe("the stand-in for the command", () => {
     expect(active.turns).toEqual([]);
   });
 
+  it("holds each refusal as the bytes the real command wrote, a line each", () => {
+    // Read again from the real command's standard error, whole (0.180.0-alpha.5.1, on
+    // Windows, 2026-12-28): it writes `Error: ` and the words in two pieces of one line.
+    expect(CLOUD_REFUSALS.signedOut).toBe(
+      "Error: Sign in with ChatGPT and reopen Codex to use Cloud.",
+    );
+    expect(CLOUD_REFUSALS.unknownEnvironment).toBe(
+      "Error: thread/start failed: gRPC failed; request outcome may be unknown: RpcStatus { code: 3, .. } (code -32000)",
+    );
+    expect(CLOUD_REFUSALS.kept).toBe(
+      "Error: Cloud resume uses the thread's saved environment and model",
+    );
+    // The words before the code are the system's own, in its language.
+    expect(CLOUD_REFUSALS.noPicture).toBe("Error: No such file or directory (os error 2)");
+    // The one of more lines is the usage the command prints for an argument it does not know.
+    for (const [name, words] of Object.entries(CLOUD_REFUSALS)) {
+      expect(words.includes("\n"), name).toBe(name === "sandboxOnResume");
+    }
+  });
+
   it("prints a turn as the real command printed one, and counts nothing of it", async () => {
     const world = codexCloud({ environments: [ENVIRONMENT] });
     const said = await run(world, [

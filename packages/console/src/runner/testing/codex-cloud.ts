@@ -16,23 +16,27 @@ export const NO_USAGE = {
   reasoning_output_tokens: 0,
 };
 
-/** The refusals, in the product's own words, each as it stood on its standard error. */
+/**
+ * The refusals, in the product's own words, each as it stood on its standard error, whole: one
+ * line each, but for the usage it prints for an argument it does not know. What it says of a
+ * file that is not there is the system's own, in the system's language, before the code.
+ */
 export const CLOUD_REFUSALS = {
   active: "Error: remote thread already has an active turn",
-  signedOut: "Error: \nSign in with ChatGPT and reopen Codex to use Cloud.",
+  signedOut: "Error: Sign in with ChatGPT and reopen Codex to use Cloud.",
   local: "Error: --cloud cannot apply local provider, profile, permission, or worktree options",
   sandboxOnResume:
     "error: unexpected argument '-s' found\n\n  tip: to pass '-s' as a value, use '-- -s'\n\nUsage: codex exec resume [OPTIONS] [SESSION_ID] [PROMPT]\n\nFor more information, try '--help'.",
   noEnvironment: "Error: --env requires a saved environment ID",
   unknownEnvironment:
-    "Error: \nthread/start failed: gRPC failed; request outcome may be unknown: RpcStatus { code: 3, .. } (code -32000)",
+    "Error: thread/start failed: gRPC failed; request outcome may be unknown: RpcStatus { code: 3, .. } (code -32000)",
   unknownThread:
     "Error: thread/resume failed: mutation outcome unknown; do not automatically retry: gRPC failed; request outcome may be unknown: RpcStatus { code: 3, .. } (code -32000)",
   notAThread: "Error: remote resume requires a thread UUID",
-  kept: "Error: \nCloud resume uses the thread's saved environment and model",
+  kept: "Error: Cloud resume uses the thread's saved environment and model",
   effort: "Error: Unsupported --effort level for --cloud. Try low, medium, or high.",
   noPrompt: "No prompt provided via stdin.",
-  noPicture: "Error: \nNo such file or directory (os error 2)",
+  noPicture: "Error: No such file or directory (os error 2)",
 } as const;
 
 /** The models the stand-in's provider knows. */
