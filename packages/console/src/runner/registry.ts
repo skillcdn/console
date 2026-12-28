@@ -106,6 +106,14 @@ export interface DriverHost {
         readonly holdAtMostMs?: number | undefined;
         /** How long a call is given to end by itself once its turn is over. */
         readonly overMs?: number | undefined;
+        /** How long a call that hands a message over is given to answer. */
+        readonly callMs?: number | undefined;
+        /**
+         * How long a turn's end is waited for after the last word of it, where the product's own
+         * session says it through the console: while no report of the session was heard, then once
+         * one was.
+         */
+        readonly reportMs?: readonly [number, number] | undefined;
       }
     | undefined;
 }

@@ -3,7 +3,7 @@
 A page of [the runner's specification](../runner.md).
 
 The runner knows its modules by name, from four registries (`createRunnerModules`): drivers, wake sources, services and boundaries.
-The package registers `claude`, `codex`, `acp` and `codex-cloud`, `console`, which is the console's own stream of signals, and `os-user`; what `runner.json` names is looked up there and is never a path to load.
+The package registers `claude`, `codex`, `acp`, `codex-cloud` and `claude-cloud`, `console`, which is the console's own stream of signals, and `os-user`; what `runner.json` names is looked up there and is never a path to load.
 A driver is a module of the first, a product each:
 
 ```ts
@@ -18,8 +18,9 @@ interface Driver {
   /**
    * `imageFiles`: whether the product takes a picture by its path in the desk, where others take its bytes. `holdsTaken`: whether a message the driver said was taken
    * stands in the product's conversation whatever became of the turn; left out, the runner says it whole again after a usage limit.
+   * `anew`: `false` where no conversation begins from here, the conversation being one the account's settings name ([ADR-0383](../../adr/agent-sessions.md)).
    */
-  readonly can: { readonly steer: boolean; readonly images: boolean; readonly imageFiles?: boolean; readonly resume: boolean; readonly set: boolean; readonly holdsTaken?: boolean };
+  readonly can: { readonly steer: boolean; readonly images: boolean; readonly imageFiles?: boolean; readonly resume: boolean; readonly set: boolean; readonly holdsTaken?: boolean; readonly anew?: false };
   /** `away` for a product that works on a machine the runner cannot reach: the runner then writes and runs nothing for it on its own ([a desk away](a-desk-away.md)). */
   readonly desk?: "away";
   /** The product's permission modes, the one for a run nobody attends, and the one that allows the least. */
@@ -50,7 +51,8 @@ A `DriverEvent` is a transcript event before its number (`kind`, `text`, `data`,
 `read`, the tokens the turn's requests of the session's own read, summed, each request reading its conversation whole; `cached`, how many of those were read from the product's cache, and `written`, what the requests wrote, each where the product says it;
 and `context`, the conversation as the last of them read it), which the runner writes on the `status` the turn ends with as the facts `read`, `cached`, `written` and `context` ([ADR-0233](../../adr/transcript-and-usage.md),
 [ADR-0265](../../adr/transcript-and-usage.md)), said by the `claude` and `codex` drivers.
-A count the product did not say is left out, and a `read` of nothing is a product that counted nothing, which the runner leaves out too: what is not known is never written as zero ([ADR-0391](../../adr/transcript-and-usage.md));
+A count the product did not say is left out, and a `read` of nothing is a product that counted nothing, which the runner leaves out too: what is not known is never written as zero ([ADR-0391](../../adr/transcript-and-usage.md)).
+With `known: false` it says that the driver waits for the turn no longer and nothing told its end: the runner then takes the turn as over and writes no word that it completed ([the `claude-cloud` driver](the-claude-cloud-driver.md#a-turns-end));
 `compacted`, where the product put the conversation so far in fewer words of its own, by which the runner counts the agent's conversation as begun anew for what a wake source brought ([ADR-0166](../../adr/messenger.md));
 `background`, how many sub-agents are at work in the background of the session (`agents`), said as that changes, from the first that is, and by a driver whose product lists them alone; `turn_started`, that the product began a turn, one it starts by itself among them, said from then on;
 `cannot_go_on` with `refused` or `failed` and a reason of the heartbeat's list, for `usage_limit` the moment the limit resets (`until`), where the product says, and with `crashed` how its process ended (`exit`,

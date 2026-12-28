@@ -59,6 +59,10 @@ On 2026-12-28 the `codex-cloud` driver was run against Codex 0.180.0-alpha.5.1, 
 a turn that went on after the call that began it was ended, a picture, and a conversation the provider did not know, begun anew.
 Not seen: an account at work on a task under it, its usage limit, and the driver on a Mac or on Linux; it ships outside what a version of 0.9 promises to keep ([the driver's page](/docs/specs/runner/the-codex-cloud-driver.md)).
 
+On the same day the command the `claude-cloud` driver calls was run by hand, Claude Code 2.1.358, signed in, on Windows, each call to a session that is not there: what it refuses and in which words, its words read from the standard input, and a session named by its address.
+**No message was seen taken by a real session**: a session is made by a person at the product's page and by no script, so everything after the call is held by tests against a stand-in.
+Not seen: a message taken, a message sent while a turn runs there, a session's report of its turn and its hooks running there, a reset, a usage limit, a call that hangs, the driver under a runner with a console, and the driver on a Mac or on Linux; it ships outside what a version of 0.9 promises to keep ([the driver's page](/docs/specs/runner/the-claude-cloud-driver.md)).
+
 ## Your browser, and a secret in it
 
 **The browser** was run with no window and with one on a Mac and on Windows, and the relay before it ([ADR-0207](/docs/adr/agent-browser.md)) has run on both:

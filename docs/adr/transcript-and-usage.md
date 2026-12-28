@@ -102,6 +102,7 @@ Spec: [rest/agent-transcript.md](../specs/rest/agent-transcript.md), "The sessio
 What a turn read is its product's own count or nothing: a driver whose product says no count says none, and the runner writes the turn's `status` without the facts.
 A `read` of nothing is a product that counted nothing, since a turn that completed read its conversation at least once, and is left out as well.
 Whoever reads the turns, the command, a page, a sum, reads a turn without a count as one that was not counted, and adds it to no total.
+What a product's own session reports of its turn (ADR-0383) is read the same way: the counts it says, or none, and a turn whose end nothing told carries none.
 Why: a zero is a number, and a sum that takes it says that an account's work cost less than it did; a product that works on a provider's machine prints a count of nothing for every turn.
 Rejected: zero where nothing was said, which no reader can tell from a turn that cost nothing; an estimate from the length of what was said, which is no count of the product's.
 Open: how a page says "not counted" beside a total is the pages' to settle.

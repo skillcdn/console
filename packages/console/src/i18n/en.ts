@@ -2901,6 +2901,9 @@ export const en = {
             plain: "The product did not open a session.",
             time: "The product did not open a session: it did not answer in time.",
             unnamed: "The product did not open a session: it answered without saying which.",
+            /** Under a product whose session is made at its own page and named in the account's settings. */
+            unset:
+              "The product did not open a session: the account's settings name none, and none is made from here. Make one at the product's page, and put its address in runner.json as cloud.session.",
             protocol: (theirs: string, ours: string) =>
               `The product did not open a session: it speaks version ${theirs} of the Agent Client Protocol, and the runner version ${ours}.`,
             old: (version: string, oldest: string) =>
@@ -2950,6 +2953,14 @@ export const en = {
           /** Under a product whose conversation keeps the model it began with. */
           model_kept: (model: string) =>
             `The product keeps the model a conversation began with. ${model} is taken once a new conversation begins.`,
+          /** Under a product whose session is made at its own page: nothing of it is chosen from here. */
+          session_kept:
+            "The conversation is the session the account's settings name, with the model it runs there. A new conversation or another model is chosen at the product's page, not from here.",
+          /** Under a product whose own session says through the console when a turn of its is over. */
+          turn_unheard:
+            "Nothing was heard of the turn from where the product works. Whether it is over is not known, and it is waited for no longer. A session reports its turns once its desk has the hooks of a desk away.",
+          report_cut: (left: number) =>
+            `The session's report holds no room for ${left} more of what the agent did in the turn. The whole of it is at the product's page.`,
           subagent_over: {
             completed: "The sub-agent is done.",
             failed: "The sub-agent failed.",

@@ -1,0 +1,221 @@
+import { describe, expect } from "vitest";
+import { createClaudeCloudDriver } from "./claude-cloud.js";
+import { claudeCloud } from "./testing/claude-cloud.js";
+import { type FakeConsole, it, MIRA, TOKEN, until } from "./testing/runner.js";
+
+// The runner over the `claude-cloud` driver as it ships, with a stand-in for the product's
+// command (`testing/claude-cloud.ts`): what becomes of a signal where a message is a call that
+// ends as soon as it was taken, and the turn runs where neither the runner nor its driver reads.
+
+const FILE = "0199c4d8-0000-7000-8000-0000000000a1";
+const PICTURE = "0199c4d8-0000-7000-8000-0000000000a2";
+
+function cloud(over: Parameters<typeof claudeCloud>[0] = {}, named = true) {
+  const world = claudeCloud(over);
+  const kept = world.session();
+  const driver = createClaudeCloudDriver({
+    spawn: world.spawn,
+    cwd: "/home/mira/desk",
+    ...(named ? { cloud: { session: kept.id } } : {}),
+    // A turn nothing reports the end of is waited for this long, and no longer.
+    timing: { reportMs: [30, 30] },
+  });
+  return {
+    world,
+    kept,
+    driver,
+    config: { driver: "claude-cloud", ...(named ? { cloud: { session: kept.id } } : {}) },
+    calls: () => world.calls.filter((call) => call.args.includes("--cloud")),
+  };
+}
+
+describe.concurrent("a runner over the claude-cloud driver", () => {
+  it("hands a signal over as one call, counts it delivered once the session took it, and writes nothing where it runs", async ({
+    setup,
+  }) => {
+    const { kept, driver, config, calls } = cloud();
+    const made = setup({
+      ships: driver,
+      config: { ...config, secrets: { env: { GIT_TOKEN: "git.token" }, files: {} } },
+      before: (at: FakeConsole) => {
+        at.secrets.set("git.token", TOKEN);
+      },
+    });
+    made.console.signal({
+      text: "Read this.",
+      attachments: [
+        { id: FILE, name: "plan.pdf", size: 2048, contentType: "application/pdf" },
+        { id: PICTURE, name: "board.png", size: 1024, contentType: "image/png" },
+      ],
+    });
+    await until("the signal to be counted", () => made.saved.at(-1)?.delivered === 1);
+    expect(calls()).toHaveLength(1);
+    expect(calls()[0]?.args).toEqual(["-p", "--cloud", kept.id, "--output-format", "json"]);
+    const text = calls()[0]?.input ?? "";
+    expect(text).toContain("Read this.");
+    // A file and a picture are named with what writes them where the agent works: the command
+    // takes words alone, and nothing is written here.
+    expect(text).toContain("console agent signals me --files 1]");
+    expect(text).toContain("plan.pdf");
+    expect(text).toContain("board.png");
+    expect(made.files.written).toEqual([]);
+    // No secret of the account's is the call's, and no variable at all.
+    expect(calls()[0]?.env).toEqual({});
+    expect(JSON.stringify(calls()[0]?.args)).not.toContain(TOKEN);
+    expect(text).not.toContain(TOKEN);
+    expect(kept.messages).toEqual([text]);
+    // The conversation is the session the settings name.
+    expect(made.saved.at(-1)?.conversation).toBe(kept.id);
+    expect(made.saved.at(-1)?.driver).toBe("claude-cloud");
+    // The record is written a little after: the first session of a desk goes on with the
+    // session the settings name, and says once that it is chosen at the product's page.
+    await until("the line", () => made.console.lines("session_kept").length === 1);
+    expect(made.console.record()).toContain("person: Read this.");
+  });
+
+  it("lets a turn go that nothing reports the end of, with no word that it completed, and hands the next signal over", async ({
+    setup,
+  }) => {
+    const { kept, driver, config, calls } = cloud();
+    const made = setup({ ships: driver, config });
+    made.console.signal({ text: "Deploy it." });
+    await until("the turn to be let go", () => made.console.lines("turn_unheard").length === 1);
+    expect(made.console.record()).not.toContain("status: The turn completed.");
+    expect(made.saved.at(-1)?.delivered).toBe(1);
+    made.console.signal({ text: "And the docs." });
+    await until("the second signal to be counted", () => made.saved.at(-1)?.delivered === 2);
+    await until("its turn to be let go", () => made.console.lines("turn_unheard").length === 2);
+    expect(calls()).toHaveLength(2);
+    expect(kept.messages).toHaveLength(2);
+    expect(kept.messages[1]).toContain("And the docs.");
+    expect(kept.messages[1]).not.toContain("Deploy it.");
+    expect(made.console.record()).not.toContain("status: The turn completed.");
+  });
+
+  it("names a signal of which nothing tells with the next message, and sends it no second time", async ({
+    setup,
+  }) => {
+    const { world, kept, driver, config, calls } = cloud();
+    const made = setup({ ships: driver, config, coolDownMs: 20 });
+    world.next({ lost: "Error: the connection was closed before an answer" });
+    made.console.signal({ text: "Deploy it." });
+    await until("the line", () => made.console.lines("outcome_unknown").length === 1);
+    expect(made.console.lines("outcome_unknown")).toEqual([{ numbers: "#1" }]);
+    expect(made.saved.at(-1)?.delivered).toBe(1);
+    expect(made.saved.at(-1)?.unsure).toEqual([1]);
+    made.console.signal({ text: "And the docs." });
+    await until("the second signal to be counted", () => made.saved.at(-1)?.delivered === 2);
+    expect(calls()).toHaveLength(2);
+    const text = calls()[1]?.input ?? "";
+    expect(text).toContain("Whether you took #1 is not known");
+    expect(text).toContain("console agent signals me --json --before 2 --limit 1");
+    expect(text).toContain("And the docs.");
+    expect(text).not.toContain("Deploy it.");
+    // One message reached the session: the first was not sent a second time.
+    expect(kept.messages).toHaveLength(1);
+  });
+
+  it("keeps a signal the session did not take, says why in the product's words, and counts nothing", async ({
+    setup,
+  }) => {
+    const { world, kept, driver, config, calls } = cloud();
+    world.sessions.delete(kept.id);
+    const made = setup({ ships: driver, config, coolDownMs: 60_000 });
+    made.console.signal({ text: "Deploy it." });
+    await until("the refusal", () => made.console.lines("no_session").length === 1);
+    expect(made.console.record().join("\n")).toContain(`Session not found: ${kept.id}`);
+    expect(calls()).toHaveLength(1);
+    expect(made.saved.at(-1)?.delivered ?? 0).toBe(0);
+    expect(made.console.lines("outcome_unknown")).toEqual([]);
+  });
+
+  it("starts nothing where the settings name no session, and says what is needed", async ({
+    setup,
+  }) => {
+    const { driver, config, calls } = cloud({}, false);
+    const made = setup({ ships: driver, config, coolDownMs: 60_000 });
+    made.console.signal({ text: "Deploy it." });
+    await until("the line", () => made.console.lines("no_session").length === 1);
+    expect(made.console.lines("no_session")).toEqual([{ why: "unset" }]);
+    expect(calls()).toEqual([]);
+    expect(made.saved.at(-1)?.delivered ?? 0).toBe(0);
+  });
+
+  it("says a product nobody is signed in to as that, and sends the signal once somebody is", async ({
+    setup,
+  }) => {
+    const { world, kept, driver, config } = cloud({ signedIn: false });
+    const made = setup({ ships: driver, config, coolDownMs: 20 });
+    made.console.signal({ text: "Deploy it." });
+    await until("the line", () => made.console.lines("not_signed_in").length >= 1);
+    expect(made.saved.at(-1)?.delivered ?? 0).toBe(0);
+    expect(kept.messages).toEqual([]);
+    world.state.signedIn = true;
+    await until("the signal to be counted", () => made.saved.at(-1)?.delivered === 1);
+    expect(kept.messages).toHaveLength(1);
+    expect(kept.messages[0]).toContain("Deploy it.");
+  });
+
+  it("goes on in the same session after a reset, and tells the agent and the record so, never that the conversation is new", async ({
+    setup,
+  }) => {
+    const { kept, driver, config, calls } = cloud();
+    const made = setup({
+      ships: driver,
+      config,
+      state: { delivered: 0, conversation: kept.id, driver: "claude-cloud" },
+    });
+    made.console.signal({ text: "Deploy it." });
+    await until("the first signal to be counted", () => made.saved.at(-1)?.delivered === 1);
+    made.console.signal({ kind: "reset", text: "Start over with the docs." });
+    await until("the reset to be counted", () => made.saved.at(-1)?.delivered === 2);
+    expect(calls()).toHaveLength(2);
+    const text = calls()[1]?.input ?? "";
+    expect(text).toContain("and this is the conversation you were in");
+    expect(text).toContain("your driver begins none from here");
+    expect(text).not.toContain("this is a new conversation");
+    expect(text).not.toContain("nothing of the one before");
+    expect(text).toContain("Start over with the docs.");
+    // The conversation is kept, the console is told that the session goes on with one, and
+    // whoever reset the account reads on the record that it did.
+    expect(made.saved.at(-1)?.conversation).toBe(kept.id);
+    expect(made.console.begun.map((begun) => begun.resumed)).toEqual([true, true]);
+    await until("the record's line", () => made.console.lines("session_kept", 2).length === 1);
+    expect(kept.messages).toHaveLength(2);
+  });
+
+  it("says the same of a new conversation the account asked for itself", async ({ setup }) => {
+    const { kept, driver, config, calls } = cloud();
+    const made = setup({
+      ships: driver,
+      config,
+      account: MIRA.id,
+      state: { delivered: 0, conversation: kept.id, driver: "claude-cloud" },
+    });
+    made.console.signal({ kind: "reset", by: MIRA, text: "The thread grew long." });
+    // Its own reset is counted as soon as the runner keeps it, and handed over after.
+    await until("its words to be handed over", () => calls().length === 1);
+    const text = calls()[0]?.input ?? "";
+    expect(text).toContain(
+      "You asked for a new conversation (console agent reset me), and this is the one you were in",
+    );
+    expect(text).not.toContain("it is a new one");
+    expect(made.saved.at(-1)?.conversation).toBe(kept.id);
+  });
+
+  it("begins nothing anew for a new day, where the desk asks for a conversation a day", async ({
+    setup,
+  }) => {
+    const { kept, driver, config, calls } = cloud();
+    const made = setup({ ships: driver, config: { ...config, conversation: "daily" } });
+    made.console.signal({ text: "Deploy it." });
+    await until("the turn to be let go", () => made.console.lines("turn_unheard").length === 1);
+    made.console.signal({ kind: "wake", source: "schedule", key: "day", text: "A new day." });
+    await until("the wake to be counted", () => made.saved.at(-1)?.delivered === 2);
+    // One session of the runner's still: the wake went into it, with no words of a session begun.
+    expect(made.console.begun).toHaveLength(1);
+    expect(calls()).toHaveLength(2);
+    expect(calls()[1]?.input ?? "").not.toContain("· session]");
+    expect(kept.messages).toHaveLength(2);
+  });
+});

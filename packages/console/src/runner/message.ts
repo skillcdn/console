@@ -417,6 +417,8 @@ export function introOf(
         readonly by: string;
         readonly own?: boolean | undefined;
         readonly number?: number | undefined;
+        /** Whether the conversation goes on: its driver begins none from here (ADR-0383). */
+        readonly kept?: boolean | undefined;
       }
     | undefined,
 ): string {
@@ -432,12 +434,20 @@ export function introOf(
       reset.number === undefined
         ? ""
         : ` Why is in ${own ? "your own" : "their"} words, under the header #${reset.number} below.`;
-    lines.push(
-      `${
-        own
+    // A driver that begins no conversation from here goes on with the one there is: said as
+    // it is, never as a new one.
+    const goesOn =
+      "your driver begins none from here, so what it holds above stands. A person makes a new one where your product works and names it in your desk's runner.json";
+    const said =
+      reset.kept === true
+        ? own
+          ? `You asked for a new conversation (console agent reset me), and this is the one you were in: ${goesOn}: ask who supervises you where you need one.`
+          : `You were reset by ${inHeader(reset.by)}, and this is the conversation you were in: ${goesOn}: say so where a new one is what was meant.`
+        : own
           ? "You began this conversation yourself (console agent reset me), once your turn was over: it is a new one, with nothing of the one before."
-          : `You were reset by ${inHeader(reset.by)}: this is a new conversation, with nothing of the one before.`
-      }${why} Read first what was kept of your work: the board (console work), your desk from its AGENTS.md on, and the memory your product keeps, where it keeps one.`,
+          : `You were reset by ${inHeader(reset.by)}: this is a new conversation, with nothing of the one before.`;
+    lines.push(
+      `${said}${why} Read first what was kept of your work: the board (console work), your desk from its AGENTS.md on, and the memory your product keeps, where it keeps one.`,
     );
   }
   return lines.join("\n");

@@ -869,6 +869,27 @@ describe("a session's first words", () => {
     );
     expect(own).not.toContain("You were reset");
   });
+
+  it("say that the conversation goes on where its driver begins none, and never that it is new (ADR-0383)", () => {
+    const first =
+      "Read first what was kept of your work: the board (console work), your desk from its AGENTS.md on, and the memory your product keeps, where it keeps one.";
+    const goesOn =
+      "your driver begins none from here, so what it holds above stands. A person makes a new one where your product works and names it in your desk's runner.json";
+    expect(introOf("k3f9a2", { by: "Jane", number: 12, kept: true }).split("\n")[4]).toBe(
+      `You were reset by Jane, and this is the conversation you were in: ${goesOn}: say so where a new one is what was meant. Why is in their words, under the header #12 below. ${first}`,
+    );
+    expect(introOf("k3f9a2", { by: "Mira", own: true, kept: true }).split("\n")[4]).toBe(
+      `You asked for a new conversation (console agent reset me), and this is the one you were in: ${goesOn}: ask who supervises you where you need one. ${first}`,
+    );
+    for (const reset of [
+      { by: "Jane", kept: true },
+      { by: "Mira", own: true, kept: true },
+    ]) {
+      expect(introOf("k3f9a2", reset)).not.toMatch(
+        /new conversation, with nothing|it is a new one/,
+      );
+    }
+  });
 });
 
 describe("how an account writes at a team's chat, as its runner says it (ADR-0248)", () => {

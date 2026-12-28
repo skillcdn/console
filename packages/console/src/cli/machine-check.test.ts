@@ -133,6 +133,22 @@ describe("the look at a machine before a setup", () => {
     expect(none.missing.join(" ")).toContain("Codex: its command codex does not answer");
     const neither = await lookAtMachine(absent.machine, { browser: "none" });
     expect(neither.missing.join(" ").match(/codex \(Codex\)/g)).toHaveLength(1);
+    // The other driver of a product that works elsewhere, by the command of Claude Code.
+    const claude = machineOf("linux", {
+      ran: (command) => (command === "codex" ? NOT_THERE : undefined),
+    });
+    const session = await lookAtMachine(claude.machine, {
+      driver: "claude-cloud",
+      browser: "headless",
+    });
+    expect(session).toMatchObject({ driver: "claude-cloud", product: "Claude Code", missing: [] });
+    expect(claude.asked).toEqual(["git --version", "claude --version"]);
+    expect(session.notes[0]).toBe(
+      "No browser for Claude Code: its driver starts it with none, whatever the desk's runner.json names.",
+    );
+    const gone = await lookAtMachine(absent.machine, { driver: "claude-cloud", browser: "none" });
+    expect(gone.missing.join(" ")).toContain("Claude Code: its command claude does not answer");
+    expect(neither.missing.join(" ").match(/claude \(Claude Code\)/g)).toHaveLength(1);
   });
 
   it("says what installs each thing that is missing, as its system installs it", async () => {

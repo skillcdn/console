@@ -61,6 +61,19 @@ export const PRODUCTS: readonly Product[] = [
     browsers: { headless: true },
   },
   {
+    // Claude Code at work on its provider's machines (ADR-0383): the command answers here, and
+    // a session there takes what it sends. No browser on this machine is the agent's.
+    driver: "claude-cloud",
+    name: "Claude Code",
+    command: "claude",
+    keeps: ".claude",
+    install: {
+      any: "npm install -g @anthropic-ai/claude-code",
+      win32: "its native installer for Windows, which puts claude.exe on the PATH",
+    },
+    named: true,
+  },
+  {
     // The same binary at work on its provider's machines (ADR-0382): it is the command that
     // answers here, and the browser, if any, is where the agent works.
     driver: "codex-cloud",

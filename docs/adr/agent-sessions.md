@@ -115,6 +115,18 @@ Open: what the agent runs there is not printed, so the record holds what it says
 The driver ships outside what a version of 0.9 promises to keep.
 Spec: [runner/the-codex-cloud-driver.md](../specs/runner/the-codex-cloud-driver.md), "A call a turn".
 
+## ADR-0383: The `claude-cloud` driver hands a message to a session a person made, and hears a turn's end from the session's own report
+
+The driver `claude-cloud` runs the Claude Code binary, unmodified, on the runner's machine as `claude -p --cloud <session> --output-format json`: a message is one call, its words on the standard input, which ends once the session took them and reads no turn.
+The session is `cloud.session` of `runner.json`, an id or its address; the driver makes none, says `desk: "away"` (ADR-0381), and begins no conversation (`can.anew: false`): a reset goes on in the session, and the agent is told so, never that the conversation is new.
+The call's one line of JSON says what became of the message: taken, by its `"ok": true` alone; not sent, by words the driver knows; else unknown (ADR-0384).
+A turn's end, its lines and its counts are what the session itself reports through the console (ADR-0391); with none the driver lets the turn go after a wait and says that nothing told its end, never that it completed.
+Why: the product begins a session there only from a terminal a person sits at, and its command signs itself in and leaves no credential with the runner.
+Rejected: the provider's interface spoken to directly; a session made by driving the terminal; a turn counted complete after a wait; a reset that says "new" of a conversation that goes on.
+Open: no message was seen taken by a real session.
+The driver ships outside what a version of 0.9 promises to keep.
+Spec: [runner/the-claude-cloud-driver.md](../specs/runner/the-claude-cloud-driver.md), "A call a message".
+
 ## ADR-0153: The `codex` driver speaks to the product's app server and takes a message in a turn
 
 The `codex` driver runs its product as its app server, one process a session.

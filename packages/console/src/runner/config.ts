@@ -120,6 +120,26 @@ const CLOUD_WORD_WORDS =
 const cloudWord = z
   .string(CLOUD_WORD_WORDS)
   .check(z.regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/, CLOUD_WORD_WORDS));
+/**
+ * A conversation there by its address at the product's page, which names it last (ADR-0383):
+ * what a person copies from a browser. Its host is the product's own, written here and never
+ * read from the file, and what follows the name, a query, is let go.
+ */
+const CLOUD_SESSION_ADDRESS =
+  /^https:\/\/claude\.ai\/code\/([A-Za-z0-9][A-Za-z0-9._-]{0,99})(?:[?#][A-Za-z0-9._~%&=+-]{0,200})?$/;
+const CLOUD_SESSION_WORDS = `${CLOUD_WORD_WORDS}, or its address at the product's page, https://claude.ai/code/ and that name`;
+const cloudSession = z
+  .string(CLOUD_SESSION_WORDS)
+  .check(
+    z.refine(
+      (value) =>
+        /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(value) || CLOUD_SESSION_ADDRESS.test(value),
+      CLOUD_SESSION_WORDS,
+    ),
+  );
+/** The name of the conversation a `cloud.session` names: the name itself, or the one its address ends with. */
+export const cloudSessionOf = (session: string | undefined): string | undefined =>
+  session === undefined ? undefined : (CLOUD_SESSION_ADDRESS.exec(session)?.[1] ?? session);
 const CLOUD_REPOSITORY_WORDS = "is a repository as owner/name";
 const cloudRepository = z
   .string(CLOUD_REPOSITORY_WORDS)
@@ -363,7 +383,7 @@ export const runnerConfigSchema = z.object({
     z.strictObject(
       {
         environment: z.optional(cloudWord),
-        session: z.optional(cloudWord),
+        session: z.optional(cloudSession),
         repository: z.optional(cloudRepository),
       },
       "is of the keys environment, session and repository, and no other",

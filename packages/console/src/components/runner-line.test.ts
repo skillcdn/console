@@ -36,6 +36,11 @@ const WRITTEN: Readonly<Record<RunnerLine, readonly (readonly [Data, string, str
     [{ why: "time" }, "제때 답하지 않아"],
     [{ why: "unnamed" }, "어느 세션인지"],
     [
+      { why: "unset" },
+      "cloud.session에 넣어 주세요",
+      "put its address in runner.json as cloud.session",
+    ],
+    [
       { why: "protocol", theirs: "2", ours: "1" },
       "(제품 2, 러너 1)",
       "version 2 of the Agent Client Protocol, and the runner version 1.",
@@ -105,6 +110,9 @@ const WRITTEN: Readonly<Record<RunnerLine, readonly (readonly [Data, string, str
     [{ seen: false }, "여기에 보이지 않습니다", "is missing here"],
   ],
   model_kept: [[{ model: "gpt-6-sol" }, "새 대화가 시작되면", "once a new conversation begins"]],
+  session_kept: [[{}, "제품 페이지에서 정합니다", "chosen at the product's page, not from here"]],
+  turn_unheard: [[{}, "더 기다리지 않습니다", "it is waited for no longer"]],
+  report_cut: [[{ left: 12 }, "12건 더 있습니다", "no room for 12 more"]],
   subagent_over: [
     [{ parent: "t1", subagent: "Explore", over: "completed" }, "일을 마쳤습니다"],
     [{ parent: "t1", over: "failed" }, "실패했습니다"],

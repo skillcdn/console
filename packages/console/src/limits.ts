@@ -121,6 +121,15 @@ export const MAX_SECRET_APPROVALS = 50;
 export const MAX_SIGNAL_LENGTH = 8000;
 /** What a wake a runner raises itself is about, in a line: a thread at a messenger, say. */
 export const MAX_SIGNAL_KEY_LENGTH = 200;
+/**
+ * What a product's own session reports of one turn through the console (ADR-0383): so many
+ * bytes as JSON, so many events, and so many characters of each event's text. A report is a
+ * turn's end and what it read, with as much of what the agent did as fits; the rest of a long
+ * turn is at the product's own page.
+ */
+export const MAX_REPORT_BYTES = 48 * 1024;
+export const MAX_REPORT_EVENTS = 200;
+export const MAX_REPORT_TEXT_LENGTH = 2000;
 /** A line a runner says of its machine, its product, a model or a level of effort; and how many of those a product offers. */
 export const MAX_RUNNER_LINE_LENGTH = 120;
 export const MAX_RUNNER_OFFERS = 50;

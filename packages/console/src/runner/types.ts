@@ -62,7 +62,17 @@ export type DriverEvent =
    * A turn completed: the agent is done with what it was sent, and waits for more. With what the
    * turn read, where the product counts it (ADR-0233).
    */
-  | { readonly type: "turn_completed"; readonly tokens?: TurnTokens | undefined }
+  | {
+      readonly type: "turn_completed";
+      readonly tokens?: TurnTokens | undefined;
+      /**
+       * `false` where nothing said that the turn completed and its driver waits for it no
+       * longer (ADR-0383): a product that works on a machine the runner cannot reach, whose
+       * session reported nothing of the turn. The driver said so in a line of its own, and the
+       * runner writes no word of a completion.
+       */
+      readonly known?: false | undefined;
+    }
   /**
    * The product put the conversation so far in fewer words of its own, as one does whose
    * conversation grew long (ADR-0166): what the agent was handed before, it holds as a summary
@@ -337,6 +347,14 @@ export interface Driver {
      * it handed the message over: the runner then says such a message whole again.
      */
     readonly holdsTaken?: boolean | undefined;
+    /**
+     * `false` where no conversation begins from here (ADR-0383): the conversation is one the
+     * account's settings name, made by a person where the product works, and every session of
+     * the runner's goes on with it. The runner then begins none for a new day or week, a reset
+     * lets go of what waited and keeps the conversation, and the agent and the record are told
+     * that it goes on, never that it is new. Left out by a driver that begins one.
+     */
+    readonly anew?: false | undefined;
   };
   /**
    * Where the product works (ADR-0381): `away` for a product that works on a machine the runner

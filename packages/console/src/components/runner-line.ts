@@ -106,6 +106,8 @@ const SENTENCES: Readonly<
         return words.time;
       case "unnamed":
         return words.unnamed;
+      case "unset":
+        return words.unset;
       case "protocol":
         return withAll([facts.word("theirs"), facts.word("ours")], words.protocol);
       case "old":
@@ -149,6 +151,9 @@ const SENTENCES: Readonly<
   turn_goes_on: (facts, words) =>
     facts.not("seen") ? words.turn_goes_on_unseen : words.turn_goes_on,
   model_kept: (facts, words) => withAll([facts.word("model")], words.model_kept),
+  session_kept: (_, words) => words.session_kept,
+  turn_unheard: (_, words) => words.turn_unheard,
+  report_cut: (facts, words) => withAll([facts.count("left")], words.report_cut),
   subagent_over: (facts, words) => named(words.subagent_over, facts.word("over")),
   subagent_again: (_, words) => words.subagent_again,
   no_browser: (facts, words) =>

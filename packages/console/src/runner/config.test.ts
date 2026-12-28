@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseRunnerConfig } from "./config.js";
+import { cloudSessionOf, parseRunnerConfig } from "./config.js";
 
 // What a desk's runner.json says, read as data: whatever does not read is refused whole, in words.
 
@@ -374,6 +374,23 @@ describe("where a runner.json says a product works that works on a machine the r
     // Left out, as in every desk written before: nothing is said of it.
     const bare = parseRunnerConfig("{}");
     expect(bare.ok && "cloud" in bare.config).toBe(false);
+    // A session by its address at the product's page, as a person copies one (ADR-0383).
+    for (const session of [
+      "cse_01ABCDEFGHJKLMNPQRSTUVW1",
+      "https://claude.ai/code/cse_01ABCDEFGHJKLMNPQRSTUVW1",
+      "https://claude.ai/code/session_01ABCDEFGHJKLMNPQRSTUVW1?from=mail",
+    ]) {
+      expect(
+        parseRunnerConfig(JSON.stringify({ driver: "claude-cloud", cloud: { session } })),
+      ).toMatchObject({ ok: true, config: { driver: "claude-cloud", cloud: { session } } });
+    }
+    expect(cloudSessionOf("https://claude.ai/code/cse_01ABCDEFGHJKLMNPQRSTUVW1?from=mail")).toBe(
+      "cse_01ABCDEFGHJKLMNPQRSTUVW1",
+    );
+    expect(cloudSessionOf("0199c4d8-0000-7000-8000-0000000000c1")).toBe(
+      "0199c4d8-0000-7000-8000-0000000000c1",
+    );
+    expect(cloudSessionOf(undefined)).toBeUndefined();
   });
 
   it("refuses what a command line would read as an option or as more than a word, and a key it does not know", () => {
@@ -389,6 +406,11 @@ describe("where a runner.json says a product works that works on a machine the r
       [{ session: "-s" }, "cloud.session: is one name of letters, digits"],
       [{ session: "a;b" }, "cloud.session"],
       [{ session: "$(id)" }, "cloud.session"],
+      [{ session: "https://example.com/code/cse_01ABCDEFGHJKLMNPQRSTUVW1" }, "cloud.session"],
+      [{ session: "http://claude.ai/code/cse_01ABCDEFGHJKLMNPQRSTUVW1" }, "cloud.session"],
+      [{ session: "https://claude.ai/code/cse_01ABCDEFGHJKLMNPQRSTUVW1/../x" }, "cloud.session"],
+      [{ session: "https://claude.ai/code/cse_01ABCDEFGHJKLMNPQRSTUVW1 --help" }, "cloud.session"],
+      [{ session: "https://claude.ai/code/--help" }, "cloud.session"],
       [{ repository: "desk" }, "cloud.repository: is a repository as owner/name"],
       [{ repository: "mira/desk/extra" }, "cloud.repository"],
       [{ repository: "../desk" }, "cloud.repository"],

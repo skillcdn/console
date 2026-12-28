@@ -1,0 +1,119 @@
+# The `claude-cloud` driver
+
+A page of [the runner's specification](../runner.md); what every driver is to the runner is in [The driver](the-driver.md), and what the runner leaves undone under a driver whose product works elsewhere in [A desk away](a-desk-away.md).
+
+Claude Code at work on its provider's machines, in a session a person made at the product's page, spoken to by the product's own binary, unmodified, on the runner's machine: `claude -p --cloud <session>` ([ADR-0383](../../adr/agent-sessions.md)).
+A session of the runner's starts no process.
+A message is one call of that command, which hands its words to the session there and ends as soon as they were taken: the call reads no turn, and nothing it prints says what the agent then does.
+The desk's repository is checked out where the agent works, by the environment the session was made in: the runner's machine holds `runner.json` and the binary's sign-in, and nothing the agent works on.
+
+The driver ships **outside what a version of 0.9 promises to keep**.
+It was written from one build of the binary (2.1.358) and from what that build answered when it was run signed in, on Windows (2026-12-28): its name, its keys in `runner.json`, its lines on the record and what it reads may change in a patch release, with the product.
+**No message was taken by a real session in that run**: a session is made by a person at the product's page and by no script, so the answer of a message taken is the tests' own.
+What was seen and what was not is [at the end of this page](#what-was-seen-run-and-what-was-not).
+
+## A call a message
+
+- **The words** of a call, in this order: `claude -p --cloud <session> --output-format json`.
+  The message goes in on the standard input, which is then closed, and is never an argument.
+  Several messages that waited behind a call are the next call, a blank line between them.
+- **Where it runs**: in an empty folder of the driver's own, made for the OS account alone under the system's folder for what does not last and taken away with the session, and never in the desk, of which the command then reads nothing.
+  The call is handed no variable beside the runner's own: no secret of the account's store is its to read ([A desk away](a-desk-away.md)), and the product finds its sign-in in the OS account's home.
+- **The session** is `cloud.session` of `runner.json` ([`runner.json`](runner-json.md)): the id the product tags a session with (`cse_…` or `session_…`), or the address of the session at the product's page, of which the driver hands the command the id alone.
+  The driver makes none: the product begins a session from a terminal a person sits at, and from no call.
+  With none named, or a name the product does not tag as a session, the driver starts nothing and says what is needed (`no_session`, `unset`), `failed` with `start`.
+- **The conversation** is that session, for every session of the runner's: the driver says its id as the conversation, and what the runner keeps beside it changes nothing.
+  A new conversation, another model and another effort are chosen at the product's page and not from here: where the runner asks for one, the record says once a session that the product's session stands (`session_kept`).
+- **A reset begins no new conversation** (`can.anew: false`).
+  A supervisor's reset and the account's own end the runner's session and let go of what waited, as under every driver, and the next session goes on in the same session there.
+  The agent's first message then says that it was reset and that this is the conversation it was in, never that the conversation is new, and the record says the same to whoever reset it (`session_kept`).
+  `conversation: daily` and `weekly` in `runner.json` begin nothing either: the day's briefing is handed to the session as any wake.
+  A new conversation is a session a person makes at the product's page, its address put in `runner.json`.
+- **What runs unasked** there is the session's own, chosen where it was made: `permissions` in `runner.json` is not read, and neither is `browser`.
+- **A picture** is not handed over: the command takes words.
+  The message names it, as it names any file, with the command that writes it where the agent works.
+
+## Whether a message was sent
+
+The command answers with one line of JSON on its standard output, `{"ok": …, "session_id": …}` with an `error` where it refused, and ends.
+The driver reads the first line that is such an answer, of 64 KiB at the most, and nothing after it ([ADR-0384](../../adr/agent-sessions.md)):
+
+| The call ended | The message | The driver |
+|---|---|---|
+| with `"ok": true` | was taken by the session | says `taken`, once for each message of the call |
+| with `"ok": false` and words the driver knows | was not sent | goes by the words ([below](#a-message-that-was-not-sent)) |
+| with `"ok": false` and other words | may have been sent | says `outcome_unknown` for each message, with the product's words |
+| with no answer and a refusal on its standard error that the driver knows | was not sent: the command refused its own words before it called anybody | `The product refused the turn.` with its words, `failed` with `start` |
+| with no answer otherwise, ended by the driver after two minutes, by an interrupt, or stopped before it answered | may have been sent | says `outcome_unknown` for each message, with why it was ended and what it wrote |
+
+The second and fourth rows were seen with the real product.
+The first is the tests' own, and so are the words of the third and the fifth: no call was lost on the way in the run.
+Nothing but the product's own `"ok": true` of this call says that a message was taken: no other line it prints does, and a call that had said so before it was ended is taken.
+
+A call that does not end is ended: asked first (`SIGTERM`), made to two seconds after (`SIGKILL`), and waited for two seconds more and no longer, since a program that stands before the binary cannot pass the second on and may keep the call's pipes open.
+An interrupt, and a message to be read now, end a call that has not answered the same way, so that one that hangs holds nothing back: its message is then of the last row, and the next call takes what waited.
+
+## A message that was not sent
+
+- **The session is not there**: `Session not found: <id>`, or an id the product does not read as one (`invalid session ID: must be a cse_… or session_… tagged ID`), exit code 1.
+  Said with the product's words (`no_session`), `failed` with `start`: the runner keeps the message and tries again after its cool-down, and `runner.json` is the account's to mend.
+- **Nobody is signed in to the product**: `Cloud sessions need a claude.ai sign-in. Run claude auth login …`, exit code 1, is `failed` with `sign_in`, said with the product's words.
+  The product asks for the sign-in before it reads the session's id.
+  A token in a variable is no sign-in for the provider's machines, which the product says in other words, read the same.
+- **The usage limit**, read by the words every driver reads one by, is `failed` with `usage_limit`.
+  Not seen.
+- **The command is not there**, or no folder could be made for it: `failed` with `start`, said as every driver says it.
+
+## A turn's end
+
+The call ends when the session took the message, and the turn then runs where nobody here reads it.
+
+- **A report of the session** says what it did and that its turn is over ([A desk away](a-desk-away.md#what-the-products-own-session-reports)).
+  The driver reads one by a schema (`agentReportSchema`), as untrusted data, and says its lines on the record: what the agent said and thought, its tool calls and their results, each cut to the record's bound, then the turn's end with the counts the report carries.
+  A report that carries no count says none, never zero ([ADR-0391](../../adr/transcript-and-usage.md)).
+  One that does not read as a report is said once as a line of an unknown kind and changes nothing; one heard a second time, by its key, is read once.
+- **With no report**, the driver waits ten minutes for the first word of a turn, and two hours after a report that did not end it, and then lets the turn go: the record says that nothing told its end (`turn_unheard`), a turn is over by that line for whoever reads the record, and the runner writes no word that it completed, with no count.
+  A report that arrives after that is read all the same.
+- **Nothing here stops a turn.**
+  The driver says `steer` false: a message sent during a turn is the next call's, whatever its priority, and an interrupt ends nothing.
+  It says so once a turn on the record (`turn_goes_on`).
+  Whether the session puts a message it takes during a turn into that turn is the product's own, and was not seen.
+- **A session stopped in a call** ends the call as above; stopped in a turn, the turn goes on where the product works, and the record says that the rest of it is not seen.
+
+## The model, the effort and what is not known
+
+The driver offers no model and no effort, and says none it was not told: the session runs what it was made with.
+A report says the model and the effort the session ran its turn with, and the build of the product there, and the heartbeat then carries them.
+With no report the model, the effort, the turns' ends and their counts are not known, and are shown as not known.
+
+## Signing in, and setting a machine up
+
+The binary signs itself in on the runner's machine by a person's `claude auth login`, and the runner holds no credential of the provider's.
+The driver asks the command when that sign-in ends (`claude auth status --json`), as the `claude` driver does, with no variable.
+`console agent setup --driver claude-cloud` looks for the `claude` command, and for no browser; a setup that is told no driver never chooses this one.
+
+## What the command refuses
+
+What the real command answered; the stand-in of the tests (`runner/testing/claude-cloud.ts`) refuses the same in the same words.
+Where the answer is JSON, the same words follow `Error: failed to send message to cloud session <id>:` on the standard error.
+
+| Asked | Its answer | Exit | Under the driver |
+|---|---|---|---|
+| A session the provider does not know | `{"ok":false,…,"error":"Session not found: <id>"}` | 1 | `no_session`, `failed` with `start` |
+| An id that is tagged and is none | `{"ok":false,…,"error":"invalid session ID: must be a cse_… or session_… tagged ID"}` | 1 | `no_session`, `failed` with `start` |
+| With nobody signed in | `{"ok":false,…,"error":"Cloud sessions need a claude.ai sign-in. …"}` | 1 | `failed`, `sign_in` |
+| With a token of a variable in place of a sign-in | `Error: Cloud sessions aren't available: … didn't accept this session's credentials …`, on the standard error alone | 1 | `failed`, `sign_in` |
+| A word that is no session's id or address | `Error: --cloud "<word>" is not a cloud session ID or URL.`, on the standard error alone | 1 | Never said: the driver hands over a tagged id alone |
+| No words on the standard input | `Error: non-interactive --cloud <session_id> requires a prompt (positional or stdin).` | 1 | Never said: a message has words |
+| `--output-format stream-json` | `Error: --cloud <session_id> does not support --output-format stream-json` | 1 | Never said |
+
+## What was seen run, and what was not
+
+- **Run by hand** with the real product, signed in (2.1.358, Windows, 2026-12-28), each call from an empty folder and each to a session that is not there: every row of the table above;
+  the words read from the standard input, 75 KB of them among it; a session named by its address, of which the command reads the id; an empty home for the product, read as nobody signed in; and `claude auth status --json` signed in and not.
+  No call left anything in its folder.
+- **Held by tests** that call nobody (`claude-cloud.test.ts`, `runner-claude-cloud.test.ts`, `drivers.test.ts`), against the stand-in: each row of both tables, the runner's delivery over the driver as it ships, a report's lines and a turn let go, and what the command prints and what a report says read as hostile.
+- **Not seen**: a message taken by a session, whose answer the tests invent; a message sent while a turn runs there, and whether the session puts it into that turn; a report of a real session there, and its hooks running there at all;
+  a call that hangs, and one ended by an interrupt; a reset under a real session; a usage limit, whose words there are not known; a sign-in that ran out; a call lost to the network;
+  the driver through the runner with a console; the driver on a Mac or on Linux; an agent account at work on a task under it.
+  To see the first: make one session at the product's page, in an environment with the desk's repository, put its address in `runner.json` as `cloud.session`, start the runner there, and send the account a word from its page.

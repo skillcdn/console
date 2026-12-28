@@ -53,6 +53,8 @@ import {
   MAX_PROJECT_NAME_LENGTH,
   MAX_PROJECT_SYMBOL_LENGTH,
   MAX_QUESTION_LENGTH,
+  MAX_REPORT_EVENTS,
+  MAX_REPORT_TEXT_LENGTH,
   MAX_RULES_LENGTH,
   MAX_RUNNER_GATHER_COUNT,
   MAX_RUNNER_JOB_COMMAND_LENGTH,
@@ -1809,6 +1811,53 @@ export const restSignalInputSchema = z
     z.refine((input) => input.waits !== true || input.kind === "tell", "only a tell may wait"),
   );
 export type RestSignalInput = z.infer<typeof restSignalInputSchema>;
+
+/** What an event of a session's report is: what the agent said or thought, a tool it called, and what the tool answered. */
+export const REPORT_EVENT_KINDS = ["assistant", "thinking", "tool_call", "tool_result"] as const;
+/** A count of tokens in a report: a turn that read nothing counted nothing, and says none (ADR-0391). */
+const reportCount = z.int().check(z.positive(), z.lte(Number.MAX_SAFE_INTEGER));
+/**
+ * What a product's own session reports of one turn through the console (ADR-0383), where the
+ * product works on a machine the account's runner cannot reach: written by `console agent
+ * record` there, from the product's own record of the turn, and read by the account's runner
+ * as the record's lines. `key` names the report, so that one sent twice is one; `over` says
+ * that the turn ended with it; `tokens` is what the turn read, where the product counted it,
+ * and is left out where it counted nothing, never zero; `events` is what the agent did, in
+ * order and each within a bound, and `left` how many more the report holds no room for. All of
+ * it comes from a machine nobody here controls: data, parsed here and bounded, and never run.
+ */
+export const agentReportSchema = z.object({
+  key: z
+    .string()
+    .check(z.regex(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/), z.maxLength(MAX_SIGNAL_KEY_LENGTH)),
+  over: z.boolean(),
+  /** The model and the effort the session ran the turn with, and the product's version, each where it said. */
+  model: z.optional(runnerChoice),
+  effort: z.optional(runnerChoice),
+  version: z.optional(runnerChoice),
+  tokens: z.optional(
+    z.object({
+      read: reportCount,
+      cached: z.optional(count),
+      written: z.optional(count),
+      context: z.optional(reportCount),
+    }),
+  ),
+  events: z
+    .array(
+      z.object({
+        kind: z.enum(REPORT_EVENT_KINDS),
+        text: z.string().check(z.maxLength(MAX_REPORT_TEXT_LENGTH)),
+        /** For a call: the tool, and the id its answer names it by. For an answer: that id, and whether the tool failed. */
+        tool: z.optional(runnerChoice),
+        id: z.optional(runnerChoice),
+        error: z.optional(z.boolean()),
+      }),
+    )
+    .check(z.maxLength(MAX_REPORT_EVENTS)),
+  left: z.optional(count),
+});
+export type AgentReport = z.infer<typeof agentReportSchema>;
 
 /**
  * What `POST /api/v1/agents/me/signals` is sent, by an account's own runner (ADR-0085): a wake

@@ -1179,7 +1179,7 @@ export function createRunner(options: RunnerOptions): Runner {
   let unsure: readonly number[] = [];
   let keptSaved = "";
   /** The next session begins a new conversation, and says who reset it, and under which header why. */
-  let resetBy: { by: string; own?: boolean; number?: number } | undefined;
+  let resetBy: { by: string; own?: boolean; number?: number; kept?: boolean } | undefined;
   /** The account's own reset (ADR-0154), which waits for the turn under way to end: owed until then, so not delivered. */
   let ownReset: RestSignal | undefined;
   /** The open session is to end as soon as no turn is under way: what was chosen for it is taken when one starts. */
@@ -1522,6 +1522,19 @@ export function createRunner(options: RunnerOptions): Runner {
     began = beginsAt();
     renewed = true;
     above.clear();
+  };
+
+  /**
+   * A reset asks for a new conversation: the one there is is let go, unless its driver begins
+   * none from here (ADR-0383). The conversation then goes on, and whether it does is what the
+   * agent and the record are told, never that it is new.
+   */
+  const keptAtReset = (): boolean => {
+    if (driver.can.anew === false) {
+      return true;
+    }
+    letGo();
+    return false;
   };
 
   /** Writes what the wake sources keep where it changed since it was last written. */
@@ -2637,6 +2650,15 @@ export function createRunner(options: RunnerOptions): Runner {
     started.pumped = pump(started);
     session = started;
     renew = false;
+    if (resetBy?.kept === true) {
+      // Whoever reset the account reads on the record that its conversation went on.
+      record(
+        started,
+        "status",
+        "A new conversation was asked for, and the one there was goes on: its driver begins none from here. A new one is made where the product works, and named in the account's settings.",
+        { line: "session_kept" },
+      );
+    }
     if (resume === undefined) {
       // A conversation of its own: it holds nothing the agent was handed before (ADR-0166).
       // Where it was let go a moment ago, at a reset say, it began then, and what was kept
@@ -3047,6 +3069,9 @@ export function createRunner(options: RunnerOptions): Runner {
     // report to goes on, as it does under a turn.
     if (
       anew &&
+      // Nor under a driver that begins no conversation from here (ADR-0383): nothing is ended
+      // for one that would go on all the same.
+      driver.can.anew !== false &&
       session?.turn !== true &&
       (session === undefined || !goesOn(session)) &&
       limited === undefined &&
@@ -3735,7 +3760,9 @@ export function createRunner(options: RunnerOptions): Runner {
       } else if (event.type === "turn_completed") {
         const tried = triesNow();
         await settle(target);
-        record(target, "status", "The turn completed.", turnFacts(event.tokens));
+        if (event.known !== false) {
+          record(target, "status", "The turn completed.", turnFacts(event.tokens));
+        }
         if (tried) {
           // Done in the time its end took: nothing of it is left to go on with (ADR-0321).
           target.turn = false;
@@ -3968,8 +3995,12 @@ export function createRunner(options: RunnerOptions): Runner {
         letCutGo(`a supervisor ${signal.kind === "reset" ? "reset" : "restarted"} it`);
         await end(signal.kind === "reset" ? "reset" : "restarted");
         if (signal.kind === "reset") {
-          letGo();
-          resetBy = { by, ...(signal.text.trim().length > 0 ? { number: signal.number } : {}) };
+          const kept = keptAtReset();
+          resetBy = {
+            by,
+            ...(kept ? { kept } : {}),
+            ...(signal.text.trim().length > 0 ? { number: signal.number } : {}),
+          };
           // What a product was handed and never took is tried once more, in the new
           // conversation: a product that does not start with it again is not sent it a
           // third time, so that no signal stands in the way of every one after it for ever.
@@ -4236,7 +4267,7 @@ export function createRunner(options: RunnerOptions): Runner {
     // Kept as unread until the session is ended: the state is written while it ends.
     await end("reset");
     ownReset = undefined;
-    letGo();
+    const kept = keptAtReset();
     letCutGo("it had reset itself");
     // Where a supervisor reset the agent meanwhile, the first message says so: the account's
     // words are read under their own header all the same.
@@ -4244,6 +4275,7 @@ export function createRunner(options: RunnerOptions): Runner {
       by: signal.by?.name ?? signal.by?.login ?? "you",
       own: true,
       number: signal.number,
+      ...(kept ? { kept } : {}),
     };
     pending = [...pending, signal].sort((one, other) => one.number - other.number);
     await persist();
@@ -4453,8 +4485,12 @@ export function createRunner(options: RunnerOptions): Runner {
         // The agent is done with everything it was sent: what a product did not say it took is taken.
         await settle(target);
         // The record says where a turn ends, so that whoever reads it live knows the agent is
-        // done, and what the turn read where the product counted it (ADR-0233).
-        record(target, "status", "The turn completed.", turnFacts(event.tokens));
+        // done, and what the turn read where the product counted it (ADR-0233). A turn whose
+        // end nothing said is over in a line of its driver's own, and is not said to have
+        // completed (ADR-0383).
+        if (event.known !== false) {
+          record(target, "status", "The turn completed.", turnFacts(event.tokens));
+        }
         target.turn = false;
         for (const signal of target.sent) {
           sentBefore.delete(signal.number);

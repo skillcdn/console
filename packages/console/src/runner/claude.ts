@@ -71,7 +71,7 @@ const EXTENSIONS: Readonly<Record<string, string>> = {
  * The product's words for it are its own and not a contract: read by pattern, and held by the
  * fixtures of the versions the driver was tried with.
  */
-const SIGN_IN =
+export const SIGN_IN =
   /not logged in|please run \/login|log ?in (?:is )?required|authentication[_ ]error|invalid (?:x-)?api[- ]key|oauth token (?:has )?(?:expired|been revoked)|token (?:has )?expired|unauthorized/i;
 
 type Json = Record<string, unknown>;
@@ -1206,8 +1206,80 @@ export function signInEndOf(text: string): { readonly endsAt: string } | undefin
   return Number.isFinite(at) ? { endsAt: new Date(at).toISOString() } : undefined;
 }
 
+/**
+ * Asks the product when its sign-in ends, with what a session is started with (ADR-0261):
+ * nothing where it does not say, is not signed in or did not answer in time. Never rejects.
+ */
+export function claudeSignInEnds(
+  host: DriverHost,
+  command: string,
+): (env: Readonly<Record<string, string>>) => Promise<{ readonly endsAt: string } | undefined> {
+  return async (env) => {
+    try {
+      const child = host.spawn(command, ["auth", "status", "--json"], { cwd: host.cwd, env });
+      child.end();
+      const read = (async (): Promise<{ text: string | undefined }> => {
+        let text = "";
+        for await (const line of child.lines) {
+          if (text.length <= MAX_SIGN_IN_LENGTH) {
+            text = text.length === 0 ? line : `${text}\n${line}`;
+          }
+        }
+        const exit = await child.exited;
+        return {
+          text:
+            exit.error === undefined && exit.code === 0 && text.length <= MAX_SIGN_IN_LENGTH
+              ? text
+              : undefined,
+        };
+      })().catch(() => ({ text: undefined }));
+      const said = await Promise.race([read, wait(host.timing?.probeMs ?? PROBE_TIMEOUT_MS)]);
+      if (said === "timeout") {
+        child.kill("SIGKILL");
+        return undefined;
+      }
+      return said.text === undefined ? undefined : signInEndOf(said.text);
+    } catch {
+      return undefined;
+    }
+  };
+}
+
+/** Asks the installed product its version, without starting a session: nothing where it does not answer. */
+export function claudeVersion(
+  host: DriverHost,
+  command: string,
+): () => Promise<string | undefined> {
+  return async () => {
+    let version: string | undefined;
+    try {
+      const child = host.spawn(command, ["--version"], { cwd: host.cwd, env: {} });
+      child.end();
+      const read = (async (): Promise<{ first: string | undefined }> => {
+        let first: string | undefined;
+        for await (const line of child.lines) {
+          first ??= line;
+        }
+        await child.exited;
+        return { first };
+      })().catch(() => ({ first: undefined }));
+      const said = await Promise.race([read, wait(host.timing?.probeMs ?? PROBE_TIMEOUT_MS)]);
+      if (said === "timeout") {
+        child.kill("SIGKILL");
+      }
+      // One line: the version, then what the product is called.
+      version =
+        said === "timeout" ? undefined : /^\s*(\d+\.\d+\.\d+[^\s]*)/.exec(said.first ?? "")?.[1];
+    } catch {
+      version = undefined;
+    }
+    return version;
+  };
+}
+
 export function createClaudeDriver(host: DriverHost): Driver {
   const command = host.command ?? "claude";
+  const version = claudeVersion(host, command);
   const uuid = host.uuid ?? randomUUID;
   return {
     name: "claude",
@@ -1221,60 +1293,10 @@ export function createClaudeDriver(host: DriverHost): Driver {
       secret: "claude.token",
       longest:
         "`claude setup-token` makes a token that lasts a year, approved on a page in a browser signed in to the subscription",
-      async ends(env) {
-        try {
-          const child = host.spawn(command, ["auth", "status", "--json"], { cwd: host.cwd, env });
-          child.end();
-          const read = (async (): Promise<{ text: string | undefined }> => {
-            let text = "";
-            for await (const line of child.lines) {
-              if (text.length <= MAX_SIGN_IN_LENGTH) {
-                text = text.length === 0 ? line : `${text}\n${line}`;
-              }
-            }
-            const exit = await child.exited;
-            return {
-              text:
-                exit.error === undefined && exit.code === 0 && text.length <= MAX_SIGN_IN_LENGTH
-                  ? text
-                  : undefined,
-            };
-          })().catch(() => ({ text: undefined }));
-          const said = await Promise.race([read, wait(host.timing?.probeMs ?? PROBE_TIMEOUT_MS)]);
-          if (said === "timeout") {
-            child.kill("SIGKILL");
-            return undefined;
-          }
-          return said.text === undefined ? undefined : signInEndOf(said.text);
-        } catch {
-          return undefined;
-        }
-      },
+      ends: claudeSignInEnds(host, command),
     },
     async probe() {
-      let version: string | undefined;
-      try {
-        const child = host.spawn(command, ["--version"], { cwd: host.cwd, env: {} });
-        child.end();
-        const read = (async (): Promise<{ first: string | undefined }> => {
-          let first: string | undefined;
-          for await (const line of child.lines) {
-            first ??= line;
-          }
-          await child.exited;
-          return { first };
-        })().catch(() => ({ first: undefined }));
-        const said = await Promise.race([read, wait(host.timing?.probeMs ?? PROBE_TIMEOUT_MS)]);
-        if (said === "timeout") {
-          child.kill("SIGKILL");
-        }
-        // One line: the version, then what the product is called.
-        version =
-          said === "timeout" ? undefined : /^\s*(\d+\.\d+\.\d+[^\s]*)/.exec(said.first ?? "")?.[1];
-      } catch {
-        version = undefined;
-      }
-      return { version, models: MODELS, efforts: EFFORTS };
+      return { version: await version(), models: MODELS, efforts: EFFORTS };
     },
     start(options) {
       return sessionOf(

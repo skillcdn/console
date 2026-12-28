@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { FetchLike } from "../client.js";
 import { matchRoute } from "../router.js";
 import { linesOf } from "../runner/lines.js";
+import { claudeCloud } from "../runner/testing/claude-cloud.js";
 import { idOf } from "../testing/fixtures.js";
 import { type CliIo, deskGit, EXIT, keepRunning, oneInstall, runCli } from "./cli.js";
 import type { RunnerHost } from "./runner-host.js";
@@ -1219,6 +1220,105 @@ describe("the runner on the command line (ADR-0085)", () => {
       product: { driver: "claude", name: "Claude Code", version: null, tried: false },
       offers: { models: ["opus", "sonnet", "haiku", "fable"], steer: true, resume: true },
     });
+  });
+
+  it("hands a driver whose product works elsewhere the session the desk's runner.json names, and a folder of its own for its calls (ADR-0383)", async () => {
+    const world = claudeCloud();
+    const there = world.session();
+    const tell = {
+      number: 5,
+      kind: "tell",
+      by: PERSON,
+      agent: null,
+      plugin: null,
+      source: "person",
+      key: null,
+      text: "Deploy it.",
+      set: null,
+      attachments: [],
+      at: WHEN,
+    };
+    const { cli } = fakeConsole(
+      {
+        "GET /api/v1/me": { body: MIRA },
+        "GET /api/v1/agents/me/secrets": { body: { items: [] } },
+        "GET /api/v1/agents/me/listens": NO_LISTENS,
+        "GET /api/v1/agents/me/signals/stream?after=4": {
+          file: new TextEncoder().encode(`event: signal\ndata: ${JSON.stringify(tell)}\n\n`),
+        },
+        "PUT /api/v1/agents/me/runner": {
+          body: {
+            latest: 5,
+            delivered: 4,
+            settings: { model: null, effort: null },
+            state: "running",
+            listens: 0,
+          },
+        },
+        "POST /api/v1/agents/me/sessions": {
+          body: {
+            id: idOf(41),
+            month: "2026-12",
+            startedAt: WHEN,
+            endedAt: null,
+            ended: null,
+            product: { driver: "claude-cloud", name: "Claude Code", version: null, tried: true },
+            model: null,
+            effort: null,
+            resumed: false,
+            machine: { name: "mac-mini", os: "Darwin 24.1.0", user: "mira" },
+            events: 0,
+            lastEventAt: null,
+            away: false,
+            older: null,
+          },
+        },
+      },
+      // What the runner writes of the session is not this test's.
+      { unlisted: true },
+    );
+    const stop = Promise.withResolvers<void>();
+    const folders: string[] = [];
+    const run = cli("runner", {
+      hostname: "mac-mini",
+      // A clock that goes: the runner hands nothing over at one that stands still.
+      now: () => Date.now(),
+      sleep: () => wait(20),
+      runner: host({
+        spawn: world.spawn,
+        untilStopped: () => stop.promise,
+        // The session by its address at the product's page, as a person pastes it.
+        readText: async (path) =>
+          path === "runner.json"
+            ? JSON.stringify({
+                driver: "claude-cloud",
+                cloud: { session: `https://claude.ai/code/${there.id}?from=the-page` },
+              })
+            : undefined,
+        scratch: async () => {
+          folders.push("made");
+          return {
+            path: "/tmp/console-runner-a1",
+            write: async (name) => `/tmp/console-runner-a1/${name}`,
+            remove: async () => {
+              folders.push("removed");
+            },
+          };
+        },
+      }),
+    });
+    const calls = () => world.calls.filter((call) => call.args.includes("--cloud"));
+    await expect.poll(() => calls().length, { timeout: 5000 }).toBe(1);
+    // The id alone is a word of the command line, the call runs in the driver's own folder and
+    // never in the desk, and it is handed no variable.
+    expect(calls()[0]?.args).toEqual(["-p", "--cloud", there.id, "--output-format", "json"]);
+    expect(calls()[0]?.cwd).toBe("/tmp/console-runner-a1");
+    expect(calls()[0]?.env).toEqual({});
+    expect(calls()[0]?.input).toContain("Deploy it.");
+    await expect.poll(() => there.messages.length).toBe(1);
+    stop.resolve();
+    await run;
+    expect(folders).toEqual(["made", "removed"]);
   });
 
   it.each([

@@ -8,6 +8,8 @@ Signed in as itself, on its command or in its browser, never with a token it mad
 - **A reset of the account's record, sent by the account**: `kind: "reset"`, `source: "person"`, `by` the account, answered `201` with the signal.
   `text` says why, and is needed: the record keeps it, and the new conversation reads it first.
   No kind and no field tells it from a supervisor's: who sent it does.
+- **Under a driver that begins no conversation from here** (`can.anew: false`, [the `claude-cloud` driver](the-claude-cloud-driver.md)) a reset, the account's own or a supervisor's, ends the runner's session and lets go of what waited, and the conversation goes on.
+  The first message after it says so, `… and this is the conversation you were in: your driver begins none from here …`, and never that the conversation is new; the record says it to whoever reset the account (`session_kept`).
 - **Taken when the turn is over.**
   The runner is told which account it is (`account`, the id of whoever its command is signed in as), and holds a reset that account sent until no turn is under way:
   the turn it was sent in ends in its own time, completed, interrupted or failed, and where none is under way the reset is taken at once, but for sub-agents at work in the background, which it waits for as [a session's life](a-sessions-life.md) says.

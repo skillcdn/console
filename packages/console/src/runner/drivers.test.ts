@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAcpDriver } from "./acp.js";
 import { createClaudeDriver } from "./claude.js";
+import { createClaudeCloudDriver } from "./claude-cloud.js";
 import { createCodexDriver } from "./codex.js";
 import { createCodexCloudDriver } from "./codex-cloud.js";
 import type { DriverHost } from "./registry.js";
@@ -398,6 +399,121 @@ describe("the codex-cloud driver, as every driver", () => {
     });
     expect((await thrown.probe()).version).toBeUndefined();
     const absent = createCodexCloudDriver({
+      spawn: () => {
+        const product = fakeChild();
+        product.exits(null, null, "spawn ENOENT");
+        return product.child;
+      },
+      cwd: OPTIONS.cwd,
+    });
+    expect((await absent.probe()).version).toBeUndefined();
+  });
+});
+
+// The same of the other driver of a product that works elsewhere: a call hands a message over and
+// ends with its answer, and no call reads a turn.
+describe("the claude-cloud driver, as every driver", () => {
+  const SESSION = "cse_01ABCDEFGHJKLMNPQRSTUVW1";
+  const driverOf = (product: FakeChild) =>
+    createClaudeCloudDriver({
+      spawn: () => product.child,
+      cwd: OPTIONS.cwd,
+      cloud: { session: SESSION },
+    });
+  const heard = (session: ReturnType<ReturnType<typeof driverOf>["start"]>) => {
+    const events: DriverEvent[] = [];
+    const read = (async () => {
+      for await (const event of session.events) {
+        events.push(event);
+      }
+    })();
+    return { events, read };
+  };
+
+  it("says a command that is not there to start, with where it is looked for: nothing was taken", async () => {
+    const product = fakeChild();
+    product.exits(null, null, "spawn ENOENT");
+    const session = driverOf(product).start({ ...OPTIONS, resume: SESSION });
+    const { events, read } = heard(session);
+    await session.send(message("Go."));
+    await read;
+    expect(events.slice(-3)).toEqual([
+      eventOf(
+        "error",
+        "The product could not be started: its command claude was not found where the runner looks for programs. Install it, or put its folder on the PATH the runner is started with.",
+        { line: "not_started", missing: true, command: "claude" },
+      ),
+      { type: "cannot_go_on", state: "failed", reason: "start" },
+      { type: "ended", how: "crashed" },
+    ]);
+  });
+
+  it.each([
+    ["whole", "e".repeat(5000), { length: 5000, most: 4000, more: false }],
+    ["the end of it", `\u2026${"e".repeat(16_000)}`, { length: 16_000, most: 4000, more: true }],
+  ])(
+    "says of a call that fell over before it answered that nothing tells, with the end of what it wrote on its standard error, %s",
+    async (_what, wrote, kept) => {
+      const asked: object[] = [];
+      const product = fakeChild();
+      const session = driverOf(product).start({
+        ...OPTIONS,
+        resume: SESSION,
+        cutEnd: (text, most, more) => {
+          asked.push({ length: text.length, most, more });
+          return `[the end, ${most} at most]`;
+        },
+      });
+      const { events } = heard(session);
+      await session.send(message("Go."));
+      product.writes(`${wrote}\n`);
+      product.exits(null, "SIGSEGV");
+      await vi.waitFor(() =>
+        expect(events.at(-1)).toEqual({
+          type: "outcome_unknown",
+          what: "[the end, 4000 at most]",
+        }),
+      );
+      expect(asked).toEqual([kept]);
+      // The session is open still: a call is no session, and the next message is a call as any.
+      await expect(session.send(message("More."))).resolves.toBeUndefined();
+      await session.stop();
+    },
+  );
+
+  it.each([
+    ["by asking it", 0, ["SIGTERM"]],
+    ["by force, two seconds after", 2000, ["SIGTERM", "SIGKILL"]],
+  ])("stops a session in a call by ending the call, %s", async (_how, ms, signals) => {
+    const product: FakeChild = fakeChild({
+      signalled: (signal) => signal === signals.at(-1) && product.exits(null, signal),
+    });
+    const session = driverOf(product).start({ ...OPTIONS, resume: SESSION });
+    const { events, read } = heard(session);
+    await session.send(message("Go."));
+    await vi.waitFor(() => expect(product.ended()).toBe(true));
+    vi.useFakeTimers();
+    const stopping = session.stop();
+    await vi.advanceTimersByTimeAsync(Math.max(0, ms - 1));
+    expect(product.killed).toEqual(["SIGTERM"]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(product.killed).toEqual(signals);
+    await stopping;
+    await read;
+    expect(events.at(-1)).toEqual({ type: "ended", how: "exited" });
+    expect(events).not.toContainEqual(expect.objectContaining({ type: "cannot_go_on" }));
+    await expect(session.send(message("More."))).rejects.toThrow("takes no more input");
+  });
+
+  it("says no version of a product that is not there, however the system says so", async () => {
+    const thrown = createClaudeCloudDriver({
+      spawn: () => {
+        throw new Error("spawn ENOENT");
+      },
+      cwd: OPTIONS.cwd,
+    });
+    expect((await thrown.probe()).version).toBeUndefined();
+    const absent = createClaudeCloudDriver({
       spawn: () => {
         const product = fakeChild();
         product.exits(null, null, "spawn ENOENT");
