@@ -5,7 +5,16 @@ import { attachedLine, fetchCommand, sleptOf, unsureWords } from "./message.js";
 import { rangesOf } from "./ranges.js";
 import { WITHHELD } from "./redact.js";
 import type { RunnerState } from "./runner.js";
-import { type FakeConsole, it, STARTED, sessionOf, sleep, TOKEN, until } from "./testing/runner.js";
+import {
+  type FakeConsole,
+  it,
+  STARTED,
+  sessionOf,
+  sleep,
+  TOKEN,
+  until,
+  usageLimit,
+} from "./testing/runner.js";
 
 // A runner whose product works on a machine it cannot reach (ADR-0381), and a message of which
 // nothing says whether the product took it (ADR-0384). A driver says both, and the runner reads
@@ -244,6 +253,52 @@ describe.concurrent("a message of which nothing says whether the product took it
     expect(at.saved.at(-1)?.delivered).toBe(1);
   });
 
+  it("is no more among what was sent nor what the agent is at work with, where a message handed over after it still is", async ({
+    setup,
+  }) => {
+    const at = setup({ coolDownMs: 20 });
+    const session = await at.begun("Deploy it.");
+    session.emit(...STARTED);
+    at.console.signal({ text: "And the docs." });
+    await until("the second message", () => session.sent.length === 2);
+    await until("both to be noted", () => at.saved.at(-1)?.atWork?.signals.length === 2);
+    // Of the first, the oldest the product was handed, nothing tells; the second is in its hands still.
+    session.emit({ type: "outcome_unknown", what: "" });
+    await until("the signal to be counted", () => at.saved.at(-1)?.delivered === 1);
+    // What a runner started after this one reads the agent was at work with.
+    expect(at.saved.at(-1)?.atWork?.signals).toEqual([2]);
+    // The product then did not start: what was sent is tried again, and the first is none of it.
+    session.emit(
+      { type: "cannot_go_on", state: "failed", reason: "start" },
+      { type: "ended", how: "crashed" },
+    );
+    const second = await sessionOf(at.product, 2);
+    await until("the message, again", () => second.sent.length === 1);
+    const text = second.sent[0]?.text ?? "";
+    expect(text).toContain("And the docs.");
+    expect(text).not.toContain("Deploy it.");
+    expect(text).toContain("Whether you took #1 is not known");
+  });
+
+  it("is followed by a cool-down for what the runner hands over by itself, which a supervisor's word does not wait for", async ({
+    setup,
+  }) => {
+    // A cool-down no test outlasts: what waits for it is not handed over here.
+    const at = setup({ coolDownMs: 600_000 });
+    const session = await at.begun("Deploy it.");
+    session.emit(...STARTED, { type: "outcome_unknown", what: "" });
+    await until("the signal to be counted", () => at.saved.at(-1)?.delivered === 1);
+    at.console.signal({ kind: "wake", by: null, source: "board", key: "#7" });
+    await at.console.quiet();
+    await sleep(60);
+    expect(session.sent).toHaveLength(1);
+    expect(at.product.sessions).toHaveLength(1);
+    at.console.signal({ text: "And the docs." });
+    await until("the supervisor's word", () => session.sent.length === 2);
+    expect(session.sent[1]?.text).toContain("#2 · wake · board: #7");
+    expect(session.sent[1]?.text).toContain("And the docs.");
+  });
+
   it("is kept by number across a runner's end, and named by the runner that starts after", async ({
     setup,
   }) => {
@@ -342,6 +397,30 @@ describe.concurrent("a message of which nothing says whether the product took it
     expect(at.saved.at(-1)?.unsureMore).toBeUndefined();
     session.emit({ type: "turn_completed" });
     await at.console.turnOver();
+  });
+
+  it("owes the agent again the word that it is back from a usage limit, where that word was what the message carried", async ({
+    setup,
+  }) => {
+    const at = setup({ coolDownMs: 20 });
+    const session = await at.begun();
+    session.emit(
+      ...STARTED,
+      { type: "taken" },
+      { type: "event", kind: "assistant", text: "On it." },
+      usageLimit(Date.now() + 100),
+    );
+    await until("the agent to be brought back", () => session.sent.length === 2);
+    expect(session.sent[1]?.text).toContain("Your product's usage limit stopped you at");
+    // The call that carried the word ended before the product said that a turn began with it.
+    session.emit({ type: "outcome_unknown", what: "" });
+    await until("the line", () => at.console.lines("outcome_unknown").length === 1);
+    expect(at.console.lines("outcome_unknown")).toEqual([{}]);
+    expect(at.saved.at(-1)?.unsure).toBeUndefined();
+    // Owed still: said again after a cool-down, with nothing having arrived to bring it about.
+    await until("the word again", () => session.sent.length === 3);
+    expect(session.sent[2]?.text).toContain("Your product's usage limit stopped you at");
+    expect(at.console.beats.at(-1)).toMatchObject({ state: "failed", reason: "usage_limit" });
   });
 
   it("owes the agent again the word that it was cut, where that word was what the message carried", async ({

@@ -648,3 +648,26 @@ describe.concurrent("pictures, under the codex-cloud driver", () => {
     );
   });
 });
+
+// What the driver says as its session is ended is heard behind whatever ended it (ADR-0384):
+// a runner stopped while a call had opened its thread, and the product had said no turn began.
+describe.concurrent("a runner stopped between the thread and the turn, under the codex-cloud driver", () => {
+  it("says that nothing tells whether the product took the message, counts it, and keeps its number for the runner after", async ({
+    setup,
+  }) => {
+    const { world, driver, calls } = cloud();
+    world.next({ opens: true });
+    const made = setup({ ships: driver, config: { driver: "codex-cloud" }, coolDownMs: 20 });
+    made.console.signal({ text: "Deploy it." });
+    // The thread is named, and the runner keeps it: the call says no more.
+    await until("the thread to be kept", () => made.saved.at(-1)?.conversation !== undefined);
+    expect(calls()).toHaveLength(1);
+    made.runner.stop();
+    await made.done;
+    expect(calls()[0]?.child.killed).toEqual(["SIGTERM"]);
+    expect(made.console.lines("outcome_unknown")).toEqual([{ numbers: "#1" }]);
+    expect(made.console.lines("never_taken")).toEqual([]);
+    expect(made.saved.at(-1)?.delivered).toBe(1);
+    expect(made.saved.at(-1)?.unsure).toEqual([[1, 1]]);
+  });
+});
