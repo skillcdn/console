@@ -88,13 +88,14 @@ Spec: [cli/serve-and-desk.md](../specs/cli/serve-and-desk.md), "Commands for the
 
 ## ADR-0175, ADR-0300: The console is listed in the directories of AI apps as one plugin, under the product's name
 
-What the directories are given is one plugin, in `listing/plugin`, in the two formats the directories take, held alike: a connection to the pack's public address and one skill, the way in.
+The directories are given one plugin in the two formats they take: a connection to the pack's public address and one skill, the way in.
+Each format has a folder that holds nothing its directory does not take: `listing/plugin`, read from this repository, and `listing/chatgpt`, which a script packs as a ZIP with the skill, kept once in the first.
 The console's skills are not copied in: they are read through the connection as they stand, with the rules of the pack's manifest.
-The listing stands under the product's name, SkillCDN Console, written as a name in every language, and says first that it is the console's guide and not the console: it reads, asks for no sign-in, reaches no board and runs nothing.
-The plugin is no part of the pack, the package or the image; a test in `pnpm check` holds it to what the directories take, and who submits it stays out of the repository.
-Why: a directory lists a plugin, which a person finds by its name and adds with one press; skills copied into a plugin lose those rules and their links, and stay as they were on the day of a review; a name of the listing's own is a second name for one thing.
-Rejected: the repository's root as the plugin, where its connection file would connect whoever works in a checkout; a folder for each directory, the same words twice with nothing to hold them alike; the name with "Guide" in it, which the subtitle says; translating the name, which is then found under none of its spellings.
-Spec: `listing/README.md`, "The plugin's files" and "The words".
+The listing stands under the product's name, SkillCDN Console, written as a name in every language, and says first that it is the console's guide, not the console.
+The plugin is no part of the pack, the package or the image; `pnpm check` holds it to what the directories take, and who submits it stays out of the repository.
+Why: a directory lists a plugin, found by its name and added with one press; skills copied into a plugin lose those rules and their links, and stay as a review saw them; a name of the listing's own is a second name for one thing.
+Rejected: the repository's root as the plugin, whose connection file would connect whoever works in a checkout; one folder for both formats, which a directory refuses for the other's connection; the skill in both folders, two copies to hold alike; the name with "Guide" in it, which the subtitle says; translating the name, found then under none of its spellings.
+Spec: `listing/README.md`, "The plugin's files", "The words" and "Where it goes".
 
 ## ADR-0297: The listing speaks to a person who is no developer, and one page says a person's part of each step
 

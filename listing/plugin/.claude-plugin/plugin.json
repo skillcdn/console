@@ -22,7 +22,7 @@
     "skillcdn",
     "console"
   ],
-  "icon": "./assets/logo.png",
+  "icon": "./.claude-plugin/icon.png",
   "documentationUrl": "https://skillcdn.ai/gh/skillcdn/console",
   "supportUrl": "https://github.com/skillcdn/console/issues",
   "privacyPolicyUrl": "https://skillcdn.ai/privacy",

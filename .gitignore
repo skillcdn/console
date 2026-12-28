@@ -40,6 +40,9 @@ packages/*/SKILLCDN.md
 packages/*/skills/
 packages/*/docs/
 
+# The ZIP of the listing's portable files, made to be uploaded (scripts/pack-listing.mjs)
+/skillcdn-console-plugin.zip
+
 # Editors and OS
 .DS_Store
 Thumbs.db
