@@ -3024,6 +3024,11 @@ export const en = {
         now: "This session",
         whole: "Read it whole",
         cutAt: (size: string) => `The beginning of ${size}.`,
+        /** What a mark in a text of the record stands for: how many characters nobody sees, and the first of them by its code point. */
+        hidden: (count: number, codePoint: string) =>
+          count === 1
+            ? `A character that does not show, ${codePoint}`
+            : `${count} characters that do not show, the first ${codePoint}`,
         sealed: (who: string, why: string) => `Sealed by ${who}: ${why}`,
         kinds: {
           wake: "Wake",

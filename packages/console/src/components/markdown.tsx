@@ -6,6 +6,7 @@ import { isDocumentPath } from "../documents.js";
 import { callEnd } from "../mentions.js";
 import { namesIn } from "../placed-files.js";
 import { hasVisibleCharacter } from "../text.js";
+import { HiddenMark, hiddenIn, hiddenWritten } from "./hidden.js";
 import { drawAsWritten, type TextNode } from "./markdown-written.js";
 import { type Picture, PictureThumb, thumbOf } from "./pictures.js";
 import { useRemotePictureSrc } from "./remote-pictures.js";
@@ -46,6 +47,12 @@ export interface MarkdownProps {
    * what an agent's session wrote, which nobody looked at before it is shown (ADR-0141).
    */
   readonly picturesAsLinks?: boolean | undefined;
+  /**
+   * Whether a mark stands where the text holds a character that is not shown and that no text a
+   * member sends may hold (ADR-0358). For a record that is kept as it was written, whatever is in
+   * it; any other text is refused or cleaned of them before it is kept.
+   */
+  readonly marksHidden?: boolean | undefined;
   /**
    * Whom the text names, as the console read it when it was written (ADR-0338): each is marked
    * where it was read, an agent account as a link to its page. Left out, nobody is.
@@ -129,6 +136,35 @@ function markMentions(root: TextNode, source: string, mentions: readonly RestMen
   mark(root, false);
 }
 
+/** Has what is drawn of a text say where a character stands that is not shown: its words, its code, its HTML, which stays text, and what a picture and a link are called. */
+function markHidden(node: TextNode): void {
+  const { alt, title } = node.properties ?? {};
+  if (typeof alt === "string" || typeof title === "string") {
+    node.properties = {
+      ...node.properties,
+      ...(typeof alt === "string" ? { alt: hiddenWritten(alt) } : {}),
+      ...(typeof title === "string" ? { title: hiddenWritten(title) } : {}),
+    };
+  }
+  node.children = node.children?.flatMap((child): readonly TextNode[] => {
+    const { type, value } = child;
+    if ((type !== "text" && type !== "raw") || value === undefined) {
+      markHidden(child);
+      return [child];
+    }
+    return hiddenIn(value).map((part) =>
+      typeof part === "string"
+        ? { type, value: part }
+        : {
+            type: "element",
+            tagName: "mark",
+            properties: { dataHidden: part.codePoint, dataCount: part.count },
+            children: [],
+          },
+    );
+  });
+}
+
 /**
  * A text drawn, and the address of every file that is seen in it, shown or led to: whoever draws
  * a text that came with files lists the rest of them after it, so that each is seen once.
@@ -171,6 +207,7 @@ export function useMarkdown(props: MarkdownProps): {
   const text = ReactMarkdown({
     children: props.source,
     remarkPlugins: [remarkGfm, () => findFiles, () => markNamed, () => drawWritten],
+    rehypePlugins: props.marksHidden === true ? [() => markHidden] : [],
     // Everything passes through here unchanged; the components below decide what a URL may do.
     urlTransform(url) {
       const file = files.get(url);
@@ -180,6 +217,11 @@ export function useMarkdown(props: MarkdownProps): {
       return url;
     },
     components: {
+      // No Markdown makes one: it stands where `markHidden` put it.
+      mark({ node }) {
+        const { dataHidden, dataCount } = node?.properties ?? {};
+        return <HiddenMark codePoint={String(dataHidden)} count={Number(dataCount)} />;
+      },
       strong({ node, children }) {
         const named = mentions[Number(node?.properties.dataMention ?? -1)];
         if (named === undefined) {

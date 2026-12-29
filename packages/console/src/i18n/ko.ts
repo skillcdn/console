@@ -2802,6 +2802,10 @@ export const ko: Messages = {
         now: "지금 세션",
         whole: "전체 읽기",
         cutAt: (size: string) => `${size} 중 앞부분입니다.`,
+        hidden: (count, codePoint) =>
+          count === 1
+            ? `보이지 않는 문자, ${codePoint}`
+            : `보이지 않는 문자 ${count}개, 첫 문자는 ${codePoint}`,
         sealed: (who: string, why: string) => `${who} 님이 봉인함: ${why}`,
         kinds: {
           wake: "깨움",

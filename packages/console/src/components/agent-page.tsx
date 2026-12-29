@@ -86,12 +86,14 @@ import { type Messages, useLanguage, useWords } from "../i18n/index.js";
 import { listenPlaceOf, listensInOrder } from "../listen-kind.js";
 import type { SecretApprovalAsked } from "../router.js";
 import { placeHrefOf } from "../services.js";
+import { firstOf as cutTo } from "../text.js";
 import { AgentHostingLine } from "./agent-hosting.js";
 import { type Changing, useChanging } from "./changed.js";
 import { FigureTable } from "./charts.js";
 import { useClock } from "./clock.js";
 import { Field, unlessTold, wrongSoFar } from "./field.js";
 import { isPicture } from "./files.js";
+import { hiddenWritten, Shown } from "./hidden.js";
 import { Markdown } from "./markdown.js";
 import { RECORD_PAGE_SIZE, SHORT_PAGE_SIZE, ShowMore, useMoreWords, usePaged } from "./paged.js";
 import { Lightbox, type PictureState, PictureThumb, thumbOf, usePicture } from "./pictures.js";
@@ -522,7 +524,7 @@ export function subagentOf(event: RestTranscriptEvent | undefined): string | und
     return undefined;
   }
   const name = event?.data.subagent;
-  return typeof name === "string" ? name.trim().slice(0, MAX_SUBAGENT_LABEL) : "";
+  return typeof name === "string" ? cutTo(name.trim(), MAX_SUBAGENT_LABEL) : "";
 }
 
 const idOf = (event: RestTranscriptEvent): string | undefined => {
@@ -841,7 +843,7 @@ export function subAgentOf(
   const steps = item.steps;
   const said = item.call?.data.starts;
   const named = typeof said === "string" ? said : steps.map(firstOf).find(Boolean)?.data.subagent;
-  const name = typeof named === "string" ? named.trim().slice(0, MAX_SUBAGENT_NAME) : "";
+  const name = typeof named === "string" ? cutTo(named.trim(), MAX_SUBAGENT_NAME) : "";
   const started = Date.parse(first.at);
   // What the sub-agent answered: the call's answer, but for one that says the sub-agent goes on.
   const answer = goesOn(item) ? undefined : item.result;
@@ -1181,7 +1183,7 @@ export const HAND_MS = 1200;
 /** The first line of a text, for a row that shows one: cut where it is long. */
 function firstLine(text: string, most = 160): string {
   const line = text.split("\n").find((one) => one.trim().length > 0) ?? "";
-  return line.length > most ? `${line.slice(0, most)}…` : line;
+  return line.length > most ? `${cutTo(line, most)}…` : line;
 }
 
 /**
@@ -1250,7 +1252,7 @@ function workingWord(
     return words.working;
   }
   if (working.at === "tool") {
-    return working.tool === undefined ? words.working : words.tool(working.tool);
+    return working.tool === undefined ? words.working : words.tool(hiddenWritten(working.tool));
   }
   return words[working.at];
 }
@@ -1515,9 +1517,11 @@ const TalkLine: NamedExoticComponent<TalkLineProps> = memo(function Line(
       <>
         {shown.length > 0 &&
           (said ? (
-            <Markdown source={shown} picturesAsLinks />
+            <Markdown source={shown} picturesAsLinks marksHidden />
           ) : (
-            <pre className={className}>{shown}</pre>
+            <pre className={className}>
+              <Shown text={shown} />
+            </pre>
           ))}
         {event.whole !== null && read === undefined && (
           <p className="sc-talk-cut sc-fine">
@@ -1577,13 +1581,17 @@ const TalkLine: NamedExoticComponent<TalkLineProps> = memo(function Line(
     );
     const permission = one.permission !== undefined && (
       <p className="sc-talk-note-line">
-        {[
-          kinds.permission ?? "",
-          own?.text ?? (answer === undefined ? "" : wordOf(words.answers, answer)),
-          asked,
-        ]
-          .filter((part) => part.length > 0)
-          .join(" · ")}
+        <span>
+          <Shown
+            text={[
+              kinds.permission ?? "",
+              own?.text ?? (answer === undefined ? "" : wordOf(words.answers, answer)),
+              asked,
+            ]
+              .filter((part) => part.length > 0)
+              .join(" · ")}
+          />
+        </span>
       </p>
     );
     // Whose the call is, where a sub-agent made it: read off the line's own events, as
@@ -1611,10 +1619,10 @@ const TalkLine: NamedExoticComponent<TalkLineProps> = memo(function Line(
         >
           <details className="sc-talk-tool-fold">
             <summary className="sc-talk-tool-head sc-talk-agent-head">
-              <span className="sc-name sc-talk-agent-name" title={called}>
-                {called}
+              <span className="sc-name sc-talk-agent-name" title={hiddenWritten(called ?? "")}>
+                <Shown text={called ?? ""} />
               </span>
-              {sub !== undefined && <Badge>{words.subagent(sub)}</Badge>}
+              {sub !== undefined && <Badge>{words.subagent(hiddenWritten(sub))}</Badge>}
               {refused ? (
                 <Badge tone="warning">{words.toolRefused}</Badge>
               ) : started.state === "running" ? (
@@ -1669,9 +1677,13 @@ const TalkLine: NamedExoticComponent<TalkLineProps> = memo(function Line(
       >
         <details className="sc-talk-tool-fold">
           <summary className="sc-talk-tool-head">
-            <code className="sc-talk-tool-name">{name ?? kinds.tool_call}</code>
-            <span className="sc-talk-tool-line">{line}</span>
-            {sub !== undefined && <Badge>{words.subagent(sub)}</Badge>}
+            <code className="sc-talk-tool-name">
+              <Shown text={name ?? kinds.tool_call ?? ""} />
+            </code>
+            <span className="sc-talk-tool-line">
+              <Shown text={line} />
+            </span>
+            {sub !== undefined && <Badge>{words.subagent(hiddenWritten(sub))}</Badge>}
             {failed && <Badge tone="danger">{words.toolFailed}</Badge>}
             {refused && <Badge tone="warning">{words.toolRefused}</Badge>}
             {one.result === undefined && one.call !== undefined && !refused && (
@@ -1762,12 +1774,14 @@ const TalkLine: NamedExoticComponent<TalkLineProps> = memo(function Line(
           ) : (
             others !== undefined && (
               <p className="sc-talk-note-line">
-                {words.files}: {others}
+                {words.files}: {hiddenWritten(others)}
               </p>
             )
           )}
           {unseen !== undefined && (
-            <p className="sc-talk-note-line sc-talk-unseen">{words.unseen(unseen)}</p>
+            <p className="sc-talk-note-line sc-talk-unseen">
+              {words.unseen(hiddenWritten(unseen))}
+            </p>
           )}
         </div>
         <div className="sc-talk-meta sc-fine">
@@ -1794,8 +1808,10 @@ const TalkLine: NamedExoticComponent<TalkLineProps> = memo(function Line(
           <details className="sc-talk-tool-fold">
             <summary className="sc-talk-tool-head">
               <span className="sc-talk-kind">{kinds.assistant}</span>
-              <span className="sc-talk-tool-line">{saidLine(event.text)}</span>
-              {props.inside !== true && <Badge>{words.subagent(sub)}</Badge>}
+              <span className="sc-talk-tool-line">
+                <Shown text={saidLine(event.text)} />
+              </span>
+              {props.inside !== true && <Badge>{words.subagent(hiddenWritten(sub))}</Badge>}
               {when(event)}
             </summary>
             <div className="sc-talk-tool-body">
@@ -1824,8 +1840,10 @@ const TalkLine: NamedExoticComponent<TalkLineProps> = memo(function Line(
         <details className="sc-talk-tool-fold">
           <summary className="sc-talk-tool-head">
             <span className="sc-talk-kind">{kinds.thinking}</span>
-            <span className="sc-talk-tool-line">{firstLine(event.text)}</span>
-            {sub !== undefined && <Badge>{words.subagent(sub)}</Badge>}
+            <span className="sc-talk-tool-line">
+              <Shown text={firstLine(event.text)} />
+            </span>
+            {sub !== undefined && <Badge>{words.subagent(hiddenWritten(sub))}</Badge>}
             {when(event)}
           </summary>
           <div className="sc-talk-tool-body">{text(event, "sc-talk-text", props.whole)}</div>
@@ -1889,10 +1907,14 @@ const TalkLine: NamedExoticComponent<TalkLineProps> = memo(function Line(
         <span className="sc-talk-kind">{kinds[event.kind] ?? event.kind}</span>
         {facts.map(([name, fact]) => (
           <span key={name} className="sc-talk-fact">
-            {wordOf(words.facts, name)} {String(fact)}
+            <Shown text={`${wordOf(words.facts, name)} ${String(fact)}`} />
           </span>
         ))}
-        {short !== undefined && <span>{short}</span>}
+        {short !== undefined && (
+          <span>
+            <Shown text={short} />
+          </span>
+        )}
         {when(event)}
       </span>
       {lines.length > (own === undefined ? 1 : 0) &&
@@ -2058,7 +2080,11 @@ export function TalkWaiting(props: TalkWaitingProps) {
             data-signal={signal.number}
           >
             <div className="sc-talk-bubble">
-              {signal.text.length > 0 && <pre className="sc-talk-text">{signal.text}</pre>}
+              {signal.text.length > 0 && (
+                <pre className="sc-talk-text">
+                  <Shown text={signal.text} />
+                </pre>
+              )}
               {pictures.length > 0 && props.fileHref !== undefined && (
                 <ul className="sc-talk-pictures">
                   {pictures.map((file) => (
@@ -2158,7 +2184,7 @@ export function TalkWorking(props: {
           {agents.map((one) => (
             <li key={one.n} className="sc-talk-agents-row">
               <span className="sc-name sc-talk-agent-name">
-                {one.name.length === 0 ? live.agent.label : one.name}
+                <Shown text={one.name.length === 0 ? live.agent.label : one.name} />
               </span>
               <span className="sc-talk-agents-facts">
                 {workingWord(words, one.at)} · {live.agent.calls(one.calls)} ·{" "}

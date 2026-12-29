@@ -8,7 +8,7 @@ import { hasVisibleCharacter, refusedIn } from "../text.js";
 export interface TextNode {
   readonly type?: string;
   readonly tagName?: string;
-  readonly properties?: Readonly<Record<string, unknown>>;
+  properties?: Readonly<Record<string, unknown>>;
   value?: string;
   children?: readonly TextNode[];
   url?: string;

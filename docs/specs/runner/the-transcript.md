@@ -23,6 +23,10 @@ The runner reports every event of the driver, in order, as whole blocks ([ADR-00
   A `person` or a `wake` the session ended on before the product took it carries `unread: true`.
 - `text` is what a person reads, up to 256 KiB of UTF-8, and whatever the product said: markup, escapes and control characters are kept as they are and shown as text.
   What the agent said (`assistant`) is the one kind read otherwise, as Markdown rendered to elements, in which raw HTML stays text, a link leads only to the web and a picture named there is a link and is not fetched ([ADR-0141](../../adr/transcript-and-usage.md)); what is kept is the text as it came.
+  Where a text holds characters that are not shown and that the console takes in no text of a member's ([rest.md](../rest.md)), the agent's page draws a small mark in the place of each run of them, the first by its code point and how many there are (`U+E0041 ×12`), so that whoever reads what an account was told sees that something stood there ([ADR-0358](../../adr/documents-and-files.md)).
+  In a title, and past the two hundredth run of one text, it stands in brackets among the words.
+  The escape that begins a terminal's colour (`[32m`) has no mark: what follows it stands on the page.
+  The API and the command answer the text as it is kept.
   The console keeps the beginning in the row, up to 16 KiB cut between characters, and the whole on the month's shelf of the blob store where it is longer; an event read back says `whole`, the size of the whole, and `.../events/<n>/text` reads it.
 - `data` is a small object of facts about the block: up to 32 of them, each a word, a number, a yes or no, or nothing, under a name of up to 64 characters, a word up to 1,000.
   Never nested, shown as text and never run.

@@ -1018,7 +1018,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     );
     expect(korean).not.toContain("process ended");
     expect(korean).toContain(
-      '<p class="sc-talk-note-line">권한 · 터미널에서 허락할 사람이 없어 거절되었습니다. · Bash sudo true</p>',
+      '<p class="sc-talk-note-line"><span>권한 · 터미널에서 허락할 사람이 없어 거절되었습니다. · Bash sudo true</span></p>',
     );
     expect(korean).toContain('<span class="sc-talk-tool-line">Bash sudo true</span>');
     expect(korean).toContain('<span class="sc-talk-fact">모델 sonnet</span>');
@@ -1325,6 +1325,52 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
     expect(seen).toContain('<pre class="sc-talk-text">A *thought* stays text.</pre>');
     expect(seen).toContain('<pre class="sc-talk-code"># not a heading</pre>');
     expect(seen).toContain('<pre class="sc-talk-code sc-talk-code-answer">**out**</pre>');
+  });
+
+  it("says where the record holds characters that do not show, in every text of it, and cuts no emoji in two (ADR-0358)", () => {
+    const hid = "\u200B\u200B";
+    const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+    const whose = { parent: "gone", subagent: `Ex${hid}plore` };
+    const seen = drawTranscript({
+      events: [
+        event(1, { kind: "person", text: `Hold${hid} ${family}.`, data: { signal: 1 } }),
+        event(2, { text: `Hold${hid} **it** ${family}.` }),
+        event(3, { kind: "thinking", text: `Why${hid}?` }),
+        event(4, { kind: "tool_call", text: `ls${hid}`, data: { tool: `Ba${hid}sh`, id: "t" } }),
+        event(5, { kind: "tool_result", text: `\u001B[32mok\u001B[0m${hid}`, data: { id: "t" } }),
+        event(6, { kind: "permission", text: `Denied${hid}.`, data: { id: "u", tool: "edit" } }),
+        event(7, { kind: "status", text: `Started${hid}.`, data: { model: `op${hid}us` } }),
+        event(8, { text: "Looking.", data: whose }),
+        event(9, {
+          kind: "tool_call",
+          text: "{}",
+          data: { tool: "Agent", id: "a", starts: `Find${hid}` },
+        }),
+        event(10, { kind: "thinking", text: `${"a".repeat(158)}${family} and more` }),
+      ],
+      fileHref: (id) => id,
+    });
+    const mark =
+      '<span class="sc-badge sc-badge-neutral" title="2 characters that do not show, the first U+200B">U+200B ×2</span>';
+    for (const text of [
+      `<pre class="sc-talk-text">Hold${mark} ${family}.</pre>`,
+      `<p>Hold${mark} <strong>it</strong> ${family}.</p>`,
+      `<span class="sc-talk-tool-line">Why${mark}?</span>`,
+      `<pre class="sc-talk-text">Why${mark}?</pre>`,
+      `<code class="sc-talk-tool-name">Ba${mark}sh</code><span class="sc-talk-tool-line">ls${mark}</span>`,
+      `<pre class="sc-talk-code">ls${mark}</pre>`,
+      `<pre class="sc-talk-code sc-talk-code-answer">\u001B[32mok\u001B[0m${mark}</pre>`,
+      `Denied${mark}.`,
+      `Started${mark}.`,
+      `<span class="sc-talk-fact">model op${mark}us</span>`,
+      ">Sub-agent: Ex[U+200B ×2]plore</span>",
+      `title="Find[U+200B ×2]">Find${mark}</span>`,
+      // The row of a long thought is cut before the family that does not fit in it.
+      `<span class="sc-talk-tool-line">${"a".repeat(158)}…</span>`,
+    ]) {
+      expect(seen).toContain(text);
+    }
+    expect(seen).not.toContain("\u200B");
   });
 
   it("keeps a text read whole to the session it was read in", () => {

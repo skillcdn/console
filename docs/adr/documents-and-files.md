@@ -36,6 +36,7 @@ In words, titles and names too, one joiner, non-joiner or break of no width is t
 In any text: a variation selector after what Unicode gives it a meaning for, a region's flag, a soft hyphen after a character one sees, Hangul's fillers.
 A refusal says which character and where, a page in its reader's language.
 What nobody is there to mend, a messenger's words, a provider's or a pack's names, is cleaned by the rule and never refused; what was kept before is read as it stands.
+A session's transcript is kept as its product wrote it, and its page draws a small mark, `U+E0041 ×12`, for what the rule would refuse.
 Why: a phone writes a family with a joiner, and a whole comment was refused for one; tags, and a selector beside each letter, spell a sentence that an agent reads and a person is not shown.
 Still carried: a few bits an emoji, a flag, an ideograph or a letter that may have such a character beside it; and what is drawn as a gap, in any number.
 Rejected: Unicode's list of joined emoji, which a newer phone is ahead of; a joiner anywhere, by which two names read alike; taking it out of what a member sends, which keeps other words than they wrote.
