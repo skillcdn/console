@@ -127,7 +127,9 @@ A store that is away or answers an error of its own ends the call (`file.store_u
 
 **The id is held to what a writer's is at that source**, since it is searched for in every text (`request.invalid` otherwise, which says what one is and that a wake says who wrote):
 at Slack a member's id or an app's (`U0123ABCD`, `B0123ABCD`), at Discord seventeen to nineteen digits, at any source eight characters or more and no date, and at a source of neither's with a digit among them.
-At Discord a channel's id is spelled as an account's is: one that stands as a conversation or a thread in the key of a wake of that source is refused (`outsider.is_place`, 409), with nothing touched.
+At Discord a channel's id is spelled as an account's is: one that a wake of that source names as a conversation or a thread is refused (`outsider.is_place`, 409), with nothing touched.
+A wake names one in its key, or, where its key names none, as of what was gathered, in a line of the console's own: the command that reads there (`Read there: console agent messages discord:<channel>`), or the list of what was written in and not read.
+Nobody who writes at the messenger writes such a line: each of the console's begins with `#`, and each of somebody's words with `>`.
 An account's word of where it listens refuses nothing: anything of that spelling may be said there, a writer's id among it.
 A desk's own wake source that gives a person's id as the place, as a number a text message came from, has its writers refused the same way: name the conversation apart from the person in its keys.
 

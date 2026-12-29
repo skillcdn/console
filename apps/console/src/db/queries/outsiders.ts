@@ -73,6 +73,20 @@ export const namingPattern = (source: string, writer: string): string => {
 };
 
 /**
+ * What a wake of a source says of a conversation or a thread by its id, in a line of the
+ * console's own: the command that reads there, which ends the line, and the list of what was
+ * written in and not read (`messenger-outsiders.ts`, the gatherings of `slack.ts` and
+ * `discord-gather.ts`). A wake whose key names no conversation, as a hand-over of what
+ * outsiders wrote does not, says so where it was. Nobody who writes at a messenger writes such
+ * a line: the runner begins each of its own with `#`, and each of theirs with `>`
+ * (`wakeTextOf`), and says of who wrote the id alone, with no such command.
+ */
+export const placePattern = (source: string, id: string): string => {
+  const place = id.replaceAll(".", "[.]");
+  return `(^|\n)# ([^\n]* Read there: console agent messages ${source}:([^ :\n]+:)?${place}(:[^ :\n]+)?|Written in too, [^\n]*[: ]${place}[,. ][^\n]*)(\n|$)`;
+};
+
+/**
  * Whether what a store answered is of the one object it was asked for: it is there, and does
  * not hand this one out or let it go, as of one in an archive class or under a lock, or holds
  * other bytes under its hash. Whatever else a store answers says that it is away or not where
@@ -226,7 +240,8 @@ function stepOf(cursor: string): Step | undefined {
  *
  * Refused where the account is one the console knows a member by (`member`): a member is erased
  * as a member. Refused where the id is a conversation's (`place`), as the keys of that source's
- * wakes say: it would be found in every wake raised there, members' among them. An account's
+ * wakes say, or a line of the console's own in one (`placePattern`): it would be found in every
+ * wake raised there, members' among them, and in every hand-over that names it. An account's
  * word of where it listens says nothing of that, since anything may be said there, a writer's
  * id among it. Refused too where any of it is the asker's own record
  * (`own`): an agent account that administers does not take from what its supervisors read of
@@ -281,6 +296,8 @@ export async function eraseOutsider(
   const named = (text: SQL): SQL => sql`(strpos(${text}, ${writer}) > 0 and ${text} ~ ${pattern})`;
   /** Whether a key or a place names the id after the source's name, as a conversation or a thread. */
   const asPlace = (key: SQL): SQL => sql`strpos(':' || ${key} || ':', ${`:${writer}:`}) > 0`;
+  /** Whether a wake says the id is a conversation's or a thread's, by its key or in a line of the console's own. */
+  const ofPlace = sql`(${asPlace(sql`${agentSignals.key}`)} or (strpos(${agentSignals.text}, ${writer}) > 0 and ${agentSignals.text} ~ ${placePattern(source, writer)}))`;
   const wakesOfSource = and(
     eq(agentSignals.kind, "wake"),
     eq(agentSignals.source, "messenger"),
@@ -533,16 +550,13 @@ export async function eraseOutsider(
     if (now.at === "look-wakes") {
       const { last, within } = await pageOfWakes(now.after);
       const [found] = await db
-        .select({ place: sql<boolean>`${asPlace(sql`${agentSignals.key}`)}` })
+        .select({ place: sql<boolean>`${ofPlace}` })
         .from(agentSignals)
         .where(
           and(
             within,
             wakesOfSource,
-            or(
-              asPlace(sql`${agentSignals.key}`),
-              and(eq(agentSignals.personId, by.id), named(sql`${agentSignals.text}`)),
-            ),
+            or(ofPlace, and(eq(agentSignals.personId, by.id), named(sql`${agentSignals.text}`))),
           ),
         )
         // A conversation's id is said as one, whoever's record names it.
@@ -594,7 +608,7 @@ export async function eraseOutsider(
             within,
             wakesOfSource,
             ne(agentSignals.personId, by.id),
-            sql`not ${asPlace(sql`${agentSignals.key}`)}`,
+            sql`not ${ofPlace}`,
             named(sql`${agentSignals.text}`),
           ),
         )
