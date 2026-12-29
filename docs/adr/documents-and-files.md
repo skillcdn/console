@@ -35,7 +35,7 @@ U+200D is taken between two emoji, in a text somebody reads and in no title, nam
 A refusal says which character and where, as a reader counts, and a page says it in its reader's language.
 What a messenger brings is cleaned by the same rule and never refused for it; what was kept before is read as it stands.
 Why: a phone writes a family with a joiner, and a whole comment was refused for one; tags, and a selector beside each letter, spell a sentence that an agent reads and a person is not shown.
-Still carried: under three bits an emoji, by whether it is joined to the next and which selector it has; six letters a black flag; a byte a Han ideograph; a bit a letter, by a soft hyphen; and Hangul's fillers, in any number and drawn as a gap.
+Still carried: under three bits an emoji, by whether it is joined to the next and which selector it has; six letters a black flag; five bits a Han ideograph; a bit a letter, by a soft hyphen; and Hangul's fillers, in any number and drawn as a gap.
 Rejected: Unicode's list of joined emoji, which a newer phone is ahead of; a joiner wherever it stands, by which two names read alike; taking the character out of what a member sends, which keeps other words than they wrote.
 Open: Persian and several scripts of India are spelled with joiners between letters, which are refused as they were.
 Spec: [rest.md](../specs/rest.md), "Conventions"; [rest/refusals.md](../specs/rest/refusals.md).

@@ -44,11 +44,15 @@ const SELECTOR = /^\p{Variation_Selector}$/u;
  * later among them; those of an ideograph's forms after an ideograph; Mongolian's own after its
  * letters. There are 260 of them, so one taken after any character at all would carry a byte
  * beside each, which nobody sees; and a second one follows none of these.
+ *
+ * Of the forms of ideographs, those that name one: U+FE00 to U+FE02 in Unicode's
+ * StandardizedVariants, and up to U+E011F, the highest in its Ideographic Variation Database
+ * (2025-07-14). A form registered past it is refused until this says so.
  */
 const SELECTS = new RegExp(
   [
     "[\\p{Emoji}\\p{Extended_Pictographic}][\\uFE0E\\uFE0F]",
-    "\\p{Unified_Ideograph}[\\uFE00-\\uFE0D\\u{E0100}-\\u{E01EF}]",
+    "\\p{Unified_Ideograph}[\\uFE00-\\uFE02\\u{E0100}-\\u{E011F}]",
     "(?=\\p{L})\\p{Script=Mongolian}[\\u180B-\\u180D\\u180F]",
   ]
     .map((each) => `(?:${each})$`)

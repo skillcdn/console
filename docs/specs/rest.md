@@ -75,7 +75,7 @@ Read the conventions below, then the page of the resource at hand.
 - Request bodies are JSON, at most 256 KiB, and parsed once with the package's input schema.
   Text is trimmed where it is a line, bounded everywhere (`MAX_TITLE_LENGTH` and the rest of `@skillcdn/console/api`), and refused where it holds a character the console takes in no text ([ADR-0358](../adr/documents-and-files.md)):
   a control character, half of a character, or one that is not shown, a space of no width, a mark of direction or a tag among them.
-  Not shown and taken all the same are one variation selector directly after what Unicode gives it a meaning for (U+FE0E and U+FE0F after an emoji or a pictograph held for one, the bases of a keycap among them; U+FE00 to U+FE0D and U+E0100 to U+E01EF after a Han ideograph; Mongolian's own after its letters),
+  Not shown and taken all the same are one variation selector directly after what Unicode gives it a meaning for (U+FE0E and U+FE0F after an emoji or a pictograph held for one, the bases of a keycap among them; U+FE00 to U+FE02 and U+E0100 to U+E011F, those that name a form of one, after a Han ideograph; Mongolian's own after its letters),
   the tags of a region's flag (a black flag, three to six letters or digits, and the tag that ends them), one soft hyphen directly after a character one sees, and the fillers of Hangul.
   A text somebody reads, a body, a comment, a note, a report or a signal, takes line breaks and tabs too, and U+200D where it joins two emoji into one; a line, a title or a name, takes none of these.
   What was kept before a rule is answered as it stands.
