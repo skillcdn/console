@@ -155,7 +155,8 @@ async function refuseInArchived(
  * that is archived is refused here, before the order is held (ADR-0193). So is one by a member
  * who is out, by whom nothing happens any more (ADR-0352): whoever sent a request was decided
  * before its body was read, and every change of the board comes through here. What a plugin does
- * of its own accord goes on whoever enabled it is out or not, since they do nothing by it.
+ * of its own accord goes on whoever enabled it is out or not, since they do nothing by it; and
+ * a change of whether its own actor is in was asked about before it was made, and says so.
  */
 export async function recordEvent(
   tx: Transaction,
@@ -173,11 +174,13 @@ export async function recordEvent(
     readonly goalId?: string | undefined;
     /** The plugin that caused it, by key, where one did. */
     readonly plugin?: string | undefined;
+    /** Whether the writer asked already that the actor is in, before it changed that itself. */
+    readonly asked?: true | undefined;
     readonly data: RestEventData;
     readonly now: Date;
   },
 ): Promise<number> {
-  if (event.actor !== undefined && event.actor.itself !== true) {
+  if (event.actor !== undefined && event.actor.itself !== true && event.asked !== true) {
     await stillIn(tx, event.actor.id);
   }
   await refuseInArchived(tx, event);

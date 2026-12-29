@@ -1187,6 +1187,8 @@ export async function peopleWithReports(
  * lets them go here as anyone else, which is what erasing them asks first. Deactivating takes
  * the listing they came in on away, so that signing in again admits nobody; reactivating lists
  * them again. The board keeps at least one administrator in. What is already so writes nothing.
+ * Whether who asks is in is asked before the change (ADR-0352), which may be of themselves: one
+ * who takes themselves out was in until then, and one who was let go takes nobody back in.
  */
 export async function updatePersonStatus(
   database: Database,
@@ -1209,6 +1211,7 @@ export async function updatePersonStatus(
     if (person.status === status) {
       return person;
     }
+    await stillIn(tx, actor.id);
     if (status === "deactivated") {
       if (await lastAdministrator(tx, workspaceId, person)) {
         throw new PersonError("person.last_admin");
@@ -1259,6 +1262,7 @@ export async function updatePersonStatus(
       workspaceId,
       kind: status === "deactivated" ? "person.deactivated" : "person.reactivated",
       actor,
+      asked: true,
       data: { login: person.login, personId },
       now,
     });

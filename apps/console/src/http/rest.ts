@@ -1404,16 +1404,6 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
           now: clock.now(),
         });
       }
-      if (patch.status !== undefined) {
-        changed = await updatePersonStatus(database, {
-          workspaceId: person.workspaceId,
-          actor: actorOf(caller),
-          personId: id,
-          status: patch.status,
-          organization,
-          now: clock.now(),
-        });
-      }
       if (patch.managerId !== undefined) {
         changed = await updatePersonManager(database, {
           workspaceId: person.workspaceId,
@@ -1438,6 +1428,17 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
           actor: actorOf(caller),
           personId: id,
           title: patch.title,
+          now: clock.now(),
+        });
+      }
+      // Last: an administrator who takes themselves out says nothing more after it.
+      if (patch.status !== undefined) {
+        changed = await updatePersonStatus(database, {
+          workspaceId: person.workspaceId,
+          actor: actorOf(caller),
+          personId: id,
+          status: patch.status,
+          organization,
           now: clock.now(),
         });
       }

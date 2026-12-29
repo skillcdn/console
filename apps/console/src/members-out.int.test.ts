@@ -1,13 +1,14 @@
-import { REST_ROUTES } from "@skillcdn/console/api";
-import { eq } from "drizzle-orm";
+import { REST_ROUTES, restErrorSchema, restPersonSchema } from "@skillcdn/console/api";
+import { asc, eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { ensureWorkspace } from "./db/queries/workspaces.js";
 import { comments, events, people, tasks } from "./db/schema.js";
 import { MemberOutError } from "./errors.js";
 import { PluginBoard } from "./plugins/board.js";
-import { apiOf, boardOf } from "./testing/api.js";
+import { type As, apiOf, boardOf, fromPages } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
+import { heldRequest } from "./testing/held-request.js";
 import { CONSOLE, callersOf } from "./testing/plugin-callers.js";
 
 // A member who is out does nothing any more (ADR-0352), and what that leaves as it was: an
@@ -21,7 +22,7 @@ const h = boardOf(process.env.TEST_DATABASE_URL, {
   admins: ["alice", "carol", "dana", "eli"],
   listed: ["alice", "bob", "carol", "dana", "eli", "acme-mira"],
 });
-const { send, idOf } = apiOf(h);
+const { get, send, idOf } = apiOf(h);
 const db = () => drizzleOf(h.database);
 let alice: string;
 
@@ -38,6 +39,58 @@ const erase = async (id: string) => {
   const erased = await send(alice, "POST", `${personAt(id)}/erase`);
   expect(erased.status, await erased.clone().text()).toBe(200);
 };
+const statusOf = async (id: string) =>
+  (await db().select({ status: people.status }).from(people).where(eq(people.id, id)))[0]?.status;
+/** The lines of the feed about one member, by the kind and who did it. */
+const linesAbout = async (id: string) =>
+  db()
+    .select({ kind: events.kind, actorId: events.actorId })
+    .from(events)
+    .where(sql`${events.data} ->> 'personId' = ${id}`)
+    .orderBy(asc(events.id));
+const headersOf = (as: As) => (typeof as === "string" ? fromPages(as) : { ...as });
+const held = (as: As, method: string, path: string, value: unknown) =>
+  heldRequest((at, init) => h.request(at, init), method, path, headersOf(as), value);
+/** What a request that was let in is answered once its body is there. */
+const answerOf = async (one: ReturnType<typeof held>) => {
+  one.release();
+  const answer = await one.answered;
+  const read = restErrorSchema.safeParse(await answer.clone().json());
+  return [answer.status, read.success ? read.data.error.code : undefined];
+};
+
+describe("an administrator who takes themselves out", () => {
+  it("is out with the answer, whatever else the change says, and the board says who did it", async () => {
+    const carol = await h.signIn("carol");
+    const carolId = await idOf(carol);
+    const out = await send(carol, "PATCH", personAt(carolId), {
+      status: "deactivated",
+      title: "Left in autumn",
+    });
+    expect(out.status, await out.clone().text()).toBe(200);
+    expect(restPersonSchema.parse(await out.json())).toMatchObject({
+      status: "deactivated",
+      title: "Left in autumn",
+    });
+    expect((await linesAbout(carolId)).slice(-2)).toEqual([
+      { kind: "person.updated", actorId: carolId },
+      { kind: "person.deactivated", actorId: carolId },
+    ]);
+    expect((await get(carol, REST_ROUTES.people)).status).toBe(401);
+  });
+
+  it("does not take themselves back in by a request that was under way when they were let go", async () => {
+    const eli = await h.signIn("eli");
+    const eliId = await idOf(eli);
+    const back = held(eli, "PATCH", personAt(eliId), { status: "active" });
+    await back.letIn;
+    await letGo(eliId);
+    expect(await answerOf(back)).toEqual([403, "auth.deactivated"]);
+    expect(await statusOf(eliId)).toBe("deactivated");
+    expect((await linesAbout(eliId)).at(-1)?.kind).toBe("person.deactivated");
+  });
+});
+
 describe("what a plugin does of its own accord", () => {
   it(
     "goes on once the administrator who enabled it is let go, and once they are erased",

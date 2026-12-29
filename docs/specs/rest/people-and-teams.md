@@ -77,6 +77,7 @@ the address Google vouches for is theirs over an administrator's word, and whoev
 Each address a sign-in changes, the other person's and the signing-in person's own, writes `person.email_changed` the same way, by nobody; a person's first sign-in writes `person.joined` alone.
 A sign-in at which the provider calls the person something else than before writes `person.updated`, by nobody, with the `login` they have now and the `fields` that changed, among `login`, `name` and `avatar`.
 `status: "deactivated"` takes the person out: refused on every request from the next one, their agents' tokens with them, listed nowhere and offered to no picker, kept with everything they did; the listing they came in on goes with it, so that signing in again admits nobody.
+An administrator takes themselves out the same way, where another person administers; what else the patch says is written first.
 `status: "active"` takes them back in, and lists them again where a listing let them in.
 Each writes `person.deactivated` or `person.reactivated` with `login`; what is already so writes nothing.
 A member who is out is erased with `POST /api/v1/people/<id>/erase` ([Erasing a member](erasing-a-member.md)).
