@@ -185,6 +185,8 @@ export interface PictureThumbProps {
   readonly picture: Picture;
   /** Called with the picture and the thumbnail that was pressed, so that the focus comes back to it. */
   readonly onOpen: (picture: Picture, opener: HTMLElement) => void;
+  /** What is said where the pointer rests on it, as a text gives a picture it names. */
+  readonly title?: string | undefined;
   readonly className?: string | undefined;
 }
 
@@ -197,6 +199,7 @@ export function PictureThumb(props: PictureThumbProps) {
       type="button"
       className={cx("sc-picture-thumb", props.className)}
       aria-label={words.open(picture.name)}
+      title={props.title}
       onClick={(event) => props.onOpen(picture, event.currentTarget)}
     >
       <img

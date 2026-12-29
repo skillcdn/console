@@ -88,6 +88,11 @@ Read the conventions below, then the page of the resource at hand.
   What was kept before a rule is answered as it stands.
   Links are `https` URLs only, and hold no character that is not shown, one a word or an emoji is spelled with neither: a browser writes those in percents, and such a link is taken.
   What comes from elsewhere, where nobody is there to write it again, is cleaned of the characters that hide and never refused for one: what a messenger brings an agent account, a member's name as an identity provider has it, and what a pack calls itself and its skills.
+- A text said to be Markdown is answered as it was written, and the pages draw it as elements, never as HTML.
+  What Markdown leaves out of what it draws they draw as it was written, as plain text where it stands ([ADR-0359](../adr/documents-and-files.md)):
+  a definition nothing uses, or whose label is several words no link shows; a footnote nothing refers to; a link or a picture with nothing seen in it;
+  the words behind the language of a block of code, above the block; the cells of a row past the columns of its table, in the last of them; and a character the console takes in no text, written by its number or its name (`&#x200B;`, `&zwj;`).
+  A link and a picture say their title where the pointer rests on them.
 - Errors have `{ "error": { "code": "...", "message": "..." } }`.
   Every code and when it is answered is under [The refusals](rest/refusals.md), or beside its route where one subject alone answers it: an agent account with its runner, secrets and sessions, a team, a member's address and manager, the workspace's settings, a note on the pack.
   The code is stable; the message is in English, for whoever reads the API by hand or through the command.

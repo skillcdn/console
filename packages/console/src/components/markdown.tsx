@@ -5,6 +5,8 @@ import type { RestMention } from "../api.js";
 import { isDocumentPath } from "../documents.js";
 import { callEnd } from "../mentions.js";
 import { namesIn } from "../placed-files.js";
+import { hasVisibleCharacter } from "../text.js";
+import { drawAsWritten, type TextNode } from "./markdown-written.js";
 import { type Picture, PictureThumb, thumbOf } from "./pictures.js";
 import { useRemotePictureSrc } from "./remote-pictures.js";
 import { personName } from "./ui.js";
@@ -14,7 +16,8 @@ import { personName } from "./ui.js";
 // and a picture from elsewhere, named over https, is read through the console (ADR-0048),
 // lazily and without a referrer, or, where the page says so, not read at all and left a link
 // (ADR-0141). A link whose destination is a document's path (ADR-0009) leads to the document's
-// page, when the page knows where.
+// page, when the page knows where. What Markdown leaves out of what it draws is drawn as it was
+// written (ADR-0359), so that a person sees what an agent reads.
 
 const SAFE_LINK = /^(https?:|mailto:)/i;
 const SAFE_IMAGE = /^https:\/\//i;
@@ -50,24 +53,6 @@ export interface MarkdownProps {
   readonly mentions?: readonly RestMention[] | undefined;
   /** Where an agent account's page is, by its handle; left out, a name leads nowhere. */
   readonly agentHref?: ((handle: string) => string) | undefined;
-}
-
-/** What the tree of a text is made of, as far as it is read here: as written, then as drawn. */
-interface TextNode {
-  readonly type?: string;
-  readonly tagName?: string;
-  readonly properties?: Readonly<Record<string, unknown>>;
-  readonly value?: string;
-  children?: readonly TextNode[];
-  url?: string;
-  readonly data?: object | undefined;
-  /** Where in the text it was read from; nothing of what was made out of another after that. */
-  readonly position?:
-    | {
-        readonly start: { readonly offset?: number | undefined };
-        readonly end: { readonly offset?: number | undefined };
-      }
-    | undefined;
 }
 
 /** The address a link says and leads to, where it was made of one and of nothing else. */
@@ -176,24 +161,20 @@ export function useMarkdown(props: MarkdownProps): {
       markMentions(root, props.source, mentions);
     }
   };
-  /** Whether anything of an element is seen: a picture, or words, of signs that draw something. */
-  const isSeen = (node: TextNode): boolean => {
-    if (node.tagName === "img") {
-      const { src, alt } = node.properties ?? {};
-      return files.has(String(src)) || SAFE_IMAGE.test(String(src)) || Boolean(alt);
-    }
-    return node.value !== undefined
-      ? /[^\s\p{Default_Ignorable_Code_Point}]/u.test(node.value)
-      : (node.children ?? []).some(isSeen);
-  };
+  /** Whether a picture is seen where the text names it: itself, or the words that stand for it. */
+  const showsPicture = (url: string, alt: string): boolean =>
+    props.picturesAsLinks === true
+      ? hasVisibleCharacter(alt === "" ? url : alt)
+      : files.has(url) || SAFE_IMAGE.test(url) || hasVisibleCharacter(alt);
+  const drawWritten = (root: TextNode): void => drawAsWritten(root, props.source, showsPicture);
   // Called for its answer and not drawn as a component, since what is listed is known by it.
   const text = ReactMarkdown({
     children: props.source,
-    remarkPlugins: [remarkGfm, () => findFiles, () => markNamed],
+    remarkPlugins: [remarkGfm, () => findFiles, () => markNamed, () => drawWritten],
     // Everything passes through here unchanged; the components below decide what a URL may do.
-    urlTransform(url, _, node) {
+    urlTransform(url) {
       const file = files.get(url);
-      if (file !== undefined && isSeen(node)) {
+      if (file !== undefined) {
         shown.add(file.src);
       }
       return url;
@@ -215,47 +196,55 @@ export function useMarkdown(props: MarkdownProps): {
           <strong title={title}>{children}</strong>
         );
       },
-      a({ href, children }) {
+      a({ href, title, children }) {
         if (href === undefined || href === "") {
-          return <span>{children}</span>;
+          return <span title={title}>{children}</span>;
         }
         const file = files.get(href);
         if (file !== undefined) {
           return (
-            <a href={file.src} rel="nofollow ugc">
+            <a href={file.src} title={title} rel="nofollow ugc">
               {children}
             </a>
           );
         }
         if (href.startsWith("#")) {
-          return <a href={href}>{children}</a>;
+          return (
+            <a href={href} title={title}>
+              {children}
+            </a>
+          );
         }
         const hash = href.indexOf("#");
         const path = hash < 0 ? href : href.slice(0, hash);
         if (props.docHref !== undefined && isDocumentPath(path)) {
           return (
-            <a href={`${props.docHref(path)}${hash < 0 ? "" : href.slice(hash)}`}>{children}</a>
-          );
-        }
-        if (SAFE_LINK.test(href)) {
-          return (
-            <a href={href} target="_blank" rel="noopener noreferrer nofollow ugc">
+            <a href={`${props.docHref(path)}${hash < 0 ? "" : href.slice(hash)}`} title={title}>
               {children}
             </a>
           );
         }
-        return <span>{children}</span>;
+        if (SAFE_LINK.test(href)) {
+          return (
+            <a href={href} title={title} target="_blank" rel="noopener noreferrer nofollow ugc">
+              {children}
+            </a>
+          );
+        }
+        return <span title={title}>{children}</span>;
       },
       img({ src, alt, title }) {
         if (props.picturesAsLinks === true) {
           const where = typeof src === "string" ? src : "";
           const words = alt === undefined || alt.length === 0 ? where : alt;
           return SAFE_PICTURE_LINK.test(where) ? (
-            <a href={where} target="_blank" rel="noopener noreferrer nofollow ugc">
+            <a href={where} title={title} target="_blank" rel="noopener noreferrer nofollow ugc">
               {words}
             </a>
           ) : (
-            <span className="sc-prose-image-text">{words}</span>
+            <span className="sc-prose-image-text" title={title}>
+              {words}
+            </span>
           );
         }
         const file = typeof src === "string" ? files.get(src) : undefined;
@@ -263,6 +252,7 @@ export function useMarkdown(props: MarkdownProps): {
           return (
             <PictureThumb
               picture={{ ...file, thumb: thumbOf(file.src), alt: alt ?? "" }}
+              title={title}
               onOpen={props.onOpenPicture}
             />
           );
@@ -270,7 +260,11 @@ export function useMarkdown(props: MarkdownProps): {
         const url =
           file?.src ?? (typeof src === "string" && SAFE_IMAGE.test(src) ? remote(src) : undefined);
         if (url === undefined) {
-          return <span className="sc-prose-image-text">{alt ?? ""}</span>;
+          return (
+            <span className="sc-prose-image-text" title={title}>
+              {alt ?? ""}
+            </span>
+          );
         }
         return (
           <img

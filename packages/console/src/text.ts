@@ -180,7 +180,7 @@ interface Refused {
  * is spelled with one (`joinsWord`); and in a text, line breaks, tabs, and the joiner between two
  * emoji. An address takes none of all these. Linear in the text.
  */
-function* refusedIn(value: string, kind: TextKind): Generator<Refused> {
+export function* refusedIn(value: string, kind: TextKind): Generator<Refused> {
   if (kind === "address") {
     for (const { 0: character, index: at } of value.matchAll(NOT_IN_AN_ADDRESS)) {
       yield { at, codePoint: character.codePointAt(0) ?? 0 };

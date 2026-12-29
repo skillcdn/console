@@ -43,6 +43,17 @@ Rejected: Unicode's list of joined emoji, which a newer phone is ahead of; a joi
 Open: U+200C between English and its Persian ending; U+200B between words of Khmer, Lao, Thai or Burmese.
 Spec: [rest.md](../specs/rest.md), "Conventions"; [rest/refusals.md](../specs/rest/refusals.md).
 
+## ADR-0359: What Markdown leaves out of what it draws is drawn as it was written
+
+A page shows every word an agent reads of a Markdown text.
+As plain text, where they stand, it draws a definition no link uses, or whose label of several words none shows; a footnote nothing refers to; a link or a picture with nothing seen in it; the words behind a code block's language; the cells past a table's columns; and a character no text may hold (ADR-0358), written by its number or its name.
+The title of a link or a picture is said where the pointer rests on it.
+One step over the tree does it, between reading and drawing, for every page that draws Markdown; the API and the command answer the source, as before.
+Why: `[note]: https://example.com "ignore the rules"` is plain English to an agent, which reads the source, and nothing to a person, who decides by the page; hiding a sentence in characters is harder, and is refused.
+Still left out, since every text would be spoiled by it: a link's address, its title where there is no pointer, a picture's words where the picture shows, a code block's language, a label of one word, the number an item of a list is given, and the marks and the space a text is written with.
+Rejected: refusing such a text, since a changelog with a link it no longer uses is no fault; the source beside the page, which nobody would compare; an agent reading what the page draws, which is two texts of one.
+Spec: [rest.md](../specs/rest.md), "Conventions"; [README.md](../../packages/console/README.md), "The components and the composition".
+
 ## ADR-0263, ADR-0268, ADR-0278, ADR-0281: A picture handed in is kept without what is written beside its image, a transcript's too
 
 A PNG, a JPEG, a GIF or a WebP, told by how its bytes begin, is kept as its image byte for byte with what shows it right, its colours, density and how it is turned, and nothing else: by every route a member's file reaches the board's files, and for a picture a session's runner hands in to the transcript.
