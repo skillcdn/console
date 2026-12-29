@@ -147,13 +147,23 @@ describe("what a text may hold", () => {
     expect((performance.now() - began) / read.size).toBeLessThan(250);
   });
 
-  it("is told of the longest text a field takes in well under a second", () => {
+  it("is told of the longest text a field takes in a time that grows with the text, not with its square", () => {
     const read = (body: string) =>
       api.restDocumentInputSchema.safeParse({ title: "Long", body }).success;
-    const began = performance.now();
-    expect(read(joined(MAX_DOCUMENT_LENGTH))).toBe(true);
-    // And refused for the last of its characters, whose place is counted.
-    expect(read(`${joined(MAX_DOCUMENT_LENGTH - 2)}\u06CC\u200B`)).toBe(false);
-    expect(performance.now() - began).toBeLessThan(1000);
+    // The best of several, side by side: a machine under load is slow for the short one too.
+    const best = (length: number): number => {
+      const taken = joined(length);
+      // Refused for the last of its characters, whose place is counted.
+      const refused = `${joined(length - 2)}\u06CC\u200B`;
+      return Math.min(
+        ...Array.from({ length: 7 }, () => {
+          const began = performance.now();
+          expect([read(taken), read(refused)]).toEqual([true, false]);
+          return performance.now() - began;
+        }),
+      );
+    };
+    const short = best(MAX_DOCUMENT_LENGTH / 16);
+    expect(best(MAX_DOCUMENT_LENGTH) / short).toBeLessThan(100);
   });
 });
