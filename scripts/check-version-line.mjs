@@ -387,7 +387,9 @@ export function floorsOf(compat) {
  * for what could not wait, and a line's first release raises one no further than the newest
  * release that announced something the line takes away. The lowest version the rule takes needs no
  * mark: from the line after the next one on, the rule itself leaves a line behind, whether or not
- * anything was taken away.
+ * anything was taken away. And the other way round: a pending entry that says of a floor what it
+ * does not stand at would tell whoever installs the release that something is refused which is
+ * not, so it is refused, whether or not a floor is raised.
  */
 export function floorProblems({ floors, version, next, changesets, was = {} }) {
   const problems = [];
@@ -441,14 +443,28 @@ export function floorProblems({ floors, version, next, changesets, was = {} }) {
       );
     }
   }
-  return problems;
+  const stray = changesets.flatMap((set) =>
+    set.raises.flatMap(({ floor, value }) => {
+      const stands = floors.find((one) => one.name === floor)?.value;
+      return stands === undefined || stands === value
+        ? []
+        : [
+            `${CHANGESETS}/${set.name} says "${saidOf(floor, value)}", and ${floor} is ${stands} (${COMPAT}): the changelog would tell whoever installs ${next} what is not so. Take the sentence out of the entry, or have the floor stand where it says (${SHARING})`,
+          ];
+    }),
+  );
+  return [...problems, ...new Set(stray)];
+}
+
+/** The sentence that says where a floor stands (`RAISES`). */
+function saidOf(name, value) {
+  return `The oldest ${Object.keys(FLOORS).find((word) => FLOORS[word] === name)} is ${value}.`;
 }
 
 /** What the entry that raises a floor has to look like. */
 function raisedBy(marks, { name, value }) {
   const quoted = marks.map((mark) => `\`${mark}\``);
-  const which = Object.keys(FLOORS).find((word) => FLOORS[word] === name);
-  return `an entry that begins ${quoted.slice(0, -1).join(", ")} or ${quoted.at(-1)} and says in the same paragraph "The oldest ${which} is ${value}." (${SHARING})`;
+  return `an entry that begins ${quoted.slice(0, -1).join(", ")} or ${quoted.at(-1)} and says in the same paragraph "${saidOf(name, value)}" (${SHARING})`;
 }
 
 /**

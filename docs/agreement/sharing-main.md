@@ -14,6 +14,7 @@ Where the line `left out =` only writes down what stood there before, `scripts/s
 A floor of `compat.ts` is raised by the entry that says so, and by no other that is pending ([ADR-0341](../adr/repository.md)).
 Its paragraph names which of the two and its new value: `The oldest command is 0.9.5.` for `CLIENT_POLICY.atLeast`, `The oldest console is 0.9.5.` for `CONSOLE_AT_LEAST`.
 A floor that the rule of two lines moves by itself, to the first version of the line before in a line's first release, asks for no entry.
+An entry that names a value the floor does not stand at is refused: where a floor is put back, or raised further under another entry, take the sentence out of the one that is left.
 The entry begins `Security:` or `Forced:`, or `Breaking:` in a line's first release, as in:
 
 ```md

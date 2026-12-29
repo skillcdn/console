@@ -303,28 +303,45 @@ describe("where a floor may stand", () => {
     ]) {
       assert.deepEqual(floorProblems({ ...raise, changesets: about(words) }), [], words);
     }
-    for (const [raise, words] of [
+    for (const [raise, words, beside] of [
       // Whatever it is about, it speaks of no floor.
       [patch, "Security: a log no longer holds a token."],
       [made, "Forced: the host ended a scope."],
       [line, "Breaking: a route is gone. Announced in 0.9.2."],
-      // Of the other floor, of another value, of one that only begins as this one does.
-      [patch, "Security: a token is kept out of a log. The oldest console is 0.9.2."],
-      [patch, `Security: a token is kept out of a log. ${told} 0.9.1.`],
-      [patch, `Security: a token is kept out of a log. ${told} 0.9.20.`],
-      [made, `Security: a token is kept out of a log. ${told} 0.9.2.`],
+      // Of the other floor, of another value, of one that only begins as this one does: no floor stands there.
+      [
+        patch,
+        "Security: a token is kept out of a log. The oldest console is 0.9.2.",
+        /"The oldest console is 0\.9\.2\.", and CONSOLE_AT_LEAST is 0\.9\.0/,
+      ],
+      [
+        patch,
+        `Security: a token is kept out of a log. ${told} 0.9.1.`,
+        /"The oldest command is 0\.9\.1\."/,
+      ],
+      [
+        patch,
+        `Security: a token is kept out of a log. ${told} 0.9.20.`,
+        /"The oldest command is 0\.9\.20\."/,
+      ],
+      [
+        made,
+        `Security: a token is kept out of a log. ${told} 0.9.2.`,
+        /"The oldest command is 0\.9\.2\."/,
+      ],
       // In a paragraph the mark does not begin, and under one that takes nothing away.
       [patch, `Security: a token is kept out of a log.\n\n${told} 0.9.2.`],
       [patch, `Deprecated: the way of before goes in 0.10.0. ${told} 0.9.2.`],
       [patch, `${told} 0.9.2.`],
     ]) {
       const problems = floorProblems({ ...raise, changesets: about(words) });
-      assert.equal(problems.length, 1, words);
+      assert.equal(problems.length, beside === undefined ? 1 : 2, words);
       assert.match(
         problems[0],
         new RegExp(`"The oldest command is ${raise.floors[0].value}\\."`),
         words,
       );
+      if (beside !== undefined) assert.match(problems[1], beside, words);
     }
     // Two entries, each with its half: neither says that this floor is raised for what it mends.
     const halves = [
@@ -387,6 +404,53 @@ describe("where a floor may stand", () => {
       }),
       [],
     );
+  });
+
+  it("refuses an entry that says of a floor what it does not stand at, whether or not one is raised", () => {
+    const was = { "CLIENT_POLICY.atLeast": "0.9.0", CONSOLE_AT_LEAST: "0.9.0" };
+    const patch = { floors: floors("0.9.0", "0.9.0"), version: "0.9.3", next: "0.9.4", was };
+    const line = { ...patch, next: "0.10.0" };
+    const about = (...words) => [
+      minor,
+      ...words.map((one, at) => changeset(`${at}.md`, "patch", one)),
+    ];
+    const page = "Security: a page no longer shows an address.";
+    // Neither floor is raised, and the changelog would say that one is.
+    const [stray, ...none] = floorProblems({
+      ...patch,
+      changesets: about(`${page} The oldest console is 0.9.1.`),
+    });
+    assert.deepEqual(none, []);
+    assert.match(
+      stray,
+      /^\.changeset\/0\.md says "The oldest console is 0\.9\.1\.", and CONSOLE_AT_LEAST is 0\.9\.0 \(packages\/console\/src\/compat\.ts\)/,
+    );
+    for (const [raise, words] of [
+      [patch, [`Forced: a scope ended.\nThe oldest\ncommand is \`0.9.2\` from here on.`]],
+      [line, ["Breaking: a flag is gone. Announced in 0.9.2. The oldest command is 0.9.2."]],
+      // One left behind where the floor went elsewhere under a second entry, or was put back.
+      [
+        { ...patch, floors: floors("0.9.2", "0.9.0") },
+        [`${page} The oldest command is 0.9.1.`, `${page} The oldest command is 0.9.2.`],
+      ],
+      // The same words twice in one entry are said once.
+      [patch, [`${page} The oldest command is 0.9.1. So the oldest command is 0.9.1.`]],
+    ]) {
+      const problems = floorProblems({ ...raise, changesets: about(...words) });
+      assert.equal(problems.length, 1, words[0]);
+      assert.match(problems[0], /^\.changeset\/0\.md says "The oldest command is 0\.9\.[12]\."/);
+    }
+    // What a floor does stand at may be said by whoever likes, and one that is no version is said once.
+    const stands = about(`${page} The oldest console is 0.9.0.`);
+    assert.deepEqual(floorProblems({ ...patch, changesets: stands }), []);
+    const no = floorProblems({
+      ...patch,
+      floors: floors("0.9.0", undefined),
+      changesets: stands,
+    });
+    assert.deepEqual(no, [
+      "packages/console/src/compat.ts does not name CONSOLE_AT_LEAST as a version",
+    ]);
   });
 
   it("says of a floor that is no version that it is none", () => {

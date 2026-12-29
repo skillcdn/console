@@ -302,9 +302,14 @@ describe("the check of the version line, as it is run", { concurrency: 4 }, () =
       /CLIENT_POLICY\.atLeast is raised to 0\.9\.4, and 0\.9\.5 was released with 0\.9\.0/,
       /"The oldest command is 0\.9\.4\." \(docs\/agreement\/sharing-main\.md\)/,
     );
-    await passes(LINE, { ...raised, ...why(`${security} The oldest command is 0.9.4.`) }, [
-      /the console answers the command from 0\.9\.4/,
-    ]);
+    const told = why(`${security} The oldest command is 0.9.4.`);
+    await passes(LINE, { ...raised, ...told }, [/the console answers the command from 0\.9\.4/]);
+    // With the floor put back, the entry left behind says what is not so.
+    await refuses(
+      LINE,
+      { ...raised, [COMPAT]: compat("0.9.0", "0.9.0"), ...told },
+      /why\.md says "The oldest command is 0\.9\.4\.", and CLIENT_POLICY\.atLeast is 0\.9\.0/,
+    );
   });
 
   it("refuses a snapshot that is not the last release's, whatever is pending", async () => {

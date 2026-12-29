@@ -176,6 +176,7 @@ Two things come sooner than that.
   From the release after 0.9.0 on such an entry names the release that announced it (`Announced in 0.9.4.`), one of the line before under which the changelog holds an entry that begins `Deprecated:`.
 - **The floors** of the command and the console stand where the last release had them, but for a line's first release: the rule of two lines raises them there to the first version of the line before, with no mark.
   Further one is raised only by a pending entry with its mark that names the floor and its new value (`The oldest command is 0.9.5.`), and by a line's first release no further than the release that announced what that entry takes away.
+  An entry that names a value the floor does not stand at is refused.
 - **A migration only adds.**
   `pnpm check` passes the statements it knows to only add and refuses every other one, unless a comment above the statement answers for it; what takes something away comes only with the first release of a line ([ADR-0344](../adr/deploy.md)).
 - **A move between releases is tried on every change.**

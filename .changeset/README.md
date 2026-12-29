@@ -32,6 +32,7 @@ Each begins a paragraph or a list item, and `pnpm check` reads them there.
 
 A change to what no release keeps, a component's props, a word of a page, a number a release tunes, carries none of the four: its entry says in plain words what is different.
 A floor of `compat.ts` is raised by the entry whose paragraph says so, `The oldest command is 0.9.5.` or `The oldest console is 0.9.5.`, and by no other that is pending, whatever its mark ([sharing-main.md](../docs/agreement/sharing-main.md#changesets)).
+Such a sentence says where the floor stands with this change: one with another value fails the check.
 What goes under `Breaking:`, `Security:` or `Forced:` is named beside it, in `scripts/taken-away.json`, under this file's name:
 each name of a record under `surface/` that the last release was made with and that is gone, and each break of the REST contract, as `pnpm check` prints them.
 Until 0.9.0 is out there is no release to take anything from, and that list stays empty.
