@@ -28,6 +28,16 @@ const kinds = (sql) => {
   return takenBy(text, { bodies }).map(({ kind }) => kind);
 };
 
+/** What the check says of a constraint over new columns that the row of a release before fails, and of one it cannot tell of. */
+const FAILS =
+  "adds a check that the row of a release before fails, which leaves the new column empty or at its default";
+const UNSURE =
+  "adds a check, and cannot tell that the row of a release before passes it, which leaves the new column empty or at its default";
+const PINS =
+  "adds a foreign key that keeps a release before from changing what it points to: point it at an id, or say ON UPDATE cascade";
+const HOLDS =
+  "adds a foreign key that keeps a release before from deleting what it points to: say ON DELETE cascade or set null";
+
 test("passes what only adds, as drizzle-kit writes it", () => {
   const sql = [
     "CREATE TYPE \"public\".\"mooring\" AS ENUM('quay', 'buoy');--> statement-breakpoint",
@@ -46,8 +56,6 @@ test("passes what only adds, as drizzle-kit writes it", () => {
     'ALTER TABLE "berths" ADD CONSTRAINT "berths_vessel_id_vessels_id_fk" FOREIGN KEY ("vessel_id") REFERENCES "public"."vessels"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint',
     'ALTER TABLE "vessels" ADD CONSTRAINT "vessels_berth_id_berths_id_fk" FOREIGN KEY ("berth_id") REFERENCES "public"."berths"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint',
     'ALTER TABLE "vessels" ADD CONSTRAINT "vessels_flag_check" CHECK ("vessels"."flag" in (\'\', \'red\') and ("vessels"."draught" is null or "vessels"."draught" > 0));--> statement-breakpoint',
-    'ALTER TABLE "vessels" ALTER COLUMN "tonnage" SET DEFAULT 4;--> statement-breakpoint',
-    'ALTER TABLE "vessels" ALTER COLUMN "tonnage" DROP NOT NULL;--> statement-breakpoint',
     'CREATE INDEX "vessels_flag_idx" ON "vessels" USING btree ("flag");--> statement-breakpoint',
     'CREATE UNIQUE INDEX "vessels_berth_key" ON "vessels" USING btree ("harbour_id","berth_id") WHERE "vessels"."berth_id" is not null;--> statement-breakpoint',
     'CREATE UNIQUE INDEX "berths_vessel_key" ON "berths" USING btree ("vessel_id");--> statement-breakpoint',
@@ -57,7 +65,7 @@ test("passes what only adds, as drizzle-kit writes it", () => {
     "COMMENT ON TABLE \"berths\" IS 'where a vessel lies';",
   ].join("\n");
   assert.deepEqual(findingsOf(sql), []);
-  assert.equal(readingOf(sql).statements, 19);
+  assert.equal(readingOf(sql).statements, 17);
 });
 
 test("refuses what takes something from the release before, by its line", () => {
@@ -113,7 +121,7 @@ test("says of each statement that does not only add which kind of answer it need
       "ALTER TABLE vessels DROP identity;",
       'ALTER TABLE "vessels" * DROP COLUMN "flag";',
       'ALTER TABLE "harbour" . "vessels" DROP COLUMN "flag";',
-      'ALTER TABLE "vessels" ADD COLUMN "owner_id" uuid NOT NULL REFERENCES "owners"("id") ON DELETE SET DEFAULT;',
+      'ALTER TABLE "vessels" ADD COLUMN "owner_id" uuid NOT NULL REFERENCES "owners"("id") ON DELETE CASCADE;',
       'ALTER TABLE "vessels" ADD COLUMN "owner_id" uuid PRIMARY KEY;',
       'ALTER TABLE "vessels" ADD COLUMN "owner_id" uuid DEFAULT NULL NOT NULL;',
       'ALTER TABLE "vessels" ADD CONSTRAINT "vessels_pkey" PRIMARY KEY ("id");',
@@ -230,17 +238,17 @@ test("ends a text where PostgreSQL ends it: behind an E, between tagged dollar m
   );
   assert.deepEqual(
     guarded.map(({ text }) => text),
-    ["INSERT INTO t VALUES (E'')", "ALTER TABLE t DROP COLUMN c", "INSERT INTO t VALUES ('')"],
+    ["INSERT INTO t VALUES (E'')", "ALTER TABLE t DROP COLUMN c", "INSERT INTO t VALUES ('t_x')"],
   );
   // Without the E a backslash is a letter like any other.
   assert.deepEqual(
     statementsOf("INSERT INTO t VALUES ('a\\'); DROP TABLE t;").map(({ text }) => text),
-    ["INSERT INTO t VALUES ('')", "DROP TABLE t"],
+    ["INSERT INTO t VALUES ('t_a_x5c_')", "DROP TABLE t"],
   );
   // A name that ends in e is no E before a text.
   assert.deepEqual(
     statementsOf("SELECT name'\\'; DROP TABLE t;").map(({ text }) => text),
-    ["SELECT name''", "DROP TABLE t"],
+    ["SELECT name't__x5c_'", "DROP TABLE t"],
   );
   // A tag may hold a figure, and only the same tag ends the text.
   const tagged = statementsOf("INSERT INTO t VALUES ($b1$ a $$ b $b2$ c; $b1$); DROP TABLE t;");
@@ -392,7 +400,7 @@ test("passes a constraint over nothing but the columns the release adds, and no 
   );
   assert.deepEqual(
     after(
-      'ALTER TABLE "vessels" ADD CONSTRAINT "c" FOREIGN KEY ("draught") REFERENCES "depths"("id");',
+      'ALTER TABLE "vessels" ADD CONSTRAINT "c" FOREIGN KEY ("draught") REFERENCES "depths"("id") ON DELETE set null;',
     ),
     [],
   );
@@ -423,24 +431,18 @@ test("passes a constraint over nothing but the columns the release adds, and no 
     after('ALTER TABLE "vessels" ADD CONSTRAINT "c" CHECK ("berths"."flag" = \'red\');'),
     bound,
   );
-  // What the check does not know: a function, a word that may name a column.
-  assert.deepEqual(
-    after('ALTER TABLE "vessels" ADD CONSTRAINT "c" CHECK (seaworthy("flag"));'),
-    bound,
-  );
-  // A function that goes by the name of a column the release adds is a function.
-  assert.deepEqual(
-    after('ALTER TABLE "vessels" ADD CONSTRAINT "c" CHECK (draught("flag") > 0);'),
-    bound,
-  );
-  assert.deepEqual(
-    after('ALTER TABLE "vessels" ADD CONSTRAINT "c" CHECK ("harbour"."seaworthy"("flag"));'),
-    bound,
-  );
-  assert.deepEqual(
-    after('ALTER TABLE "vessels" ADD CONSTRAINT "c" CHECK ("draught" between 1 and 9);'),
-    bound,
-  );
+  // What the check does not know: a function, and one that goes by the name of a column.
+  for (const condition of [
+    'seaworthy("flag")',
+    'draught("flag") > 0',
+    '"harbour"."seaworthy"("flag")',
+  ]) {
+    assert.deepEqual(
+      after(`ALTER TABLE "vessels" ADD CONSTRAINT "c" CHECK (${condition});`),
+      [UNSURE],
+      condition,
+    );
+  }
   assert.deepEqual(
     after(
       'ALTER TABLE "vessels" ADD CONSTRAINT "c" CHECK ("flag" = \'red\') NO INHERIT DEFERRABLE;',
@@ -822,5 +824,238 @@ test("holds the promise from the release it begins with", () => {
   }
   for (const version of ["0.8.3", "0.8.12", "0.1.0"]) {
     assert.equal(promisedAt(version, "0.9.0"), false, version);
+  }
+});
+
+test("refuses a check over new columns that a row of the release before fails, in any spelling, and passes one it does not", () => {
+  // The review's case: the column is empty in every row the release before writes.
+  const after = (columns, condition, behind = "") =>
+    whats(
+      `ALTER TABLE "tasks" ${columns
+        .map((column) => `ADD COLUMN ${column}`)
+        .join(", ")};\nALTER TABLE "tasks" ADD CONSTRAINT "c" CHECK (${condition})${behind};`,
+    );
+  const day = ['"made_on" date', '"made_by" uuid'];
+  const number = (rest) => [`"weight" integer${rest}`];
+  const word = (rest) => [`"kind" text${rest}`];
+  const cases = [
+    // It must be filled, however that is said.
+    [day, '"made_on" is not null', [FAILS]],
+    [day, '"tasks"."made_on" IS NOT NULL', [FAILS]],
+    [day, 'not ("made_on" is null)', [FAILS]],
+    [day, "made_on NOTNULL", [FAILS]],
+    [day, '"made_on" is distinct from null', [FAILS]],
+    [day, 'num_nulls("made_on") = 0', [FAILS]],
+    [day, "coalesce(\"made_on\"::text, '') <> ''", [FAILS]],
+    [day, "length(coalesce(made_on::text, '')) > 0", [FAILS]],
+    [day, "case when made_on is null then false else true end", [FAILS]],
+    // Exactly one of two, and at least one.
+    [day, '("made_on" is null) <> ("made_by" is null)', [FAILS]],
+    [day, 'num_nonnulls("made_on", "made_by") = 1', [FAILS]],
+    [day, '("made_on" is not null)::int + ("made_by" is not null)::int = 1', [FAILS]],
+    [day, '"made_on" is not null or "made_by" is not null', [FAILS]],
+    // Both or neither, at most one, and whatever says nothing of an empty one.
+    [day, '("made_on" is null) = ("made_by" is null)', []],
+    [day, 'num_nonnulls("made_on", "made_by") <= 1', []],
+    [day, '"made_on" is null or "made_by" is not null', []],
+    [day, "\"made_on\" > '2026-01-01'", []],
+    [number(""), '"weight" between 1 and 9', []],
+    [number(""), '"weight" not between 1 and 9', []],
+    [number(""), '"weight" in (1, 2, 3) and "weight" % 2 = 0', []],
+    [word(""), "\"kind\" = any (array['a', 'b']::text[])", []],
+    [word(""), '"kind" like \'a%\' or length("kind") > 3', []],
+    // A default is held to the check as nothing is.
+    [number(" DEFAULT 5"), '"weight" between 1 and 9', []],
+    [number(" DEFAULT 0 NOT NULL"), '"weight" between 1 and 9', [FAILS]],
+    [number(" DEFAULT -1"), '"weight" >= 0', [FAILS]],
+    [number(" DEFAULT 2 + 2 * 3"), '"weight" = 8', []],
+    [number(" DEFAULT 0 NOT NULL"), '"weight" is not null', []],
+    [word(" DEFAULT 'a' NOT NULL"), "\"kind\" in ('a', 'b')", []],
+    [word(" DEFAULT 'c'"), "\"kind\" in ('a', 'b')", [FAILS]],
+    [word(" DEFAULT 'a'::text"), "\"kind\" = any (array['a', 'b'])", [UNSURE]],
+    [word(" DEFAULT 'it''s'"), 'char_length("kind") = 4', []],
+    [word(" DEFAULT '09:00' NOT NULL"), "\"kind\" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'", []],
+    [word(" DEFAULT '9' NOT NULL"), "\"kind\" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'", [FAILS]],
+    [word(" DEFAULT '9' NOT NULL"), "\"kind\" ~ '^\\d$'", [UNSURE]],
+    [['"on" boolean DEFAULT false NOT NULL'], '"on"', [FAILS]],
+    [['"on" boolean DEFAULT false NOT NULL'], 'not "on" or false', []],
+    [['"at" timestamp with time zone DEFAULT now() NOT NULL'], '"at" is not null', []],
+    [['"at" timestamp with time zone DEFAULT now()'], "\"at\" > '2026-01-01'", [UNSURE]],
+  ];
+  for (const [columns, condition, found] of cases) {
+    assert.deepEqual(after(columns, condition), found, `${columns}: ${condition}`);
+    assert.deepEqual(after(columns, condition, " NOT VALID"), found, `${condition} NOT VALID`);
+  }
+  // Written with its column.
+  assert.deepEqual(
+    whats("ALTER TABLE tasks ADD COLUMN made_on date CHECK (made_on IS NOT NULL);"),
+    [FAILS],
+  );
+  assert.deepEqual(whats("ALTER TABLE tasks ADD COLUMN weight int CHECK (weight > 0);"), []);
+  // A check that is known to fail comes only with the first release of a line, as a column that
+  // must be filled does; one the check cannot tell of passes under either mark.
+  const marked = (mark, column) =>
+    findingsOf(
+      `ALTER TABLE tasks ADD COLUMN ${column};\n-- ${mark}\nALTER TABLE tasks ADD CHECK (weight IS NOT NULL);`,
+      { release: "0.9.2", before: "0.9.1" },
+    ).length;
+  const reason = "backfill: every release before gives the column a value by its own trigger";
+  assert.equal(marked(reason, "weight int"), 1);
+  assert.equal(marked(reason, "weight int DEFAULT heavy()"), 0);
+});
+
+test("refuses a foreign key that keeps the release before from deleting, onto a table it has or one that goes with it", () => {
+  // The review's case: a team a later release's row names can no longer be deleted.
+  const pins = (rule) =>
+    [
+      'CREATE TABLE "team_pins" ("id" uuid PRIMARY KEY NOT NULL, "team_id" uuid NOT NULL);',
+      `ALTER TABLE "team_pins" ADD CONSTRAINT "k" FOREIGN KEY ("team_id") REFERENCES "public"."teams"("id")${rule};`,
+    ].join("\n");
+  for (const rule of [
+    "",
+    " ON DELETE no action ON UPDATE no action",
+    " ON DELETE RESTRICT",
+    " ON DELETE SET DEFAULT",
+    " ON UPDATE cascade",
+  ]) {
+    assert.deepEqual(whats(pins(rule)), [HOLDS], rule);
+  }
+  assert.deepEqual(whats(pins(" ON DELETE cascade ON UPDATE no action")), []);
+  // What lets go must be able to: a column that must be filled stops the delete all the same.
+  const letsGo = /lets go with ON DELETE set null over a column that must be filled/;
+  assert.match(whats(pins(" ON DELETE set null")).join(), letsGo);
+  assert.deepEqual(
+    whats(pins(" ON DELETE set null").replace('"team_id" uuid NOT NULL', '"team_id" uuid')),
+    [],
+  );
+  // Written in the table, by the column or on its own, and with a column added to an older one.
+  assert.deepEqual(whats("CREATE TABLE pins (team_id uuid REFERENCES teams(id));"), [HOLDS]);
+  assert.deepEqual(
+    whats("CREATE TABLE pins (team_id uuid REFERENCES teams(id) ON DELETE CASCADE);"),
+    [],
+  );
+  assert.deepEqual(
+    whats(
+      "CREATE TABLE pins (a uuid, b uuid, CONSTRAINT k FOREIGN KEY (a, b) REFERENCES teams(a, b));",
+    ),
+    [PINS, HOLDS],
+  );
+  assert.deepEqual(
+    whats(
+      "CREATE TABLE pins (a uuid NOT NULL, b uuid, FOREIGN KEY (a, b) REFERENCES teams(a, b) ON DELETE SET NULL (b) ON UPDATE CASCADE);",
+    ),
+    [],
+  );
+  // A name the release before may change is kept from it as a row it may delete is.
+  const named = (rule) =>
+    `CREATE TABLE pins (handle text REFERENCES people(handle) ON DELETE CASCADE${rule});`;
+  assert.deepEqual(whats(named("")), [PINS]);
+  assert.deepEqual(whats(named(" ON UPDATE NO ACTION")), [PINS]);
+  assert.deepEqual(whats(named(" ON UPDATE CASCADE")), []);
+  assert.deepEqual(whats("ALTER TABLE tasks ADD COLUMN pin uuid REFERENCES teams(id);"), [HOLDS]);
+  assert.deepEqual(
+    whats("ALTER TABLE tasks ADD COLUMN pin uuid REFERENCES teams(id) ON DELETE SET NULL;"),
+    [],
+  );
+  assert.deepEqual(
+    whats(
+      "ALTER TABLE tasks ADD COLUMN pin uuid; ALTER TABLE tasks ADD FOREIGN KEY (pin) REFERENCES teams(id);",
+    ),
+    [HOLDS],
+  );
+  // Every row the release before writes would point to the parent the default names.
+  assert.deepEqual(
+    whats("ALTER TABLE tasks ADD COLUMN pin int DEFAULT 1 REFERENCES teams(id) ON DELETE CASCADE;"),
+    ["adds a column that points to another table and gives every row the same"],
+  );
+  // Between tables of the release's own it binds nobody, unless the rows it holds go with older ones.
+  const own =
+    "CREATE TABLE pins (id uuid PRIMARY KEY, team_id uuid); CREATE TABLE notes (pin_id uuid);";
+  const held = "ALTER TABLE notes ADD FOREIGN KEY (pin_id) REFERENCES pins(id);";
+  const goes = "ALTER TABLE pins ADD FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE;";
+  assert.deepEqual(whats(`${own} ${held}`), []);
+  assert.deepEqual(whats(`${own} ${held} ${goes}`), [HOLDS]);
+  assert.deepEqual(whats(`${own} ${goes} ${held}`), [HOLDS]);
+  // A mark with a reason lets one pass, in any release.
+  assert.deepEqual(
+    findingsOf(
+      pins(";")
+        .replace(";;", ";")
+        .replace(
+          "ALTER",
+          "-- backfill: no release before 0.9.4 deletes a team that a pin can name\nALTER",
+        ),
+      { release: "0.9.4", before: "0.9.3" },
+    ),
+    [],
+  );
+});
+
+test("refuses what changes how the release before writes or reads a column it has", () => {
+  assert.deepEqual(whats("ALTER TABLE tasks ALTER COLUMN state SET DEFAULT 'later';"), [
+    "changes what a column holds where a release before leaves it out",
+  ]);
+  assert.deepEqual(whats("ALTER TABLE tasks ALTER COLUMN title DROP NOT NULL;"), [
+    "lets a column be empty that every release before reads as filled",
+  ]);
+  const own = "ALTER TABLE tasks ADD COLUMN pin int NOT NULL DEFAULT 1;";
+  assert.deepEqual(whats(`${own} ALTER TABLE tasks ALTER pin DROP NOT NULL;`), []);
+  assert.deepEqual(whats(`${own} ALTER TABLE tasks ALTER pin SET DEFAULT 2;`), []);
+  // A default given behind a unique index gives every row of the release before the same.
+  const bound = [
+    "gives a column a default behind a constraint or a unique index it was laid under",
+  ];
+  const later = "ALTER TABLE tasks ALTER pin SET DEFAULT 2;";
+  assert.deepEqual(
+    whats(`ALTER TABLE tasks ADD pin int; CREATE UNIQUE INDEX i ON tasks (pin); ${later}`),
+    bound,
+  );
+  assert.deepEqual(whats(`ALTER TABLE tasks ADD pin int UNIQUE; ${later}`), bound);
+  assert.deepEqual(
+    whats(`ALTER TABLE tasks ADD pin int; ALTER TABLE tasks ADD CHECK (pin < 2); ${later}`),
+    bound,
+  );
+  // What is worked out of a value may fail for one the release before writes.
+  assert.deepEqual(
+    whats("ALTER TABLE tasks ADD COLUMN n int GENERATED ALWAYS AS (body::int) STORED;"),
+    [
+      "adds a column worked out of what a release before writes, which fails its write where that fails",
+    ],
+  );
+  const works = [
+    "adds an index that works something out of what a release before writes, which fails its write where that fails",
+  ];
+  for (const key of ["(body::int)", "(cast(body as int))", "(1 / weight)", "(parsed(body))"]) {
+    assert.deepEqual(whats(`CREATE INDEX i ON tasks (${key});`), works, key);
+  }
+  for (const key of ["body", "lower(body)", "(data->>'key')", "(data->'a'::text), made_on DESC"]) {
+    assert.deepEqual(whats(`CREATE INDEX i ON tasks (${key});`), [], key);
+  }
+  assert.deepEqual(
+    whats("CREATE INDEX i ON tasks (title) WHERE state in ('open') and body is not null;"),
+    [],
+  );
+});
+
+test("passes a list as a default, whose commas part no action from the next", () => {
+  assert.deepEqual(
+    whats(
+      "ALTER TABLE tasks ADD COLUMN kinds text[] DEFAULT ARRAY['a','b']::text[] NOT NULL, ADD COLUMN pin int;",
+    ),
+    [],
+  );
+  assert.deepEqual(
+    whats("ALTER TABLE tasks ADD COLUMN kinds text[] DEFAULT ARRAY['a','b'], DROP COLUMN pin;"),
+    ["drops a column"],
+  );
+});
+
+test("refuses a constraint dropped where it may not be there, as any other", () => {
+  for (const [statement, what] of [
+    ["ALTER TABLE vessels DROP CONSTRAINT IF EXISTS vessels_old_check;", "drops a constraint"],
+    ["ALTER TABLE vessels DROP COLUMN IF EXISTS flag;", "drops a column"],
+    ["DROP INDEX IF EXISTS vessels_old_idx;", "drops what a release before may use (DROP INDEX)"],
+  ]) {
+    assert.deepEqual(whats(statement), [what], statement);
   }
 });

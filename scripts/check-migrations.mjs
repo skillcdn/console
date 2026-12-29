@@ -20,13 +20,19 @@
 // only adds. What the check cannot read, a block whose statements are built as it runs, a
 // function's body, a statement it does not know, is refused until either mark answers for it.
 //
-// What a release adds is its own: a table it makes may be changed by its later statements, and
-// a constraint over nothing but the columns it adds to an older table binds no release before,
-// which writes none of them. A unique index is such an addition where one of its columns is
-// added with no default: a row the release before writes holds nothing there.
+// What a release adds is its own: a table it makes may be changed by its later statements, and a
+// constraint over nothing but the columns it adds to an older table binds no release before,
+// which leaves each of them empty or at its default, where the row it writes so passes: a check
+// is worked out for that row (sql-conditions.mjs), and one the row fails is as a column that
+// must be filled. A unique index is such an addition where one of its columns is empty there.
+// A foreign key binds the table it points to: a release before deletes with no word of a key it
+// does not know, so the key says `on delete cascade` or `set null`, or a mark says why no
+// release before deletes such a row.
 //
 // The check reads statements, split where the migrator splits them, and not what a statement it
-// passes computes: a function called inside an INSERT or a default is not followed.
+// passes computes: a function called inside an INSERT, a default or a RAISE is not followed. Nor
+// does it know a column's type: an index over a text that can be longer than an index holds
+// fails the write of a long one, which the move of an installation tries (deploy/README.md).
 //
 // The migrations of every release up to 0.9.0 are free, in the database of a workspace and in
 // the control database alike. Which migrations a release holds is written down by the step that
@@ -38,6 +44,21 @@
 // scripts/check-migrations.test.mjs.
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import process from "node:process";
+import {
+  ANY,
+  defaultOf,
+  NAME,
+  PART,
+  partOf,
+  passes,
+  SOME,
+  spell,
+  tableOf,
+  Unreadable,
+  unspell,
+  valueOfCondition,
+  // biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
+} from "./sql-conditions.mjs";
 
 const FOLDERS = ["apps/console/migrations", "apps/console/drizzle-control"];
 const RECORD = "scripts/migrations-baseline.json";
@@ -53,23 +74,6 @@ const LEAST_WORDS = 4;
 const takes = (what) => ({ what, kind: "takes" });
 const rows = (what) => ({ what, kind: "rows" });
 const unread = (what) => ({ what, kind: "unread" });
-
-/** A name under a spelling no word of SQL has and no other name shares: what is no letter or digit is written by its number. */
-const spell = (name) =>
-  [...name]
-    .map((letter) => {
-      if (/[A-Za-z0-9]/.test(letter)) {
-        return letter;
-      }
-      return letter === "_" ? "__" : `_x${letter.codePointAt(0).toString(16)}_`;
-    })
-    .join("");
-
-/** The name a spelling stands for. */
-const unspell = (spelled) =>
-  spelled.replace(/__|_x([0-9a-f]+)_/g, (_all, number) =>
-    number === undefined ? "_" : String.fromCodePoint(Number.parseInt(number, 16)),
-  );
 
 /** Where a text between dollar marks begins at `at`, as its opening mark, or nothing. */
 function dollarMark(sql, at) {
@@ -139,7 +143,11 @@ function pieceAt(sql, at) {
     // Behind an E a backslash guards what follows, a quote among it.
     const guarded = /(?:^|[^\w$])[eE]$/.test(sql.slice(Math.max(0, at - 2), at));
     const { to, closed } = quoteEnd(sql, at, "'", guarded);
-    return { to, kept: "''", ...(closed ? {} : { open: "a text" }) };
+    // What it says is kept as a name is, under a spelling nothing in which reads as SQL.
+    const said = guarded
+      ? ""
+      : spell(sql.slice(at + 1, closed ? to - 1 : to).replaceAll("''", "'"));
+    return { to, kept: said === "" ? "''" : `'t_${said}'`, ...(closed ? {} : { open: "a text" }) };
   }
   if (sql[at] === '"') {
     const { to, closed } = quoteEnd(sql, at, '"', false);
@@ -158,9 +166,9 @@ function pieceAt(sql, at) {
 
 /**
  * The statements of a migration: each with its text, the line it begins on, the comments that
- * stand before it or in it, and the texts between dollar marks it holds. The comments and the
- * quoted texts are taken out, so that nothing in them reads as SQL; a quoted name keeps its
- * place under a spelling no word of SQL has. The file is cut first where the migrator cuts it,
+ * stand before it or in it, and the texts between dollar marks it holds. The comments are taken
+ * out, and a quoted text or name keeps its place under a spelling no word of SQL has, so that
+ * nothing in either reads as SQL. The file is cut first where the migrator cuts it,
  * at every `--> statement-breakpoint` wherever it stands, and a statement ends there or at its
  * semicolon. A comment on the line a statement ended on stands for nothing: it is no answer for
  * the next. `open` says what did not end, a comment, a text or a name, where a cut or the file
@@ -216,35 +224,24 @@ export function statementsOf(sql) {
   return statements;
 }
 
-/** A name as a statement spells it: bare or quoted, with its schema before it or without. */
-const PART = String.raw`(?:"q_\w*"|[A-Za-z_][\w$]*)`;
-const NAME = String.raw`${PART}(?:\s*\.\s*${PART})*`;
-
-/** What two spellings of one name share: a bare one is read in small letters. */
-function partOf(part) {
-  const one = part.trim();
-  return one.startsWith('"') ? one.slice(3, -1) : spell(one.toLowerCase());
-}
-
-/** A table as two spellings of it share it: its schema, `public` where none is written, and its name. */
-function tableOf(name) {
-  const parts = name.split(".").map(partOf);
-  return `${parts.at(-2) ?? "public"}.${parts.at(-1)}`;
-}
-
 /** A statement's words as they were written, for a line that says which one is meant. */
-const shown = (text) => text.replace(/"q_(\w*)"/g, (_all, spelled) => `"${unspell(spelled)}"`);
+const shown = (text) =>
+  text
+    .replace(/"q_(\w*)"/g, (_all, spelled) => `"${unspell(spelled)}"`)
+    .replace(/'t_(\w*)'/g, (_all, spelled) => `'${unspell(spelled)}'`);
 
 /** The first words of a statement, for a line that says which one is meant. */
 const headOf = (text, words = 2) =>
   shown(text.split(/\s+/).slice(0, words).join(" ")).toUpperCase();
 
 /**
- * What a release has made so far, which is its own to change: the tables it made, and the
- * columns it added to a table a release before has, each with whether a row written without it
- * holds nothing there (`empty`).
+ * What a release has made so far, which is its own to change: the tables it made, each with the
+ * columns that must be filled (`musts`), whether its rows go with those of another table
+ * (`goes`) and whether a key onto it holds them (`held`); and the columns it added to a table a
+ * release before has, each with what it holds in a row written without it (`holds`), whether it
+ * must be filled (`must`) and whether a constraint or a unique index was laid on it (`bound`).
  */
-export const nothingYet = () => ({ tables: new Set(), columns: new Map() });
+export const nothingYet = () => ({ tables: new Map(), columns: new Map() });
 
 /** What stands between the bracket at `at` and the one that closes it, and where that one ends; nothing where none closes it. */
 function groupAt(text, at) {
@@ -262,15 +259,27 @@ function groupAt(text, at) {
   return undefined;
 }
 
-/** The parts of a list, which commas part where no bracket is open. */
+/** A text without what stands between its brackets, where a word may be of a condition and not of what is defined. */
+function outside(text) {
+  let kept = "";
+  let depth = 0;
+  for (const letter of text) {
+    depth -= letter === ")" ? 1 : 0;
+    kept += depth === 0 ? letter : "";
+    depth += letter === "(" ? 1 : 0;
+  }
+  return kept;
+}
+
+/** The parts of a list, which commas part where no bracket of either kind is open. */
 function partsOf(text) {
   const parts = [];
   let depth = 0;
   let from = 0;
   for (let at = 0; at < text.length; at += 1) {
-    if (text[at] === "(") {
+    if (text[at] === "(" || text[at] === "[") {
       depth += 1;
-    } else if (text[at] === ")") {
+    } else if (text[at] === ")" || text[at] === "]") {
       depth -= 1;
     } else if (text[at] === "," && depth === 0) {
       parts.push(text.slice(from, at).trim());
@@ -281,65 +290,157 @@ function partsOf(text) {
   return parts.filter((part) => part !== "");
 }
 
-/** The words no column can be named by without quotes, which a condition is written with. */
-const WORDS = new Set(
-  "all and any array case else end false ilike in is like not null or similar some then to true when".split(
-    " ",
-  ),
-);
-/** What a condition may call and still say nothing but what its columns hold. */
-const CALLS = new Set(
-  "char_length coalesce jsonb_typeof length lower octet_length upper".split(" "),
-);
+const MUST = /\bNOT\s+NULL\b|\bPRIMARY\s+KEY\b/i;
+const OVER_OLD = takes("adds a constraint over what a release before writes");
+
+/** Thrown where a condition names what a release before writes, or what the check does not know. */
+class NamesOther extends Error {}
 
 /**
- * Whether a condition names nothing but the columns given, of the table given: then it binds
- * no release that writes none of them. A name it does not know, a function it does not know
- * and a column of another spelling each make it one that may bind.
+ * What a condition over a table a release before has takes from that release. One that names a
+ * column the release has may refuse what it writes there. One over nothing but the columns
+ * added since is worked out for the row the release writes, which leaves each of them empty or
+ * at its default: PostgreSQL refuses the row where the condition is false of it, whether the
+ * constraint is `NOT VALID` or not.
  */
-function namesOnly(condition, table, columns) {
-  // What follows two colons names a type, not a column.
-  const plain = condition.replace(new RegExp(String.raw`::\s*${PART}(?:\s*\[\s*\])*`, "g"), " ");
-  for (const found of plain.matchAll(new RegExp(String.raw`(${NAME})(\s*\()?`, "g"))) {
-    const parts = found[1].split(".").map((part) => part.trim());
-    const word =
-      parts.length === 1 && !parts[0].startsWith('"') ? parts[0].toLowerCase() : undefined;
-    if (word !== undefined && (WORDS.has(word) || (found[2] !== undefined && CALLS.has(word)))) {
-      continue;
+function takenByCondition(condition, table, columns) {
+  const bound = [];
+  const holds = (name) => {
+    const parts = name.split(".");
+    const column = columns.get(partOf(parts.at(-1)));
+    if (
+      column === undefined ||
+      (parts.length > 1 && tableOf(parts.slice(0, -1).join(".")) !== table)
+    ) {
+      throw new NamesOther(name);
     }
-    const ofTable = parts.length === 1 || tableOf(parts.slice(0, -1).join(".")) === table;
-    if (found[2] !== undefined || !ofTable || !columns.has(partOf(parts.at(-1)))) {
-      return false;
+    bound.push(column);
+    return column.holds;
+  };
+  let value;
+  try {
+    value = valueOfCondition(condition, holds);
+  } catch (error) {
+    if (error instanceof NamesOther) {
+      return [OVER_OLD];
     }
+    if (!(error instanceof Unreadable)) {
+      throw error;
+    }
+    value = ANY;
   }
-  return true;
+  for (const column of bound) {
+    column.bound = true;
+  }
+  if (passes(value)) {
+    return [];
+  }
+  return value === false
+    ? [
+        takes(
+          "adds a check that the row of a release before fails, which leaves the new column empty or at its default",
+        ),
+      ]
+    : [
+        unread(
+          "adds a check, and cannot tell that the row of a release before passes it, which leaves the new column empty or at its default",
+        ),
+      ];
 }
 
-/** Whether a constraint added to a table a release before has binds what that release writes. */
-function binds(kind, rest, table, columns) {
+/**
+ * What a foreign key takes from a release that runs beside it: a row of the table it points to
+ * can no longer be deleted while a row points there, unless the key says that the row goes too
+ * (`cascade`) or lets go (`set null`), and a release before deletes with no word of a key it
+ * does not know. `mustOf` answers whether a column of the key must be filled, `keys` are its
+ * columns. A table the release made is held to it where its own rows go with those of another.
+ * The same goes for a change of what the key points to, where that is no id.
+ */
+function takenByKey(rest, from, keys, mustOf, made) {
+  const onto = new RegExp(String.raw`\bREFERENCES\s+(${NAME})`, "i").exec(rest);
+  if (onto === null) {
+    return [unread("adds a foreign key the check cannot read")];
+  }
+  const rule = /\bON\s+DELETE\s+(CASCADE|SET\s+NULL)\b\s*(\([^)]*\))?/i.exec(rest);
+  const target = tableOf(onto[1]);
+  const own = made.tables.get(from);
+  const parent = made.tables.get(target);
+  const found = [];
+  // An id is never given anew; any other column a release before has, it may change.
+  const names = /^\s*\(([^)]*)\)/.exec(rest.slice(onto.index + onto[0].length))?.[1] ?? "id";
+  if (
+    parent === undefined &&
+    partsOf(names).some((name) => partOf(name) !== "id") &&
+    !/\bON\s+UPDATE\s+CASCADE\b/i.test(rest)
+  ) {
+    found.push(PINS);
+  }
+  if (rule === null) {
+    if (parent === undefined || parent.goes) {
+      found.push(HOLDS);
+    } else {
+      parent.held = true;
+    }
+  } else if (/^SET/i.test(rule[1])) {
+    const lets = rule[2] === undefined ? keys : partsOf(rule[2].slice(1, -1)).map(partOf);
+    if (lets.some(mustOf)) {
+      found.push(
+        unread(
+          "adds a foreign key that lets go with ON DELETE set null over a column that must be filled, which stops the delete it is there for",
+        ),
+      );
+    }
+  } else if (own !== undefined && target !== from) {
+    own.goes = true;
+    if (own.held) {
+      own.held = false;
+      found.push(HOLDS);
+    }
+  }
+  return found;
+}
+
+const PINS = unread(
+  "adds a foreign key that keeps a release before from changing what it points to: point it at an id, or say ON UPDATE cascade",
+);
+const HOLDS = unread(
+  "adds a foreign key that keeps a release before from deleting what it points to: say ON DELETE cascade or set null",
+);
+
+/** What a constraint added to a table a release before has takes from that release. */
+function takenByConstraint(kind, rest, table, made) {
+  const columns = made.columns.get(table) ?? new Map();
   const group = rest.trimStart().startsWith("(") ? groupAt(rest, rest.indexOf("(")) : undefined;
   if (group === undefined) {
-    return true;
+    return [OVER_OLD];
   }
   const after = rest.slice(group.end).trim();
   if (/^CHECK$/i.test(kind)) {
-    const plain = /^(?:(?:NOT\s+VALID|NO\s+INHERIT)\s*)*$/i.test(after);
-    return !(plain && namesOnly(group.inside, table, columns));
+    return /^(?:(?:NOT\s+VALID|NO\s+INHERIT)\s*)*$/i.test(after)
+      ? takenByCondition(group.inside, table, columns)
+      : [OVER_OLD];
   }
   const named = partsOf(group.inside);
   if (!named.every((name) => new RegExp(`^${PART}$`).test(name))) {
-    return true;
+    return [OVER_OLD];
   }
   const keys = named.map(partOf);
+  // Nothing equals nothing, and nothing points nowhere: a row with one of the columns empty is
+  // unlike every other and is asked for no parent. A release before leaves them so.
+  const free = keys.some((key) => columns.get(key)?.holds === null);
+  for (const key of keys) {
+    const column = columns.get(key);
+    if (column !== undefined) {
+      column.bound = true;
+    }
+  }
   if (/^FOREIGN/i.test(kind)) {
-    // Over columns the release adds: the release before writes none, and leaves each empty.
-    return !(/^REFERENCES\b/i.test(after) && keys.every((key) => columns.has(key)));
+    // The release before changes a column it has, in a row the later release gave a key.
+    return free && keys.every((key) => columns.has(key)) && /^REFERENCES\b/i.test(after)
+      ? takenByKey(after, table, keys, (key) => columns.get(key)?.must === true, made)
+      : [OVER_OLD];
   }
-  if (/^UNIQUE$/i.test(kind)) {
-    // Nothing equals nothing: a row with one column empty is unlike every other.
-    return !(after === "" && keys.some((key) => columns.get(key)?.empty === true));
-  }
-  return true;
+  return /^UNIQUE$/i.test(kind) && after === "" && free ? [] : [OVER_OLD];
 }
 
 /** What adding one column to a table a release before has takes from that release, written down in `made`. */
@@ -347,12 +448,21 @@ function takenByColumn(added, table, made, record) {
   const [, maybe, name, rest = ""] = added;
   // What a row is set to when its parent goes is no default of the column.
   const column = rest.replace(/\bON\s+(?:DELETE|UPDATE)\s+SET\s+(?:DEFAULT|NULL)\b/gi, " ");
-  const must = /\bNOT\s+NULL\b|\bPRIMARY\s+KEY\b/i.test(column);
-  const counted = /\bGENERATED\b/i.test(column) || /\b(?:small|big)?serial\b/i.test(column);
+  const must = MUST.test(outside(column));
+  const worked = /\bGENERATED\b.*?\bAS\s*\(/i.test(column);
+  const counted =
+    (/\bGENERATED\b/i.test(column) && !worked) || /\b(?:small|big)?serial\b/i.test(column);
   const preset = /\bDEFAULT\b(?!\s+NULL\b)/i.test(column);
   const found = [];
-  if (must && !(preset || counted)) {
+  if (must && !(preset || counted || worked)) {
     found.push(takes("adds a column that must be filled and has no default"));
+  }
+  if (worked) {
+    found.push(
+      unread(
+        "adds a column worked out of what a release before writes, which fails its write where that fails",
+      ),
+    );
   }
   const same = preset && !/\bDEFAULT\s+[\w".]+\s*\(/i.test(column);
   if (/\bUNIQUE\b|\bPRIMARY\s+KEY\b/i.test(column) && same) {
@@ -361,13 +471,26 @@ function takenByColumn(added, table, made, record) {
     );
   }
   const columns = new Map(made.columns.get(table) ?? []);
-  columns.set(partOf(name), { empty: !(preset || counted) });
+  const given = counted ? SOME : worked ? ANY : defaultOf(column);
+  const held = {
+    holds: given === ANY && must ? SOME : given,
+    must,
+    bound: /\bUNIQUE\b|\bPRIMARY\s+KEY\b|\bREFERENCES\b|\bCHECK\b/i.test(column),
+  };
+  columns.set(partOf(name), held);
   const check = /\bCHECK\s*\(/i.exec(column);
   if (check !== null) {
     const group = groupAt(column, check.index + check[0].length - 1);
-    if (group === undefined || !namesOnly(group.inside, table, columns)) {
-      found.push(takes("adds a constraint over what a release before writes"));
-    }
+    found.push(
+      ...(group === undefined ? [OVER_OLD] : takenByCondition(group.inside, table, columns)),
+    );
+  }
+  if (/\bREFERENCES\b/i.test(column)) {
+    found.push(
+      ...(held.holds === null
+        ? takenByKey(rest, table, [partOf(name)], () => must, made)
+        : [takes("adds a column that points to another table and gives every row the same")]),
+    );
   }
   // A column that may have been there is no column this release added.
   if (record && maybe === undefined) {
@@ -376,16 +499,74 @@ function takenByColumn(added, table, made, record) {
   return found;
 }
 
+/**
+ * What the keys of a table the release made take from a release before, and what the table is
+ * from then on: `parts` are the parts of its definition, a column or a constraint each.
+ */
+function takenByOwnParts(parts, table, made) {
+  const own = made.tables.get(table) ?? { musts: new Set(), goes: false, held: false };
+  const found = [];
+  for (const part of parts) {
+    const key = new RegExp(
+      String.raw`^(?:CONSTRAINT\s+${PART}\s+)?(FOREIGN|PRIMARY)\s+KEY\s*(?=\()`,
+      "i",
+    ).exec(part);
+    if (key !== null) {
+      const group = groupAt(part, key[0].length);
+      const keys = partsOf(group?.inside ?? "").map(partOf);
+      if (/^PRIMARY$/i.test(key[1])) {
+        for (const one of keys) {
+          own.musts.add(one);
+        }
+      } else {
+        const rest = part.slice(group?.end ?? part.length);
+        found.push(...takenByKey(rest, table, keys, (one) => own.musts.has(one), made));
+      }
+      continue;
+    }
+    const column = new RegExp(
+      String.raw`^(?!(?:CONSTRAINT|CHECK|UNIQUE|EXCLUDE|LIKE)\b)(${PART})\s+(.*)$`,
+      "is",
+    ).exec(part);
+    if (column === null) {
+      continue;
+    }
+    if (MUST.test(outside(column[2]))) {
+      own.musts.add(partOf(column[1]));
+    }
+    if (/\bREFERENCES\b/i.test(column[2])) {
+      found.push(
+        ...takenByKey(column[2], table, [partOf(column[1])], (one) => own.musts.has(one), made),
+      );
+    }
+  }
+  return found;
+}
+
+/** What an action on a table the release made takes: nothing but what a key of it holds elsewhere. */
+function takenByOwnAction(action, table, made) {
+  const added = /^ADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(.*)$/is.exec(action);
+  return added === null ? [] : takenByOwnParts([added[1]], table, made);
+}
+
 /** What changing one column of a table a release before has takes from that release. */
 function takenByChange(name, change, table, made) {
+  const known = made.columns.get(table)?.get(partOf(name));
   if (/^SET\s+DEFAULT\b/i.test(change)) {
-    const known = made.columns.get(table)?.get(partOf(name));
-    if (known !== undefined) {
-      known.empty = false;
+    if (known === undefined) {
+      return [unread("changes what a column holds where a release before leaves it out")];
     }
-    return [];
+    // The rows before it hold what they held, and those after it the default.
+    known.holds = ANY;
+    return known.bound
+      ? [unread("gives a column a default behind a constraint or a unique index it was laid under")]
+      : [];
   }
   if (/^DROP\s+NOT\s+NULL\b/i.test(change)) {
+    if (known === undefined) {
+      return [unread("lets a column be empty that every release before reads as filled")];
+    }
+    known.must = false;
     return [];
   }
   if (/^SET\s+NOT\s+NULL\b/i.test(change)) {
@@ -407,12 +588,10 @@ function takenByAction(action, table, made, record) {
     "is",
   ).exec(action);
   if (constraint !== null) {
-    return binds(constraint[1], constraint[2], table, made.columns.get(table) ?? new Map())
-      ? [takes("adds a constraint over what a release before writes")]
-      : [];
+    return takenByConstraint(constraint[1], constraint[2], table, made);
   }
   if (/^ADD\s+CONSTRAINT\b/i.test(action)) {
-    return [takes("adds a constraint over what a release before writes")];
+    return [OVER_OLD];
   }
   const added = new RegExp(
     String.raw`^ADD\s+(?:COLUMN\s+)?(IF\s+NOT\s+EXISTS\s+)?(${PART})(?:\s+(.*))?$`,
@@ -500,6 +679,26 @@ function takenByAlter(text) {
   return [unread(`is no statement the check knows to only add (${headOf(text)})`)];
 }
 
+/** What an index may call and fail no write by: each answers for whatever text it is given. */
+const NEVER_FAIL =
+  /^(?:char_length|character_length|coalesce|jsonb_typeof|length|lower|md5|octet_length|upper)$/i;
+
+/** Whether what an index works out may fail for a value it is given: a type made of another, a division, a function not known here. */
+function mayFail(text) {
+  const plain = text
+    .replace(/::\s*(?:text|varchar|jsonb?)\b/gi, " ")
+    .replace(/\bWITH\s*\(.*$/i, " ");
+  const calls = [...plain.matchAll(new RegExp(String.raw`(${NAME})\s*\(`, "g"))].map(
+    (found) => found[1],
+  );
+  return (
+    /::|[/%]|\bCAST\b/i.test(plain) ||
+    calls.some(
+      (name) => !NEVER_FAIL.test(name) && !/^(?:and|any|in|include|is|not|or|where)$/i.test(name),
+    )
+  );
+}
+
 /** What a `CREATE` takes: nothing where it makes what was not there, and holds no query that does. */
 function takenByCreate(text, made, record) {
   const table = new RegExp(
@@ -510,11 +709,17 @@ function takenByCreate(text, made, record) {
     if (/\b(?:INHERITS|PARTITION\s+OF)\b/i.test(text)) {
       return [unread("makes a table that is part of another")];
     }
+    const name = tableOf(table[2]);
     // A table that may have been there is no table this release made.
     if (record && table[1] === undefined) {
-      made.tables.add(tableOf(table[2]));
+      made.tables.set(name, { musts: new Set(), goes: false, held: false });
     }
-    return takenByQuery(text);
+    const parts = partsOf(
+      /^\s*\(/.test(text.slice(table[0].length))
+        ? (groupAt(text, text.indexOf("(", table[0].length))?.inside ?? "")
+        : "",
+    );
+    return [...takenByOwnParts(parts, name, made), ...takenByQuery(text)];
   }
   const index = new RegExp(
     String.raw`^CREATE\s+(UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?:(?!ON\b)${PART}\s+)?ON\s+(?:ONLY\s+)?(${NAME})\s*(?:USING\s+\w+\s*)?(?=\()`,
@@ -522,19 +727,34 @@ function takenByCreate(text, made, record) {
   ).exec(text);
   if (index !== null) {
     const on = tableOf(index[2]);
-    if (index[1] === undefined || made.tables.has(on)) {
+    if (made.tables.has(on)) {
       return [];
     }
     const columns = made.columns.get(on) ?? new Map();
     const keys = partsOf(groupAt(text, index[0].length)?.inside ?? "");
+    const failing = mayFail(text.slice(index[0].length))
+      ? [
+          unread(
+            "adds an index that works something out of what a release before writes, which fails its write where that fails",
+          ),
+        ]
+      : [];
+    if (index[1] === undefined) {
+      return failing;
+    }
     // Nothing equals nothing: a row with one of the index's columns empty is unlike every other.
     const free =
       !/\bNULLS\s+NOT\s+DISTINCT\b/i.test(text) &&
       keys.some((key) => {
         const column = new RegExp(String.raw`^(${PART})(?:\s+[\w\s]+)?$`).exec(key);
-        return column !== null && columns.get(partOf(column[1]))?.empty === true;
+        const known = column === null ? undefined : columns.get(partOf(column[1]));
+        if (known?.holds !== null) {
+          return false;
+        }
+        known.bound = true;
+        return true;
       });
-    return free ? [] : [takes("adds a unique index over what a release before writes")];
+    return free ? failing : [takes("adds a unique index over what a release before writes")];
   }
   if (/^CREATE\s+(?:MATERIALIZED\s+)?VIEW\b/i.test(text)) {
     return takenByQuery(text);
@@ -571,9 +791,11 @@ export function takenBy(text, { made = nothingYet(), bodies = [], record = true 
   ).exec(text);
   if (table !== null) {
     const on = tableOf(table[1]);
-    return made.tables.has(on)
-      ? []
-      : partsOf(table[2]).flatMap((action) => takenByAction(action, on, made, record));
+    return partsOf(table[2]).flatMap((action) =>
+      made.tables.has(on)
+        ? takenByOwnAction(action, on, made)
+        : takenByAction(action, on, made, record),
+    );
   }
   if (/^ALTER\b/i.test(text)) {
     return takenByAlter(text);
