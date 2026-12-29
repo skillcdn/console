@@ -4,6 +4,7 @@ import {
   it,
   listening,
   type Over,
+  ownClock,
   STARTED,
   sessionOf,
   sleep,
@@ -13,6 +14,8 @@ import {
 import type { DriverEvent } from "./types.js";
 
 // The runner under its product's usage limit, and what the agent's conversation holds since.
+
+ownClock();
 
 describe.concurrent("the runner", () => {
   it("waits when the agent cannot go on: a supervisor's word is tried at once, the rest after a cool-down", async ({
@@ -447,7 +450,6 @@ describe.concurrent("the runner", () => {
       ...STARTED,
       { type: "taken" },
       { type: "event", kind: "assistant", text: "On it." },
-      // Long enough for what is sent under the limit below, on a machine at work.
       usageLimit(Date.now() + 1_000),
     );
     await until("the state", () => console.beats.at(-1)?.reason === "usage_limit");
@@ -674,7 +676,6 @@ describe.concurrent("the runner", () => {
         delivered: 4,
         conversation: "c-9",
         driver: "claude",
-        // Long enough for the first heartbeat to come under it, on a machine at work.
         limited: { since, until: Date.now() + 1_000 },
       },
       before: (at) => {

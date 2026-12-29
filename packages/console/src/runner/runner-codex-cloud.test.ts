@@ -3,12 +3,14 @@ import { runnerStateOf } from "../cli/runner-files.js";
 import { createCodexCloudDriver } from "./codex-cloud.js";
 import type { DriverHost } from "./registry.js";
 import { CLOUD_REFUSALS, type CloudTurn, codexCloud } from "./testing/codex-cloud.js";
-import { type FakeConsole, it, TOKEN, until } from "./testing/runner.js";
+import { type FakeConsole, it, ownClock, TOKEN, until } from "./testing/runner.js";
 import type { Driver, DriverMessage } from "./types.js";
 
 // The runner over the `codex-cloud` driver as it ships, with a stand-in for the product's
 // command (`testing/codex-cloud.ts`): what becomes of a signal where a message is a call, and a
 // turn runs where neither the runner nor its driver reaches.
+
+ownClock();
 
 const ENVIRONMENT = "env-desk-1";
 const FILE = "0199c4d8-0000-7000-8000-0000000000a1";

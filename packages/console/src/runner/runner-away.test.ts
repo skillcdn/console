@@ -8,6 +8,7 @@ import type { RunnerState } from "./runner.js";
 import {
   type FakeConsole,
   it,
+  ownClock,
   STARTED,
   sessionOf,
   sleep,
@@ -19,6 +20,8 @@ import {
 // A runner whose product works on a machine it cannot reach (ADR-0381), and a message of which
 // nothing says whether the product took it (ADR-0384). A driver says both, and the runner reads
 // no kind and no name for either: the product here is the test's own.
+
+ownClock();
 
 const AWAY = { desk: "away" } as const;
 const FILE = "0199c4d8-0000-7000-8000-0000000000a1";

@@ -1,12 +1,10 @@
 import { describe, expect } from "vitest";
 import { discord } from "./discord.js";
 import { snowflakeAt } from "./discord-rest.js";
-import { END_AT_MOST_MS, LAST_CALLS_MS, UNDER_WAY_MS } from "./end-time.js";
 import { EXIT_SECONDS } from "./launchd.js";
 import { KEPT_BEHIND } from "./messenger-gap.js";
-import { type KeptBySource, PUSH_END_MS } from "./runner.js";
+import type { KeptBySource } from "./runner.js";
 import { SLACK_APP_TOKEN, SLACK_USER_TOKEN, slack } from "./slack.js";
-import { SOURCES_ANSWER_MS, SOURCES_END_MS } from "./sources-end.js";
 import {
   type AskedOfDiscord,
   DIRECT,
@@ -16,7 +14,15 @@ import {
   ready,
 } from "./testing/discord.js";
 import { serverOf, typed } from "./testing/discord-frames.js";
-import { type FakeConsole, it, STARTED, sessionOf, sleep, until } from "./testing/runner.js";
+import {
+  type FakeConsole,
+  it,
+  ownClock,
+  STARTED,
+  sessionOf,
+  sleep,
+  until,
+} from "./testing/runner.js";
 import { MEMBER, message, payload, TOM } from "./testing/slack.js";
 import type { WakeHost, WakeSource } from "./types.js";
 
@@ -24,23 +30,11 @@ import type { WakeHost, WakeSource } from "./types.js";
 // take it: the sources as they are and the runner as it is, between a messenger and a console of
 // the test's own. What the next runner says of it is part of it: a message that neither runner
 // says was lost, and nobody is told.
+//
+// The times are the product's own, none of them shortened: three seconds for a source with nothing
+// under way, fifteen for what they raise, eighteen in all.
+ownClock();
 
-/** The times of the product, a twentieth as long: three seconds for a source with nothing under way, fifteen in all. */
-const SHORT = 20;
-const timesBy = (short: number) => ({
-  sourcesEndMs: SOURCES_END_MS / short,
-  sourcesAnswerMs: SOURCES_ANSWER_MS / short,
-  pushEndMs: PUSH_END_MS / short,
-  underWayMs: UNDER_WAY_MS / short,
-  lastCallsMs: LAST_CALLS_MS / short,
-  endMs: END_AT_MOST_MS / short,
-});
-const TIMES = timesBy(SHORT);
-/**
- * A fifth as long, for a test a busy machine would turn: it holds that something is through in
- * time, and the three seconds the end keeps past its sources are more than such a machine loses.
- */
-const LESS_SHORT = 5;
 /** Where what each source keeps outlasts the runner. */
 const fileOf = () => {
   const file = new Map<string, KeptBySource>();
@@ -131,13 +125,9 @@ interface Messenger {
 }
 
 /** What a source asks the machine for to reach its messenger, in place of the runner's own. */
-const reaching = (
-  source: WakeSource,
-  machine: Partial<WakeHost> | ((host: WakeHost) => Partial<WakeHost>),
-): WakeSource => ({
+const reaching = (source: WakeSource, machine: Partial<WakeHost>): WakeSource => ({
   ...source,
-  run: async (host, signal) =>
-    source.run?.({ ...host, ...(typeof machine === "function" ? machine(host) : machine) }, signal),
+  run: async (host, signal) => source.run?.({ ...host, ...machine }, signal),
 });
 
 /** Slack, for an account that keeps its member's token or does not. */
@@ -166,14 +156,13 @@ const slackOf = (member: boolean, written: string[] = []): Messenger => {
     return { ok: true, messages: method === "conversations.history" ? all : [], has_more: false };
   };
   return {
-    source: reaching(slack, (host) => ({
+    source: reaching(slack, {
       secret: async (name) =>
         name === SLACK_APP_TOKEN
           ? "xapp-not-a-real-token"
           : name === SLACK_USER_TOKEN && member
             ? "xoxp-not-a-real-token"
             : undefined,
-      wait: (ms, signal) => host.wait(ms / SHORT, signal),
       fetch: async (url) => ({
         status: 200,
         headers: { get: (name) => (name === "date" ? new Date().toUTCString() : null) },
@@ -212,7 +201,7 @@ const slackOf = (member: boolean, written: string[] = []): Messenger => {
           },
         };
       },
-    })),
+    }),
     listens: () => until("the source to connect", () => send !== undefined),
     writes: async (count) => {
       for (let n = 0; n < count; n += 1) {
@@ -282,10 +271,10 @@ describe.concurrent("the end of a runner, of what its messenger brought just bef
     discord: (written: string[]) => discordOf(written),
   };
   const consoles = [
-    ["takes one message after eight seconds", 1, answersAfter(8000 / SHORT)],
-    ["takes ten, half a second each", 10, answersAfter(500 / SHORT)],
+    ["takes one message after eight seconds", 1, answersAfter(8000)],
+    ["takes ten, half a second each", 10, answersAfter(500)],
     // The last of them is answered at the very end of the fifteen seconds, or just past it.
-    ["takes thirty, half a second each", 30, answersAfter(500 / SHORT)],
+    ["takes thirty, half a second each", 30, answersAfter(500)],
     ["never answers", 1, answersAfter(undefined)],
     ["takes what it is told and never says so", 3, saysNothing],
   ] as const;
@@ -301,7 +290,6 @@ describe.concurrent("the end of a runner, of what its messenger brought just bef
     const first = setup({
       sources: [messenger.source],
       kept,
-      ...TIMES,
       before: slow,
     });
     await messenger.listens();
@@ -310,7 +298,7 @@ describe.concurrent("the end of a runner, of what its messenger brought just bef
     await first.done;
     const once = toldBy(first.console);
     const again = messengers[name](written);
-    const second = setup({ sources: [again.source], kept, ...TIMES });
+    const second = setup({ sources: [again.source], kept });
     await again.listens();
     // Where it went without an answer the runner says so, and of how many.
     const line = /the runner ended before the console took (1 wake|(?!1 )\d+ wakes) of the/;
@@ -346,8 +334,7 @@ describe.concurrent("the end of a runner, of what its messenger brought just bef
       const { console, runner, done, log } = setup({
         sources: [messenger.source],
         kept,
-        ...timesBy(LESS_SHORT),
-        before: answersAfter(ms / LESS_SHORT),
+        before: answersAfter(ms),
       });
       await messenger.listens();
       await messenger.writes(count);
@@ -368,7 +355,6 @@ describe.concurrent("the end of a runner, of what its messenger brought just bef
     const first = setup({
       sources: [messenger.source],
       kept,
-      ...TIMES,
       before: answersAfter(undefined),
     });
     await messenger.listens();
@@ -380,7 +366,7 @@ describe.concurrent("the end of a runner, of what its messenger brought just bef
     );
     expect(behind("slack")).toBe(true);
     const again = slackOf(false, written);
-    const second = setup({ sources: [again.source], kept, ...TIMES });
+    const second = setup({ sources: [again.source], kept });
     await again.listens();
     await until("the source to be through with it", () => !behind("slack"));
     expect(second.console.raised).toEqual([]);
@@ -410,7 +396,6 @@ describe.concurrent("the end of a runner, of what its messenger brought just bef
       const first = setup({
         sources: [messenger.source],
         kept,
-        ...timesBy(LESS_SHORT),
         before: (console) => {
           calls = slowed(console);
         },
@@ -423,15 +408,15 @@ describe.concurrent("the end of a runner, of what its messenger brought just bef
         session.emit(...STARTED, { type: "taken" });
         await until("it to be at work", () => first.saved.at(-1)?.delivered === 1);
       }
-      calls?.from(ms === undefined ? undefined : ms / LESS_SHORT);
+      calls?.from(ms);
       await until("a call to be under way", () => (calls?.underWay() ?? 0) > 0);
       await messenger.writes(3);
       const from = Date.now();
       first.runner.stop();
       await first.done;
-      // It takes fifteen seconds, those of the wakes: room for a busy machine, up to a little
-      // past the twenty it is given. A runner that waited for all of it took 22.6 at the least.
-      expect(Date.now() - from).toBeLessThan((EXIT_SECONDS * 1100) / LESS_SHORT);
+      // Fifteen seconds, those of the wakes, and at the most eighteen, of the twenty it is
+      // given. A runner that waited for all of it took 22.6 at the least.
+      expect(Date.now() - from).toBeLessThan(EXIT_SECONDS * 1000);
       const [without = "", wakes = "", last] = first.log.slice(-3);
       if (ms === undefined) {
         expect(without).toMatch(
@@ -445,7 +430,7 @@ describe.concurrent("the end of a runner, of what its messenger brought just bef
       expect(behind("slack")).toBe(true);
       // Nothing is lost by it: the next run reads the messenger back.
       const again = slackOf(true, written);
-      const second = setup({ sources: [again.source], kept, ...TIMES });
+      const second = setup({ sources: [again.source], kept });
       await again.listens();
       await until("what lay behind to be let go of", () => !behind("slack"));
       const told = new Set([...toldBy(first.console).read, ...toldBy(second.console).read]);
@@ -480,7 +465,6 @@ describe.concurrent("the end of a runner, of what its messenger brought just bef
   }) => {
     const read: string[] = [];
     const at = setup({
-      ...TIMES,
       before: ({ client }) => {
         client.readSignalFile = async (_number, id) => {
           read.push(id);
@@ -505,7 +489,6 @@ describe.concurrent("the end of a runner, of what its messenger brought just bef
   it("begins no source again where it gives up waiting for its own loop", async ({ setup }) => {
     let begun = 0;
     const at = setup({
-      ...TIMES,
       sources: [
         {
           name: "slack",
@@ -540,7 +523,6 @@ describe.concurrent("the end of a runner, of what its messenger brought just bef
     const at = setup({
       sources: [messenger.source],
       kept,
-      ...TIMES,
       before: (console) => {
         calls = slowed(console);
       },

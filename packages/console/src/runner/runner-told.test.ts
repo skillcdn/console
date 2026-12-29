@@ -11,6 +11,7 @@ import {
   type Made,
   MIRA,
   type Over,
+  ownClock,
   sleep,
   until,
 } from "./testing/runner.js";
@@ -19,6 +20,8 @@ import {
 // a conversation, whatever ended the turn that held it, the session or the runner; and none is
 // left undone in silence. Over the `codex-cloud` driver as it ships and its stand-in, whose words
 // of a limit, of a sign-in that ran out and of a failure are invented.
+
+ownClock();
 
 const ENVIRONMENT = "env-desk-1";
 const LIMIT = "You've hit your usage limit. Try again later.";
@@ -501,7 +504,7 @@ describe.concurrent("the model of a conversation begun elsewhere", () => {
 });
 
 // The two promises over runs nobody wrote: what the product does and what people do is drawn
-// from a seed, so that a run that fails can be played again, as near as the machine's pace lets it.
+// from a seed, so that a run that fails can be played again.
 
 /** Numbers from 0 to 1 that a seed decides. */
 function drawn(seed: number): () => number {
@@ -521,6 +524,21 @@ const namedIn = (text: string): Set<number> =>
       Array.from({ length: Number(to ?? from) - Number(from) + 1 }, (_, at) => Number(from) + at),
     ),
   );
+
+/** The same, with the wakes that one of the same key stands for, which says how many it is. */
+const heldIn = (text: string, signals: readonly Partial<RestSignal>[]): Set<number> => {
+  const held = namedIn(text);
+  for (const [, last, times] of text.matchAll(/#(\d+) · wake · [^\]\n]* · (\d+) times\]/g)) {
+    const { key } = signals[Number(last) - 1] ?? {};
+    const before = signals.flatMap((one, at) =>
+      one.key === key && at + 1 < Number(last) ? [at + 1] : [],
+    );
+    for (const number of before.slice(1 - Number(times))) {
+      held.add(number);
+    }
+  }
+  return held;
+};
 
 async function played(seed: number, setup: (over: Over) => Made) {
   // What people do, and what the product does, each in an order of its own.
@@ -723,7 +741,8 @@ async function played(seed: number, setup: (over: Over) => Made) {
   return { world, signals, records, leftBy, resets, turns, left };
 }
 
-// Ten runs at a time, and nothing beside them: they fill the loop that every other test here waits by.
+// Ten runs at a time, each on the one clock of the file: what a seed draws comes at the same
+// moments every time, so that a run that goes wrong goes wrong again.
 describe("what the agent was told, in runs drawn from a seed", () => {
   for (let first = 1; first <= 40; first += 10) {
     it(`loses nothing, and says nothing whole twice in one conversation: seeds ${first} to ${first + 9}`, async ({
@@ -771,7 +790,9 @@ describe("what the agent was told, in runs drawn from a seed", () => {
             if (
               !said.has(number) &&
               !run.leftBy.has(number) &&
-              !run.turns().some((turn) => turn.ended === "well" && namedIn(turn.text).has(number))
+              !run
+                .turns()
+                .some((turn) => turn.ended === "well" && heldIn(turn.text, run.signals).has(number))
             ) {
               wrong.push(`seed ${seed}: #${number} left undone in silence`);
             }
@@ -784,7 +805,6 @@ describe("what the agent was told, in runs drawn from a seed", () => {
         }),
       );
       expect(wrong).toEqual([]);
-      // A second or two each on a machine at rest: the bound is for one that is not.
-    }, 60_000);
+    });
   }
 });

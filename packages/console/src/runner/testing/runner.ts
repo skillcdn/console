@@ -1,4 +1,4 @@
-import { it as base, expect } from "vitest";
+import { afterAll, it as base, beforeAll, expect, vi } from "vitest";
 import { ApiError } from "../../client.js";
 import { runnerLine } from "../../components/runner-line.js";
 import { KOREAN } from "../../i18n/index.js";
@@ -63,6 +63,23 @@ export async function until(what: string, predicate: () => boolean, ms = 10_000)
     }
     await sleep(5);
   }
+}
+
+/**
+ * Gives the tests of a file one clock of their own in place of the machine's: it stands while there
+ * is something to do, and leaps to the next timer where there is nothing. How long something lasts
+ * is then what the runner waits by itself, to the millisecond, on a machine however slow, and a
+ * wait of minutes takes none. For tests that start no process and read no file: the clock runs on
+ * while either is waited for.
+ */
+export function ownClock(): void {
+  beforeAll(() => {
+    vi.useFakeTimers();
+    vi.setTimerTickMode("nextTimerAsync");
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+  });
 }
 
 /**

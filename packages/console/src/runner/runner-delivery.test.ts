@@ -1,8 +1,19 @@
 import { describe, expect } from "vitest";
-import { type FakeConsole, it, MIRA, STARTED, sessionOf, sleep, until } from "./testing/runner.js";
+import {
+  type FakeConsole,
+  it,
+  MIRA,
+  ownClock,
+  STARTED,
+  sessionOf,
+  sleep,
+  until,
+} from "./testing/runner.js";
 
 // The runner and what it hands over: what counts as delivered, what is said again, and when an
 // account's own reset is taken.
+
+ownClock();
 
 describe.concurrent("the runner", () => {
   it("writes a message handed over in a turn on the record when the product takes it, and not before", async ({
