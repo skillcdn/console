@@ -501,6 +501,8 @@ export class PluginSqlService {
     const db = drizzleOf(this.options.database);
     const schema = sqlNameOf(key);
     // What a table brings with it, a type of its rows, a sequence of its own, goes with the table.
+    // What a range brings, the functions that make one, is the server's own whoever made the range:
+    // given to the role, it would be in the way of dropping what the role owns, at a purge.
     const { rows } = await db.execute<{ one: string }>(sql`
       select 'table ' || format('%I.%I', n.nspname, c.relname) as one
       from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -514,6 +516,10 @@ export class PluginSqlService {
       select 'routine ' || p.oid::regprocedure::text
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = ${schema} and pg_get_userbyid(p.proowner) = current_user
+        and not exists (
+          select 1 from pg_depend d
+          where d.classid = 'pg_proc'::regclass and d.objid = p.oid
+            and d.refclassid = 'pg_type'::regclass and d.deptype = 'i')
       union all
       select 'type ' || format('%I.%I', n.nspname, t.typname)
       from pg_type t join pg_namespace n on n.oid = t.typnamespace

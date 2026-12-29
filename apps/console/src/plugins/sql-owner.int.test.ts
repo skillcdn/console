@@ -50,6 +50,13 @@ function urlOf(base: string, database: string | undefined, role: string): string
   return url.href;
 }
 
+/** The same database, signed in as the server's superuser. */
+const urlOfAdmin = (url: string): string => {
+  const at = new URL(adminUrl);
+  at.pathname = new URL(url).pathname;
+  return at.href;
+};
+
 function serviceOf(
   connectionString: string,
   lines?: Record<string, unknown>[],
@@ -63,7 +70,7 @@ function serviceOf(
       lines === undefined
         ? silent
         : pino(
-            { level: "warn" },
+            { level: "info" },
             {
               write: (line: string) => void lines.push(JSON.parse(line) as Record<string, unknown>),
             },
@@ -252,6 +259,111 @@ describe("where the console's database user does not own the schema public", () 
     await service.purge(key);
     expect(await made()).toEqual({ schemas: 0, roles: 0 });
   });
+});
+
+describe("where the database was restored without its owners, as a workspace's copy is", () => {
+  /** What a plugin's migrations make in its schema, a thing of each kind, and work in it. */
+  const MADE = [
+    "create type mood as enum ('calm', 'busy')",
+    'create domain "Short" as text check (length(value) < 80)',
+    "create type pair as (a int, b text)",
+    "create type span as range (subtype = int4)",
+    'create table things (id serial primary key, name "Short", feels mood)',
+    "create table parts (id int generated always as identity, month int) partition by list (month)",
+    "create table parts_1 partition of parts for values in (1)",
+    "create sequence tickets",
+    "create view calm as select id, name from things where feels = 'calm'",
+    "create materialized view counted as select count(*) as n from things",
+    "create function whoami() returns text language sql security definer as 'select current_user::text'",
+    "create procedure note(said text) language sql as 'insert into things (name, feels) values (said, ''calm'')'",
+    "create function joined(text, text) returns text language sql immutable as 'select $1 || $2'",
+    "create aggregate joined_all (text) (sfunc = joined, stype = text, initcond = '')",
+    "insert into things (name, feels) values ('kept', 'calm')",
+  ];
+
+  it.each([
+    ["owns its database and is no superuser", () => urlOf(adminUrl, ownedName, owner)],
+    ["is the server's superuser", () => shared.connectionString],
+  ])(
+    "gives a plugin's schema and all that is in it back to its role, where the console's user %s",
+    async (called, address) => {
+      const url = address();
+      await migrateDatabase(url);
+      const key = `own${run}`;
+      const role = `plugin_${key}`;
+      const lines: Record<string, unknown>[] = [];
+      const { service } = serviceOf(url, lines);
+      await service.provision(key);
+      const within = new Client({ connectionString: url });
+      const server = new Client({ connectionString: urlOfAdmin(url) });
+      await within.connect();
+      await server.connect();
+      try {
+        await server.query(`set role "${role}"; set search_path = "${role}"`);
+        for (const statement of MADE) {
+          await server.query(statement);
+        }
+        await server.query("reset role; reset search_path");
+        const owners = async () =>
+          (
+            await server.query<{ owner: string; things: number }>(
+              `select pg_get_userbyid(o.owner) as owner, count(*)::int as things from (
+                 select relowner as owner from pg_class where relnamespace = $1::regnamespace and relkind in ('r', 'p', 'v', 'm', 'S')
+                 union all select typowner from pg_type where typnamespace = $1::regnamespace and typtype <> 'm'
+                 union all select proowner from pg_proc p where pronamespace = $1::regnamespace and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'i')
+               ) o group by 1 order by 1`,
+              [role],
+            )
+          ).rows;
+        const before = await owners();
+        expect(before, called).toEqual([{ owner: role, things: expect.any(Number) }]);
+
+        // As a restore with no owner leaves it: all of it the console's user's, and no role yet.
+        const consoleUser = (await within.query<{ me: string }>("select current_user as me"))
+          .rows[0]?.me;
+        await server.query(`reassign owned by "${role}" to "${consoleUser}"`);
+        await server.query(`drop owned by "${role}"`);
+        await server.query(`drop role "${role}"`);
+        expect((await owners()).map((one) => one.owner)).toEqual([consoleUser]);
+
+        const { service: after } = serviceOf(url, lines);
+        await after.provision(key);
+        expect(await owners(), called).toEqual(before);
+        const asked = async (text: string) => (await after.query(key, text, [])).rows;
+        await asked("insert into things (name, feels) values ('new', 'busy')");
+        await asked("call note('noted')");
+        expect(await asked("select id, name from things order by id")).toEqual([
+          { id: 1, name: "kept" },
+          { id: 2, name: "new" },
+          { id: 3, name: "noted" },
+        ]);
+        expect(await asked("select nextval('tickets')::int as n")).toEqual([{ n: 1 }]);
+        expect(await asked("select name from calm order by 1")).toEqual([
+          { name: "kept" },
+          { name: "noted" },
+        ]);
+        await asked("alter table things add column later int");
+        // What runs as its owner runs as the plugin, and not as the console.
+        expect(await asked("select whoami() as me")).toEqual([{ me: role }]);
+        // The console's user could become the role while it gave them back, and no longer.
+        const { rows: held } = await server.query(
+          "select bool_or(m.set_option) as may from pg_auth_members m join pg_roles r on r.oid = m.roleid join pg_roles u on u.oid = m.member where r.rolname = $1 and u.rolname = $2",
+          [role, consoleUser],
+        );
+        expect(held).toEqual([{ may: false }]);
+        // Once, and not at every start.
+        const told = () =>
+          lines.filter((line) => String(line.msg).startsWith("what was in the plugin's schema"));
+        expect(told()).toMatchObject([{ plugin: key }]);
+        await after.provision(key);
+        expect(told()).toHaveLength(1);
+        await after.purge(key);
+      } finally {
+        await within.end();
+        await server.end();
+      }
+    },
+  );
 });
 
 describe("where the database refuses the statement that gives a plugin's role its password", () => {
