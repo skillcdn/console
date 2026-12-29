@@ -12,7 +12,9 @@ import {
 } from "@skillcdn/console/api";
 import { beforeAll, describe, expect, it } from "vitest";
 import * as z from "zod";
+import { formDeclaredBy } from "./http/form.js";
 import { declaredBy } from "./http/query.js";
+import { eventsDeclaredBy } from "./http/stream.js";
 import { apiOf, errorOf, fromPages } from "./testing/api.js";
 import { pluginsOn } from "./testing/plugin-console.js";
 import { VAULT_PLUGIN_DIR } from "./testing/plugins.js";
@@ -107,28 +109,41 @@ const pathOf = (path: string) =>
     .replace(`${REST_ROUTES.plugins}/:key`, pluginPath("vault"))
     .replace(/:\w+(?:\{[^}]*\})?/g, "none");
 
+/** How often each module of the API's (`src/http`) uses what a pattern finds, those that do. */
+const usesOf = async (pattern: RegExp): Promise<Record<string, number>> => {
+  const folder = fileURLToPath(new URL("./http/", import.meta.url));
+  const uses: Record<string, number> = {};
+  for (const name of (await readdir(folder, { recursive: true })).sort()) {
+    if (name.endsWith(".ts") && !name.endsWith(".test.ts")) {
+      const found = [...(await readFile(`${folder}${name}`, "utf8")).matchAll(pattern)].length;
+      if (found > 0) {
+        uses[name] = found;
+      }
+    }
+  }
+  return uses;
+};
+
 describe("the surface of the API", () => {
   it("reads of a query what the route declares, and nothing beside it", async () => {
     // Read with the names a route declares (`http/query.ts`), which the record prints; a schema
     // the route did not declare is refused when it is read. What reads one past that: signing
     // in, with where to lead back to and what a provider sends a person back with, in both of
     // its places; and a plugin's own endpoint, which is handed the query whole.
-    const folder = fileURLToPath(new URL("./http/", import.meta.url));
-    const past: Record<string, number> = {};
-    for (const name of (await readdir(folder, { recursive: true })).sort()) {
-      if (name.endsWith(".ts") && !name.endsWith(".test.ts")) {
-        const text = await readFile(`${folder}${name}`, "utf8");
-        const reads = [...text.matchAll(/\.req\.quer(?:y|ies)\(|searchParams/g)].length;
-        if (reads > 0) {
-          past[name] = reads;
-        }
-      }
-    }
-    expect(past).toEqual({
+    expect(await usesOf(/\.req\.quer(?:y|ies)\(|searchParams/g)).toEqual({
       "auth.ts": 4,
       "directory-rest.ts": 1,
       "plugins-rest.ts": 1,
       "query.ts": 1,
+    });
+  });
+
+  it("reads the parts of a form and tells the events of a stream as the route declares them", async () => {
+    // By the names a route declares (`http/form.ts`, `http/stream.ts`), which the record prints:
+    // what reads a form or writes a stream past those two is in no record.
+    expect(await usesOf(/\.formData\(|\.parseBody\(/g)).toEqual({ "form.ts": 1 });
+    expect(await usesOf(/\bstreamSSE\(|\.writeSSE\(|text\/event-stream/g)).toEqual({
+      "stream.ts": 2,
     });
   });
 
@@ -153,6 +168,15 @@ describe("the surface of the API", () => {
           parameters.add(line);
         }
       }
+      for (const [part, how] of Object.entries(formDeclaredBy(handler) ?? {})) {
+        parameters.add(`${route} form`);
+        parameters.add(
+          `${route} form.${part}${{ needed: " (required)", may: "", several: "[]" }[how]}`,
+        );
+      }
+      for (const event of eventsDeclaredBy(handler) ?? []) {
+        parameters.add(`${route} tells ${event}`);
+      }
     }
     // Where a provider sends a person back to, which an operator registered there.
     for (const provider of PROVIDER_KEYS) {
@@ -172,8 +196,10 @@ describe("the surface of the API", () => {
         "registers at the provider people sign in with, as the app registers them (src/http):",
         "each by its method and its path, a segment that stands for a name behind a colon, and",
         "what it reads of its query behind a question mark, with the words and the bounds of",
-        "each. What a route takes as a body and what it answers is held by the snapshot of the",
-        "schemas (scripts/rest-schemas.snapshot.json), and is not written here a second time.",
+        "each. The parts a route reads of a form stand under `form`, one that comes any number",
+        "of times with [], and the events a stream tells behind `tells`. What a route takes as",
+        "JSON and what it answers is held by the snapshot of the schemas",
+        "(scripts/rest-schemas.snapshot.json), and is not written here a second time.",
       ],
       [...routes, ...parameters].sort(),
     );

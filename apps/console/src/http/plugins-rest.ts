@@ -64,6 +64,7 @@ import type { Clock } from "../ports/clock.js";
 import { statusOf } from "../refusals.js";
 import { errorBody } from "./app.js";
 import { type Access, administratorRequired, foreignOrigin, signInRequired } from "./auth.js";
+import { takesForm } from "./form.js";
 import type { PictureCache } from "./pictures.js";
 import { type Issue, type Problem, problemOf } from "./problem.js";
 import { askedOf, takes } from "./query.js";
@@ -134,6 +135,9 @@ const PLUGIN = `${REST_ROUTES.plugins}/:key`;
 /** Whether a request names JSON itself among the types it takes; one that takes anything names none. */
 const takesJson = (accept: string | undefined): boolean =>
   (accept ?? "").split(",").some((type) => /^\s*application\/json\s*(?:;|$)/i.test(type));
+
+/** A file uploaded for a plugin's command. */
+const UPLOAD_FORM = takesForm({ file: "needed" });
 
 const eventsQuery = z.object({
   limit: z.coerce.number().int().min(1).max(EVENTS_PAGE_LIMIT).default(EVENTS_PAGE_LIMIT),
@@ -729,7 +733,7 @@ export function registerPluginsRest(
       c.json(errorBody("request.too_large", `The file is over ${MAX_FILE_BYTES} bytes.`), 413),
   });
 
-  app.post(`${PLUGIN}/files`, fileTooLarge, async (c) => {
+  app.post(`${PLUGIN}/files`, UPLOAD_FORM.declared, fileTooLarge, async (c) => {
     if (!access.presentsToken(c) && !access.fromOwnPages(c)) {
       return foreignOrigin(c);
     }
@@ -741,10 +745,8 @@ export function registerPluginsRest(
     if (key === undefined) {
       return notFound(c);
     }
-    let form: FormData;
-    try {
-      form = await c.req.formData();
-    } catch {
+    const form = await UPLOAD_FORM.read(c);
+    if (form === undefined) {
       return invalid(c, "The request body is not a form with a file in it.");
     }
     const part = form.get("file");

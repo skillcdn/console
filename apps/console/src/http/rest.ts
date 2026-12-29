@@ -140,7 +140,6 @@ import {
 } from "@skillcdn/core";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { streamSSE } from "hono/streaming";
 import * as z from "zod";
 import { type Connections, connectCommandOf, sameAddress } from "../auth/connect.js";
 import {
@@ -338,6 +337,7 @@ import {
   sessionRequired,
   signInRequired,
 } from "./auth.js";
+import { type SentForm, takesForm } from "./form.js";
 import { filenameParameters, imageTypeOf } from "./kept-pictures.js";
 import type { LiveFeed } from "./live-feed.js";
 import type { PictureCache } from "./pictures.js";
@@ -376,6 +376,7 @@ import {
   restVersion,
   restVersionSummary,
 } from "./rest-shapes.js";
+import { tells } from "./stream.js";
 import { restWorkspace } from "./workspace.js";
 
 /** What a read of the pack is asked with: a path from the repository's root, bounded, and where to go on. */
@@ -483,6 +484,14 @@ const ICON_EXTENSIONS: Readonly<Record<ProjectIconType, string>> = {
   "image/webp": "webp",
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A file handed in: of a run, of a document, a project's icon. */
+const FILE_FORM = takesForm({ file: "needed", label: "may" });
+/** A comment or a decision with files in it, where its JSON would carry none. */
+const COMMENT_FORM = takesForm({ body: "needed", file: "several" });
+const DECISION_FORM = takesForm({ decision: "needed", file: "several" });
+/** What a window is told of what changed (`live-feed.ts`). */
+const CHANGES_STREAM = tells("hello", "changed", "beat", "end");
 /** Whether a request carries a form, with files in it, rather than JSON. */
 const isForm = (c: Context<AppEnv>): boolean =>
   (c.req.header("content-type") ?? "").toLowerCase().startsWith("multipart/form-data");
@@ -978,7 +987,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     throw error;
   };
 
-  /** A file as the parts of a form: the part `file` with its name and type, and a `label`; or the refusal. */
+  /** A file as the parts of a form (`FILE_FORM`): the part `file` with its name and type, and a `label`; or the refusal. */
   const filePartOf = async (
     c: Context<AppEnv>,
   ): Promise<
@@ -990,10 +999,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       }
     | Response
   > => {
-    let form: FormData;
-    try {
-      form = await c.req.formData();
-    } catch {
+    const form = await FILE_FORM.read(c);
+    if (form === undefined) {
       return invalid(c, "The request body is not a form with a file in it.");
     }
     const part = form.get("file");
@@ -1038,7 +1045,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
    */
   const filePartsOf = (
     c: Context<AppEnv>,
-    form: FormData,
+    form: SentForm<"file">,
     limit: number,
     what: "comment" | "decision",
   ): readonly FilePart[] | Response => {
@@ -1082,10 +1089,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   const commentPartsOf = async (
     c: Context<AppEnv>,
   ): Promise<{ readonly body: string; readonly files: readonly FilePart[] } | Response> => {
-    let form: FormData;
-    try {
-      form = await c.req.formData();
-    } catch {
+    const form = await COMMENT_FORM.read(c);
+    if (form === undefined) {
       return invalid(c, "The request body is not a form.");
     }
     const bodyPart = form.get("body");
@@ -1111,10 +1116,8 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   ): Promise<
     { readonly input: RestDecisionInput; readonly files: readonly FilePart[] } | Response
   > => {
-    let form: FormData;
-    try {
-      form = await c.req.formData();
-    } catch {
+    const form = await DECISION_FORM.read(c);
+    if (form === undefined) {
       return invalid(c, "The request body is not a form.");
     }
     const part = form.get("decision");
@@ -2525,7 +2528,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   // The names of what changed, as it changes (ADR-0316): a window holds one stream while it is
   // looked at, and reads again what it shows of what is named. What is told is decided for its
   // person at the moment it is told, and the stream ends with what let it in.
-  app.get(REST_ROUTES.changes, takes(changesQuery), async (c) => {
+  app.get(REST_ROUTES.changes, takes(changesQuery), CHANGES_STREAM.declared, async (c) => {
     const query = askedOf(c, changesQuery);
     if (!query.success) {
       return invalid(c, problemOf(query.error?.issues));
@@ -2544,15 +2547,13 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
     if (opened === undefined) {
       return feedUnsettled(c);
     }
-    // A proxy that buffers would hold the names back; this header asks it not to.
-    c.header("x-accel-buffering", "no");
-    return streamSSE(
+    return CHANGES_STREAM.open(
       c,
       async (stream) => {
         stream.onAbort(() => opened.end());
         for await (const message of opened.messages()) {
           const data = message.event === "hello" ? { ...message.data, version } : message.data;
-          await stream.writeSSE({ event: message.event, data: JSON.stringify(data) });
+          await stream.tell({ event: message.event, data: JSON.stringify(data) });
         }
       },
       async (error) => {
@@ -3037,7 +3038,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
 
   // The project's own image for its mark: set and taken away by an owner; read by whoever may
   // see the project.
-  app.post(`${PROJECT}/icon`, iconFormTooLarge, async (c) => {
+  app.post(`${PROJECT}/icon`, FILE_FORM.declared, iconFormTooLarge, async (c) => {
     const found = await owning(c);
     if (found instanceof Response) {
       return found;
@@ -3531,7 +3532,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   // A word in the discussion, with the files put in it: as JSON, the body alone; as a form,
   // the part `body` and the parts `file`, whose bytes go to the blob store under their hash
   // once the whole form has been read and found good. One request, one comment, one event.
-  app.post(`${PROJECT}/tasks/:id/comments`, commentTooLarge, async (c) => {
+  app.post(`${PROJECT}/tasks/:id/comments`, COMMENT_FORM.declared, commentTooLarge, async (c) => {
     const found = await changing(c);
     if (found instanceof Response) {
       return found;
@@ -3614,7 +3615,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
 
   // A decision as JSON, or, with the files put on it (ADR-0055), as one form: one request, one
   // decision, one event, and no byte kept before the whole form was found good.
-  app.post(`${PROJECT}/decisions`, decisionTooLarge, async (c) => {
+  app.post(`${PROJECT}/decisions`, DECISION_FORM.declared, decisionTooLarge, async (c) => {
     const found = await changing(c);
     if (found instanceof Response) {
       return found;
@@ -3956,7 +3957,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
   // A file handed in, as the parts of a form: the bytes go to the blob store under their hash,
   // the rest to the run. The run is looked at before the bytes are kept, so that a file sent to
   // another's run or to one that is over costs nothing, and again under the lock.
-  app.post(`${PROJECT}/runs/:id/files`, formTooLarge, async (c) => {
+  app.post(`${PROJECT}/runs/:id/files`, FILE_FORM.declared, formTooLarge, async (c) => {
     const found = await changing(c);
     if (found instanceof Response) {
       return found;
@@ -5149,7 +5150,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
 
   // A file attached to a page, as the parts of a form: the bytes go to the blob store under
   // their hash, the rest to the page. The page is looked at before the bytes are kept.
-  app.post(`${PROJECT}/docs/:path/files`, formTooLarge, async (c) => {
+  app.post(`${PROJECT}/docs/:path/files`, FILE_FORM.declared, formTooLarge, async (c) => {
     const found = await changing(c);
     if (found instanceof Response) {
       return found;

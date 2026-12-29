@@ -40,7 +40,6 @@ import {
 import { redactorOf } from "@skillcdn/console/runner";
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { streamSSE } from "hono/streaming";
 import * as z from "zod";
 import { signalsReadFrom } from "../auth/policy.js";
 import type { Secrets } from "../auth/secrets.js";
@@ -101,6 +100,7 @@ import { createAgentGuards } from "./agent-guards.js";
 import { reportWithheld } from "./agent-report.js";
 import { errorBody } from "./app.js";
 import { type Access, type AccessCaller, foreignOrigin, signInRequired } from "./auth.js";
+import { type SentForm, takesForm } from "./form.js";
 import {
   downloadResponse,
   type KeptPictureType,
@@ -114,6 +114,7 @@ import { askedOf, takes } from "./query.js";
 import { type Quotas, tooManyStreams } from "./quotas.js";
 import type { AppEnv } from "./request-context.js";
 import { restPerson } from "./rest-shapes.js";
+import { tells } from "./stream.js";
 
 export interface AgentRunnerRestDependencies {
   readonly database: Database;
@@ -160,6 +161,10 @@ const signalsQuery = z.object({
   before: z.coerce.number().int().min(1).max(MAX_NUMBER).optional(),
   limit: z.coerce.number().int().min(1).max(MAX_SIGNALS_PAGE_LIMIT).default(SIGNALS_PAGE_LIMIT),
 });
+/** What a runner is told as it listens: a signal, and what a session of its own reported (ADR-0383). */
+const SIGNAL_STREAM = tells("signal", "report");
+/** A signal with files on it: what its JSON would say, and the files. */
+const SIGNAL_FORM = takesForm({ signal: "needed", file: "several" });
 const signalStreamQuery = z.object({
   after: z.coerce.number().int().min(0).max(MAX_NUMBER).default(0),
 });
@@ -398,7 +403,7 @@ export function registerAgentRunnerRest(
   });
 
   // The runner's stream of signals, from the number after `after` on, in order.
-  app.get(`${OWN}/signals/stream`, takes(signalStreamQuery), async (c) => {
+  app.get(`${OWN}/signals/stream`, takes(signalStreamQuery), SIGNAL_STREAM.declared, async (c) => {
     const caller = await running(c);
     if (caller instanceof Response) {
       return caller;
@@ -426,8 +431,7 @@ export function registerAgentRunnerRest(
         return false;
       }
     };
-    c.header("x-accel-buffering", "no");
-    return streamSSE(
+    return SIGNAL_STREAM.open(
       c,
       async (stream) => {
         let open = true;
@@ -446,7 +450,7 @@ export function registerAgentRunnerRest(
             const signals = await listSignalsAfter(database, accountId, cursor, STREAM_PAGE);
             for (const signal of signals) {
               cursor = signal.number;
-              await stream.writeSSE({
+              await stream.tell({
                 id: String(signal.number),
                 event: "signal",
                 data: JSON.stringify(restSignal(signal)),
@@ -457,7 +461,7 @@ export function registerAgentRunnerRest(
             // command that knows no report passes it over.
             const reports = await reportsToSend(database, accountId, REPORTS_PAGE);
             for (const report of reports) {
-              await stream.writeSSE({ event: "report", data: report.text });
+              await stream.tell({ event: "report", data: report.text });
             }
             // Said to be sent where the stream still stood once they were written: a write to
             // one that broke fails without a word, and its reports are the next stream's. One
@@ -476,7 +480,7 @@ export function registerAgentRunnerRest(
             }
             const how = await wakes.wait(accountId, mark);
             if (how === "timeout" && open) {
-              await stream.write(": ping\n\n");
+              await stream.beat();
             }
           }
         } finally {
@@ -879,7 +883,7 @@ export function registerAgentRunnerRest(
    */
   const filesOf = async (
     c: Context<AppEnv>,
-    form: FormData,
+    form: SentForm<"file">,
   ): Promise<
     | {
         readonly name: string;
@@ -948,86 +952,98 @@ export function registerAgentRunnerRest(
   // effort, a wake. In their own name, on the account's record. As JSON, or as a form where a
   // tell or an interruption carries files: the part `signal` with what the JSON would say,
   // and a part `file` for each file.
-  app.post(`${REST_ROUTES.agents}/:handle/signals`, formTooLarge, async (c) => {
-    const found = await supervising(c, true);
-    if (found instanceof Response) {
-      return found;
-    }
-    let json: unknown;
-    let form: FormData | undefined;
-    try {
-      if ((c.req.header("content-type") ?? "").toLowerCase().startsWith("multipart/form-data")) {
-        form = await c.req.formData();
-        const part = form.get("signal");
-        json = typeof part === "string" && part.length <= MAX_BODY_BYTES ? JSON.parse(part) : null;
-      } else {
-        const raw = await c.req.text();
-        if (raw.length > MAX_BODY_BYTES) {
-          return c.json(errorBody("request.too_large", "The request body is too large."), 413);
+  app.post(
+    `${REST_ROUTES.agents}/:handle/signals`,
+    SIGNAL_FORM.declared,
+    formTooLarge,
+    async (c) => {
+      const found = await supervising(c, true);
+      if (found instanceof Response) {
+        return found;
+      }
+      let json: unknown;
+      let form: SentForm<"signal" | "file"> | undefined;
+      try {
+        if ((c.req.header("content-type") ?? "").toLowerCase().startsWith("multipart/form-data")) {
+          form = await SIGNAL_FORM.read(c);
+          if (form === undefined) {
+            return invalid(c, "The request body is not readable.");
+          }
+          const part = form.get("signal");
+          json =
+            typeof part === "string" && part.length <= MAX_BODY_BYTES ? JSON.parse(part) : null;
+        } else {
+          const raw = await c.req.text();
+          if (raw.length > MAX_BODY_BYTES) {
+            return c.json(errorBody("request.too_large", "The request body is too large."), 413);
+          }
+          json = JSON.parse(raw);
         }
-        json = JSON.parse(raw);
+      } catch {
+        return invalid(c, "The request body is not readable.");
       }
-    } catch {
-      return invalid(c, "The request body is not readable.");
-    }
-    const parsed = restSignalInputSchema.safeParse(json);
-    if (!parsed.success) {
-      return invalid(c, problemOf(parsed.error.issues));
-    }
-    const input = parsed.data;
-    const carries = form !== undefined && form.getAll("file").length > 0;
-    if (carries && input.kind !== "tell" && input.kind !== "interrupt") {
-      return invalid(c, "file: files go with a tell or an interrupt.");
-    }
-    if (input.kind === "set" && input.set !== undefined) {
-      // A model or an effort is one of those the runner last offered, where it offered any.
-      const offers = (await findRunner(database, found.agent.id))?.offers;
-      const unknown = (chosen: string | null | undefined, offered: string[] | undefined) =>
-        typeof chosen === "string" &&
-        offered !== undefined &&
-        offered.length > 0 &&
-        !offered.includes(chosen);
-      if (unknown(input.set.model, offers?.models) || unknown(input.set.effort, offers?.efforts)) {
-        return c.json(
-          errorBody(
-            "signal.not_offered",
-            "The model or the effort is none of those the agent's product offers.",
-          ),
-          400,
-        );
+      const parsed = restSignalInputSchema.safeParse(json);
+      if (!parsed.success) {
+        return invalid(c, problemOf(parsed.error.issues));
       }
-    }
-    const files = form === undefined || !carries ? [] : await filesOf(c, form);
-    if (files instanceof Response) {
-      return files;
-    }
-    const signal = await sendSignal(database, {
-      account: found.agent,
-      kind: input.kind,
-      by: actorOf(found.caller),
-      source: "person",
-      key: undefined,
-      text: (input.text ?? "").trim(),
-      names: [],
-      set: input.kind === "set" ? input.set : undefined,
-      waits: input.waits,
-      files,
-      now: clock.now(),
-    });
-    // In this process at once; in the others through the database's own channel.
-    wakes.nudge(found.agent.id);
-    logger.info(
-      {
-        person: found.caller.person.id,
-        agent: found.agent.id,
-        signal: signal.number,
-        kind: signal.kind,
-        requestId: c.get("requestId"),
-      },
-      "a signal was sent",
-    );
-    return c.json(restSignal(signal), 201);
-  });
+      const input = parsed.data;
+      const carries = form !== undefined && form.getAll("file").length > 0;
+      if (carries && input.kind !== "tell" && input.kind !== "interrupt") {
+        return invalid(c, "file: files go with a tell or an interrupt.");
+      }
+      if (input.kind === "set" && input.set !== undefined) {
+        // A model or an effort is one of those the runner last offered, where it offered any.
+        const offers = (await findRunner(database, found.agent.id))?.offers;
+        const unknown = (chosen: string | null | undefined, offered: string[] | undefined) =>
+          typeof chosen === "string" &&
+          offered !== undefined &&
+          offered.length > 0 &&
+          !offered.includes(chosen);
+        if (
+          unknown(input.set.model, offers?.models) ||
+          unknown(input.set.effort, offers?.efforts)
+        ) {
+          return c.json(
+            errorBody(
+              "signal.not_offered",
+              "The model or the effort is none of those the agent's product offers.",
+            ),
+            400,
+          );
+        }
+      }
+      const files = form === undefined || !carries ? [] : await filesOf(c, form);
+      if (files instanceof Response) {
+        return files;
+      }
+      const signal = await sendSignal(database, {
+        account: found.agent,
+        kind: input.kind,
+        by: actorOf(found.caller),
+        source: "person",
+        key: undefined,
+        text: (input.text ?? "").trim(),
+        names: [],
+        set: input.kind === "set" ? input.set : undefined,
+        waits: input.waits,
+        files,
+        now: clock.now(),
+      });
+      // In this process at once; in the others through the database's own channel.
+      wakes.nudge(found.agent.id);
+      logger.info(
+        {
+          person: found.caller.person.id,
+          agent: found.agent.id,
+          signal: signal.number,
+          kind: signal.kind,
+          requestId: c.get("requestId"),
+        },
+        "a signal was sent",
+      );
+      return c.json(restSignal(signal), 201);
+    },
+  );
 
   /**
    * A file sent with a signal of an account, as its bytes: a picture shown in place, any other

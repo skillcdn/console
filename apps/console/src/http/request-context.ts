@@ -4,6 +4,7 @@ import type { AccessRefusal } from "../auth/membership.js";
 import type { Logger } from "../logger.js";
 import { acceptRequestId, type ClientAddressResolver } from "./client-address.js";
 import { type ClientPlace, type PlaceHeaders, readPlace } from "./client-place.js";
+import type { FormParts } from "./form.js";
 
 export interface AppEnv {
   Variables: {
@@ -19,6 +20,10 @@ export interface AppEnv {
     refusal: AccessRefusal | undefined;
     /** What the route declares it reads of the query (`query.ts`); nothing where it reads none. */
     takes: ZodObject | undefined;
+    /** The parts the route declares it reads of a form (`form.ts`); nothing where it takes none. */
+    form: FormParts | undefined;
+    /** The events the route declares its stream tells (`stream.ts`); nothing where it opens none. */
+    tells: readonly string[] | undefined;
   };
 }
 

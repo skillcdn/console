@@ -31,7 +31,6 @@ import {
 } from "@skillcdn/console/api";
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { streamSSE } from "hono/streaming";
 import * as z from "zod";
 import {
   administers,
@@ -69,6 +68,7 @@ import { type RefusalCode, statusOf } from "../refusals.js";
 import { createAgentGuards } from "./agent-guards.js";
 import { errorBody } from "./app.js";
 import type { Access } from "./auth.js";
+import { takesForm } from "./form.js";
 import { imageTypeOf, type KeptPictureType, pictureResponse } from "./kept-pictures.js";
 import type { LiveFeed } from "./live-feed.js";
 import { previewAsked, previewQuery, previewResponse, readOnce } from "./preview-response.js";
@@ -77,6 +77,7 @@ import { askedOf, takes } from "./query.js";
 import { type Quotas, tooManyStreams } from "./quotas.js";
 import type { AppEnv } from "./request-context.js";
 import { restPerson } from "./rest-shapes.js";
+import { tells } from "./stream.js";
 
 export interface AgentTranscriptRestDependencies {
   readonly database: Database;
@@ -112,6 +113,10 @@ const turnsQuery = z.object({
 /** From after which event a session is read; the number of one, or 0 for its beginning. */
 const after = z.coerce.number().int().min(0).max(MAX_NUMBER).default(0);
 const transcriptStreamQuery = z.object({ after });
+/** What a reader of a session is told as it goes on: an event, and the session once it is over. */
+const SESSION_STREAM = tells("event", "end");
+/** A picture of a session. */
+const PICTURE_FORM = takesForm({ file: "needed" });
 const transcriptQuery = z.object({
   after,
   limit: z.coerce
@@ -385,65 +390,68 @@ export function registerAgentTranscriptRest(
 
   // A picture of the session, as the part of a form: kept on the month's shelf, and answered
   // with the id an event names it by.
-  app.post(`${OWN}/:id/files`, tooLarge(MAX_FILE_BYTES + MAX_BODY_BYTES), async (c) => {
-    const caller = await running(c);
-    if (caller instanceof Response) {
-      return caller;
-    }
-    const id = c.req.param("id");
-    if (!UUID.test(id)) {
-      return noSuchSession(c);
-    }
-    let form: FormData;
-    try {
-      form = await c.req.formData();
-    } catch {
-      return invalid(c, "The request body is not a form with a file in it.");
-    }
-    const part = form.get("file");
-    if (!(part instanceof File)) {
-      return invalid(c, "file: the form needs a part called file.");
-    }
-    const type = part.type.split(";")[0]?.trim().toLowerCase() ?? "";
-    const parsed = restFileInputSchema.safeParse({ name: part.name, contentType: type });
-    if (!parsed.success || parsed.data === undefined) {
-      return invalid(c, problemOf(parsed.success ? [] : parsed.error.issues));
-    }
-    if (!PICTURE_TYPES.has(type)) {
-      return invalid(c, `file: a picture, one of ${TRANSCRIPT_PICTURE_TYPES.join(", ")}.`);
-    }
-    if (part.size === 0) {
-      return invalid(c, "file: the file is empty.");
-    }
-    if (part.size > MAX_FILE_BYTES) {
-      return c.json(errorBody("request.too_large", "The file is too large."), 413);
-    }
-    const bytes = new Uint8Array(await part.arrayBuffer());
-    // What it is is read off its bytes: a picture said to be one kind and being another is none.
-    if (imageTypeOf(bytes) !== type) {
-      return invalid(c, "file: the bytes are not a picture of the kind it is said to be.");
-    }
-    try {
-      const kept = await addTranscriptFile(database, blobs, {
-        account: caller.person,
-        sessionId: id,
-        name: parsed.data.name,
-        contentType: type,
-        // Kept without what is written beside its image, as a picture handed in to the board
-        // is: the agent was handed its pixels, never what a camera wrote beside them
-        // (ADR-0278). One that cannot be read to its end is refused, and its event goes
-        // without it.
-        picture: () => keptBytesOf(bytes),
-        now: clock.now(),
-      });
-      return c.json(restFile(kept), 201);
-    } catch (error) {
-      if (error instanceof UnreadablePictureError) {
-        return c.json(errorBody(error.code, error.message), statusOf(error.code));
+  app.post(
+    `${OWN}/:id/files`,
+    PICTURE_FORM.declared,
+    tooLarge(MAX_FILE_BYTES + MAX_BODY_BYTES),
+    async (c) => {
+      const caller = await running(c);
+      if (caller instanceof Response) {
+        return caller;
       }
-      return failure(c, error);
-    }
-  });
+      const id = c.req.param("id");
+      if (!UUID.test(id)) {
+        return noSuchSession(c);
+      }
+      const form = await PICTURE_FORM.read(c);
+      if (form === undefined) {
+        return invalid(c, "The request body is not a form with a file in it.");
+      }
+      const part = form.get("file");
+      if (!(part instanceof File)) {
+        return invalid(c, "file: the form needs a part called file.");
+      }
+      const type = part.type.split(";")[0]?.trim().toLowerCase() ?? "";
+      const parsed = restFileInputSchema.safeParse({ name: part.name, contentType: type });
+      if (!parsed.success || parsed.data === undefined) {
+        return invalid(c, problemOf(parsed.success ? [] : parsed.error.issues));
+      }
+      if (!PICTURE_TYPES.has(type)) {
+        return invalid(c, `file: a picture, one of ${TRANSCRIPT_PICTURE_TYPES.join(", ")}.`);
+      }
+      if (part.size === 0) {
+        return invalid(c, "file: the file is empty.");
+      }
+      if (part.size > MAX_FILE_BYTES) {
+        return c.json(errorBody("request.too_large", "The file is too large."), 413);
+      }
+      const bytes = new Uint8Array(await part.arrayBuffer());
+      // What it is is read off its bytes: a picture said to be one kind and being another is none.
+      if (imageTypeOf(bytes) !== type) {
+        return invalid(c, "file: the bytes are not a picture of the kind it is said to be.");
+      }
+      try {
+        const kept = await addTranscriptFile(database, blobs, {
+          account: caller.person,
+          sessionId: id,
+          name: parsed.data.name,
+          contentType: type,
+          // Kept without what is written beside its image, as a picture handed in to the board
+          // is: the agent was handed its pixels, never what a camera wrote beside them
+          // (ADR-0278). One that cannot be read to its end is refused, and its event goes
+          // without it.
+          picture: () => keptBytesOf(bytes),
+          now: clock.now(),
+        });
+        return c.json(restFile(kept), 201);
+      } catch (error) {
+        if (error instanceof UnreadablePictureError) {
+          return c.json(errorBody(error.code, error.message), statusOf(error.code));
+        }
+        return failure(c, error);
+      }
+    },
+  );
 
   // The runner ends a session, and says how. Ended already, it stays as it ended.
   app.post(`${OWN}/:id/end`, tooLarge(MAX_BODY_BYTES), async (c) => {
@@ -648,105 +656,109 @@ export function registerAgentTranscriptRest(
 
   // The same as they happen: each `event` with an event as its data and its number as its id,
   // and an `end` with the session once it is over and everything of it was sent.
-  app.get(`${THEIRS}/:id/events/stream`, takes(transcriptStreamQuery), async (c) => {
-    const found = await sessionOf(c);
-    if (found instanceof Response) {
-      return found;
-    }
-    const query = askedOf(c, transcriptStreamQuery);
-    if (!query.success) {
-      return invalid(c, "after: the number of an event, or 0.");
-    }
-    const asked = query.data.after;
-    const lastSeen = wholeOf(c.req.header("last-event-id"), 0);
-    // From after what is older than the reader reads (ADR-0230): what is appended later is new.
-    const { upTo } = await readingOf(found.session, found.reader, clock.now());
-    let cursor = Math.max(lastSeen !== undefined && lastSeen > asked ? lastSeen : asked, upTo);
-    const { agentId, reader, readerId } = found;
-    const sessionId = found.session.id;
-    // Counted with the streams the reader holds, as a stream of the feed is.
-    const refused = tooManyStreams(c, feed, quotas, readerId);
-    if (refused !== undefined) {
-      return refused;
-    }
-    const release = feed.hold(readerId);
-    // Read while the handler runs: asked of the request after it, the path names no account.
-    const handle = c.req.param("handle");
-    /** Whether whoever opened the stream may still read the session: asked before every look, since a stream outlives the request that opened it. */
-    const stillReads = async (): Promise<boolean> => {
-      try {
-        const again = await reading(c, handle);
-        return (
-          !(again instanceof Response) &&
-          again.agent.id === agentId &&
-          again.caller.person.id === readerId
-        );
-      } catch {
-        return false;
+  app.get(
+    `${THEIRS}/:id/events/stream`,
+    takes(transcriptStreamQuery),
+    SESSION_STREAM.declared,
+    async (c) => {
+      const found = await sessionOf(c);
+      if (found instanceof Response) {
+        return found;
       }
-    };
-    c.header("x-accel-buffering", "no");
-    return streamSSE(
-      c,
-      async (stream) => {
-        let open = true;
-        stream.onAbort(() => {
-          open = false;
-          release();
-          wakes.nudge(sessionId);
-        });
+      const query = askedOf(c, transcriptStreamQuery);
+      if (!query.success) {
+        return invalid(c, "after: the number of an event, or 0.");
+      }
+      const asked = query.data.after;
+      const lastSeen = wholeOf(c.req.header("last-event-id"), 0);
+      // From after what is older than the reader reads (ADR-0230): what is appended later is new.
+      const { upTo } = await readingOf(found.session, found.reader, clock.now());
+      let cursor = Math.max(lastSeen !== undefined && lastSeen > asked ? lastSeen : asked, upTo);
+      const { agentId, reader, readerId } = found;
+      const sessionId = found.session.id;
+      // Counted with the streams the reader holds, as a stream of the feed is.
+      const refused = tooManyStreams(c, feed, quotas, readerId);
+      if (refused !== undefined) {
+        return refused;
+      }
+      const release = feed.hold(readerId);
+      // Read while the handler runs: asked of the request after it, the path names no account.
+      const handle = c.req.param("handle");
+      /** Whether whoever opened the stream may still read the session: asked before every look, since a stream outlives the request that opened it. */
+      const stillReads = async (): Promise<boolean> => {
         try {
-          while (open && !wakes.closed) {
-            // Taken before the look, so that what is appended while looking wakes the wait after it.
-            const mark = wakes.mark;
-            if (!(await stillReads())) {
-              break;
-            }
-            // The session first: one that is over had all its events before it ended.
-            const session = await findSession(database, agentId, sessionId);
-            if (session === undefined) {
-              break;
-            }
-            const page = await listSessionEvents(database, session, cursor, STREAM_PAGE);
-            for (const event of page.items) {
-              cursor = event.n;
-              await stream.writeSSE({
-                id: String(event.n),
-                event: "event",
-                data: JSON.stringify(restTranscriptEvent(event)),
-              });
-            }
-            if (page.more) {
-              continue;
-            }
-            if (session.endedAt !== undefined) {
-              await stream.writeSSE({
-                event: "end",
-                data: JSON.stringify(
-                  restAgentSession(
-                    session,
-                    await attachedMonths(database),
-                    await readingOf(session, reader, clock.now()),
-                  ),
-                ),
-              });
-              break;
-            }
-            const how = await wakes.wait(sessionId, mark);
-            if (how === "timeout" && open) {
-              await stream.write(": ping\n\n");
-            }
-          }
-        } finally {
-          release();
+          const again = await reading(c, handle);
+          return (
+            !(again instanceof Response) &&
+            again.agent.id === agentId &&
+            again.caller.person.id === readerId
+          );
+        } catch {
+          return false;
         }
-      },
-      async (error) => {
-        release();
-        logger.warn({ err: error, requestId: c.get("requestId") }, "a transcript stream failed");
-      },
-    );
-  });
+      };
+      return SESSION_STREAM.open(
+        c,
+        async (stream) => {
+          let open = true;
+          stream.onAbort(() => {
+            open = false;
+            release();
+            wakes.nudge(sessionId);
+          });
+          try {
+            while (open && !wakes.closed) {
+              // Taken before the look, so that what is appended while looking wakes the wait after it.
+              const mark = wakes.mark;
+              if (!(await stillReads())) {
+                break;
+              }
+              // The session first: one that is over had all its events before it ended.
+              const session = await findSession(database, agentId, sessionId);
+              if (session === undefined) {
+                break;
+              }
+              const page = await listSessionEvents(database, session, cursor, STREAM_PAGE);
+              for (const event of page.items) {
+                cursor = event.n;
+                await stream.tell({
+                  id: String(event.n),
+                  event: "event",
+                  data: JSON.stringify(restTranscriptEvent(event)),
+                });
+              }
+              if (page.more) {
+                continue;
+              }
+              if (session.endedAt !== undefined) {
+                await stream.tell({
+                  event: "end",
+                  data: JSON.stringify(
+                    restAgentSession(
+                      session,
+                      await attachedMonths(database),
+                      await readingOf(session, reader, clock.now()),
+                    ),
+                  ),
+                });
+                break;
+              }
+              const how = await wakes.wait(sessionId, mark);
+              if (how === "timeout" && open) {
+                await stream.beat();
+              }
+            }
+          } finally {
+            release();
+          }
+        },
+        async (error) => {
+          release();
+          logger.warn({ err: error, requestId: c.get("requestId") }, "a transcript stream failed");
+        },
+      );
+    },
+  );
 
   // The whole text of one event, where its row keeps the beginning alone.
   app.get(`${THEIRS}/:id/events/:n/text`, async (c) => {

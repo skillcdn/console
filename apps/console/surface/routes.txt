@@ -2,8 +2,10 @@
 # registers at the provider people sign in with, as the app registers them (src/http):
 # each by its method and its path, a segment that stands for a name behind a colon, and
 # what it reads of its query behind a question mark, with the words and the bounds of
-# each. What a route takes as a body and what it answers is held by the snapshot of the
-# schemas (scripts/rest-schemas.snapshot.json), and is not written here a second time.
+# each. The parts a route reads of a form stand under `form`, one that comes any number
+# of times with [], and the events a stream tells behind `tells`. What a route takes as
+# JSON and what it answers is held by the snapshot of the schemas
+# (scripts/rest-schemas.snapshot.json), and is not written here a second time.
 
 ANY /api/v1/plugins/:key/x/:name
 ANY /api/v1/plugins/:key/x/:name/*
@@ -63,6 +65,8 @@ GET /api/v1/agents/:handle/sessions/:id/events/stream
 GET /api/v1/agents/:handle/sessions/:id/events/stream ?after
 GET /api/v1/agents/:handle/sessions/:id/events/stream ?after at least 0
 GET /api/v1/agents/:handle/sessions/:id/events/stream ?after at most 2147483647
+GET /api/v1/agents/:handle/sessions/:id/events/stream tells end
+GET /api/v1/agents/:handle/sessions/:id/events/stream tells event
 GET /api/v1/agents/:handle/sessions/:id/files/:file
 GET /api/v1/agents/:handle/sessions/:id/files/:file ?preview
 GET /api/v1/agents/:handle/sessions/:id/files/:file ?preview = "1024"
@@ -112,6 +116,8 @@ GET /api/v1/agents/me/signals/stream
 GET /api/v1/agents/me/signals/stream ?after
 GET /api/v1/agents/me/signals/stream ?after at least 0
 GET /api/v1/agents/me/signals/stream ?after at most 2147483647
+GET /api/v1/agents/me/signals/stream tells report
+GET /api/v1/agents/me/signals/stream tells signal
 GET /api/v1/agents/me/wakes
 GET /api/v1/agents/proposals
 GET /api/v1/agents/proposals ?count
@@ -125,6 +131,10 @@ GET /api/v1/changes
 GET /api/v1/changes ?away
 GET /api/v1/changes ?away at least 0
 GET /api/v1/changes ?away at most 31622400
+GET /api/v1/changes tells beat
+GET /api/v1/changes tells changed
+GET /api/v1/changes tells end
+GET /api/v1/changes tells hello
 GET /api/v1/connect/:code
 GET /api/v1/decisions
 GET /api/v1/decisions ?limit
@@ -701,6 +711,9 @@ POST /api/v1/agents/:handle/secret-approvals
 POST /api/v1/agents/:handle/secret-offers
 POST /api/v1/agents/:handle/sessions/:id/events/:n/seal
 POST /api/v1/agents/:handle/signals
+POST /api/v1/agents/:handle/signals form
+POST /api/v1/agents/:handle/signals form.file[]
+POST /api/v1/agents/:handle/signals form.signal (required)
 POST /api/v1/agents/me/listens
 POST /api/v1/agents/me/reports
 POST /api/v1/agents/me/reset
@@ -709,6 +722,8 @@ POST /api/v1/agents/me/sessions
 POST /api/v1/agents/me/sessions/:id/end
 POST /api/v1/agents/me/sessions/:id/events
 POST /api/v1/agents/me/sessions/:id/files
+POST /api/v1/agents/me/sessions/:id/files form
+POST /api/v1/agents/me/sessions/:id/files form.file (required)
 POST /api/v1/agents/me/settings/moved
 POST /api/v1/agents/me/signals
 POST /api/v1/agents/me/wakes
@@ -729,6 +744,8 @@ POST /api/v1/plugins/:key/commands/:name
 POST /api/v1/plugins/:key/disable
 POST /api/v1/plugins/:key/enable
 POST /api/v1/plugins/:key/files
+POST /api/v1/plugins/:key/files form
+POST /api/v1/plugins/:key/files form.file (required)
 POST /api/v1/plugins/:key/grants
 POST /api/v1/plugins/:key/invoke
 POST /api/v1/plugins/:key/notices/:notice/close
@@ -736,12 +753,21 @@ POST /api/v1/plugins/:key/purge
 POST /api/v1/projects
 POST /api/v1/projects/:key/archive
 POST /api/v1/projects/:key/decisions
+POST /api/v1/projects/:key/decisions form
+POST /api/v1/projects/:key/decisions form.decision (required)
+POST /api/v1/projects/:key/decisions form.file[]
 POST /api/v1/projects/:key/decisions/:id/answer
 POST /api/v1/projects/:key/docs/:path/archive
 POST /api/v1/projects/:key/docs/:path/files
+POST /api/v1/projects/:key/docs/:path/files form
+POST /api/v1/projects/:key/docs/:path/files form.file (required)
+POST /api/v1/projects/:key/docs/:path/files form.label
 POST /api/v1/projects/:key/docs/:path/restore
 POST /api/v1/projects/:key/goals
 POST /api/v1/projects/:key/icon
+POST /api/v1/projects/:key/icon form
+POST /api/v1/projects/:key/icon form.file (required)
+POST /api/v1/projects/:key/icon form.label
 POST /api/v1/projects/:key/members
 POST /api/v1/projects/:key/pack-token/connect
 POST /api/v1/projects/:key/pack-token/connect/claim
@@ -750,10 +776,16 @@ POST /api/v1/projects/:key/runs
 POST /api/v1/projects/:key/runs/:id/artifacts
 POST /api/v1/projects/:key/runs/:id/end
 POST /api/v1/projects/:key/runs/:id/files
+POST /api/v1/projects/:key/runs/:id/files form
+POST /api/v1/projects/:key/runs/:id/files form.file (required)
+POST /api/v1/projects/:key/runs/:id/files form.label
 POST /api/v1/projects/:key/runs/:id/reports
 POST /api/v1/projects/:key/tasks
 POST /api/v1/projects/:key/tasks/:id/archive
 POST /api/v1/projects/:key/tasks/:id/comments
+POST /api/v1/projects/:key/tasks/:id/comments form
+POST /api/v1/projects/:key/tasks/:id/comments form.body (required)
+POST /api/v1/projects/:key/tasks/:id/comments form.file[]
 POST /api/v1/projects/:key/tasks/:id/restore
 POST /api/v1/projects/:key/tasks/:id/verdict
 POST /api/v1/projects/:key/tasks/archive

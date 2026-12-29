@@ -144,7 +144,7 @@ Two things come sooner than that.
 - **The names** a program, an agent account, a plugin and an operator go by are written down, one a line, in `surface/` of the workspace that declares them.
   `packages/console/surface/` holds the commands with their forms, options and exit codes, the keys of each answer of `--json` the command puts together, the variables the command and the runner read, an agent account's settings and the keys of `runner.json`, with the modules and the skills;
   and of a plugin the manifest, the capabilities, the parts of its server module with the keys within each, the members of `ctx`, what its frame asks over the bridge and the messages each way with their members, and the refusals, with every name the entry points for `/api` and `/plugin` export.
-  `apps/console/surface/` holds the routes of the API with what each reads of its query, the refusals each with its status, where a provider sends a person back to,
+  `apps/console/surface/` holds the routes of the API with what each reads of its query, the parts it reads of a form and the events its stream tells, the refusals each with its status, where a provider sends a person back to,
   and of the image the roles with their words, the exit codes, the variables and the settings it starts with.
   Beside a key stand the kind of its value, the words it takes and its bounds, where a schema or a type says them.
   A test prints each from what the code declares and fails where the two differ; `pnpm surface:write` writes the records again.
