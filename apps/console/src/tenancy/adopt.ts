@@ -50,13 +50,8 @@ import {
 } from "../db/control/workspaces.js";
 import { latestMigration, migrateDatabase } from "../db/migrate.js";
 import { personAdministers } from "../db/queries/admins.js";
-import {
-  boardName,
-  filesKeptElsewhere,
-  type KeptFile,
-  listEverybody,
-  pluginsEnabled,
-} from "../db/queries/adoption.js";
+import { boardName, listEverybody, pluginsEnabled } from "../db/queries/adoption.js";
+import { filesKeptElsewhere, type KeptFile } from "../db/queries/kept-files.js";
 import { resealAll } from "../db/queries/reseal.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
@@ -111,6 +106,8 @@ export interface AdoptedWorkspace {
   readonly files: string | undefined;
   /** How many of its sealed values the operator knows to open under no secret there is any longer. */
   readonly unopened: number | undefined;
+  /** How many of the files looked for were lost before, where any were. */
+  readonly missing: number | undefined;
 }
 
 export type AdoptionStep =
@@ -146,6 +143,8 @@ class Stopped extends Error {}
 
 /** How many files of each place are looked for in the bucket before anything is changed. */
 const FILES_LOOKED_FOR = 5;
+/** How many of them the bucket is asked for at once. */
+const FILES_ASKED_AT_ONCE = 10;
 
 /**
  * Where the console's database stands: its former owner's, with what is in it theirs still
@@ -659,26 +658,55 @@ async function lookAtBoard(
       { ...bucket, keyPrefix: prefix },
       { logger, userAgent: `${APP_NAME}/${APP_VERSION}` },
     );
-    const there = await Promise.all(kept.map((file) => holds(store, file)));
-    const missing = there.filter((one) => !one).length;
-    if (missing > 0 && missing === kept.length) {
-      throw new Stopped(
-        `the console's files are not in the bucket ${bucket.bucket} under ${shown(prefix)}: none of the ${kept.length} looked for is. Say where they are with --files, as its S3_KEY_PREFIX had it`,
-      );
-    }
-    if (missing > 0) {
-      notes.push(
-        `${missing} of the ${kept.length} files looked for are not in the bucket under ${shown(prefix)}: a file copied there under its own key is found from then on`,
-      );
-    }
+    // Answered for as it began, where it is gone on with.
+    await holdFiles(kept, store, {
+      where: `${bucket.bucket} under ${shown(prefix)}`,
+      known: row === undefined ? (asked.missing ?? 0) : undefined,
+      notes,
+    });
     return { name, blobPrefix, notes };
   } finally {
     await database.close();
   }
 }
 
-const holds = (store: ReturnType<typeof createBucketStore>, file: KeptFile): Promise<boolean> =>
-  store.holds(file.sha256, file.month === undefined ? undefined : { transcript: file.month });
+/**
+ * Refuses where a file the console names is not where it will be looked for, by what each is: one
+ * that is found nowhere after an adoption is lost to the workspace without a word. How many were
+ * lost before is said by whoever runs it, and is not asked again where a run goes on.
+ */
+async function holdFiles(
+  kept: readonly KeptFile[],
+  store: ReturnType<typeof createBucketStore>,
+  at: { readonly where: string; readonly known: number | undefined; readonly notes: string[] },
+): Promise<void> {
+  const missing: KeptFile[] = [];
+  for (let from = 0; from < kept.length; from += FILES_ASKED_AT_ONCE) {
+    const some = kept.slice(from, from + FILES_ASKED_AT_ONCE);
+    const there = await Promise.all(
+      some.map((file) =>
+        store.holds(file.sha256, file.month === undefined ? undefined : { transcript: file.month }),
+      ),
+    );
+    missing.push(...some.filter((_, index) => there[index] !== true));
+  }
+  if (at.known !== undefined && missing.length !== at.known) {
+    if (missing.length === 0) {
+      throw new Stopped(
+        `every one of the ${counted(kept.length, "file")} looked for is in the bucket ${at.where}: run the words again without --missing`,
+      );
+    }
+    const kinds = Map.groupBy(missing, (file) => file.what);
+    throw new Stopped(
+      `${missing.length} of the ${counted(kept.length, "file")} looked for ${missing.length === 1 ? "is" : "are"} not in the bucket ${at.where}: ${[...kinds].map(([what, files]) => `${what} (${files.length})`).join(", ")}. Say where the console's files are with --files, as its S3_KEY_PREFIX had it. Where these were lost before, say so with --missing ${missing.length}, and they stay so`,
+    );
+  }
+  if (missing.length > 0) {
+    at.notes.push(
+      `${missing.length} of the ${counted(kept.length, "file")} looked for ${missing.length === 1 ? "is" : "are"} not in the bucket ${at.where}: one copied there under its own key is found from then on`,
+    );
+  }
+}
 
 /** A prefix in the bucket as it is said: none is said so. */
 const shown = (prefix: string): string => (prefix === "" ? "no prefix" : prefix);

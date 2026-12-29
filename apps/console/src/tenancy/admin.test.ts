@@ -170,10 +170,14 @@ describe("the words after admin, where a deployment holds several workspaces", (
       name: undefined,
       files: undefined,
       unopened: undefined,
+      missing: undefined,
     });
     const files = ["workspace", "adopt", "--host", "console.acme.example", "acme", "--files"];
     expect(
-      workspaceStep([...files, "boards/acme", "--name", " Acme ", "--unopened", "3"], PATTERN),
+      workspaceStep(
+        [...files, "boards/acme", "--name", " Acme ", "--unopened", "3", "--missing", "2"],
+        PATTERN,
+      ),
     ).toEqual({
       step: "adopt",
       slug: "acme",
@@ -181,6 +185,7 @@ describe("the words after admin, where a deployment holds several workspaces", (
       name: "Acme",
       files: "boards/acme/",
       unopened: 3,
+      missing: 2,
     });
     // The top of the bucket, said on purpose.
     expect(workspaceStep([...files, ""], PATTERN)).toMatchObject({ files: "" });
@@ -223,6 +228,9 @@ describe("the words after admin, where a deployment holds several workspaces", (
     for (const count of ["0", "-1", "all", "1.5", ""]) {
       expect(workspaceStep([...adopt, "--unopened", count], PATTERN), count).toEqual({
         usage: "--unopened takes how many sealed values were lost before, a number",
+      });
+      expect(workspaceStep([...adopt, "--missing", count], PATTERN), count).toEqual({
+        usage: "--missing takes how many files were lost before, a number",
       });
     }
   });

@@ -156,6 +156,7 @@ Then go on with that database: the console stays stopped from its backup on, or 
    One is usual: nobody but the server's first user may hand a database to another role, and the words then say the statement that user runs, and the one that takes it back at the end.
    `admin workspace check` names what was lent until it is taken back.
    With files in a bucket, the deployment uses the same one, and `--files` says the console's `S3_KEY_PREFIX` where it is not the deployment's own.
+   The newest files of every kind the console keeps are looked for there, and what is not there is named by what it is.
 4. **Say the same words again** where it stopped at a step: it goes on from there, and the workspace is served to nobody until all of it holds.
    While nothing of the console was touched yet, `admin workspace delete acme --confirm acme` gives the adoption up, and the console runs on as it did; the words say so for as long as that is true.
 5. **Send the host to the deployment**, see that it is all there, a person's work, a file, an agent account's secret, and remove `adopt.env` and what is left of the single console: its containers, and the roles the words name at the end.

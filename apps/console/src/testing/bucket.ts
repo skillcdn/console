@@ -42,7 +42,7 @@ export const bucketEnvironment = (at: TestBucket, prefix: string): Record<string
 /** One signed request to the bucket: to make it, to tamper with an object, to list what is there. */
 export async function sendSigned(
   at: TestBucket,
-  method: "PUT" | "GET",
+  method: "PUT" | "GET" | "DELETE",
   key: string | undefined,
   body?: Uint8Array,
   query: Readonly<Record<string, string>> = {},

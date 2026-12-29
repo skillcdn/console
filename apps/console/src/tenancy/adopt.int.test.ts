@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createBucketStore } from "../adapters/bucket.js";
 import { createSecrets } from "../auth/secrets.js";
 import type { WorkspacesConfig } from "../config/config.js";
+import { createDatabase } from "../db/client.js";
 import { listOperatorActs } from "../db/control/audit.js";
 import { readDatabases, readLetIn, readRoles } from "../db/control/cluster.js";
 import { atOwnServer, openFormer } from "../db/control/takeover.js";
@@ -17,6 +18,8 @@ import {
   type WorkspaceRow,
 } from "../db/control/workspaces.js";
 import { latestMigration, migrateDatabase } from "../db/migrate.js";
+import { FILES_NAMED, type FileNamed } from "../db/queries/kept-files.js";
+import { ensureMonths } from "../db/queries/transcript.js";
 import {
   bucketEnvironment,
   ensureBucket,
@@ -38,6 +41,7 @@ import {
 import { type Deployment, deploymentOf } from "../testing/workspaces.js";
 import { type AdoptedWorkspace, type AdoptionStep, adoptWorkspace } from "./adopt.js";
 import { openWorkspaceKeys } from "./keys.js";
+import { removeWorkspace } from "./removal.js";
 import { runWorkspacesRole } from "./roles.js";
 
 // A single console that becomes a workspace where it is (ADR-0370): work put in it through the
@@ -137,6 +141,7 @@ const adopt = (
       name: undefined,
       files: undefined,
       unopened: undefined,
+      missing: undefined,
       ...asked,
     },
   );
@@ -150,6 +155,13 @@ async function adopted(...asked: Parameters<typeof adopt>): Promise<{ readonly s
 
 const say = (deployment: Deployment, ...words: string[]) =>
   runWorkspacesRole(deployment.config, logger, "admin", ["workspace", ...words]);
+
+/** Deleted by its words, without the wait for a file somebody may still be writing: nobody is here. */
+const takenAway = ({ config, control }: Deployment, slug: string) =>
+  removeWorkspace(
+    { config, control, logger, now: new Date(), settle: () => Promise.resolve() },
+    slug,
+  );
 
 const rowNamed = async (deployment: Deployment, slug: string): Promise<WorkspaceRow> => {
   const row = await findWorkspaceRow(deployment.control, { slug });
@@ -453,9 +465,7 @@ describe("a single console that is taken in where it is", () => {
     } finally {
       await rm(out, { recursive: true, force: true });
     }
-    expect(await say(inBucket, "delete", "moves", "--confirm", "moves")).toMatchObject({
-      refused: false,
-    });
+    expect(await takenAway(inBucket, "moves")).toMatchObject({ refused: false });
     expect(await keysUnder(at, files)).toEqual([theirs]);
   }, 240_000);
 });
@@ -1245,7 +1255,7 @@ describe("an adoption that is refused", () => {
       inBucket,
       single,
       { files: `${files}nowhere/` },
-      `the console's files are not in the bucket ${at.bucket} under ${files}nowhere/: none of the 1 looked for is. Say where they are with --files, as its S3_KEY_PREFIX had it`,
+      `1 of the 1 file looked for is not in the bucket ${at.bucket} under ${files}nowhere/: a file a run handed in (1). Say where the console's files are with --files, as its S3_KEY_PREFIX had it. Where these were lost before, say so with --missing 1, and they stay so`,
     );
     await refuses(
       inBucket,
@@ -1280,6 +1290,116 @@ describe("an adoption that is refused", () => {
       { files: `${files}before/` },
       `the files of elsewhere lie under ${files}before/: say where the console's own are with --files`,
     );
+  }, 240_000);
+
+  it("where the bucket lacks a file of any one kind it names, by what the file is, until what was lost before is said", async () => {
+    const { bucket } = inBucket.config.blobs;
+    const prefix = `${files}kinds/`;
+    const blobs = createBucketStore(
+      { ...(bucket as NonNullable<typeof bucket>), keyPrefix: prefix },
+      { logger, userAgent: "console-test/0" },
+    );
+    await lend(inBucket, bucketOwner.role);
+    const { database, url } = await databaseOf(inBucket, "kinds", bucketOwner);
+    await migrateDatabase(url);
+    const single = { url, secret: secretOf() };
+    await workOn({ connectionString: url, secret: single.secret, blobs });
+    const month = "2026-11";
+    const shelf = { transcript: month };
+    const own = createDatabase({ connectionString: url, maxConnections: 1 });
+    await ensureMonths(own, [month]).finally(() => own.close());
+    // A row of each kind, written alone: what it hangs on is not asked for. The one a run handed
+    // in is there by the work above, and any kind that is new has to say here how it is written.
+    const text = (value: string) => `'${value}'`;
+    const kept = "'a.txt', 1, 'text/plain'";
+    const written: Readonly<Record<FileNamed, ((sha256: string) => string) | undefined>> = {
+      "a file a run handed in": undefined,
+      "a comment's file": (sha256) =>
+        `insert into comment_files (comment_id, file_name, file_size, content_type, sha256) values (gen_random_uuid(), ${kept}, ${text(sha256)})`,
+      "a decision's file": (sha256) =>
+        `insert into decision_files (decision_id, file_name, file_size, content_type, sha256) values (gen_random_uuid(), ${kept}, ${text(sha256)})`,
+      "a page's file": (sha256) =>
+        `insert into document_files (document_id, file_name, file_size, content_type, sha256, added_by_id) values (gen_random_uuid(), ${kept}, ${text(sha256)}, gen_random_uuid())`,
+      "a project's mark": (sha256) =>
+        `update projects set icon_sha256 = ${text(sha256)}, icon_content_type = 'image/png'`,
+      "a file sent to an agent account": (sha256) =>
+        `insert into agent_signal_files (person_id, number, name, size, content_type, sha256) values (gen_random_uuid(), 1, ${kept}, ${text(sha256)})`,
+      "a plugin's upload": (sha256) =>
+        `insert into plugin_uploads (workspace_id, plugin_key, person_id, file_name, file_size, content_type, sha256, expires_at) values (gen_random_uuid(), 'notes', gen_random_uuid(), ${kept}, ${text(sha256)}, now())`,
+      "a plugin's file": (sha256) =>
+        `insert into plugin_record_files (workspace_id, plugin_key, record_id, file_name, file_size, content_type, sha256) values (gen_random_uuid(), 'notes', gen_random_uuid(), ${kept}, ${text(sha256)})`,
+      "a session's picture": (sha256) =>
+        `insert into transcript.files (month, id, session_id, person_id, name, size, content_type, sha256, created_at) values ('${month}', gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), ${kept}, ${text(sha256)}, now())`,
+      "a session's long text": (sha256) =>
+        `insert into transcript.events (month, session_id, n, person_id, kind, at, received_at, text, text_sha256, text_size, data, files) values ('${month}', gen_random_uuid(), 1, gen_random_uuid(), 'assistant', now(), now(), 'a', ${text(sha256)}, 1, '{}', '[]')`,
+    };
+    const lost = new Map<string, { readonly key: string; readonly bytes: Uint8Array }>();
+    const [handedIn = ""] = await keysUnder(at, prefix);
+    lost.set("a file a run handed in", {
+      key: handedIn,
+      bytes: new Uint8Array(await (await sendSigned(at, "GET", handedIn)).arrayBuffer()),
+    });
+    for (const { what, ...named } of FILES_NAMED) {
+      const statement = written[what];
+      if (statement !== undefined) {
+        const bytes = new TextEncoder().encode(what);
+        const { sha256 } = await blobs.put(bytes, new Date(), "month" in named ? shelf : undefined);
+        lost.set(what, {
+          key: `${prefix}${"month" in named ? `transcript/${month}/` : ""}${sha256}`,
+          bytes,
+        });
+        await inDatabase(
+          inBucket,
+          database,
+          "set session_replication_role = replica",
+          statement(sha256),
+        );
+      }
+    }
+    expect([...(await keysUnder(at, prefix))].sort()).toEqual(
+      [...lost.values()].map((one) => one.key).sort(),
+    );
+
+    const asked = { files: prefix };
+    for (const [what, { key, bytes }] of lost) {
+      expect((await sendSigned(at, "DELETE", key)).status, what).toBe(204);
+      await refuses(
+        inBucket,
+        single,
+        asked,
+        `1 of the ${lost.size} files looked for is not in the bucket ${at.bucket} under ${prefix}: ${what} (1). Say where`,
+      );
+      expect((await sendSigned(at, "PUT", key, bytes)).status, what).toBe(200);
+    }
+    // Not said where they are, they are looked for where the deployment keeps its own: what lies
+    // there under the key of one of them is found, whoever put it there, and none of the others.
+    const [one = { key: "", bytes: new Uint8Array() }] = lost.values();
+    const there = `${files}${one.key.slice(prefix.length)}`;
+    expect((await sendSigned(at, "PUT", there, one.bytes)).status).toBe(200);
+    await refuses(
+      inBucket,
+      single,
+      {},
+      `${lost.size - 1} of the ${lost.size} files looked for are not in`,
+    );
+    await refuses(
+      inBucket,
+      single,
+      { ...asked, missing: 1 },
+      `every one of the ${lost.size} files looked for is in the bucket`,
+    );
+    const [gone = { key: "" }] = lost.values();
+    await sendSigned(at, "DELETE", gone.key);
+    const taken = await adopted(inBucket, single, { slug: "kinds", ...asked, missing: 1 });
+    expect(taken.said).toContain(
+      `1 of the ${lost.size} files looked for is not in the bucket ${at.bucket} under ${prefix}: one copied there under its own key is found from then on`,
+    );
+    // Every kind is its own, and goes with it.
+    expect(await takenAway(inBucket, "kinds")).toMatchObject({
+      refused: false,
+      said: expect.stringContaining(`${lost.size - 1} files in the bucket`),
+    });
+    expect(await keysUnder(at, prefix)).toEqual([]);
   }, 240_000);
 
   it("where nobody but an agent account would administer it, it is taken in and says so", async () => {

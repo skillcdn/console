@@ -111,7 +111,7 @@ function flagsOf<Flag extends string>(
 
 /** `admin workspace adopt`, its words read. */
 function adoptStep(words: readonly string[]): WorkspaceStep {
-  const read = flagsOf(words, ["--host", "--name", "--files", "--unopened"]);
+  const read = flagsOf(words, ["--host", "--name", "--files", "--unopened", "--missing"]);
   const [typed, ...more] = read?.plain ?? [];
   if (read === undefined || typed === undefined || more.length > 0) {
     return { usage: WORKSPACE_ADMIN_USAGE };
@@ -142,6 +142,10 @@ function adoptStep(words: readonly string[]): WorkspaceStep {
   if (unopenedTyped !== undefined && !/^[1-9]\d{0,8}$/.test(unopenedTyped)) {
     return { usage: "--unopened takes how many sealed values were lost before, a number" };
   }
+  const missingTyped = read.given.get("--missing");
+  if (missingTyped !== undefined && !/^[1-9]\d{0,8}$/.test(missingTyped)) {
+    return { usage: "--missing takes how many files were lost before, a number" };
+  }
   return {
     step: "adopt",
     slug: slug.data,
@@ -149,6 +153,7 @@ function adoptStep(words: readonly string[]): WorkspaceStep {
     name: name?.data,
     files: files?.data,
     unopened: unopenedTyped === undefined ? undefined : Number(unopenedTyped),
+    missing: missingTyped === undefined ? undefined : Number(missingTyped),
   };
 }
 

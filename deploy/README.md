@@ -884,6 +884,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   Whoever is in it stays in and signed in, the tokens and the agent accounts' sign-ins go on, and what it keeps sealed is sealed again under a secret of its own.
   The address of its database and the secret it ran with are read from the environment of that one run (`ADOPT_DATABASE_URL`, `ADOPT_AUTH_SECRET`), and are neither said nor written down.
   An address that signs in as a role with more than a console's own needs is refused before it signs in, since what was left in the database could run with it: a superuser, one that may make roles, or a member of either.
+  A file of any kind that is not in the bucket where the console's are to be is named and refused, and how many were lost before is said with `--missing`, as `--unopened` says it of sealed values.
   What the control database's role was lent for it is taken back by whoever lent it, and `admin workspace check` names it until then.
   [moving.md](moving.md) has the steps, what is refused beforehand, and what an adoption changes.
   One that stopped halfway is served to nobody, and the same words again finish it.
