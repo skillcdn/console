@@ -560,6 +560,68 @@ describe("a workspace's unit", () => {
     expect(open).toBe(0);
   });
 
+  it("has a place given to those that wait in the order they came", async () => {
+    const { units } = unitsOf({ config: configOf({ WORKSPACES_AWAKE_AT_MOST: "1" }) });
+    const held = await units.enter(rowOf("acme"));
+    const order: string[] = [];
+    const all = ["globex", "initech", "umbrella"].map(async (slug) => {
+      const entered = await units.enter(rowOf(slug));
+      order.push(slug);
+      entered.leave();
+    });
+    await rest();
+    held.leave();
+    await Promise.all(all);
+    expect(order).toEqual(["globex", "initech", "umbrella"]);
+    await units.close();
+  });
+
+  it("is closed for one that waits, and no other beside it while it closes", async () => {
+    const closing = gateOf();
+    const told: string[] = [];
+    const { units, pass } = unitsOf({
+      config: configOf({ WORKSPACES_AWAKE_AT_MOST: "3" }),
+      build: async (config) => ({
+        fetch: () => new Response("ok"),
+        signIn: [],
+        drain: () => void told.push(config.workspace.name),
+        issueSignInTicket: async () => undefined,
+        close: () => closing.wait(),
+      }),
+    });
+    const [acme, globex, initech] = [rowOf("acme"), rowOf("globex"), rowOf("initech")];
+    for (const row of [acme, globex, initech]) {
+      (await units.enter(row)).leave();
+      pass(10);
+    }
+    const next = units.enter(rowOf("umbrella"));
+    await vi.waitFor(() => expect(told).toEqual(["acme"]));
+    // A request that ends meanwhile has the line looked at again.
+    (await units.enter(initech)).leave();
+    await rest();
+    expect(told).toEqual(["acme"]);
+    closing.open();
+    (await next).leave();
+    expect(told).toEqual(["acme"]);
+    await units.close();
+  });
+
+  it("makes room for one that waits already once its last request turns out to be a stream", async () => {
+    const { units, builds, pass } = unitsOf({
+      config: configOf({ WORKSPACES_AWAKE_AT_MOST: "1" }),
+    });
+    const page = await units.enter(rowOf("acme"));
+    pass(60_000);
+    const other = units.enter(rowOf("globex"));
+    await rest();
+    expect(builds[0]?.did).toEqual([]);
+    page.streams();
+    await did(builds[0], ["drain"]);
+    page.leave();
+    (await other).leave();
+    await units.close();
+  });
+
   it("that streams alone hold is closed for another once it has stood a minute, and not before", async () => {
     const { units, builds, pass } = unitsOf({
       config: configOf({ WORKSPACES_AWAKE_AT_MOST: "1" }),
@@ -828,6 +890,53 @@ describe("a workspace whose streams were cut for another", () => {
     expect((await unserved(units.enter(acme))).reason).toBe("crowded");
     pass(1);
     await visit(acme);
+    await units.close();
+  });
+
+  it("is let in again in the order it came back in, among those that were cut", async () => {
+    const { units, builds, pass } = unitsOf({
+      config: configOf({ WORKSPACES_AWAKE_AT_MOST: "2" }),
+    });
+    // One row each: a workspace is its id, and one drawn again would be a stranger of the same name.
+    const rows = {
+      acme: rowOf("acme"),
+      globex: rowOf("globex"),
+      initech: rowOf("initech"),
+      umbrella: rowOf("umbrella"),
+    };
+    const page = async (slug: keyof typeof rows): Promise<Entered> => {
+      const entered = await units.enter(rows[slug]);
+      entered.streams();
+      return entered;
+    };
+    const cut = [await page("acme"), await page("globex")];
+    pass(60_000);
+    const others = [];
+    for (const [nth, slug] of (["initech", "umbrella"] as const).entries()) {
+      const next = page(slug);
+      await did(builds[nth], ["drain"]);
+      cut[nth]?.leave();
+      others.push(await next);
+    }
+    const order: string[] = [];
+    const back = (["acme", "globex"] as const).map(async (slug) => {
+      const entered = await page(slug);
+      order.push(slug);
+      return entered;
+    });
+    await rest();
+    expect(order).toEqual([]);
+    pass(60_000);
+    // A request that ends has the line looked at again, now that the two have stood their minute.
+    (await units.enter(rows.umbrella)).leave();
+    await did(builds[2], ["drain"]);
+    others[0]?.leave();
+    await vi.waitFor(() => expect(order).toHaveLength(1));
+    expect(order).toEqual(["acme"]);
+    others[1]?.leave();
+    for (const entered of await Promise.all(back)) {
+      entered.leave();
+    }
     await units.close();
   });
 
