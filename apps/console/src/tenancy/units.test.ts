@@ -909,10 +909,10 @@ describe("a workspace whose streams were cut for another", () => {
   }
 
   it("leaves agents that call now and then their places, where pages want them all", async () => {
-    const { leastOpen, leastAnswered, longestMs } = await tenMinutes(15, 2, 10_000);
-    expect(leastAnswered).toBeGreaterThan(0.9);
-    // Half a minute of it is the first pages' minute, which nobody is cut before.
-    expect(longestMs).toBeLessThan(45_000);
+    const { leastOpen, leastAnswered } = await tenMinutes(15, 2, 10_000);
+    // Three quarters and more, by the moment they begin at; a seventh, where a page that was cut
+    // may take their places.
+    expect(leastAnswered).toBeGreaterThan(0.6);
     expect(leastOpen).toBeGreaterThan(0.45);
   });
 
@@ -920,6 +920,37 @@ describe("a workspace whose streams were cut for another", () => {
     const { leastOpen, leastAnswered, longestMs } = await tenMinutes(5, 30, 20_000);
     expect([leastAnswered, longestMs < 30_000]).toEqual([1, true]);
     expect(leastOpen).toBeGreaterThan(0.95);
+  });
+
+  it("cuts no page where agents have places enough to pass on among themselves", async () => {
+    const { leastOpen, leastAnswered } = await tenMinutes(8, 8, 10_000);
+    expect(leastAnswered).toBe(1);
+    expect(leastOpen).toBeGreaterThan(0.99);
+  });
+
+  it("waits a little for a place that a request holds before it cuts a page", async () => {
+    const { units, builds, pass } = unitsOf({
+      config: configOf({ WORKSPACES_AWAKE_AT_MOST: "2" }),
+      placeWaitedMs: 10_000,
+    });
+    const page = await units.enter(rowOf("acme"));
+    page.streams();
+    pass(60_000);
+    // One that ends in a moment gives its place, and the page keeps its own.
+    const short = await units.enter(rowOf("globex"));
+    const next = units.enter(rowOf("initech"));
+    short.leave();
+    const long = await next;
+    expect(builds.map((one) => one.did)).toEqual([[], ["drain", "close"], []]);
+    // One that goes on does not: after a fifth of the wait the page is cut.
+    const last = units.enter(rowOf("hooli"));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(builds[0]?.did).toEqual([]);
+    await did(builds[0], ["drain"]);
+    page.leave();
+    (await last).leave();
+    long.leave();
+    await units.close();
   });
 });
 

@@ -30,7 +30,8 @@ import { neighboursOf, unservedAt, unservedOver } from "./unserved.js";
 // A workspace whose streams were cut for another is back at once, and stays. For a while it lets
 // the others go first and takes no place that was used within the last minute: agents that call
 // now and then, with no page open, pass a few places on among themselves between two calls, and
-// would lose them all to the pages that come back.
+// would lose them all to the pages that come back. Nor is a page cut because two of them called at
+// the same moment: while a place is held by no stream, it is waited for a little first.
 
 /** How much of pictures from elsewhere a unit keeps in memory, and how much of previews, one of many in its process. */
 const UNIT_PICTURE_CACHE_BYTES = 8 * 1024 * 1024;
@@ -42,6 +43,8 @@ const SWEEP_EVERY_MS = 15_000;
 const NOTE_EVERY_MS = 60_000;
 /** How long a workspace waits for a place where the process keeps as many as it may. */
 const PLACE_WAITED_MS = 5_000;
+/** Which part of that wait goes by before streams are cut for it, while a place that no stream holds may come free: a second. */
+const STREAMS_SPARED_PART = 1 / 5;
 /** How long a unit stands before it may be closed for another workspace while streams alone hold it. */
 const STREAMS_STAND_MS = 60_000;
 /** How long a workspace whose streams were cut for another lets the others go first. */
@@ -233,6 +236,8 @@ interface Place {
   /** The workspace it is for, by its id. */
   readonly workspace: string;
   state: "asked" | "held" | "over";
+  /** Whether it was waited for long enough for streams to be cut for it. */
+  waited: boolean;
   /** Ends the wait for it: with the place, or with why there is none. Nothing where none waits. */
   turn: ((none?: UnservedReason) => void) | undefined;
 }
@@ -455,17 +460,22 @@ export function createUnits(options: UnitsOptions): Units {
 
   /**
    * The unit to close for another workspace: the longest unused of those nobody uses, or of those
-   * that streams alone have held for a while. One used lately is none for whoever gives way.
+   * that streams alone have held for a while. One used lately is none for whoever gives way, and
+   * one that streams hold none for whoever only just came, while another place is held by none.
    */
-  const toClose = (at: number, forOneThatGivesWay: boolean): Entry | undefined => {
+  const toClose = (at: number, place: Place): Entry | undefined => {
+    const last = givesWay(place, at);
+    // A unit that is being closed has its place still, and streams no more.
+    const streamed = [...entries.values()].filter((entry) => entry.streams > 0).length;
+    const spared = !place.waited && streamed < open;
     let out: Entry | undefined;
     for (const entry of entries.values()) {
       const held = entry.streams > 0;
       if (
         entry.unit === undefined ||
         entry.uses > 0 ||
-        (held && at - entry.builtAt < STREAMS_STAND_MS) ||
-        (!held && forOneThatGivesWay && at - entry.lastUsed < LATELY_MS)
+        (held && (spared || at - entry.builtAt < STREAMS_STAND_MS)) ||
+        (!held && last && at - entry.lastUsed < LATELY_MS)
       ) {
         continue;
       }
@@ -498,10 +508,12 @@ export function createUnits(options: UnitsOptions): Units {
     for (const entry of entries.values()) {
       staying += entry.place.state === "held" ? 1 : 0;
     }
-    const first = line.filter((place) => !givesWay(place, at)).length;
+    const inTurn = [false, true].flatMap((last) =>
+      line.filter((place) => givesWay(place, at) === last),
+    );
     // Those on their way out make room already.
-    for (let nth = open - staying; nth < line.length; nth += 1) {
-      const out = toClose(at, nth >= first);
+    for (const place of inTurn.slice(open - staying)) {
+      const out = toClose(at, place);
       if (out === undefined || at - out.lastUsed < LATELY_MS) {
         sayCrowded(at);
       }
@@ -523,8 +535,13 @@ export function createUnits(options: UnitsOptions): Units {
         return;
       }
       const end = setTimeout(() => forgo(place, "crowded"), placeWaitedMs);
+      const sparing = setTimeout(() => {
+        place.waited = true;
+        settle();
+      }, placeWaitedMs * STREAMS_SPARED_PART);
       place.turn = (none) => {
         clearTimeout(end);
+        clearTimeout(sparing);
         place.turn = undefined;
         line.splice(line.indexOf(place), 1);
         if (none === undefined) {
@@ -559,7 +576,12 @@ export function createUnits(options: UnitsOptions): Units {
   };
 
   const begin = (row: WorkspaceRow): Entry => {
-    const place: Place = { workspace: row.id, state: "asked", turn: undefined };
+    const place: Place = {
+      workspace: row.id,
+      state: "asked",
+      waited: false,
+      turn: undefined,
+    };
     // A place that is free is taken at once, not a turn of the loop later: whoever is told that
     // the workspace changed, or that the process ends, then finds a unit being built, and closes it.
     const held =
