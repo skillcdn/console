@@ -133,6 +133,7 @@ Spec: [deploy/README.md](../../deploy/README.md), "Several workspaces".
 
 `suspend` keeps a workspace as it is, read and not changed, with no job run; `resume` serves it again.
 `export` says how one is copied out, and writes its secret, which no copy carries, to a file its owner alone reads: a console of its own on the copy takes it as the secret before its own and goes on with everything.
+It names the files in a bucket one by one and never as a prefix, which may be the deployment's own, over everybody's; and a store asks its bucket for nothing that is not named as its own files are.
 `adopt` takes such a console in where its database is: all that can refuse it is read first, its secret and its files too; then everything there is the workspace's role's, every earlier grant is taken away, and it is sealed again under a secret of its own.
 No session opens a console's database with more than its own plain role holds, not to read, hand over or copy it: what was left there may run for whoever opens it.
 A superuser, a role that makes roles and a member of either are refused first.

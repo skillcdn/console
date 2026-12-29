@@ -502,7 +502,7 @@ export async function runWorkspaceAdmin(
       return await changeStanding({ control, now }, asked.step, asked.slug);
     }
     if (asked.step === "export") {
-      return await exportWorkspace({ config, control, now }, asked.slug, asked.to);
+      return await exportWorkspace({ config, control, logger, now }, asked.slug, asked.to);
     }
     if (asked.step === "delete") {
       return await removeWorkspace({ config, control, logger, now }, asked.slug);

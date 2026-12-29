@@ -365,6 +365,51 @@ describe("the blob store in a bucket", () => {
     expect(bucket.requests).toHaveLength(asked);
   });
 
+  it("asks for nothing but its own: a row that names what is no hash reaches no neighbour's file (ADR-0370)", async () => {
+    // The prefix of the deployment itself, as a workspace that was taken in keeps it: the others'
+    // files lie in folders under it, and what its rows name was written by whoever ran it before.
+    const bucket = createBucket({ bucket: "files", credentials: CREDENTIALS });
+    const theirs = `w/01890a5d-ac96-774b-bcce-b302099a8057/${hash}`;
+    const theirMonth = `w/01890a5d-ac96-774b-bcce-b302099a8057/transcript/2026-11/${hash}`;
+    bucket.objects.set(`console/${theirs}`, bytes);
+    bucket.objects.set(`console/${theirMonth}`, bytes);
+    const asked: string[] = [];
+    const before: BlobStore = {
+      put: () => Promise.reject(new Error("not written")),
+      get: async (sha256) => {
+        asked.push(sha256);
+        return undefined;
+      },
+      remove: async (sha256) => {
+        asked.push(sha256);
+      },
+    };
+    const store = storeOn(bucket, { before });
+    const shelf = { transcript: "2026-11" };
+    for (const name of [
+      theirs,
+      theirMonth,
+      `../${hash}`,
+      `../../${theirs}`,
+      `transcript/2026-11/${hash}/`,
+      `${hash}?versionId=1`,
+      hash.toUpperCase(),
+      hash.slice(1),
+      "",
+    ]) {
+      expect(await store.get(name), name).toBeUndefined();
+      expect(await store.get(name, shelf), name).toBeUndefined();
+      expect(await store.holds(name), name).toBe(false);
+      expect(await store.holds(name, shelf), name).toBe(false);
+      await store.remove(name, shelf);
+    }
+    expect(bucket.requests).toEqual([]);
+    expect(asked).toEqual([]);
+    expect(bucket.objects.size).toBe(2);
+    expect(await store.empty()).toEqual({ removed: 0, refused: 0, why: undefined });
+    expect(bucket.objects.size).toBe(2);
+  });
+
   it("refuses bytes that are not the bytes of their hash, and more than a file may be", async () => {
     const bucket = createBucket({ bucket: "files", credentials: CREDENTIALS });
     bucket.objects.set(`console/${hash}`, new TextEncoder().encode("tampered"));
@@ -455,6 +500,12 @@ describe("the blob store in a bucket", () => {
   it("empties its prefix of what it wrote, page after page, and of nothing else that lies there", async () => {
     const { bucket, own, others } = shared(3);
     const store = storeOn(bucket);
+    // What it would take away is what it names, by the whole key, as an export writes it down.
+    const named: string[] = [];
+    for await (const page of store.keys()) {
+      named.push(...page);
+    }
+    expect(named.sort()).toEqual([...own].sort());
     expect(await store.empty()).toEqual({ removed: own.length, refused: 0, why: undefined });
     expect([...bucket.objects.keys()].sort()).toEqual([...others].sort());
     expect(await store.empty()).toEqual({ removed: 0, refused: 0, why: undefined });

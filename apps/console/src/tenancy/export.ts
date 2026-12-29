@@ -1,16 +1,25 @@
-import { open, rm } from "node:fs/promises";
 import { resolve } from "node:path";
+import { createBucketStore } from "../adapters/bucket.js";
 import type { WorkspacesConfig } from "../config/config.js";
 import { recordOperatorAct } from "../db/control/audit.js";
 import type { ControlDatabase } from "../db/control/client.js";
+import type { Logger } from "../logger.js";
+import { BlobStoreError } from "../ports/blob-store.js";
+import { APP_NAME, APP_VERSION } from "../version.js";
 import { openWorkspaceKeys } from "./keys.js";
 import { workspaceNamed } from "./unit-config.js";
+import { Unwritten, type Writing, writeOut } from "./written-out.js";
 
 // What a workspace takes along when it leaves (ADR-0370): `admin workspace export` says what of
 // it is where, how each part is copied, and writes the one part no copy carries, the secret its
 // sealed values open under, to a file its owner alone reads. A single console on the copy is
 // given that secret as the one before its own, and seals the values again. Nothing the workspace
 // holds is read here, and nothing of it is changed.
+//
+// Its files in a bucket are said one by one, in a list beside that file, and never as a prefix:
+// the files of a console that was taken in lie at the prefix it had, which may be the
+// deployment's own, with those of every other workspace in folders under it. The list is found
+// as a deletion finds what it takes away, for one workspace as for any other.
 
 /** The page an operator follows, as the repository and the bundle carry it. */
 const PAGE = 'deploy/moving.md, "A workspace becomes a console of its own"';
@@ -18,38 +27,23 @@ const PAGE = 'deploy/moving.md, "A workspace becomes a console of its own"';
 export interface ExportOptions {
   readonly config: WorkspacesConfig;
   readonly control: ControlDatabase;
+  readonly logger: Logger;
   readonly now: Date;
-}
-
-/** Why a file could not be written, in words, by the system's own code. */
-function unwritten(error: unknown): string {
-  const code = error instanceof Error && "code" in error ? String(error.code) : "";
-  switch (code) {
-    case "EEXIST":
-      return "it is there already, and is not written over";
-    case "ENOENT":
-      return "its directory is not there";
-    case "EACCES":
-    case "EPERM":
-    case "EROFS":
-      return "it may not be written there";
-    default:
-      return code === "" ? "it could not be written" : `the system answered ${code}`;
-  }
 }
 
 /**
  * `admin workspace export <slug> --to <file>`. Refused while a rotation of the workspace's
  * secret lasts, whose values open under two: one line would carry one of them. The secret is in
  * the file and nowhere else: not in what is said, nor in the operator's record, which says that
- * it was written out.
+ * it was written out. The files' list is that file's name and `.keys`; both are written, or
+ * neither.
  */
 export async function exportWorkspace(
   options: ExportOptions,
   slug: string,
   to: string,
 ): Promise<{ readonly said: string; readonly refused: boolean }> {
-  const { config, control, now } = options;
+  const { config, control, logger, now } = options;
   const refused = async (
     said: string,
     workspaceId?: string,
@@ -77,20 +71,42 @@ export async function exportWorkspace(
     );
   }
   const file = resolve(to);
-  try {
-    // Made by this and by nobody before it, a link among them, and its owner's alone from its
-    // first moment.
-    const handle = await open(file, "wx", 0o600);
-    try {
-      await handle.writeFile(`AUTH_SECRET_PREVIOUS=${keys.secret}\n`);
-    } finally {
-      await handle.close();
+  const list = `${file}.keys`;
+  const { bucket } = config.blobs;
+  const from = bucket === undefined ? "" : `${bucket.keyPrefix}${row.blobPrefix}`;
+  let objects = 0;
+  async function* lines(pages: AsyncIterable<readonly string[]>): AsyncGenerator<string> {
+    for await (const page of pages) {
+      objects += page.length;
+      yield page.map((key) => `${key}\n`).join("");
     }
-  } catch (error) {
-    return refused(
-      `the workspace's secret was not written to ${file}: ${unwritten(error)}`,
-      row.id,
+  }
+  const writings: Writing[] = [{ file, holds: `AUTH_SECRET_PREVIOUS=${keys.secret}\n` }];
+  if (bucket !== undefined) {
+    const store = createBucketStore(
+      { ...bucket, keyPrefix: from },
+      { logger, userAgent: `${APP_NAME}/${APP_VERSION}` },
     );
+    // Before the secret, so that a file with a secret in it is always a whole export's.
+    writings.unshift({ file: list, holds: lines(store.keys()) });
+  }
+  let takeBack: () => Promise<void>;
+  try {
+    takeBack = await writeOut(writings);
+  } catch (error) {
+    if (error instanceof Unwritten) {
+      return refused(
+        `${error.file} was not written, and nothing else was: ${error.message}`,
+        row.id,
+      );
+    }
+    if (error instanceof BlobStoreError) {
+      return refused(
+        `which files are ${slug}'s was not read, and nothing was written: ${error.message}`,
+        row.id,
+      );
+    }
+    throw error;
   }
   try {
     await recordOperatorAct(control, {
@@ -102,21 +118,20 @@ export async function exportWorkspace(
     });
   } catch (error) {
     // A secret taken out that no record tells of is taken back.
-    await rm(file, { force: true });
+    await takeBack();
     throw error;
   }
-  const { bucket } = config.blobs;
   return {
     said: [
       row.state === "suspended"
-        ? `${slug} is suspended, so that nothing changes after its copy. To copy it:`
+        ? `${slug} is suspended: once that is a minute old, nothing changes after its copy. To copy it:`
         : `${slug} is served, and what is written after its copy is not in it: admin workspace suspend ${slug} first, where it is to leave. To copy it:`,
       `  its rows: the database ${row.databaseName}${
         row.databaseUrlSealed === null ? "" : ", at the server its row names"
       }: pg_dump --format=custom --no-owner --no-privileges --username=${slug.replaceAll("-", "_")}_copy --dbname=${row.databaseName} > console-backup-${slug}.dump, by a role that is made for it, holds what the workspace's own holds and nothing beside, and is dropped after it`,
       bucket === undefined
         ? "  its files: rows of that database, copied with it"
-        : `  its files: every object of the bucket ${bucket.bucket} under ${bucket.keyPrefix}${row.blobPrefix}, by the store's own means`,
+        : `  its files: ${objects} ${objects === 1 ? "object" : "objects"} of the bucket ${bucket.bucket}, whose keys are written to ${list}, one to a line: those and no other, since what lies beside them may be another workspace's; by the store's own means, each under ${from === "" ? "its key" : `the rest of its key after ${from}`}`,
       `  its secret: written to ${file}, which its owner alone reads: one line, for the settings of the console on the copy until migrate reseal has run there`,
       `${PAGE}, says the steps in order, and what a copy does not hold`,
     ].join("\n"),

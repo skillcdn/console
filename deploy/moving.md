@@ -10,7 +10,7 @@ The operator makes the copy, and whoever takes the workspace along starts a cons
 
 ### What the operator hands over
 
-1. **Keep it unchanged**, so that nothing is written after its copy: `admin workspace suspend acme`.
+1. **Keep it unchanged**, so that nothing is written after its copy: `admin workspace suspend acme`, and wait a minute, within which every process has heard of it.
    Whoever is in it reads on; its agent accounts wait.
 2. **Ask what of it is where**, with a file for its secret:
 
@@ -19,8 +19,9 @@ The operator makes the copy, and whoever takes the workspace along starts a cons
    docker run --rm --env-file .env --user "$(id -u)" -v "$PWD/out:/out" skillcdn-console admin workspace export acme --to /out/console-backup-acme.env
    ```
 
-   It names the workspace's database and where its files are, and writes the secret what it keeps sealed opens under to the file, which must not be there yet.
+   It names the workspace's database, and writes the secret what it keeps sealed opens under to the file, which must not be there yet.
    The secret is said nowhere else, and is refused while a rotation of it lasts.
+   Where the deployment keeps files in a bucket, it writes which of its objects are the workspace's beside that file, to `console-backup-acme.env.keys`, one key to a line.
 3. **Copy its database** as a role made for that alone.
    What was left in a database may run for whoever opens a session in it, so that nobody opens this one with more rights than the workspace's own role has: no superuser, and not the server's first user.
    As the server's first user, connected to any database but the workspace's:
@@ -42,7 +43,9 @@ The operator makes the copy, and whoever takes the workspace along starts a cons
 
    And at once, as the first user again: `DROP ROLE acme_copy;`.
    Until it is dropped the workspace is not held apart from that role: `admin workspace check` says so, the console serves this one to nobody new, and no other is made.
-4. **Copy its files**: where the deployment keeps no bucket they are rows of that database and copied with it; otherwise every object under the prefix the second step named, by the store's own means, each under the rest of its key.
+4. **Copy its files**: where the deployment keeps no bucket they are rows of that database and copied with it.
+   Otherwise copy the objects the list of the second step names, by the store's own means, each under the rest of its key after the prefix the words said.
+   Copy no other, and never everything under that prefix: it may be the deployment's own, as it is for a console that was taken in, and then every other workspace's files are under it.
 5. **Hand over the three**, the file of the secret apart from the copy of the database: who holds both opens everything that was sealed.
 
 ### What whoever takes it along does

@@ -30,7 +30,12 @@ const MAX_ERROR_BYTES = 4096;
 const MAX_LISTING_BYTES = 8 * 1024 * 1024;
 /** How many objects are taken away at once. */
 const REMOVED_AT_ONCE = 16;
-/** What the store writes under its prefix, and nothing else is: a hash, alone or under a month of the transcript. */
+/**
+ * What the store writes under its prefix, and nothing else is: a hash, alone or under a month of
+ * the transcript. It is also all it asks for: the hashes it is asked by are read from rows, and a
+ * database that came from elsewhere may name anything in them, the files of a neighbour among it,
+ * which lie in a folder under the deployment's own prefix (ADR-0370).
+ */
 const BOARD_KEY = /^[0-9a-f]{64}$/;
 const TRANSCRIPT_KEY = /^transcript\/([0-9]{4}-[0-9]{2})\/[0-9a-f]{64}$/;
 
@@ -68,13 +73,18 @@ export interface Emptied {
 
 export interface S3BlobStore extends BlobStore {
   /**
-   * Takes away every object the store wrote under its prefix, the board's files and every month
-   * of the transcript, a page of them at a time, and nothing that lies there beside them: an
-   * object is the store's by the form of its key, so that a store whose prefix is a folder
-   * others share, or none, empties its own alone. One the bucket refuses to take away (a month
-   * held by a lock of the bucket's own) is counted, and the rest go on. Rejects where the bucket
-   * does not answer, or cannot be listed. What a bucket keeps of an object that is taken away,
-   * its older versions, is the bucket's own.
+   * Every object the store wrote under its prefix, the board's files and every month of the
+   * transcript, by its whole key and a page of them at a time, and nothing that lies there beside
+   * them: an object is the store's by the form of its key, so that a store whose prefix is a
+   * folder others share, or none, names its own alone. Rejects where the bucket does not answer,
+   * or cannot be listed.
+   */
+  keys(): AsyncIterable<readonly string[]>;
+
+  /**
+   * Takes away what {@link keys} names. One the bucket refuses to take away (a month held by a
+   * lock of the bucket's own) is counted, and the rest go on. What a bucket keeps of an object
+   * that is taken away, its older versions, is the bucket's own.
    */
   empty(): Promise<Emptied>;
 
@@ -327,6 +337,18 @@ export function createS3BlobStore(options: S3Options): S3BlobStore {
   const keyOf = (sha256: string, shelf: BlobShelf | undefined): string =>
     `${options.keyPrefix}${shelf === undefined ? "" : `transcript/${monthOfShelf(shelf)}/`}${sha256}`;
 
+  /** Whether a key, read after the prefix, is one `keyOf` writes. */
+  const written = (key: string): boolean => {
+    const month = TRANSCRIPT_KEY.exec(key)?.[1];
+    return BOARD_KEY.test(key) || (month !== undefined && isMonth(month));
+  };
+
+  /** The key to ask for what a row names, and none where the row names no hash: nothing is kept there. */
+  const keyAsked = (sha256: string, shelf: BlobShelf | undefined): string | undefined => {
+    const key = keyOf(sha256, shelf);
+    return written(key.slice(options.keyPrefix.length)) ? key : undefined;
+  };
+
   /** The keys under a folder of the store's, a page at a time; `alone` leaves out what lies in folders of it. */
   async function* listed(folder: string, alone: boolean): AsyncGenerator<readonly string[]> {
     const prefix = `${options.keyPrefix}${folder}`;
@@ -355,25 +377,30 @@ export function createS3BlobStore(options: S3Options): S3BlobStore {
     } while (from !== undefined);
   }
 
-  /** Whether a key, read after the prefix, is one `keyOf` writes. */
-  const written = (key: string): boolean => {
-    const month = TRANSCRIPT_KEY.exec(key)?.[1];
-    return BOARD_KEY.test(key) || (month !== undefined && isMonth(month));
-  };
+  /** The keys of the store's own objects, whole. */
+  async function* ownKeys(): AsyncGenerator<readonly string[]> {
+    // The board's files lie at the prefix itself, and only those are asked for: where the
+    // prefix is none, every folder of the bucket would be listed otherwise.
+    for (const [folder, alone] of [
+      ["", true],
+      ["transcript/", false],
+    ] as const) {
+      for await (const page of listed(folder, alone)) {
+        yield page.filter(written).map((key) => `${options.keyPrefix}${key}`);
+      }
+    }
+  }
 
   return {
+    keys: ownKeys,
+
     async empty() {
       let removed = 0;
       let refused = 0;
       let why: string | undefined;
       const take = async (key: string): Promise<void> => {
         try {
-          const response = await request(
-            "DELETE",
-            `${options.keyPrefix}${key}`,
-            undefined,
-            EMPTY_SHA256,
-          );
+          const response = await request("DELETE", key, undefined, EMPTY_SHA256);
           await response.body?.cancel();
           removed += 1;
         } catch (error) {
@@ -384,24 +411,20 @@ export function createS3BlobStore(options: S3Options): S3BlobStore {
           why ??= error.message;
         }
       };
-      // The board's files lie at the prefix itself, and only those are asked for: where the
-      // prefix is none, every folder of the bucket would be listed otherwise.
-      for (const [folder, alone] of [
-        ["", true],
-        ["transcript/", false],
-      ] as const) {
-        for await (const page of listed(folder, alone)) {
-          const own = page.filter(written);
-          for (let at = 0; at < own.length; at += REMOVED_AT_ONCE) {
-            await Promise.all(own.slice(at, at + REMOVED_AT_ONCE).map(take));
-          }
+      for await (const own of ownKeys()) {
+        for (let at = 0; at < own.length; at += REMOVED_AT_ONCE) {
+          await Promise.all(own.slice(at, at + REMOVED_AT_ONCE).map(take));
         }
       }
       return { removed, refused, why };
     },
 
     async holds(sha256, shelf) {
-      const response = await request("HEAD", keyOf(sha256, shelf), undefined, EMPTY_SHA256);
+      const key = keyAsked(sha256, shelf);
+      if (key === undefined) {
+        return false;
+      }
+      const response = await request("HEAD", key, undefined, EMPTY_SHA256);
       await response.body?.cancel();
       return response.status !== 404;
     },
@@ -419,7 +442,11 @@ export function createS3BlobStore(options: S3Options): S3BlobStore {
     },
 
     async get(sha256, shelf) {
-      const response = await request("GET", keyOf(sha256, shelf), undefined, EMPTY_SHA256);
+      const key = keyAsked(sha256, shelf);
+      if (key === undefined) {
+        return undefined;
+      }
+      const response = await request("GET", key, undefined, EMPTY_SHA256);
       if (response.status === 404) {
         await response.body?.cancel();
         return options.before?.get(sha256, shelf);
@@ -437,7 +464,11 @@ export function createS3BlobStore(options: S3Options): S3BlobStore {
 
     async remove(sha256, shelf) {
       // Gone from the bucket and from what was kept before it; a key that is not there is gone.
-      const response = await request("DELETE", keyOf(sha256, shelf), undefined, EMPTY_SHA256);
+      const key = keyAsked(sha256, shelf);
+      if (key === undefined) {
+        return;
+      }
+      const response = await request("DELETE", key, undefined, EMPTY_SHA256);
       await response.body?.cancel();
       await options.before?.remove(sha256, shelf);
     },

@@ -159,9 +159,9 @@ describe("a workspace that leaves with everything", () => {
     expect(said).toEqual({
       refused: false,
       said: [
-        "leaves is suspended, so that nothing changes after its copy. To copy it:",
+        "leaves is suspended: once that is a minute old, nothing changes after its copy. To copy it:",
         `  its rows: the database ${row.databaseName}: pg_dump --format=custom --no-owner --no-privileges --username=leaves_copy --dbname=${row.databaseName} > console-backup-leaves.dump, by a role that is made for it, holds what the workspace's own holds and nothing beside, and is dropped after it`,
-        `  its files: every object of the bucket ${at.bucket} under ${files}${row.blobPrefix}, by the store's own means`,
+        `  its files: 1 object of the bucket ${at.bucket}, whose keys are written to ${file}.keys, one to a line: those and no other, since what lies beside them may be another workspace's; by the store's own means, each under the rest of its key after ${files}${row.blobPrefix}`,
         `  its secret: written to ${file}, which its owner alone reads: one line, for the settings of the console on the copy until migrate reseal has run there`,
         'deploy/moving.md, "A workspace becomes a console of its own", says the steps in order, and what a copy does not hold',
       ].join("\n"),
@@ -171,6 +171,9 @@ describe("a workspace that leaves with everything", () => {
     if (process.platform !== "win32") {
       expect((await stat(file)).mode & 0o777).toBe(0o600);
     }
+    const from = `${files}${row.blobPrefix}`;
+    const listed = await readFile(`${file}.keys`, "utf8");
+    expect(listed).toBe((await keysUnder(at, from)).map((key) => `${key}\n`).join(""));
     // In the file and nowhere else: not in the words, nor in the operator's record.
     const [act] = await listOperatorActs(inBucket.control, 1);
     expect(act).toMatchObject({
@@ -181,11 +184,11 @@ describe("a workspace that leaves with everything", () => {
     });
     expect(JSON.stringify([said, await listOperatorActs(inBucket.control)])).not.toContain(secret);
 
-    // The copy: the rows as they are, and the objects under a prefix of the new console's own.
+    // The copy: the rows as they are, and the objects the list names under a prefix of the new
+    // console's own.
     const databaseUrl = await restored(inBucket, row);
     const copied = `test-${run}-copy/`;
-    const from = `${files}${row.blobPrefix}`;
-    const keys = await keysUnder(at, from);
+    const keys = listed.split("\n").filter((key) => key !== "");
     expect(keys).toHaveLength(1);
     for (const key of keys) {
       const object = await sendSigned(at, "GET", key);
@@ -297,19 +300,45 @@ describe("a workspace that leaves with everything", () => {
 });
 
 describe("an export that is refused", () => {
+  it("hands out no secret where which files are the workspace's cannot be read, nor writes over a list that is there", async () => {
+    await inBucket.make("unread");
+    const file = join(out, "unread.env");
+    const nowhere = inBucket.configWith({ S3_BUCKET: "no-such-bucket-here" });
+    expect(
+      await runWorkspacesRole(nowhere, logger, "admin", [
+        "workspace",
+        "export",
+        "unread",
+        "--to",
+        file,
+      ]),
+    ).toEqual({
+      refused: true,
+      said: "which files are unread's was not read, and nothing was written: there is no such bucket at the endpoint",
+    });
+    await writeFile(`${file}.keys`, "mine\n");
+    expect(await say(inBucket, "export", "unread", "--to", file)).toEqual({
+      refused: true,
+      said: `${file}.keys was not written, and nothing else was: it is there already, and is not written over`,
+    });
+    expect((await readdir(out)).filter((name) => name.startsWith("unread"))).toEqual([
+      "unread.env.keys",
+    ]);
+  }, 60_000);
+
   it("writes over no file, writes none where it refuses, and says why", async () => {
     await inRows.make("kept");
     const there = join(out, "there.env");
     await writeFile(there, "mine\n");
     expect(await say(inRows, "export", "kept", "--to", there)).toEqual({
       refused: true,
-      said: `the workspace's secret was not written to ${there}: it is there already, and is not written over`,
+      said: `${there} was not written, and nothing else was: it is there already, and is not written over`,
     });
     expect(await readFile(there, "utf8")).toBe("mine\n");
     const nowhere = join(out, "nowhere", "kept.env");
     expect(await say(inRows, "export", "kept", "--to", nowhere)).toEqual({
       refused: true,
-      said: `the workspace's secret was not written to ${nowhere}: its directory is not there`,
+      said: `${nowhere} was not written, and nothing else was: its directory is not there`,
     });
     expect(await say(inRows, "export", "nobody", "--to", join(out, "nobody.env"))).toEqual({
       refused: true,

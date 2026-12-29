@@ -1,4 +1,7 @@
 import { randomBytes } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Client } from "pg";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -14,7 +17,13 @@ import {
   type WorkspaceRow,
 } from "../db/control/workspaces.js";
 import { latestMigration, migrateDatabase } from "../db/migrate.js";
-import { bucketEnvironment, ensureBucket, keysUnder, testBucket } from "../testing/bucket.js";
+import {
+  bucketEnvironment,
+  ensureBucket,
+  keysUnder,
+  sendSigned,
+  testBucket,
+} from "../testing/bucket.js";
 import { createFixtureOrganization } from "../testing/fixture-organization.js";
 import {
   allOf,
@@ -424,12 +433,30 @@ describe("a single console that is taken in where it is", () => {
       await expect(session.connect(), name).rejects.toThrow(/does not exist|permission denied/);
     }
 
-    // Taken away as any other is, with its files, and with nothing that lies beside them.
-    expect(await keysUnder(at, files)).toHaveLength(1);
+    // Its files lie at the deployment's own prefix, and every other workspace's in a folder under
+    // it: an export names its own alone, and it is taken away with those and with nothing beside.
+    const [its = "", ...none] = await keysUnder(at, files);
+    expect(none).toEqual([]);
+    const { blobPrefix } = await inBucket.make("beside");
+    const theirs = `${files}${blobPrefix}${its.slice(files.length)}`;
+    expect((await sendSigned(at, "PUT", theirs, new TextEncoder().encode("theirs"))).status).toBe(
+      200,
+    );
+    const out = await mkdtemp(join(tmpdir(), "console-adopt-"));
+    try {
+      const file = join(out, "moves.env");
+      expect(await say(inBucket, "export", "moves", "--to", file)).toMatchObject({
+        refused: false,
+        said: expect.stringContaining(`each under the rest of its key after ${files}\n`),
+      });
+      expect(await readFile(`${file}.keys`, "utf8")).toBe(`${its}\n`);
+    } finally {
+      await rm(out, { recursive: true, force: true });
+    }
     expect(await say(inBucket, "delete", "moves", "--confirm", "moves")).toMatchObject({
       refused: false,
     });
-    expect(await keysUnder(at, files)).toEqual([]);
+    expect(await keysUnder(at, files)).toEqual([theirs]);
   }, 240_000);
 });
 

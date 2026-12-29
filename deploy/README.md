@@ -876,8 +876,10 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   **`admin workspace resume <slug>`** serves it again.
   Said of one that stands so already, either changes nothing and ends with `0`.
 - **`admin workspace export <slug> --to <file>`** says how a workspace is copied out, so that whoever leaves runs it as a console of their own with everything in it, and writes its secret, which no copy carries and nothing else says, to a file only its owner reads.
+  With files in a bucket it lists beside that file, in `<file>.keys`, which objects are the workspace's: those are copied and no other, since other workspaces' files may lie under the same prefix.
   [moving.md](moving.md) has the steps in order, and what a copy does not hold.
-  It changes nothing, reads nothing the workspace holds, and works on a suspended one.
+  It changes nothing, reads nothing the workspace holds but the names of its files, and works on a suspended one.
+  A file is there once it is whole, and none is written over; a run that failed leaves nothing in the way of the next.
 - **`admin workspace adopt <slug> --host <host> [--name <name>] [--files <prefix>]`** takes a single console in as a workspace, its database where it is, at the control database's server, and its files where they lie ([ADR-0370](../docs/adr/workspaces.md)).
   Whoever is in it stays in and signed in, the tokens and the agent accounts' sign-ins go on, and what it keeps sealed is sealed again under a secret of its own.
   The address of its database and the secret it ran with are read from the environment of that one run (`ADOPT_DATABASE_URL`, `ADOPT_AUTH_SECRET`), and are neither said nor written down.
