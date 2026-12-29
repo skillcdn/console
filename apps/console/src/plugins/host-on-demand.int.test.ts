@@ -14,7 +14,7 @@ import {
   writePluginsDir,
 } from "../testing/plugins.js";
 import { hostPluginOf, openPluginCatalogue, type PluginCatalogue } from "./catalogue.js";
-import { PluginHost } from "./host.js";
+import { HOST_GONE, HOST_STARTED, PluginHost } from "./host.js";
 import { hadNoTurn, NO_PLACE, WORK_ENDED } from "./host-room.js";
 import type { HostPlugin, PluginCall } from "./protocol.js";
 
@@ -232,6 +232,13 @@ describe("the hosts of several workspaces", { timeout: 300_000 }, () => {
     two.unload("evil");
     await two.stop();
     expect(await hostsUp()).toBe(0);
+    // The log told of each, the one that read what the modules declare too, by its own number.
+    const numbers = (line: string) =>
+      said(line)
+        .map(({ hostPid }) => hostPid)
+        .sort();
+    expect(new Set(numbers(HOST_STARTED)).size).toBeGreaterThanOrEqual(2);
+    expect(numbers(HOST_GONE)).toEqual(numbers(HOST_STARTED));
   });
 
   it("tries a module again that did not load, once a while has passed", async () => {

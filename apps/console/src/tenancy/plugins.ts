@@ -38,6 +38,8 @@ export interface WorkspacesPluginsOptions {
   readonly startMs?: number | undefined;
   /** What the plugins' outbound requests go by; the system's resolver and https unless a test says otherwise. */
   readonly outbound?: SharedPlugins["outbound"];
+  /** How often the jobs of a workspace in use are looked at (`SharedPlugins.scheduleEveryMs`): a test's. */
+  readonly scheduleEveryMs?: number | undefined;
 }
 
 /** How long an upgrade waits for a place, behind the upgrades of the other workspaces. */
@@ -71,6 +73,7 @@ export async function openWorkspacesPlugins(
       suspended: !rollout && row.state === "suspended",
       placeWaitMs: rollout ? ROLLOUT_PLACE_WAIT_MS : undefined,
       outbound: options.outbound,
+      scheduleEveryMs: options.scheduleEveryMs,
     }),
     close: () => catalogue.close(),
   };

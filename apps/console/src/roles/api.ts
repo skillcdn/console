@@ -1005,6 +1005,7 @@ export function startPluginStreams(
   database: Database,
   config: Config,
   logger: Logger,
+  scheduleEveryMs: number = PLUGIN_SCHEDULE_INTERVAL_MS,
 ): { close(): Promise<void> } {
   const { dispatcher, scheduler, retention, notices } = pluginStreamsOf(
     plugins,
@@ -1013,7 +1014,7 @@ export function startPluginStreams(
     logger,
   );
   dispatcher.start(PLUGIN_DISPATCH_INTERVAL_MS);
-  scheduler.start(PLUGIN_SCHEDULE_INTERVAL_MS);
+  scheduler.start(scheduleEveryMs);
   retention.start(PLUGIN_RETENTION_INTERVAL_MS);
   void retention.sweep();
   notices.start(NOTICES_INTERVAL_MS, NOTICES_AFTER_START_MS);

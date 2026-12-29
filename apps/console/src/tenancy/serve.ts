@@ -70,9 +70,9 @@ export interface WorkspacesApiOptions {
       >
     | undefined;
   readonly openAgainAfterMs?: number | undefined;
-  /** The compiled plugin host, how long one gets to start and the way out of the plugins' requests, for tests. */
+  /** The compiled plugin host, how long one gets to start, the way out of the plugins' requests and how often their jobs are looked at, for tests. */
   readonly plugins?:
-    | Pick<WorkspacesPluginsOptions, "hostEntry" | "startMs" | "outbound">
+    | Pick<WorkspacesPluginsOptions, "hostEntry" | "startMs" | "outbound" | "scheduleEveryMs">
     | undefined;
 }
 

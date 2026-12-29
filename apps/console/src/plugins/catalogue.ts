@@ -41,6 +41,8 @@ export interface SharedPlugins {
   readonly placeWaitMs?: number | undefined;
   /** What the plugins' outbound requests go by, in place of the system's resolver and https: a test's. */
   readonly outbound?: Pick<OutboundOptions, "resolve" | "send"> | undefined;
+  /** How often the plugins' jobs are looked at where the workspace is in use, in place of the role's own time: a test's. */
+  readonly scheduleEveryMs?: number | undefined;
 }
 
 /** The packages of `PLUGINS_DIR` as read from the disk, and where a host may read. */

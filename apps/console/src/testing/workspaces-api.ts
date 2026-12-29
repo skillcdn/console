@@ -60,11 +60,13 @@ export async function serveWorkspaces(
   config: WorkspacesConfig,
   options: Omit<WorkspacesApiOptions, "until" | "onListening"> & {
     readonly port?: number | undefined;
+    /** What of the log is kept in `lines`, from which level on; `info` where left out. */
+    readonly level?: "debug" | "info" | undefined;
   } = {},
 ): Promise<Serving> {
   const lines: Record<string, unknown>[] = [];
   const logger = pino(
-    { level: "info" },
+    { level: options.level ?? "info" },
     { write: (line: string) => void lines.push(JSON.parse(line) as Record<string, unknown>) },
   );
   const signals = new EventEmitter();

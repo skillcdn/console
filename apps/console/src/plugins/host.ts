@@ -102,6 +102,13 @@ export function restartWait(failedStarts: number, atLeast = RESTART_MS_AT_LEAST)
   return Math.min(RESTART_MS_AT_MOST, atLeast * 2 ** failedStarts);
 }
 
+/**
+ * The lines of a host's process, by its number at the machine: that it was started, and that it
+ * is gone, whatever ended it. Whose it is the logger says, as in every line of a workspace's.
+ */
+export const HOST_STARTED = "the plugin's host is started";
+export const HOST_GONE = "the plugin's host is gone";
+
 /** How long a host that is asked to end gets before it is killed. */
 const STOP_MS = 5_000;
 /** How much of what a host writes to its own output is logged, in characters, per chunk. */
@@ -208,7 +215,7 @@ class HostProcess {
   }
 
   private spawn(): Promise<void> {
-    const { entry, allowRead, env, logger, execPath } = this.side.options;
+    const { entry, allowRead, env, logger, execPath, onDemand } = this.side.options;
     const key = this.key;
     const args = [
       "--permission",
@@ -216,6 +223,9 @@ class HostProcess {
       "--allow-worker",
       "--disable-warning=PERM0006",
       entry,
+      // Read by nobody but whoever looks at the machine's processes: whose host this is.
+      `--plugin=${key}`,
+      ...(onDemand === undefined ? [] : [`--workspace=${onDemand.holder}`]),
     ];
     // No channel of Node's: frames to the host's standard input, frames back on its fourth
     // descriptor, read in frames.ts under a bound.
@@ -225,6 +235,11 @@ class HostProcess {
       windowsHide: true,
     });
     this.child = child;
+    const { pid } = child;
+    if (pid !== undefined) {
+      logger.debug({ plugin: key, hostPid: pid }, HOST_STARTED);
+      child.once("exit", () => logger.debug({ plugin: key, hostPid: pid }, HOST_GONE));
+    }
     const output = (stream: "stdout" | "stderr") => (chunk: Buffer) => {
       const text = chunk.toString("utf8").trimEnd().slice(0, OUTPUT_CHARS_AT_MOST);
       this.side.log(key, (log) =>

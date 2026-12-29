@@ -244,7 +244,9 @@ async function startWorkerUnit(
         })
       : undefined;
   const streams =
-    plugins === undefined ? undefined : startPluginStreams(plugins, database, config, logger);
+    plugins === undefined
+      ? undefined
+      : startPluginStreams(plugins, database, config, logger, shared.plugins?.scheduleEveryMs);
   try {
     const found = await workspace();
     logger.info({ workspace: found.id, organization: organization?.name }, "worker running");

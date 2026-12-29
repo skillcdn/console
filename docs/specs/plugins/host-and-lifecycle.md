@@ -40,6 +40,8 @@ It is said, though: `problems` on `GET /api/v1/plugins` names the data version o
   Nor does the host: a call on `ctx` that no frame holds is refused to the plugin as `plugin.too_many`, and an answer that none holds fails its call so ([ADR-0284](../../adr/plugins.md)).
   Every value read is walked first, each place it stands counted, a shared reference and a cycle each time they are met: past a million places, 256 levels, or twice a frame's bytes in characters and binary bytes, or of a kind V8 does not read back, it is no message; a call on `ctx` carries 32 arguments at most.
   An answer over the bound of a message fails its call, and a line a plugin logs is cut to 2,000 characters, its fields left out past 16 KiB, wherever in the host it was written.
+  Whose a host is stands in the machine's list of processes, `--plugin=<key>` at the end of its line and, where a deployment holds several workspaces, `--workspace=<id>` after it.
+  With `LOG_LEVEL=debug` the log says each start and end of one, `the plugin's host is started` and `the plugin's host is gone`, with the process's number as `hostPid`.
   A message is the plugin's whose host it came from, whatever it names; what a host writes to its standard output and error is logged under its plugin, within its lines a minute.
   A plugin's directory is its real path, so a package linked into `PLUGINS_DIR` from a checkout, as it is while a plugin is written, is read where it is.
   No `--allow-fs-write`, `--allow-child-process`, `--allow-addons` or `--allow-wasi`.
@@ -78,6 +80,7 @@ What differs is how the hosts are kept:
 - A workspace in use has its hooks and jobs by the same timers as one console's.
   A quiet one has a pass every five minutes, apart from the pass of its other jobs, four workspaces at a time and ten minutes each at most; a plugin's job that is due more often runs once a pass there.
 - A suspended workspace lists its plugins as they stand and runs none of their code: a query and an endpoint are refused `workspace.suspended`, as a command is, and no hook or job runs until it is served again.
+  Its hosts end as it is suspended, with what ran in them, and none is started.
 - `migrate` runs each workspace's plugin migrations and `upgrades` after its own schema, with the line `plugin upgrades applied` for each, and its last line sums them up (`pluginUpgrades`, with the plugins left behind by workspace).
   A plugin that fails is left behind in that workspace alone.
   Where they could not be run at all, the migrations' lock held by another run among it, the workspace is one of those left behind and the role ends with `1`.
