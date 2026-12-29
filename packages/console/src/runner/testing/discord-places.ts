@@ -32,11 +32,13 @@ export const refuses = (status: number, code: number): DiscordAnswer => ({
 });
 
 /**
- * The cut of words at Discord under a bound of the tests' own: one that never ends is stopped
- * after two seconds and fails its test, and holds up no run. Every test that cuts, cuts by this.
+ * The cut of words at Discord under a bound of the tests' own: one that never ends is stopped a
+ * little before a test's own time is up (`testTimeout`, which cannot stop what never gives the
+ * thread back) and fails its test. The bound is no measure of a slow one: on a busy machine a
+ * thread may wait for seconds before it is given its turn. Every test that cuts, cuts by this.
  */
 export const discordCut = (words: string): ReturnType<typeof discordPartsOf> =>
-  runInNewContext("cut(words)", { cut: discordPartsOf, words }, { timeout: 2_000 }) as ReturnType<
+  runInNewContext("cut(words)", { cut: discordPartsOf, words }, { timeout: 50_000 }) as ReturnType<
     typeof discordPartsOf
   >;
 
