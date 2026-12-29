@@ -58,6 +58,8 @@ export interface CloudThread {
   readonly turns: {
     readonly text: string;
     readonly pictures: number;
+    /** When it began. */
+    readonly at: number;
     readonly effort?: string;
     ended?: "well";
   }[];
@@ -79,6 +81,8 @@ export type CloudTurn =
   | { readonly lost: string }
   /** The thread opens, and the call says no more until it is ended. */
   | { readonly opens: true }
+  /** The call says nothing until it ends with these words, by whoever ends it or as the test has it; `sent` where the turn runs all the same, until the test ends it. */
+  | { readonly mute: string; readonly sent?: boolean }
   /** Answers and completes, and the call does not end by itself. */
   | { readonly stays: true }
   /** The call ends with these words and prints nothing, no thread among it. */
@@ -169,10 +173,21 @@ export function codexCloud(
       written: (line) => {
         call.input = call.input.length === 0 ? line : `${call.input}\n${line}`;
       },
-      closed: () => queueMicrotask(run),
+      closed: () =>
+        queueMicrotask(() => {
+          // One that was ended before its words were whole hands nobody any.
+          if (!gone) {
+            run();
+          }
+        }),
       signalled: (signal) => {
+        gone = true;
         // Ended by whoever started it: the provider's turn, where one runs, goes on.
-        child.exits(null, signal);
+        if (last === undefined) {
+          child.exits(null, signal);
+        } else {
+          refuse(last);
+        }
       },
     });
     const call: CloudCall = {
@@ -186,6 +201,9 @@ export function codexCloud(
       holds: false,
     };
     calls.push(call);
+    /** What it writes as it is ended, where it has words for it. */
+    let last: string | undefined;
+    let gone = false;
     const refuse = (words: string, code = 1): void => {
       child.writes(words);
       child.exits(code);
@@ -302,6 +320,31 @@ export function codexCloud(
         threads.set(thread.id, thread);
       }
       const mine = thread;
+      if ("mute" in does) {
+        last = does.mute;
+        call.holds = true;
+        call.finish = () => refuse(does.mute);
+        call.fail = call.finish;
+        if (does.sent === true) {
+          const turn: CloudThread["turns"][number] = {
+            text,
+            pictures: said.pictures.length,
+            at: Date.now(),
+          };
+          mine.turns.push(turn);
+          mine.active = true;
+          const over = (): void => {
+            mine.active = false;
+            refuse(does.mute);
+          };
+          call.finish = () => {
+            turn.ended = "well";
+            over();
+          };
+          call.fail = over;
+        }
+        return;
+      }
       child.says({ type: "thread.started", thread_id: mine.id });
       if ("lost" in does) {
         // The thread is open, and the call is gone before the product says a turn began.
@@ -314,6 +357,7 @@ export function codexCloud(
       const turn: CloudThread["turns"][number] = {
         text,
         pictures: said.pictures.length,
+        at: Date.now(),
         ...(effort === undefined ? {} : { effort }),
       };
       mine.turns.push(turn);

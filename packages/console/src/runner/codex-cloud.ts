@@ -729,6 +729,9 @@ function sessionOf(
       // A failure in any other words is no answer either (ADR-0384).
       return waitsWith(turnFailed(why), "crashed");
     }
+    // Words that name the step that asks for a turn leave open whether one was asked for: such a
+    // call is never made again by itself, whoever ended it.
+    const asked = TURN_ASKED.test(written);
     if (stopping) {
       // Ended by the session's own stop. A turn that began goes on where the product works.
       if (began) {
@@ -739,9 +742,11 @@ function sessionOf(
             { seen: false },
           ),
         );
-      } else if (turn.opened) {
-        // The thread was open as the call was ended: sent or not, nothing tells (ADR-0384).
-        emit(...messages.map((): DriverEvent => ({ type: "outcome_unknown", what: "" })));
+      } else if (turn.opened || asked) {
+        // The thread was open as the call was ended, or the product names that step: sent or
+        // not, nothing tells (ADR-0384).
+        const what = asked ? shown : "";
+        emit(...messages.map((): DriverEvent => ({ type: "outcome_unknown", what })));
       }
       return "stopped";
     }
@@ -765,9 +770,6 @@ function sessionOf(
       end("crashed");
       return "ended";
     }
-    // Words that name the step that asks for a turn leave open whether one was asked for: such a
-    // call is never made again by itself, whoever ended it.
-    const asked = TURN_ASKED.test(written);
     if (gaveUp === "interrupt" && !turn.opened && !asked) {
       // Ended here at an interrupt, before it named a thread: nothing was sent, and the
       // product refused nothing. Said as that, and handed over again at once: no cool-down is
@@ -887,8 +889,9 @@ function sessionOf(
             outcome = await call(messages);
           }
           if (outcome !== "active") {
-            if (outcome === "over" && !over && !stopping) {
+            if (outcome === "over" && !over) {
               // An end for the messages that went in a call by now, and for none that waits.
+              // Said as the session is stopped too: the call may stay a while after its turn.
               emit({
                 type: "turn_completed",
                 tokens: lastTokens,

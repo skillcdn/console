@@ -246,7 +246,7 @@ describe("the codex-cloud driver", () => {
     expect(folders.made).toBe(1);
     const [thread] = [...world.threads.values()];
     expect(thread?.turns).toEqual([
-      { text: "Say ready.", pictures: 0, effort: "low", ended: "well" },
+      { text: "Say ready.", pictures: 0, at: expect.any(Number), effort: "low", ended: "well" },
     ]);
     // The thread runs the model the call said, which the runner keeps with the conversation.
     expect(events.slice(1)).toEqual([
@@ -275,6 +275,22 @@ describe("the codex-cloud driver", () => {
     expect(calls()[0]?.child.killed).toEqual(["SIGTERM"]);
     expect(calls()[1]?.child.killed).toEqual([]);
     expect(calls().map((call) => call.input)).toEqual(["One.", "Two."]);
+  });
+
+  it("says that a turn is over where the session is stopped while its call stays", async () => {
+    const { world, session, count, events } = started();
+    world.next({ stays: true });
+    await session.send(message("One."));
+    await until("the turn", () => count("taken") === 1);
+    for (let ticks = 0; ticks < 5; ticks += 1) {
+      await tick();
+    }
+    expect(count("turn_completed")).toBe(0);
+    await session.stop();
+    await until("the session's end", () => count("ended") === 1);
+    expect(events.filter(({ type }) => type === "turn_completed")).toEqual([
+      { type: "turn_completed", messages: 1, tokens: undefined },
+    ]);
   });
 
   it("ends a call that stays once the product said that its turn failed, and is there for what is sent next", async () => {

@@ -49,7 +49,7 @@ What it had printed by then tells, in three ways ([ADR-0384](../../adr/agent-ses
 
 Each was seen with the real product, the command ended by the trial at that point and the thread asked afterwards what it had been told.
 Ended before it printed anything, the message had not reached the thread; ended the moment the thread was printed, it had not; ended 450 ms after that, before `turn.started`, it had.
-A call that printed no thread and names the step that asks for a turn (`turn/start`) in its last words is read as the third row all the same, one the driver itself ended at an interrupt or once its time was over among them; none was seen.
+A call that printed no thread and names the step that asks for a turn (`turn/start`) in its last words is read as the third row all the same, one the driver itself ended at an interrupt, once its time was over or as its session was stopped among them; none was seen.
 The thread printed is a `thread.started` line of that call, and no other line: a notice of the command's own on its standard output, of which none was seen, opens nothing.
 
 What the product says of an environment or a thread it could not open reads `request outcome may be unknown`, and is the second row: it says so of the thread, no turn was asked for, and nothing was sent.
@@ -94,7 +94,8 @@ Read as the third, every signal of an account whose settings name an environment
   The driver says `steer` false: a message sent during a turn is the next turn's, whatever its priority, and an interrupt ends nothing but a call that named no thread yet ([above](#a-message-that-was-not-sent)).
   It says so once on the record (`turn_goes_on`).
 - **A session stopped in a turn** ends its call, asked first and by force two seconds after, and the turn goes on where the product works; the record says that the rest of it is not seen.
-  Stopped with the thread open and no turn begun, it says `outcome_unknown`.
+  Stopped with the thread open and no turn begun, or where the call's last words name the step that asks for one, it says `outcome_unknown`.
+  Stopped once the turn is over, while its call stays, it says the turn over first.
 - **A call that ends in a turn by itself**, its process fallen over or its machine asleep: the driver says how it ended, that the turn goes on, and `failed` with `crashed`.
   The runner brings the agent back as after any cut, in the words for a desk away ([A desk away](a-desk-away.md)), and that message is held, as above, for as long as the turn it lost sight of still runs.
 
