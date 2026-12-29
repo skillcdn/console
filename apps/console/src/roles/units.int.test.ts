@@ -18,6 +18,7 @@ import { Janitor } from "../jobs/janitor.js";
 import { RunnerWatch } from "../jobs/runner-watch.js";
 import { PluginDispatcher } from "../plugins/dispatcher.js";
 import { PluginNotices } from "../plugins/notices.js";
+import { PluginSqlService } from "../plugins/sql.js";
 import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
 import { PreviewThread } from "../previews/thread.js";
 import { shutdownSignal } from "../stop.js";
@@ -346,19 +347,36 @@ describe("the jobs of a worker that is told to stop", () => {
 describe("a unit whose process may wait no longer", () => {
   it("has its pool cut off, whichever role's it is, before anything closes it", async () => {
     const over = new AbortController();
+    const sql = vi.spyOn(PluginSqlService.prototype, "available");
     const api = await buildApiUnit(
-      loadConfig({ DATABASE_URL: acme.connectionString, WORKSPACE_NAME: "Acme" }),
+      loadConfig({
+        DATABASE_URL: acme.connectionString,
+        WORKSPACE_NAME: "Acme",
+        PLUGINS_DIR: noPlugins,
+      }),
       silent,
       { over: over.signal },
     );
     const worker = await buildWorkerUnit(
-      loadConfig({ DATABASE_URL: globex.connectionString, WORKSPACE_NAME: "Globex" }),
+      loadConfig({
+        DATABASE_URL: globex.connectionString,
+        WORKSPACE_NAME: "Globex",
+        PLUGINS_DIR: noPlugins,
+      }),
       silent,
       { over: over.signal },
     );
+    // The plugins' sessions are cut off with it (sql-processes.int.test.ts): each role's service
+    // was handed the same end.
+    const services = new Set<unknown>(sql.mock.contexts);
+    sql.mockRestore();
     try {
       await vi.waitFor(async () => expect((await ask(api, "/readyz")).status).toBe(200), 60_000);
       expect(await sessionsAt(globex)).toContain("console-worker");
+      expect(services.size).toBe(2);
+      for (const service of services) {
+        expect(service).toHaveProperty("options.over", over.signal);
+      }
       over.abort();
       expect(await (await ask(api, "/readyz")).json()).toEqual({ status: "database_unreachable" });
       // Sooner than a pool lets go of a connection nobody uses, which is half a minute.

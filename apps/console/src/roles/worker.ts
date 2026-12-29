@@ -232,7 +232,11 @@ async function startWorkerUnit(
     // over several workspaces run no job themselves.
     (shared.plugins !== undefined || !config.worker.inProcess) &&
     shared.withoutPlugins !== true
-      ? await pluginsOf(config, database, await blobs(), logger, previews, shared.plugins)
+      ? await pluginsOf(config, database, await blobs(), logger, {
+          previews,
+          shared: shared.plugins,
+          over: shared.over,
+        })
       : undefined;
   const streams =
     plugins === undefined ? undefined : startPluginStreams(plugins, database, config, logger);
@@ -393,7 +397,11 @@ export async function passPlugins(
       return;
     }
     const blobs = await blobStoreOf(config, database, logger, `${APP_NAME}/${APP_VERSION}`);
-    const plugins = await pluginsOf(config, database, blobs, logger, previews, shared.plugins);
+    const plugins = await pluginsOf(config, database, blobs, logger, {
+      previews,
+      shared: shared.plugins,
+      over: shared.over,
+    });
     const pass = passPluginStreams(plugins, database, config, logger, shared.tellsNotices);
     const cut = (): void => void endPlugins(plugins, pass, true);
     shared.ending.addEventListener("abort", cut, { once: true });

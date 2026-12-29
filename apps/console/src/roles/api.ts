@@ -682,7 +682,11 @@ async function wireApiUnit(
   const plugins =
     config.plugins.dir === undefined
       ? undefined
-      : await pluginsOf(config, database, blobs, logger, previews, shared.plugins);
+      : await pluginsOf(config, database, blobs, logger, {
+          previews,
+          shared: shared.plugins,
+          over: shared.over,
+        });
   let shuttingDown = false;
   const { app, feed, readings } = createApi(config, {
     database,
@@ -1025,13 +1029,12 @@ export async function pluginsOf(
   database: Database,
   blobs: BlobStore,
   logger: Logger,
-  previews?: Previews,
-  shared?: SharedPlugins,
+  options: Pick<BuildPluginsOptions, "previews" | "shared"> & {
+    /** Said by every role that is told to stop, or that it has no such end. */
+    readonly over: Stop["over"] | undefined;
+  },
 ): Promise<Plugins> {
-  const { plugins, host, image } = await buildPlugins(config, database, blobs, logger, {
-    previews,
-    shared,
-  });
+  const { plugins, host, image } = await buildPlugins(config, database, blobs, logger, options);
   try {
     await host.start();
   } catch (error) {
@@ -1047,7 +1050,7 @@ export async function pluginsOf(
     await plugins.stop();
     throw error;
   }
-  if (shared === undefined) {
+  if (options.shared === undefined) {
     logger.info(
       {
         plugins: image.discovery.plugins.map((plugin) => plugin.key),
@@ -1077,6 +1080,11 @@ export interface BuildPluginsOptions {
   readonly connectTimeoutMs?: number | undefined;
   /** What the process read once for every workspace it serves (ADR-0372), in place of the directory. */
   readonly shared?: SharedPlugins | undefined;
+  /**
+   * The end of the time the process has once it is told to stop: the plugins' sessions at the
+   * database are cut off then. None where left out, as in `migrate`, which ends with its work.
+   */
+  readonly over?: Stop["over"] | undefined;
 }
 
 /**
@@ -1158,6 +1166,7 @@ export async function buildPlugins(
             connectTimeoutMs: options.connectTimeoutMs,
             roles: shared?.roles,
             keepsFit: shared?.keepsFit,
+            over: options.over,
           }),
     clock: systemClock,
     logger,

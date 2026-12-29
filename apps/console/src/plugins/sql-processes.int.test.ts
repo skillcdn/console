@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
+import { PluginRefusal } from "@skillcdn/console/plugin";
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
 import { pino } from "pino";
@@ -61,10 +62,16 @@ function processOf(
       | "statementMs"
       | "idleSessionMs"
       | "sessionWaitsMs"
+      | "over"
+      | "logger"
     >
   > = {},
 ): PluginSqlService {
-  const database = createDatabase({ connectionString: url, maxConnections: 2 });
+  const database = createDatabase({
+    connectionString: url,
+    maxConnections: 2,
+    over: options.over,
+  });
   const service = new PluginSqlService({
     database,
     connectionString: url,
@@ -491,6 +498,82 @@ describe("a transaction of a plugin's past its time", () => {
     expect(performance.now() - began).toBeLessThan(10_000);
     expect(await running).toBe("plugin.unavailable");
     await expect.poll(() => sessionsOf(key), { timeout: 5_000 }).toBe(0);
+  });
+});
+
+describe("a plugin's sessions whose process may wait no longer", () => {
+  /** What runs in the sessions of a role at the server, and in those of the migrations' lock for a plugin. */
+  const at = async (key: string): Promise<string[]> => {
+    const seen = await drizzleOf(console_).execute<{ query: string }>(
+      sql`select query from pg_stat_activity where datname = current_database() and (usename = ${`plugin_${key}`} or application_name = 'console-plugin-migrate') and pid <> pg_backend_pid()`,
+    );
+    return seen.rows.map((row) => row.query);
+  };
+  const sleeping = (key: string, count: number): Promise<void> =>
+    expect
+      .poll(async () => (await at(key)).filter((query) => query.includes("pg_sleep")).length)
+      .toBe(count);
+  /** A process whose end the test says, and what it said that nobody should have to read. */
+  const ending = () => {
+    const over = new AbortController();
+    const said: string[] = [];
+    const logger = pino(
+      { level: "warn" },
+      { write: (line: string) => void said.push(String(JSON.parse(line).msg)) },
+    );
+    return { over, said, api: processOf({ over: over.signal, logger }) };
+  };
+
+  it("are ended at the server, a transaction's too, whatever timeout its statement set itself, and none is made again", async () => {
+    const key = keyOf("cut");
+    const { over, said, api } = ending();
+    await api.provision(key);
+    await api.query(key, "create table things (id int)", []);
+    const tx = await api.begin(key);
+    await api.query(key, "set local statement_timeout = 0", [], tx);
+    await api.query(key, "insert into things values (1)", [], tx);
+    const asked = api.query(key, "select pg_sleep(120)", [], tx).then(
+      () => "answered",
+      (error: unknown) => error,
+    );
+    await sleeping(key, 1);
+    over.abort();
+    await expect.poll(() => at(key), { timeout: 10_000 }).toEqual([]);
+    expect(await asked).toBeInstanceOf(PluginRefusal);
+    await expect(api.query(key, "select 1", [])).rejects.toBeInstanceOf(PluginRefusal);
+    await api.stop();
+    // Nothing of it is said to go on at the database.
+    expect(said).toEqual([]);
+    const other = processOf();
+    expect((await other.query(key, "select id from things", [])).rows).toEqual([]);
+  });
+
+  it("are ended in the middle of a migration, and the migrations' lock with them", async () => {
+    const key = keyOf("cutmig");
+    const { over, api } = ending();
+    await api.provision(key);
+    const dir = await mkdtemp(join(tmpdir(), "console-migrations-"));
+    try {
+      await writeFile(
+        join(dir, "0001-slow.sql"),
+        "set local statement_timeout = 0;\ncreate table things (id int);\nselect pg_sleep(120);\n",
+      );
+      const applying = api.applyMigrations(key, dir).then(
+        () => "applied",
+        (error: unknown) => error,
+      );
+      await sleeping(key, 1);
+      expect(await at(key)).toHaveLength(2);
+      over.abort();
+      await expect.poll(() => at(key), { timeout: 10_000 }).toEqual([]);
+      expect(await applying).toBeInstanceOf(MigrationsWaitRefusal);
+      const other = processOf();
+      expect(
+        (await other.query(key, "select to_regclass('things') is null as gone", [])).rows,
+      ).toEqual([{ gone: true }]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

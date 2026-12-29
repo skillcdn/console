@@ -238,6 +238,39 @@ describe("one plugin with a schema in two workspaces", () => {
     ]);
   });
 
+  it("has its sessions ended by its workspace's own role once the process's grace is over", async () => {
+    const { row, database, url } = of("north");
+    const over = new AbortController();
+    const service = new PluginSqlService({
+      database,
+      connectionString: url,
+      ca: undefined,
+      logger,
+      roles: pluginRolesOf(deployment.control, row, logger),
+      keepsFit: true,
+      over: over.signal,
+    });
+    services.push(service);
+    await service.provision("leave-days");
+    const asleep = async () => {
+      const { rowCount } = await deployment.admin.query(
+        "select 1 from pg_stat_activity where usename = $1 and query like '%pg_sleep%'",
+        [pluginRoleName(row.databaseName, "leave-days")],
+      );
+      return rowCount;
+    };
+    const tx = await service.begin("leave-days");
+    await service.query("leave-days", "set local statement_timeout = 0", [], tx);
+    const asked = service.query("leave-days", "select pg_sleep(120)", [], tx).then(
+      () => "answered",
+      () => "cut off",
+    );
+    await expect.poll(asleep).toBe(1);
+    over.abort();
+    await expect.poll(asleep, { timeout: 10_000 }).toBe(0);
+    expect(await asked).toBe("cut off");
+  });
+
   it("is purged in one workspace and stays in the other, with nothing left of it at the server", async () => {
     const north = of("north");
     await north.service.query("leave-days", "select pg_catalog.lo_create(0)", []);

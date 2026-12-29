@@ -30,6 +30,7 @@ import {
   type Database,
   drizzleOf,
   openClient,
+  poolEnd,
   queryTimeoutOf,
   SERVING_CONNECT_MS,
   SESSION_OPTIONS,
@@ -117,6 +118,12 @@ export interface PluginSqlOptions {
   readonly idleSessionMs?: number | undefined;
   /** The steps a statement waits in for a session of the role; {@link SESSION_WAITS_MS} unless a test says otherwise. */
   readonly sessionWaitsMs?: readonly number[] | undefined;
+  /**
+   * Aborted when the time the process has to end is over (`stop.ts`): every session of a plugin's
+   * is ended then, whatever it runs and whatever timeout it set itself, and the migrations' lock
+   * is let go of.
+   */
+  readonly over?: AbortSignal | undefined;
 }
 
 export interface SqlResult {
@@ -256,7 +263,7 @@ export class PluginSqlService {
   /** The sessions that apply a migration now, each with its plugin: what a stop ends. */
   private readonly migrating = new Map<PoolClient, string>();
   private readonly stopping = new AbortController();
-  private readonly pools = new Map<string, Pool>();
+  private readonly pools = new Map<string, { readonly pool: Pool; close(): Promise<void> }>();
   private readonly transactions = new Map<string, OpenTransaction>();
   private counter = 0;
   private saidNoPassword = false;
@@ -568,7 +575,7 @@ export class PluginSqlService {
     const pool = this.pools.get(key);
     if (pool !== undefined) {
       this.pools.delete(key);
-      void pool.end().catch(() => undefined);
+      void pool.close().catch(() => undefined);
     }
     try {
       await this.roles.shut(key);
@@ -613,9 +620,9 @@ export class PluginSqlService {
 
   /** The pool of the plugin's role, signed in with the password every process arrives at. */
   private pool(key: string): Pool {
-    let pool = this.pools.get(key);
-    if (pool !== undefined) {
-      return pool;
+    const made = this.pools.get(key);
+    if (made !== undefined) {
+      return made.pool;
     }
     if (this.stopping.signal.aborted) {
       // Made now, it would be nobody's to end; what a migration needs it for waits for the next start.
@@ -626,20 +633,24 @@ export class PluginSqlService {
     if (password === undefined) {
       throw new PluginRefusal("plugin.unavailable", NO_PASSWORD);
     }
-    const url = new URL(this.options.connectionString);
+    const { connectionString, ca, over } = this.options;
+    const applicationName = `console-${sqlNameOf(key)}`;
+    const url = new URL(connectionString);
     url.username = role;
     // No parameter of the address says who signs in, which the driver would take over these:
     // an address that has one gives no password to derive from, and never comes this far.
     url.password = password;
-    pool = new Pool({
+    const pool = new Pool({
       connectionString: url.href,
-      ssl: sslOf(this.options.ca),
+      ssl: sslOf(ca),
       options: SESSION_OPTIONS,
       max: PLUGIN_SQL_CONNECTIONS,
-      application_name: `console-${sqlNameOf(key)}`,
+      application_name: applicationName,
       connectionTimeoutMillis: this.options.connectTimeoutMs ?? SERVING_CONNECT_MS,
       idleTimeoutMillis: this.options.idleSessionMs ?? IDLE_SESSION_MS,
       ...answeredWithin(this.options.statementMs ?? PLUGIN_SQL_STATEMENT_MS),
+      // Handed to each connection as the pool makes it.
+      ...(over === undefined ? {} : { over }),
     });
     pool.on("error", () => {});
     // A session ended at the server, at purge by another process or past a transaction's time,
@@ -649,7 +660,9 @@ export class PluginSqlService {
     pool.on("connect", (client) => {
       client.on("error", () => {});
     });
-    this.pools.set(key, pool);
+    // Its sessions are ended by the console's own user, which holds what the role holds.
+    const { close } = poolEnd(pool, { connectionString, ca, applicationName, over, role });
+    this.pools.set(key, { pool, close });
     return pool;
   }
 
@@ -984,6 +997,10 @@ export class PluginSqlService {
         );
       }
     } catch (error) {
+      if (this.options.over?.aborted === true) {
+        // Ended with its pool, as every connection of the process was, the one this asked on too.
+        return;
+      }
       this.options.logger.error(
         { err: error, plugin: key },
         `${what} of a plugin's could not be ended at the database; its statement runs until it ends by itself`,
@@ -1063,6 +1080,7 @@ export class PluginSqlService {
       ca: this.options.ca,
       applicationName: "console-plugin-migrate",
       statementMs: LOCK_STATEMENT_MS,
+      over: this.options.over,
     });
     // The session may be ended at the database, by whoever keeps it or as it fails over. The
     // driver says so as an event, which ends the process where nobody hears it, and the lock is
@@ -1072,7 +1090,7 @@ export class PluginSqlService {
       lost ??= error;
     });
     const refuseIfOver = (name: string): void => {
-      if (this.stopping.signal.aborted) {
+      if (this.stopping.signal.aborted || this.options.over?.aborted === true) {
         throw new MigrationsWaitRefusal(
           "plugin.unavailable",
           `the console stopped before ${name} was in; try again`,
@@ -1176,7 +1194,7 @@ export class PluginSqlService {
     const pool = this.pools.get(key);
     this.pools.delete(key);
     this.ready.delete(key);
-    await pool?.end().catch(() => undefined);
+    await pool?.close().catch(() => undefined);
     const db = drizzleOf(this.options.database);
     const found = await db.execute(sql`select 1 from pg_roles where rolname = ${role}`);
     if (found.rows.length > 0) {
@@ -1217,7 +1235,7 @@ export class PluginSqlService {
     }
     for (const [key, pool] of this.pools) {
       this.pools.delete(key);
-      await pool.end().catch(() => undefined);
+      await pool.close().catch(() => undefined);
     }
   }
 }
