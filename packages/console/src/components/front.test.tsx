@@ -161,4 +161,57 @@ describe("an operator's invitations", () => {
     expect(html).not.toContain(frontEn.record.onServer);
     expect(html).not.toContain("true");
   });
+
+  it("are in the record in the reader's words: no name of a field, no time as a machine writes it", () => {
+    const html = drawn(
+      <OperatorRecordRows
+        acts={[
+          {
+            id: "1",
+            at: NOW,
+            act: "workspace limits",
+            operator: "alice",
+            workspace: "north",
+            outcome: "done",
+            detail: [
+              { name: "set", value: "large" },
+              { name: "bounds", value: "people, storedBytes" },
+              { name: "until", value: "2027-01-05T23:59:59.000Z" },
+              { name: "before", value: "default" },
+              {
+                name: "after",
+                value: "large people=1500 storedBytes=1073741824 until 2027-01-05T12:00:00.000Z",
+              },
+            ],
+          },
+          {
+            id: "2",
+            at: NOW,
+            act: "workspace delete",
+            operator: null,
+            workspace: "south",
+            outcome: "failed",
+            detail: [
+              { name: "step", value: "files" },
+              { name: "said", value: "the bucket did not answer" },
+              { name: "dropped", value: "3" },
+            ],
+          },
+          {
+            id: "3",
+            at: NOW,
+            act: "workspace new",
+            operator: null,
+            workspace: "south",
+            outcome: "failed",
+            detail: [{ name: "step", value: "schema" }],
+          },
+        ]}
+      />,
+    );
+    expect(html).toContain("before: default · after: large, People 1,500, Files 1.0 GB, until Jan");
+    expect(html).toContain(">why: the bucket did not answer<");
+    expect(html).toContain(`>step: ${frontEn.one.making.steps.schema}<`);
+    expect(html).not.toMatch(/people=|T12:00|storedBytes|dropped/);
+  });
 });

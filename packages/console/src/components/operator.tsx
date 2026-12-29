@@ -12,11 +12,11 @@ import {
   TROUBLE_DAYS,
 } from "../front-door.js";
 import { useFrontWords } from "../i18n/front.js";
-import { useLanguage } from "../i18n/index.js";
+import { useLanguage, useWords } from "../i18n/index.js";
 import { MAX_LOGIN_LENGTH } from "../limits.js";
 import { FigureTable } from "./charts.js";
 import { Field } from "./field.js";
-import { Badge, Button, Callout, cx, EmptyState, formatBytes, Time } from "./ui.js";
+import { Badge, Button, Callout, cx, EmptyState, formatBytes, formatInstant, Time } from "./ui.js";
 import { WorkspaceUsageView } from "./workspace.js";
 
 // What an operator of a deployment sees of its workspaces (ADR-0367): what each is, how it
@@ -788,18 +788,52 @@ export function NewWorkspaceForm(props: {
   );
 }
 
+/** A moment within a line, as the server writes one. */
+const MOMENT = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\b/g;
+/** One bound of a workspace within a line, as an operator types it at the server. */
+const TYPED_BOUND = / (\w+)=(\d+)\b/g;
+/** What a change of the limits is asked with, which what they were and what they are say too. */
+const ASKED_FOR: ReadonlySet<string> = new Set(["set", "bounds", "until"]);
+
 /**
- * What an act was written with, in the reader's words: what has none is for the server's own
- * list of the acts, and a no or a none says nothing.
+ * What an act was written with, in the reader's words, its bounds and its moments among them.
+ * What has none is for the server's own list of the acts, and a no or a none says nothing.
  */
-const detailsOf = (act: OperatorAct, words: Readonly<Record<string, string>>): readonly string[] =>
-  act.detail.flatMap(({ name, value }) => {
-    const called = own(words, name);
-    if (called === undefined || value === "false" || value === "0") {
-      return [];
-    }
-    return [value === "true" ? called : `${called}: ${value}`];
-  });
+function useDetails(): (act: OperatorAct) => readonly string[] {
+  const { record, one } = useFrontWords();
+  const bounds: Readonly<Record<string, string>> = useWords().settings.usage.bounds;
+  const { tag } = useLanguage();
+  const called = (bound: string): string => {
+    const known = WORKSPACE_BOUNDS.find((name) => BOUND_OF[name] === bound);
+    return known === undefined ? bound : (own(bounds, known) ?? bound);
+  };
+  const read = (value: string): string =>
+    value
+      .replace(
+        TYPED_BOUND,
+        (_, bound: string, most: string) =>
+          `, ${called(bound)} ${bound === BOUND_OF.storedBytes ? formatBytes(Number(most)) : new Intl.NumberFormat(tag).format(Number(most))}`,
+      )
+      .replace(/ until (?=\d{4}-)/, `, ${record.details.until} `)
+      .replace(MOMENT, (moment) => formatInstant(moment, tag));
+  return (act) => {
+    const changed = act.detail.some(({ name }) => name === "after");
+    return act.detail.flatMap(({ name, value }) => {
+      const word = own(record.details, name);
+      const said = name === "step" ? own(one.making.steps, value) : read(value);
+      if (
+        word === undefined ||
+        said === undefined ||
+        value === "false" ||
+        value === "0" ||
+        (changed && ASKED_FOR.has(name))
+      ) {
+        return [];
+      }
+      return [value === "true" ? word : `${word}: ${said}`];
+    });
+  };
+}
 
 /** What an act is written with where whoever was invited did it, and no operator (ADR-0368). */
 const BY_INVITATION = "invited";
@@ -811,6 +845,7 @@ export function OperatorRecordRows(props: {
   readonly hrefOf?: ((slug: string) => string) | undefined;
 }) {
   const words = useFrontWords().record;
+  const detailsOf = useDetails();
   if (props.acts.length === 0) {
     return <EmptyState title={words.none} />;
   }
@@ -818,7 +853,7 @@ export function OperatorRecordRows(props: {
     <ul className="sc-task-rows" aria-label={words.title}>
       {props.acts.map((act) => {
         const said = own(words.acts, act.act) ?? act.act;
-        const details = detailsOf(act, words.details).join(" · ");
+        const details = detailsOf(act).join(" · ");
         return (
           <li key={act.id} className="sc-task-row">
             <span className="sc-task-row-title">
