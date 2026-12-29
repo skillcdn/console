@@ -1,4 +1,5 @@
 import type { Hono } from "hono";
+import { declaredBy } from "../http/query.js";
 import { bearer, formOf } from "./api.js";
 import { tinyPng } from "./picture-bytes.js";
 import {
@@ -14,8 +15,8 @@ import {
 import type { Answered } from "./workspaces-api.js";
 
 // Test support: how every route of the API is asked for a thing of a workspace's (ADR-0371): what
-// each parameter of a path stands for, by its place in it, and what the routes that need more are
-// asked with. A new route needs nothing here where its path says it all and it changes nothing;
+// each parameter of a path stands for, by its place in it, what each of a query does, by its name,
+// and what the routes that need more are asked with. A new route needs nothing here where its path says it all and it changes nothing;
 // `src/workspaces-isolation.int.test.ts` fails on one that does need it. Not compiled.
 
 /** Who asks for what is their own: the administrator and the agent account on the pages, the account's runner, and nobody. */
@@ -85,6 +86,54 @@ export const BY_PLACE: Readonly<Record<string, Kind | { readonly is: string }>> 
   "/auth/": { is: "gh" },
 };
 
+/**
+ * What a parameter of a query stands for, by its name, taken from what each route declares
+ * (`http/query.ts`): each that names a thing is asked by itself, and one that names none is
+ * `null`, a number, a moment, or a word that is the same at every workspace.
+ */
+export const BY_QUERY: Readonly<Record<string, Kind | null>> = {
+  category: "category",
+  decision: "decision",
+  document: "docId",
+  folder: "doc",
+  goal: "goal",
+  login: "login",
+  person: "person",
+  // A search: what is found by a word only one of them has.
+  q: "doc",
+  run: "run",
+  task: "task",
+  worker: "person",
+  after: null,
+  archived: null,
+  away: null,
+  before: null,
+  brief: null,
+  count: null,
+  cursor: null,
+  dueBy: null,
+  heading: null,
+  lang: null,
+  latest: null,
+  limit: null,
+  mine: null,
+  offset: null,
+  open: null,
+  // A file's path in a pack, which is the machine's.
+  path: null,
+  preview: null,
+  query: null,
+  raised: null,
+  since: null,
+  src: null,
+  state: null,
+  tasks: null,
+  through: null,
+  unassigned: null,
+  unread: null,
+  wait: null,
+};
+
 /** What a plugin's routes are answered with: no plugin runs where a deployment holds several workspaces, so nobody has one. */
 export const OF_A_PLUGIN = /^\/api\/v1\/plugins\/:key(?:\/|$)/;
 
@@ -143,7 +192,9 @@ export const GIVEN: Readonly<Record<string, Given>> = {
     own: "404 not_found",
   },
   // --- The workspace.
-  "PATCH /api/v1/workspace": { body: () => ({ contact: "the front desk" }) },
+  "PATCH /api/v1/workspace": {
+    body: (r) => ({ contact: "the front desk", packKeeperId: r.person }),
+  },
   "PUT /api/v1/rules": { body: () => ({ body: "The rules.", baseVersion: 1 }) },
   "POST /api/v1/rules/archive": { ...NO_BODY, turn: 5 },
   "PUT /api/v1/workspace/pack-token": { body: () => ({ token: "scdn_repo_invented" }) },
@@ -165,7 +216,10 @@ export const GIVEN: Readonly<Record<string, Given>> = {
   "DELETE /api/v1/teams/:key/members/:personId": { ...NO_BODY, turn: 5 },
   "POST /api/v1/listings": { body: () => ({ host: "gh", login: "somebody-else" }) },
   "DELETE /api/v1/listings/:id": NO_BODY,
-  "PATCH /api/v1/people/:id": { body: () => ({ title: "Designer" }) },
+  "PATCH /api/v1/people/:id": {
+    params: { id: "member" },
+    body: (r) => ({ title: "Designer", managerId: r.admin }),
+  },
   "POST /api/v1/people/:id/erase": { ...NO_BODY, params: { id: "leaver" }, turn: 8 },
   "GET /api/v1/people/:id/tokens": {},
   "DELETE /api/v1/people/:id/tokens/:tokenId": {
@@ -180,7 +234,7 @@ export const GIVEN: Readonly<Record<string, Given>> = {
   "PUT /api/v1/notifications/settings": {
     body: (r) => ({ kinds: {}, projectsOff: [r.project] }),
   },
-  "POST /api/v1/notifications/read": { body: () => ({ all: true }) },
+  "POST /api/v1/notifications/read": { body: (r) => ({ ids: [r.notification] }) },
   "POST /api/v1/pack-notes": { body: (r) => ({ body: "A note.", project: r.project }) },
   "POST /api/v1/pack-notes/:id/close": { body: () => ({ state: "done", outcome: "Written." }) },
   // --- The skills: the machine's packs, which every workspace may read.
@@ -214,9 +268,6 @@ export const GIVEN: Readonly<Record<string, Given>> = {
   "GET /api/v1/projects/:key/pack-token/connect": {},
   "DELETE /api/v1/projects/:key/pack-token/connect": { ...NO_BODY, turn: 5 },
   "POST /api/v1/projects/:key/pack-token/connect/claim": { ...NO_BODY, turn: 1 },
-  "GET /api/v1/projects/:key/tasks": {
-    query: (r) => ({ goal: r.goal, category: r.category, worker: r.person }),
-  },
   "POST /api/v1/projects/:key/tasks": {
     body: (r) => ({
       title: "Another",
@@ -228,7 +279,14 @@ export const GIVEN: Readonly<Record<string, Given>> = {
     }),
   },
   "PATCH /api/v1/projects/:key/tasks/:id": {
-    body: (r) => ({ goalId: r.goal, workerIds: [r.person], category: r.category }),
+    params: { id: "reviewTask" },
+    body: (r) => ({
+      goalId: r.goal,
+      parentId: r.task,
+      category: r.category,
+      workerIds: [r.person],
+      reviewerId: r.admin,
+    }),
   },
   "POST /api/v1/projects/:key/tasks/:id/comments": { body: () => ({ body: "Said." }) },
   "POST /api/v1/projects/:key/tasks/:id/verdict": {
@@ -252,7 +310,6 @@ export const GIVEN: Readonly<Record<string, Given>> = {
     body: (r) => ({ title: "Another", category: r.category }),
   },
   "PATCH /api/v1/projects/:key/goals/:id": { body: (r) => ({ category: r.category }) },
-  "GET /api/v1/projects/:key/runs": { query: (r) => ({ task: r.task }) },
   "POST /api/v1/projects/:key/runs": {
     body: (r) => ({ taskId: r.task, agent: "console" }),
     turn: 4,
@@ -283,7 +340,6 @@ export const GIVEN: Readonly<Record<string, Given>> = {
   "POST /api/v1/projects/:key/docs/:path/files": { body: () => formOf({}, [png()]) },
   "POST /api/v1/projects/:key/docs/:path/archive": { ...NO_BODY, turn: 4 },
   "POST /api/v1/projects/:key/docs/:path/restore": { ...NO_BODY, turn: 5 },
-  "GET /api/v1/projects/:key/decisions": { query: (r) => ({ task: r.task }) },
   "POST /api/v1/projects/:key/decisions": {
     body: (r) => ({
       question: "Shall we?",
@@ -437,22 +493,39 @@ export interface Route {
   readonly key: string;
   readonly method: string;
   readonly path: string;
+  /** The names of what it reads of its query, as it declares them. */
+  readonly query: readonly string[];
 }
 export const CHANGES = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 /** The routes of an app that answer something, each once: what stands before them all is none. */
 export function routesOf(app: Hono): Route[] {
   const found = new Map<string, Route>();
-  for (const { method, path } of app.routes) {
+  for (const { method, path, handler } of app.routes) {
     if (method === "ALL" && /^\/(?:api\/)?\*$/.test(path)) {
       continue;
     }
     const verb = method === "ALL" ? "POST" : method;
     const key = `${verb} ${path}`;
-    found.set(key, { key, method: verb, path });
+    const query = Object.keys(declaredBy(handler)?.shape ?? {});
+    found.set(key, {
+      key,
+      method: verb,
+      path,
+      query: [...(found.get(key)?.query ?? []), ...query],
+    });
   }
   return [...found.values()];
 }
+/** The parameters of its query a route is asked by, each by itself; none of a plugin's while no plugin runs. */
+export const namingOf = (route: Route): { readonly name: string; readonly kind: Kind }[] =>
+  OF_A_PLUGIN.test(route.path)
+    ? []
+    : route.query.flatMap((name) => {
+        const kind = BY_QUERY[name];
+        return kind ? [{ name, kind }] : [];
+      });
+
 export interface Asking {
   readonly method: string;
   readonly path: string;
@@ -460,11 +533,12 @@ export interface Asking {
   readonly body: Uint8Array | string | undefined;
 }
 
-/** A route asked for what `refs` stand for, with the kinds of thing it named. */
+/** A route asked for what `refs` stand for, and by one parameter of its query where one is named, with the kinds of thing it named. */
 export async function askingFor(
   route: Route,
   refs: Refs,
   of: Seeded,
+  by?: { readonly name: string; readonly kind: Kind },
 ): Promise<{ readonly asking: Asking; readonly used: readonly Kind[] }> {
   const given = GIVEN[route.key] ?? {};
   const used = new Set<Kind>();
@@ -482,9 +556,12 @@ export async function askingFor(
     const value = typeof stands === "string" ? seen[stands] : (stands?.is ?? "none");
     path = path.replace(new RegExp(`:${name}(?:\\{[^}]*\\})?`), encodeURIComponent(value));
   }
-  const query = given.query?.(seen);
-  if (query !== undefined) {
-    path += `?${new URLSearchParams(query)}`;
+  const query = new URLSearchParams(given.query?.(seen));
+  if (by !== undefined) {
+    query.set(by.name, seen[by.kind]);
+  }
+  if (query.size > 0) {
+    path += `?${query}`;
   }
   const said = given.body === "none" ? undefined : given.body?.(seen, of);
   if (said === undefined) {

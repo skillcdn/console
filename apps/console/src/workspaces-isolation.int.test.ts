@@ -24,10 +24,12 @@ import { signedInTo } from "./testing/workspace-people.js";
 import {
   type Asking,
   askingFor,
+  BY_QUERY,
   CHANGES,
   carriedBy,
   GIVEN,
   isServed,
+  namingOf,
   OF_A_PLUGIN,
   paramsOf,
   type Route,
@@ -341,7 +343,7 @@ const namedIn = (said: string): readonly [string | undefined, string | undefined
 // --- What is asked.
 
 const ADD =
-  "say in GIVEN what the route is asked with, or in BY_PLACE what a parameter of its path stands for, and give the seed one of it";
+  "say in GIVEN what the route is asked with, in BY_PLACE what a parameter of its path stands for or in BY_QUERY what one of its query does, and give the seed one of it";
 
 describe("code that leaves out whose a thing is", () => {
   /** Where a session of one role is let in, or the code it is refused with. */
@@ -459,7 +461,7 @@ describe("code that leaves out whose a thing is", () => {
 describe("two workspaces of one deployment, seeded alike", () => {
   it("are asked at every route the process has, each with arguments of its own", () => {
     const { unit, door } = registered();
-    const missing = unit.flatMap((route) => [
+    const missing = [...unit, ...door].flatMap((route) => [
       ...paramsOf(route.path)
         .filter(({ name, before }) => standsFor(route, name, before) === undefined)
         .map(({ name }) => `${route.key}: nothing stands for :${name}`),
@@ -468,6 +470,9 @@ describe("two workspaces of one deployment, seeded alike", () => {
       !OF_A_PLUGIN.test(route.path)
         ? [`${route.key}: nothing is said of its body`]
         : []),
+      ...(OF_A_PLUGIN.test(route.path) ? [] : route.query)
+        .filter((name) => !(name in BY_QUERY))
+        .map((name) => `${route.key}: nothing is said of ?${name}`),
     ]);
     expect(missing, ADD).toEqual([]);
     const keys = new Set([...unit, ...door].map((route) => route.key));
@@ -475,11 +480,17 @@ describe("two workspaces of one deployment, seeded alike", () => {
       Object.keys(GIVEN).filter((key) => !keys.has(key)),
       "given arguments and registered no more: take the line out",
     ).toEqual([]);
+    const names = new Set(unit.flatMap((route) => route.query));
+    expect(
+      Object.keys(BY_QUERY).filter((name) => !names.has(name)),
+      "said of a query and read by no route any more: take the line out",
+    ).toEqual([]);
   });
 
   it("each serve their own to their own, with not a word of the other's in it", async () => {
     const failed: string[] = [];
     const told: string[] = [];
+    const logged = serving.lines.length;
     const asked = [acme, globex].flatMap((of) =>
       registered()
         .unit.filter((route) => !CHANGES.has(route.method))
@@ -500,6 +511,19 @@ describe("two workspaces of one deployment, seeded alike", () => {
     });
     expect(told).toEqual([]);
     expect(failed.sort(), "what a route is asked with is not what it takes").toEqual([]);
+    // Whoever keeps the log apart by its workspace keeps every word of one apart from the other.
+    for (const [of, other] of [
+      [acme, globex],
+      [globex, acme],
+    ] as const) {
+      const lines = serving.lines
+        .slice(logged)
+        .filter(({ workspace }) => workspace === of.row.id)
+        .map((line) => JSON.stringify(line));
+      expect(lines.length, `${of.row.slug} logs what it is asked`).toBeGreaterThan(50);
+      const words = [...wordsOf(other), other.row.id, ...Object.values(other.only)];
+      expect(lines.filter((line) => words.some((word) => line.includes(word)))).toEqual([]);
+    }
   });
 
   it(
@@ -559,16 +583,24 @@ describe("two workspaces of one deployment, seeded alike", () => {
       const before = await restingDigestOf(globex.row);
       const different: string[] = [];
       const told: string[] = [];
+      const failed: string[] = [];
       let compared = 0;
       const compare = async (route: Route): Promise<void> => {
         const { used } = await askingFor(route, acme.refs, acme);
         const as = carriedBy(acme, GIVEN[route.key]?.as ?? "ada");
-        for (const kind of used) {
+        const named = [
+          ...used.map((kind) => ({ kind, by: undefined })),
+          ...namingOf(route).map((by) => ({ kind: by.kind, by })),
+        ];
+        for (const { kind, by } of named) {
           // What is asked beside it is the asker's own: the one thing alone is not theirs.
           const saidOf = async (whose: Refs): Promise<string> => {
             const refs: Refs = { ...acme.refs, [kind]: whose[kind] };
-            const { asking } = await askingFor(route, refs, acme);
+            const { asking } = await askingFor(route, refs, acme, by);
             const answered = await answerTo(acme.host, route, asking, as);
+            if (whose === acme.refs && !isServed(route, answered)) {
+              failed.push(`${asking.path}: ${shortly(answered)}`);
+            }
             told.push(
               ...foreignIn(answered, globex)
                 // What a request named itself is no news to whoever sent it.
@@ -577,11 +609,15 @@ describe("two workspaces of one deployment, seeded alike", () => {
             );
             return namesTakenOut(sayingOf(route, answered), whose[kind]);
           };
+          if (by !== undefined) {
+            // A parameter its route refuses whatever it names would tell nothing apart.
+            await saidOf(acme.refs);
+          }
           compared += 1;
           const theirs = await saidOf(globex.only);
           const nobodys = await saidOf(NOBODYS);
           if (theirs !== nobodys) {
-            different.push(`${route.key} by ${kind}: ${theirs} not ${nobodys}`);
+            different.push(`${route.key} by ${by?.name ?? kind}: ${theirs} not ${nobodys}`);
           }
         }
       };
@@ -595,6 +631,9 @@ describe("two workspaces of one deployment, seeded alike", () => {
         await compare(route);
       }
       expect(told).toEqual([]);
+      expect(failed, "what BY_QUERY says a name stands for is not what the route takes").toEqual(
+        [],
+      );
       expect(different, "what another workspace has is told apart from what nobody has").toEqual(
         [],
       );
@@ -658,45 +697,71 @@ describe("what is no route", () => {
     }
   });
 
-  it("shows the preview of a picture to nobody it is not for, where both hold the same bytes", async () => {
-    // One thread of the process draws for every workspace, and a picture is known by its hash,
-    // which is one at both: whoever may not see the file is refused before anything is drawn.
-    const large = pngOf(1400, 900, quarters(1400, 900));
-    const fileAt = async (of: Seeded): Promise<string> => {
-      const { body, type } = await formBody(
-        formOf({}, [{ name: `${of.mark}.png`, type: "image/png", bytes: large }]),
-      );
-      const kept = await serving.ask(
-        of.host,
-        inProject(of.refs.project, "docs", of.refs.doc, "files"),
-        {
-          method: "POST",
-          headers: { cookie: of.ada.cookie, origin: of.origin, "content-type": type },
-          body,
-        },
-      );
-      expect(kept.status, kept.text).toBe(201);
-      const id = (kept.json() as { files: { id: string }[] }).files.at(-1)?.id ?? "";
-      return `${inProject(of.refs.project, "docs", of.refs.doc, "files", id)}?preview=512`;
-    };
-    const [here, there] = [await fileAt(acme), await fileAt(globex)];
-    const own = await serving.ask(acme.host, here, { headers: { cookie: acme.ada.cookie } });
-    expect([own.status, own.headers["x-preview"]]).toEqual([200, "512"]);
-    const nobodys = inProject(acme.refs.project, "docs", acme.refs.doc, "files", randomUUID());
-    const [theirs, none, outside] = await Promise.all([
-      serving.ask(acme.host, there, { headers: { cookie: acme.ada.cookie } }),
-      serving.ask(acme.host, `${nobodys}?preview=512`, { headers: { cookie: acme.ada.cookie } }),
-      serving.ask(globex.host, there, { headers: { cookie: acme.ada.cookie } }),
-    ]);
-    expect([theirs.status, theirs.text]).toEqual([none.status, none.text]);
-    expect(theirs.status).toBe(404);
-    expect(outside.status).toBe(401);
-    // Its own people are shown it under their own file's name, and not the other's of those bytes.
-    const shown = await serving.ask(globex.host, there, { headers: { cookie: globex.ada.cookie } });
-    expect([shown.status, shown.headers["x-preview"]]).toEqual([200, "512"]);
-    expect(shown.headers["content-disposition"]).toContain(globex.mark);
-    expect(foreignIn(shown, acme)).toEqual([]);
-  });
+  it(
+    "shows the preview of a picture to nobody it is not for, where both hold the same bytes",
+    async () => {
+      // One thread of the process draws for every workspace, and a picture is known by its hash,
+      // which is one at both: whoever may not see the file is refused before anything is drawn.
+      const large = pngOf(1400, 900, quarters(1400, 900));
+      const fileAt = async (of: Seeded, bytes: Uint8Array = large): Promise<string> => {
+        const { body, type } = await formBody(
+          formOf({}, [{ name: `${of.mark}.png`, type: "image/png", bytes }]),
+        );
+        const kept = await serving.ask(
+          of.host,
+          inProject(of.refs.project, "docs", of.refs.doc, "files"),
+          {
+            method: "POST",
+            headers: { cookie: of.ada.cookie, origin: of.origin, "content-type": type },
+            body,
+          },
+        );
+        expect(kept.status, kept.text).toBe(201);
+        const id = (kept.json() as { files: { id: string }[] }).files.at(-1)?.id ?? "";
+        return `${inProject(of.refs.project, "docs", of.refs.doc, "files", id)}?preview=512`;
+      };
+      const drawn = async (of: Seeded, bytes: Uint8Array): Promise<string> => {
+        const path = await fileAt(of, bytes);
+        const answered = await serving.ask(of.host, path, { headers: { cookie: of.ada.cookie } });
+        expect([answered.status, answered.headers["x-preview"]]).toEqual([200, "512"]);
+        return answered.text;
+      };
+      const pictureOf = (width: number, height: number): Uint8Array =>
+        pngOf(width, height, quarters(width, height));
+      // The first picture waits for the thread to be loaded, which on a machine that does much
+      // else takes longer than one picture may: others are drawn until one is.
+      let width = 1200;
+      await vi.waitFor(() => drawn(acme, pictureOf(++width, 900)), { timeout: 120_000 });
+      const [here, there] = [await fileAt(acme), await fileAt(globex)];
+      const own = await serving.ask(acme.host, here, { headers: { cookie: acme.ada.cookie } });
+      expect([own.status, own.headers["x-preview"]]).toEqual([200, "512"]);
+      const nobodys = inProject(acme.refs.project, "docs", acme.refs.doc, "files", randomUUID());
+      const [theirs, none, outside] = await Promise.all([
+        serving.ask(acme.host, there, { headers: { cookie: acme.ada.cookie } }),
+        serving.ask(acme.host, `${nobodys}?preview=512`, { headers: { cookie: acme.ada.cookie } }),
+        serving.ask(globex.host, there, { headers: { cookie: acme.ada.cookie } }),
+      ]);
+      expect([theirs.status, theirs.text]).toEqual([none.status, none.text]);
+      expect(theirs.status).toBe(404);
+      expect(outside.status).toBe(401);
+      // Its own people are shown it under their own file's name, and not the other's of those bytes.
+      const shown = await serving.ask(globex.host, there, {
+        headers: { cookie: globex.ada.cookie },
+      });
+      expect([shown.status, shown.headers["x-preview"]]).toEqual([200, "512"]);
+      expect(shown.headers["content-disposition"]).toContain(globex.mark);
+      expect(foreignIn(shown, acme)).toEqual([]);
+      // Two pictures drawn at one moment are each shown to whom they are of: as they are when the
+      // other workspace has the same one drawn by itself.
+      const wide = pictureOf(1300, 800);
+      const high = pictureOf(800, 1300);
+      const together = await Promise.all([drawn(acme, wide), drawn(globex, high)]);
+      const alone = [await drawn(globex, wide), await drawn(acme, high)];
+      expect(together[0] === together[1], "the two are told apart by what is answered").toBe(false);
+      expect(together.map((one, at) => one === alone[at])).toEqual([true, true]);
+    },
+    KNOCKING_MS,
+  );
 });
 
 describe("a host", () => {
@@ -743,8 +808,11 @@ describe("a host", () => {
       const different: string[] = [];
       const told: string[] = [];
       const nobodys = { cookie: madeUp(acme.ada.cookie) };
+      const { unit, door } = registered();
+      const keys = new Set(unit.map((route) => route.key));
+      const every = [...unit, ...door.filter((route) => !keys.has(route.key))];
       for (const host of ["console.example.com", "nobody.console.example.com"]) {
-        await each(registered().unit, async (route) => {
+        await each(every, async (route) => {
           const { asking } = await askingFor(route, acme.refs, acme);
           const theirs = await answerTo(host, route, asking, { cookie: acme.ada.cookie });
           const none = await answerTo(host, route, asking, nobodys);

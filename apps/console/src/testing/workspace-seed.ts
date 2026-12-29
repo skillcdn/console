@@ -9,6 +9,7 @@ import { z } from "zod";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
 import { formOf } from "./api.js";
 import { tinyPng } from "./picture-bytes.js";
+import { atWorkspace } from "./workspace-jobs.js";
 import { type SignedIn, signedInTo } from "./workspace-people.js";
 import type { Deployment } from "./workspaces.js";
 import type { Answered, Serving } from "./workspaces-api.js";
@@ -25,6 +26,7 @@ export const KINDS = [
   "newcomer",
   "leaver",
   "agent",
+  "login",
   "project",
   "category",
   "ownCategory",
@@ -38,6 +40,7 @@ export const KINDS = [
   "decision",
   "openDecision",
   "doc",
+  "docId",
   "docFile",
   "file",
   "decisionFile",
@@ -55,6 +58,7 @@ export const KINDS = [
   "offer",
   "approval",
   "note",
+  "notification",
   "connectCode",
   "denyCode",
   "claimSecret",
@@ -73,6 +77,7 @@ export const NOBODYS: Refs = {
   newcomer: randomUUID(),
   leaver: randomUUID(),
   agent: "nowhere",
+  login: "nowhere-bot",
   project: "nowhere",
   category: "nowhere",
   ownCategory: "nowhere",
@@ -86,6 +91,7 @@ export const NOBODYS: Refs = {
   decision: randomUUID(),
   openDecision: randomUUID(),
   doc: "nowhere",
+  docId: randomUUID(),
   docFile: randomUUID(),
   file: randomUUID(),
   decisionFile: randomUUID(),
@@ -103,6 +109,7 @@ export const NOBODYS: Refs = {
   offer: randomUUID(),
   approval: randomUUID(),
   note: randomUUID(),
+  notification: randomUUID(),
   connectCode: "ZZZZ-YYYY",
   denyCode: "ZZZZ-XXXX",
   claimSecret: `cns_c_${randomBytes(32).toString("base64url")}`,
@@ -134,6 +141,7 @@ interface Names {
   readonly category: string;
   readonly team: string;
   readonly agent: string;
+  readonly login: string;
   readonly doc: string;
   readonly wake: string;
   readonly secret: string;
@@ -143,6 +151,7 @@ const COMMON: Names = {
   category: "launch",
   team: "crew",
   agent: "mira",
+  login: "mira-bot",
   doc: "guide",
   wake: "daily",
   secret: "site.key",
@@ -153,6 +162,7 @@ const namesOf = (slug: string): Names => ({
   category: `${slug}-kind`,
   team: `${slug}-crew`,
   agent: `${slug}-agent`,
+  login: `${slug}-agent-bot`,
   doc: `${slug}-page`,
   wake: `${slug}-wake`,
   secret: `${slug}.own`,
@@ -261,6 +271,7 @@ export async function seedWorkspace(
 
   // What is found by a name, under the names both have and under this one's own.
   const accounts = new Map<string, string>();
+  const docIds = new Map<string, string>();
   for (const names of [COMMON, own]) {
     await by("POST", REST_ROUTES.categories, {
       key: names.category,
@@ -277,7 +288,7 @@ export async function seedWorkspace(
       (
         await by("POST", REST_ROUTES.agents, {
           host: "gh",
-          login: `${names.agent}-bot`,
+          login: names.login,
           handle: names.agent,
           name: `${mark} ${names.agent}`,
         })
@@ -287,10 +298,11 @@ export async function seedWorkspace(
     for (const personId of [bob.id, account.person.id]) {
       await by("POST", inProject(names.project, "members"), { personId });
     }
-    await by("PUT", inProject(names.project, "docs", names.doc), {
+    const page = await by("PUT", inProject(names.project, "docs", names.doc), {
       title: `${mark} guide`,
       body: `How ${mark} does it.`,
     });
+    docIds.set(names.doc, withId.parse(page.json()).id);
   }
   const inWeb = (...parts: string[]): string => inProject(COMMON.project, ...parts);
   await by("PUT", inWeb("docs", own.doc), { title: `${mark} own`, body: `Of ${mark} alone.` });
@@ -305,7 +317,7 @@ export async function seedWorkspace(
   const goal = await made(inWeb("goals"), { title: `${mark} goal`, category: COMMON.category });
   const taskOf = (title: string, over: Record<string, unknown> = {}): Promise<string> =>
     made(inWeb("tasks"), { title: `${mark} ${title}`, body: `For ${mark}.`, ...over });
-  const mira = await signedInTo(deployment, row, `${COMMON.agent}-bot`);
+  const mira = await signedInTo(deployment, row, COMMON.login);
   const task = await taskOf("task", {
     goalId: goal,
     category: COMMON.category,
@@ -443,6 +455,20 @@ export async function seedWorkspace(
     .parse((await by("POST", REST_ROUTES.packNotes, { body: `A note of ${mark}.` })).json())
     .note.id;
 
+  // What the worker would tell of it, which does not run while a workspace is seeded.
+  const notice = await atWorkspace(deployment, row, async (session) =>
+    z
+      .array(withId)
+      .parse(
+        (
+          await session.query(
+            "insert into notifications (workspace_id, person_id, event_id, kind, decision_id, created_at) select workspace_id, $1, id, 'decision', $2, created_at from events where decision_id = $2 order by id limit 1 returning id",
+            [ada.id, openDecision],
+          )
+        ).rows,
+      ),
+  );
+
   const refs: Refs = {
     admin: ada.id,
     person: bob.id,
@@ -450,6 +476,7 @@ export async function seedWorkspace(
     newcomer: newcomer.id,
     leaver: leaver.id,
     agent: COMMON.agent,
+    login: COMMON.login,
     project: COMMON.project,
     category: COMMON.category,
     ownCategory: own.category,
@@ -463,6 +490,7 @@ export async function seedWorkspace(
     decision,
     openDecision,
     doc: COMMON.doc,
+    docId: docIds.get(COMMON.doc) ?? "",
     docFile,
     file,
     decisionFile,
@@ -480,6 +508,7 @@ export async function seedWorkspace(
     offer,
     approval,
     note,
+    notification: notice[0]?.id ?? "",
     connectCode: connected.code,
     denyCode: denied.code,
     claimSecret: claimed.secret,
