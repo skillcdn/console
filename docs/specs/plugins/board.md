@@ -26,6 +26,7 @@ A page of [the specification of plugins](../plugins.md), whose words it uses.
   No decision waits for all of several: an approval that needs everyone is a decision for each person, raised one after the other by the plugin that needs it.
 - A comment of a plugin's names members as anyone's does and tells them ([ADR-0338](../../adr/decisions-and-notifications.md)), but never the member it was written for, who is its author.
 - What a plugin writes for people, a decision's question, body and labels, a task's title and body, a comment's body, is one text, in the language of whoever it is for ([ADR-0065](../../adr/pages.md)).
+  It is held to what a member's is, its length and the characters a text takes ([Conventions](../rest.md#conventions)), a page of `documents.write` and the note of `decisions.answer` too, and refused as `plugin.invalid_args`.
   `ctx.console.people.get(id)` says a person's `language`: the one they chose, else the one the pages first saw them in, `null` until then, where the plugin decides, `ctx.console.workspace().language` by default, the workspace's language, which is the first of `languages` too ([ADR-0081](../../adr/pages.md)).
   Where several may answer, it chooses one of them.
   Whoever else reads the text reads it as written, as with what a person writes.

@@ -27,6 +27,7 @@ import {
 import { and, asc, desc, eq, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { projectVisibleTo } from "../auth/policy.js";
 import { type Database, drizzleOf, type Transaction } from "../db/client.js";
+import { keptAsJson, NOT_KEPT_AS_JSON } from "../db/kept-as-json.js";
 import { notErased, type PersonRecord, refuseOut } from "../db/queries/people.js";
 import {
   pluginLinks,
@@ -133,7 +134,8 @@ function searchTextOf(collection: CollectionDescription, data: Record<string, un
     .filter((value) => typeof value === "string" || typeof value === "number")
     .map(String)
     .join(" ")
-    .slice(0, 100_000);
+    .slice(0, 100_000)
+    .toWellFormed();
 }
 
 /** The person the collection's owner field names, as a uuid, or none. */
@@ -148,6 +150,19 @@ function ownerOf(
 
 function sizeOf(data: unknown): number {
   return Buffer.byteLength(JSON.stringify(data) ?? "", "utf8");
+}
+
+/**
+ * Refuses a record's data the database would not keep, before it is asked. What else a text of
+ * it holds is the plugin's, which draws its records itself: the console shows none of them.
+ */
+function refuseUnkept(scope: RecordScope, data: Record<string, unknown>): void {
+  if (sizeOf(data) > MAX_PLUGIN_RECORD_BYTES) {
+    throw invalid(`${scope.collection.name}: a record is ${MAX_PLUGIN_RECORD_BYTES} bytes at most`);
+  }
+  if (!keptAsJson(data)) {
+    throw invalid(`${scope.collection.name}: ${NOT_KEPT_AS_JSON}`);
+  }
 }
 
 /** The cursor of a page: where the last record stood in the order, opaque to the caller. */
@@ -340,11 +355,7 @@ export class RecordStore {
     options: { readonly project?: string | undefined; readonly owner?: string | undefined },
     writer: Writer,
   ): Promise<PluginRecord> {
-    if (sizeOf(data) > MAX_PLUGIN_RECORD_BYTES) {
-      throw invalid(
-        `${scope.collection.name}: a record is ${MAX_PLUGIN_RECORD_BYTES} bytes at most`,
-      );
-    }
+    refuseUnkept(scope, data);
     if (scope.collection.project === "none" && options.project !== undefined) {
       throw invalid(`${scope.collection.name}: its records are linked to no project`);
     }
@@ -447,11 +458,7 @@ export class RecordStore {
     options: { readonly baseVersion?: number | undefined },
     writer: Writer,
   ): Promise<PluginRecord> {
-    if (sizeOf(data) > MAX_PLUGIN_RECORD_BYTES) {
-      throw invalid(
-        `${scope.collection.name}: a record is ${MAX_PLUGIN_RECORD_BYTES} bytes at most`,
-      );
-    }
+    refuseUnkept(scope, data);
     const now = this.clock.now();
     return drizzleOf(this.database).transaction(async (tx) => {
       await this.refuseErased(tx, writer);

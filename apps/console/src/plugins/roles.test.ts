@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { settingProblem } from "./registry.js";
+import { operationsOf, settingProblem } from "./registry.js";
 import { mayUse, namesAnyone, rolesHeld } from "./roles.js";
 
 describe("rolesHeld", () => {
@@ -104,6 +104,12 @@ describe("settingProblem", () => {
     expect(settingProblem(setting("text", { max: 3 }), "abcd")).toBe("s is over 3 characters");
     expect(settingProblem(setting("text"), "a\nb")).toBe("s is one line");
     expect(settingProblem(setting("markdown"), "a\nb")).toBeUndefined();
+    expect(settingProblem(setting("text"), "a\u0000")).toBe(
+      "s holds a character that does not show, U+0000, at character 2",
+    );
+    expect(settingProblem(setting("markdown"), "a\n\u{E0061}b")).toBe(
+      "s holds a character that does not show, U+E0061, at character 1 of line 2",
+    );
     expect(settingProblem(setting("number", { min: 1, max: 5 }), 7)).toBe("s is above 5");
     expect(settingProblem(setting("number"), "7")).toBe("s is a number");
     expect(settingProblem(setting("boolean"), "yes")).toBe("s is true or false");
@@ -120,5 +126,34 @@ describe("settingProblem", () => {
     expect(settingProblem(setting("list", { of: "number" }), [1, "2"])).toBe("s is a number");
     expect(settingProblem(setting("list", { of: "number" }), [1, 2])).toBeUndefined();
     expect(settingProblem(setting("text"), null)).toBeUndefined();
+  });
+});
+
+describe("what a plugin says of its commands as it runs", () => {
+  it("is shown and answered without what does not show", () => {
+    const about = "Asks for days off.\u{E0061}\u{E0062}";
+    const [command] = operationsOf({
+      commands: {
+        ask: {
+          about,
+          roles: null,
+          args: {
+            why: { type: "text", optional: false, positional: true, about: "Why\u200B." },
+            days: { type: "number", optional: true, positional: false },
+          },
+        },
+      },
+      queries: {},
+    });
+    expect(command).toEqual({
+      name: "ask",
+      kind: "command",
+      about: "Asks for days off.",
+      roles: null,
+      args: {
+        why: { type: "text", optional: false, positional: true, about: "Why." },
+        days: { type: "number", optional: true, positional: false },
+      },
+    });
   });
 });

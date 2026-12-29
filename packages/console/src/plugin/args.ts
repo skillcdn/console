@@ -2,6 +2,7 @@
 // server module"): each defined once, as data the console parses command lines against, writes help
 // from and draws forms from, and as a type the command's `run` receives. A definer yields a plain
 // object; what crosses from the plugin's thread to the console is exactly that object.
+import { textProblem, textProblemWords } from "../text.js";
 import { PluginDefinitionError } from "./definition-error.js";
 import { MAX_PLUGIN_ABOUT_LENGTH, MAX_PLUGIN_OPTIONS } from "./limits.js";
 import { isCalendarDay, PLUGIN_KEY_PATTERN } from "./manifest.js";
@@ -325,7 +326,12 @@ export function argProblem(
       if (description.type === "text" && /[\r\n]/.test(value)) {
         return `${name} is one line`;
       }
-      return undefined;
+      // A secret is nobody's to read, and is what it is.
+      const hidden =
+        description.secret === true
+          ? undefined
+          : textProblem(value, description.type === "text" ? "line" : "text");
+      return hidden === undefined ? undefined : `${name} ${textProblemWords(hidden)}`;
     }
     case "day":
       // The shape, and the calendar: February 30 fits the shape and is no day.

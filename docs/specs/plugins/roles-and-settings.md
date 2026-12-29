@@ -30,6 +30,7 @@ A page of [the specification of plugins](../plugins.md), whose words it uses.
 ## Settings
 
 The form on `/settings/plugins/<key>` and `console plugin <key> settings --set` come from the manifest's `settings`.
+A setting of words is held to the characters the console takes ([Conventions](../rest.md#conventions)), one of several lines as a text.
 A `secret` is sealed with the deployment's secret (`AUTH_SECRET`, with the purpose `plugin-secret`), never returned by any route or shown in any form (only whether and when it was set), and used by the console where the plugin names it: `ctx.fetch`'s `secret` and `secrets`, `ctx.secrets.sign` and `verify`, a webhook's `secret`.
 A secret is set by an administrator, or sealed by the console from an answer the plugin received (`ctx.fetch`'s `seal`, [ADR-0070](../../adr/plugin-outbound.md));
 the page and `console plugin <key> settings` say which, with the host it came from and when it expires, and a secret past its expiry stands unset until it is set or sealed again.

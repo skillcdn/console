@@ -108,6 +108,18 @@ describe("argProblem", () => {
   it("names the first thing wrong with a value, or nothing", () => {
     expect(argProblem("to", arg.text({ max: 3 }), "abcd")).toBe("to is over 3 characters");
     expect(argProblem("to", arg.text(), "a\nb")).toBe("to is one line");
+    // Words are held to what every text of the console is (ADR-0358); a secret is what it is.
+    expect(argProblem("to", arg.text(), "ab\u{E0061}")).toBe(
+      "to holds a character that does not show, U+E0061, at character 2",
+    );
+    expect(argProblem("why", arg.markdown(), "one\ntwo\u0000")).toBe(
+      "why holds a character that does not show, U+0000, at character 4 of line 2",
+    );
+    expect(argProblem("why", arg.markdown(), "\u{1F469}\u200D\u{1F4BB}\n")).toBeUndefined();
+    expect(argProblem("names", arg.list(arg.text()), ["a", "b\u200B"])).toBe(
+      "names[1] holds a character that does not show, U+200B, at character 2",
+    );
+    expect(argProblem("key", arg.text({ secret: true }), "a\u200Bb")).toBeUndefined();
     expect(argProblem("to", arg.text(), undefined)).toBe("to is required");
     expect(argProblem("to", arg.text({ optional: true }), undefined)).toBeUndefined();
     expect(argProblem("day", arg.day(), "2026-02-27")).toBeUndefined();

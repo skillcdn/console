@@ -25,7 +25,11 @@ import {
   type RestPluginSetting,
   type RestPlugins,
   type RestRulesPlugin,
+  type TextKind,
   takenText,
+  textProblem,
+  textProblemWords,
+  withoutForbiddenCodePoints,
 } from "@skillcdn/console/api";
 import {
   type ArgDescription,
@@ -80,6 +84,7 @@ import * as z from "zod";
 import { configuresPlugins, personVisibleTo } from "../auth/policy.js";
 import type { Secrets } from "../auth/secrets.js";
 import type { Database } from "../db/client.js";
+import { keptAsJson, NOT_KEPT_AS_JSON } from "../db/kept-as-json.js";
 import { findDecisionReachable } from "../db/queries/decisions.js";
 import { settledEnd, settledEndOrRefused } from "../db/queries/event-order.js";
 import { type Actor, type EventRecord, listEventsOfPlugin } from "../db/queries/events.js";
@@ -459,6 +464,39 @@ function hiddenArgs(
   );
 }
 
+/** The commands and queries of a plugin as the API answers them, from what its module says of them. */
+export function operationsOf(
+  description: Pick<PluginDescription, "commands" | "queries"> | undefined,
+): RestPluginOperation[] {
+  if (description === undefined) {
+    return [];
+  }
+  const of = (kind: "command" | "query", operations: PluginDescription["commands"]) =>
+    Object.entries(operations).map(([name, operation]) => ({
+      name,
+      kind,
+      // The plugin's own words, said at run time and not by its manifest: what a page draws of
+      // them is what an agent reads.
+      about: withoutForbiddenCodePoints(operation.about, "line"),
+      args: Object.fromEntries(
+        Object.entries(operation.args).map(([key, arg]) => [
+          key,
+          arg.about === undefined
+            ? arg
+            : { ...arg, about: withoutForbiddenCodePoints(arg.about, "line") },
+        ]),
+      ),
+      roles: operation.roles === null ? null : [...operation.roles],
+    }));
+  return [...of("command", description.commands), ...of("query", description.queries)];
+}
+
+/** What a text is refused for by its characters (ADR-0358), after its name; nothing where it is taken. */
+function hiddenIn(name: string, value: string, kind: TextKind): string | undefined {
+  const problem = textProblem(value, kind);
+  return problem === undefined ? undefined : `${name} ${textProblemWords(problem)}`;
+}
+
 /** The problem with a value for a setting, or nothing; secrets are set through their own route. */
 export function settingProblem(setting: PluginSetting, value: unknown): string | undefined {
   const name = setting.key;
@@ -478,7 +516,10 @@ export function settingProblem(setting: PluginSetting, value: unknown): string |
         if (setting.min !== undefined && candidate.length < setting.min) {
           return `${name} is under ${setting.min} characters`;
         }
-        return type === "text" && /[\r\n]/.test(candidate) ? `${name} is one line` : undefined;
+        if (type === "text" && /[\r\n]/.test(candidate)) {
+          return `${name} is one line`;
+        }
+        return hiddenIn(name, candidate, type === "text" ? "line" : "text");
       case "number":
         if (typeof candidate !== "number" || !Number.isFinite(candidate)) {
           return `${name} is a number`;
@@ -1498,21 +1539,6 @@ export class Plugins {
     return { items, sql: this.sqlAvailable };
   }
 
-  private operationsOf(description: PluginDescription | undefined): RestPluginOperation[] {
-    if (description === undefined) {
-      return [];
-    }
-    const of = (kind: "command" | "query", operations: PluginDescription["commands"]) =>
-      Object.entries(operations).map(([name, operation]) => ({
-        name,
-        kind,
-        about: operation.about,
-        args: { ...operation.args },
-        roles: operation.roles === null ? null : [...operation.roles],
-      }));
-    return [...of("command", description.commands), ...of("query", description.queries)];
-  }
-
   private async settingsOf(
     entry: Entry,
     install: PluginInstallRecord | undefined,
@@ -1614,7 +1640,7 @@ export class Plugins {
     const listing = await this.restOf(entry, install, person, jobs);
     return {
       ...listing,
-      operations: this.operationsOf(entry.description).filter((operation) =>
+      operations: operationsOf(entry.description).filter((operation) =>
         admin
           ? true
           : mayUse(
@@ -3072,6 +3098,9 @@ export class Plugins {
             "plugin.invalid_args",
             `an event's data is JSON up to ${MAX_PLUGIN_EVENT_BYTES} bytes`,
           );
+        }
+        if (!keptAsJson(data)) {
+          throw new PluginRefusal("plugin.invalid_args", `an event's data: ${NOT_KEPT_AS_JSON}`);
         }
         await emitPluginEvent(this.options.database, {
           workspaceId: workspace.id,

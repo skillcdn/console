@@ -1,4 +1,8 @@
-import type { PluginCommandOutcome } from "@skillcdn/console/api";
+import {
+  firstOf,
+  type PluginCommandOutcome,
+  withoutForbiddenCodePoints,
+} from "@skillcdn/console/api";
 import { and, asc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { listedInPrivateProject, memberOfProject } from "../../auth/policy.js";
 import { DomainError } from "../../errors.js";
@@ -483,6 +487,9 @@ export async function upgradeInstall(
   });
 }
 
+/** How much of what went wrong with a plugin its event keeps. */
+const MAX_PLUGIN_PROBLEM_LENGTH = 500;
+
 /** A plugin failed in a way a person should see: the event says what went wrong. */
 export async function recordPluginFailure(
   database: Database,
@@ -501,7 +508,15 @@ export async function recordPluginFailure(
       kind: "plugin.failed",
       actor: undefined,
       plugin: input.key,
-      data: { key: input.key, problem: input.problem.slice(0, 500) },
+      // Somebody else's words, an error of the plugin's or of what it called: whatever they hold,
+      // the event is kept, and the run that says it goes on.
+      data: {
+        key: input.key,
+        problem: firstOf(
+          withoutForbiddenCodePoints(input.problem, "text"),
+          MAX_PLUGIN_PROBLEM_LENGTH,
+        ),
+      },
       now: input.now,
     });
   });

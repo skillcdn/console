@@ -5,11 +5,13 @@ import {
   MAX_BODY_LENGTH,
   MAX_COMMENTS_PER_TASK,
   MAX_DECIDERS,
+  MAX_DOCUMENT_LENGTH,
   MAX_DOCUMENTS_PER_PROJECT,
   MAX_FILES_PER_COMMENT,
   MAX_OPTION_LABEL_LENGTH,
   MAX_OPTIONS,
   MAX_QUESTION_LENGTH,
+  MAX_TITLE_LENGTH,
   MAX_VERSIONS_PER_DOCUMENT,
   MIN_OPTIONS,
   namedServicesOf,
@@ -153,8 +155,9 @@ const decisionAskSchema = z.object({
 });
 
 const documentWriteSchema = z.object({
-  title: z.string().trim().min(1).max(200),
-  body: z.string().max(64_000),
+  title: boardText(MAX_TITLE_LENGTH),
+  // As it is written: the space a page begins and ends with is the page's.
+  body: z.string().max(MAX_DOCUMENT_LENGTH).superRefine(takenText("text")),
   baseVersion: z.number().int().nonnegative().optional(),
 });
 
@@ -270,7 +273,7 @@ const decisionAnswerSchema = z
     optionKey: z.string().min(1).max(64).optional(),
     option: z.string().min(1).max(500).optional(),
     own: boardText(MAX_OPTION_LABEL_LENGTH).optional(),
-    note: z.string().max(4000).optional(),
+    note: z.string().max(4000).superRefine(takenText("text")).optional(),
   })
   .refine(
     (answer) =>

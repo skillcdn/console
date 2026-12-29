@@ -107,6 +107,19 @@ afterAll(async () => {
 });
 
 describe("the record store", () => {
+  it("refuses a record the database would not keep, as the plugin's own mistake", async () => {
+    const kept = await store.create(scope, { state: "requested", reason: "a trip" }, {}, CONSOLE);
+    for (const data of [{ reason: "a\u0000" }, { reason: "\uD83D" }, { days: [{ "\u0000": 1 }] }]) {
+      const refused = {
+        code: "plugin.invalid_args",
+        message: "requests: holds U+0000 or half of a character, which are not kept",
+      };
+      await expect(store.create(scope, data, {}, CONSOLE)).rejects.toMatchObject(refused);
+      await expect(store.update(scope, kept.id, data, {}, CONSOLE)).rejects.toMatchObject(refused);
+    }
+    expect(await store.get(scope, kept.id)).toEqual(kept);
+  });
+
   it("creates, reads, updates with versions, and refuses a stale baseVersion", async () => {
     const created = await store.create(
       scope,

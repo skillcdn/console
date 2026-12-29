@@ -300,7 +300,7 @@ describe("a notice of a plugin about several things at once", () => {
     expect(about).toMatch(/^Carol and others others .*… asked 1 to come\.$/);
     expect(about.length).toBeLessThanOrEqual(MAX_NOTICE_VALUE_LENGTH + " asked 1 to come.".length);
     // One that says nothing, a title left empty say, is in nobody's way either.
-    await invite([bobId], "long", " \u200b ");
+    await invite([bobId], "long", "   ");
     expect(await items(bob, "guests")).toEqual([["long", "… asked 1 to come."]]);
     await clear("guests");
   });

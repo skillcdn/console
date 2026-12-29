@@ -12,7 +12,10 @@ import {
   restTasksSchema,
 } from "@skillcdn/console/api";
 import type { PluginCaller } from "@skillcdn/console/plugin";
+import { sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
+import { drizzleOf } from "../db/client.js";
+import { recordPluginFailure } from "../db/queries/plugins.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { apiOf, boardOf } from "../testing/api.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
@@ -316,6 +319,117 @@ describe("the tasks a plugin lists", () => {
       await expect(titles(filter)).rejects.toMatchObject({ code: "plugin.invalid_args" });
     },
   );
+});
+
+describe("the words a plugin writes on the board", () => {
+  const ID = "11111111-2222-4333-8444-555555555555";
+  let task: number;
+  beforeAll(async () => {
+    const made = await call(
+      CONSOLE,
+      "console.tasks",
+      "create",
+      ["alpha", { title: "Its own" }],
+      ["board:tasks"],
+    );
+    task = (made as RestTask).number;
+  });
+  const tasks = (method: string, ...args: unknown[]) =>
+    call(CONSOLE, "console.tasks", method, ["alpha", ...args], ["board:tasks"]);
+  const asks = (given: object) =>
+    call(
+      CONSOLE,
+      "console.decisions",
+      "ask",
+      [
+        "alpha",
+        {
+          question: "Which?",
+          options: [{ label: "a" }, { label: "b" }],
+          about: { collection: "requests", id: ID },
+          ...given,
+        },
+      ],
+      ["board:decisions"],
+    );
+  const answers = (given: object) =>
+    call(CONSOLE, "console.decisions", "answer", [ID, given, { for: ID }], ["people:act"]);
+  const writes = (given: object) =>
+    call(
+      CONSOLE,
+      "console.documents",
+      "write",
+      ["alpha", "plugins/hr/words", { title: "Words", body: "Fine.", ...given }],
+      ["board:documents"],
+    );
+
+  /** Every text of a write, how much of it is taken, and the write with it. */
+  const FIELDS: readonly (readonly [string, number, (text: string) => Promise<unknown>])[] = [
+    ["a task's title", 200, (title) => tasks("create", { title })],
+    ["a task's body", 20_000, (body) => tasks("create", { title: "T", body })],
+    [
+      "a link's label",
+      120,
+      (label) => tasks("create", { title: "T", links: [{ url: "https://example.com/", label }] }),
+    ],
+    ["a new title", 200, (title) => tasks("update", task, { title })],
+    ["a new body", 20_000, (body) => tasks("update", task, { body })],
+    ["a comment", 20_000, (text) => tasks("comment", task, text)],
+    ["a question", 500, (question) => asks({ question })],
+    ["a question's body", 20_000, (body) => asks({ body })],
+    ["an option", 120, (label) => asks({ options: [{ label }, { label: "b" }] })],
+    ["an answer in a person's own words", 120, (own) => answers({ own })],
+    ["the note of an answer", 4000, (note) => answers({ option: "a", note })],
+    ["a page's title", 200, (title) => writes({ title })],
+    ["a page's body", 64_000, (body) => writes({ body })],
+  ];
+  /** What a write is refused for: its words, or nothing where they fit and something else was amiss. */
+  const refusal = async (write: Promise<unknown>): Promise<string> => {
+    const said = await write.then(
+      () => "",
+      (error: unknown) => {
+        expect(error).toMatchObject({ code: expect.stringMatching(/^plugin\./) });
+        return (error as Error).message;
+      },
+    );
+    return said.includes("does not fit") ? said : "";
+  };
+
+  it.each(FIELDS)("are held to the rule of every text: %s", async (_, most, write) => {
+    expect(await refusal(write("Nine to five."))).toBe("");
+    for (const [hidden, codePoint, at] of [
+      ["\u{E0069}\u{E0067}", "U+E0069", 13],
+      ["\u0000", "U+0000", 14],
+      ["\uD83D", "U+D83D", 14],
+    ] as const) {
+      expect(await refusal(write(`Nine to five.${hidden}`)), codePoint).toContain(
+        `holds a character that does not show, ${codePoint}, at character ${at}`,
+      );
+    }
+    // Over its bound, for that and at once, whatever it is made of.
+    expect(await refusal(write(`\u{E0069}${"a".repeat(most)}`))).toMatch(
+      /does not fit.*(?:big|long)/i,
+    );
+  });
+
+  it("say what went wrong with it, whatever its error holds and wherever that is cut", async () => {
+    const workspace = await ensureWorkspace(h.database, { name: "Acme", now: new Date() });
+    for (const [problem, kept] of [
+      [`${"x".repeat(499)}\u{1F600}`, "x".repeat(499)],
+      ["the page\u0000 of \uD83D hides\u{E0069}", "the page of \uFFFD hides"],
+    ] as const) {
+      await recordPluginFailure(h.database, {
+        workspaceId: workspace.id,
+        key: "hr",
+        problem,
+        now: new Date(),
+      });
+      const { rows } = await drizzleOf(h.database).execute<{ problem: string }>(
+        sql`select data->>'problem' as problem from events where kind = 'plugin.failed' order by id desc limit 1`,
+      );
+      expect(rows).toEqual([{ problem: kept }]);
+    }
+  });
 });
 
 describe("the pages a plugin writes", () => {
