@@ -2,10 +2,16 @@ import { describe, expect, it } from "vitest";
 import type { RestAgentSettings, RestAgentSettingsMovedInput } from "../agent-settings.js";
 import { ApiError } from "../client.js";
 import { runnerConfigSchema } from "../runner/config.js";
-import { readRunnerSettings } from "./runner-settings.js";
+import { readRunnerSettings as readSettingsOf } from "./runner-settings.js";
 
 // What a runner runs with of its account's settings (ADR-0385): the console's, the file's once
 // and never again, the ones it last read where the console cannot be asked.
+
+/** The reading of a command that can run with whatever the settings name, but where a test says otherwise. */
+const readRunnerSettings = (
+  input: Omit<Parameters<typeof readSettingsOf>[0], "problemOf"> &
+    Partial<Pick<Parameters<typeof readSettingsOf>[0], "problemOf">>,
+) => readSettingsOf({ problemOf: () => undefined, ...input });
 
 const fileOf = (json: Record<string, unknown>) => {
   const text = JSON.stringify(json);
@@ -19,6 +25,7 @@ function consoleOf(first: Partial<RestAgentSettings> = {}) {
     revision: 0,
     moved: false,
     updatedAt: null,
+    notRead: [],
     ...first,
   };
   const asked: string[] = [];
@@ -133,6 +140,71 @@ describe("what a runner runs with of its account's settings (ADR-0385)", () => {
         /^runner\.json names driver, conversation, which the console keeps .* They may be taken out of it$/,
       ),
     ]);
+  });
+
+  it("says of a file's driver that it goes on naming whose its product and permissions are", async () => {
+    const at = consoleOf({ settings: { driver: "codex" }, moved: true });
+    const said = async (json: Record<string, unknown>) =>
+      (await readRunnerSettings({ client: at.client, file: fileOf(json), kept: keptFile() })).said;
+    const stays =
+      ", but for driver, which says which product the file's product and permissions are for and nothing more";
+    for (const words of [{ product: { command: "codex" } }, { permissions: "auto" }]) {
+      expect(await said({ driver: "codex", wake: ["slack"], ...words })).toEqual([
+        expect.stringContaining(`They may be taken out of it${stays}`),
+      ]);
+    }
+    // With no such word beside it, or no driver named, there is nothing it is kept for.
+    expect(await said({ driver: "codex" })).toEqual([
+      expect.stringMatching(/They may be taken out of it$/),
+    ]);
+    expect(await said({ wake: ["slack"], permissions: "auto" })).toEqual([
+      expect.stringMatching(/They may be taken out of it$/),
+    ]);
+  });
+
+  it("names what the settings hold and nobody reads here, and runs by the rest of them", async () => {
+    const at = consoleOf({
+      settings: { driver: "codex" },
+      revision: 2,
+      moved: true,
+      notRead: ["conversation", "gather.quiet"],
+    });
+    const read = await readRunnerSettings({ client: at.client, file: undefined, kept: keptFile() });
+    expect(read).toEqual({
+      from: "console",
+      settings: { driver: "codex" },
+      revision: 2,
+      said: [
+        "the account's settings hold what this release does not read, left out here: conversation, gather.quiet. The rest of them counts",
+      ],
+    });
+  });
+
+  it("answers what is wrong with settings the command cannot run with, and what it last read that it can", async () => {
+    const at = consoleOf({ settings: { driver: "lathe" }, revision: 6, moved: true });
+    const problemOf = (settings: { readonly driver?: string | undefined }) =>
+      settings.driver === "lathe" ? "no lathe here" : undefined;
+    const good = '{"revision":5,"settings":{"driver":"codex"}}';
+    for (const [text, last] of [
+      [good, { revision: 5, settings: { driver: "codex" } }],
+      ['{"revision":5,"settings":{"driver":"lathe"}}', undefined],
+      [undefined, undefined],
+    ] as const) {
+      const kept = keptFile(text);
+      expect(
+        await readRunnerSettings({ client: at.client, file: undefined, kept, problemOf }),
+      ).toEqual({ from: "nothing", problem: "no lathe here", revision: 6, last, said: [] });
+      // What can be run with stays kept, and what cannot is not put in its place.
+      expect(kept.text()).toBe(text);
+    }
+    // Kept or not, it is not run by where the console cannot be asked either.
+    const read = await readRunnerSettings({
+      client: refusing(new ApiError(0, "network", "fetch failed")),
+      file: undefined,
+      kept: keptFile('{"revision":5,"settings":{"driver":"lathe"}}'),
+      problemOf,
+    });
+    expect(read.from).toBe("file");
   });
 
   it("marks an account whose desk names none, or that has no file, so that no file read later counts", async () => {

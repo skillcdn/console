@@ -26,6 +26,7 @@ import {
 import {
   CLIENT_RANGE_HEADER,
   CONSOLE_AT_LEAST,
+  compareVersions,
   consoleRange,
   formatRange,
   judgeClient,
@@ -96,8 +97,10 @@ import {
 import { claudeHookOf, claudeReportOf } from "../runner/claude-report.js";
 import {
   DEFAULT_RUNNER_CONFIG,
+  movedKeysOf,
   parseRunnerConfig,
   type RunnerBrowser,
+  type RunnerConfig,
   runnerConfigOf,
 } from "../runner/config.js";
 import {
@@ -123,7 +126,7 @@ import {
   type RunnerEnd,
   type RunnerOptions,
 } from "../runner/runner.js";
-import type { Service, ServiceCommand, ServiceInput, WakeHost } from "../runner/types.js";
+import type { Driver, Service, ServiceCommand, ServiceInput, WakeHost } from "../runner/types.js";
 import {
   hostOfLogin,
   isPackNotePath,
@@ -6078,27 +6081,23 @@ const machineLine = (text: string): string => {
 };
 
 /**
- * Keeps a runner going across its `runner.json` (ADR-0144): a runner that ended for its file is
- * followed by another, begun with the file as it is now, in this process. Where the file stopped
- * reading in between, the agent having written it again in the turn that was under way, the next
- * runner begins with the file as it last read, so that there is always one: it then says what is
- * wrong with the file to the agent, whose session it is the only way to. Answers how the last
- * runner ended, once one ended for anything else or whoever runs the command asked it to stop.
+ * Keeps a runner going across its `runner.json` (ADR-0144) and its account's settings (ADR-0385):
+ * a runner that ended for either is followed by another in this process, begun with what the look
+ * of the one before found (`next`). Nothing is read between the two, so that a file that stopped
+ * reading in the turn that was under way, or a console that answers nothing just then, leaves the
+ * account no moment without a runner: the next one looks for itself, and says what is wrong to
+ * the agent, whose session it is the only way to. Answers how the last runner ended, once one
+ * ended for anything else or whoever runs the command asked it to stop.
  */
 export async function keepRunning<Config>(input: {
   readonly first: Config;
-  /** The desk's file as it stands now, or what is wrong with it in a few words. */
-  readonly read: () => Promise<
-    | { readonly ok: true; readonly config: Config }
-    | { readonly ok: false; readonly problem: string; readonly of?: "settings" | undefined }
-  >;
+  /** What the runner that ended found to be changed to, as it read it. */
+  readonly next: () => Config;
   readonly start: (config: Config) => Pick<Runner, "run" | "stop">;
   /** Resolves when whoever runs the command asks it to stop. */
   readonly stopped: Promise<void>;
-  readonly say: (line: string) => void;
 }): Promise<RunnerEnd> {
-  let good = input.first;
-  let running = input.start(good);
+  let running = input.start(input.first);
   let asked = false;
   void input.stopped.then(() => {
     asked = true;
@@ -6109,21 +6108,21 @@ export async function keepRunning<Config>(input: {
     if (how !== "changed" || asked) {
       return how;
     }
-    const next = await input.read();
-    if (next.ok) {
-      good = next.config;
-    } else {
-      input.say(
-        `${next.problem}: the runner starts again with the ${next.of === "settings" ? "settings" : "runner.json"} it last read`,
-      );
-    }
-    running = input.start(good);
-    // Asked to stop while the file was read: the runner just begun ends at once.
-    if (asked) {
-      running.stop();
-    }
+    running = input.start(input.next());
   }
 }
+
+/** How long a running runner lets a change of product stand that this machine could not begin, before the product is asked again. */
+const PRODUCT_LOOK_AGAIN_MS = 5 * 60_000;
+
+/** The settings a runner was begun with, by where they are from (ADR-0385). */
+type SettingsBegunWith =
+  | {
+      readonly from: "console" | "kept";
+      readonly settings: AgentSettings;
+      readonly revision: number;
+    }
+  | { readonly from: "file" };
 
 /** What installs a version of the package for a runner (ADR-0220). */
 type Installer = NonNullable<RunnerOptions["install"]>;
@@ -6343,15 +6342,35 @@ const runner: Command = async (args, io) => {
   const settingsPath = workPath("runner-settings.json");
   /** What the runner said once of how it read the settings: a runner begun again says none of it twice. */
   const saidOfSettings = new Set<string>();
+  const sayOfSettings = (line: string): void => {
+    if (!saidOfSettings.has(line)) {
+      saidOfSettings.add(line);
+      io.stdout(`${new Date(io.now()).toISOString()} ${line}\n`);
+    }
+  };
+  /** The settings this process last read, for a machine whose copy beside the state could not be written. */
+  let settingsRead: string | undefined;
+  /** Why this command cannot run with what `where` names, a driver or a wake source it does not have; nothing where it can. */
+  const missingOf = (
+    where: string,
+    { driver, wake }: { readonly driver: string; readonly wake: readonly string[] },
+  ): string | undefined => {
+    if (modules.drivers.get(driver) === undefined) {
+      return `${where} the driver ${driver}, which this command does not have. It has: ${modules.drivers.names().join(", ")}`;
+    }
+    const unknown = wake.find((name) => modules.wakeSources.get(name) === undefined);
+    return unknown === undefined
+      ? undefined
+      : `${where} the wake source ${unknown}, which this command does not have. It has: ${modules.wakeSources.names().join(", ")}`;
+  };
   /**
    * What the runner runs with as it stands (ADR-0385): of the desk's runner.json what is of this
    * machine, and the account's settings as the console keeps them, with the driver they name;
    * or what is wrong in a few words, `of` the settings where it is they that this command cannot
-   * run with. No file is the defaults. Where the console could not be asked and none was read
-   * before, the file's own keys are the settings.
+   * run with, and what it last read of them that it can. No file is the defaults. Where the
+   * console could not be asked and none was read before, the file's own keys are the settings.
    */
-  const readConfig = async (read?: { readonly text: string | undefined }) => {
-    const written = read === undefined ? await host.readText("runner.json") : read.text;
+  const readConfig = async (written: string | undefined) => {
     const parsed =
       written === undefined
         ? { ok: true as const, config: DEFAULT_RUNNER_CONFIG }
@@ -6363,38 +6382,113 @@ const runner: Command = async (args, io) => {
       client: session.client,
       file: written === undefined ? undefined : { text: written, config: parsed.config },
       kept: {
-        load: () => host.readText(settingsPath),
-        save: (text) => host.replacePrivate(settingsPath, text),
+        load: async () =>
+          (await host.readText(settingsPath).catch(() => undefined)) ?? settingsRead,
+        save: async (text) => {
+          settingsRead = text;
+          await host.replacePrivate(settingsPath, text);
+        },
       },
+      // A product is never guessed: a driver that does not read is one this command lacks.
+      problemOf: (read, notRead) =>
+        notRead.includes("driver")
+          ? "the account's settings name the driver in a word this command does not read"
+          : missingOf("the account's settings name", runnerConfigOf(DEFAULT_RUNNER_CONFIG, read)),
     });
     for (const line of settings.said) {
-      if (!saidOfSettings.has(line)) {
-        saidOfSettings.add(line);
-        io.stdout(`${new Date(io.now()).toISOString()} ${line}\n`);
-      }
+      sayOfSettings(line);
     }
-    const fromFile = settings.from === "file";
-    const config = fromFile ? parsed.config : runnerConfigOf(parsed.config, settings.settings);
-    const where = fromFile ? "runner.json names" : "the account's settings name";
-    const of = fromFile ? undefined : ("settings" as const);
+    if (settings.from === "nothing") {
+      return {
+        ok: false as const,
+        of: "settings" as const,
+        problem: settings.problem,
+        revision: settings.revision,
+        last:
+          settings.last === undefined
+            ? undefined
+            : goodOf(written, parsed.config, { from: "kept", ...settings.last }),
+      };
+    }
+    const problem =
+      settings.from === "file" ? missingOf("runner.json names", parsed.config) : undefined;
+    return problem === undefined
+      ? goodOf(written, parsed.config, settings)
+      : { ok: false as const, problem };
+  };
+  /** What a runner is begun with: a desk's file as it stood, what it says, and the settings beside it. */
+  const goodOf = (written: string | undefined, file: RunnerConfig, settings: SettingsBegunWith) => {
+    const config = settings.from === "file" ? file : runnerConfigOf(file, settings.settings);
+    const words = [
+      ...(file.product === undefined ? [] : ["product"]),
+      ...(file.permissions === undefined ? [] : ["permissions"]),
+    ];
+    if (file.driver !== config.driver && words.length > 0) {
+      sayOfSettings(
+        `${words.join(" and ")} in runner.json ${words.length === 1 ? "is" : "are"} for the driver ${file.driver}, ${movedKeysOf(written ?? "").includes("driver") ? "which the file names" : "since the file names none"}, and the account's settings name ${config.driver}: its product is started by its ordinary command, in the permission mode of its driver. For words of this machine on that product, the file names "driver": "${config.driver}" beside them`,
+      );
+    }
+    return { ok: true as const, config, text: written ?? "", settings };
+  };
+  type Good = ReturnType<typeof goodOf>;
+  /** The driver a runner is begun with. The settings were held to the drivers this command has as they were read. */
+  const driverFor = (config: RunnerConfig): Driver => {
     const driverOf = modules.drivers.get(config.driver);
     if (driverOf === undefined) {
-      return {
-        ok: false as const,
-        of,
-        problem: `${where} the driver ${config.driver}, which this command does not have. It has: ${modules.drivers.names().join(", ")}`,
-      };
+      throw new Error(`no driver is called ${config.driver}`);
     }
-    const unknown = config.wake.find((name) => modules.wakeSources.get(name) === undefined);
-    if (unknown !== undefined) {
-      return {
-        ok: false as const,
-        of,
-        problem: `${where} the wake source ${unknown}, which this command does not have. It has: ${modules.wakeSources.names().join(", ")}`,
-      };
-    }
-    return { ok: true as const, config, driverOf, text: written ?? "", settings };
+    return driverOf({
+      spawn: host.spawn,
+      cwd: host.cwd,
+      command: config.product?.command,
+      args: config.product?.args,
+      version: io.version,
+      platform: host.platform,
+      self: host.self,
+      home: host.home,
+      configHome: io.env.XDG_CONFIG_HOME,
+      scratch: host.scratch,
+      cloud: config.cloud,
+    });
   };
+  /** The change of product that was last looked at, by the settings and the file that asked for it, when, and why it was not taken. */
+  let productLooked:
+    | { readonly of: string; readonly at: number; readonly problem: string | undefined }
+    | undefined;
+  /**
+   * Why a running runner takes no change to the driver `next` names, or nothing where it does
+   * (ADR-0385): a driver that lacks what it needs to begin, or whose product does not answer on
+   * this machine. A runner that works is worth more than one that cannot begin. The product is
+   * asked for its version as at a start, once for each change and again after a while, since it
+   * may be installed meanwhile.
+   */
+  const notTaken = async (next: Good): Promise<string | undefined> => {
+    const of = `${next.settings.from === "file" ? "" : next.settings.revision} ${next.text}`;
+    if (productLooked?.of === of && io.now() - productLooked.at < PRODUCT_LOOK_AGAIN_MS) {
+      return productLooked.problem;
+    }
+    const driver = driverFor(next.config);
+    const names = `the account's settings name the driver ${next.config.driver}`;
+    let problem: string | undefined;
+    if (driver.lacks !== undefined) {
+      problem = `${names}, which lacks ${driver.lacks}`;
+    } else {
+      const probe = await driver.probe().catch(() => undefined);
+      if (probe?.version === undefined && probe?.answered !== true) {
+        problem = `${names}, and ${driver.product.name} did not say its version on this machine: it is not installed where the runner looks for programs, or does not start there`;
+      }
+    }
+    productLooked = { of, at: io.now(), problem };
+    return problem;
+  };
+  /** What a look at the settings read of the console: what a runner may be begun with, or why this command cannot. */
+  interface Looked {
+    readonly next: Good | { readonly ok: false; readonly problem: string };
+  }
+  /** The last look that read the console's word: the desk's file as it stood then, and how often they were said anew. */
+  let looked: (Looked & { readonly text: string; readonly revision: number }) | undefined;
+  /** What the runner that runs is to be followed by, as its last look found it. */
+  let found: Good | undefined;
   // A header says the hour and the minute in the workspace's zone, or the machine's where it has none.
   const zone = me.workspace.timeZone ?? undefined;
   let clock: Intl.DateTimeFormat;
@@ -6435,23 +6529,10 @@ const runner: Command = async (args, io) => {
   const installer = installerOf(io, host);
   const installs = installer === undefined ? undefined : oneInstall(installer);
   /** A runner for the desk's runner.json as it is read now: begun again whenever the file changed (ADR-0144). */
-  const runnerOf = (read: Extract<Awaited<ReturnType<typeof readConfig>>, { ok: true }>) => {
-    const { driverOf } = read;
+  const runnerOf = (read: Good) => {
     return createRunner({
       client: session.client,
-      driver: driverOf({
-        spawn: host.spawn,
-        cwd: host.cwd,
-        command: read.config.product?.command,
-        args: read.config.product?.args,
-        version: io.version,
-        platform: host.platform,
-        self: host.self,
-        home: host.home,
-        configHome: io.env.XDG_CONFIG_HOME,
-        scratch: host.scratch,
-        cloud: read.config.cloud,
-      }),
+      driver: driverFor(read.config),
       config: read.config,
       account: person.id,
       own,
@@ -6459,26 +6540,70 @@ const runner: Command = async (args, io) => {
         // The file is looked at with every heartbeat, as before; the console is asked again
         // only where its last answer said the settings were said anew since this runner read
         // them, or where this runner never read them from it and it answers of them now.
-        const sameFile = ((await host.readText("runner.json")) ?? "") === read.text;
+        const written = await host.readText("runner.json");
+        const text = written ?? "";
+        const sameFile = text === read.text;
+        const how = sameFile ? "settings" : "changed";
         const was = read.settings;
-        const sameSettings =
-          said.settings === undefined || (was.from !== "file" && was.revision === said.settings);
-        if (sameFile && sameSettings) {
+        const before = looked?.text === text ? looked : undefined;
+        found = undefined;
+        if (
+          sameFile &&
+          (said.settings === undefined || (was.from !== "file" && was.revision === said.settings))
+        ) {
+          looked = undefined;
           return "same";
         }
-        const now = await readConfig();
+        /** What a look comes to that read the console's word: a change to begin again with, or why it is none. */
+        const comesTo = async ({ next }: Looked) => {
+          if (!next.ok) {
+            return { problem: next.problem, of: "settings" as const };
+          }
+          const problem =
+            next.config.driver === read.config.driver ? undefined : await notTaken(next);
+          if (problem !== undefined) {
+            return { problem, of: "settings" as const };
+          }
+          found = next;
+          return how;
+        };
+        // Nobody changed them since the look before: a long turn, or settings that wait to be
+        // put right, have the console asked nothing twice.
+        if (
+          before !== undefined &&
+          (said.settings === undefined || said.settings === before.revision)
+        ) {
+          return comesTo(before);
+        }
+        const now = await readConfig(written).catch((error: unknown) => {
+          sayOfSettings(
+            `the console did not answer the account's settings (${error instanceof ApiError ? error.code : "it could not be read here"}): the runner goes on with those it runs with, and asks again with its next heartbeat`,
+          );
+          return undefined;
+        });
+        if (now === undefined || (now.ok && sameFile && now.settings.from !== "console")) {
+          // No word of the console's was read: nothing is known to have changed but what a look
+          // before this one found, which stands.
+          return before === undefined ? "same" : comesTo(before);
+        }
+        looked = undefined;
         if (!now.ok) {
-          return { problem: now.problem, of: now.of };
+          if (now.of === undefined) {
+            return { problem: now.problem };
+          }
+          looked = { text, revision: now.revision, next: now };
+          return comesTo(looked);
         }
-        if (!sameFile) {
-          return "changed";
+        if (now.settings.from !== "console") {
+          // The file changed, and is taken with the settings last read.
+          return comesTo({ next: now });
         }
-        // Read anew and no other than they were: put back meanwhile, or the console could not be asked.
-        return now.settings.from !== "file" &&
-          was.from !== "file" &&
-          now.settings.revision === was.revision
-          ? "same"
-          : "settings";
+        if (sameFile && was.from !== "file" && now.settings.revision === was.revision) {
+          // Read anew and no other than they were: put back meanwhile.
+          return "same";
+        }
+        looked = { text, revision: now.settings.revision, next: now };
+        return comesTo(looked);
       },
       cwd: host.cwd,
       machine: {
@@ -6579,13 +6704,21 @@ const runner: Command = async (args, io) => {
   }
   // The account's settings are asked for once this runner is the one at its desk (ADR-0385): one
   // that waits for another, or ends beside it, hands the console nothing of its file.
-  const first = await readConfig({ text: fileFirst });
-  if (!first.ok) {
+  const readAtFirst = await readConfig(fileFirst);
+  let first: Good;
+  if (readAtFirst.ok) {
+    first = readAtFirst;
+  } else if (readAtFirst.of === undefined) {
     throw failed(
-      first.of === "settings"
-        ? `${first.problem}. Nothing was started: put them right with console agent settings, or on the account's page.`
-        : `${first.problem}. Nothing of it is used: put it right, or remove it to run with the defaults.`,
+      `${readAtFirst.problem}. Nothing of it is used: put it right, or remove it to run with the defaults.`,
     );
+  } else if (readAtFirst.last === undefined) {
+    throw failed(
+      `${readAtFirst.problem}. Nothing was started: ${newerWords(io)}put them right with console agent settings, or on the account's page.`,
+    );
+  } else {
+    first = readAtFirst.last;
+    said(`${readAtFirst.problem}: the runner starts with the settings it last read`);
   }
   io.stdout(
     `The runner of @${person.handle ?? person.login} at ${me.workspace.name} (${session.url}) starts in ${host.cwd}. Stop with Ctrl+C.\n`,
@@ -6603,13 +6736,10 @@ const runner: Command = async (args, io) => {
     );
   const how = await keepRunning({
     first,
-    read: async () => {
-      const next = await readConfig();
-      return next.ok ? { ok: true, config: next } : next;
-    },
+    // A runner ends for a change only where its last look found one.
+    next: () => found ?? first,
     start: runnerOf,
     stopped,
-    say: said,
   });
   // What the runner installs itself is let end before the process is left: a package manager puts
   // the old command aside before the new one is there, and one cut in between leaves the machine
@@ -8474,7 +8604,11 @@ const AGENT_SETTINGS_USAGE =
 const settingWord = (value: unknown): string =>
   Array.isArray(value) ? value.map(String).join(", ") : String(value);
 
-/** The settings a line a word, each under the path that changes it, and the keys left at their default in one line. */
+/**
+ * The settings a line a word, each under the path that changes it, and the keys left at their
+ * default in one line; then what is not read of them, and that no runner took its desk's file
+ * into them yet, where either is so: what stands above is then not all the account runs by.
+ */
 export function formatSettings(kept: RestAgentSettings): string {
   const lines: string[] = [];
   const under = (path: string, value: unknown): void => {
@@ -8494,9 +8628,20 @@ export function formatSettings(kept: RestAgentSettings): string {
       under(key, kept.settings[key]);
     }
   }
-  return [...lines, ...(left.length === 0 ? [] : [`at the default: ${left.join(", ")}`])].join(
-    "\n",
-  );
+  return [
+    ...lines,
+    ...(left.length === 0 ? [] : [`at the default: ${left.join(", ")}`]),
+    ...(kept.notRead.length === 0
+      ? []
+      : [
+          `written by a later version, not read here and kept as it stands: ${kept.notRead.join(", ")}`,
+        ]),
+    ...(kept.moved
+      ? []
+      : [
+          "not handed over yet: until the account's runner starts on 0.9, the runner.json on its desk counts. What is said here by then stands, and the rest is taken over from the file",
+        ]),
+  ].join("\n");
 }
 
 /** What a word of `--set` may mean for its key, the likeliest first: a list for `wake`, what reads as JSON, and the word itself. */
@@ -8532,7 +8677,9 @@ const agentSettings = async (args: readonly string[], io: CliIo): Promise<number
     throw misuse(AGENT_SETTINGS_USAGE);
   }
   const given = positionals[0] ?? "me";
+  // What is put back goes before what is set: a key put back and set in one line begins anew.
   const said = [
+    ...texts(values, "default").map((word) => ({ path: word.trim(), value: undefined })),
     ...texts(values, "set").map((word) => {
       const at = word.indexOf("=");
       const path = at === -1 ? "" : word.slice(0, at).trim();
@@ -8544,7 +8691,6 @@ const agentSettings = async (args: readonly string[], io: CliIo): Promise<number
       }
       return { path, value };
     }),
-    ...texts(values, "default").map((word) => ({ path: word.trim(), value: undefined })),
   ];
   for (const one of said) {
     if (settingWith({}, one.path, 0) === undefined) {
@@ -8558,7 +8704,21 @@ const agentSettings = async (args: readonly string[], io: CliIo): Promise<number
     answer(io, session, kept, () => formatSettings(kept));
     return EXIT.ok;
   }
-  // Each word is put into the whole of its key, in the order said, and read by the schema
+  // One word under a key is sent as the whole key, made of what was read of it: where some of
+  // it was not, that would be written over without a word. The key said whole is.
+  const whole = new Set<string>();
+  for (const one of said) {
+    const key = one.path.split(".")[0] ?? one.path;
+    const over = kept.notRead.filter((name) => name === key || name.startsWith(`${key}.`));
+    if (one.path === key) {
+      whole.add(key);
+    } else if (over.length > 0 && !whole.has(key)) {
+      throw failed(
+        `${over.join(", ")} in the settings is written by a later version and not read here, and a change of ${one.path} alone would write over it. Change it with a command of that version, or say all of ${key}, as --set ${key}=<its words as JSON>, or put it back with --default ${key} first.`,
+      );
+    }
+  }
+  // Each word is put into the whole of its key, one after the other, and read by the schema
   // before anything is sent: what does not read is said with the key and why.
   let next = kept.settings;
   const change: Record<string, unknown> = {};
@@ -8598,7 +8758,7 @@ const agentSettings = async (args: readonly string[], io: CliIo): Promise<number
       formatSettings(answered),
       answered.revision === kept.revision
         ? "Nothing changed: they were so already."
-        : "Changed. The account's runner takes them with its next heartbeat, within half a minute, and begins again with them once no turn is under way.",
+        : `Changed. The account's runner takes them with its next heartbeat, within half a minute, and begins again with them once no turn is under way${"driver" in change ? ": under another driver with a new conversation, and only where that product answers on its machine" : ""}.`,
     ].join("\n"),
   );
   return EXIT.ok;
@@ -11659,6 +11819,20 @@ function updateWords(io: CliIo, version: string | undefined): string {
   }
   const command = updateCommandFor(io.install, wanted);
   return io.install.kind === "project" ? `${command} (in ${io.install.root})` : command;
+}
+
+/**
+ * What a runner that cannot start with the account's settings says of its own version, ahead of
+ * the other way on: the line that installs the console's, where that is newer and so may know
+ * what this command does not.
+ */
+function newerWords(io: CliIo): string {
+  const said = io.consoleVersion?.();
+  const theirs = parseVersion(said);
+  const own = parseVersion(io.version);
+  return theirs !== undefined && own !== undefined && compareVersions(theirs, own) > 0
+    ? `the console is ${said} and this command ${io.version}, so install that version, which may have it (${updateWords(io, said)}), or `
+    : "";
 }
 
 /**

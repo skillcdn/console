@@ -21,6 +21,7 @@ export {
   type RestAgentSettings,
   type RestAgentSettingsInput,
   type RestAgentSettingsMovedInput,
+  readAgentSettings,
   restAgentSettingsInputSchema,
   restAgentSettingsMovedInputSchema,
   restAgentSettingsSchema,

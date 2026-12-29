@@ -182,16 +182,17 @@ Nothing is written to the feed.
 How an agent account runs, as the console keeps it ([ADR-0385](../../adr/agent-settings.md)); [runner/settings.md](../runner/settings.md) says each key, whose word it is and how a runner takes them.
 
 `GET /api/v1/agents/<handle>/settings` answers them to the account, as `me` or by its handle on a session of its own (`agent.own_command` for a token it made), and to its supervisors (`auth.forbidden` for anyone else who sees the account, `agent.not_found` for whoever does not):
-`{ "settings", "revision", "moved", "updatedAt" }`, the settings with every key left out that is at its default, `{}` for an account nobody said one of; how many times they were said anew, which the runner's heartbeat is answered too (`settingsRevision`);
-whether a desk's `runner.json` was taken into them already; and when they were last changed, `null` for never.
-A reader older than the console passes over a key it does not know.
+`{ "settings", "revision", "moved", "updatedAt", "notRead" }`, the settings with every key left out that is at its default, `{}` for an account nobody said one of; how many times they were said anew, which the runner's heartbeat is answered too (`settingsRevision`);
+whether a desk's `runner.json` was taken into them already; when they were last changed, `null` for never; and what is kept of them and not read, a list of names, each a key or a word under one by its path (`gather.quiet`), `[]` for nothing.
+That is what a later release wrote and this one does not know: it is left out of `settings`, alone, and stands as it is until its key is put back to its default ([What is kept](../runner/settings.md)).
+A reader older than the console passes over what it does not know in the same way.
 
 `PATCH /api/v1/agents/<handle>/settings` changes them, for the same askers, a browser's session from the console's own pages alone (`auth.forbidden_origin`): `{ "settings": { "<key>": <value> | null, ... }, "revision"? }`.
-Each key named is said whole, `null` puts one back to its default, as a key with nothing under it does, and a key left out stays.
+Each key named is said whole, `null` puts one back to its default, as a key with nothing under it does, and a key left out stays, as does what is not read, also under a key that is named.
 A key or a word under one that is not known, or a value a key does not take, is `request.invalid` with the path and why, and nothing is kept; a body past 64 KiB is `request.too_large`, and settings that would be more than 32 KB as JSON are `agent.settings_too_large` (`413`).
 A request that names a key which is not the asker's to say is refused whole (`403`): `agent.setting_supervised` for the account naming `gather` or `runs`, `agent.setting_own` for a supervisor naming `secrets`.
 With `revision`, the count whoever asks read, a change made meanwhile is not written over: `agent.settings_changed` (`409`).
-It answers them as they are then; a request that changes nothing counts nothing.
+It answers them as they are then; a request that changes nothing counts nothing, in whatever order its words are.
 A change is `person.updated` in the workspace's feed, by whoever made it and through which agent, with `fields: ["settings"]` and no value.
 
 `POST /api/v1/agents/me/settings/moved` is the runner's, on the command signed in as the account (`agent.own_command` otherwise, `agent.not_found` for a person): `{ "settings": { ... } }`, what a desk's `runner.json` names of them, every key but `runs`.

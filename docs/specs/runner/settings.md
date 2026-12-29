@@ -20,6 +20,16 @@ What is of one machine, where the product's command is, its permission mode, the
 Every key may be left out, which is its default, and that is how an account's settings begin: none is kept until one is said.
 A key, or a word under one, that the console does not know is refused whole (`request.invalid`), so that a mistyped name is said and never dropped; as JSON they are 32 KB at the most (`agent.settings_too_large`).
 
+What is kept may hold a word of a later release: the console was put back a release, or a command is older than its console.
+Such a word costs the account nothing else of what it is.
+They are read key by key: a key that release does not know, or whose value it does not take, is left out alone, as at its default, and every other counts.
+It is never hidden: the answer names it (`notRead`), a key or a word under one by its path and never its value, and the command, the account's page and the runner's log each say so in a line.
+A change is written onto what is kept as it stands: the keys it names, and nothing of the rest, a word under a key that is changed among it, so that the later release finds each word of its own again.
+Putting a key back to its default takes the whole of it away, read or not.
+`console agent settings` ends with a line for each of the two where it is so, what is not read and a desk's file that still counts ([A desk written before 0.9](#a-desk-written-before-09)).
+It sends a key whole, as it read it, so it changes no single word under a key of which it left something out: it says which, and takes the key said whole, or put back.
+A driver is the one word that is not left out so: a product is never guessed ([How a runner takes them](#how-a-runner-takes-them)).
+
 ## The keys
 
 - `driver`: the product's driver, `claude` where none is named, `codex` for Codex, `acp` for a product that speaks the Agent Client Protocol, and `codex-cloud` and `claude-cloud` for Codex and Claude Code at work on their providers' machines.
@@ -96,13 +106,21 @@ Who changes one is decided key by key, on every request, and no rule reads what 
 - **At its start** the runner asks the console for its account's settings, once it is the one runner at its desk, and runs with them and with what the desk's `runner.json` says of the machine.
 - **A change** reaches it with the heartbeat's answer, which carries how many times the settings were said anew (`settingsRevision`, [The heartbeat](the-heartbeat.md)): another count than the one it read has the runner ask again.
   It asks at once, in the same heartbeat, and settings that read and are another than it runs with are taken at that first sight, since the console says them whole or not at all.
-  The runner ends between two turns, as for a file that changed ([`runner.json`](runner-json.md)), the open session ended as one restarted with a `status` event saying why (`settings_changed`), and the command begins the next runner with them, in the same process and with the conversation kept.
+  The runner ends between two turns, as for a file that changed ([`runner.json`](runner-json.md)), the open session ended as one restarted with a `status` event saying why (`settings_changed`), and the command begins the next runner with them, in the same process and with the conversation kept, but under another driver, which begins one of its own.
+  The next runner begins with what that look read, with nothing asked again in between: an answer the console does not give just then ends no runner that works.
   So a runner knows of a change within one heartbeat, thirty seconds at the most, and works by it once no turn is under way, never in the middle of one.
-- **Settings it cannot run with**, a driver or a wake source its command does not have, change nothing: the runner goes on with what it had, says so once in its own lines, and tells the agent what is wrong in a message of its own, once for each thing that is.
-  A runner that cannot start with them at all says which and ends: `console agent settings` puts them right from the same machine.
-- **Where the console cannot be asked**, no answer or a failure of its own, the runner runs with the settings it last read, which it keeps beside its state (`work/runner-settings.json`, names and never a secret), and says so in a line; it asks again with the heartbeats.
+- **Settings it cannot run with** change nothing: a driver or a wake source its command does not have, or a change to a driver this machine cannot begin.
+  Before a running runner takes another driver, that driver's product is asked for its version, as at a start: one that does not answer is not taken, and neither is `acp` where this machine's [`runner.json`](runner-json.md) names no command for it, nor `claude-cloud` with no `cloud.session`.
+  The runner goes on with what it had, says why once in its own lines, and tells the agent what is wrong in a message of its own, once for each thing that is.
+  The next change it can take is taken as any is, and a product installed meanwhile is found within five minutes.
+  A runner that starts takes the driver as it stands, as before: a product that does not answer is said in its lines.
+  Where the settings name a driver or a wake source its command does not have, it starts with those it last read that it can run with, and says so; with none it starts nothing, and says what is wrong and, where the console is newer than the command, the line that installs its version.
+- **Where the settings cannot be asked for**, no answer or a failure of the console's own, the runner runs with those it last read, which it keeps beside its state (`work/runner-settings.json`, names and never a secret), and says so in a line; it asks again with the heartbeats.
   With none ever read it runs with what `runner.json` says, and says that.
+  What was not read is no change: a runner goes on with what it has until the console's word is read.
+  This serves a runner that runs, and a start at which the settings alone cannot be read: a runner asks the console who it is before anything else, so with no console at all none starts, and what keeps it starts it again.
   A refusal is no such case: a runner the console refuses does not start.
+  One that runs already goes on with what it has, says once which refusal it was, and asks again with the heartbeats.
 
 ## A desk written before 0.9
 
@@ -111,6 +129,7 @@ Before 0.9 these keys, all but `runs`, were keys of the desk's `runner.json`.
 - **Once an account**, the first runner of 0.9 hands the console what its file's text names of them (`POST /api/v1/agents/me/settings/moved`), each as the file read and none the file left to its default.
   The console takes each key it holds no word of, keeps its own where it holds one, and marks the account: from then on no desk's file is taken, on this machine or another.
   A desk that names none, and an account with no file, is marked all the same.
+- **Until then** what the console keeps is not what the account runs by, and the answer says so (`moved: false`): the account's page and `console agent settings` each say in a line that the desk's file counts until the runner starts on 0.9.
 - **An account made since 0.9** is marked from its making: no desk of its was written before, and what a file says of these keys is never taken.
 - **What is handed over may hold `gather`**, which is a supervisor's to say otherwise: it is what the account ran with already.
   A supervisor's word given before it stays, and one given after it counts as any does.

@@ -10,6 +10,7 @@ import {
   MOVED_SETTING_KEYS,
   maySetSetting,
   OWN_SETTING_KEYS,
+  readAgentSettings,
   restAgentSettingsInputSchema,
   restAgentSettingsMovedInputSchema,
   restAgentSettingsSchema,
@@ -124,10 +125,16 @@ describe("an agent account's settings (ADR-0385)", () => {
     ]) {
       expect(problems).toContain(`holds a character that does not show, ${words}`);
     }
-    // The bounds are read of what is kept as well.
+    // The bounds are read of what is kept as well: words past them cost the status, which is
+    // named, and nothing else of the account.
     for (const text of ["", "x".repeat(101), " ready", "one\ntwo"]) {
-      const past = { ...answer, settings: { status: { working: { text } } } };
-      expect(restAgentSettingsSchema.safeParse(past).success, JSON.stringify(text)).toBe(false);
+      const past = { ...answer, settings: { ...kept, status: { working: { text } } } };
+      const { settings, notRead } = restAgentSettingsSchema.parse(past);
+      const { status: _, ...others } = kept;
+      expect({ settings, notRead }, JSON.stringify(text)).toEqual({
+        settings: others,
+        notRead: ["status"],
+      });
     }
   });
 
@@ -178,6 +185,89 @@ describe("an agent account's settings (ADR-0385)", () => {
       gather: { every: 30 },
       cloud: { environment: "env_1" },
     });
+    expect(read.notRead).toEqual(["gather.quiet", "cloud.region", "tone"]);
+    // What is no answer of settings at all is refused still.
+    for (const body of [null, "driver", { settings: ["driver"] }, { settings: {}, revision: 1 }]) {
+      expect(restAgentSettingsSchema.safeParse(body).success, JSON.stringify(body)).toBe(false);
+    }
+  });
+
+  it("leave out a key alone where its value is one nobody knows here, and name it beside what the console did not read", () => {
+    const read = restAgentSettingsSchema.parse({
+      settings: {
+        driver: "codex",
+        conversation: "monthly",
+        runs: "elsewhere",
+        status: { after: 45, thinking: { emoji: "⏳" } },
+        secrets: { env: { GH_TOKEN: "github.token" } },
+      },
+      revision: 4,
+      moved: true,
+      updatedAt: null,
+      notRead: ["tone", "runs"],
+    });
+    expect(read.settings).toEqual({
+      driver: "codex",
+      secrets: { env: { GH_TOKEN: "github.token" } },
+    });
+    expect(read.notRead).toEqual(["tone", "runs", "conversation", "status"]);
+    // One that reads whole names nothing, and a console that says nothing of it said none.
+    expect(
+      restAgentSettingsSchema.parse({ settings: FULL, revision: 1, moved: true, updatedAt: null }),
+    ).toEqual({ settings: FULL, revision: 1, moved: true, updatedAt: null, notRead: [] });
+    // What is no document reads as none, whatever it is; and no word of an object's own is a key.
+    for (const document of [null, undefined, "driver", 7, ["driver"]]) {
+      expect(readAgentSettings(document)).toEqual({ settings: {}, notRead: [] });
+    }
+    expect(readAgentSettings({ toString: "x", constructor: {} })).toEqual({
+      settings: {},
+      notRead: ["toString", "constructor"],
+    });
+  });
+
+  it("take a change onto the document as it is kept, with what is not read of it left standing", () => {
+    const kept = {
+      driver: "codex",
+      tone: "calm",
+      conversation: "monthly",
+      gather: { every: 30, quiet: true, outsiders: { day: 40, alone: 1 } },
+      cloud: { session: "s-1", region: "somewhere" },
+    };
+    // Beside them, under the same key and deeper in it, and in place of a word that is not read.
+    const changed = changedSettings(kept, {
+      driver: "claude",
+      gather: { every: 60, outsiders: { day: 0 } },
+      conversation: "daily",
+    });
+    expect(changed.keys).toEqual(["driver", "conversation", "gather"]);
+    expect(changed.settings).toEqual({
+      driver: "claude",
+      tone: "calm",
+      conversation: "daily",
+      gather: { every: 60, quiet: true, outsiders: { day: 0, alone: 1 } },
+      cloud: { session: "s-1", region: "somewhere" },
+    });
+    // The words that are read said again as they are is no change of what is not.
+    expect(
+      changedSettings(kept, {
+        gather: { outsiders: { day: 40 }, every: 30 },
+        cloud: { session: "s-1" },
+      }).keys,
+    ).toEqual([]);
+    // Put back to its default a key goes whole, also where nothing of it was read.
+    expect(changedSettings(kept, { gather: null, conversation: null }).settings).toEqual({
+      driver: "codex",
+      tone: "calm",
+      cloud: { session: "s-1", region: "somewhere" },
+    });
+    // What has another shape than it had is what it is now.
+    expect(
+      changedSettings({ status: { after: 45, paused: 1 } }, { status: false }).settings,
+    ).toEqual({ status: false });
+    // A desk's file fills nothing the console holds a word of, read here or not.
+    expect(
+      filledSettings(kept, { conversation: "weekly", gather: { every: 20 }, wake: ["slack"] }).keys,
+    ).toEqual(["wake"]);
   });
 
   it("say whose word each key is: the account's as its supervisors may, but for what is one's alone", () => {
@@ -219,6 +309,23 @@ describe("an agent account's settings (ADR-0385)", () => {
     expect(Object.hasOwn(changed.settings, "wake")).toBe(false);
     // The same again changes nothing, and neither does putting back what was never said.
     expect(changedSettings(FULL, FULL).keys).toEqual([]);
+    // Nor the same with its words in another order, at any depth: a store has an order of its own.
+    const turned = (value: unknown): unknown =>
+      value !== null && typeof value === "object" && !Array.isArray(value)
+        ? Object.fromEntries(
+            Object.entries(value)
+              .reverse()
+              .map(([key, inner]) => [key, turned(inner)]),
+          )
+        : value;
+    const other = turned(FULL) as AgentSettings;
+    expect(JSON.stringify(other)).not.toBe(JSON.stringify(FULL));
+    expect(changedSettings(FULL, other).keys).toEqual([]);
+    // A list says its order, and one word more or less is a change.
+    expect(changedSettings(FULL, { wake: ["slack", "console"] }).keys).toEqual(["wake"]);
+    expect(changedSettings(FULL, { gather: { every: 30, outsiders: { every: 15 } } }).keys).toEqual(
+      ["gather"],
+    );
     expect(changedSettings({}, { driver: null, secrets: null }).keys).toEqual([]);
     // A key with nothing under it is none: the default again, written as left out.
     const emptied = changedSettings(FULL, {

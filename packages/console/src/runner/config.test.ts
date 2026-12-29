@@ -5,6 +5,7 @@ import {
   movedKeysOf,
   movedSettingsOf,
   parseRunnerConfig,
+  type RunnerConfig,
   runnerConfigOf,
 } from "./config.js";
 
@@ -507,8 +508,6 @@ describe("what the console keeps of a desk's file (ADR-0385)", () => {
       wake: ["console"],
       conversation: "continuous",
       secrets: { env: {}, files: {} },
-      product: { command: "/opt/product", args: [] },
-      permissions: "bypass",
       browser: "window",
       autosave: false,
       jobs: [],
@@ -532,11 +531,37 @@ describe("what the console keeps of a desk's file (ADR-0385)", () => {
       status: false,
       gather: { outsiders: { day: 5 } },
       cloud: { environment: "env_1" },
-      product: { command: "/opt/product", args: [] },
-      permissions: "bypass",
       browser: "window",
       autosave: false,
       jobs: [],
     });
+  });
+
+  it("holds a file's product and permissions to the product they were written for (ADR-0385)", () => {
+    const words = { product: { command: "/opt/product" }, permissions: "bypass" };
+    const read = (file: unknown): RunnerConfig => {
+      const parsed = parseRunnerConfig(JSON.stringify(file));
+      if (!parsed.ok) {
+        throw new Error(parsed.problem);
+      }
+      return parsed.config;
+    };
+    const held = { product: { command: "/opt/product", args: [] }, permissions: "bypass" };
+    // The file's own driver says which product that is, and one that names none is of Claude Code.
+    for (const [file, driver, counts] of [
+      [words, undefined, true],
+      [words, "claude", true],
+      [words, "codex", false],
+      [{ ...words, driver: "codex" }, "codex", true],
+      [{ ...words, driver: "codex" }, undefined, false],
+      [{ ...words, driver: "claude" }, "claude-cloud", false],
+    ] as const) {
+      const config = runnerConfigOf(read(file), driver === undefined ? {} : { driver });
+      expect(config.driver).toBe(driver ?? "claude");
+      expect(
+        { product: config.product, permissions: config.permissions },
+        `${JSON.stringify(file)} under ${driver}`,
+      ).toEqual(counts ? held : { product: undefined, permissions: undefined });
+    }
   });
 });

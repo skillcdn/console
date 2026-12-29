@@ -399,6 +399,7 @@ entry ./api
 ./api projectPath
 ./api projectSymbolOf
 ./api proposeAgents
+./api readAgentSettings
 ./api readRecords
 ./api recordsCollectionSchema
 ./api recordsFieldSchema

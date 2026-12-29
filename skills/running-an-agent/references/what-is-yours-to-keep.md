@@ -15,8 +15,8 @@ How you run is your settings, which the console keeps ([ADR-0385](/docs/adr/agen
 `runner.json` in your desk is yours, and says what is of this machine: your browser, the permission mode, the jobs your runner runs by itself.
 The runner takes a change of either by itself between two turns, with the same conversation ([ADR-0144](/docs/adr/runner.md)); where one does not read, it tells you what is wrong and goes on with what it had.
 A desk written before 0.9 names the settings in its `runner.json`: your runner handed them to the console at its first start with 0.9, and the file's are not read since, which its log says at each start.
-Take them out of the file, so that it says only what counts.
-Naming another driver begins a new conversation, since a conversation is a product's own.
+Take them out of the file, so that it says only what counts: all but `driver` where the file names `product` or `permissions`, since it says which product those two are for ([runner.json](/docs/specs/runner/runner-json.md)).
+Naming another driver begins a new conversation, since a conversation is a product's own, and is taken only where that product answers on your machine: until then your runner goes on as it was, and tells you why.
 A file that names no browser means `"headless"`, in a desk written before there was such a name too: see that Google Chrome and the program are on the machine (`npm install -g chrome-devtools-mcp@latest`), without which your session starts with no browser and goes on.
 `"chrome"` stays Claude Code's own browser tool, and `"none"` is for an agent that is to have no browser.
 The two browsers keep a profile each: what you signed in at in one, you sign in at again in the other.

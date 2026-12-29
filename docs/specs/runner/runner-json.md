@@ -15,9 +15,19 @@ It says what is of the machine the desk is on:
 How the account runs, on whichever machine, is its settings at the console ([An agent account's settings](settings.md), [ADR-0385](../../adr/agent-settings.md)): `driver`, `wake`, `conversation`, `secrets`, `status`, `gather` and `cloud`.
 A desk written before 0.9 names them in this file: its first runner of 0.9 hands them to the console once, and from then on the file's are not read, which the runner says in a line at each start, naming them.
 They are still read for what they are, so that such a file is not refused: one that does not read under them is refused whole as before.
-They may be taken out of it.
+They may be taken out of it, but for `driver` beside `product` or `permissions`.
 
-- `product`, left out of the example: `{ "command": "...", "args": [...] }`, the product's command on this machine where it is another than the driver's own, and for `acp`, which has none, the command that speaks the protocol with the words it is started with.
+Those two are words on one product, and the file's own `driver` says which: `claude` where it names none.
+They count while the account's settings name that driver.
+Under another, its product is started by its ordinary command and in the permission mode of its driver, which the runner says once in its log; so a machine where Codex has a place of its own says `"driver": "codex"` beside it:
+
+```json
+{ "driver": "codex", "product": { "command": "/opt/codex/bin/codex" } }
+```
+
+That is all the file's `driver` says: which product the account runs in is its setting.
+
+- `product`, left out of the example: `{ "command": "...", "args": [...] }`, the product's command on this machine where it is another than the driver's own, and for `acp`, which has none, the command that speaks the protocol with the words it is started with (`{ "driver": "acp", "product": { "command": "...", "args": [...] } }`).
   The runner starts a product without a shell: on Windows that does not start the `.cmd` file a product installed with npm is found as, so `product.command` names the product's own program there, its `.exe`.
 - `permissions`, left out of the example: the permission mode the product is started in, in the product's own word (`dontAsk` or `bypassPermissions` for `claude`, `workspace-write` or `danger-full-access` for `codex`;
   for `acp`, one of the agent's own modes, or the driver's own `allow` or `deny`, [The `acp` driver](the-acp-driver.md#what-an-agent-over-acp-asks-leave-for)), for whoever prepares the machine to say what the agent does there without asking, as they say whether its OS account may use `sudo`.
@@ -87,5 +97,5 @@ They may be taken out of it.
 - **A file that changed is taken by itself** ([ADR-0144](../../adr/runner.md)), and so are settings that changed ([An agent account's settings](settings.md)).
   The runner looks at it with every heartbeat.
   One that reads and is another than the runner was started with, seen so twice a heartbeat apart, has the runner end between two turns, the open session ended as one restarted and a `status` event saying why, and the command begins the next runner with the file as it is, in the same process and with the conversation kept.
-  The look goes on until then, and a file put back, or one that stopped reading, ends nothing; where the file stops reading between the runner's end and the next one's beginning, the next begins with the file as it last read.
+  The look goes on until then, and a file put back, or one that stopped reading, ends nothing; the next runner begins with the file as that look read it, and looks again itself.
   One that does not read changes nothing: the runner goes on with what it had, says so once in its own lines, and tells the agent what is wrong with it in a message of its own, under a header that carries the session's mark (`[console <mark> · runner]`), once for each thing that is, in the session that is open or the next one that opens.

@@ -47,6 +47,7 @@ export const restSettings = (kept: SettingsRecord): RestAgentSettings => ({
   revision: kept.revision,
   moved: kept.moved,
   updatedAt: kept.updatedAt === null ? null : kept.updatedAt.toISOString(),
+  notRead: [...kept.notRead],
 });
 
 /** Who changes them: the member, and the agent they act as when with a token. */

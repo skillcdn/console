@@ -664,6 +664,12 @@ export function createClaudeCloudDriver(host: DriverHost): Driver {
   const version = claudeVersion(host, command);
   return {
     name: "claude-cloud",
+    ...(host.cloud?.session === undefined
+      ? {
+          lacks:
+            "the session it works in, made by a person at the product's page: console agent settings --set cloud.session=<its address>",
+        }
+      : {}),
     product: { name: "Claude Code", tried: TRIED },
     // No message is put into a turn from here, and none stops one. The command takes words and
     // no picture. The conversation is the one session the settings name, gone on with from one

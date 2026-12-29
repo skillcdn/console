@@ -69,47 +69,20 @@ describe("a runner kept going across its runner.json (ADR-0144)", () => {
   };
   const never = new Promise<void>(() => undefined);
 
-  it("begins the next runner with the file as it is, and ends when one ends for anything else", async () => {
+  it("begins the next runner with what the one before found, and ends when one ends for anything else", async () => {
     const runners = runnersOf(["changed", "changed", "updated"]);
-    const files = ["second", "third"];
-    const said: string[] = [];
+    const found = ["second", "third"];
     const how = await keepRunning({
       first: "first",
-      read: async () => ({ ok: true, config: files.shift() ?? "none" }),
+      next: () => found.shift() ?? "none",
       start: runners.start,
       stopped: never,
-      say: (line) => said.push(line),
     });
     expect(how).toBe("updated");
     expect(runners.begun).toEqual(["first", "second", "third"]);
-    expect(said).toEqual([]);
   });
 
-  it("begins the next runner with the file as it last read where it reads no more, so that there is always one", async () => {
-    // The agent wrote its file again in the turn that was under way, wrongly this time: the
-    // runner that ended for the first change is followed by one all the same, which is the
-    // only way the agent is told what is wrong with its file.
-    const runners = runnersOf(["changed", "changed", "stopped"]);
-    const reads = [
-      { ok: false as const, problem: "runner.json is not readable JSON" },
-      { ok: true as const, config: "mended" },
-    ];
-    const said: string[] = [];
-    const how = await keepRunning({
-      first: "first",
-      read: async () => reads.shift() ?? { ok: true as const, config: "none" },
-      start: runners.start,
-      stopped: never,
-      say: (line) => said.push(line),
-    });
-    expect(how).toBe("stopped");
-    expect(runners.begun).toEqual(["first", "first", "mended"]);
-    expect(said).toEqual([
-      "runner.json is not readable JSON: the runner starts again with the runner.json it last read",
-    ]);
-  });
-
-  it("stops the runner that runs when it is asked to, and one begun while it was asked", async () => {
+  it("stops the runner that runs when it is asked to, and begins none after that", async () => {
     let ask: () => void = () => undefined;
     const stopped = new Promise<void>((resolve) => {
       ask = resolve;
@@ -118,34 +91,25 @@ describe("a runner kept going across its runner.json (ADR-0144)", () => {
     const runners = runnersOf(["changed"]);
     const kept = keepRunning({
       first: "first",
-      read: async () => ({ ok: true, config: "second" }),
+      next: () => "second",
       start: runners.start,
       stopped,
-      say: () => undefined,
     });
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(runners.begun).toEqual(["first", "second"]);
     ask();
     expect(await kept).toBe("stopped");
     expect(runners.stops).toEqual([1]);
-    // Asked while the file was being read: the runner begun after is stopped at once.
-    let askLate: () => void = () => undefined;
+    // Asked as the first one ends for its change: no other is begun after it.
     const late = runnersOf(["changed"]);
     const ended = await keepRunning({
       first: "first",
-      read: async () => {
-        askLate();
-        await new Promise((resolve) => setTimeout(resolve, 5));
-        return { ok: true, config: "second" };
-      },
+      next: () => "second",
       start: late.start,
-      stopped: new Promise<void>((resolve) => {
-        askLate = resolve;
-      }),
-      say: () => undefined,
+      stopped: Promise.resolve(),
     });
-    expect(ended).toBe("stopped");
-    expect(late.begun).toEqual(["first", "second"]);
+    expect(ended).toBe("changed");
+    expect(late.begun).toEqual(["first"]);
   });
 });
 

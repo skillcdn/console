@@ -8,24 +8,33 @@ import { movedKeysOf, movedSettingsOf, type RunnerConfig } from "../runner/confi
 // the runner hands those over once, the console fills what it holds no word of, and from then
 // on the file's are not read.
 
+/** The settings as they stood at one count of how often they were said anew. */
+interface SettingsAt {
+  readonly settings: AgentSettings;
+  readonly revision: number;
+}
+
 /**
  * The account's settings as a runner reads them, and what it says of the reading in its own
  * lines: from the `console`; those it last `kept`, where the console could not be asked; or
- * the desk's `file`, where it could not and none was ever read.
+ * the desk's `file`, where it could not and none was ever read. Or `nothing`, where the console
+ * answered with settings this command cannot run with: what the `problem` is, and what was
+ * `last` read that it can, where anything was.
  */
 export type SettingsRead =
+  | ({ readonly from: "console" | "kept"; readonly said: readonly string[] } & SettingsAt)
+  | { readonly from: "file"; readonly said: readonly string[] }
   | {
-      readonly from: "console" | "kept";
-      readonly settings: AgentSettings;
+      readonly from: "nothing";
+      readonly problem: string;
+      /** How many times they had been said anew as the console answered so. */
       readonly revision: number;
+      readonly last: SettingsAt | undefined;
       readonly said: readonly string[];
-    }
-  | { readonly from: "file"; readonly said: readonly string[] };
+    };
 
 /** What a runner keeps of the settings it last read, beside its state: names, and never a secret. */
-const keptOf = (
-  text: string | undefined,
-): { readonly settings: AgentSettings; readonly revision: number } | undefined => {
+const keptOf = (text: string | undefined): SettingsAt | undefined => {
   if (text === undefined) {
     return undefined;
   }
@@ -61,7 +70,19 @@ export async function readRunnerSettings(input: {
     load(): Promise<string | undefined>;
     save(text: string): Promise<void>;
   };
+  /**
+   * Why this command cannot run with settings, in a few words, or nothing where it can: a
+   * driver or a wake source it does not have, say. `notRead` names what was left out of them.
+   */
+  readonly problemOf: (settings: AgentSettings, notRead: readonly string[]) => string | undefined;
 }): Promise<SettingsRead> {
+  /** What was last read of the console and can be run with, for where that answers nothing to go by. */
+  const lastRead = async (): Promise<SettingsAt | undefined> => {
+    const last = keptOf(await input.kept.load().catch(() => undefined));
+    return last === undefined || input.problemOf(last.settings, []) !== undefined
+      ? undefined
+      : last;
+  };
   const inFile = input.file === undefined ? [] : movedKeysOf(input.file.text);
   const said: string[] = [];
   try {
@@ -81,9 +102,32 @@ export async function readRunnerSettings(input: {
       }
     }
     if (inFile.length > 0) {
+      // One of them says something of the machine still: which product the file's own words on
+      // a product are for.
+      const { product, permissions } = input.file?.config ?? {};
+      const stays =
+        inFile.includes("driver") && (product !== undefined || permissions !== undefined)
+          ? ", but for driver, which says which product the file's product and permissions are for and nothing more"
+          : "";
       said.push(
-        `runner.json names ${names(inFile)}, which the console keeps as the account's settings since 0.9: the file's are not read, and console agent settings shows and changes them. They may be taken out of it`,
+        `runner.json names ${names(inFile)}, which the console keeps as the account's settings since 0.9: the file's are not read, and console agent settings shows and changes them. They may be taken out of it${stays}`,
       );
+    }
+    if (answer.notRead.length > 0) {
+      said.push(
+        `the account's settings hold what this release does not read, left out here: ${names(answer.notRead)}. The rest of them counts`,
+      );
+    }
+    const problem = input.problemOf(answer.settings, answer.notRead);
+    if (problem !== undefined) {
+      // What was last read stays kept: it is what a runner begins with until these are mended.
+      return {
+        from: "nothing",
+        problem,
+        revision: answer.revision,
+        last: await lastRead(),
+        said,
+      };
     }
     if (answer.settings.runs === "hosted") {
       said.push(
@@ -98,7 +142,7 @@ export async function readRunnerSettings(input: {
     if (!unasked(error)) {
       throw error;
     }
-    const last = keptOf(await input.kept.load().catch(() => undefined));
+    const last = await lastRead();
     return last === undefined
       ? {
           from: "file",

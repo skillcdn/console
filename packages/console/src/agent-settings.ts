@@ -302,8 +302,9 @@ export function maySetSetting(who: "account" | "supervisor", key: AgentSettingKe
 /** The most an account's settings are, as JSON: they name a few things. */
 export const MAX_AGENT_SETTINGS_LENGTH = 32 * 1024;
 
-// What the console answers is read by a command that may be older than the console: a word it
-// does not know is passed over there, and never refuses the whole.
+// What the console answers is read by a command that may be older than the console, and what it
+// keeps by a release that may be older than the one that wrote it: a word that is not known there
+// is passed over, each key for itself (`readAgentSettings`), and never refuses the whole.
 // The words of a status are read by their bounds alone: what was kept before the rule on
 // characters grew stricter is no reason to lose what an account is.
 const answeredLook = z.object({
@@ -342,21 +343,72 @@ const answeredSettings = z.object({
   runs: z.optional(z.enum(AGENT_RUNS)),
 });
 
+const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** What `said` holds that is not in what was `read` of it, by its path. */
+const passedOver = (said: unknown, read: unknown, path: string): string[] =>
+  !isObject(said) || !isObject(read)
+    ? []
+    : Object.entries(said).flatMap(([name, inner]) =>
+        Object.hasOwn(read, name)
+          ? passedOver(inner, read[name], `${path}${name}.`)
+          : [`${path}${name}`],
+      );
+
+/**
+ * Settings as they stand somewhere, in the console's own store or in its answer, read key by
+ * key (ADR-0385): a key this release does not know, or whose value it does not take, is left
+ * out alone, so that one word of a later release costs an account nothing else of what it is.
+ * What was left out is named (`notRead`), a key or a word under one by its path, and never its
+ * value. What is no document of settings at all is none.
+ */
+export function readAgentSettings(document: unknown): {
+  readonly settings: AgentSettings;
+  readonly notRead: readonly string[];
+} {
+  const settings: Record<string, unknown> = {};
+  if (!isObject(document)) {
+    return { settings, notRead: [] };
+  }
+  const shape: Readonly<Record<string, z.core.$ZodType>> = answeredSettings.shape;
+  for (const [key, said] of Object.entries(document)) {
+    const schema = Object.hasOwn(shape, key) ? shape[key] : undefined;
+    const read = schema === undefined ? undefined : z.safeParse(schema, said);
+    if (read?.success === true) {
+      settings[key] = read.data;
+    }
+  }
+  return { settings, notRead: passedOver(document, settings, "") };
+}
+
 const count = z.int().check(z.nonnegative());
 
 /**
  * `GET /api/v1/agents/<handle>/settings`: the account's settings as the console keeps them, a
  * key left out being the default; how many times they were said anew, which the runner's
  * heartbeat is answered too; whether a desk's `runner.json` was taken into them already, after
- * which no desk's file counts for these keys; and when they were last changed, `null` for
- * never.
+ * which no desk's file counts for these keys; when they were last changed, `null` for never;
+ * and what the console keeps of them and does not read, by name (`notRead`), with what the
+ * reader of the answer does not read itself added to it.
  */
-export const restAgentSettingsSchema = z.object({
-  settings: answeredSettings,
-  revision: count,
-  moved: z.boolean(),
-  updatedAt: z.nullable(z.iso.datetime()),
-});
+export const restAgentSettingsSchema = z.pipe(
+  z.transform((answer: unknown): unknown => {
+    if (!isObject(answer) || !isObject(answer.settings)) {
+      return answer;
+    }
+    const { settings, notRead } = readAgentSettings(answer.settings);
+    const there = Array.isArray(answer.notRead) ? (answer.notRead as unknown[]) : [];
+    return { ...answer, settings, notRead: [...new Set([...there, ...notRead])] };
+  }),
+  z.object({
+    settings: answeredSettings,
+    revision: count,
+    moved: z.boolean(),
+    updatedAt: z.nullable(z.iso.datetime()),
+    notRead: z._default(z.array(z.string()), []),
+  }),
+);
 export type RestAgentSettings = z.infer<typeof restAgentSettingsSchema>;
 
 /**
@@ -409,23 +461,53 @@ const isEmpty = (value: unknown): boolean =>
   !Array.isArray(value) &&
   Object.values(value).every((inner) => inner === undefined || isEmpty(inner));
 
+/** Whether two values say the same, in whatever order each has its keys: a store keeps an order of its own. */
+const alike = (one: unknown, other: unknown): boolean =>
+  isObject(one) && isObject(other)
+    ? Object.keys(one).length === Object.keys(other).length &&
+      Object.entries(one).every(
+        ([name, inner]) => Object.hasOwn(other, name) && alike(inner, other[name]),
+      )
+    : JSON.stringify(one) === JSON.stringify(other);
+
+/** `next` in place of `held`, with what this release did not read of that (`read` is what it did) left standing beside it. */
+function withUnread(held: unknown, read: unknown, next: unknown): unknown {
+  if (!isObject(held) || !isObject(read) || !isObject(next)) {
+    return next;
+  }
+  const out: Record<string, unknown> = { ...next };
+  for (const [name, inner] of Object.entries(held)) {
+    if (Object.hasOwn(next, name)) {
+      out[name] = withUnread(inner, read[name], next[name]);
+    } else if (!Object.hasOwn(read, name)) {
+      out[name] = inner;
+    }
+  }
+  return out;
+}
+
 /**
  * The settings with `change` taken into them: a key that is `null`, or emptied, is left out
- * from then on, and one not named stays. Answers which keys are another than they were.
+ * from then on, and one not named stays. `before` may be the document as it is kept, with what
+ * a later release wrote into it: that stays as it is, a word under a key that is changed among
+ * it, until the key is put back to its default. Answers which keys are another than they were.
  */
 export function changedSettings(
-  before: AgentSettings,
+  before: AgentSettings | Readonly<Record<string, unknown>>,
   change: RestAgentSettingsInput["settings"],
 ): { readonly settings: AgentSettings; readonly keys: readonly AgentSettingKey[] } {
-  const next: Record<string, unknown> = { ...before };
+  const held = before as Readonly<Record<string, unknown>>;
+  const read = readAgentSettings(held).settings;
+  const next: Record<string, unknown> = { ...held };
   const keys: AgentSettingKey[] = [];
   for (const key of AGENT_SETTING_KEYS) {
     const said = change[key];
     if (said === undefined) {
       continue;
     }
-    const value = said === null || isEmpty(said) ? undefined : pruned(said);
-    if (JSON.stringify(value) === JSON.stringify(before[key])) {
+    const value =
+      said === null || isEmpty(said) ? undefined : withUnread(held[key], read[key], pruned(said));
+    if (alike(value, held[key])) {
       continue;
     }
     keys.push(key);
@@ -451,15 +533,16 @@ function pruned(value: unknown): unknown {
 
 /**
  * What a desk's file fills of the settings (ADR-0385): each key the console holds no word of
- * takes the file's, and one it holds stays. Answers which keys were filled.
+ * takes the file's, and one it holds stays, also one this release does not read. Answers which
+ * keys were filled.
  */
 export function filledSettings(
-  before: AgentSettings,
+  before: AgentSettings | Readonly<Record<string, unknown>>,
   file: RestAgentSettingsMovedInput["settings"],
 ): { readonly settings: AgentSettings; readonly keys: readonly AgentSettingKey[] } {
   const unset: Partial<Record<AgentSettingKey, unknown>> = {};
   for (const key of MOVED_SETTING_KEYS) {
-    if (before[key] === undefined && file[key] !== undefined) {
+    if (!Object.hasOwn(before, key) && file[key] !== undefined) {
       unset[key] = file[key];
     }
   }

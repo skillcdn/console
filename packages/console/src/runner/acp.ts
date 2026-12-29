@@ -1206,6 +1206,12 @@ export function createAcpDriver(host: DriverHost): Driver {
     host.spawn(command ?? "", args, { cwd, env });
   return {
     name: "acp",
+    ...(command === undefined
+      ? {
+          lacks:
+            'the command of its product, which this machine\'s runner.json names: { "driver": "acp", "product": { "command": "<program>", "args": [] } }',
+        }
+      : {}),
     get product() {
       return {
         name: name ?? "An agent over the Agent Client Protocol",
@@ -1262,9 +1268,10 @@ export function createAcpDriver(host: DriverHost): Driver {
             version: agent.version,
             models: choiceOf(configuration, "model")?.values ?? [],
             efforts: choiceOf(configuration, "thought_level")?.values ?? [],
+            answered: true,
           };
         } catch {
-          return { version: agent.version, models: [], efforts: [] };
+          return { version: agent.version, models: [], efforts: [], answered: true };
         }
       })().catch(() => nothing);
       const probe = await Promise.race([asked, wait(PROBE_TIMEOUT_MS).then(() => nothing)]);

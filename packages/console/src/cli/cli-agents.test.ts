@@ -1873,6 +1873,7 @@ describe("an agent account's settings (ADR-0385)", () => {
     revision: 3,
     moved: true,
     updatedAt: WHEN,
+    notRead: [],
   };
 
   it("reads its own, a line a word under the path that changes it, and a supervisor's by the handle", async () => {
@@ -1898,8 +1899,9 @@ describe("an agent account's settings (ADR-0385)", () => {
     // Its own needs no listing; a handle is found as every agent command finds one.
     expect(calls.map((call) => call.key)).toEqual(["GET /api/v1/agents/me/settings"]);
     const named = await cli("agent settings @mira");
+    // No runner took its desk's file into them yet: what stands here is not all it runs by.
     expect(named.out()).toBe(
-      "at the default: runs, driver, cloud, wake, conversation, gather, status, secrets\n",
+      "at the default: runs, driver, cloud, wake, conversation, gather, status, secrets\nnot handed over yet: until the account's runner starts on 0.9, the runner.json on its desk counts. What is said here by then stands, and the rest is taken over from the file\n",
     );
     expect(calls.slice(1).map((call) => call.key)).toEqual([
       "GET /api/v1/agents",
@@ -1955,12 +1957,43 @@ describe("an agent account's settings (ADR-0385)", () => {
     expect(changed.out()).toContain(
       "Changed. The account's runner takes them with its next heartbeat",
     );
+    expect(changed.out()).toContain("only where that product answers on its machine");
     // The same again is said so, by the count the console answers.
     const same = await cli("agent settings --set driver=codex");
     expect(same.out()).toContain("Nothing changed: they were so already.");
     // The last word under a key taken away leaves the key at its default.
     await cli("agent settings --default secrets.env.GH_TOKEN");
     expect(calls.at(-1)?.body).toEqual({ settings: { secrets: null }, revision: 3 });
+  });
+
+  it("names what a later version wrote, and never writes over it for one word beside it", async () => {
+    // What the console itself does not read it names, and the command adds what it does not.
+    const held = {
+      ...KEPT,
+      settings: { ...KEPT.settings, gather: { every: 30, quiet: true }, status: { tone: "calm" } },
+      notRead: ["later"],
+    };
+    const { calls, cli } = fakeConsole({
+      "GET /api/v1/agents/me/settings": { body: held },
+      "PATCH /api/v1/agents/me/settings": { body: { ...KEPT, revision: 4 } },
+    });
+    const read = await cli("agent settings");
+    expect(read.out()).toContain(
+      "written by a later version, not read here and kept as it stands: later, gather.quiet, status.tone\n",
+    );
+    expect(read.out()).not.toContain("calm");
+    // The key would be sent whole, without the word this command never read.
+    const refused = await cli("agent settings --set gather.every=60", { exit: EXIT.failed });
+    expect(refused.err()).toContain(
+      "gather.quiet in the settings is written by a later version and not read here, and a change of gather.every alone would write over it.",
+    );
+    expect(calls.map((call) => call.key)).not.toContain("PATCH /api/v1/agents/me/settings");
+    // Another key is changed all the same, and so is the key said whole or put back.
+    await cli("agent settings --set secrets.env.OTHER=other.token");
+    await cli(["agent", "settings", "--set", 'gather={"every":60}']);
+    expect(calls.at(-1)?.body).toEqual({ settings: { gather: { every: 60 } }, revision: 3 });
+    await cli("agent settings --default gather --set gather.every=60");
+    expect(calls.at(-1)?.body).toEqual({ settings: { gather: { every: 60 } }, revision: 3 });
   });
 
   it("says what is no setting or no value of one before anything is sent, and the console's refusal as it stands", async () => {

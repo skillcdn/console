@@ -140,7 +140,8 @@ export type RunnerJob = z.infer<typeof job>;
 export const runnerConfigSchema = z.object({
   /**
    * The product's driver; `claude` where nothing names one. The account's setting at the
-   * console (ADR-0385): read from the file only while the console holds none of the file's.
+   * console (ADR-0385): read from the file while the console holds none of the file's, and from
+   * then on for one thing alone, which product `product` and `permissions` here are for.
    */
   driver: z._default(SETTING_WORDS.driver, "claude"),
   /** The wake sources beside the console's own. The account's setting at the console, as `driver` is. */
@@ -165,7 +166,7 @@ export const runnerConfigSchema = z.object({
   /**
    * The product's command, where it is another than the driver's own, and the words it is
    * started with, for a driver that has none of its own: `acp`, whose product is whichever
-   * program speaks the protocol.
+   * program speaks the protocol. Of the product `driver` here names, and of no other.
    */
   product: z.optional(
     z.object({
@@ -175,7 +176,8 @@ export const runnerConfigSchema = z.object({
   ),
   /**
    * The permission mode the product is started in, in the product's own word: what runs without
-   * asking. Left out, the driver's own for a run nobody attends.
+   * asking. Left out, the driver's own for a run nobody attends. Of the product `driver` here
+   * names, and of no other.
    */
   permissions: z.optional(z.string().check(z.regex(/^[A-Za-z][A-Za-z0-9-]{0,39}$/))),
   /**
@@ -351,15 +353,19 @@ export function movedSettingsOf(
 /**
  * What a runner runs with (ADR-0385): of the desk's file what is of the machine, and of the
  * account's settings at the console everything else, a setting left out being the default. No
- * key of the file that the console keeps is read.
+ * key of the file that the console keeps is read, but for one thing `driver` says of the
+ * machine: which product the file's `product` and `permissions` were written for, `claude`
+ * where it names none. Under another driver neither is that product's, and both are left out:
+ * its command is then its ordinary one, and its permission mode the driver's own.
  */
 export function runnerConfigOf(file: RunnerConfig, settings: AgentSettings): RunnerConfig {
+  const forIt = file.driver === (settings.driver ?? DEFAULT_RUNNER_CONFIG.driver);
   return {
     ...DEFAULT_RUNNER_CONFIG,
     autosave: file.autosave,
     browser: file.browser,
-    ...(file.product === undefined ? {} : { product: file.product }),
-    ...(file.permissions === undefined ? {} : { permissions: file.permissions }),
+    ...(forIt && file.product !== undefined ? { product: file.product } : {}),
+    ...(forIt && file.permissions !== undefined ? { permissions: file.permissions } : {}),
     ...(file.jobs === undefined ? {} : { jobs: file.jobs }),
     ...(file.channels === undefined ? {} : { channels: file.channels }),
     ...(settings.driver === undefined ? {} : { driver: settings.driver }),

@@ -6,7 +6,7 @@ import {
   MAX_AGENT_SETTINGS_LENGTH,
   type RestAgentSettingsInput,
   type RestAgentSettingsMovedInput,
-  restAgentSettingsSchema,
+  readAgentSettings,
 } from "@skillcdn/console/api";
 import { eq } from "drizzle-orm";
 import { DomainError } from "../../errors.js";
@@ -29,6 +29,8 @@ export interface SettingsRecord {
   /** Whether a desk's `runner.json` was taken into them, after which no desk's file counts. */
   readonly moved: boolean;
   readonly updatedAt: Date | null;
+  /** What is kept of them and not read here, by name: a later release's words. */
+  readonly notRead: readonly string[];
 }
 
 /** Whoever changes the settings read them at another revision than they stand at. */
@@ -45,24 +47,29 @@ export class SettingsTooLargeError extends DomainError {
   }
 }
 
-const NONE: SettingsRecord = { settings: {}, revision: 0, moved: false, updatedAt: null };
+const NONE: SettingsRecord = {
+  settings: {},
+  revision: 0,
+  moved: false,
+  updatedAt: null,
+  notRead: [],
+};
 
 type Row = typeof agentSettings.$inferSelect;
 
 /**
- * A row as its record. The document is read as an answer of the console's is, by the schema
- * and with a word it does not know passed over: a release run again after a newer one wrote a
- * key it has no name for reads the rest. A document that does not read at all is none.
+ * A row as its record. The document is read key by key: a release run again after a newer one
+ * passes over each word of it that it has no name for, says which, and reads the rest.
  */
-const toRecord = (row: Row): SettingsRecord => {
-  const parsed = restAgentSettingsSchema.shape.settings.safeParse(row.settings);
-  return {
-    settings: parsed.success ? parsed.data : {},
-    revision: row.revision,
-    moved: row.movedAt !== null,
-    updatedAt: row.updatedAt,
-  };
-};
+const toRecord = (row: Row): SettingsRecord => ({
+  ...readAgentSettings(row.settings),
+  revision: row.revision,
+  moved: row.movedAt !== null,
+  updatedAt: row.updatedAt,
+});
+
+/** The document as it is kept, with what this release does not read of it: what a change is written onto. */
+const documentOf = (row: Row): Readonly<Record<string, unknown>> => ({ ...Object(row.settings) });
 
 /** An account's settings; every key at its default where it has none. */
 export async function settingsOf(database: Database, personId: string): Promise<SettingsRecord> {
@@ -156,8 +163,9 @@ async function write(
 
 /**
  * Takes a change of an account's settings: each key named whole, `null` for one put back to
- * its default, the rest as they are. Whoever read them first says the revision they read, and
- * is refused where they were changed since. A change that changes nothing counts as none.
+ * its default, the rest as they are, also what this release does not read. Whoever read them
+ * first says the revision they read, and is refused where they were changed since. A change
+ * that changes nothing counts as none.
  */
 export async function changeSettings(
   database: Database,
@@ -178,7 +186,7 @@ export async function changeSettings(
       account: input.account,
       actor: input.actor,
       before,
-      next: changedSettings(toRecord(before).settings, input.change),
+      next: changedSettings(documentOf(before), input.change),
       moved: false,
       now: input.now,
     });
@@ -207,7 +215,7 @@ export async function takeMovedSettings(
       account: input.account,
       actor: { id: input.account.id },
       before,
-      next: filledSettings(toRecord(before).settings, input.file),
+      next: filledSettings(documentOf(before), input.file),
       moved: true,
       now: input.now,
     });

@@ -1893,6 +1893,7 @@ describe("the acp driver", () => {
       tried: [],
     });
     expect(await driver.probe()).toEqual({
+      answered: true,
       version: "2.3.1",
       models: ["lathe-small", "lathe-large"],
       efforts: ["low", "high"],
@@ -1943,6 +1944,7 @@ describe("the acp driver", () => {
       },
     });
     expect(await driverFor(agent).probe()).toEqual({
+      answered: true,
       version: "2.3.1",
       models: many.slice(0, 100).map((one) => one.value),
       efforts: [],
@@ -1984,7 +1986,12 @@ describe("the acp driver", () => {
         return false;
       },
     });
-    expect(await driverFor(agent).probe()).toEqual({ version: "2.3.1", models: [], efforts: [] });
+    expect(await driverFor(agent).probe()).toEqual({
+      answered: true,
+      version: "2.3.1",
+      models: [],
+      efforts: [],
+    });
     expect(agent.sent.find((one) => one.id === "ask-1")).toMatchObject({
       error: { code: -32601, message: "fs/read_text_file is not offered" },
     });
@@ -1999,6 +2006,9 @@ describe("the acp driver", () => {
       models: [],
       efforts: [],
     });
+    // One that names no version answered all the same: it is on the machine, and starts there.
+    const nameless = agentThat({ initialized: { protocolVersion: 1 } });
+    expect(await driverFor(nameless).probe()).toMatchObject({ answered: true, version: undefined });
   });
 
   it("says that the desk names no command, where it names the driver alone", async () => {
@@ -2009,6 +2019,9 @@ describe("the acp driver", () => {
       cwd: "/home/mira/desk",
     });
     expect(await driver.probe()).toEqual({ version: undefined, models: [], efforts: [] });
+    // A running runner takes no change to it as it stands (ADR-0385).
+    expect(driver.lacks).toContain("the command of its product");
+    expect(driverFor(agentThat()).lacks).toBeUndefined();
     expect(await until(driver.start(OPTIONS), [], isType("ended"))).toEqual([
       eventOf(
         "error",

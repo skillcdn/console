@@ -377,11 +377,20 @@ export interface Probe {
   readonly version: string | undefined;
   readonly models: readonly string[];
   readonly efforts: readonly string[];
+  /** Said by a driver of a product that may answer and name no version: whether it answered. */
+  readonly answered?: boolean | undefined;
 }
 
 /** The module that speaks to one product. */
 export interface Driver {
   readonly name: string;
+  /**
+   * What the driver lacks of what whoever runs it was to say, before any session can begin: a
+   * few words that name it and where it is said, as "the session it works in (cloud.session)".
+   * Left out where it lacks nothing. A running runner takes no change to a driver that lacks
+   * something (ADR-0385).
+   */
+  readonly lacks?: string | undefined;
   /** What the product is called, and the versions of it the driver was tried with. */
   readonly product: { readonly name: string; readonly tried: readonly string[] };
   readonly can: {

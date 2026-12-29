@@ -86,7 +86,7 @@ beforeAll(async () => {
 
 describe("an agent account's settings are the console's (ADR-0385)", () => {
   it("are every default until somebody says one, with nothing counted", async () => {
-    const none = { settings: {}, revision: 0, moved: true, updatedAt: null };
+    const none = { settings: {}, revision: 0, moved: true, updatedAt: null, notRead: [] };
     expect(await kept(bearer(command))).toEqual(none);
     expect(await kept(alice, "mira")).toEqual(none);
     expect((await heartbeat()).settingsRevision).toBe(0);
@@ -113,7 +113,7 @@ describe("an agent account's settings are the console's (ADR-0385)", () => {
         settings: { driver: "codex", gather: { outsiders: { day: 10000 } } },
       });
       expect(answer.status).toBe(200);
-      const none = { settings: {}, revision: 0, moved: true, updatedAt: null };
+      const none = { settings: {}, revision: 0, moved: true, updatedAt: null, notRead: [] };
       expect(restAgentSettingsSchema.parse(await answer.json())).toEqual(none);
       expect(await kept(alice, made.handle)).toEqual(none);
     }
@@ -431,15 +431,120 @@ describe("an agent account's settings are the console's (ADR-0385)", () => {
     expect((await moved(runner, null)).status).toBe(400);
   });
 
-  it("reads a document a newer release wrote, with the word it does not know passed over", async () => {
-    await drizzleOf(h.database).execute(
-      sql`update agent_settings set settings = settings || '{"later": {"a": 1}, "cloud": {"session": "s-9", "branch": "main"}}'::jsonb
-          where person_id = (select id from people where handle = 'otis')`,
-    );
-    const read = await kept(alice, "otis");
-    expect(read.settings.cloud).toEqual({ session: "s-9" });
-    expect(read.settings.driver).toBe("codex");
-    expect(Object.keys(read.settings)).not.toContain("later");
+  // A release run again after a newer one wrote (ADR-0385): what it cannot read stays, is named,
+  // and costs the account nothing else of what it is.
+  describe("after a newer release wrote words this one does not read", () => {
+    /** The document as the newer release left it: a key, a word in a key and a word under one that are its own. */
+    const LATER = {
+      driver: "codex",
+      wake: ["slack"],
+      conversation: "monthly",
+      tone: { calm: true },
+      gather: { every: 20, quiet: { from: 22 } },
+      secrets: { env: { GH_TOKEN: "github.token" } },
+    };
+    const wrote = async (handle: string, document: unknown): Promise<void> => {
+      await drizzleOf(h.database).execute(
+        sql`update agent_settings set settings = ${JSON.stringify(document)}::jsonb
+            where person_id = (select id from people where handle = ${handle})`,
+      );
+    };
+    const stored = async (handle: string): Promise<unknown> =>
+      (
+        await drizzleOf(h.database).execute(
+          sql`select settings from agent_settings
+              where person_id = (select id from people where handle = ${handle})`,
+        )
+      ).rows[0]?.settings;
+    const NOT_READ = ["conversation", "gather.quiet", "tone"];
+
+    it("passes over each word alone, and names it", async () => {
+      await wrote("mira", LATER);
+      for (const [as, handle] of [
+        [bearer(command), "me"],
+        [alice, "mira"],
+      ] as const) {
+        // As it is answered, before the package's own schema reads it.
+        const answer = (await (await get(as, at(handle))).json()) as Record<string, unknown>;
+        expect(answer.settings).toEqual({
+          driver: "codex",
+          wake: ["slack"],
+          gather: { every: 20 },
+          secrets: { env: { GH_TOKEN: "github.token" } },
+        });
+        expect([...(answer.notRead as string[])].sort()).toEqual(NOT_READ);
+        expect(JSON.stringify(answer)).not.toContain("monthly");
+      }
+    });
+
+    it("writes a change beside them, and leaves them as they stand for the release that knows them", async () => {
+      await wrote("mira", LATER);
+      const before = await kept(alice, "mira");
+      await changed(bearer(command), "me", { driver: "claude", wake: null });
+      const after = await changed(fromPages(alice), "mira", { gather: { every: 45 } });
+      expect(after.settings).toEqual({
+        driver: "claude",
+        gather: { every: 45 },
+        secrets: { env: { GH_TOKEN: "github.token" } },
+      });
+      expect(after.revision).toBe(before.revision + 2);
+      expect([...after.notRead].sort()).toEqual(NOT_READ);
+      // The way back up: the later release finds every word of its own again.
+      expect(await stored("mira")).toEqual({
+        driver: "claude",
+        conversation: "monthly",
+        tone: { calm: true },
+        gather: { every: 45, quiet: { from: 22 } },
+        secrets: { env: { GH_TOKEN: "github.token" } },
+      });
+    });
+
+    it("takes a word of its own over one it does not read, and puts such a key back to its default", async () => {
+      await wrote("mira", LATER);
+      expect((await changed(bearer(command), "me", { conversation: "daily" })).notRead).toEqual(
+        expect.not.arrayContaining(["conversation"]),
+      );
+      expect(await stored("mira")).toEqual({ ...LATER, conversation: "daily" });
+      await wrote("mira", LATER);
+      await changed(bearer(command), "me", { conversation: null });
+      await changed(fromPages(alice), "mira", { gather: null });
+      const { conversation, gather, ...rest } = LATER;
+      expect([conversation, gather.every]).toEqual(["monthly", 20]);
+      expect(await stored("mira")).toEqual(rest);
+    });
+
+    it("lets a desk's file fill nothing the console holds a word of, read or not", async () => {
+      await madeBefore("mira");
+      await changed(bearer(command), "me", { driver: "codex" });
+      await wrote("mira", LATER);
+      const answer = await send(bearer(command), "POST", MOVED, {
+        settings: {
+          driver: "claude",
+          conversation: "weekly",
+          gather: { every: 60 },
+          status: { after: 45 },
+        },
+      });
+      expect(answer.status).toBe(200);
+      expect(await stored("mira")).toEqual({ ...LATER, status: { after: 45 } });
+    });
+  });
+
+  it("counts no change where the same is said again, in whatever order its words are", async () => {
+    // The store keeps an order of its own for the keys of a document.
+    const status = {
+      working: { text: "At work", emoji: ":hammer_and_wrench:" },
+      after: 45,
+      thinking: { emoji: ":eyes:", text: "Reading" },
+    };
+    const secrets = { files: { ".netrc": "netrc" }, env: { ZED_TOKEN: "a.b", A_TOKEN: "c.d" } };
+    const first = await changed(fromPages(otis), "otis", { status, secrets });
+    const again = await changed(fromPages(otis), "otis", { status, secrets });
+    expect(again).toEqual(first);
+    const turned = await changed(fromPages(otis), "otis", {
+      status: { thinking: status.thinking, after: 45, working: status.working },
+    });
+    expect(turned.revision).toBe(first.revision);
   });
 
   it("reads whole what was kept with a character no text takes any more, and refuses it said anew by its name and its place (ADR-0358)", async () => {
