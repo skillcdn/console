@@ -740,6 +740,7 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   From the moment `migrate` begins, its image alone makes a workspace, so that none is made at a schema the rollout has passed.
   `admin workspace new` from the image before is refused, and says to make the workspace with the image `migrate` last ran with; from a newer image whose `migrate` has not run, it says to run that first.
   The version only moves forward: `migrate` of an image older than the one that rolled out last migrates no workspace and writes nothing.
+  What a run writes of a workspace is what that workspace's database holds, read while the run holds the lock of its migrations: an older image's run that was under way as the later one's began says nothing of a workspace the later one reached first.
   It logs `the deployment's workspaces are at a later image's schema` as a warning and ends with `0`, as `migrate` of one console does over a database that is ahead.
 - **`admin workspace new <slug> <login> [--name <name>] [--host <host>]`** makes a workspace: its database and user, the schema, and `<login>` listed as its first administrator.
   Its host is its own: `PUBLIC_URL`'s host is the deployment's front door, and no workspace's, so a workspace asked for there is refused, and `admin workspace check` names one found there after `PUBLIC_URL` was changed.
@@ -852,6 +853,7 @@ Run each of these with the settings the `api` runs with: the secret that seals w
   Over a control database, `migrate` logs `control migrations applied`, then `the control database is closed to every role but its own`, or as a warning what its owner runs where it is not;
   then `workspace migrated` or, as an error, `workspace left behind` for each workspace (`slug`); and at its end `workspaces migrated` or, as an error, `workspaces left behind`, each with the schema it brings them to (`target`), how many it brought there (`migrated`) and those it could not (`behind`).
   An image older than the one that rolled out last logs, in place of all that follows the control database's lines, the one warning `the deployment's workspaces are at a later image's schema: this image migrates none of them and writes nothing`.
+  One that began before that rollout logs, for a workspace the later image reached first, the warning `workspace at a later image's schema: this image migrated nothing of it and writes nothing` in place of `workspace migrated`, and counts it neither as migrated nor as left behind.
   `migrate reseal --workspace` logs `sealed again` and `verify --workspace` logs `transcript verified`, each with the workspace's `slug`; `worker` logs `worker running over the workspaces`;
   `api` logs `api listening for the workspaces of the deployment`, whose `worker` says whether it does the worker's work too, and then the `worker`'s line where it does.
 

@@ -68,25 +68,9 @@ export async function noteAppliedMigration(
     if (lock.rows[0]?.locked !== true) {
       return false;
     }
-    const table = `${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE}`;
-    const there = await tx.execute<{ there: boolean }>(
-      sql`select to_regclass(${table}) is not null as there`,
-    );
-    let applied: string | null = null;
-    if (there.rows[0]?.there === true) {
-      const newest = await tx.execute<{ applied: string | null }>(
-        sql`select max(created_at) as applied from ${sql.identifier(MIGRATIONS_SCHEMA)}.${sql.identifier(MIGRATIONS_TABLE)}`,
-      );
-      const when = newest.rows[0]?.applied ?? null;
-      if (when !== null) {
-        const entry = journalOf(MIGRATIONS_FOLDER).entries.find(
-          (shipped) => shipped.when === Number(when),
-        );
-        if (entry === undefined) {
-          return false;
-        }
-        applied = entry.tag;
-      }
+    const applied = await appliedTo(tx);
+    if (applied === undefined) {
+      return false;
     }
     await note(applied);
     return true;
@@ -94,13 +78,45 @@ export async function noteAppliedMigration(
 }
 
 /**
+ * The newest migration of the board's schema applied to a database, by its tag: `null` where none
+ * ever was, and nothing where it is one this build does not ship, a later build's. Says where the
+ * database stands only for as long as whoever asks holds the migrations' lock.
+ */
+async function appliedTo(
+  session: Pick<ReturnType<typeof drizzle>, "execute">,
+): Promise<string | null | undefined> {
+  const table = `${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE}`;
+  const there = await session.execute<{ there: boolean }>(
+    sql`select to_regclass(${table}) is not null as there`,
+  );
+  if (there.rows[0]?.there !== true) {
+    return null;
+  }
+  const newest = await session.execute<{ applied: string | null }>(
+    sql`select max(created_at) as applied from ${sql.identifier(MIGRATIONS_SCHEMA)}.${sql.identifier(MIGRATIONS_TABLE)}`,
+  );
+  const when = newest.rows[0]?.applied ?? null;
+  if (when === null) {
+    return null;
+  }
+  return journalOf(MIGRATIONS_FOLDER).entries.find((shipped) => shipped.when === Number(when))?.tag;
+}
+
+/**
  * Applies pending migrations on a dedicated connection, under an advisory lock, without the
  * statement timeout that ordinary queries run with, then builds the indexes made beside a running
  * console (`buildIndexes`, ADR-0285) under the same lock. Safe to run concurrently and repeatedly.
+ * `note` is handed what the database holds in the end, under that lock too, for whoever writes
+ * down elsewhere where it stands: nothing where that is a later build's migration, whose run came
+ * first while this one waited, and applied what this build has no name for.
  */
 export async function migrateDatabase(
   connectionString: string,
-  options: { readonly ca?: string | undefined; readonly lock?: LockWait | undefined } = {},
+  options: {
+    readonly ca?: string | undefined;
+    readonly lock?: LockWait | undefined;
+    readonly note?: ((applied: string | undefined) => Promise<unknown>) | undefined;
+  } = {},
 ): Promise<{ latest: string; indexes: IndexesBuilt }> {
   const client = await openClient({
     connectionString,
@@ -118,6 +134,9 @@ export async function migrateDatabase(
       migrationsTable: MIGRATIONS_TABLE,
     });
     indexes = await buildIndexes(client);
+    if (options.note !== undefined) {
+      await options.note((await appliedTo(drizzle({ client }))) ?? undefined);
+    }
   } finally {
     // Closing the session releases the advisory lock, whatever happened above.
     await client.end();

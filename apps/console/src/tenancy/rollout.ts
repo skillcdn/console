@@ -28,11 +28,16 @@ import { severalAtATime } from "./several.js";
 // database as `migrate` migrates a console's one, a few at a time. One that fails is left behind
 // and said; the others are not kept waiting for it, and a run after this one goes on with it.
 // The version is only ever moved forward: a build older than the one that last rolled out
-// migrates nothing and writes nothing, as `migrate` over a console's database that is ahead.
+// migrates nothing and writes nothing, as `migrate` over a console's database that is ahead. One
+// that is overtaken while it runs writes nothing of the workspaces the later build reached first.
 
 /** What an older build's `migrate` says, once, where a later build rolled the deployment out. */
 export const ROLLED_OUT_BY_LATER =
   "the deployment's workspaces are at a later image's schema: this image migrates none of them and writes nothing";
+
+/** What it says of one workspace, where a later build's rollout reached that one while this ran. */
+export const REACHED_BY_LATER =
+  "workspace at a later image's schema: this image migrated nothing of it and writes nothing";
 
 /** How many workspaces are migrated at once. */
 export const ROLLOUT_AT_A_TIME = 4;
@@ -128,18 +133,32 @@ export async function rollOutWorkspaces(
         return;
       }
       try {
+        // What is written of a workspace is what its database says, under the lock of its
+        // migrations: a later build's rollout, begun while this one waited for that lock, has
+        // brought it further, and what stands in its row then is that build's.
+        let later = false;
+        let changed = false;
         const { latest, indexes } = await migrateDatabase(keys.databaseUrl, {
           ca: config.database.ca,
+          note: async (applied) => {
+            later = applied === undefined;
+            if (applied !== undefined) {
+              changed = await noteWorkspaceMigrated(control, row.id, {
+                schemaVersion: applied,
+                now: clock.now(),
+              });
+            }
+          },
           lock: {
             waitMs: lockWaitMs,
             onWait: (holder) =>
               logger.info({ slug: row.slug, holder }, "waiting for the migrations' lock"),
           },
         });
-        const changed = await noteWorkspaceMigrated(control, row.id, {
-          schemaVersion: latest,
-          now: clock.now(),
-        });
+        if (later) {
+          logger.warn({ slug: row.slug, latest }, REACHED_BY_LATER);
+          return;
+        }
         migrated += changed ? 1 : 0;
         // One line a workspace, as a console's one database has its own: what it is at, whether
         // this run brought it there, and the indexes it built or could not.

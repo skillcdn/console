@@ -348,6 +348,7 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   `src/tenancy/rollout.int.test.ts` runs `migrate` over workspaces at a real server ([ADR-0369](../../docs/adr/workspaces.md)): one whose database takes no connection is left behind and named while the others are migrated,
   the run after it, by two at once, migrates it whole; one left behind has the schema its database holds written into its row, and nothing where another run holds its migrations' lock;
   the target is moved before the workspaces are read, and the image before, run after this one's rollout, migrates nothing, writes nothing and makes no workspace;
+  one whose run began before it, and waited for a workspace's migrations while the later one brought it further, writes nothing of that workspace;
   and a making is refused by a build that is not the rollout's, or stays half made where a rollout began meanwhile.
   `src/tenancy/removal.int.test.ts` takes workspaces away at a real server and a real bucket ([ADR-0370](../../docs/adr/workspaces.md)): what a deletion leaves is looked for over the whole server, the whole control database and the bucket;
   one killed between any two of its steps is finished by the same words, and says meanwhile what is left; what could not be taken away is said; and a file that arrives late is found; and one is suspended and served again.

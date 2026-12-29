@@ -19,7 +19,7 @@ import { workspacesOf } from "../testing/workspaces.js";
 import { runWorkspaceAdmin } from "./admin.js";
 import { openWorkspaceKeys } from "./keys.js";
 import { MIGRATE_USAGE, runWorkspacesRole } from "./roles.js";
-import { ROLLED_OUT_BY_LATER, rollOutWorkspaces } from "./rollout.js";
+import { REACHED_BY_LATER, ROLLED_OUT_BY_LATER, rollOutWorkspaces } from "./rollout.js";
 
 // A rollout over the workspaces of a deployment (ADR-0369), against real databases: `migrate`
 // brings each to this build's schema, leaves behind the one it cannot and says which, and goes on
@@ -352,6 +352,62 @@ describe("migrate, over the workspaces of a deployment", () => {
     expect(lines.at(-1)).toMatchObject({ msg: "workspaces migrated", target: LATEST });
     expect(lines.at(-1)?.making).not.toContain("acme");
     expect(await rowOf("acme")).toMatchObject({ state: "active", schemaVersion: LATEST });
+  });
+
+  it("writes nothing of a workspace a later image's rollout reached while this one waited for its migrations' lock", {
+    timeout: ROLLOUT_MS,
+  }, async () => {
+    const { config, control } = deployment;
+    const LATER = "9999_later";
+    await writeSchemaTarget(control, LATEST, new Date());
+    const acme = await rowOf("acme");
+    const { migratedAt } = await rowOf("globex");
+    const session = new Client({ connectionString: deployment.adminUrlOf(acme.databaseName) });
+    await session.connect();
+    try {
+      // The later image's run holds the workspace's migrations; this one's has begun, read which
+      // workspaces there are, and waits for them.
+      await session.query("select pg_advisory_lock(5434002)");
+      const { logger, lines } = logged();
+      const rolling = rollOutWorkspaces(config, logger);
+      await vi.waitFor(
+        () =>
+          expect(
+            lines.find((line) => line.msg === "waiting for the migrations' lock"),
+          ).toMatchObject({ slug: "acme" }),
+        { timeout: 60_000, interval: 20 },
+      );
+      // It brings the workspace to its own schema, writes that, and lets go of the lock.
+      await session.query(
+        "insert into drizzle.__drizzle_migrations (hash, created_at) values ('later', 99999999999999)",
+      );
+      const { rowCount } = await registry.query(
+        "update workspaces set schema_version = $1, migrated_at = now() where slug = 'acme'",
+        [LATER],
+      );
+      expect(rowCount).toBe(1);
+      const written = await rowOf("acme");
+      await session.query("select pg_advisory_unlock(5434002)");
+
+      // This one's goes on, finds nothing to apply, and leaves the row as the later one wrote it.
+      expect(await rolling).toEqual({ left: 0 });
+      expect(await rowOf("acme")).toEqual(written);
+      expect(written.schemaVersion).toBe(LATER);
+      expect(lines.filter((line) => line.slug === "acme").at(-1)).toMatchObject({
+        level: 40,
+        msg: REACHED_BY_LATER,
+        latest: LATEST,
+      });
+      // The others are this image's to say, and were there already.
+      expect(await rowOf("globex")).toMatchObject({ schemaVersion: LATEST, migratedAt });
+      expect(lines.at(-1)).toMatchObject({ msg: "workspaces migrated", migrated: 0, behind: [] });
+    } finally {
+      await session.query("delete from drizzle.__drizzle_migrations where hash = 'later'");
+      await session.end();
+      await registry.query("update workspaces set schema_version = $1 where slug = 'acme'", [
+        LATEST,
+      ]);
+    }
   });
 
   it("takes nothing back where the image before runs after this one's rollout, and makes no workspace", {
