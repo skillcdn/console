@@ -562,10 +562,11 @@ describe("a request under way while its member is erased", () => {
             perHour: 10,
             now,
           }),
+        // By a supervisor who is in: what is refused is the row, whoever asks for it.
         settings: () =>
           changeSettings(h.database, {
             account: late,
-            actor,
+            actor: { id: aliceId },
             change: { conversation: "daily" },
             now,
           }),
