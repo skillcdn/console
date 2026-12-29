@@ -880,6 +880,13 @@ describe("what an account says of a writer, and what it is shown of the day (ADR
     expect(late.kept.get("out:p:W1/P1")?.split(" ").slice(4)).toEqual(
       ["-", T0 + 1, T0 + 1].map(String),
     );
+    // Nor does one that a read of its own found, a gathering's say, though it is as young.
+    const found = desk({ kept: new Map([[KEPT_BEHIND, String(T0 - HOUR)]]) });
+    found.take("W1", "P1", "outsider", { message: String(T0 + 1), read: true });
+    say(found, T0 + 5);
+    const next = desk({ kept: new Map(found.kept) });
+    say(next, T0 + 3, true);
+    expect(next.outside.counts()).toMatchObject({ messages: 3, waiting: 3 });
   });
 
   it("counts every message once, over gaps and their reads, wakes, hand-overs and runners started again", async () => {
@@ -1321,6 +1328,7 @@ describe("what an account says of a writer, and what it is shown of the day (ADR
     const t = desk({ kept: new Map(before.kept) });
     // Nothing is handed over for it alone: it is said with what waits.
     await t.outside.handOver(t.host);
+    expect(t.raised).toHaveLength(1);
     const lines = t.lines(t.raised[0]).filter((line) => line.startsWith("More was written"));
     expect(lines).toEqual([
       ...[1, 3, 4, 5, 6].map(
@@ -1333,6 +1341,28 @@ describe("what an account says of a writer, and what it is shown of the day (ADR
     t.outside.longer("P1", String(t.now()));
     await t.outside.handOver(t.host);
     expect(t.raised).toHaveLength(1);
+  });
+
+  it("says in the next hand-over that more was written in a place, where a read found so while one went up", async () => {
+    let noting: (() => void) | undefined;
+    const t = desk({
+      takes: () => {
+        noting?.();
+        noting = undefined;
+        return true;
+      },
+    });
+    t.take("W1", "P1", "outsider");
+    t.outside.longer("P1", String(T0 - HOUR));
+    noting = () => {
+      t.take("W1", "P1", "outsider");
+      t.outside.longer("P1", String(T0 - MINUTE));
+    };
+    for (const raised of [0, 1]) {
+      await t.outside.handOver(t.host);
+      expect(t.lines(t.raised[raised])[1]).toContain("More was written than was read in the");
+    }
+    expect([...t.kept.keys()].filter((name) => name.startsWith("out:more:"))).toEqual([]);
   });
 
   it("dates what waits of a place by what waits there, and by nothing heard there after it", async () => {
