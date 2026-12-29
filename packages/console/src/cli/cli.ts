@@ -293,6 +293,7 @@ import {
   moment,
   noticeItemLines,
   type OutsiderCounts,
+  type OutsiderNotReached,
   pageLine,
   rulesMark,
   setMomentZone,
@@ -10817,14 +10818,15 @@ const PERSON_USAGE =
  * The removal of what someone outside the workspace wrote (ADR-0357), asked for until nothing
  * is left to read: the console does a part at a time, and each answer says where the next goes
  * on. What was removed so far is said on the way, and where a call fails, since what went is
- * gone whatever comes after.
+ * gone whatever comes after. The texts each call passed over are added up by month.
  */
 async function eraseWhole(
   client: Pick<ConsoleClient, "eraseOutsider">,
   whom: { readonly source: string; readonly writer: string },
   say: (line: string) => void,
-): Promise<OutsiderCounts & Pick<RestOutsiderErased, "monthsAway">> {
+): Promise<OutsiderCounts & OutsiderNotReached> {
   let all: OutsiderCounts = { words: 0, counts: 0, signals: 0, events: 0 };
+  const left = new Map<string, number>();
   let cursor: string | undefined;
   for (;;) {
     let part: RestOutsiderErased;
@@ -10844,8 +10846,12 @@ async function eraseWhole(
       signals: all.signals + part.signals,
       events: all.events + part.events,
     };
+    for (const { month, texts } of part.textsLeft ?? []) {
+      left.set(month, (left.get(month) ?? 0) + texts);
+    }
     if (!part.more) {
-      return { ...all, monthsAway: part.monthsAway };
+      const textsLeft = [...left].map(([month, texts]) => ({ month, texts }));
+      return { ...all, monthsAway: part.monthsAway, textsLeft };
     }
     if (part.cursor === undefined || part.cursor === cursor) {
       throw new ApiError(
@@ -10988,7 +10994,9 @@ const person: Command = async (args, io) => {
       const removed = await eraseWhole(session.client, { source, writer }, (line) =>
         io.stderr(`${line}\n`),
       );
-      answer(io, session, removed, () => formatOutsiderErased(removed));
+      answer(io, session, own("console person erase --writer", removed), () =>
+        formatOutsiderErased(removed),
+      );
       return EXIT.ok;
     }
     const word = theOne(positionals, "Say whom: console person erase <member> --for-good");

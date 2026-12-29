@@ -309,7 +309,9 @@ export function createS3BlobStore(options: S3Options): S3BlobStore {
         `the bucket is served from elsewhere (${status}${elsewhere === null ? "" : `, region ${elsewhere}`}): check S3_ENDPOINT and S3_REGION`,
       );
     }
-    if (status === 403 || status === 401) {
+    // A key of the store's own that an object is under and that is turned off or gone is said
+    // with 400, by a code of its own: it is refused as one the credentials may not read is.
+    if (status === 403 || status === 401 || code?.startsWith("KMS.") === true) {
       throw new BlobStoreError(
         "forbidden",
         `the bucket refused the credentials (${status}${code === undefined ? "" : `, ${code}`})`,

@@ -47,7 +47,15 @@ const erase = (as: As, body: unknown = { source: "slack", writer: GUEST }) =>
 const erased = async (as: As, body?: unknown) =>
   restOutsiderErasedSchema.parse(await (await erase(as, body)).json());
 /** What a removal answers that read everything and found nothing. */
-const NOTHING = { words: 0, counts: 0, signals: 0, events: 0, monthsAway: [], more: false };
+const NOTHING = {
+  words: 0,
+  counts: 0,
+  signals: 0,
+  events: 0,
+  monthsAway: [],
+  textsLeft: [],
+  more: false,
+};
 
 let alice: string;
 let bob: string;
@@ -274,6 +282,7 @@ describe("removing what someone outside the workspace wrote (ADR-0354)", () => {
       // The other halves of a wake's key and of its words: a conversation, a message, a day.
       { source: "slack", writer: "C0OPSABC1" },
       { source: "slack", writer: "D0DM100001" },
+      { source: "elsewhere", writer: "invoices" },
       { source: "slack", writer: "1700000001.000100" },
       { source: "slack", writer: "2026-12-28" },
       { source: "slack", writer: "600000000000000042" },
@@ -302,20 +311,12 @@ describe("removing what someone outside the workspace wrote (ADR-0354)", () => {
   });
 
   it("refuses an id that is a conversation's or a thread's, spelled as a writer's is, and touches nothing", async () => {
-    // Discord spells every id alike, so a channel's is told by the wakes raised there, and by
-    // the account's word of where it listens.
-    const [channel, thread, heard] = [
-      "600000000000000042",
-      "600000000000000043",
-      "600000000000000044",
-    ] as const;
-    const said = wakeTextOf([{ says: `Two messages in ${channel}, from ${heard}` }]);
+    // Discord spells every id alike, so a channel's is told by the wakes raised there.
+    const [channel, thread] = ["600000000000000042", "600000000000000043"] as const;
+    const said = wakeTextOf([{ says: `Two messages in ${channel}` }]);
     await raise(command, `discord:${channel}:${thread}`, said);
-    await send(bearer(command), "POST", agentPath("me", "listens"), {
-      listens: [{ source: "discord", place: heard }],
-    });
     const before = [await revisionOf(command), await revisionOf(otisCommand)];
-    for (const writer of [channel, thread, heard]) {
+    for (const writer of [channel, thread]) {
       const refused = await erase(alice, { source: "discord", writer });
       expect(refused.status, writer).toBe(409);
       expect(await errorOf(refused)).toBe("outsider.is_place");
@@ -326,9 +327,7 @@ describe("removing what someone outside the workspace wrote (ADR-0354)", () => {
     const past = await erased(alice, { source: "discord", writer: channel, cursor: "wakes" });
     expect(past).toEqual(NOTHING);
     expect((await toldOf("mira")).at(-1)?.text).toBe(said);
-    // An id that no key and no word of a place says is a writer's.
     await raw(`delete from agent_signals where key = 'discord:${channel}:${thread}'`);
-    await raw(`delete from agent_listens where place = '${heard}'`);
   });
 
   it("refuses an account the console knows a member by: a member is erased as a member", async () => {
@@ -361,6 +360,7 @@ describe("removing what someone outside the workspace wrote (ADR-0354)", () => {
       signals: 3,
       events: 4,
       monthsAway: [],
+      textsLeft: [],
       more: false,
     });
 
@@ -493,9 +493,65 @@ describe("removing what someone outside the workspace wrote (ADR-0354)", () => {
       signals: 1,
       events: 0,
       monthsAway: [],
+      textsLeft: [],
       more: false,
     });
     expect((await get(alice, agentPath("otis", "signals"))).status).toBe(200);
     expect((await toldOf("otis")).map((one) => one.text)).toEqual([REMOVED_WAKE, REMOVED_WAKE]);
+    // Whoever was removed first stands removed beside the second, for a runner that was off.
+    expect(new Set(await removedOf(otisCommand))).toEqual(
+      new Set([
+        removedDigest("slack", GUEST),
+        removedDigest("slack", "U0NOBODY1"),
+        removedDigest("slack", VENDOR),
+      ]),
+    );
+  });
+
+  it("removes a writer whose id an account once said as a place, that word with the rest", async () => {
+    // Said in a place's stead, a writer's own id kept them from ever being removed.
+    const writer = "600000000000000044";
+    const place = { source: "discord", place: writer };
+    await send(bearer(command), "POST", agentPath("me", "listens"), {
+      listens: [place, { source: "discord", place: "600000000000000045" }],
+    });
+    const listened = async () =>
+      (await readAs(restListensSchema, bearer(command), agentPath("me", "listens"))).items.map(
+        (one) => `${one.source}:${one.place}`,
+      );
+    expect(await listened()).toEqual(["discord:600000000000000044", "discord:600000000000000045"]);
+    // Nor does a wake of another source, whose keys spell places their own way, say one is.
+    await raise(command, `slack:${writer}:1700000005.000100`, "Hello.");
+    await raise(
+      command,
+      "discord:600000000000000045:600000000000000046",
+      wakeTextOf([{ says: `${writer} wrote` }, { words: "Hello." }]),
+    );
+    const before = await revisionOf(command);
+    expect(await erased(alice, { source: "discord", writer })).toEqual({
+      ...NOTHING,
+      words: 1,
+      signals: 1,
+    });
+    expect(await listened()).toEqual(["discord:600000000000000045"]);
+    // Its runner reads anew where it listens.
+    expect(await revisionOf(command)).toBe(before + 1);
+    expect((await toldOf("mira")).slice(-2).map((one) => one.text)).toEqual([
+      "Hello.",
+      REMOVED_WAKE,
+    ]);
+  });
+
+  it("has a runner let go of whoever was removed for two days, and no longer", async () => {
+    const digest = removedDigest("discord", "600000000000000044");
+    expect(await removedOf(command)).toContain(digest);
+    const until = (moment: string) =>
+      raw(
+        `update agent_runners set outside_removed = jsonb_build_array(jsonb_build_object('digest', '${digest}', 'until', to_char((${moment}) at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))) where person_id = '${miraId}'`,
+      );
+    await until("now() + interval '1 minute'");
+    expect(await removedOf(command)).toEqual([digest]);
+    await until("now() - interval '1 minute'");
+    expect(await removedOf(command)).toBeUndefined();
   });
 });

@@ -405,6 +405,19 @@ describe("the blob store in a bucket", () => {
       code: "blob_store.unavailable",
       message: "the bucket answered 503 (SlowDown)",
     });
+    // Refused for the one object asked for: it is in an archive class, or under a key that is off.
+    for (const [status, code] of [
+      [403, "InvalidObjectState"],
+      [400, "KMS.DisabledException"],
+    ] as const) {
+      bucket.answer(() => new Response(`<Error><Code>${code}</Code></Error>`, { status }));
+      await expect(store.get(hash), code).rejects.toMatchObject({
+        code: "blob_store.forbidden",
+        message: `the bucket refused the credentials (${status}, ${code})`,
+      });
+    }
+    bucket.answer(() => new Response("<Error><Code>BadDigest</Code></Error>", { status: 400 }));
+    await expect(store.get(hash)).rejects.toMatchObject({ code: "blob_store.unavailable" });
     bucket.answer(() => {
       throw new TypeError("fetch failed");
     });

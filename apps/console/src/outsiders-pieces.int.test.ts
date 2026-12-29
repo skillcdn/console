@@ -17,6 +17,7 @@ import {
 import { findPerson } from "./db/queries/people.js";
 import { ensureMonths, putAwayMonths } from "./db/queries/transcript.js";
 import { workspaces } from "./db/schema.js";
+import { type BlobStore, BlobStoreError, type BlobStoreErrorKind } from "./ports/blob-store.js";
 import { apiOf, bearer, boardOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 
@@ -101,6 +102,7 @@ const erase = async (
   bounds: { readonly page?: number; readonly callMs?: number },
   cursor?: string,
   by = alice,
+  blobs = createPgBlobStore(h.database),
 ) => {
   const person = await findPerson(h.database, home, by);
   if (person === undefined) {
@@ -108,7 +110,7 @@ const erase = async (
   }
   return eraseOutsider(
     h.database,
-    createPgBlobStore(h.database),
+    blobs,
     { workspaceId: home, source: "slack", writer: GUEST, by: person, now: new Date(), cursor },
     bounds,
   );
@@ -118,11 +120,12 @@ const eraseAll = async (
   bounds: { readonly page?: number; readonly callMs?: number },
   from?: string,
   by?: string,
+  blobs?: BlobStore,
 ): Promise<OutsiderErased[]> => {
   const answers: OutsiderErased[] = [];
   let cursor = from;
   for (;;) {
-    const answer = await erase(bounds, cursor, by);
+    const answer = await erase(bounds, cursor, by, blobs);
     if ("refused" in answer) {
       throw new Error(`refused: ${answer.refused}`);
     }
@@ -145,7 +148,17 @@ const sumOf = (answers: readonly OutsiderErased[]) =>
     }),
     { words: 0, counts: 0, signals: 0, events: 0 },
   );
+/** The long texts that every call together passed over, by month. */
+const leftOf = (answers: readonly OutsiderErased[]) => {
+  const left: Record<string, number> = {};
+  for (const { month, texts } of answers.flatMap((one) => one.textsLeft)) {
+    left[month] = (left[month] ?? 0) + texts;
+  }
+  return left;
+};
 const NOTHING = { words: 0, counts: 0, signals: 0, events: 0 };
+/** The one answer of a removal that read everything there is and found nothing. */
+const ALL_READ = { ...NOTHING, monthsAway: [], textsLeft: [], more: false };
 /** One wake or event a page, and one page a call. */
 const LEAST = { page: 1, callMs: 0 };
 
@@ -208,7 +221,16 @@ beforeEach(async () => {
 
 describe("the text an id is found in", () => {
   it("names it where it stands whole, by the database's reading and the store's alike", async () => {
-    const pattern = namingPattern(GUEST);
+    /** Whether the id is found in a text, by the database and by the store's reading, which agree. */
+    const found = async (source: string, text: string): Promise<unknown> => {
+      const pattern = namingPattern(source, GUEST);
+      const { rows } = await drizzleOf(h.database).execute(
+        sql`select ${text}::text ~ ${pattern}::text as named`,
+      );
+      expect(new RegExp(pattern).test(text), `the store's text, ${text}`).toBe(rows[0]?.named);
+      return rows[0]?.named;
+    };
+    // At a messenger whose ids hold a mark or not, and at a source whose may.
     for (const [text, named] of [
       [GUEST, true],
       [`<@${GUEST}> wrote`, true],
@@ -224,26 +246,65 @@ describe("the text an id is found in", () => {
       [JSON.stringify({ output: `from:\n${GUEST} wrote` }), true],
       [JSON.stringify({ output: `from:\t${GUEST}\n` }), true],
       [`{"output":"\\u003c${GUEST}\\u003e"}`, true],
-      // A longer id, on either side, and across a mark an id may hold.
+      // As an address or a form writes the character before it, once or written twice.
+      [`https://example.test/team%2F${GUEST}`, true],
+      [`text=%3C%40${GUEST}%3E`, true],
+      [`next=team%252F${GUEST}`, true],
+      // After a terminal's colour, whose first character the record does not keep.
+      [`[1m${GUEST}[0m wrote`, true],
+      [`[38;5;12m${GUEST}`, true],
+      [`[m${GUEST}`, true],
+      [`[2K${GUEST}`, true],
+      // A longer id, on either side.
       [`${GUEST}X wrote`, false],
       [`XU0GUEST99 wrote`, false],
+      [`[XU0GUEST99]`, false],
+      [`%2X${GUEST}`, false],
       [`1${GUEST}`, false],
-      [`id_${GUEST}`, false],
-      [`id-.${GUEST}`, false],
-      [`${GUEST}.X`, false],
-      [`${GUEST}-2 wrote`, false],
-      [`${GUEST}_old`, false],
       ["U0GUEST9 9", false],
     ] as const) {
-      const { rows } = await drizzleOf(h.database).execute(
-        sql`select ${text}::text ~ ${pattern}::text as named`,
-      );
-      expect(rows[0]?.named, `the database, of ${text}`).toBe(named);
-      expect(new RegExp(pattern).test(text), `the store's text, ${text}`).toBe(named);
+      expect(await found("slack", text), text).toBe(named);
+      expect(await found("elsewhere", text), text).toBe(named);
+    }
+    // Across a mark that an id of the source may hold it is a longer one, and at a messenger
+    // whose ids hold none it is theirs, as where a file is named after them.
+    for (const text of [
+      `id_${GUEST}`,
+      `id-.${GUEST}`,
+      `${GUEST}.X`,
+      `${GUEST}-2 wrote`,
+      `${GUEST}_old`,
+      `notes/${GUEST}.md`,
+    ]) {
+      expect(await found("slack", text), text).toBe(true);
+      expect(await found("elsewhere", text), text).toBe(false);
     }
     // A dot of the id is a dot, and nothing else.
-    expect(new RegExp(namingPattern("a1.b2.c3")).test("a1xb2xc3")).toBe(false);
-    expect(new RegExp(namingPattern("a1.b2.c3")).test("a1.b2.c3")).toBe(true);
+    const dotted = new RegExp(namingPattern("elsewhere", "a1.b2.c3"));
+    expect(dotted.test("a1xb2xc3")).toBe(false);
+    expect(dotted.test("a1.b2.c3")).toBe(true);
+  });
+
+  it("is an event's text, its facts and the names of its files", async () => {
+    await raw("delete from transcript.events");
+    const session = await record("mira", ["A picture came.", "Another came.", "It read a file."]);
+    const files = (name: string) =>
+      `files = '[{"id":"00000000-0000-4000-8000-000000000001","name":"${name}","sha256":"${"a".repeat(64)}"}]'`;
+    const set = (n: number, what: string) =>
+      raw(`update transcript.events set ${what} where session_id = '${session}' and n = ${n}`);
+    await set(1, files(`${GUEST}.png`));
+    await set(2, files("U0VENDOR7.png"));
+    await set(3, `data = '{"input":{"file_path":"notes/${GUEST}.md"}}'`);
+    expect(sumOf(await eraseAll({}, "events"))).toEqual({ ...NOTHING, events: 2 });
+    const { rows } = await raw(
+      `select n, sealed_at is not null as sealed, files::text as files from transcript.events order by n`,
+    );
+    expect(rows.map((row) => [row.n, row.sealed])).toEqual([
+      [1, true],
+      [2, false],
+      [3, true],
+    ]);
+    expect(rows[0]?.files).toBe("[]");
   });
 });
 
@@ -263,7 +324,7 @@ describe("a removal in pieces (ADR-0357)", () => {
     expect(sumOf(await eraseAll({ page: 5, callMs: 0 }))).toEqual(NOTHING);
     const [whole, ...more] = await eraseAll({});
     expect(more).toEqual([]);
-    expect(whole).toEqual({ ...NOTHING, monthsAway: [], more: false });
+    expect(whole).toEqual(ALL_READ);
   });
 
   it("looks at everything that would refuse it before anything is touched", async () => {
@@ -328,7 +389,7 @@ describe("a removal in pieces (ADR-0357)", () => {
     expect(sumOf(await eraseAll(LEAST, first))).toEqual({ ...NOTHING, signals: 6 });
     // And past the last there is nothing.
     const last = "events.9999-12.ffffffff-ffff-4fff-bfff-ffffffffffff.1";
-    expect(await eraseAll(LEAST, last)).toEqual([{ ...NOTHING, monthsAway: [], more: false }]);
+    expect(await eraseAll(LEAST, last)).toEqual([ALL_READ]);
   });
 
   it("takes no place to go on from but one it answered", async () => {
@@ -364,19 +425,23 @@ describe("a removal in pieces (ADR-0357)", () => {
         )
       ).rows;
     await raw(`update people set workspace_id = '${elsewhere}' where id = '${id}'`);
+    // Each said the writer's id once as a place it listens at.
+    const listened = async () =>
+      (await raw("select person_id from agent_listens")).rows.map((row) => row.person_id);
+    await raw(
+      `insert into agent_listens (person_id, source, place, off, set_at) values ('${id}', 'slack', '${GUEST}', false, now()), ('${account("mira").id}', 'slack', '${GUEST}', true, now())`,
+    );
     try {
       const before = await his();
       expect(before[0]?.words).toContain(GUEST);
       expect(before[0]?.sources).toContain(GUEST);
-      expect(sumOf(await eraseAll({}))).toEqual({ words: 1, counts: 1, signals: 3, events: 4 });
+      expect(sumOf(await eraseAll({}))).toEqual({ words: 2, counts: 1, signals: 3, events: 4 });
       expect(await his()).toEqual(before);
+      expect(await listened()).toEqual([id]);
       expect(await removedOf("otis")).toEqual({ wakes: 0, events: 0 });
       expect(await removedOf("mira")).toEqual({ wakes: 3, events: 4 });
       // Nor does a conversation there keep a writer from being removed here.
       await raise("otis", `slack:${GUEST}:1700000004.000100`, "Hello.");
-      await raw(
-        `insert into agent_listens (person_id, source, place, off, set_at) values ('${id}', 'slack', '${GUEST}', false, now())`,
-      );
       expect(sumOf(await eraseAll({}))).toEqual(NOTHING);
     } finally {
       await raw(`update people set workspace_id = '${home}' where id = '${id}'`);
@@ -535,11 +600,121 @@ describe("the months of a transcript (ADR-0357)", () => {
       expect(sumOf(answers)).toEqual({ words: 2, counts: 0, signals: 6, events: 8 });
       expect(new Set(answers.map((one) => one.monthsAway.join()))).toEqual(new Set([PAST]));
       // And by a pass that finds nothing too.
-      expect(await eraseAll({})).toEqual([{ ...NOTHING, monthsAway: [PAST], more: false }]);
+      expect(await eraseAll({})).toEqual([{ ...ALL_READ, monthsAway: [PAST] }]);
     } finally {
       await back(PAST);
       await back(now);
     }
+  });
+
+  /**
+   * The bytes of every month where a bucket keeps them, in no table: read and let go of by the
+   * month, and refused where `answers` says so. What a test begins from is put back after it.
+   */
+  const inBucket = async () => {
+    const objects = new Map<string, Uint8Array>();
+    for (const row of (await raw("select month, sha256, bytes from transcript.blobs")).rows) {
+      objects.set(`${row.month}/${row.sha256}`, row.bytes as Uint8Array);
+    }
+    await raw("delete from transcript.blobs");
+    const answers: { get?: BlobStoreErrorKind; remove?: BlobStoreErrorKind } = {};
+    const refuse = (kind: BlobStoreErrorKind | undefined, month: string | undefined) => {
+      if (kind !== undefined && month === PAST) {
+        throw new BlobStoreError(kind, "the bucket answered of one object");
+      }
+    };
+    const blobs: BlobStore = {
+      ...createPgBlobStore(h.database),
+      get: async (sha256, shelf) => {
+        refuse(answers.get, shelf?.transcript);
+        return objects.get(`${shelf?.transcript}/${sha256}`);
+      },
+      remove: async (sha256, shelf) => {
+        refuse(answers.remove, shelf.transcript);
+        objects.delete(`${shelf.transcript}/${sha256}`);
+      },
+    };
+    return { answers, blobs, objects };
+  };
+
+  it.each([
+    ["the store does not hand out, in one call", {}, "forbidden"],
+    ["the store does not hand out, a page a call", LEAST, "forbidden"],
+    ["the store holds as other bytes", {}, "corrupt"],
+    ["nobody has any more", LEAST, undefined],
+  ] as const)(
+    "are read past the long texts that %s, which are counted by month, and found once they are back",
+    async (_, bounds, kind) => {
+      const { answers, blobs, objects } = await inBucket();
+      const gone = new Map(kind === undefined ? objects : []);
+      if (kind === undefined) {
+        for (const key of [...objects.keys()].filter((one) => one.startsWith(PAST))) {
+          objects.delete(key);
+        }
+      } else {
+        answers.get = kind;
+      }
+      // The oldest month is the first read, and the rest is reached all the same.
+      const went = await eraseAll(bounds, undefined, undefined, blobs);
+      expect(sumOf(went)).toEqual({ words: 2, counts: 0, signals: 6, events: 10 });
+      expect(leftOf(went)).toEqual({ [PAST]: 3 });
+      expect([await sealedIn(PAST), await sealedIn(now)]).toEqual([2, 8]);
+      // A pass that finds nothing says what it did not reach.
+      const again = await eraseAll({}, undefined, undefined, blobs);
+      expect(again).toEqual([{ ...ALL_READ, textsLeft: [{ month: PAST, texts: 3 }] }]);
+      delete answers.get;
+      for (const [key, bytes] of gone) {
+        objects.set(key, bytes);
+      }
+      const back = await eraseAll(bounds, undefined, undefined, blobs);
+      expect(sumOf(back)).toEqual({ ...NOTHING, events: 2 });
+      expect(leftOf(back)).toEqual({});
+      expect(await sealedIn(PAST)).toBe(4);
+    },
+  );
+
+  it("keep an event whose bytes the store does not let go, counted, for the removal to be asked again", async () => {
+    const { answers, blobs, objects } = await inBucket();
+    answers.remove = "forbidden";
+    const went = await eraseAll({}, undefined, undefined, blobs);
+    // Two events of the month say the same long text, whose bytes go with the last of them.
+    expect(sumOf(went)).toEqual({ words: 2, counts: 0, signals: 6, events: 11 });
+    expect(leftOf(went)).toEqual({ [PAST]: 1 });
+    const { rows } = await raw(
+      `select text from transcript.events where month = '${PAST}' and text_sha256 is not null and sealed_at is null`,
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows.every((row) => String(row.text).startsWith("The thread, read back."))).toBe(true);
+    delete answers.remove;
+    const again = await eraseAll({}, undefined, undefined, blobs);
+    expect(sumOf(again)).toEqual({ ...NOTHING, events: 1 });
+    expect(leftOf(again)).toEqual({});
+    expect([...objects.keys()].filter((key) => key.startsWith(PAST))).toHaveLength(1);
+  });
+
+  it("are read on from where a call ended when the store was out of reach", async () => {
+    const { answers, blobs } = await inBucket();
+    answers.get = "unavailable";
+    const went: OutsiderErased[] = [];
+    let cursor: string | undefined;
+    const goOn = async () => {
+      do {
+        const answer = await erase(LEAST, cursor, undefined, blobs);
+        if ("refused" in answer) {
+          throw new Error("refused");
+        }
+        went.push(answer);
+        cursor = answer.cursor;
+      } while (cursor !== undefined);
+    };
+    await expect(goOn()).rejects.toMatchObject({ code: "blob_store.unavailable" });
+    // Asked while it is away, the same call ends the same way, and nothing is said as passed over.
+    await expect(goOn()).rejects.toMatchObject({ code: "blob_store.unavailable" });
+    expect(cursor).toMatch(new RegExp(`^events\\.${PAST}\\.`));
+    delete answers.get;
+    await goOn();
+    expect(sumOf(went)).toEqual({ words: 2, counts: 0, signals: 6, events: 12 });
+    expect(leftOf(went)).toEqual({});
   });
 
   it("are looked at for the asker's own record too, wherever they stand", async () => {

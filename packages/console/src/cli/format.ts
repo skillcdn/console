@@ -219,16 +219,33 @@ const monthsNotReached = (months: readonly string[]): string =>
     ? ""
     : `\nThe records of ${months.join(", ")} are no longer in the console's database and were not reached: whoever keeps those months removes them there.`;
 
-/** What the console kept of someone outside the workspace, removed (ADR-0354): counts alone, never the account. Said once every wake and every event was read. */
-export function formatOutsiderErased(
-  erased: OutsiderCounts & Pick<RestOutsiderErased, "monthsAway">,
-): string {
-  const read =
-    "Every account's word of a writer, every wake of that source and every event of a transcript that the console's database holds was read";
+/** What a removal of what an outsider wrote did not reach (ADR-0357): months moved out of the database, and the long texts it passed over, by month. */
+export interface OutsiderNotReached {
+  readonly monthsAway: RestOutsiderErased["monthsAway"];
+  readonly textsLeft: NonNullable<RestOutsiderErased["textsLeft"]>;
+}
+
+/** The long texts a removal passed over, by month, and what brings them within its reach (ADR-0357). */
+const textsNotReached = (left: OutsiderNotReached["textsLeft"]): string =>
+  left.length === 0
+    ? ""
+    : `\nNot reached: ${left
+        .map(({ month, texts }) => `${texts} long text${texts === 1 ? "" : "s"} of ${month}`)
+        .join(
+          ", ",
+        )}. The store did not hand them out, or did not let them or a picture beside them go, as of objects in a colder class. Each stays as it was, whether it names the account or not. Have whoever keeps the store bring the objects of those months back, and say the same words again.`;
+
+/** What the console kept of someone outside the workspace, removed (ADR-0354): counts alone, never the account. Said once every wake was read, and every event but those it says were not. */
+export function formatOutsiderErased(erased: OutsiderCounts & OutsiderNotReached): string {
+  const whole = erased.textsLeft.length === 0;
+  const read = whole
+    ? "Every account's word of a writer, every wake of that source and every event of a transcript that the console's database holds was read"
+    : "Every account's word of a writer and every wake of that source was read, and of the transcripts that the console's database holds every event but for the texts named below";
+  const away = `${monthsNotReached(erased.monthsAway)}${textsNotReached(erased.textsLeft)}`;
   if (erased.words + erased.counts + erased.signals + erased.events === 0) {
-    return `Nothing of that account was found to remove. ${read}. What members wrote stays, where it names the account too.${monthsNotReached(erased.monthsAway)}`;
+    return `Nothing of that account was found to remove${whole ? "" : " in what could be read"}. ${read}. What members wrote stays, where it names the account too.${away}`;
   }
-  return `Removed for good: ${outsiderCounted(erased)}. ${read}. What members wrote stays, where it names the account too. Each account's runner lets go of what it holds of them within two minutes, or, where it is off, once it runs again within two days; what one hands over meanwhile, the same command finds after. What the agent's product and the messenger keep, the console does not reach.${monthsNotReached(erased.monthsAway)}`;
+  return `Removed for good: ${outsiderCounted(erased)}. ${read}. What members wrote stays, where it names the account too. Each account's runner lets go of what it holds of them within two minutes, or, where it is off, once it runs again within two days; what one hands over meanwhile, the same command finds after. What the agent's product and the messenger keep, the console does not reach.${away}`;
 }
 
 /**

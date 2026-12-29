@@ -99,6 +99,14 @@ export const COMPOSED_ANSWERS = {
   "console desk check, one of problems or notes": ["file", "problem"],
   "console category remove": ["removed"],
   "console member remove": ["removed"],
+  "console person erase --writer": [
+    "words",
+    "counts",
+    "signals",
+    "events",
+    "monthsAway",
+    "textsLeft",
+  ],
   "console person remove": ["removed"],
   "console team remove": ["removed"],
 } as const satisfies Readonly<Record<string, readonly string[]>>;

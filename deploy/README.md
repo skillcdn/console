@@ -554,6 +554,8 @@ were last heard from as long ago ([ADR-0231](../docs/adr/transcript-and-usage.md
 A detach of PostgreSQL's that was cut short is finished by the next pass.
 The detached tables stay in the database, every row of them, under the names above: read them there, dump them, move them to other storage, as your procedure says.
 Nothing is deleted, and the objects under the month's prefix in a bucket stay where they are, for the bucket's own tools to move, a lifecycle rule to a colder class say.
+Where a class hands an object out only once it was restored, the removal of what someone outside the workspace wrote does not reach those texts while the month's tables stay in the database:
+it goes on past them and names in its answer each month with how many (`textsLeft`), as it does of objects moved out of the prefix or under a key that is off. Restore the month's objects, or put them back, and have the same removal asked for again: only then is it whole.
 A detach takes the lock that an `analyze` of the three tables takes, as attaching does: one that waits past the database's lock timeout is tried again by the next pass.
 `TRANSCRIPT_PUT_AWAY_AFTER_DAYS=0` turns it off, and a month is then put away by hand.
 

@@ -99,21 +99,30 @@ A plugin that holds `events:console` is told `console:person.erased` ([Events, h
 
 ## `POST /api/v1/outsiders/erase`
 
-Removes what the console keeps of someone outside the workspace who wrote to its agent accounts at a messenger ([ADR-0357](../../adr/workspace.md)), and answers `{ "words", "counts", "signals", "events", "monthsAway", "more", "cursor"? }`: counts, the months it did not reach, and never the account.
+Removes what the console keeps of someone outside the workspace who wrote to its agent accounts at a messenger ([ADR-0357](../../adr/workspace.md)), and answers `{ "words", "counts", "signals", "events", "monthsAway", "textsLeft", "more", "cursor"? }`: counts, what it did not reach by month, and never the account.
 Such a person has no account here and no row to be erased as; what there is of them is found by the id their messenger gives their account, as a wake names who wrote.
 It reads `{ "source", "writer", "cursor"? }`: the wake source they wrote through, by its name in the account's settings, and that id.
 The id is in the body and in no path, and the console logs counts alone.
 
 **It goes in parts.**
 No index serves the search for an id in a text, so every wake and every event of a transcript is read once, a page of a thousand a statement, and a call goes on for about five seconds.
-It answers what it removed itself, `more` where something is left to read, and with it the `cursor` that the next call is sent with the same `source` and `writer`; `more` is false once everything was read.
+It answers what it removed itself, `more` where something is left to read, and with it the `cursor` that the next call is sent with the same `source` and `writer`; `more` is false once it went through everything.
 The first calls look at whatever would refuse it, and touch nothing; then the accounts' words and the runners' rows go, in one short change that searches for nothing, and after them the wakes and the events.
 A removal that was broken off is asked for again without a `cursor`: what went is gone, and the rest is found.
-That nothing is left is said by a whole pass whose counts are all zero, and by nothing less.
+That nothing is left is said by a whole pass whose counts are all zero and that passed over no text, and by nothing less.
+
+**A long text that cannot be read is passed over, and counted.**
+The store refuses that one object, as one in an archive class or under a key that is off, it holds other bytes under the hash, or nobody has the bytes any more: the event stays as it was, and the call goes on.
+So does an event that names the writer whose text or picture the store does not let go.
+`textsLeft` is `[{ "month", "texts" }, ...]`, how many of each month the call passed over: whoever sends the calls adds them up, as the command does, which never says then that everything was read.
+What to do is the operator's: bring that month's objects back, and send the same removal again from the beginning ([deploy/README.md](../../../deploy/README.md)).
+A store that is away or answers an error of its own ends the call (`file.store_unavailable`, 503), and the same call sent again goes on from there.
 
 **The id is held to what a writer's is at that source**, since it is searched for in every text (`request.invalid` otherwise, which says what one is and that a wake says who wrote):
-at Slack a member's id or an app's (`U0123ABCD`, `B0123ABCD`), at Discord seventeen to nineteen digits, and at any source eight characters or more with a digit among them, and no date.
-At Discord a channel's id is spelled as an account's is: one that stands as a conversation or a thread in the key of a wake of that source, or in an account's word of where it listens, is refused (`outsider.is_place`, 409), with nothing touched.
+at Slack a member's id or an app's (`U0123ABCD`, `B0123ABCD`), at Discord seventeen to nineteen digits, at any source eight characters or more and no date, and at a source of neither's with a digit among them.
+At Discord a channel's id is spelled as an account's is: one that stands as a conversation or a thread in the key of a wake of that source is refused (`outsider.is_place`, 409), with nothing touched.
+An account's word of where it listens refuses nothing: anything of that spelling may be said there, a writer's id among it.
+A desk's own wake source that gives a person's id as the place, as a number a text message came from, has its writers refused the same way: name the conversation apart from the person in its keys.
 
 For an administrator, signed in or through their agent's token, a person or an agent account alike.
 An account the console knows a member by is refused (`outsider.is_member`, 409): a member is erased as a member.
@@ -122,14 +131,14 @@ No part of it takes from the asker's own wakes and events, whatever `cursor` is 
 
 What goes, of every agent account of the workspace:
 
-- `words`: the account's word of the writer ([An agent account's runner and its signals](agent-runner.md)).
+- `words`: the account's word of the writer ([An agent account's runner and its signals](agent-runner.md)), and each place it said it listens at, or leaves out, by the writer's id.
 - `counts`: their id among who wrote most in the day's counts the account's runner last said of that source.
   Each runner's row keeps a digest that stands for them for two days, and what a runner says meanwhile is kept without them.
 - What the accounts' runners hold of them on their machines, by that digest: each reads its account's words again with its next heartbeat, and lets go of the writer within two minutes ([What people outside the console write](../runner/messenger-outsiders.md)).
   One that is off does so once it runs again, within the two days.
 - `signals`: what each wake of that source that names them carried.
   The wake stays on the account's record under its number, with one line of the console's in place of its text; whatever else it carried goes with it, another writer's words handed over beside theirs, or a member's message it was read with.
-- `events`: each event of a transcript that names them, in its text or its facts, sealed as an administrator seals one, by whoever asked, with a reason that names nobody:
+- `events`: each event of a transcript that names them, in its text, its facts or the name of a file, sealed as an administrator seals one, by whoever asked, with a reason that names nobody:
   the wake as the agent was handed it, and what the agent read, said and did that names them, with its pictures.
   A text too long for the database is kept there by its beginning, and read through from the store.
   Every month whose tables are in the database is read, one the console put away ([ADR-0230](../../adr/transcript-and-usage.md)) as one it still answers from: such a month is detached, by the worker or by hand, and its tables stay where they were.
@@ -137,7 +146,9 @@ What goes, of every agent account of the workspace:
 What stays:
 
 - What a member wrote, where it names the account too: what a member told the agent account, a wake of the board's or of the account's own, a task, a comment, a page.
-- A wake of another wake source, and whatever names an account whose id only begins or ends as theirs does: an id is found whole, with no letter or digit beside it, nor one past a run of `.`, `_` and `-`.
+- A wake of another wake source, and whatever names an account whose id only begins or ends as theirs does: an id is found whole, with no letter or digit beside it.
+  An escape before it is no letter of a longer id: JSON's (`\n`, `\u003c`), an address's or a form's (`%2F`, `%40`), a terminal's colour (`[1m`).
+  At a source whose ids may hold `.`, `_` and `-`, a letter or a digit past a run of them makes a longer id too; Slack's and Discord's hold none, so a file named after the writer is found there.
 - A wake a runner was raising as it was told, where its account's part was read by then: asked again some minutes later, the removal finds it.
   One that waits in a runner for its agent's next turn already is read by the agent as it was raised, and its events are found the same way.
 - What an agent said that does not name them, an answer in its own words say.

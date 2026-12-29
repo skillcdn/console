@@ -569,11 +569,16 @@ export const isWriterId = (source: string, id: string): boolean =>
 /**
  * Why an id is taken for no writer's by the removal of what one wrote, or nothing where it is:
  * it is searched for in every text, so it is held to its source's spelling and, whatever the
- * source, to eight characters or more with a digit among them that begin as no date does. A
- * date, a word, a conversation or a thread of Slack would be found in what others wrote.
+ * source, to eight characters or more that begin as no date does. A date, a word, a
+ * conversation or a thread of Slack would be found in what others wrote. Of a source whose
+ * spelling is not known a digit is asked for too, which a word has none of; an id of Slack's
+ * may have none.
  */
 export function writerIdProblem(source: string, id: string): string | undefined {
-  return isWriterId(source, id) && id.length >= 8 && /[0-9]/.test(id) && !DATE_BEGUN.test(id)
+  return isWriterId(source, id) &&
+    id.length >= 8 &&
+    (writerShapeOf(source) !== undefined || /[0-9]/.test(id)) &&
+    !DATE_BEGUN.test(id)
     ? undefined
     : `is no writer's id at ${source}: one is ${
         writerShapeOf(source)?.says ?? "eight characters or more, a digit among them"
@@ -1665,11 +1670,12 @@ export const restOutsiderEraseInputSchema = z
 export type RestOutsiderEraseInput = z.infer<typeof restOutsiderEraseInputSchema>;
 
 /**
- * What it answers, in counts and never the account: how many agent accounts' words of the writer
- * went, in how many accounts' counts of a day they were named, how many wakes lost what they
- * carried, and how many events of a transcript were sealed, each by this call. `more` where
+ * What it answers, in counts and never the account: how many of the agent accounts' words of the
+ * writer went, in how many accounts' counts of a day they were named, how many wakes lost what
+ * they carried, and how many events of a transcript were sealed, each by this call. `more` where
  * something is left to read: asked again with `cursor`, it goes on from there. All zero from the
- * first call to the one with no more is what nothing being kept of them reads as.
+ * first call to the one with no more, with no text left on the way, is what nothing being kept
+ * of them reads as.
  */
 export const restOutsiderErasedSchema = z.object({
   words: z.int().check(z.gte(0)),
@@ -1678,6 +1684,12 @@ export const restOutsiderErasedSchema = z.object({
   events: z.int().check(z.gte(0)),
   /** The months of the accounts' records whose tables are no longer in the console's database: not reached, as of a member erased. */
   monthsAway: z.array(z.string()),
+  /**
+   * How many long texts of a month this call passed over, since the store did not hand them out
+   * or let them go: each stays as it was, whether it names the writer or not. The console says
+   * it in every answer; the shape is one the answer gained after it first had one.
+   */
+  textsLeft: z.optional(z.array(z.object({ month: z.string(), texts: z.int().check(z.gte(1)) }))),
   more: z.boolean(),
   cursor: z.optional(z.string()),
 });

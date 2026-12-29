@@ -44,11 +44,11 @@ Spec: [rest/erasing-a-member.md](../specs/rest/erasing-a-member.md), "What goes 
 Someone outside who wrote to an agent account has no row to be erased as (ADR-0352): an administrator removes what the console keeps of them by the id the messenger gives their account, found whole in a text where a name is not.
 What names them goes whole, a wake's text and an event of a transcript, sealed; what a member wrote stays.
 No index serves such a search, so every wake and event is read, of a month put away too while its tables are in the database, a page a statement and a few seconds a call.
-Each call answers what it removed, where the next goes on and which months were moved elsewhere; only a whole pass that found nothing says that nothing is left.
-The id is held to what a writer's is at its messenger, and one that names a conversation is refused with nothing touched.
+Each call answers what it removed, where the next goes on, and what it did not reach: months moved elsewhere, long texts the store did not hand out; only a whole pass that found nothing and passed over none says that nothing is left.
+The id is held to what a writer's is at its messenger, and one that names a conversation, by the wakes raised there, is refused with nothing touched.
 The accounts' runners are told first, by a digest, and let go of the writer as they run.
-Why: one statement over a long transcript ends at its timeout, with nothing removed; it cannot be undone, so a slip of the id is refused, not searched for; a machine that holds a message still hands it over after the removal.
-Rejected: a job of the worker, which keeps the id until it ran; an index over every text, for a search made a few times a year; the id in what a runner is answered.
+Why: one statement over a long transcript ends at its timeout; a removal cannot be undone, so a slip of the id is refused, not searched for; a machine that holds a message still hands it over after the removal; an object in a colder class holds up no later month.
+Rejected: a job of the worker, which keeps the id until it ran; an index over every text, for so rare a search; the id in what a runner is answered.
 Spec: [rest/erasing-a-member.md](../specs/rest/erasing-a-member.md), "`POST /api/v1/outsiders/erase`"; [runner/messenger-outsiders.md](../specs/runner/messenger-outsiders.md), "What is kept of a writer, and its removal".
 
 ## ADR-0244: Who administers is the database's record, and the operator makes the first with the role `admin`

@@ -171,5 +171,11 @@ console desk check, one of problems or notes --json: file
 console desk check, one of problems or notes --json: problem
 console category remove --json: removed
 console member remove --json: removed
+console person erase --writer --json: words
+console person erase --writer --json: counts
+console person erase --writer --json: signals
+console person erase --writer --json: events
+console person erase --writer --json: monthsAway
+console person erase --writer --json: textsLeft
 console person remove --json: removed
 console team remove --json: removed

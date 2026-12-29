@@ -1,7 +1,7 @@
 import { performance } from "node:perf_hooks";
-import { wakeTextOf } from "@skillcdn/console/api";
+import { isWriterId, wakeTextOf } from "@skillcdn/console/api";
 import { and, asc, eq, inArray, isNotNull, isNull, like, ne, or, type SQL, sql } from "drizzle-orm";
-import type { BlobStore } from "../../ports/blob-store.js";
+import { type BlobStore, BlobStoreError } from "../../ports/blob-store.js";
 import { type Database, drizzleOf } from "../client.js";
 import {
   agentListens,
@@ -52,18 +52,40 @@ const CALL_MS = 5000;
 const AT_A_TIME = 8;
 
 /**
- * A text names an account where the id stands whole, with no letter or digit on either side: a
- * run of `.`, `_` and `-` beside it is part of a longer id only where a letter or a digit
- * follows the run, so that `U0123ABCD.` at a sentence's end is found and `U0123ABCD.X` is not.
+ * A text names an account where the id stands whole, with no letter or digit on either side.
+ * Where an id of that source may hold `.`, `_` or `-`, a run of them beside it makes a longer
+ * id where a letter or a digit follows the run: `ab-12345.` at a sentence's end is found, and
+ * `ab-12345.x` is another's. Slack's and Discord's hold none, so there the file an agent named
+ * after the writer is found by its name, `U0123ABCD.md`.
  * An event's facts are read as JSON, and so is much of what a tool answered: there a line's end
- * is written `\n`, whose letter is none of the id's, so an escape is an edge on the left. The
- * id is one the package's schema read, of those characters alone, so only its dots are escaped.
+ * is written `\n`, whose letter is none of the id's, so an escape is an edge on the left. So is
+ * a byte as an address or a form writes it (`%2F`, and `%252F` written twice), and what a
+ * terminal is told of colour, which the record keeps without the character before its bracket
+ * (`[1m`, `[m`). The id is one the package's schema read, of those characters alone, so only its
+ * dots are escaped.
  */
-export const namingPattern = (writer: string): string =>
-  `(^|[^A-Za-z0-9._-]|\\\\[nrtbf]|\\\\u[0-9A-Fa-f]{4})[._-]*${writer.replaceAll(".", "[.]")}[._-]*([^A-Za-z0-9._-]|$)`;
+export const namingPattern = (source: string, writer: string): string => {
+  const marks = isWriterId(source, "a.b_c-1") ? "._-" : "";
+  const run = marks === "" ? "" : `[${marks}]*`;
+  const escapes =
+    "\\\\[nrtbf]|\\\\u[0-9A-Fa-f]{4}|%(?:25)*[0-9A-Fa-f]{2}|\\[(?:[0-9;]*[mK]|[0-9][0-9;]*[A-Za-z])";
+  return `(^|[^A-Za-z0-9${marks}]|${escapes})${run}${writer.replaceAll(".", "[.]")}${run}([^A-Za-z0-9${marks}]|$)`;
+};
+
+/**
+ * Whether what a store answered is of the one object it was asked for: it is there, and does
+ * not hand this one out or let it go, as of one in an archive class or under a lock, or holds
+ * other bytes under its hash. Whatever else a store answers says that it is away or not where
+ * it should be: a call ends there, and the next goes on from where it stood.
+ */
+const ofOneObject = (error: unknown): boolean =>
+  error instanceof BlobStoreError && (error.kind === "forbidden" || error.kind === "corrupt");
 
 export interface OutsiderErased {
-  /** How many accounts' words of the writer went (`agent_writers`). */
+  /**
+   * How many of the accounts' words of the writer went: how each takes them (`agent_writers`),
+   * and where one said their id as a place it listens at (`agent_listens`).
+   */
   readonly words: number;
   /** In how many accounts' counts of a day the writer was named, and is no more. */
   readonly counts: number;
@@ -76,6 +98,13 @@ export interface OutsiderErased {
    * elsewhere by whoever keeps it: what they hold is not reached, and theirs to remove there.
    */
   readonly monthsAway: readonly string[];
+  /**
+   * The long texts this call passed over, by the month they stand in: nobody could say whether
+   * one names the writer past the beginning the database keeps, since the store does not hand
+   * it out, holds other bytes or none; or one that names them stands still, since the store did
+   * not let its bytes go. Each stays as it was, for the removal to be asked again.
+   */
+  readonly textsLeft: readonly { readonly month: string; readonly texts: number }[];
   /** Whether something is left to read: the next call goes on from `cursor`. */
   readonly more: boolean;
   readonly cursor?: string;
@@ -165,7 +194,8 @@ function stepOf(cursor: string): Step | undefined {
  * Removes what the console keeps of a writer outside the workspace, by the wake source they
  * wrote through and the account its messenger gives them:
  *
- * - every agent account's word of them, and each account's runner reads its words again;
+ * - every agent account's word of them, one that said their id as a place it listens at among
+ *   them, and each account's runner reads its words again;
  * - their id among who wrote most in the day's counts a runner last said, and for two days
  *   after from what any runner of the workspace says of that source: a machine counts by the
  *   id until the day turns, so each runner's row keeps a digest that stands for them, by which
@@ -174,12 +204,13 @@ function stepOf(cursor: string): Step | undefined {
  *   record under its number, with one line in place of its text, so whatever else it carried,
  *   another writer's words gathered beside theirs or a member's message it was read with, goes
  *   from that record too;
- * - every event of an agent account's transcript that names them, in its text or in its facts,
- *   sealed as an administrator seals one (ADR-0090), by whoever asks: such a wake as the agent
- *   was handed it, and what the agent read, said and did that names them, its pictures with
- *   it. A text too long for the database is read through from the store. Every month whose
- *   tables are in the database is read, one the console put away and detached as one that is
- *   attached; a month moved out of it is named in the answer.
+ * - every event of an agent account's transcript that names them, in its text, in its facts or
+ *   in the name of a file, sealed as an administrator seals one (ADR-0090), by whoever asks:
+ *   such a wake as the agent was handed it, and what the agent read, said and did that names
+ *   them, its pictures with it. A text too long for the database is read through from the
+ *   store; one the store does not hand out is passed over, and counted under its month in the
+ *   answer. Every month whose tables are in the database is read, one the console put away and
+ *   detached as one that is attached; a month moved out of it is named in the answer.
  *
  * What a member wrote stays, where it names the account too: a signal a member sent or the
  * board raised, and the same in a transcript, an event of a member's word and a wake that no
@@ -191,11 +222,13 @@ function stepOf(cursor: string): Step | undefined {
  * then the words and the runners' rows, in one short transaction that searches nothing, before
  * the wakes and the events, so that a runner lets go of the writer before what it raised is
  * read. A removal that was broken off is asked for again from the beginning: what went is gone,
- * and only a whole pass that found nothing says that nothing is left.
+ * and only a whole pass that found nothing, and left no text, says that nothing is left.
  *
  * Refused where the account is one the console knows a member by (`member`): a member is erased
- * as a member. Refused where the id is a conversation's (`place`): it would be found in every
- * wake raised there, members' among them. Refused too where any of it is the asker's own record
+ * as a member. Refused where the id is a conversation's (`place`), as the keys of that source's
+ * wakes say: it would be found in every wake raised there, members' among them. An account's
+ * word of where it listens says nothing of that, since anything may be said there, a writer's
+ * id among it. Refused too where any of it is the asker's own record
  * (`own`): an agent account that administers does not take from what its supervisors read of
  * it, and no statement here that takes from a wake or an event reaches the asker's own,
  * whatever a `cursor` says. Asked again it finds what was written since. Nothing here records
@@ -219,7 +252,7 @@ export async function eraseOutsider(
   const page = bounds.page ?? PAGE;
   const callMs = bounds.callMs ?? CALL_MS;
   const db = drizzleOf(database);
-  const pattern = namingPattern(writer);
+  const pattern = namingPattern(source, writer);
   const names = new RegExp(pattern);
   const done = { words: 0, counts: 0, signals: 0, events: 0 };
   let step = input.cursor === undefined ? undefined : stepOf(input.cursor);
@@ -348,7 +381,7 @@ export async function eraseOutsider(
   };
   /** What a page of events holds that names the writer, or may past the beginning the database keeps. */
   const eventsAmong = (events: TranscriptTables["events"], within: SQL | undefined, whose: SQL) => {
-    const eventNamed = sql<boolean>`(${named(sql`${events.text}`)} or ${named(sql`${events.data}::text`)})`;
+    const eventNamed = sql<boolean>`(${named(sql`${events.text}`)} or ${named(sql`${events.data}::text`)} or ${named(sql`${events.files}::text`)})`;
     return db
       .select({
         month: events.month,
@@ -382,9 +415,19 @@ export async function eraseOutsider(
       .orderBy(events.sessionId, events.n);
   };
   type Found = Awaited<ReturnType<typeof eventsAmong>>[number];
-  /** The whole of a long text: the store's, or the month's own table of bytes, which the store reaches only while the month is attached. */
+  /**
+   * The whole of a long text: the store's, or the month's own table of bytes, which the store
+   * reaches only while the month is attached. Nothing where nobody has it to read.
+   */
   const wholeText = async (kept: TranscriptTables["blobs"], month: string, sha256: string) => {
-    const stored = await blobs.get(sha256, { transcript: month });
+    let stored: Uint8Array | undefined;
+    try {
+      stored = await blobs.get(sha256, { transcript: month });
+    } catch (error) {
+      if (!ofOneObject(error)) {
+        throw error;
+      }
+    }
     if (stored !== undefined) {
       return Buffer.from(stored).toString("utf8");
     }
@@ -393,7 +436,27 @@ export async function eraseOutsider(
       .from(kept)
       .where(and(eq(kept.month, month), eq(kept.sha256, sha256)))
       .limit(1);
-    return row === undefined ? "" : Buffer.from(row.bytes).toString("utf8");
+    return row === undefined ? undefined : Buffer.from(row.bytes).toString("utf8");
+  };
+  /** The long texts passed over, by month. */
+  const left = new Map<string, number>();
+  /** Counts an event's long text as passed over, unless the event was sealed meanwhile, its bytes with it. */
+  const leave = async (events: TranscriptTables["events"], event: Found): Promise<void> => {
+    const [still] = await db
+      .select({ n: events.n })
+      .from(events)
+      .where(
+        and(
+          eq(events.month, event.month),
+          eq(events.sessionId, event.sessionId),
+          eq(events.n, event.n),
+          isNull(events.sealedAt),
+        ),
+      )
+      .limit(1);
+    if (still !== undefined) {
+      left.set(event.month, (left.get(event.month) ?? 0) + 1);
+    }
   };
   /** Of some events, those that name the writer: by what the database holds, or by the whole text. */
   const naming = async (tables: TranscriptTables, some: readonly Found[]): Promise<Found[]> => {
@@ -403,9 +466,14 @@ export async function eraseOutsider(
           return event.named;
         }
         const text = await wholeText(tables.blobs, event.month, event.sha256);
-        return text.includes(writer) && names.test(text);
+        return text === undefined ? undefined : text.includes(writer) && names.test(text);
       }),
     );
+    for (const [index, event] of some.entries()) {
+      if (read[index] === undefined) {
+        await leave(tables.events, event);
+      }
+    }
     return some.filter((_, index) => read[index] === true);
   };
 
@@ -430,8 +498,11 @@ export async function eraseOutsider(
       });
       done.events += 1;
     } catch (error) {
-      // One that went meanwhile is none to seal.
-      if (!(error instanceof TranscriptError)) {
+      // The bytes go with the seal or neither does: what the store does not let go stands. An
+      // event that went meanwhile is none to seal.
+      if (ofOneObject(error)) {
+        await leave(tables.events, event);
+      } else if (!(error instanceof TranscriptError)) {
         throw error;
       }
     }
@@ -447,6 +518,10 @@ export async function eraseOutsider(
     }
     return away;
   };
+  const textsLeft = (): { month: string; texts: number }[] =>
+    [...left]
+      .map(([month, texts]) => ({ month, texts }))
+      .sort((a, b) => (a.month < b.month ? -1 : 1));
 
   const began = performance.now();
   const timeIsUp = (): boolean => performance.now() - began >= callMs;
@@ -569,6 +644,17 @@ export async function eraseOutsider(
           ),
         )
         .returning({ personId: agentWriters.personId });
+      // Said by an account as a place it listens at, a writer's id is as much its word of them.
+      const places = await tx
+        .delete(agentListens)
+        .where(
+          and(
+            eq(agentListens.source, source),
+            inArray(agentListens.personId, ofWorkspace),
+            asPlace(sql`${agentListens.place}`),
+          ),
+        )
+        .returning({ personId: agentListens.personId });
       const runners = await tx
         .select({
           personId: agentRunners.personId,
@@ -610,38 +696,27 @@ export async function eraseOutsider(
           })
           .where(eq(agentRunners.personId, runner.personId));
       }
-      return { words: words.length, counts };
+      return { words: words.length + places.length, counts };
     });
 
-  if (step === undefined) {
-    // A conversation or a thread an account said it listens to, or leaves out, is no writer.
-    const [place] = await db
-      .select({ place: agentListens.place })
-      .from(agentListens)
-      .where(
-        and(
-          eq(agentListens.source, source),
-          inArray(agentListens.personId, ofWorkspace),
-          asPlace(sql`${agentListens.place}`),
-        ),
-      )
-      .limit(1);
-    if (place !== undefined) {
-      return { refused: "place" };
-    }
-    step = { at: "look-wakes" };
-  }
+  step ??= { at: "look-wakes" };
   for (;;) {
     const next = await doOne(step);
     if (next === undefined) {
-      return { ...done, monthsAway: await monthsAway(), more: false };
+      return { ...done, monthsAway: await monthsAway(), textsLeft: textsLeft(), more: false };
     }
     if ("refused" in next) {
       return next;
     }
     step = next;
     if (timeIsUp()) {
-      return { ...done, monthsAway: await monthsAway(), more: true, cursor: cursorOf(step) };
+      return {
+        ...done,
+        monthsAway: await monthsAway(),
+        textsLeft: textsLeft(),
+        more: true,
+        cursor: cursorOf(step),
+      };
     }
   }
 }

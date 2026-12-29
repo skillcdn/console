@@ -206,12 +206,14 @@ describe("configuring, as the person", () => {
 
   it("removes what someone outside the workspace wrote, by the account a wake names, only when told so (ADR-0354)", async () => {
     const erase = "POST /api/v1/outsiders/erase";
+    const none = { words: 0, counts: 0, signals: 0, events: 0, monthsAway: [], textsLeft: [] };
     const { calls, cli, refuses } = fakeConsole({
       [erase]: [
-        { body: { words: 2, counts: 1, signals: 3, events: 1, monthsAway: [], more: false } },
-        { body: { words: 0, counts: 0, signals: 0, events: 0, monthsAway: [], more: false } },
+        { body: { ...none, words: 2, counts: 1, signals: 3, events: 1, more: false } },
+        { body: { ...none, more: false } },
         refusalOf(409, "outsider.is_member", "That account is one a member holds."),
         refusalOf(409, "outsider.is_place", "That id is a conversation's."),
+        { body: { ...none, more: false } },
       ],
     });
     // Without the flag, or with a name that is no account of a source, nothing is asked of the
@@ -225,17 +227,19 @@ describe("configuring, as the person", () => {
     // for: a conversation, a message, a day, an id another messenger spells.
     const slacks =
       "is no writer's id at slack: one is a member's (U0123ABCD) or an app's (B0123ABCD), as a wake says who wrote";
-    for (const id of ["C0OPSABC1", "D0DM100001", "2026-12-28", "600000000000000042", "U0A1"]) {
+    for (const id of ["C0OPSABC1", "DGUESTROOM", "2026-12-28", "600000000000000042", "U0A1"]) {
       await refuses(`person erase --writer slack:${id} --for-good`, slacks);
     }
     await refuses(
       "person erase --writer discord:U0GUEST99 --for-good",
       "is no writer's id at discord: one is an account's, seventeen to nineteen digits",
     );
-    await refuses(
-      "person erase --writer elsewhere:2026-12-28 --for-good",
-      "is no writer's id at elsewhere: one is eight characters or more, a digit among them",
-    );
+    for (const id of ["2026-12-28", "invoices"]) {
+      await refuses(
+        `person erase --writer elsewhere:${id} --for-good`,
+        "is no writer's id at elsewhere: one is eight characters or more, a digit among them",
+      );
+    }
     expect(calls.filter((call) => call.key === erase)).toHaveLength(0);
     const removed = await cli("person erase --writer slack:U0GUEST99 --for-good");
     expect(calls.filter((call) => call.key === erase).at(-1)?.body).toEqual({
@@ -267,11 +271,72 @@ describe("configuring, as the person", () => {
     expect(place.err()).toContain("outsider.is_place");
     expect(place.err()).toContain("by the account and never by where they wrote");
     expect(place.out()).toBe("");
+    // An id of Slack's may have no digit in it: it is a writer's as any other.
+    await cli("person erase --writer slack:UGUESTABC --for-good");
+    expect(calls.filter((call) => call.key === erase).at(-1)?.body).toEqual({
+      source: "slack",
+      writer: "UGUESTABC",
+    });
+  });
+
+  it("names the long texts that were not reached, by month, and never says then that everything was read (ADR-0357)", async () => {
+    const none = { words: 0, counts: 0, signals: 0, events: 0, monthsAway: [], textsLeft: [] };
+    const { cli } = fakeConsole({
+      "POST /api/v1/outsiders/erase": [
+        {
+          body: {
+            ...none,
+            events: 2,
+            textsLeft: [{ month: "2026-02", texts: 1 }],
+            more: true,
+            cursor: "events.2026-02.s.9",
+          },
+        },
+        {
+          body: {
+            ...none,
+            monthsAway: ["2026-01"],
+            textsLeft: [
+              { month: "2026-02", texts: 2 },
+              { month: "2026-03", texts: 1 },
+            ],
+            more: false,
+          },
+        },
+        { body: { ...none, textsLeft: [{ month: "2026-02", texts: 1 }], more: false } },
+        { body: { ...none, textsLeft: [{ month: "2026-02", texts: 1 }], more: false } },
+      ],
+    });
+    const command = "person erase --writer slack:U0GUEST99 --for-good";
+    const everything = "every event of a transcript that the console's database holds was read";
+    // Added up over every call, each month once.
+    const removed = await cli(command);
+    expect(removed.out()).not.toContain(everything);
+    expect(removed.out()).toContain(
+      "Every account's word of a writer and every wake of that source was read, and of the transcripts that the console's database holds every event but for the texts named below.",
+    );
+    expect(removed.out().split("\n").slice(1)).toEqual([
+      "The records of 2026-01 are no longer in the console's database and were not reached: whoever keeps those months removes them there.",
+      "Not reached: 3 long texts of 2026-02, 1 long text of 2026-03. The store did not hand them out, or did not let them or a picture beside them go, as of objects in a colder class. Each stays as it was, whether it names the account or not. Have whoever keeps the store bring the objects of those months back, and say the same words again.",
+      "",
+    ]);
+    // Nor does a pass that found nothing say that nothing is there.
+    const nothing = await cli(command);
+    expect(nothing.out()).not.toContain(everything);
+    expect(nothing.out()).toContain(
+      "Nothing of that account was found to remove in what could be read. ",
+    );
+    expect(nothing.out()).toContain("\nNot reached: 1 long text of 2026-02. ");
+    const program = await cli(`${command} --json`);
+    expect(JSON.parse(program.out())).toEqual({
+      ...none,
+      textsLeft: [{ month: "2026-02", texts: 1 }],
+    });
   });
 
   it("goes on with a removal until nothing is left to read, says what went on the way, and adds it up (ADR-0357)", async () => {
     const erase = "POST /api/v1/outsiders/erase";
-    const none = { words: 0, counts: 0, signals: 0, events: 0, monthsAway: [] };
+    const none = { words: 0, counts: 0, signals: 0, events: 0, monthsAway: [], textsLeft: [] };
     const { calls, cli } = fakeConsole({
       [erase]: [
         { body: { ...none, more: true, cursor: "words" } },
