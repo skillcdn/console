@@ -294,6 +294,32 @@ describe("the rotation of one workspace's secret", () => {
     }
   });
 
+  it("keeps the secret before for as long after every turn, and not after the first alone", {
+    timeout: TURNING_MS,
+  }, async () => {
+    const forget = ["workspace", "rotate", "acme", "--forget"];
+    expect((await rowOf("acme")).secretPreviousSealed).toBeNull();
+    // Two turns, each ended before the next, an hour between them.
+    for (const [turnedAt, words] of [
+      [60, "2026-05-04T10:00:00.000Z, and the one before is kept until 2026-05-04T10:05:00.000Z"],
+      [120, "2026-05-04T11:00:00.000Z, and the one before is kept until 2026-05-04T11:05:00.000Z"],
+    ] as const) {
+      expect(await adminAt(minutes(turnedAt), ["workspace", "rotate", "acme"])).toMatchObject({
+        refused: false,
+      });
+      const turned = await rowOf("acme");
+      expect(await run("migrate", ["reseal", "--workspace", "acme"])).toEqual({ left: 0 });
+      // Nothing opens under it any more, and it is kept: a process may write under it still.
+      expect(await adminAt(new Date(minutes(turnedAt + 5).getTime() - 1), forget)).toMatchObject({
+        refused: true,
+        said: expect.stringContaining(`the secret of acme was turned at ${words}`),
+      });
+      expect(await rowOf("acme")).toEqual(turned);
+      expect(await adminAt(minutes(turnedAt + 5), forget)).toMatchObject({ refused: false });
+      expect((await rowOf("acme")).secretPreviousSealed).toBeNull();
+    }
+  });
+
   it("is of a workspace that is there, and said in words that are read", async () => {
     expect(await run("migrate", ["reseal", "--workspace", "nobody"])).toEqual({
       refused: true,

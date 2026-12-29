@@ -356,7 +356,7 @@ Whom a request is made as is part of what a test of a permission says, so it is 
   `src/tenancy/export.int.test.ts` copies a workspace out with a person's work, an agent account's and a file in it, and starts a console of its own on the copy by the steps of [deploy/moving.md](../../deploy/moving.md): the same rows and files, the session, the tokens and the sealed secret read there; and what an export refuses.
   `src/tenancy/adopt.int.test.ts` takes consoles of their own in, by each of the hands that can give a database away: the same work read of the workspace, nothing in it anybody else's, no function left in it ever called;
   one killed after each of its steps goes on by the same words; one nothing was taken from yet is given up and runs on; and every refusal, with no row written.
-  `src/tenancy/words.int.test.ts` says the words of one workspace over two: its secret turned, its values sealed again and the one before forgotten while the other's values still open;
+  `src/tenancy/words.int.test.ts` says the words of one workspace over two: its secret turned, its values sealed again and the one before forgotten while the other's values still open, that one kept for as long after every turn;
   one whose database is behind the build's schema refused before a value is read, and one half made or being taken away worked on by no word;
   `verify` and `admin list`, `grant` and `revoke` with the workspace named and refused without, and the operator's record without a login.
   `src/tenancy/worker.int.test.ts` runs the `worker` over three workspaces, reading what a job did from each one's own database: the awake one keeps its jobs, the quiet one gets its pass and no pool, the suspended one nothing;
