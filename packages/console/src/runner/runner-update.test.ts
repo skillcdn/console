@@ -985,11 +985,16 @@ describe.concurrent("the runner, of installing a newer command itself (ADR-0220)
   it("tries another version at once, and one it could not install again only after a long while", async ({
     setup,
   }) => {
+    // The while is by a clock that goes on only where the test says so: by the machine's, the
+    // pauses below may last longer than the while itself.
+    const time = heldClock();
+    time.hold();
     const play = played({ fails: "npm ended in 1" });
     play.named = "0.5.2";
     setup({
       ...play.options,
-      installAgainMs: 600,
+      installAgainMs: 60_000,
+      now: time.now,
     });
     await until("the install", () => play.asked.length === 1);
     await sleep(150);
@@ -998,6 +1003,10 @@ describe.concurrent("the runner, of installing a newer command itself (ADR-0220)
     await until("another version", () => play.asked.length === 2);
     await sleep(150);
     expect(play.asked).toEqual(["0.5.2", "0.5.3"]);
+    time.pass(59_999);
+    await sleep(150);
+    expect(play.asked).toEqual(["0.5.2", "0.5.3"]);
+    time.pass(1);
     await until("the same one, a while after", () => play.asked.length === 3);
     expect(play.asked).toEqual(["0.5.2", "0.5.3", "0.5.3"]);
   });
