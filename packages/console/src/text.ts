@@ -106,10 +106,10 @@ const SELECTOR = /^\p{Variation_Selector}$/u;
 
 /**
  * A selector where Unicode gives it a meaning, at the end of a text: the two that choose between
- * a picture and its plain form after an emoji, the bases of a keycap and the pictographs held for
- * later among them; those of an ideograph's forms after an ideograph; Mongolian's own after its
- * letters. There are 260 of them, so one taken after any character at all would carry a byte
- * beside each, which nobody sees; and a second one follows none of these.
+ * a picture and its plain form after an emoji, the pictographs held for later among them; those of
+ * an ideograph's forms after an ideograph; Mongolian's own after its letters. There are 260 of
+ * them, so one taken after any character at all would carry a byte beside each, which nobody
+ * sees; and a second one follows none of these.
  *
  * Of the forms of ideographs, those that name one: U+FE00 to U+FE02 in Unicode's
  * StandardizedVariants, and up to U+E011F, the highest in its Ideographic Variation Database
@@ -117,7 +117,7 @@ const SELECTOR = /^\p{Variation_Selector}$/u;
  */
 const SELECTS = new RegExp(
   [
-    "[\\p{Emoji}\\p{Extended_Pictographic}][\\uFE0E\\uFE0F]",
+    "(?![0-9#*])[\\p{Emoji}\\p{Extended_Pictographic}][\\uFE0E\\uFE0F]",
     "\\p{Unified_Ideograph}[\\uFE00-\\uFE02\\u{E0100}-\\u{E011F}]",
     "(?=\\p{L})\\p{Script=Mongolian}[\\u180B-\\u180D\\u180F]",
   ]
@@ -125,6 +125,17 @@ const SELECTS = new RegExp(
     .join("|"),
   "u",
 );
+
+/**
+ * The selector of a keycap: a digit, `#` or `*` is an emoji under one and nowhere else, and looks
+ * the same with a selector as without.
+ */
+const KEYCAP = /^[0-9#*][\uFE0E\uFE0F]\u20E3/;
+
+/** Whether the selector at a place is one that means something there. */
+const selects = (value: string, at: number, selector: string): boolean =>
+  SELECTS.test(value.slice(Math.max(0, at - 2), at) + selector) ||
+  (at > 0 && KEYCAP.test(value.slice(at - 1, at + 2)));
 
 /**
  * What a reader does not see where it stands: a space of any kind, a control or a format
@@ -199,7 +210,7 @@ function* refusedIn(value: string, kind: TextKind): Generator<Refused> {
         continue;
       }
     } else if (SELECTOR.test(character)) {
-      if (SELECTS.test(value.slice(Math.max(0, at - 2), at) + character)) {
+      if (selects(value, at, character)) {
         continue;
       }
     } else if (value.slice(Math.max(0, at - 2), at) === BLACK_FLAG) {
@@ -229,6 +240,8 @@ export interface TextProblem {
   readonly line: number;
   /** Which character of that line it is or belongs to, from one, each counted once however many code points it is made of. */
   readonly at: number;
+  /** Which field of what was sent it is in, by its path (`options.1.label`), where the console says so. */
+  readonly field?: string | undefined;
 }
 
 const GLYPHS = new Intl.Segmenter("en", { granularity: "grapheme" });
@@ -296,15 +309,37 @@ interface RefusesWith {
 export const takenText =
   (kind: TextKind) =>
   (value: string, refused: RefusesWith): void => {
-    const character = notRefused(refused) ? textProblem(value, kind) : undefined;
-    if (character !== undefined) {
-      refused.addIssue({
-        code: "custom",
-        message: textProblemWords(character),
-        input: value,
-        params: { character },
-      });
+    refuseFor(notRefused(refused) ? textProblem(value, kind) : undefined, value, refused);
+  };
+
+const refuseFor = (
+  character: TextProblem | undefined,
+  input: string,
+  refused: RefusesWith,
+): void => {
+  if (character !== undefined) {
+    const message = textProblemWords(character);
+    refused.addIssue({ code: "custom", message, input, params: { character } });
+  }
+};
+
+/**
+ * The same check for a text that is trimmed, asked before the trim: what is kept is judged, and
+ * the place said is the one it has in what was written, with the lines and the spaces before it.
+ * One longer than `most` when it is trimmed is refused by its bound, and is not looked through.
+ */
+export const takenTrimmed =
+  (kind: TextKind, most: number) =>
+  (value: string, refused: RefusesWith): void => {
+    const kept = value.trim();
+    const found = kept.length <= most ? textProblem(kept, kind) : undefined;
+    if (found === undefined) {
+      return;
     }
+    const before = value.slice(0, value.length - value.trimStart().length).split(/\r\n?|\n/);
+    const line = found.line + before.length - 1;
+    const at = found.at + (found.line === 1 ? (before.at(-1)?.length ?? 0) : 0);
+    refuseFor({ ...found, line, at }, value, refused);
   };
 
 /**
@@ -332,7 +367,7 @@ export function hasHiddenCharacter(value: string): boolean {
     const shows =
       SPACE.test(character) ||
       (SELECTOR.test(character)
-        ? SELECTS.test(value.slice(Math.max(0, at - 2), at) + character)
+        ? selects(value, at, character)
         : /[\u200C\u200D]/.test(character) && joinsWord(value, at));
     if (!shows) {
       return true;
@@ -367,13 +402,16 @@ export function withoutForbiddenCodePoints(
 /** The end of a text cut within a region's flag: its tags without the one that ends them. */
 const CUT_FLAG = /\u{1F3F4}[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]+$/u;
 
+/** The end of one cut within a keycap: its selector, without the cap. */
+const CUT_KEYCAP = /(?<=[0-9#*])[\uFE0E\uFE0F]$/;
+
 /**
  * A text cut from one the console takes, without what the cut left open at its end: a flag's tags
- * without their end, and a joiner whose second picture or letter went with what was cut off. One
- * after a virama needs nothing behind it.
+ * without their end, a keycap's selector without the cap, and a joiner whose second picture or
+ * letter went with what was cut off. One after a virama needs nothing behind it.
  */
 function closed(cut: string): string {
-  const whole = cut.replace(CUT_FLAG, "");
+  const whole = cut.replace(CUT_FLAG, "").replace(CUT_KEYCAP, "");
   const last = whole.length - 1;
   return /[\u200C\u200D]$/.test(whole) && !joinsWord(whole, last) ? whole.slice(0, -1) : whole;
 }

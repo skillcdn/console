@@ -139,6 +139,7 @@ const PLAIN_PICTURES: readonly (readonly [what: string, picture: string])[] = [
   ["a heart", "\u2764\uFE0F"],
   ["a heart drawn as text", "\u2764\uFE0E"],
   ["a keycap", "1\uFE0F\u20E3"],
+  ["a keycap drawn as text", "#\uFE0E\u20E3"],
   ["a wave with a skin tone", "\u{1F44B}\u{1F3FD}"],
   ["the flag of a country", "\u{1F1F0}\u{1F1F7}"],
   ["the flag of England", "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}"],
@@ -227,6 +228,9 @@ const HIDDEN: readonly (readonly [what: string, text: string, codePoint: string,
   ["a byte beside each picture", besideEach("\u{1F600}\u{1F601}", "ig"), "U+E0159", 1],
   ["a picture's selector after a letter", "a\uFE0F", "U+FE0F", 1],
   ["a picture's selector after an ideograph", "\u845B\uFE0F", "U+FE0F", 1],
+  ["a selector after a digit under no keycap", "3\uFE0F4", "U+FE0F", 1],
+  ["one at the end, by which two titles look alike", "Release 1\uFE0E", "U+FE0E", 9],
+  ["one after a sign that is on a keycap", "*\uFE0F ", "U+FE0F", 1],
   ["a picture's selector twice", "\u2764\uFE0F\uFE0F", "U+FE0F", 1],
   ["an ideograph's selector after a picture", "\u2764\uFE00", "U+FE00", 1],
   ["an ideograph's selector after a syllable of Hangul", "\uBC30\u{E0100}", "U+E0100", 1],
@@ -414,7 +418,7 @@ describe("a text cleaned of what is not taken", () => {
     const parts = [
       ...["a", " ", "\n", "\t", "\u3164", "\u00AD", "e\u0301", "\u{1F468}", "\u2764", "\u{1F3FD}"],
       ...["\u200D", "\u200D", "\uFE0F", "\uFE0F", "\uFE0E", "\u{E0100}", "\u180B", "\u{1F3F4}"],
-      ...["\u845B", "\u1820", "\u{1FC10}", "1", "\uFE00"],
+      ...["\u845B", "\u1820", "\u{1FC10}", "1", "\u20E3", "\uFE00"],
       ...[
         "\u{E0067}",
         "\u{E0062}",
@@ -500,6 +504,8 @@ describe("the first characters of a text", () => {
     // Longer than there is room for by itself: as much of it as is taken.
     expect(firstOf(family, 3)).toBe("\u{1F468}");
     expect(firstOf(family, 1)).toBe("");
+    // A keycap cut before its cap is the digit alone.
+    expect(firstOf("1\uFE0F\u20E3", 2)).toBe("1");
     const england = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
     expect(firstOf(england, 8)).toBe("");
     // A flag joined to a picture goes with what joined it: a joiner left at the end is refused.

@@ -695,6 +695,7 @@ entry ./api
 ./api shownAgentName
 ./api signInPath
 ./api takenText
+./api takenTrimmed
 ./api taskFollowToKeep
 ./api taskTold
 ./api taskToldByDefault

@@ -17,16 +17,21 @@ export interface Issue {
   readonly params?: { readonly [key: string]: unknown } | undefined;
 }
 
-/** The first thing wrong with what was sent, for a person: the field, and what is wrong with it. */
-export function problemOf(issues: readonly Issue[] | undefined): Problem {
+/**
+ * The first thing wrong with what was sent, for a person: the field, and what is wrong with it.
+ * `part` is what the field is of, where what was sent is a form: `file`, whose name was read.
+ */
+export function problemOf(issues: readonly Issue[] | undefined, part?: string): Problem {
   const issue = issues?.[0];
   if (issue === undefined) {
     return { message: "The request is not readable." };
   }
-  const path = (issue.path ?? []).map(String).join(".");
+  const path = [...(part === undefined ? [] : [part]), ...(issue.path ?? [])].map(String).join(".");
+  // `takenText` alone gives a check of ours this name.
+  const character = issue.params?.character as TextProblem | undefined;
   return {
     message: path.length === 0 ? issue.message : `${path}: ${issue.message}`,
-    // `takenText` alone gives a check of ours this name.
-    character: issue.params?.character as TextProblem | undefined,
+    character:
+      character === undefined || path.length === 0 ? character : { ...character, field: path },
   };
 }

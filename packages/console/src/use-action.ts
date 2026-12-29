@@ -6,19 +6,39 @@ import { useWords } from "./i18n/index.js";
 // A change a page makes: run it, keep what went wrong for the page, and say while it is busy.
 // Shared by the compositions, so that every page says the same thing the same way.
 
+/** What the pages call the field a text was refused in, or nothing where they have no word for it: never its path. */
+function wordsForField(field: string | undefined, { fields }: Messages["common"]) {
+  const option = /^options\.(\d+)\.label$/.exec(field ?? "");
+  if (option !== null) {
+    return fields.option(Number(option[1]) + 1);
+  }
+  const name = (field ?? "").replace(/^links\.\d+\./, "link.");
+  const word = Object.hasOwn(fields, name) ? fields[name as keyof typeof fields] : undefined;
+  return typeof word === "string" ? word : undefined;
+}
+
 /** The pack's words for what the server answered, or nothing for a failure it has none for. */
 export function wordsForFailure(error: unknown, pack: Messages): string | undefined {
   if (!(error instanceof ApiError)) {
     return undefined;
   }
   if (error.character !== undefined) {
-    const { codePoint, line, at } = error.character;
-    return pack.common.unseenCharacter(codePoint, line, at);
+    const { codePoint, line, at, field } = error.character;
+    return pack.common.unseenCharacter(codePoint, line, at, wordsForField(field, pack.common));
   }
   if (!Object.hasOwn(pack.errors, error.code)) {
     return undefined;
   }
   return (pack.errors as Readonly<Record<string, string>>)[error.code];
+}
+
+/** For a change of a member's title, the one of their job, which the pages call by another word than a page's. */
+export function ofJobTitle(failure: unknown): never {
+  if (failure instanceof ApiError && failure.character?.field === "title") {
+    const { status, code, message, character } = failure;
+    throw new ApiError(status, code, message, { ...character, field: "jobTitle" });
+  }
+  throw failure;
 }
 
 /** A change a page finds it cannot send, as it is about to: its message is for the person, in the words of the page's own pack. */

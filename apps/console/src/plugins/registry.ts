@@ -26,7 +26,7 @@ import {
   type RestPlugins,
   type RestRulesPlugin,
   type TextKind,
-  takenText,
+  takenTrimmed,
   textProblem,
   textProblemWords,
   withoutForbiddenCodePoints,
@@ -246,7 +246,7 @@ const unconsentedOf = (
 
 const noticePeople = z.array(z.uuid()).max(MAX_NOTICE_PEOPLE).optional();
 const noticeLine = (max: number) =>
-  z.string().trim().min(1).max(max).superRefine(takenText("line"));
+  z.string().superRefine(takenTrimmed("line", max)).trim().min(1).max(max);
 const noticeOccasion = noticeLine(MAX_NOTICE_OCCASION_LENGTH).optional();
 /** It stands in the address of the notice's page, where a dot or two are no name. */
 const noticeItem = noticeLine(MAX_NOTICE_ITEM_LENGTH)

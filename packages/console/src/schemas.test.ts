@@ -17,6 +17,8 @@ import { restPluginEnableInputSchema } from "./plugin/rest-schemas.js";
 import {
   hostOfLogin,
   isLoginAt,
+  restAgentElsewhereSchema,
+  restAgentPatchSchema,
   restAgentSessionEndInputSchema,
   restAnswerInputSchema,
   restArchivedTasksSchema,
@@ -1023,6 +1025,34 @@ describe("what a person does not see in what they send (ADR-0358)", () => {
     expect(read.error?.issues[0]?.message).toBe(
       `holds a character that does not show, ${codePoint}, at character ${at}`,
     );
+  });
+
+  it.each([
+    ["a title, after the spaces before it", { title: "    ab\u200Bc" }, 1, 7],
+    ["a title, after the lines before it", { title: "\r\n\n ab\u200Bc" }, 3, 4],
+    ["an address", { title: "t", links: [{ url: "  https://e\u00AD.co" }] }, 1, 12],
+    ["a body, which is kept as it is", { title: "t", body: "\n\n  ab\u200Bc" }, 3, 5],
+  ])("is said where whoever wrote it finds it in %s", (_, task, line, at) => {
+    const [found] = restTaskInputSchema.safeParse(task).error?.issues ?? [];
+    expect(found).toMatchObject({ params: { character: { line, at } } });
+  });
+
+  it("is said where it is in a note of several lines, whose space around it is not kept", () => {
+    const read = (body: string) => restPackNoteInputSchema.safeParse({ body });
+    expect(read("\n\n\none\nab\u200Bc\n").error?.issues).toMatchObject([
+      { params: { character: { codePoint: "U+200B", line: 5, at: 3 } } },
+    ]);
+    expect(read("\n one\n two \n").data?.body).toBe("one\n two");
+    // A mark of a byte order at the very beginning goes with the space, as it did.
+    expect(read("\uFEFF one").data?.body).toBe("one");
+  });
+
+  it("is said of what an account is called elsewhere where that is written, and never where it is read", () => {
+    const called = { slack: "Mi\u200Bra" };
+    expect(restAgentElsewhereSchema.safeParse(called)).toMatchObject({ success: true });
+    expect(restAgentPatchSchema.safeParse({ accounts: called }).error?.issues).toMatchObject([
+      { path: ["accounts", "slack"], params: { character: { codePoint: "U+200B", at: 3 } } },
+    ]);
   });
 
   it("is refused in a login, and in what a plugin's project is called", () => {

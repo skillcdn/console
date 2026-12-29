@@ -109,9 +109,27 @@ export const en = {
     loading: "Loading",
     tryAgain: "Try again",
     somethingWentWrong: "Something went wrong. Try again.",
-    /** What a text was refused for: a character nobody sees, by its code point, and where it is, counted from one. */
-    unseenCharacter: (codePoint: string, line: number, at: number) =>
-      `There is a character that does not show (${codePoint}) at character ${at}${line === 1 ? "" : ` of line ${line}`}. Remove it and try again.`,
+    /** What a text was refused for: a character nobody sees, by its code point, and where it is, counted from one, in the field `fields` names, if any. */
+    unseenCharacter: (codePoint: string, line: number, at: number, field: string | undefined) =>
+      `There is a character that does not show (${codePoint}) ${field === undefined ? "" : `in ${field}, `}at character ${at}${line === 1 ? "" : ` of line ${line}`}. Remove it and try again.`,
+    /** What a page calls a field people write, by its path in what is sent, within the sentence above. */
+    fields: {
+      title: "the title",
+      jobTitle: "the job title",
+      body: "the text",
+      text: "the text",
+      words: "the comment",
+      question: "the question",
+      option: (n: number) => `option ${n}`,
+      own: "the answer",
+      note: "the note",
+      outcome: "what followed",
+      name: "the name",
+      description: "the description",
+      "file.name": "the name of the file",
+      "link.label": "the name of a link",
+      "link.url": "a link",
+    },
     couldNotReach: "The console could not be reached",
     loadingWorkspace: "Loading the workspace",
     loadingProject: "Loading the project",

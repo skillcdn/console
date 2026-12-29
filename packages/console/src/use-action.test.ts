@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "./api.js";
 import { en } from "./i18n/en.js";
 import { ko } from "./i18n/ko.js";
-import { errorWords, NotSent, wordsForFailure } from "./use-action.js";
+import { errorWords, NotSent, ofJobTitle, wordsForFailure } from "./use-action.js";
 
 const SERVER_WORDS = "the manager is not another active person of the workspace";
 
@@ -36,6 +36,49 @@ describe("what a failure says to a person", () => {
     expect(errorWords(refused(3, 4), "fallback", en)).toBe(
       "There is a character that does not show (U+200B) at character 4 of line 3. Remove it and try again.",
     );
+  });
+
+  it("names the field such a character is in by the word the pages call it, and never by its path", () => {
+    const refused = (field: string | undefined) =>
+      new ApiError(400, "request.invalid", `${field}: holds a character that does not show`, {
+        codePoint: "U+200D",
+        line: 1,
+        at: 1,
+        field,
+      });
+    const said = (field: string | undefined, pack = en) =>
+      errorWords(refused(field), "fallback", pack);
+    expect(said("file.name")).toBe(
+      "There is a character that does not show (U+200D) in the name of the file, at character 1. Remove it and try again.",
+    );
+    expect(said("file.name", ko)).toBe(
+      "보이지 않는 문자(U+200D)가 파일 이름의 1번째 글자에 있습니다. 지우고 다시 시도하세요.",
+    );
+    expect(said("options.1.label")).toContain("in option 2, at");
+    expect(said("options.1.label", ko)).toContain("선택지 2의 1번째 글자");
+    expect(said("links.0.label")).toContain("in the name of a link, at");
+    for (const none of [undefined, "settings.0.value", "option", "constructor", "file", "agent"]) {
+      expect(said(none), none).toBe(
+        "There is a character that does not show (U+200D) at character 1. Remove it and try again.",
+      );
+    }
+    // A member's title is the one of their job, which Korean calls by another word.
+    const titled = refused("title");
+    expect(errorWords(titled, "fallback", ko)).toContain("제목의");
+    for (const [failure, words] of [
+      [titled, "직함의"],
+      [refused("name"), "이름의"],
+    ] as const) {
+      let handed: unknown;
+      try {
+        ofJobTitle(failure);
+      } catch (thrown) {
+        handed = thrown;
+      }
+      expect(errorWords(handed, "fallback", ko)).toContain(words);
+    }
+    const other = new Error("boom");
+    expect(() => ofJobTitle(other)).toThrow(other);
   });
 
   it("falls back where the pack has no words: a code it does not know, or no answer at all", () => {

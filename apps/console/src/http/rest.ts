@@ -1059,7 +1059,9 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
       ...(typeof label === "string" ? { label } : {}),
     });
     if (!parsed.success || parsed.data === undefined) {
-      return invalid(c, problemOf(parsed.error?.issues));
+      // The label is a part of its own, and the name the file's.
+      const issues = parsed.error?.issues;
+      return invalid(c, problemOf(issues, issues?.[0]?.path[0] === "label" ? undefined : "file"));
     }
     if (part.size === 0) {
       return invalid(c, "file: the file is empty.");
@@ -1109,7 +1111,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
         ...(type.length === 0 ? {} : { contentType: type }),
       });
       if (!parsed.success || parsed.data === undefined) {
-        return invalid(c, problemOf(parsed.error?.issues));
+        return invalid(c, problemOf(parsed.error?.issues, "file"));
       }
       if (part.size === 0) {
         return invalid(c, `file: ${parsed.data.name} is empty.`);

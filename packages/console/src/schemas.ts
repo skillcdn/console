@@ -100,7 +100,7 @@ import { MAX_NOTIFICATION_PROJECTS_OFF, MAX_NOTIFICATIONS_READ } from "./notific
 import { PLUGIN_WIDGET_SIZE_NAMES } from "./plugin/manifest.js";
 import { isSecretHost } from "./secret-host.js";
 import { isSecretName } from "./secret-name.js";
-import { notRefused, takenText } from "./text.js";
+import { notRefused, takenText, takenTrimmed } from "./text.js";
 import {
   AGENT_STATE_REASONS,
   AGENT_STATES,
@@ -155,7 +155,12 @@ import { outsideHref, publicWordsProblem } from "./workspace-lines.js";
 const lineOf = (kind: "key" | "line", maxLength: number) =>
   z
     .string()
-    .check(z.trim(), z.minLength(1), z.maxLength(maxLength), z.superRefine(takenText(kind)));
+    .check(
+      z.superRefine(takenTrimmed(kind, maxLength)),
+      z.trim(),
+      z.minLength(1),
+      z.maxLength(maxLength),
+    );
 
 /** A line of words, a title or a name: trimmed, bounded, and free of characters that hide (ADR-0358). */
 const line = (maxLength: number) => lineOf("line", maxLength);
@@ -181,9 +186,9 @@ const link = (protocol: RegExp) =>
   z
     .string()
     .check(
+      z.superRefine(takenTrimmed("address", MAX_URL_LENGTH)),
       z.trim(),
       z.maxLength(MAX_URL_LENGTH),
-      z.superRefine(takenText("address")),
       z.url({ protocol }),
     );
 
@@ -2695,7 +2700,12 @@ export type RestPackNotes = z.infer<typeof restPackNotesSchema>;
 const packNoteText = (maxLength: number) =>
   z
     .string()
-    .check(z.trim(), z.minLength(1), z.maxLength(maxLength), z.superRefine(takenText("text")));
+    .check(
+      z.superRefine(takenTrimmed("text", maxLength)),
+      z.trim(),
+      z.minLength(1),
+      z.maxLength(maxLength),
+    );
 
 /**
  * Whether a note may be on this path: a path of the pack from its root, as the pack's own
@@ -4752,9 +4762,12 @@ export const restErrorSchema = z.object({
     /**
      * With `request.invalid`, where a text was refused for a character that does not show
      * (ADR-0358): which one, and where it stands as a reader counts, the line and the character
-     * of it, each from one. What the pages say it in their reader's language from.
+     * of it, each from one, and in which field of what was sent, by its path (`options.1.label`).
+     * What the pages say it in their reader's language from.
      */
-    character: z.optional(z.object({ codePoint: z.string(), line: count, at: count })),
+    character: z.optional(
+      z.object({ codePoint: z.string(), line: count, at: count, field: z.optional(z.string()) }),
+    ),
   }),
 });
 export type RestError = z.infer<typeof restErrorSchema>;

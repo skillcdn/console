@@ -415,7 +415,7 @@ export function registerAgentTranscriptRest(
       const type = part.type.split(";")[0]?.trim().toLowerCase() ?? "";
       const parsed = restFileInputSchema.safeParse({ name: part.name, contentType: type });
       if (!parsed.success || parsed.data === undefined) {
-        return invalid(c, problemOf(parsed.success ? [] : parsed.error.issues));
+        return invalid(c, problemOf(parsed.success ? [] : parsed.error.issues, "file"));
       }
       if (!PICTURE_TYPES.has(type)) {
         return invalid(c, `file: a picture, one of ${TRANSCRIPT_PICTURE_TYPES.join(", ")}.`);

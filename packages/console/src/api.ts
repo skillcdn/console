@@ -944,6 +944,7 @@ export {
   type TextKind,
   type TextProblem,
   takenText,
+  takenTrimmed,
   textProblem,
   textProblemWords,
   withoutForbiddenCodePoints,

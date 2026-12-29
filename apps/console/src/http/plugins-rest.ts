@@ -762,7 +762,7 @@ export function registerPluginsRest(
       ...(type.length === 0 ? {} : { contentType: type }),
     });
     if (!parsed.success || parsed.data === undefined) {
-      return invalid(c, parsed.error?.issues[0]?.message ?? "file: the file is not readable.");
+      return invalid(c, problemOf(parsed.error?.issues, "file"));
     }
     if (part.size === 0 || part.size > MAX_FILE_BYTES) {
       return invalid(c, `file: the file is empty or over ${MAX_FILE_BYTES} bytes.`);

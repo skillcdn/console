@@ -25,6 +25,7 @@ import {
   TASK_STATES,
   type TextKind,
   takenText,
+  takenTrimmed,
 } from "@skillcdn/console/api";
 import {
   CONSOLE_REFUSALS,
@@ -127,7 +128,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** A text a plugin writes on the board, as the API takes any: within the bound, and with no character that hides (ADR-0358). */
 const boardText = (max: number, { atLeast = 1, kind = "line" as TextKind } = {}) =>
-  z.string().trim().min(atLeast).max(max).superRefine(takenText(kind));
+  z.string().superRefine(takenTrimmed(kind, max)).trim().min(atLeast).max(max);
 
 const decisionAskSchema = z.object({
   question: boardText(MAX_QUESTION_LENGTH),

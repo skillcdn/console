@@ -864,14 +864,24 @@ describe("the discussion on a task", () => {
       error: {
         code: "request.invalid",
         message: "body: holds a character that does not show, U+200D, at character 5 of line 2",
-        character: { codePoint: "U+200D", line: 2, at: 5 },
+        character: { codePoint: "U+200D", line: 2, at: 5, field: "body" },
       },
     });
     // A title is compared with others, and takes no joiner.
     const titled = await send(alice, "PATCH", `${IN}/tasks/${task.id}`, { title: `Us ${family}` });
     expect(restErrorSchema.parse(await titled.json()).error).toMatchObject({
       message: "title: holds a character that does not show, U+200D, at character 4",
-      character: { codePoint: "U+200D", line: 1, at: 4 },
+      character: { codePoint: "U+200D", line: 1, at: 4, field: "title" },
+    });
+    // A file's name takes none either, and is told from the text beside it.
+    const form = new FormData();
+    form.append("body", "See the picture.");
+    form.append("file", new File(["one"], `${family}.txt`, { type: "text/plain" }));
+    const named = await send(alice, "POST", at, form);
+    expect(named.status).toBe(400);
+    expect(restErrorSchema.parse(await named.json()).error.character).toEqual({
+      ...{ codePoint: "U+200D", line: 1, at: 1 },
+      field: "file.name",
     });
     // Any other refusal names none.
     const empty = await send(alice, "POST", at, { body: "" });
@@ -906,6 +916,7 @@ describe("the discussion on a task", () => {
       codePoint: "U+E0067",
       line: 1,
       at: 8,
+      field: "body",
     });
   });
 

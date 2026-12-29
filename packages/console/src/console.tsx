@@ -237,6 +237,7 @@ import {
   type Act,
   AddressContext,
   errorWords,
+  ofJobTitle,
   saysGone,
   useAction,
   VisitContext,
@@ -4814,7 +4815,7 @@ function NewAgentPage(props: {
             error={error}
             onSubmit={(input) =>
               void act(
-                () => data.actions.createAgent(input),
+                () => data.actions.createAgent(input).catch(ofJobTitle),
                 // To the account's page, which says what is next: the invitation that leads a
                 // machine to it, made there.
                 () => navigation.replace(agentHref(input.handle)),
@@ -5115,7 +5116,7 @@ function WorkspacePage(props: {
                 : undefined
             }
             onChangeTitle={(person, title) =>
-              void act(() => data.actions.updatePerson(person.id, { title }))
+              void act(() => data.actions.updatePerson(person.id, { title }).catch(ofJobTitle))
             }
             mayChangeTitle={(person) => administrator || supervisedBy(me, person, data.people)}
             onUnlist={

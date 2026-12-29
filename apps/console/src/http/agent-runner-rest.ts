@@ -910,7 +910,7 @@ export function registerAgentRunnerRest(
         ...(declared.length === 0 ? {} : { contentType: declared }),
       });
       if (!file.success || file.data === undefined) {
-        return invalid(c, problemOf(file.success ? [] : file.error.issues));
+        return invalid(c, problemOf(file.success ? [] : file.error.issues, "file"));
       }
       total += part.size;
       if (part.size === 0 || total > MAX_FILE_BYTES) {
