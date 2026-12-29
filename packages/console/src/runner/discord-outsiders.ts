@@ -3,12 +3,15 @@ import { discordAccountsOf, discordWriterOf, wordsAmong } from "./discord-messag
 import { isSnowflake, momentOfSnowflake, snowflakeBefore } from "./discord-rest.js";
 import {
   consoleStands,
+  type OutsideGap,
   type OutsideQuiet,
   type OutsiderShape,
   type OutsiderTaken,
   outsidersOf,
+  patientOf,
   standsSaid,
   type WriterStands,
+  wakesAmong,
 } from "./messenger-outsiders.js";
 import { within } from "./messenger-reads.js";
 import { NO_WRITERS } from "./messenger-writers.js";
@@ -61,11 +64,7 @@ export async function discordTaken(
     return "wake";
   }
   const outside = outsidersOf(host, DISCORD_OUTSIDE);
-  // Asked within one wait of its own, whatever waits behind this message: a writer nothing
-  // is known of would wake at once.
-  const patient =
-    reading.aborted && reading.reason !== "stopped" ? new AbortController().signal : reading;
-  const stands = await within(host, patient, async (until): Promise<WriterStands> => {
+  const stands = await within(host, patientOf(reading), async (until): Promise<WriterStands> => {
     const was = outside.stood(author.id);
     if (was !== undefined) {
       return was;
@@ -92,47 +91,36 @@ export async function discordTaken(
         : `the channel ${where.id}`,
     // As a wake carries a message among others: its words without what the console takes in
     // no text, and a mark for a file, a sticker and what hangs under it.
-    words: wordsAmong(message, heard.me),
+    words: heard.bare === true ? undefined : wordsAmong(message, heard.me),
   });
 }
 
 /**
  * Of what a read found said to the agent in a place and a wake is owed still, the one that
- * wakes (ADR-0354): each is taken by who wrote it, the oldest first, as an event of it would
- * have been, so that whoever outside wrote last there hides nobody's message. What someone
- * outside wrote is held for the hand-over, each one counted, or left by the account's word
- * (`quiet` says which, by the message's id); the latest of the others wakes, and where several
- * of an outsider's would each have woken at once, the one wake carries the earlier ones and
- * counts once. Nothing where there is nothing to take by who wrote: the read's own choice
- * wakes as it did, on a host that hands nothing over say.
+ * wakes, by who wrote each (`wakesAmong`).
  */
-export async function discordWakesAmong(
+export const discordWakesAmong = (
   host: WakeHost,
   ones: readonly DiscordHeard[],
   servers: readonly string[],
   reading: AbortSignal,
   quiet: OutsideQuiet,
-): Promise<{ readonly wakes: DiscordHeard | undefined } | undefined> {
-  if (host.now === undefined || ones.length === 0) {
-    return undefined;
-  }
-  const outside = outsidersOf(host, DISCORD_OUTSIDE);
-  let wakes: DiscordHeard | undefined;
-  let settled: string | undefined;
-  for (const one of ones) {
-    const how = await discordTaken(host, one, servers, reading);
-    if (how === "held" || how === "left") {
-      // What was said to others in a thread, past its writer's bound, is neither.
-      if (!one.waits) {
-        quiet.set(one.message.id, how === "held" ? "gathered" : "left");
-      }
-      continue;
-    }
-    if (settled !== undefined) {
-      outside.folded(settled);
-    }
-    settled = how === "settle" ? one.message.author?.id : undefined;
-    wakes = one;
-  }
-  return { wakes };
-}
+  gap?: OutsideGap,
+): Promise<{ readonly wakes: DiscordHeard | undefined } | undefined> =>
+  wakesAmong(
+    host,
+    DISCORD_OUTSIDE,
+    ones,
+    ({ message, where, waits, bare }) => ({
+      writer: message.author?.webhook === true ? undefined : message.author?.id,
+      place: where.id,
+      message: message.id,
+      waits,
+      whole: bare !== true,
+      name: message.id,
+      accounts: () => discordAccountsOf(message, servers),
+    }),
+    (one) => discordTaken(host, one, servers, reading),
+    quiet,
+    { signal: reading, gap },
+  );

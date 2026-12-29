@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { restRunnerWakeSchema } from "../schemas.js";
-import { KEPT_LISTENED } from "./messenger-gap.js";
+import { GAP_SAID, KEPT_LISTENED } from "./messenger-gap.js";
 import {
   type AskedOfDiscord,
   BOT,
@@ -112,7 +112,7 @@ describe("the discord wake source, of who wrote (ADR-0354)", () => {
     expect(t.raised).toHaveLength(2);
     expect(outsideOf(t)).toEqual([`out:p:${STRANGER}/${CHANNEL}`, `out:p:${STRANGER}/${DIRECT}`]);
     expect(t.kept.get(`out:p:${STRANGER}/${DIRECT}`)).toBe(
-      `1 ${idAt(6000)} ${idAt(6000)} ${idAt(6000)}`,
+      `1 ${idAt(6000)} ${idAt(6000)} ${idAt(6000)} ${idAt(6000)}`,
     );
     // Asked once a writer for a while, and never a word of a message kept.
     expect(t.askedOf.filter((asked) => asked[0]?.account === STRANGER)).toHaveLength(1);
@@ -311,6 +311,145 @@ describe("the discord wake source, of who wrote (ADR-0354)", () => {
     await t.ended;
   });
 
+  it("after such a while, wakes for what a supervisor said however many wrote after them, and counts every one of those", async () => {
+    const asked: number[] = [];
+    // Fewer than a read holds the words of, as many, and more.
+    for (const many of [19, 20, 60]) {
+      const all = {
+        [CHANNEL]: [
+          typed({ id: idAt(2 * HOUR), ...named, content: `<@${BOT}> stop the release` }),
+          ...Array.from({ length: many }, (_, n) =>
+            typed({
+              id: idAt(2 * HOUR - (n + 1) * 1000),
+              author: {
+                id: `6000000000000001${String(n).padStart(2, "0")}`,
+                username: "x",
+                bot: false,
+              },
+              ...named,
+            }),
+          ),
+        ],
+      };
+      const t = begin({
+        writers: told,
+        beats: true,
+        kept: new Map([[KEPT_LISTENED, String(AT - 3 * HOUR)]]),
+        rest: discordOf(() => all),
+      });
+      await stand(
+        t,
+        serverOf({
+          channels: [{ id: CHANNEL, type: 0, last_message_id: idAt(2 * HOUR - many * 1000) }],
+        }),
+      );
+      for (let pass = 0; pass < 4; pass += 1) {
+        await t.pass(16 * MINUTE);
+      }
+      expect(keysOf(t)).toEqual([`discord:${CHANNEL}:${idAt(2 * HOUR)}`, "discord:outside"]);
+      expect(t.lines(0).join("\n")).toContain("stop the release");
+      expect(t.lines(1).join("\n")).toContain(
+        `Gathered from Discord: ${many} messages of ${many} writers said to you`,
+      );
+      expect(gapLines(t)).toEqual([
+        `1 wake raised, ${many} messages gathered by who wrote, for the hand-over`,
+      ]);
+      asked.push(t.askedOf.length);
+      t.stop.abort();
+      await t.ended;
+    }
+    // The console is asked of all of them together, never of one after another.
+    expect(Math.max(...asked)).toBeLessThan(5);
+  });
+
+  it("after such a while, counts what was written in it though a later message was heard before the read of it", async () => {
+    const direct = { author: stranger, channel_id: DIRECT, guild_id: undefined };
+    const sixth = typed({ ...direct, id: idAt(-1000), content: "Question 6" });
+    const all = {
+      [DIRECT]: [
+        ...[1, 2, 3, 4, 5].map((n) =>
+          typed({ ...direct, id: idAt(2 * HOUR - n * MINUTE), content: `Question ${n}` }),
+        ),
+        sixth,
+      ],
+    };
+    // Discord answers the read of the conversation once the sixth was heard, and not before.
+    let answers = (): void => undefined;
+    const once = new Promise<void>((resolve) => {
+      answers = resolve;
+    });
+    const reads = discordOf(() => all);
+    const t = begin({
+      writers: told,
+      beats: true,
+      kept: new Map([
+        [KEPT_LISTENED, String(AT - 3 * HOUR)],
+        [`direct:${DIRECT}`, idAt(4 * HOUR)],
+      ]),
+      rest: (asked) => {
+        const answer = reads(asked);
+        return answer === undefined ? undefined : { ...answer, once };
+      },
+    });
+    await stand(t);
+    await t.event("MESSAGE_CREATE", sixth);
+    answers();
+    for (let pass = 0; pass < 4; pass += 1) {
+      await t.pass(16 * MINUTE);
+    }
+    expect(keysOf(t)).toEqual(["discord:outside"]);
+    const text = t.lines(0).join("\n");
+    expect(text).toContain("Gathered from Discord: 6 messages of 1 writer said to you");
+    for (const carried of ["Question 1", "Question 5", "Question 6"]) {
+      expect(text).toContain(`> ${carried}`);
+    }
+    t.stop.abort();
+    await t.ended;
+  });
+
+  it("after such a while, counts as many of one writer's messages as a read reads, and says where more was written there", async () => {
+    for (const [many, more] of [
+      [30, false],
+      [GAP_SAID + 20, true],
+    ] as const) {
+      const all = {
+        [DIRECT]: Array.from({ length: many }, (_, n) =>
+          typed({
+            id: idAt(2 * HOUR - n * 1000),
+            author: stranger,
+            channel_id: DIRECT,
+            guild_id: undefined,
+            content: `Question ${n + 1}`,
+          }),
+        ),
+      };
+      const t = begin({
+        writers: told,
+        beats: true,
+        kept: new Map([
+          [KEPT_LISTENED, String(AT - 3 * HOUR)],
+          [`direct:${DIRECT}`, idAt(4 * HOUR)],
+        ]),
+        rest: discordOf(() => all),
+      });
+      await stand(t);
+      for (let pass = 0; pass < 4; pass += 1) {
+        await t.pass(16 * MINUTE);
+      }
+      const read = Math.min(many, GAP_SAID);
+      expect(keysOf(t)).toEqual(["discord:outside"]);
+      const text = t.lines(0).join("\n");
+      expect(text).toContain(`${read} messages in the direct conversation ${DIRECT}`);
+      expect(text).toContain(`> Question ${many}`);
+      expect(text.includes("and more was written there than was read")).toBe(more);
+      expect(gapLines(t)).toEqual([
+        `0 wakes raised, ${read} messages gathered by who wrote, for the hand-over${more ? "; 1 longer than a sweep reads" : ""}`,
+      ]);
+      t.stop.abort();
+      await t.ended;
+    }
+  });
+
   it("after such a while, raises one wake for what someone outside wrote where the account answered within the hour, and counts one", async () => {
     const all = {
       [DIRECT]: [9, 8, 7].map((minutes) =>
@@ -379,7 +518,7 @@ describe("the discord wake source, of who wrote (ADR-0354)", () => {
     expect(keysOf(t)).toEqual([`discord:${CHANNEL}:${idAt(-MINUTE - 2000)}`]);
     expect(t.lines(0).join("\n")).toContain("stop the release");
     expect(t.kept.get(`out:p:${STRANGER}/${CHANNEL}`)).toBe(
-      `1 ${idAt(-MINUTE - 3000)} ${idAt(-MINUTE - 3000)} ${idAt(-MINUTE - 3000)}`,
+      `1 ${idAt(-MINUTE - 3000)} ${idAt(-MINUTE - 3000)} ${idAt(-MINUTE - 3000)} ${idAt(-MINUTE - 3000)}`,
     );
     t.stop.abort();
     await t.ended;
@@ -410,7 +549,7 @@ describe("the discord wake source, of who wrote (ADR-0354)", () => {
     expect(t.lines(0).join("\n")).toContain("talk 11");
     expect(t.lines(0).join("\n")).not.toContain("leak");
     expect(t.kept.get(`out:p:${STRANGER}/${CHANNEL}`)).toBe(
-      `1 ${idAt(60_000)} ${idAt(60_000)} ${idAt(60_000)}`,
+      `1 ${idAt(60_000)} ${idAt(60_000)} ${idAt(60_000)} ${idAt(60_000)}`,
     );
     await t.pass(31 * MINUTE);
     expect(keysOf(t).slice(1)).toEqual(["discord:outside"]);
@@ -432,7 +571,9 @@ describe("the discord wake source, of who wrote (ADR-0354)", () => {
     await say(typed({ id: idAt(50_000), author: nova, ...named, content: `<@${BOT}> lunch?` }));
     expect(keysOf(t)).toEqual([`discord:${CHANNEL}:${idAt(50_000)}`]);
     expect(t.lines(0).join("\n")).toContain("Is it green?");
-    expect(t.kept.get(`out:p:${STRANGER}/${CHANNEL}`)).toBe(`0 - ${idAt(60_000)} ${idAt(60_000)}`);
+    expect(t.kept.get(`out:p:${STRANGER}/${CHANNEL}`)).toBe(
+      `0 - ${idAt(60_000)} ${idAt(60_000)} ${idAt(60_000)}`,
+    );
 
     // The account writes there, and what the same writer says next would wake at once, once
     // they are done: before that, a member's wake carries it.
@@ -563,7 +704,7 @@ describe("the discord wake source, of who wrote (ADR-0354)", () => {
     expect(t.raised).toHaveLength(0);
     // Kept, and not in memory alone: one message waits, held until its wake went up.
     expect(t.kept.get(`out:p:${STRANGER}/${CHANNEL}`)).toBe(
-      `1 ${idAt(8000)} ${idAt(8000)} ${idAt(8000)}`,
+      `1 ${idAt(8000)} ${idAt(8000)} ${idAt(8000)} ${idAt(8000)}`,
     );
     // The machine's file, as the power goes: the runner after it hands the message over.
     const later = begin({
@@ -651,7 +792,7 @@ describe("the discord wake source, of who wrote (ADR-0354)", () => {
     await t.event("MESSAGE_CREATE", typed({ id: idAt(9000), ...named, content: "Stop." }));
     expect(t.raised).toHaveLength(0);
     expect(t.kept.get(`out:p:${TOM}/${CHANNEL}`)).toBe(
-      `1 ${idAt(9000)} ${idAt(9000)} ${idAt(9000)}`,
+      `1 ${idAt(9000)} ${idAt(9000)} ${idAt(9000)} ${idAt(9000)}`,
     );
     expect(t.kept.get(`out:w:${TOM}`)).toMatch(/^[0-9]+ 0 0 - 0 -$/);
     // Handed over at the interval, once the console is there again.

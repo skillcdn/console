@@ -69,9 +69,9 @@ export const GAP_LIMITED_MOST_MS = 30 * 60_000;
  * this, read from an answer's `Date`, is taken for none read (`clockAheadOf`).
  */
 export const GAP_CLOCKS_MOST_MS = 24 * 60 * 60_000;
-/** Of how many messages said to the agent so as to wake it a read holds the moments, a place: the latest (`saidLatest`). */
+/** How many messages said to the agent so as to wake it a read holds of a place, by who wrote each and when: as many as a source reads of one (`saidLatest`). */
 export const GAP_SAID = 200;
-/** Of how many of them it holds the message itself, a place, to choose the one that wakes among: the latest (`saidLatest`). */
+/** Of how many of them it holds the words, whoever wrote them: the latest, beside the latest of each writer (`saidLatest`). */
 export const GAP_OWED = 20;
 /** How many gaps of listening one read remembers the two ends of, the latest: what a late wake's line names its cause by (`GapTold.unheard`). */
 export const GAP_UNHEARD = 8;
@@ -132,7 +132,7 @@ export const gapPlaces = (kept: ReadonlyMap<string, string>): [string, number][]
   });
 
 /** Whether a read is not through, of everything or of a place alone. */
-const reading = (kept: ReadonlyMap<string, string>): boolean =>
+export const gapReading = (kept: ReadonlyMap<string, string>): boolean =>
   kept.has(KEPT_BEHIND) || [...kept.keys()].some(gapAlone);
 
 /**
@@ -163,7 +163,7 @@ export const gapSince = (
  */
 export function gapMark(kept: Map<string, string>, message: string): void {
   const name = `${MARKED}${message}`;
-  if (!MARK.test(name) || !reading(kept)) {
+  if (!MARK.test(name) || !gapReading(kept)) {
     return;
   }
   kept.delete(name);
@@ -192,7 +192,7 @@ export const gapWoke = (kept: ReadonlyMap<string, string>, message: string): boo
  */
 export function gapMarkTold(kept: Map<string, string>, place: string, told: string): void {
   const name = `${MARKED}${TOLD}${place}`;
-  if (!MARK.test(name) || !TOLD_VALUE.test(told) || !reading(kept)) {
+  if (!MARK.test(name) || !TOLD_VALUE.test(told) || !gapReading(kept)) {
     return;
   }
   kept.delete(name);
@@ -488,7 +488,7 @@ export function gapWatch<Left>(
     }
   };
   // Marks with no gap being read stand for nothing, whatever file they were read back from.
-  if (!reading(host.kept)) {
+  if (!gapReading(host.kept)) {
     unmark();
   }
   const letGo = (): void => {
@@ -790,7 +790,7 @@ export function gapWatch<Left>(
           one.kept = minute;
         }
       })();
-      if (sweeping === undefined && reading(host.kept)) {
+      if (sweeping === undefined && gapReading(host.kept)) {
         begin();
       }
     },
@@ -888,14 +888,19 @@ export function gapWatch<Left>(
  * What would only have waited and stands before that is owed nothing: that wake was the one wake
  * there, and it reached past it.
  *
- * Who wrote decides besides which of them wakes (ADR-0354), so a read holds, of a place, the
- * latest few messages and the latest of each of as many writers (`by`): whoever wrote last
- * there, and however much, puts nobody else's message out of its hands (`owed`).
+ * Who wrote decides besides which of them wakes (ADR-0354), so a read holds every message said
+ * to the agent in a place, as many as it reads of one (`GAP_SAID`), for each to be taken by
+ * its writer (`by`) before anything of it is let go of (`owed`): whoever wrote last there, and
+ * however much, puts nobody else's message out of its hands. The latest few and the latest of
+ * each writer are held whole, one of which wakes; of the others who wrote, where and when, as
+ * the source says it without the words (`bare`). Past so many the oldest goes that is not the
+ * latest of its writer, and the place says that there was more (`more`).
  */
 export function saidLatest<Said>(
   before: (one: string, other: string) => boolean,
   has: (one: Said) => boolean = () => false,
   by: (one: Said) => string | undefined = () => undefined,
+  bare: (one: Said) => Said = (one) => one,
 ): {
   /** A message said to the agent in a place, at a moment, and whether its wake would have waited. */
   said(place: string, moment: string, one: Said, waits?: boolean): void;
@@ -903,19 +908,23 @@ export function saidLatest<Said>(
   counts(place: string, moment: string): void;
   /** A message the account wrote there itself. */
   own(place: string, moment: string): void;
+  /** More was written in a place than the source read of it. */
+  longer(place: string): void;
+  /** Whether more may have been said to the agent in a place than is held of it: more was written there than was read, or said than is held. */
+  more(place: string): boolean;
   /**
    * The message that wakes in a place, or nothing where none does. With `owed`, which says of a
-   * message whether a wake is owed it still, the latest that is, among the latest `GAP_OWED`
-   * said to the agent there so as to wake it: one that woke already, by an event that came
-   * after all say, leaves the wake to the latest before it that did not, and nothing where
-   * none is owed one. What would only have waited is answered where nothing else was said
-   * there, and is owed.
+   * message whether a wake is owed it still, the latest that is of those held: one that woke
+   * already, by an event that came after all say, leaves the wake to the latest before it that
+   * did not, and nothing where none is owed one. What would only have waited is answered where
+   * nothing else was said there, and is owed.
    */
   of(place: string, owed?: (one: Said) => boolean): Said | undefined;
   /**
    * Every message held of a place that was said to the agent so as to wake it and is owed a
    * wake still, the oldest first, and none of before the account's own last message there:
    * what whoever raises takes one by one by who wrote it, as an event of each would have been.
+   * Past the latest few, one that is not the latest of its writer is without its words.
    */
   owed(place: string, owed: (one: Said) => boolean): Said[];
   /**
@@ -929,41 +938,70 @@ export function saidLatest<Said>(
   places(): string[];
 } {
   type Latest = { readonly moment: string; readonly one: Said } | undefined;
+  interface Held {
+    readonly moment: string;
+    /** Whose the message is: nobody's, of what nothing says who wrote, is one writer's too. */
+    readonly writer: string;
+    one: Said;
+  }
   const said = new Map<string, { woke: Latest; waited: Latest }>();
   const mine = new Map<string, string>();
   /** The latest message of a place the agent had by the time it was told here. */
   const had = new Map<string, string>();
   const all = new Map<string, Set<string>>();
-  const ones = new Map<string, Map<string, Said>>();
-  /** The latest message of each writer in a place, of so many writers: those who wrote last. */
-  const writers = new Map<string, Map<string, { readonly moment: string; readonly one: Said }>>();
-  /** Lets go of the entry with the earliest moment, where a place holds more than it may. */
-  const latestFew = <Held>(
-    held: Map<string, Held>,
-    momentOf: (name: string, one: Held) => string,
-  ) => {
-    if (held.size <= GAP_OWED) {
-      return;
+  /** What is held of each place, the oldest first, and the moment of the latest of each writer there. */
+  const ones = new Map<string, { readonly held: Held[]; readonly latest: Map<string, string> }>();
+  /** The places of which there was more than is held. */
+  const past = new Set<string>();
+  /** Holds a message of a place, in whichever order they are told, and lets go of the words and the messages past what is held. */
+  const holds = (place: string, moment: string, one: Said): void => {
+    const { held, latest } = ones.get(place) ?? { held: [], latest: new Map<string, string>() };
+    ones.set(place, { held, latest });
+    const writer = by(one) ?? "";
+    // From the end: a source tells a page of messages the oldest first.
+    const at = held.findLastIndex((each) => !before(moment, each.moment)) + 1;
+    const was = held[at - 1];
+    if (was?.moment === moment) {
+      held[at - 1] = { moment, writer, one };
+    } else {
+      held.splice(at, 0, { moment, writer, one });
     }
-    let oldest: { readonly name: string; readonly moment: string } | undefined;
-    for (const [name, one] of held) {
-      const moment = momentOf(name, one);
-      oldest = oldest === undefined || before(moment, oldest.moment) ? { name, moment } : oldest;
+    const wrote = latest.get(writer);
+    const later = wrote === undefined || !before(moment, wrote);
+    if (later) {
+      latest.set(writer, moment);
     }
-    if (oldest !== undefined) {
-      held.delete(oldest.name);
+    const isLatest = (each: Held): boolean => latest.get(each.writer) === each.moment;
+    // The words are held of the latest few and of each writer's latest: what this one put past
+    // both is itself, the one before it of its writer, or the one that was the last of the few.
+    const few = held.length - GAP_OWED;
+    for (const index of [
+      held.findIndex((each) => each.moment === moment),
+      later && wrote !== undefined ? held.findIndex((each) => each.moment === wrote) : -1,
+      few - 1,
+    ]) {
+      const each = held[index];
+      if (each !== undefined && index < few && !isLatest(each)) {
+        each.one = bare(each.one);
+      }
+    }
+    if (held.length > GAP_SAID) {
+      held.splice(
+        Math.max(
+          0,
+          held.findIndex((each) => !isLatest(each)),
+        ),
+        1,
+      );
+      past.add(place);
     }
   };
-  /** The messages held of a place, by moment, the oldest first, and none of before the account's own last message there. */
-  const heldOf = (place: string): [string, Said][] => {
+  /** The messages held of a place, the oldest first, and none of before the account's own last message there. */
+  const heldOf = (place: string): Said[] => {
     const wrote = mine.get(place);
-    const held = new Map<string, Said>(ones.get(place) ?? []);
-    for (const { moment, one } of writers.get(place)?.values() ?? []) {
-      held.set(moment, one);
-    }
-    return [...held]
-      .filter(([moment]) => wrote === undefined || !before(moment, wrote))
-      .sort(([one], [other]) => (before(one, other) ? -1 : before(other, one) ? 1 : 0));
+    return (ones.get(place)?.held ?? []).flatMap(({ moment, one }) =>
+      wrote === undefined || !before(moment, wrote) ? [one] : [],
+    );
   };
   const counts = (place: string, moment: string): void => {
     const moments = all.get(place) ?? new Set<string>();
@@ -993,21 +1031,7 @@ export function saidLatest<Said>(
         return;
       }
       if (!waits) {
-        // The message itself of the latest few, whichever order they are told in.
-        const held = ones.get(place) ?? new Map<string, Said>();
-        held.set(moment, one);
-        latestFew(held, (other) => other);
-        ones.set(place, held);
-        const writer = by(one);
-        if (writer !== undefined) {
-          const latest = writers.get(place) ?? new Map();
-          const wrote = latest.get(writer);
-          if (wrote === undefined || !before(moment, wrote.moment)) {
-            latest.set(writer, { moment, one });
-          }
-          latestFew(latest, (_, each) => each.moment);
-          writers.set(place, latest);
-        }
+        holds(place, moment, one);
         counts(place, moment);
       }
       const slot = waits ? "waited" : "woke";
@@ -1019,6 +1043,10 @@ export function saidLatest<Said>(
     own(place, moment) {
       notes(mine, place, moment);
     },
+    longer(place) {
+      past.add(place);
+    },
+    more: (place) => past.has(place),
     of(place, owed) {
       const wrote = mine.get(place);
       const since = (latest: Latest, moment = wrote): Latest =>
@@ -1033,10 +1061,10 @@ export function saidLatest<Said>(
       if (since(was?.woke) === undefined) {
         return waited !== undefined && owed(waited) ? waited : undefined;
       }
-      return heldOf(place).findLast(([, one]) => owed(one))?.[1];
+      return heldOf(place).findLast(owed);
     },
     owed(place, owed) {
-      return heldOf(place).flatMap(([, one]) => (owed(one) ? [one] : []));
+      return heldOf(place).filter(owed);
     },
     woke(place) {
       const wrote = mine.get(place);

@@ -1253,7 +1253,16 @@ export interface DiscordHeard {
   readonly begins: "channel" | "thread" | undefined;
   /** Whether the bot is to join the thread, being no member of it yet. */
   readonly joins: boolean;
+  /** Whether it is held without its words, by a read that holds many of a place (`saidLatest`). */
+  readonly bare?: boolean | undefined;
 }
+
+/** What a read holds of a message past the latest few: who wrote, where and when, without the words or the message it answers. */
+export const discordBare = (one: DiscordHeard): DiscordHeard => ({
+  ...one,
+  bare: true,
+  message: { ...one.message, shown: {}, referenced: undefined },
+});
 
 /** A message that wakes nobody, written in a channel the account follows: noted to be handed over gathered (ADR-0216). */
 export interface DiscordNoted {

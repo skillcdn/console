@@ -5,6 +5,7 @@ import {
   type DiscordNoted,
   type DiscordPlace,
   type DiscordState,
+  discordBare,
   discordHearsOf,
   discordJoinedSince,
   discordMeantOf,
@@ -435,6 +436,7 @@ export async function sweepDiscordGap(
         snowflakeBefore,
         (one) => discordHas(host.kept, one, state.awaited),
         (one) => one.message.author?.id,
+        discordBare,
       ),
       handed: new Set(),
       quiet: new Map(),
@@ -669,8 +671,9 @@ export async function sweepDiscordGap(
           servers,
           reading,
           left.quiet,
+          { more: left.places.more(place) },
         );
-        const wakes = among === undefined ? latest : among.wakes;
+        const wakes = among !== undefined ? among.wakes : latest.bare === true ? undefined : latest;
         if (wakes === undefined) {
           outcome.quiet = true;
           return true;
@@ -925,6 +928,9 @@ export async function sweepDiscordGap(
     left.lasting.delete(place.id);
     counts[place.kind] += 1;
     counts.longer += more ? 1 : 0;
+    if (more) {
+      left.places.longer(place.id);
+    }
     // What the account wrote there on a session since: no page of the read may hold it.
     const wrote = state.wrote.get(place.id);
     if (wrote !== undefined) {

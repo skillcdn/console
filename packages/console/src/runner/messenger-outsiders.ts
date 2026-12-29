@@ -2,10 +2,12 @@ import { createHash } from "node:crypto";
 import { MAX_SIGNAL_LENGTH } from "../limits.js";
 import { firstOf, withoutForbiddenCodePoints } from "../text.js";
 import { wakeTextOf } from "./message.js";
+import { gapReading } from "./messenger-gap.js";
 import { GATHER_MARGIN } from "./messenger-gather.js";
 import { GATHER_LEAST_MS } from "./messenger-queue.js";
-import { ENDED, unlessEnded } from "./messenger-reads.js";
+import { ENDED, unlessEnded, within } from "./messenger-reads.js";
 import { stretchOf } from "./messenger-words.js";
+import { MAX_WRITERS_ASKED } from "./messenger-writers.js";
 import type {
   WakeAccount,
   WakeHost,
@@ -54,8 +56,10 @@ export const OUTSIDERS_PLACES_MOST = 150;
 /** How much of a message a hand-over carries, how many of a place, and how many writers the page is told wrote most. */
 const BEGINNING = 300;
 const CARRIED_EACH = 3;
-/** Of how many messages that wait of one writer in one place a run knows each by its id: past them, how many wait, the first and the latest. */
-const WAITING_KNOWN = 100;
+/** Of how many messages that wait of one writer in one place a run knows each by its id, as many as a read of a gap reads of one: past them, how many wait, the first and the latest. */
+const WAITING_KNOWN = 200;
+/** Of how many messages of one writer in one place a run knows by the id that it heard them, those that wait among them: past them, whatever was written before the earliest counts as heard. */
+const HEARD_KNOWN = 300;
 export const OUTSIDERS_MOST_NAMED = 3;
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -101,8 +105,8 @@ export interface OutsiderWritten {
   /** The writer and the place as a line of the source's says them. */
   readonly who: string;
   readonly where: string;
-  /** The message's words, of which the beginning is held in memory for the hand-over. */
-  readonly words: string;
+  /** The message's words, of which the beginning is held in memory for the hand-over; nothing where a read holds the message without them (`saidLatest`). */
+  readonly words: string | undefined;
 }
 
 /**
@@ -156,7 +160,7 @@ interface WriterKept {
   hour: Hour;
   /** How many of its messages were left by the account's word, since that word. */
   left: number;
-  /** The latest message of its own that was left, so that one sent again is counted once. */
+  /** The latest message of its own that was left while nothing written before it was still to be read: up to there one sent again was counted. */
   last: string;
 }
 
@@ -229,6 +233,12 @@ interface PlaceKept {
   /** The latest message of the writer's heard there, and the latest that was held for a hand-over. */
   last: string;
   held: string;
+  /**
+   * Up to which message everything of the writer's there was heard: the latest, but while what
+   * was written before it is still to be read (`gapReading`). A runner started again goes by it,
+   * knowing few of the messages by their ids.
+   */
+  through: string;
 }
 
 const NONE = "-";
@@ -259,17 +269,18 @@ function writerOf(value: string | undefined, shape: OutsiderShape): WriterKept |
 }
 
 function placeOf(value: string | undefined, shape: OutsiderShape): PlaceKept | undefined {
-  const [count = "", first = "", last = "", held = "", ...more] = (value ?? "").split(" ");
+  const [count = "", first = "", last = "", held = "", through = "", ...more] = (value ?? "").split(
+    " ",
+  );
   if (
     more.length > 0 ||
     !NUMBER.test(count) ||
     !shape.message(last) ||
-    !(first === NONE || shape.message(first)) ||
-    !(held === NONE || shape.message(held))
+    ![first, held, through].every((one) => one === NONE || shape.message(one))
   ) {
     return undefined;
   }
-  return { count: Number(count), first, last, held };
+  return { count: Number(count), first, last, held, through };
 }
 
 /** The writer and the place a name of a place holds, or nothing where it holds none. */
@@ -325,12 +336,26 @@ interface Begun {
   readonly cut: number;
 }
 
+/**
+ * The messages this run knows that it heard, of a writer in a place, or of those a writer's
+ * were left by the account's word: each by its id with whether it was held for a hand-over, and
+ * the one up to which every message counts as heard, whatever its id.
+ */
+interface HeardThere {
+  through: string;
+  readonly ids: Map<string, boolean>;
+}
+
 /** What is held in memory beside what is kept, for one runner. */
 interface Memory {
   /** The messages a hand-over carries of a place, by the place's name: the first, and the latest. */
   readonly begun: Map<string, { first: Begun | undefined; latest: Begun[] }>;
   /** The messages that wait of a place, by the place's name, in the order they were written: while this run knows every one. */
-  readonly ids: Map<string, string[]>;
+  readonly ids: Map<string, readonly string[]>;
+  /** The messages heard of a writer in a place, and of a writer's that were left, by the name of either. */
+  readonly heard: Map<string, HeardThere>;
+  /** The places in which more was written than the read reached that found what waits there. */
+  readonly longer: Set<string>;
   /** A writer and a place as a line says them, and whether the place is a direct conversation. */
   readonly who: Map<string, string>;
   readonly where: Map<string, { readonly says: string; readonly direct: boolean }>;
@@ -367,6 +392,8 @@ function memoryOf(kept: object): Memory {
   const memory = MEMORY.get(kept) ?? {
     begun: new Map(),
     ids: new Map(),
+    heard: new Map(),
+    longer: new Set(),
     who: new Map(),
     where: new Map(),
     stands: new Map(),
@@ -450,8 +477,22 @@ export interface Outsiders {
   stands(writer: string, stands: WriterStands, sure?: boolean): void;
   /** Whether nothing shows that the agent has a writer's message: the last one was held or left. */
   quiet(writer: string): boolean;
-  /** Takes a message said to the agent: counts it, and says whether it wakes (`OutsiderTaken`). */
+  /**
+   * Takes a message said to the agent: counts it, and says whether it wakes (`OutsiderTaken`).
+   * One heard before is known by its id and counted once, whichever order the messages come in:
+   * a connection brings the newest before a read brings what was written while nothing listened.
+   */
   take(written: OutsiderWritten): OutsiderTaken;
+  /** Whether a message of a writer's in a place waits for the hand-over. */
+  waits(writer: string, place: string, message: string): boolean;
+  /** More was written in a place than the read reached that found what waits of a writer there: the hand-over says so. */
+  longer(writer: string, place: string): void;
+  /**
+   * A read of what was written while nothing listened took everything of a writer's in a place
+   * up to a message: a runner started again before that read is through, which reads it once
+   * more, counts none of it twice.
+   */
+  reached(writer: string, place: string, message: string): void;
   /**
    * A wake at once of a writer's went up as part of a later one, which carries its message
    * among what was said before: its count is taken back, so that several messages one wake
@@ -560,8 +601,41 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
   };
   const placeAs = (writer: string, place: string): string => `${PLACE}${writer}/${place}`;
   const keepPlace = (name: string, one: PlaceKept): void => {
-    set(name, `${one.count} ${one.first} ${one.last} ${one.held}`);
+    set(name, `${one.count} ${one.first} ${one.last} ${one.held} ${one.through}`);
     hold(PLACE, OUTSIDERS_PLACES_MOST);
+  };
+  /** The earlier and the later of two messages, where nothing stands for either (`NONE`) the other. */
+  const earlier = (one: string, other: string): string =>
+    one === NONE || (other !== NONE && shape.before(other, one)) ? other : one;
+  const later = (one: string, other: string): string =>
+    one === NONE || (other !== NONE && shape.before(one, other)) ? other : one;
+  /** What this run knows that it heard under a name; at first, what the runs before it kept. */
+  const heardOf = (
+    name: string,
+    through: string,
+    ids: readonly (readonly [message: string, held: boolean])[],
+  ): HeardThere => {
+    const was = memory.heard.get(name);
+    if (was !== undefined) {
+      return was;
+    }
+    const heard = { through, ids: new Map(ids.filter(([message]) => message !== NONE)) };
+    remember(memory.heard, name, heard);
+    return heard;
+  };
+  /** Whether a message heard before was held for a hand-over, or nothing where it was not heard. */
+  const heardAs = (there: HeardThere, message: string, held: string): boolean | undefined =>
+    there.ids.get(message) ??
+    (there.through === NONE || shape.before(there.through, message)
+      ? undefined
+      : held !== NONE && !shape.before(held, message));
+  const hears = (there: HeardThere, message: string, held: boolean): void => {
+    there.ids.set(message, held);
+    if (there.ids.size > HEARD_KNOWN) {
+      const first = [...there.ids.keys()].reduce(earlier);
+      there.ids.delete(first);
+      there.through = later(there.through, first);
+    }
   };
   /** Takes back the count of a wake that went up as part of a later one. */
   const uncount = (writer: string): void => {
@@ -580,43 +654,60 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
    * is remembered of a place, one that waits alone is known still, by the place's line; of
    * several only how many wait is known, and nothing is let go of them but whole.
    */
-  const waitingOf = (name: string, one: PlaceKept): string[] | undefined => {
+  const waitingOf = (name: string, one: PlaceKept): readonly string[] | undefined => {
     const ids = memory.ids.get(name);
     if (ids !== undefined && ids.length === one.count) {
       return ids;
     }
     return one.count === 1 && one.first !== NONE ? [one.first] : undefined;
   };
-  /** Keeps of the beginnings held of a place those of what waits still, the first as the first only where it is (`first`). */
+  /** The beginnings held of a place, the first and the latest together. */
+  const begunOf = (name: string): readonly Begun[] => {
+    const begun = memory.begun.get(name);
+    return [...(begun?.first === undefined ? [] : [begun.first]), ...(begun?.latest ?? [])];
+  };
+  /**
+   * Keeps of some beginnings what a hand-over carries of a place: the first message's, and those
+   * of the latest few, as far back as each is held. `ids` are the messages that wait there,
+   * where each is known; otherwise the latest are those held, where the last of them is `held`.
+   */
   const keepBegun = (
     name: string,
-    still: (message: string) => boolean,
-    first: string | undefined,
+    all: readonly Begun[],
+    { first, held }: Pick<PlaceKept, "first" | "held">,
+    ids: readonly string[] | undefined,
   ): void => {
-    const begun = memory.begun.get(name);
-    const all = [
-      ...(begun?.first === undefined ? [] : [begun.first]),
-      ...(begun?.latest ?? []),
-    ].filter((each) => still(each.message));
-    if (all.length === 0) {
-      memory.begun.delete(name);
-      return;
+    const ones = new Map(all.map((each) => [each.message, each]));
+    const last = (ids ?? [...ones.keys()].sort((one, other) => (shape.before(one, other) ? -1 : 1)))
+      .filter((message) => message !== first)
+      .slice(-(CARRIED_EACH - 1));
+    const latest: Begun[] = [];
+    if (ids !== undefined || last.at(-1) === held) {
+      for (const message of last.toReversed()) {
+        const one = ones.get(message);
+        if (one === undefined) {
+          break;
+        }
+        latest.unshift(one);
+      }
     }
-    const leads = all[0]?.message === first ? all[0] : undefined;
-    memory.begun.set(name, {
-      first: leads,
-      latest: (leads === undefined ? all : all.slice(1)).slice(-(CARRIED_EACH - 1)),
-    });
+    const leads = ones.get(first);
+    if (leads === undefined && latest.length === 0) {
+      memory.begun.delete(name);
+    } else {
+      remember(memory.begun, name, { first: leads, latest });
+    }
   };
   /** Keeps of a place only what waits still: `rest`, in the order it was written. */
   const keepWaiting = (name: string, one: PlaceKept, rest: readonly string[]): void => {
-    keepPlace(name, { ...one, count: rest.length, first: rest[0] ?? NONE });
-    const still = new Set(rest);
-    keepBegun(name, (message) => still.has(message), rest[0]);
+    const is = { ...one, count: rest.length, first: rest[0] ?? NONE };
+    keepPlace(name, is);
+    keepBegun(name, begunOf(name), is, rest);
     if (rest.length === 0) {
       memory.ids.delete(name);
+      memory.longer.delete(name);
     } else {
-      memory.ids.set(name, [...rest]);
+      memory.ids.set(name, rest);
     }
   };
   /** Ends a wake that waits in a place for its writer to be done: it goes up no more, and counts as none. */
@@ -664,6 +755,7 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
           ? [name.slice(WRITER.length)]
           : (namedOf(name, shape)?.writer ?? []),
       ),
+      ...[...memory.heard.keys()].map(writerIn),
       ...memory.who.keys(),
       ...memory.stands.keys(),
       ...memory.quiet.keys(),
@@ -678,11 +770,15 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
           unsettle(place);
         }
       }
+      for (const name of [...memory.heard.keys()].filter((one) => writerIn(one) === writer)) {
+        memory.heard.delete(name);
+      }
       for (const { name, place, writer: whose } of places()) {
         if (whose === writer) {
           kept.delete(name);
           memory.begun.delete(name);
           memory.ids.delete(name);
+          memory.longer.delete(name);
           // A direct conversation is said by whom it is with.
           if (memory.where.get(place)?.direct === true) {
             memory.where.delete(place);
@@ -703,17 +799,40 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
       set(name, String(Date.parse(one.until)));
     }
   };
-  /** Lets go of the oldest names of a kind past its bound: what waited under one is counted on, unnamed. */
+  /** The writer a name is of, whether it stands for the writer or for a place of theirs. */
+  const writerIn = (name: string): string =>
+    name.startsWith(WRITER) ? name.slice(WRITER.length) : (namedOf(name, shape)?.writer ?? "");
+  /**
+   * Which place goes where one more is kept than may be: the oldest in which nothing waits, and
+   * otherwise the oldest of the writer who holds the most, so that no writer's many places put
+   * another's out.
+   */
+  const crowded = (): string | undefined => {
+    const all = places();
+    const idle = all.find(({ one }) => one.count === 0);
+    if (idle !== undefined) {
+      return idle.name;
+    }
+    const many = new Map<string, number>();
+    for (const { writer } of all) {
+      many.set(writer, (many.get(writer) ?? 0) + 1);
+    }
+    const most = Math.max(...many.values());
+    return all.find(({ writer }) => many.get(writer) === most)?.name;
+  };
+  /** Lets go of the names of a kind past its bound, the oldest or, of the places, whose there are most (`crowded`): what waited under one is counted on, unnamed. */
   const hold = (kind: string, most: number): void => {
     const names = [...kept.keys()].filter((name) => name.startsWith(kind));
     for (const oldest of names.slice(0, Math.max(0, names.length - most))) {
-      const waiting = kind === PLACE ? (placeOf(kept.get(oldest), shape)?.count ?? 0) : 0;
+      const name = kind === PLACE ? (crowded() ?? oldest) : oldest;
+      const waiting = kind === PLACE ? (placeOf(kept.get(name), shape)?.count ?? 0) : 0;
       if (waiting > 0) {
         set(REST, String(numberAt(REST) + waiting));
       }
-      kept.delete(oldest);
-      memory.begun.delete(oldest);
-      memory.ids.delete(oldest);
+      kept.delete(name);
+      memory.begun.delete(name);
+      memory.ids.delete(name);
+      memory.longer.delete(name);
     }
   };
   /** Every place something is kept of, with the writer it is of. */
@@ -738,9 +857,13 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
     /**
      * Hands over what waits, in one wake, once: answers why where the console refused the wake
      * as it is written (`refusedAsWritten`), and nothing where it took it, where nothing
-     * waits, or where it was not there, which leaves everything as it waits.
+     * waits, or where it was not there, which leaves everything as it waits. With `last`, what
+     * a refused wake held is let go of, and `gone` says how many messages those were.
      */
-    handOnce(raiser: Pick<WakeHost, "raise" | "log">): Promise<{ readonly refused?: string }>;
+    handOnce(
+      raiser: Pick<WakeHost, "raise" | "log">,
+      last?: boolean,
+    ): Promise<{ readonly refused?: string; readonly gone?: number }>;
   } = {
     word,
     stood: (writer) => {
@@ -777,7 +900,29 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
       const bounds = outsiderBounds(host);
       const name = placeAs(writer, place);
       const was = placeOf(kept.get(name), shape);
-      const again = was !== undefined && !shape.before(was.last, message);
+      const there = heardOf(name, was?.through ?? NONE, [
+        [was?.last ?? NONE, was !== undefined && was.last === was.held],
+        [was?.first ?? NONE, true],
+        [was?.held ?? NONE, true],
+      ]);
+      const again = heardAs(there, message, was?.held ?? NONE);
+      /** Keeps the place as one the message was heard in, so that one that comes again is counted once, and where it waits for a hand-over as one more that does. */
+      const heardHere = (waits: boolean): PlaceKept => {
+        hears(there, message, waits);
+        const last = later(was?.last ?? NONE, message);
+        const waiting = was?.count ?? 0;
+        const is: PlaceKept = {
+          count: waiting + (waits ? 1 : 0),
+          first: waits
+            ? earlier(waiting === 0 ? NONE : (was?.first ?? NONE), message)
+            : (was?.first ?? NONE),
+          last,
+          held: waits ? later(was?.held ?? NONE, message) : (was?.held ?? NONE),
+          through: gapReading(kept) ? (was?.through ?? NONE) : last,
+        };
+        keepPlace(name, is);
+        return is;
+      };
       // Said to others in a thread the account follows, its wake waits as it did (ADR-0214),
       // and costs no turn of its own: nothing is gathered of it but by the account's word. An
       // outsider's is one of what that writer causes within the hour all the same: past the
@@ -787,11 +932,11 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
         if (!outsider) {
           return taken("wake");
         }
-        const within = hourCount(one.hour, minute()) < bounds.hour;
-        if (again) {
-          return within ? "wake" : "left";
+        const inBound = hourCount(one.hour, minute()) < bounds.hour;
+        if (again !== undefined) {
+          return inBound ? "wake" : "left";
         }
-        if (within) {
+        if (inBound) {
           keepWriter(writer, { ...one, hour: hourWith(one.hour, minute(), 1) });
         } else {
           // Past the bound it is one of what that writer wrote, and nothing more.
@@ -799,33 +944,33 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
           keepDay({ ...day, messages: day.messages + 1 });
           keepWriter(writer, { ...one, messages: one.messages + 1 });
         }
-        // Kept as heard there, so that the event sent again is counted once.
-        keepPlace(name, {
-          count: was?.count ?? 0,
-          first: was?.first ?? NONE,
-          last: message,
-          held: was?.held ?? NONE,
-        });
-        return taken(within ? "wake" : "left");
+        heardHere(false);
+        return taken(inBound ? "wake" : "left");
       }
       // Left by the account's word. While the console did not answer who wrote, nobody is
       // left: a supervisor of the account may be the writer, so the message is gathered.
       if (how === "off" && stands !== "unanswered") {
         // Neither woken nor gathered: a count, and one sent again counted once.
-        if (one.last === NONE || shape.before(one.last, message)) {
-          keepWriter(writer, { ...one, left: one.left + 1, last: message });
+        const lefts = heardOf(`${WRITER}${writer}`, one.last, []);
+        if (heardAs(lefts, message, NONE) === undefined) {
+          hears(lefts, message, false);
+          keepWriter(writer, {
+            ...one,
+            left: one.left + 1,
+            last: gapReading(kept) ? one.last : later(one.last, message),
+          });
           const day = dayOf();
           keepDay({ ...day, left: day.left + 1, messages: day.messages + (outsider ? 1 : 0) });
           set(LEFT, String(numberAt(LEFT) + 1));
         }
         return taken("left");
       }
-      if (was !== undefined && again) {
+      if (again !== undefined) {
         // Heard already, the event sent again say, and counted once. What is held, for the
         // hand-over or until its own wake went up, is owed no second wake: an event the
         // messenger sends twice goes up once, when its writer is done. A member's wake that
         // did not go up is owed still.
-        return was.held !== NONE && !shape.before(was.held, message) ? "held" : "wake";
+        return again ? "held" : "wake";
       }
       remember(memory.who, writer, written.who);
       remember(memory.where, place, { says: written.where, direct: written.direct });
@@ -846,13 +991,7 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
             dayOf().wakes < bounds.day));
       if (wakes && !outsider) {
         keepWriter(writer, one);
-        // Kept as heard there, so that the event sent again is counted once.
-        keepPlace(name, {
-          count: was?.count ?? 0,
-          first: was?.first ?? NONE,
-          last: message,
-          held: was?.held ?? NONE,
-        });
+        heardHere(false);
         return taken("wake");
       }
       if (wakes) {
@@ -869,40 +1008,54 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
       // that waits, for a quiet or for a turn's end, is in memory alone, so what it is for is
       // kept as held until that wake went up (`brought`), and a runner that is killed
       // meanwhile leaves it to the next one's hand-over.
-      const count = (was?.count ?? 0) + 1;
       const known = was === undefined || was.count === 0 ? [] : waitingOf(name, was);
-      keepPlace(name, {
-        count,
-        first: count === 1 ? message : (was?.first ?? message),
-        last: message,
-        held: message,
-      });
-      if (known === undefined || known.length >= WAITING_KNOWN) {
+      const is = heardHere(true);
+      // One written before others that wait, which a read brought after them, stands before them.
+      const at = known?.findLastIndex((one) => shape.before(one, message)) ?? -1;
+      const ids =
+        known === undefined || known.length >= WAITING_KNOWN
+          ? undefined
+          : known.toSpliced(at + 1, 0, message);
+      if (ids === undefined) {
         memory.ids.delete(name);
       } else {
-        remember(memory.ids, name, [...known, message]);
+        remember(memory.ids, name, ids);
       }
-      // Held without what the console takes in no text, a character that does not show say,
-      // whichever source hands the words: one left in would have the console refuse the
-      // hand-over whole, and every other writer's message with it.
-      const words = withoutForbiddenCodePoints(written.words, true);
-      const cut = words.length > BEGINNING ? words.length : 0;
-      const begun: Begun = {
-        message,
-        words: cut === 0 ? words : `${firstOf(words, BEGINNING)}…`,
-        cut,
-      };
-      const held = (count === 1 ? undefined : memory.begun.get(name)) ?? {
-        first: undefined,
-        latest: [],
-      };
-      if (count === 1) {
-        held.first = begun;
-      } else {
-        held.latest = [...held.latest, begun].slice(-(CARRIED_EACH - 1));
+      const begun = is.count === 1 ? [] : [...begunOf(name)];
+      if (written.words !== undefined) {
+        // Held without what the console takes in no text, a character that does not show say,
+        // whichever source hands the words: one left in would have the console refuse the
+        // hand-over whole, and every other writer's message with it.
+        const words = withoutForbiddenCodePoints(written.words, true);
+        const cut = words.length > BEGINNING ? words.length : 0;
+        begun.push({
+          message,
+          words: cut === 0 ? words : `${firstOf(words, BEGINNING)}…`,
+          cut,
+        });
       }
-      remember(memory.begun, name, held);
+      keepBegun(name, begun, is, ids);
       return taken(wakes ? "settle" : "held");
+    },
+    waits(writer, place, message) {
+      const name = placeAs(writer, place);
+      const one = placeOf(kept.get(name), shape);
+      if (one === undefined || one.count === 0) {
+        return false;
+      }
+      return waitingOf(name, one)?.includes(message) ?? !shape.before(message, one.first);
+    },
+    longer(writer, place) {
+      memory.longer.add(placeAs(writer, place));
+    },
+    reached(writer, place, message) {
+      const name = placeAs(writer, place);
+      const one = placeOf(kept.get(name), shape);
+      if (one !== undefined) {
+        // Where it stands among the places it stays: nothing was written there by this.
+        const { count, first, last, held } = one;
+        kept.set(name, `${count} ${first} ${last} ${held} ${later(one.through, message)}`);
+      }
     },
     folded: uncount,
     own(place, at, lets = false) {
@@ -1028,32 +1181,23 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
         memory.begun.delete(name);
       }
       memory.wordless = true;
-      const again = await self.handOnce(raiser);
-      if (again.refused === undefined) {
+      const { refused, gone = 0 } = await self.handOnce(raiser, true);
+      if (refused === undefined) {
         return;
       }
-      let gone = numberAt(REST);
-      for (const { name, place, one } of places()) {
-        // What a wake waits for still was no part of what the console refused.
-        if (one.count > 0 && !memory.settling.has(place)) {
-          gone += one.count;
-          keepPlace(name, { ...one, count: 0, first: NONE });
-          memory.ids.delete(name);
-        }
-      }
-      kept.delete(REST);
-      kept.delete(LEFT);
       memory.wordless = false;
       raiser.log(
-        `what ${shape.source} gathered of outsiders was refused by the console without their words too (${again.refused}): ${counted(gone, "message")} ${gone === 1 ? "is" : "are"} let go, to read at the messenger`,
+        `what ${shape.source} gathered of outsiders was refused by the console without their words too (${refused}): ${counted(gone, "message")} ${gone === 1 ? "is" : "are"} let go, to read at the messenger`,
       );
     },
-    async handOnce(raiser) {
+    async handOnce(raiser, last = false) {
       forget();
       // What a wake waits for still, for its writer to be done or a turn to end, goes up
       // with that wake: it is handed over only where that wake did not go up.
-      const waiting = places().filter(
-        ({ one, place }) => one.count > 0 && !memory.settling.has(place),
+      const waiting = places().flatMap((entry) =>
+        entry.one.count > 0 && !memory.settling.has(entry.place)
+          ? [{ ...entry, ids: waitingOf(entry.name, entry.one) }]
+          : [],
       );
       const rest = numberAt(REST);
       if (waiting.length === 0 && rest === 0) {
@@ -1072,21 +1216,22 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
         ? " The console took no wake with their words: they are here without them, to read where each line says."
         : "";
       const first: WakePart = {
-        says: `Gathered from ${shape.messenger}: ${counted(messages, "message")} of ${counted(writers, "writer")} said to you since the last time, none of which woke you: people outside the console, and whoever you take so.${wordless} Where you answer, what is written wakes you at once for an hour after. To take a writer otherwise: console agent hear ${shape.source}:<account> --now | --gathered | --off`,
+        says: `Gathered from ${shape.messenger}: ${counted(messages, "message")}${writers === 0 ? "" : ` of ${counted(writers, "writer")}`} said to you since the last time, none of which woke you: people outside the console, and whoever you take so.${wordless} Where you answer, what is written wakes you at once for an hour after. To take a writer otherwise: console agent hear ${shape.source}:<account> --now | --gathered | --off`,
       };
-      const lineOf = ({ writer, place, one }: (typeof order)[number], here: string): WakePart => ({
-        says: `${memory.who.get(writer) ?? shape.who(writer)}, ${counted(one.count, "message")} in ${memory.where.get(place)?.says ?? shape.where(place)}, ${
+      const whoOf = (writer: string): string => memory.who.get(writer) ?? shape.who(writer);
+      const lineOf = (
+        { name, writer, place, one }: (typeof order)[number],
+        here: string,
+      ): WakePart => ({
+        says: `${whoOf(writer)}, ${counted(one.count, "message")} in ${memory.where.get(place)?.says ?? shape.where(place)}, ${
           one.count === 1 || one.first === one.last
             ? ago(shape.writtenAt(one.last))
             : `the first ${ago(shape.writtenAt(one.first))} and the latest ${ago(shape.writtenAt(one.last))}`
-        }${here}. Read there: console agent messages ${shape.source}:${place}`,
+        }${here}${memory.longer.has(name) ? ", and more was written there than was read" : ""}. Read there: console agent messages ${shape.source}:${place}`,
       });
       const said = order.map((entry) => {
         const begun = memory.begun.get(entry.name);
-        const carried = [
-          ...(begun?.first === undefined ? [] : [begun.first]),
-          ...(begun?.latest ?? []),
-        ];
+        const carried = begunOf(entry.name);
         const latest = begun?.latest.length ?? 0;
         const latestSaid = `the latest${latest === 1 ? "" : ` ${latest}`}`;
         const here =
@@ -1122,27 +1267,67 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
         wakeTextOf(parts, Number.MAX_SAFE_INTEGER).length;
       // Room for the line that counts whoever is not named, which is written last.
       let room = MAX_SIGNAL_LENGTH - GATHER_MARGIN - 200 - lengthOf([first, ...after]);
-      const parts: WakePart[] = [first];
-      let unnamed = rest;
-      const named: typeof said = [];
-      for (const one of said) {
-        const short = lengthOf([one.brief]) + 1;
-        if (short <= room) {
-          named.push(one);
-          room -= short;
-        } else {
-          unnamed += one.entry.one.count;
+      // By writer, in the order of the first place of each: a line for every writer before the
+      // words of any, the words of each one's first place before a second place of any, and
+      // then a place more of each in turn. So however many places one writer has, theirs is
+      // first what the others leave.
+      const groups = [...Map.groupBy(said, ({ entry }) => entry.writer).values()].map((all) => ({
+        all,
+        parts: [] as readonly (readonly WakePart[])[],
+      }));
+      type Group = (typeof groups)[number];
+      /** A writer's places as the hand-over says them, and in one line how many of theirs it does not name. */
+      const saidOf = ({ all }: Group, parts: Group["parts"]): readonly WakePart[] => {
+        const past = all.slice(parts.length);
+        const messages = past.reduce((sum, { entry }) => sum + entry.one.count, 0);
+        return parts.length === 0
+          ? []
+          : [
+              ...parts.flat(),
+              ...past.slice(0, 1).map(({ entry }) => ({
+                says: `${whoOf(entry.writer)}, ${counted(messages, "message")} in ${counted(past.length, "place")} more, not named here: read them at the messenger`,
+              })),
+            ];
+      };
+      /** Says a writer's places so, where there is room for it. */
+      const says = (group: Group, parts: Group["parts"]): boolean => {
+        const more = lengthOf(saidOf(group, parts)) - lengthOf(saidOf(group, group.parts));
+        const needed = more + (group.parts.length === 0 ? 1 : 0);
+        if (needed > room) {
+          return false;
         }
+        room -= needed;
+        group.parts = parts;
+        return true;
+      };
+      for (const group of groups) {
+        says(
+          group,
+          group.all.slice(0, 1).map(({ brief }) => [brief]),
+        );
       }
-      for (const one of named) {
-        const more = lengthOf(one.whole) - lengthOf([one.brief]);
-        if (more <= room) {
-          parts.push(...one.whole);
-          room -= more;
-        } else {
-          parts.push(one.brief);
-        }
+      let going = groups.filter((group) => group.parts.length > 0);
+      for (const group of going) {
+        says(
+          group,
+          group.all.slice(0, 1).map(({ whole }) => whole),
+        );
       }
+      while (going.length > 0) {
+        going = going.filter((group) => {
+          const next = group.all[group.parts.length];
+          return (
+            next !== undefined &&
+            (says(group, [...group.parts, next.whole]) ||
+              says(group, [...group.parts, [next.brief]]))
+          );
+        });
+      }
+      const unnamed = groups
+        .filter((group) => group.parts.length === 0)
+        .flatMap((group) => group.all)
+        .reduce((sum, { entry }) => sum + entry.one.count, rest);
+      const parts: WakePart[] = [first, ...groups.flatMap((group) => saidOf(group, group.parts))];
       if (unnamed > 0) {
         parts.push({
           says: `And ${counted(unnamed, "message")} more, not named here: read them at the messenger`,
@@ -1165,17 +1350,23 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
           }
           return false;
         });
-      if (!took) {
+      if (!took && (refused === undefined || !last)) {
         return refused === undefined ? {} : { refused };
       }
-      memory.wordless = false;
-      for (const { name, one } of order) {
+      // What the wake held waits no more. What was noted while it went up does.
+      for (const { name, one, ids: had } of order) {
         const is = placeOf(kept.get(name), shape);
         if (is === undefined) {
           continue;
         }
-        // What was noted while the wake went up waits on, from after what was handed over:
-        // of the beginnings held, only those of what was written after it.
+        memory.longer.delete(name);
+        const has = is.count === 0 ? [] : waitingOf(name, is);
+        if (had !== undefined && has !== undefined) {
+          const rest = has.filter((message) => !had.includes(message));
+          keepWaiting(name, is, rest);
+          continue;
+        }
+        // Not known one by one: as many as were counted since, written after the latest handed over.
         const more = Math.max(0, is.count - one.count);
         const after = (message: string): boolean => shape.before(one.last, message);
         const ids = (memory.ids.get(name) ?? []).filter(after);
@@ -1183,13 +1374,32 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
           keepWaiting(name, is, ids);
         } else {
           // The latest that was counted is one of them, and the one where one alone waits.
-          keepPlace(name, { ...is, count: more, first: more === 0 ? NONE : is.held });
+          const waiting = { ...is, count: more, first: more === 0 ? NONE : is.held };
+          keepPlace(name, waiting);
           memory.ids.delete(name);
-          keepBegun(name, after, undefined);
+          keepBegun(
+            name,
+            begunOf(name).filter((each) => after(each.message)),
+            { first: NONE, held: is.held },
+            undefined,
+          );
         }
       }
-      kept.delete(REST);
-      kept.delete(LEFT);
+      /** Takes off a count what the wake said of it: what was counted while it went up is the next one's. */
+      const less = (name: string, by: number): void => {
+        const is = numberAt(name) - by;
+        if (is > 0) {
+          set(name, String(is));
+        } else {
+          kept.delete(name);
+        }
+      };
+      less(REST, rest);
+      if (refused !== undefined) {
+        return { refused, gone: messages };
+      }
+      memory.wordless = false;
+      less(LEFT, left);
       if (waits) {
         set(WAITED, String(now()));
       } else {
@@ -1258,6 +1468,132 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
   return self;
 }
 
+/** What a source says of a message a read found, for the one of a place that wakes to be chosen by who wrote each (`wakesAmong`). */
+export interface OutsiderFound {
+  /** Whose the message is, as what outsiders wrote is kept by it: nobody's wakes as it did. */
+  readonly writer: string | undefined;
+  readonly place: string;
+  readonly message: string;
+  /** Whether its wake would wait anyway (ADR-0214). */
+  readonly waits: boolean;
+  /** Whether the read holds its words still (`saidLatest`). */
+  readonly whole: boolean;
+  /** The message by the source's own name of it, which a read's line counts it once by. */
+  readonly name: string;
+  /** Every account the console is asked of to say who wrote it. */
+  readonly accounts: () => readonly WakeAccount[];
+}
+
+/** What a read of what was written while nothing listened says of a place: whether more was said to the agent there than it holds. */
+export interface OutsideGap {
+  readonly more: boolean;
+}
+
+/**
+ * Of what a read found said to the agent in a place and a wake is owed still, the one that
+ * wakes (ADR-0354): each is taken by who wrote it (`taken`), the oldest first, as an event of
+ * it would have been, so that whoever outside wrote last there, and however many, hides
+ * nobody's message. What someone outside wrote is held for the hand-over, each one counted, or
+ * left by the account's word (`quiet` says which, by the message's name, and of what is held
+ * only what waits now, as the hand-over will count it); the latest of the others wakes, and
+ * where several of an outsider's would each have woken at once, the one wake carries the
+ * earlier ones and counts once. With `gap`, they are all that a read of what was written while
+ * nothing listened found there (`Outsiders.reached`), and where the place held `more` than was
+ * read, the hand-over says so of whoever wrote first. Nothing where there is nothing to take by
+ * who wrote: the read's own choice wakes as it did, on a host that hands nothing over say.
+ *
+ * The console is asked of every writer it said nothing of yet at once: a wait of its own for
+ * each of two hundred would hold back the wake of whatever is heard meanwhile.
+ */
+export async function wakesAmong<One>(
+  host: Pick<WakeHost, "writers" | "kept" | "wait"> & OutsiderHost,
+  shape: OutsiderShape,
+  ones: readonly One[],
+  of: (one: One) => OutsiderFound,
+  taken: (one: One) => Promise<OutsiderTaken>,
+  quiet: OutsideQuiet,
+  { signal, gap }: { readonly signal: AbortSignal; readonly gap?: OutsideGap | undefined },
+): Promise<{ readonly wakes: One | undefined } | undefined> {
+  if (host.now === undefined || ones.length === 0) {
+    return undefined;
+  }
+  const outside = outsidersOf(host, shape);
+  const unasked = new Map<string, readonly WakeAccount[]>();
+  for (const { writer, accounts } of ones.map(of)) {
+    if (writer !== undefined && outside.stood(writer) === undefined && !unasked.has(writer)) {
+      unasked.set(writer, accounts());
+    }
+  }
+  if (unasked.size > 1) {
+    const answered = await within(host, patientOf(signal), (until) =>
+      askedAhead(host, [...unasked.values()].flat(), until),
+    );
+    for (const [writer, accounts] of answered ? [] : unasked) {
+      // It did not answer for all of them: none is waited for again a moment later.
+      if (accounts.length > 0) {
+        outside.stands(writer, "unanswered");
+      }
+    }
+  }
+  let wakes: One | undefined;
+  let settled: string | undefined;
+  let said = gap?.more !== true;
+  for (const one of ones) {
+    const how = await taken(one);
+    const { writer, place, message, waits, name } = of(one);
+    if (gap !== undefined && writer !== undefined) {
+      outside.reached(writer, place, message);
+    }
+    if (how === "held" || how === "left") {
+      const held = how === "held" && writer !== undefined && outside.waits(writer, place, message);
+      // What was said to others in a thread, past its writer's bound, is neither.
+      if (!waits && (held || how === "left")) {
+        quiet.set(name, held ? "gathered" : "left");
+      }
+      if (held && !said) {
+        said = true;
+        outside.longer(writer, place);
+      }
+      continue;
+    }
+    if (settled !== undefined) {
+      outside.folded(settled);
+    }
+    settled = how === "settle" ? writer : undefined;
+    wakes = one;
+  }
+  if (wakes !== undefined && !of(wakes).whole) {
+    // Its words are held no more: the wake is for the latest its writer wrote there, which are,
+    // and carries it among what was said before. With none, it waits for the hand-over.
+    const { writer } = of(wakes);
+    wakes = ones.findLast((one) => of(one).whole && of(one).writer === writer);
+    if (wakes === undefined && settled !== undefined) {
+      outside.folded(settled);
+    }
+  }
+  return { wakes };
+}
+
+/** One wait of its own for whoever is asked who wrote, whatever waits behind the message, but where the source ends: a writer nothing is known of would wake at once. */
+export const patientOf = (reading: AbortSignal): AbortSignal =>
+  reading.aborted && reading.reason !== "stopped" ? new AbortController().signal : reading;
+
+/** Asks the console of the accounts of several writers, as many at once as it takes, for `consoleStands` of each to go by: whether it answered of all of them. */
+async function askedAhead(
+  host: Parameters<typeof consoleStands>[0],
+  accounts: readonly WakeAccount[],
+  until: AbortSignal,
+): Promise<boolean> {
+  const asked = [...new Map(accounts.map((one) => [keyOf(one), one])).values()];
+  for (let from = 0; from < asked.length; from += MAX_WRITERS_ASKED) {
+    const some = asked.slice(from, from + MAX_WRITERS_ASKED);
+    if ((await consoleStands(host, some, [], until)) === "unanswered") {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * What the console says of who wrote, for whether a message wakes at once (ADR-0164,
  * ADR-0354): a supervisor of the agent's or another member, where the console knows one of the
@@ -1267,7 +1603,8 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
  * `unanswered`: it did not answer in time, or not at all, which says nothing of who wrote.
  * `accounts` are the writer's, as the source asks of them, every one the same writer: the best
  * answer of them counts, so that a supervisor is one wherever they write. `beside` are asked
- * for whether the console is told of their workspaces alone, and never for who they are.
+ * for whether the console is told of their workspaces alone, and never for who they are. What
+ * the console answered of all of them a moment ago is gone by (`askedOnce`).
  */
 export async function consoleStands(
   host: Pick<WakeHost, "writers" | "kept"> & Partial<Pick<WakeHost, "now">>,
@@ -1275,7 +1612,8 @@ export async function consoleStands(
   beside: readonly WakeAccount[],
   until: AbortSignal,
 ): Promise<"supervisor" | "member" | "stranger" | "unknown" | "unanswered"> {
-  if (host.writers === undefined || accounts.length === 0) {
+  const { writers } = askedOnce(host);
+  if (writers === undefined || accounts.length === 0) {
     return "unknown";
   }
   if (until.aborted) {
@@ -1284,7 +1622,7 @@ export async function consoleStands(
   const theirs = new Set(accounts.map(keyOf));
   const asked = new Map([...accounts, ...beside].map((one) => [keyOf(one), one]));
   try {
-    const answered = await unlessEnded(until, host.writers([...asked.values()], until));
+    const answered = await unlessEnded(until, writers([...asked.values()], until));
     if (answered === ENDED) {
       return "unanswered";
     }

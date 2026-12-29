@@ -2,6 +2,7 @@ import {
   type DiscordHeard,
   type DiscordNoted,
   type DiscordState,
+  discordBare,
   discordHearsOf,
   discordMeantOf,
 } from "./discord-event.js";
@@ -425,6 +426,7 @@ export async function raiseDiscordGathered(
       snowflakeBefore,
       () => false,
       (one) => one.message.author?.id,
+      discordBare,
     );
     for (const one of gathered.said) {
       take(one.message, one.type, (heard) =>
@@ -455,7 +457,7 @@ export async function raiseDiscordGathered(
         reading,
         new Map(),
       );
-      const heard = taken === undefined ? latest : taken.wakes;
+      const heard = taken !== undefined ? taken.wakes : latest.bare === true ? undefined : latest;
       if (heard === undefined) {
         continue;
       }

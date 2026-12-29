@@ -21,7 +21,9 @@ It holds for `slack` and `discord` alike, through one module (`messenger-outside
   An outsider's is one of what that writer causes within the hour all the same ("The bounds" below): past the hour's bound it is counted among what they wrote and raises nothing more.
 - **What a read finds is taken message by message.**
   After a while in which nothing listened ([Wake sources](wake-sources.md), "One wake a place"), and where a gathering's read finds what was said to the account, each message a wake is owed still is taken by its writer, the oldest first, as an event of it would have been.
-  An outsider's is counted and held for the hand-over, every one, or left by the account's word; the latest of the others is the place's one wake, whoever wrote last there.
+  An outsider's is counted and held for the hand-over, every one the read holds, the latest two hundred of a place, or left by the account's word; the latest of the others is the place's one wake, whoever wrote after it there and however many.
+  Past the two hundred, or where more was written there than the read reached, the hand-over says so on the line of whoever wrote first (`, and more was written there than was read`).
+  The console is asked of every writer it said nothing of yet at once, two hundred of them in as many questions as it takes; where it does not answer, none of them is asked of again for a minute.
   Several of an outsider's that would each have woken at once are that one wake, and count once.
   The runner's line of the read says what became of them after its wakes: `..., 1 wake raised, 5 messages gathered by who wrote, for the hand-over`, or `..., 1 message left by the account's word of who wrote`.
 - **Who a writer is.**
@@ -70,6 +72,9 @@ It holds for `slack` and `discord` alike, through one module (`messenger-outside
   The wake that waits is in the runner's memory alone, so a runner stopped meanwhile leaves the message to the next one's hand-over.
   A later message of the place takes the earlier wake's turn; where the later wake does not show the earlier message among what was said before, that one waits on for the hand-over.
   A message the messenger sends twice, at Slack a mention that comes as a message too, is one wake.
+- **A message is known by its id, not by coming after another.**
+  The connection brings what is written now before the read of a gap brings what was written before it, so an earlier message that comes later is counted as any other, and the first and the latest of a place are so by when they were written.
+  A run knows the latest three hundred messages it heard of one writer in one place, those that wait among them; a runner started again knows the first and the latest there, and the one up to which everything was heard (the last field of the place's line), which a read moves on message by message.
 
 ## The hand-over
 
@@ -77,11 +82,14 @@ It holds for `slack` and `discord` alike, through one module (`messenger-outside
   Once a minute the source looks whether the interval has passed since it last handed over (`out:handed`): thirty minutes, or what `gather.outsiders.every` names, never less than fifteen.
   The wake's key is `<source>:outside`, and it begins a turn.
   Its first line says how many messages of how many writers, that none of them woke the account, that an answer makes a place live for an hour, and the command that takes a writer otherwise.
-  Then a line a place, direct conversations first: who wrote, how many messages, in which place, when the first came, and the command that reads there (`console agent messages <source>:<place>`).
+  Then a line a place, writer by writer, whoever wrote in a direct conversation first: who wrote, how many messages, in which place, when the first came, and the command that reads there (`console agent messages <source>:<place>`).
   Under it the beginning of the first message and of the latest two, three hundred characters each at the most, each with how long ago it came and its id; a longer one says how long it is.
   The words are taken as a wake carries a message among others: without a character the console takes in no text, and with a mark for a file, a sticker and what hangs under the message (`[a message passed on, not carried in this wake]`).
-  What does not fit in a wake is counted in a last line (`And 12 messages more, not named here`).
   A thousand messages of one writer in one place are one wake of under two thousand characters.
+- **No writer takes the hand-over from another.**
+  Every writer has a line before anybody's words are carried, each has the words of one place before anybody has a second place, and then a place more goes to each in turn while there is room.
+  So one writer, in however many places, takes at the most a line and the beginnings of three messages before the others have theirs, some 1,500 of a wake's 8,000 characters, and beyond that only what the others leave.
+  Places of a writer that did not fit are one line of theirs (`..., 48 messages in 48 places more, not named here: read them at the messenger`); writers who did not are counted in a last line (`And 12 messages more, not named here`).
 - **A hand-over the console refuses as it is written is never sent again as it is.**
   Where the console answers that the wake is not valid (a status of 400, 413 or 422: never an outage, and never a wake too many within the hour), the same goes up once more as counts and places alone, its first line saying `The console took no wake with their words: they are here without them, to read where each line says.`
   What it held is let go whether the console takes that or refuses it too, and the runner writes a line each time: one message never stands in front of the others.
@@ -95,6 +103,7 @@ It holds for `slack` and `discord` alike, through one module (`messenger-outside
   A wake that waited for a message so let go is raised no more.
 - **What is kept.**
   Counts, ids and moments under names that begin `out:`, among what the source keeps: the day's counts, a line a writer, with its wakes of the last hour by the minute, two digits each, and a line a writer's place, the latest hundred and fifty of each.
+  Past them the oldest writer goes, and of the places the oldest in which nothing waits, or else the oldest of the writer who holds the most, so that no writer's many places put another's out; what waited there is counted on, unnamed.
   Each line is within the two hundred characters the runner reads back of its file, a whole hour of wakes among them, so a runner started again keeps every bound.
   No word of a message is kept: the beginnings a hand-over carries are held in memory, so a runner started again hands over the counts and where to read.
   A message a messenger sends twice is counted once.
