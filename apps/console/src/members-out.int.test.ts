@@ -137,6 +137,12 @@ describe("whoever writes to an account that was erased meanwhile", () => {
       const theirs = [
         held(alice, "POST", agentPath("mira", "signals"), { kind: "tell", text: "Are you there?" }),
         held(alice, "PUT", agentPath("mira", "secrets", "api.key"), { value: "nobody reads it" }),
+        held(alice, "POST", agentPath("mira", "secret-offers"), {
+          name: "mail.password",
+          value: "nobody reads it",
+          note: "for the mail",
+        }),
+        held(alice, "PATCH", agentPath("mira", "settings"), { settings: { driver: "codex" } }),
       ];
       const own = held(mira, "PATCH", REST_ROUTES.me, { language: "ko" });
       await Promise.all([...theirs, own].map((one) => one.letIn));
