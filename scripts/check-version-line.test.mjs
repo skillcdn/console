@@ -491,7 +491,8 @@ describe("the announcement of what a line takes away", () => {
       "  Deprecated: an example.",
       `  ${fence}`,
       "",
-      "  It says no more than that, and Deprecated: further in a line marks nothing.",
+      "  It says no more than that, and Deprecated: further in a line marks nothing, nor does",
+      "  Deprecated: where a line within a paragraph happens to begin with it.",
       "",
       "## 0.8.3",
       "",
@@ -917,6 +918,94 @@ describe("what was released is the baseline", () => {
     assert.equal(wider("a.json key", ["a.json key (required)"]), false);
     assert.equal(wider('LOG_LEVEL = "trace"', ["LOG_LEVEL", 'LOG_LEVEL = "info"']), false);
     assert.equal(wider("a.json wake left out = 1", ["a.json wake left out = 2"]), false);
+  });
+
+  it("holds the kind of a value, and lets one more kind be taken", () => {
+    // A list that is a text now takes nothing of what stood there, though every bound it had
+    // reads as one no longer set.
+    const list = ["a.json channels", "a.json channels is a list", "a.json channels[] is a text"];
+    const text = new Set(["a.json channels", "a.json channels is a text"]);
+    assert.equal(widened(list[1], text), false);
+    assert.equal(
+      widened("a.json after is a whole number", new Set(["a.json after is a number"])),
+      true,
+    );
+    assert.equal(
+      widened("a.json after is a number", new Set(["a.json after is a whole number"])),
+      false,
+    );
+    assert.equal(widened("a.json after = null", new Set(["a.json after is a number"])), false);
+
+    const before = new Set([
+      ...list,
+      "a.json extra",
+      "a.json tone",
+      'a.json tone = "info"',
+      "a.json wake (required)",
+      "a.json wake is a text",
+      "a.json wake matches ^P",
+    ]);
+    const asks = (line) => narrows(line, before);
+    // One kind more, with what a value of that kind is held to, asks nothing of who wrote another.
+    for (const line of [
+      "a.json channels is a text",
+      "a.json channels at most 40 characters",
+      "a.json channels matches ^[a-z]+$",
+      "a.json tone is a text",
+      "a.json wake is an object",
+      "a.json wake.at (required)",
+      "a.json wake.at is a text",
+      "a.json wake = false",
+      "a.json wake = null",
+      "a.json wake is a list",
+      "a.json wake at least 1 entries",
+      "a.json wake is a number",
+      "a.json wake above 0",
+    ]) {
+      assert.equal(asks(line), false, line);
+    }
+    // What could be anything is one kind now; what was of that kind is held to more.
+    for (const line of [
+      "a.json extra is a text",
+      'a.json extra = "a"',
+      "a.json channels at most 10 entries",
+      "a.json channels[] at most 40 characters",
+      "a.json wake at most 40 characters",
+    ]) {
+      assert.equal(asks(line), true, line);
+    }
+  });
+
+  it("holds what the console says to a plugin the other way: a kind or a word more is news to who reads it", () => {
+    for (const at of [
+      "bridge to frame init",
+      "definePlugin endpoints.*.run(request)",
+      "definePlugin on.*(event)",
+    ]) {
+      const before = new Set([
+        at,
+        `${at}.path`,
+        `${at}.path is a text`,
+        `${at}.n is a whole number`,
+        `${at}.n`,
+      ]);
+      assert.equal(narrows(`${at}.path = null`, before), true);
+      assert.equal(narrows(`${at}.path is a list`, before), true);
+      assert.equal(
+        widened(`${at}.n is a whole number`, new Set([`${at}.n`, `${at}.n is a number`])),
+        false,
+      );
+      assert.equal(widened(`${at}.path`, new Set([`${at}.path (may be left out)`])), false);
+      // A member it did not have says nothing to who does not know it.
+      assert.equal(narrows(`${at}.more`, before), false);
+      assert.equal(narrows(`${at}.more is a text`, before), false);
+    }
+    const asked = new Set([
+      "bridge to page title",
+      "bridge to page title.text (required)",
+      "bridge to page title.text is a text",
+    ]);
+    assert.equal(narrows("bridge to page title.text = null", asked), false);
   });
 
   it("refuses a new line that asks for more than was asked", () => {

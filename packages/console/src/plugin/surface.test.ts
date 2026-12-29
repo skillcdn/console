@@ -1,8 +1,22 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import * as z from "zod/mini";
-import { expectRecorded, exportsOf, keysOf } from "../testing/surface.js";
-import { BRIDGE_EVENT_KINDS, BRIDGE_METHODS, PLUGIN_BRIDGE_VERSION } from "./bridge.js";
+import type { PluginClient } from "../client.js";
+import { performBridgeCall } from "../components/plugin-frame.js";
+import {
+  type Declared,
+  declaredIn,
+  expectRecorded,
+  exportsOf,
+  keysOf,
+} from "../testing/surface.js";
+import { arg } from "./args.js";
+import {
+  BRIDGE_EVENT_KINDS,
+  BRIDGE_METHODS,
+  type BridgeMethod,
+  PLUGIN_BRIDGE_VERSION,
+} from "./bridge.js";
 import { PLUGIN_CAPABILITIES, PLUGIN_CAPABILITY_PREFIXES } from "./capabilities.js";
 import { definePlugin } from "./define.js";
 import { PLUGIN_API_MAJORS, pluginManifestSchema } from "./manifest.js";
@@ -26,6 +40,86 @@ const membersOf = (value: unknown, path: string): string[] =>
         ...membersOf(member, `${path}.${name}`),
       ])
     : [];
+
+/**
+ * The messages of the bridge that go one way, by the word each is told by (`t`), with their
+ * members. A frame is built on one release and runs in the page of another, so both sides read
+ * the members the other sends.
+ */
+const messagesOf = (bridge: Declared, type: string, way: string, reader: "console" | "other") =>
+  bridge.of(type).flatMap((name) => {
+    const word = bridge
+      .members(name, "", reader)
+      .map((line) => /^t = "(\w+)"$/.exec(line)?.[1])
+      .find((found) => found !== undefined);
+    const said = `${way} ${word}`;
+    return [
+      said,
+      ...bridge
+        .members(name, `${said}.`, reader)
+        .filter((line) => !/^\S+ \S+ \S+ \w+\.[vt](?: |$)/.test(line)),
+    ];
+  });
+
+/** A value for each param a frame gives with a call, of any method. */
+const PARAMS: Readonly<Record<string, unknown>> = {
+  name: "greeting",
+  args: {},
+  collection: "greetings",
+  where: {},
+  order: "at",
+  limit: 1,
+  after: "cursor",
+  q: "words",
+  project: "website",
+  id: "record",
+  version: 1,
+  type: "text/plain",
+  bytes: new ArrayBuffer(1),
+};
+
+/**
+ * What the page reads of the params of a call, and what it puts into an answer of its own, by
+ * asking it with everything and then without each: `performBridgeCall` reads them one by one, and
+ * no schema says them. What it hands on as the console answered it is the REST API's.
+ */
+async function callOf(method: BridgeMethod): Promise<string[]> {
+  const handedOn = {};
+  const bytes = new Uint8Array(1);
+  const client = {
+    command: async () => handedOn,
+    query: async () => handedOn,
+    records: async () => handedOn,
+    record: async () => handedOn,
+    recordVersions: async () => ({ items: handedOn }),
+    readFile: async () => ({ name: "a.txt", contentType: "text/plain", bytes }),
+    personPicture: async () => ({ contentType: "image/png", bytes }),
+    upload: async () => ({ handle: "handle" }),
+  } as unknown as PluginClient;
+  const ask = async (left?: string) => {
+    const read = new Set<string>();
+    const params = new Proxy(PARAMS, {
+      get: (all, name) => {
+        read.add(String(name));
+        return name === left ? undefined : all[String(name)];
+      },
+    });
+    const call = { v: PLUGIN_BRIDGE_VERSION, t: "call", id: "1", method, params } as const;
+    const { value } = await performBridgeCall(client, undefined, call);
+    return { read, answered: value === handedOn ? [] : Object.keys(value as object) };
+  };
+  const { read, answered } = await ask();
+  const at = `bridge method ${method}`;
+  const lines = [at, `${at} params`];
+  for (const name of read) {
+    const needed = await ask(name).then(
+      () => false,
+      () => true,
+    );
+    lines.push(`${at} params.${name}${needed ? " (required)" : ""}`);
+  }
+  return [...lines, ...answered.map((name) => `${at} answers ${name}`)];
+}
 
 /** The entry points the page keeps: the API's, and a plugin's with those under it. */
 const KEPT_ENTRY = /^\.\/(?:api|plugin(?:\/.+)?)$/;
@@ -77,6 +171,32 @@ describe("the surface of a plugin", () => {
     ].sort();
     // Fewer, and the context is not read as it is built.
     expect(members.length).toBeGreaterThan(60);
+    const define = await declaredIn(new URL("./define.ts", import.meta.url));
+    const handed = await declaredIn(new URL("./context.ts", import.meta.url));
+    const args = await declaredIn(new URL("./args.ts", import.meta.url));
+    const bridge = await declaredIn(new URL("./bridge.ts", import.meta.url));
+    const within = [
+      ...Object.keys(arg).map((definer) => `arg.${definer}()`),
+      ...define.members("CollectionInput", "collections[].", "console"),
+      ...["commands.*", "queries.*"].flatMap((at) =>
+        args.members("ArgDescription", `${at}.args.*.`, "console"),
+      ),
+      ...define.members("CommandInput", "commands.*.", "console"),
+      ...define.members("CommandResult", "commands.*.run().", "console"),
+      ...define.members("QueryInput", "queries.*.", "console"),
+      // A query may answer a file in place of what it likes: where it does, all of one.
+      ...define
+        .members("QueryFile", "queries.*.run().", "console")
+        .map((line) => line.replace(/\.file \(required\)$/, ".file")),
+      ...define.members("EndpointInput", "endpoints.*.", "console"),
+      ...handed.members("EndpointRequest", "endpoints.*.run(request).", "other"),
+      ...handed.members("EndpointResponse", "endpoints.*.run().", "console"),
+      ...handed.members("PluginHookEvent", "on.*(event).", "other"),
+      ...define.members("JobDefinition", "jobs.*.", "console"),
+      ...define.members("UpgradeDefinition", "upgrades[].", "console"),
+      ...define.members("ApiDefinition", "api.*.", "console"),
+    ].map((line) => `definePlugin ${line}`);
+    const calls = await Promise.all([...BRIDGE_METHODS].sort().map(callOf));
     await expectRecorded(
       "plugin",
       [
@@ -84,10 +204,12 @@ describe("the surface of a plugin", () => {
         "console-plugin.json as its schema takes them, a key of a list's items under [], of a map",
         "under * and the map's own keys as <name>, with the words a key takes and the bounds of",
         "its value; the capabilities a manifest may ask for, those with a parameter by their",
-        "prefix; the majors of pluginApi this console serves; the parts definePlugin takes; the",
-        "members of the ctx a call is handed, and those of a collection's records; what a frame",
-        "may ask of the page over the bridge; and what a call on a plugin is refused with, by",
-        "code and status.",
+        "prefix; the majors of pluginApi this console serves; the parts definePlugin takes, with",
+        "the keys within each, what its function is handed and what it answers; the members of",
+        "the ctx a call is handed, and those of a collection's records; what a frame may ask of",
+        "the page over the bridge, with the params the page reads and what it answers of its own,",
+        "and the messages of the bridge each way with their members; and what a call on a plugin",
+        "is refused with, by code and status.",
       ],
       [
         ...keysOf(
@@ -102,12 +224,15 @@ describe("the surface of a plugin", () => {
           .filter((part) => part !== "pluginApi")
           .sort()
           .map((part) => `definePlugin ${part}`),
+        ...[...new Set(within)].sort(),
         "",
         ...members,
         "",
         `bridge version ${PLUGIN_BRIDGE_VERSION}`,
-        ...[...BRIDGE_METHODS].sort().map((method) => `bridge method ${method}`),
+        ...calls.flat(),
         ...[...BRIDGE_EVENT_KINDS].sort().map((kind) => `bridge event ${kind}`),
+        ...messagesOf(bridge, "BridgeToPage", "bridge to page", "console"),
+        ...messagesOf(bridge, "BridgeToFrame", "bridge to frame", "other"),
         "",
         ...Object.entries({ ...PLUGIN_REFUSALS, ...CONSOLE_REFUSALS })
           .map(([code, status]) => `refusal ${code} ${status}`)

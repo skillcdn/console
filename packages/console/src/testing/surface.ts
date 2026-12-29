@@ -35,6 +35,7 @@ interface Written {
   readonly additionalProperties?: Written | boolean;
   readonly propertyNames?: Written;
   readonly anyOf?: readonly Written[];
+  readonly oneOf?: readonly Written[];
   readonly enum?: readonly unknown[];
   readonly const?: unknown;
   readonly default?: unknown;
@@ -80,10 +81,45 @@ function boundsOf(one: Written, name: string): string[] {
 }
 
 /**
+ * What kind of value a schema takes, a line each behind the name it is of: a bound that goes with
+ * its key's kind reads as one no longer set, so the kind is said by itself. A value that is one of
+ * a few words says them instead, and `null` is such a word; what may be anything says nothing.
+ */
+function kindsOf(one: Written, name: string): string[] {
+  if (one.enum !== undefined || one.const !== undefined) {
+    return [];
+  }
+  return [one.type ?? []].flat().flatMap((type) => {
+    switch (type) {
+      case "string":
+        return [`${name} is a text`];
+      case "number":
+        return [`${name} is a number`];
+      case "integer":
+        return [`${name} is a whole number`];
+      case "boolean":
+        return [`${name} is true or false`];
+      case "array":
+        return [`${name} is a list`];
+      case "object":
+        return [
+          one.properties === undefined && typeof one.additionalProperties === "object"
+            ? `${name} is a map`
+            : `${name} is an object`,
+        ];
+      case "null":
+        return [`${name} = null`];
+      default:
+        throw new Error(`${name}: a record has no word for a value of the kind ${type}`);
+    }
+  });
+}
+
+/**
  * The keys of a file as its schema takes them, one a line by its path: a key that must be there
  * is marked, a key of a list's items stands under `[]`, one of a map under `*` and the map's own
- * keys as `<name>`. A key that takes one of a few words has a line for each, and one for each
- * bound of its value. `free` says of a path that its values are not kept, only its name. What a
+ * keys as `<name>`, which are texts. Each has a line for the kind of its value, or one for each of
+ * the words it takes where they are a few, and one for each bound. `free` says of a path that its values are not kept, only its name. What a
  * schema refuses by a rule written in code has no form here, and is held by the schema's tests.
  */
 export function keysOf(schema: unknown, free: (path: string) => boolean = () => false): string[] {
@@ -103,12 +139,13 @@ export function keysOf(schema: unknown, free: (path: string) => boolean = () => 
       const words = one.enum ?? (one.const === undefined ? [] : [one.const]);
       for (const line of [
         ...words.map((word) => `${path} = ${JSON.stringify(word)}`),
+        ...(path.endsWith(".<name>") ? [] : kindsOf(one, path)),
         ...boundsOf(one, path),
       ]) {
         lines.add(line);
       }
     }
-    for (const member of one.anyOf ?? []) {
+    for (const member of [...(one.anyOf ?? []), ...(one.oneOf ?? [])]) {
       walk(member, path, within);
     }
     for (const [key, value] of Object.entries(one.properties ?? {})) {
@@ -128,6 +165,132 @@ export function keysOf(schema: unknown, free: (path: string) => boolean = () => 
   };
   walk(root, "", []);
   return [...lines].sort();
+}
+
+/** The words of a record for a value of one of TypeScript's own kinds. */
+const KINDS: Readonly<Record<string, string>> = {
+  string: "is a text",
+  number: "is a number",
+  boolean: "is true or false",
+};
+
+/**
+ * What is said of a member by who reads it: the console, of what someone wrote, that it must be
+ * there; anyone else, of what the console wrote, that it may be left out.
+ */
+const MARKS = {
+  console: { must: " (required)", may: "" },
+  other: { must: "", may: " (may be left out)" },
+} as const;
+
+/** A text cut at `mark` where it stands within no bracket, the empty pieces left out. */
+function cut(text: string, mark: string): string[] {
+  const pieces: string[] = [];
+  let piece = "";
+  let depth = 0;
+  for (const one of `${text.replaceAll("=>", "")}${mark}`) {
+    depth += "({[<".includes(one) ? 1 : ")}]>".includes(one) ? -1 : 0;
+    if (one === mark && depth === 0) {
+      pieces.push(piece.trim());
+      piece = "";
+    } else {
+      piece += one;
+    }
+  }
+  return pieces.filter((each) => each !== "");
+}
+
+/** The interfaces a module declares, as a record says their members. */
+export interface Declared {
+  /** The interfaces a type of the module's is one of: of `A | B`, both. */
+  readonly of: (type: string) => readonly string[];
+  /**
+   * The members of an interface, each behind `at`, those of an object within one by their path,
+   * with a line for the kind of value where the source says one of its own.
+   */
+  readonly members: (name: string, at: string, reader: keyof typeof MARKS) => string[];
+}
+
+/**
+ * What a module declares by a type alone, which nothing that runs can list: read from the source
+ * as the formatter leaves it, as `exportsOf` reads what is exported. What it cannot read it
+ * refuses, so that no member is left out unsaid.
+ */
+export async function declaredIn(source: URL): Promise<Declared> {
+  const text = (await readFile(source, "utf8"))
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^\s*\/\/.*$/gm, "");
+  const bodies = new Map(
+    [...text.matchAll(/^(?:export )?interface (\w+)(?:<[^{]*>)? \{\n([\s\S]*?)^\}/gm)].map(
+      ([, name = "", body = ""]) => [name, body],
+    ),
+  );
+  const types = new Map(
+    [...text.matchAll(/^(?:export )?type (\w+) =([^;]*);/gm)].map(([, name = "", said = ""]) => [
+      name,
+      cut(said, "|"),
+    ]),
+  );
+  const refused = (what: string) =>
+    new Error(`${fileURLToPath(source)}: ${what}, as far as a record reads it`);
+  // `seen` are the names on the way to a member: what holds one of its own kind is said once.
+  const saysOf = (
+    type: readonly string[],
+    at: string,
+    reader: keyof typeof MARKS,
+    seen: readonly string[],
+  ): string[] =>
+    type.flatMap((one) => {
+      const body = /^\{([\s\S]*)\}$/.exec(one)?.[1] ?? bodies.get(one);
+      if (body !== undefined) {
+        return [
+          `${at} is an object`,
+          ...(seen.includes(one) ? [] : within(body, `${at}.`, reader, [...seen, one])),
+        ];
+      }
+      const named = types.get(one);
+      if (named !== undefined && !seen.includes(one)) {
+        return saysOf(named, at, reader, [...seen, one]);
+      }
+      if (/^(?:"[^"]*"|\d+|null)$/.test(one)) {
+        return [`${at} = ${one}`];
+      }
+      const kind = /^readonly [\s\S]*\[\]$/.test(one) ? "is a list" : KINDS[one];
+      return kind === undefined ? [] : [`${at} ${kind}`];
+    });
+  const within = (
+    body: string,
+    at: string,
+    reader: keyof typeof MARKS,
+    seen: readonly string[],
+  ): string[] =>
+    cut(body, ";").flatMap((member) => {
+      const said = /^(?:readonly )?(\w+)(\??)(:|\()([\s\S]*)$/.exec(member);
+      if (said === null) {
+        throw refused(`"${member}" is no member`);
+      }
+      const [, name, left, opens, type = ""] = said;
+      const mark = MARKS[reader][left === "?" ? "may" : "must"];
+      return opens === "("
+        ? [`${at}${name}()${mark}`]
+        : [`${at}${name}${mark}`, ...saysOf(cut(type, "|"), `${at}${name}`, reader, seen)];
+    });
+  return {
+    of: (type) => {
+      const said = types.get(type);
+      if (said === undefined) {
+        throw refused(`there is no type ${type}`);
+      }
+      return said;
+    },
+    members: (name, at, reader) => {
+      const body = bodies.get(name);
+      if (body === undefined) {
+        throw refused(`there is no interface ${name}`);
+      }
+      return within(body, at, reader, [name]).sort();
+    },
+  };
 }
 
 /**

@@ -468,11 +468,30 @@ export function skippedProblems({ version, next, floors, releases }) {
 export const namesOf = (text) =>
   linesOf(text).filter((line) => line.trim() !== "" && !line.startsWith("#"));
 
-/** What a line says of a name beside that it is there: that it must be, a word it takes, a bound, a pattern, what stands where it is left out. */
+/** What a line says of a name beside that it is there: that it must be, the kind of its value, a word it takes, a bound, a pattern, what stands where it is left out. */
 const REQUIRED = / \(required\)$/;
 const BOUND = /^(.+) (at least|at most|above) (-?\d+(?:\.\d+)?)( [a-z]+)?$/;
 const MATCHES = /^(.+?) matches (.+)$/;
 const WORD = /^(\S+(?: \S+)*?) = /;
+const KIND = /^(.+) is (a text|a number|a whole number|true or false|a list|an object|a map)$/;
+/** A line about what the console says to a plugin, whose author reads it by what it was: there one kind or one word more is a change, as one less is for whoever writes to the console. */
+const SAID_TO_A_PLUGIN = /^(?:bridge to frame |definePlugin \S+\((?:request|event)\)\.)/;
+/** The kinds of value a bound speaks of, by what it counts. */
+const COUNTED = {
+  " characters": ["a text"],
+  " entries": ["a list"],
+  "": ["a number", "a whole number"],
+};
+
+/** The kinds of value a record says a name takes; none where it says none, of what may be anything or is one of a few words. */
+const kindsOf = (name, lines) =>
+  [...lines].map((line) => KIND.exec(line)).flatMap((one) => (one?.[1] === name ? [one[2]] : []));
+
+/** Whether a name took values before and none of these kinds: what is asked of such a value now is asked of nobody who wrote one before. */
+function takesAnew(name, kinds, kept) {
+  const before = kindsOf(name, kept);
+  return before.length > 0 && !kinds.some((kind) => before.includes(kind));
+}
 
 /** Whether a record has a line for a name: the name, or the key whose items, names or values it speaks of. */
 function stands(name, lines) {
@@ -508,11 +527,17 @@ function patternTakes(now, before) {
 
 /**
  * Whether a line gone from a record took nothing away with it: a key that had to be there and
- * may be left out now, a bound or a pattern that takes all it took, or one no longer set.
+ * may be left out now, a whole number that may be any now, a bound or a pattern that takes all
+ * it took, or one no longer set.
  */
 export function widened(line, now) {
   if (REQUIRED.test(line)) {
     return now.has(line.replace(REQUIRED, ""));
+  }
+  if (KIND.test(line)) {
+    return (
+      !SAID_TO_A_PLUGIN.test(line) && now.has(line.replace(/ is a whole number$/, " is a number"))
+    );
   }
   const bound = BOUND.exec(line);
   if (bound !== null) {
@@ -540,8 +565,9 @@ export function widened(line, now) {
 
 /**
  * Whether a line that is new in a record takes something away by being there: a key or a
- * variable that must be there now where whoever wrote before could not know it, or a bound, a
- * pattern or a closed list on a name that had none.
+ * variable that must be there now where whoever wrote before could not know it, or a kind, a
+ * bound, a pattern or a closed list on a name that had none. What a value of one more kind is
+ * held to asks nothing of whoever wrote one of another.
  */
 export function narrows(line, kept) {
   if (REQUIRED.test(line)) {
@@ -551,20 +577,31 @@ export function narrows(line, kept) {
       // A parameter of a route's query: asked for anew where the route itself is not new.
       return !kept.has(name) && stands(name.slice(0, -path.length).trim(), kept);
     }
-    const parent = path.includes(".") ? path.slice(0, path.lastIndexOf(".")) : undefined;
     // With the name itself kept, its line without the mark is gone, which is said of that line.
-    return (
-      !kept.has(name) &&
-      (parent === undefined || stands(`${name.slice(0, -path.length)}${parent}`, kept))
-    );
+    if (kept.has(name) || !path.includes(".")) {
+      return !kept.has(name);
+    }
+    const parent = `${name.slice(0, -path.length)}${path.slice(0, path.lastIndexOf("."))}`;
+    return stands(parent, kept) && !takesAnew(parent, ["an object", "a map"], kept);
   }
+  const kind = KIND.exec(line);
   const bound = BOUND.exec(line);
-  const name = bound?.[1] ?? MATCHES.exec(line)?.[1] ?? WORD.exec(line)?.[1];
+  const name = (kind ?? bound ?? MATCHES.exec(line) ?? WORD.exec(line))?.[1];
   if (name === undefined || name.endsWith(" left out") || !stands(name, kept)) {
     return false;
   }
-  const form =
-    bound === null ? `${name}${MATCHES.test(line) ? " matches " : " = "}` : `${name} ${bound[2]} `;
+  if (kind !== null || (bound === null && !MATCHES.test(line))) {
+    // One kind or one word more, unless there was none: what might be anything is that now.
+    if (SAID_TO_A_PLUGIN.test(line)) {
+      return true;
+    }
+    return ![...kept].some((one) => (KIND.exec(one) ?? WORD.exec(one))?.[1] === name);
+  }
+  const counted = bound === null ? ["a text"] : COUNTED[bound[4] ?? ""];
+  if (counted !== undefined && takesAnew(name, counted, kept)) {
+    return false;
+  }
+  const form = bound === null ? `${name} matches ` : `${name} ${bound[2]} `;
   return ![...kept].some((one) => one.startsWith(form));
 }
 
@@ -684,7 +721,7 @@ export function surfaceProblems({ baseline, records, version, noted = {}, taken 
     const more = asked.filter((line) => !named.has(line));
     if (more.length > 0) {
       problems.push(
-        `${path} asks for more than ${version} did, and who has what that release took would be refused:${listed(more)}\n  ${how}. Let the new one be left out, with what stood before as its default`,
+        `${path} asks for more than ${version} did, and who has what that release took would be refused:${listed(more)}\n  ${how}. Let the new one be left out, with what stood before as its default; what the console says to a plugin in a new form is said under a name of its own`,
       );
     }
   }

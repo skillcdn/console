@@ -2,32 +2,45 @@
 # console-plugin.json as its schema takes them, a key of a list's items under [], of a map
 # under * and the map's own keys as <name>, with the words a key takes and the bounds of
 # its value; the capabilities a manifest may ask for, those with a parameter by their
-# prefix; the majors of pluginApi this console serves; the parts definePlugin takes; the
-# members of the ctx a call is handed, and those of a collection's records; what a frame
-# may ask of the page over the bridge; and what a call on a plugin is refused with, by
-# code and status.
+# prefix; the majors of pluginApi this console serves; the parts definePlugin takes, with
+# the keys within each, what its function is handed and what it answers; the members of
+# the ctx a call is handed, and those of a collection's records; what a frame may ask of
+# the page over the bridge, with the params the page reads and what it answers of its own,
+# and the messages of the bridge each way with their members; and what a call on a plugin
+# is refused with, by code and status.
 
 console-plugin.json agentNote
+console-plugin.json agentNote is a map
 console-plugin.json agentNote.* at least 1 characters
 console-plugin.json agentNote.* at most 200 characters
+console-plugin.json agentNote.* is a text
 console-plugin.json agentNote.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json board
+console-plugin.json board is an object
 console-plugin.json board left out = {"needs":"none"}
 console-plugin.json board.defaults
+console-plugin.json board.defaults is an object
 console-plugin.json board.defaults.color
+console-plugin.json board.defaults.color is a text
 console-plugin.json board.defaults.color matches ^[a-z]{1,20}$
 console-plugin.json board.defaults.description (required)
+console-plugin.json board.defaults.description is a map
 console-plugin.json board.defaults.description.* at least 1 characters
 console-plugin.json board.defaults.description.* at most 500 characters
+console-plugin.json board.defaults.description.* is a text
 console-plugin.json board.defaults.description.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json board.defaults.glyph
+console-plugin.json board.defaults.glyph is a text
 console-plugin.json board.defaults.glyph matches ^[a-z][a-z0-9-]{0,39}$
 console-plugin.json board.defaults.key (required)
 console-plugin.json board.defaults.key at most 40 characters
+console-plugin.json board.defaults.key is a text
 console-plugin.json board.defaults.key matches ^[a-z][a-z0-9-]*$
 console-plugin.json board.defaults.name (required)
+console-plugin.json board.defaults.name is a map
 console-plugin.json board.defaults.name.* at least 1 characters
 console-plugin.json board.defaults.name.* at most 100 characters
+console-plugin.json board.defaults.name.* is a text
 console-plugin.json board.defaults.name.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json board.needs (required)
 console-plugin.json board.needs = "none"
@@ -35,80 +48,119 @@ console-plugin.json board.needs = "optional"
 console-plugin.json board.needs = "required"
 console-plugin.json capabilities
 console-plugin.json capabilities at most 50 entries
+console-plugin.json capabilities is a list
 console-plugin.json capabilities left out = []
 console-plugin.json capabilities[] at most 300 characters
+console-plugin.json capabilities[] is a text
 console-plugin.json console
+console-plugin.json console is a text
 console-plugin.json console matches ^[\sA-Za-z0-9.^~<>=|*x-]{1,100}$
 console-plugin.json dataVersion
 console-plugin.json dataVersion above 0
+console-plugin.json dataVersion is a whole number
 console-plugin.json dataVersion left out = 1
 console-plugin.json defaultRole
+console-plugin.json defaultRole is a text
 console-plugin.json defaultRole matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json description (required)
+console-plugin.json description is a map
 console-plugin.json description.* at least 1 characters
 console-plugin.json description.* at most 200 characters
+console-plugin.json description.* is a text
 console-plugin.json description.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json grants
+console-plugin.json grants is a map
 console-plugin.json grants left out = {}
+console-plugin.json grants.* is an object
 console-plugin.json grants.*.roles (required)
 console-plugin.json grants.*.roles at least 1 entries
 console-plugin.json grants.*.roles at most 10 entries
+console-plugin.json grants.*.roles is a list
+console-plugin.json grants.*.roles[] is a text
 console-plugin.json grants.*.roles[] matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json grants.*.why (required)
+console-plugin.json grants.*.why is a map
 console-plugin.json grants.*.why.* at least 1 characters
 console-plugin.json grants.*.why.* at most 200 characters
+console-plugin.json grants.*.why.* is a text
 console-plugin.json grants.*.why.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json grants.<name> matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json key (required)
+console-plugin.json key is a text
 console-plugin.json key matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json menu
+console-plugin.json menu is an object
 console-plugin.json menu.group (required)
+console-plugin.json menu.group is a text
 console-plugin.json menu.group matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json menu.name
+console-plugin.json menu.name is a map
 console-plugin.json menu.name.* at least 1 characters
 console-plugin.json menu.name.* at most 40 characters
+console-plugin.json menu.name.* is a text
 console-plugin.json menu.name.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json menu.order
 console-plugin.json menu.order at least 0
 console-plugin.json menu.order at most 1000
+console-plugin.json menu.order is a whole number
 console-plugin.json migrations
 console-plugin.json migrations at most 200 characters
+console-plugin.json migrations is a text
 console-plugin.json migrations matches ^(?!\/)(?!\.\.(?:\/|$))(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$
 console-plugin.json name (required)
+console-plugin.json name is a map
 console-plugin.json name.* at least 1 characters
 console-plugin.json name.* at most 40 characters
+console-plugin.json name.* is a text
 console-plugin.json name.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json notices
 console-plugin.json notices at most 20 entries
+console-plugin.json notices is a list
 console-plugin.json notices left out = []
+console-plugin.json notices[] is an object
 console-plugin.json notices[].action
+console-plugin.json notices[].action is a map
 console-plugin.json notices[].action.* at least 1 characters
 console-plugin.json notices[].action.* at most 40 characters
+console-plugin.json notices[].action.* is a text
 console-plugin.json notices[].action.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json notices[].capability
 console-plugin.json notices[].capability at most 300 characters
+console-plugin.json notices[].capability is a text
 console-plugin.json notices[].command
+console-plugin.json notices[].command is a text
 console-plugin.json notices[].command matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json notices[].description (required)
+console-plugin.json notices[].description is a map
 console-plugin.json notices[].description.* at least 1 characters
 console-plugin.json notices[].description.* at most 200 characters
+console-plugin.json notices[].description.* is a text
 console-plugin.json notices[].description.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json notices[].glyph
+console-plugin.json notices[].glyph is a text
 console-plugin.json notices[].glyph matches ^[a-z][a-z0-9-]{0,39}$
 console-plugin.json notices[].image
 console-plugin.json notices[].image at most 200 characters
+console-plugin.json notices[].image is a text
 console-plugin.json notices[].key (required)
+console-plugin.json notices[].key is a text
 console-plugin.json notices[].key matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json notices[].name (required)
+console-plugin.json notices[].name is a map
 console-plugin.json notices[].name.* at least 1 characters
 console-plugin.json notices[].name.* at most 40 characters
+console-plugin.json notices[].name.* is a text
 console-plugin.json notices[].name.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json notices[].page
+console-plugin.json notices[].page is a text
 console-plugin.json notices[].page matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json notices[].roles
 console-plugin.json notices[].roles at most 10 entries
+console-plugin.json notices[].roles is a list
+console-plugin.json notices[].roles[] is a text
 console-plugin.json notices[].roles[] matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json notices[].tell
+console-plugin.json notices[].tell is true or false
 console-plugin.json notices[].tell left out = true
 console-plugin.json notices[].to
 console-plugin.json notices[].to = "administrators"
@@ -122,85 +174,127 @@ console-plugin.json notices[].tone = "warning"
 console-plugin.json notices[].tone left out = "todo"
 console-plugin.json optionalCapabilities
 console-plugin.json optionalCapabilities at most 50 entries
+console-plugin.json optionalCapabilities is a list
 console-plugin.json optionalCapabilities left out = []
 console-plugin.json optionalCapabilities[] at most 300 characters
+console-plugin.json optionalCapabilities[] is a text
 console-plugin.json pages
 console-plugin.json pages at most 12 entries
+console-plugin.json pages is a list
 console-plugin.json pages left out = []
+console-plugin.json pages[] is an object
 console-plugin.json pages[].capability
 console-plugin.json pages[].capability at most 300 characters
+console-plugin.json pages[].capability is a text
 console-plugin.json pages[].key (required)
+console-plugin.json pages[].key is a text
 console-plugin.json pages[].key matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json pages[].level (required)
 console-plugin.json pages[].level = "project"
 console-plugin.json pages[].level = "workspace"
 console-plugin.json pages[].name (required)
+console-plugin.json pages[].name is a map
 console-plugin.json pages[].name.* at least 1 characters
 console-plugin.json pages[].name.* at most 40 characters
+console-plugin.json pages[].name.* is a text
 console-plugin.json pages[].name.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json pages[].roles
 console-plugin.json pages[].roles at most 10 entries
+console-plugin.json pages[].roles is a list
+console-plugin.json pages[].roles[] is a text
 console-plugin.json pages[].roles[] matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json pages[].wide
+console-plugin.json pages[].wide is true or false
 console-plugin.json pluginApi (required)
 console-plugin.json pluginApi above 0
+console-plugin.json pluginApi is a whole number
 console-plugin.json requires
+console-plugin.json requires is a map
 console-plugin.json requires left out = {}
+console-plugin.json requires.* is a text
 console-plugin.json requires.* matches ^[\sA-Za-z0-9.^~<>=|*x-]{1,100}$
 console-plugin.json requires.<name> matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json roles
+console-plugin.json roles is a map
 console-plugin.json roles left out = {}
+console-plugin.json roles.* is an object
 console-plugin.json roles.*.description (required)
+console-plugin.json roles.*.description is a map
 console-plugin.json roles.*.description.* at least 1 characters
 console-plugin.json roles.*.description.* at most 200 characters
+console-plugin.json roles.*.description.* is a text
 console-plugin.json roles.*.description.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json roles.*.follows
 console-plugin.json roles.*.follows = "reports"
 console-plugin.json roles.*.name (required)
+console-plugin.json roles.*.name is a map
 console-plugin.json roles.*.name.* at least 1 characters
 console-plugin.json roles.*.name.* at most 40 characters
+console-plugin.json roles.*.name.* is a text
 console-plugin.json roles.*.name.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json roles.<name> matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json server (required)
 console-plugin.json server at most 200 characters
+console-plugin.json server is a text
 console-plugin.json server matches ^(?!\/)(?!\.\.(?:\/|$))(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$
 console-plugin.json settingGroups
 console-plugin.json settingGroups at most 10 entries
+console-plugin.json settingGroups is a list
 console-plugin.json settingGroups left out = []
+console-plugin.json settingGroups[] is an object
 console-plugin.json settingGroups[].description
+console-plugin.json settingGroups[].description is a map
 console-plugin.json settingGroups[].description.* at least 1 characters
 console-plugin.json settingGroups[].description.* at most 200 characters
+console-plugin.json settingGroups[].description.* is a text
 console-plugin.json settingGroups[].description.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json settingGroups[].key (required)
+console-plugin.json settingGroups[].key is a text
 console-plugin.json settingGroups[].key matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json settingGroups[].name (required)
+console-plugin.json settingGroups[].name is a map
 console-plugin.json settingGroups[].name.* at least 1 characters
 console-plugin.json settingGroups[].name.* at most 40 characters
+console-plugin.json settingGroups[].name.* is a text
 console-plugin.json settingGroups[].name.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json settings
 console-plugin.json settings at most 50 entries
+console-plugin.json settings is a list
 console-plugin.json settings left out = []
+console-plugin.json settings[] is an object
 console-plugin.json settings[].default
 console-plugin.json settings[].description
+console-plugin.json settings[].description is a map
 console-plugin.json settings[].description.* at least 1 characters
 console-plugin.json settings[].description.* at most 200 characters
+console-plugin.json settings[].description.* is a text
 console-plugin.json settings[].description.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json settings[].group
+console-plugin.json settings[].group is a text
 console-plugin.json settings[].group matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json settings[].hosts
 console-plugin.json settings[].hosts at most 20 entries
+console-plugin.json settings[].hosts is a list
 console-plugin.json settings[].hosts[] at most 300 characters
+console-plugin.json settings[].hosts[] is a text
 console-plugin.json settings[].key (required)
+console-plugin.json settings[].key is a text
 console-plugin.json settings[].key matches ^[a-z][a-zA-Z0-9]{0,31}$
 console-plugin.json settings[].keyed
+console-plugin.json settings[].keyed is an object
 console-plugin.json settings[].keyed.max (required)
 console-plugin.json settings[].keyed.max at least 1
 console-plugin.json settings[].keyed.max at most 1000
+console-plugin.json settings[].keyed.max is a whole number
 console-plugin.json settings[].max
+console-plugin.json settings[].max is a number
 console-plugin.json settings[].min
+console-plugin.json settings[].min is a number
 console-plugin.json settings[].name (required)
+console-plugin.json settings[].name is a map
 console-plugin.json settings[].name.* at least 1 characters
 console-plugin.json settings[].name.* at most 40 characters
+console-plugin.json settings[].name.* is a text
 console-plugin.json settings[].name.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json settings[].of
 console-plugin.json settings[].of = "boolean"
@@ -215,14 +309,20 @@ console-plugin.json settings[].of = "time"
 console-plugin.json settings[].options
 console-plugin.json settings[].options at least 1 entries
 console-plugin.json settings[].options at most 50 entries
+console-plugin.json settings[].options is a list
+console-plugin.json settings[].options[] is an object
 console-plugin.json settings[].options[].name (required)
+console-plugin.json settings[].options[].name is a map
 console-plugin.json settings[].options[].name.* at least 1 characters
 console-plugin.json settings[].options[].name.* at most 40 characters
+console-plugin.json settings[].options[].name.* is a text
 console-plugin.json settings[].options[].name.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json settings[].options[].value (required)
 console-plugin.json settings[].options[].value at least 1 characters
 console-plugin.json settings[].options[].value at most 64 characters
+console-plugin.json settings[].options[].value is a text
 console-plugin.json settings[].required
+console-plugin.json settings[].required is true or false
 console-plugin.json settings[].type (required)
 console-plugin.json settings[].type = "boolean"
 console-plugin.json settings[].type = "day"
@@ -239,27 +339,38 @@ console-plugin.json settings[].use
 console-plugin.json settings[].use = "verify"
 console-plugin.json skills
 console-plugin.json skills at most 200 characters
+console-plugin.json skills is a text
 console-plugin.json skills matches ^(?!\/)(?!\.\.(?:\/|$))(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$
 console-plugin.json store
+console-plugin.json store is an object
 console-plugin.json store.homepage
 console-plugin.json store.homepage at most 2048 characters
+console-plugin.json store.homepage is a text
 console-plugin.json store.icon
 console-plugin.json store.icon at most 200 characters
+console-plugin.json store.icon is a text
 console-plugin.json store.icon matches ^(?!\/)(?!\.\.(?:\/|$))(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$
 console-plugin.json store.keywords
 console-plugin.json store.keywords at most 10 entries
+console-plugin.json store.keywords is a list
 console-plugin.json store.keywords[] at least 1 characters
 console-plugin.json store.keywords[] at most 40 characters
+console-plugin.json store.keywords[] is a text
 console-plugin.json store.repository
 console-plugin.json store.repository at most 2048 characters
+console-plugin.json store.repository is a text
 console-plugin.json web
 console-plugin.json web at most 200 characters
+console-plugin.json web is a text
 console-plugin.json web matches ^(?!\/)(?!\.\.(?:\/|$))(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$
 console-plugin.json widgets
 console-plugin.json widgets at most 4 entries
+console-plugin.json widgets is a list
 console-plugin.json widgets left out = []
+console-plugin.json widgets[] is an object
 console-plugin.json widgets[].capability
 console-plugin.json widgets[].capability at most 300 characters
+console-plugin.json widgets[].capability is a text
 console-plugin.json widgets[].defaultSize
 console-plugin.json widgets[].defaultSize = "full"
 console-plugin.json widgets[].defaultSize = "large"
@@ -267,16 +378,21 @@ console-plugin.json widgets[].defaultSize = "medium"
 console-plugin.json widgets[].defaultSize = "small"
 console-plugin.json widgets[].defaultSize = "wide"
 console-plugin.json widgets[].key (required)
+console-plugin.json widgets[].key is a text
 console-plugin.json widgets[].key matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json widgets[].name (required)
+console-plugin.json widgets[].name is a map
 console-plugin.json widgets[].name.* at least 1 characters
 console-plugin.json widgets[].name.* at most 40 characters
+console-plugin.json widgets[].name.* is a text
 console-plugin.json widgets[].name.<name> matches ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$
 console-plugin.json widgets[].place (required)
 console-plugin.json widgets[].place = "home:bottom"
 console-plugin.json widgets[].place = "home:top"
 console-plugin.json widgets[].roles
 console-plugin.json widgets[].roles at most 10 entries
+console-plugin.json widgets[].roles is a list
+console-plugin.json widgets[].roles[] is a text
 console-plugin.json widgets[].roles[] matches ^[a-z][a-z0-9-]{1,31}$
 console-plugin.json widgets[].size
 console-plugin.json widgets[].size = "full"
@@ -285,6 +401,7 @@ console-plugin.json widgets[].size = "third"
 console-plugin.json widgets[].sizes
 console-plugin.json widgets[].sizes at least 1 entries
 console-plugin.json widgets[].sizes at most 5 entries
+console-plugin.json widgets[].sizes is a list
 console-plugin.json widgets[].sizes[] = "full"
 console-plugin.json widgets[].sizes[] = "large"
 console-plugin.json widgets[].sizes[] = "medium"
@@ -324,6 +441,174 @@ definePlugin onDisable
 definePlugin onEnable
 definePlugin queries
 definePlugin upgrades
+definePlugin api.*.about (required)
+definePlugin api.*.about is a text
+definePlugin api.*.input (required)
+definePlugin api.*.run() (required)
+definePlugin arg.boolean()
+definePlugin arg.day()
+definePlugin arg.enum()
+definePlugin arg.file()
+definePlugin arg.list()
+definePlugin arg.markdown()
+definePlugin arg.number()
+definePlugin arg.person()
+definePlugin arg.project()
+definePlugin arg.record()
+definePlugin arg.text()
+definePlugin collections[].history
+definePlugin collections[].history is true or false
+definePlugin collections[].indexes
+definePlugin collections[].indexes is a list
+definePlugin collections[].owner
+definePlugin collections[].owner is a text
+definePlugin collections[].project
+definePlugin collections[].project = "none"
+definePlugin collections[].project = "optional"
+definePlugin collections[].project = "required"
+definePlugin collections[].read
+definePlugin collections[].read is a list
+definePlugin collections[].readOwn
+definePlugin collections[].readOwn is a list
+definePlugin collections[].retention
+definePlugin collections[].retention is an object
+definePlugin collections[].retention.by
+definePlugin collections[].retention.by is a text
+definePlugin collections[].retention.days (required)
+definePlugin collections[].retention.days is a number
+definePlugin collections[].schema (required)
+definePlugin collections[].search
+definePlugin collections[].search is a list
+definePlugin commands.*.about (required)
+definePlugin commands.*.about is a text
+definePlugin commands.*.args
+definePlugin commands.*.args.*.about
+definePlugin commands.*.args.*.about is a text
+definePlugin commands.*.args.*.anyone
+definePlugin commands.*.args.*.anyone is true or false
+definePlugin commands.*.args.*.collection
+definePlugin commands.*.args.*.collection is a text
+definePlugin commands.*.args.*.integer
+definePlugin commands.*.args.*.integer is true or false
+definePlugin commands.*.args.*.max
+definePlugin commands.*.args.*.max is a number
+definePlugin commands.*.args.*.min
+definePlugin commands.*.args.*.min is a number
+definePlugin commands.*.args.*.of
+definePlugin commands.*.args.*.of is an object
+definePlugin commands.*.args.*.optional (required)
+definePlugin commands.*.args.*.optional is true or false
+definePlugin commands.*.args.*.options
+definePlugin commands.*.args.*.options is a list
+definePlugin commands.*.args.*.positional (required)
+definePlugin commands.*.args.*.positional is true or false
+definePlugin commands.*.args.*.secret
+definePlugin commands.*.args.*.secret is true or false
+definePlugin commands.*.args.*.type (required)
+definePlugin commands.*.roles
+definePlugin commands.*.roles is a list
+definePlugin commands.*.run() (required)
+definePlugin commands.*.run().data
+definePlugin commands.*.run().text (required)
+definePlugin commands.*.run().text is a text
+definePlugin commands.*.run().waiting
+definePlugin commands.*.run().waiting is a text
+definePlugin endpoints.*.auth (required)
+definePlugin endpoints.*.auth = "person"
+definePlugin endpoints.*.auth = "webhook"
+definePlugin endpoints.*.headers
+definePlugin endpoints.*.headers is a list
+definePlugin endpoints.*.methods
+definePlugin endpoints.*.methods is a list
+definePlugin endpoints.*.roles
+definePlugin endpoints.*.roles is a list
+definePlugin endpoints.*.run() (required)
+definePlugin endpoints.*.run().body
+definePlugin endpoints.*.run().body is a list
+definePlugin endpoints.*.run().body is a text
+definePlugin endpoints.*.run().headers
+definePlugin endpoints.*.run().status (required)
+definePlugin endpoints.*.run().status is a number
+definePlugin endpoints.*.run(request).body
+definePlugin endpoints.*.run(request).body is a text
+definePlugin endpoints.*.run(request).headers
+definePlugin endpoints.*.run(request).method
+definePlugin endpoints.*.run(request).method is a text
+definePlugin endpoints.*.run(request).path
+definePlugin endpoints.*.run(request).path is a text
+definePlugin endpoints.*.run(request).query
+definePlugin endpoints.*.secret
+definePlugin endpoints.*.secret is a text
+definePlugin jobs.*.about (required)
+definePlugin jobs.*.about is a text
+definePlugin jobs.*.at
+definePlugin jobs.*.at is a text
+definePlugin jobs.*.every (required)
+definePlugin jobs.*.every is a text
+definePlugin jobs.*.run() (required)
+definePlugin on.*(event).at
+definePlugin on.*(event).at is a text
+definePlugin on.*(event).attempt
+definePlugin on.*(event).attempt is a number
+definePlugin on.*(event).data
+definePlugin on.*(event).id
+definePlugin on.*(event).id is a text
+definePlugin on.*(event).kind
+definePlugin on.*(event).kind is a text
+definePlugin on.*(event).plugin
+definePlugin on.*(event).plugin = null
+definePlugin on.*(event).plugin is a text
+definePlugin on.*(event).project
+definePlugin on.*(event).project = null
+definePlugin on.*(event).project is an object
+definePlugin on.*(event).project.id
+definePlugin on.*(event).project.id is a text
+definePlugin on.*(event).project.key
+definePlugin on.*(event).project.key is a text
+definePlugin on.*(event).source
+definePlugin on.*(event).source = "console"
+definePlugin on.*(event).source = "plugin"
+definePlugin queries.*.about (required)
+definePlugin queries.*.about is a text
+definePlugin queries.*.args
+definePlugin queries.*.args.*.about
+definePlugin queries.*.args.*.about is a text
+definePlugin queries.*.args.*.anyone
+definePlugin queries.*.args.*.anyone is true or false
+definePlugin queries.*.args.*.collection
+definePlugin queries.*.args.*.collection is a text
+definePlugin queries.*.args.*.integer
+definePlugin queries.*.args.*.integer is true or false
+definePlugin queries.*.args.*.max
+definePlugin queries.*.args.*.max is a number
+definePlugin queries.*.args.*.min
+definePlugin queries.*.args.*.min is a number
+definePlugin queries.*.args.*.of
+definePlugin queries.*.args.*.of is an object
+definePlugin queries.*.args.*.optional (required)
+definePlugin queries.*.args.*.optional is true or false
+definePlugin queries.*.args.*.options
+definePlugin queries.*.args.*.options is a list
+definePlugin queries.*.args.*.positional (required)
+definePlugin queries.*.args.*.positional is true or false
+definePlugin queries.*.args.*.secret
+definePlugin queries.*.args.*.secret is true or false
+definePlugin queries.*.args.*.type (required)
+definePlugin queries.*.roles
+definePlugin queries.*.roles is a list
+definePlugin queries.*.run() (required)
+definePlugin queries.*.run().file
+definePlugin queries.*.run().file is an object
+definePlugin queries.*.run().file.bytes (required)
+definePlugin queries.*.run().file.name (required)
+definePlugin queries.*.run().file.name is a text
+definePlugin queries.*.run().file.type (required)
+definePlugin queries.*.run().file.type is a text
+definePlugin upgrades[].about (required)
+definePlugin upgrades[].about is a text
+definePlugin upgrades[].run() (required)
+definePlugin upgrades[].to (required)
+definePlugin upgrades[].to is a number
 
 ctx.caller
 ctx.console
@@ -423,16 +708,149 @@ ctx.sql.transaction()
 
 bridge version 1
 bridge method command
+bridge method command params
+bridge method command params.name (required)
+bridge method command params.args
 bridge method files.get
+bridge method files.get params
+bridge method files.get params.id (required)
+bridge method files.get answers name
+bridge method files.get answers type
+bridge method files.get answers bytes
 bridge method files.put
+bridge method files.put params
+bridge method files.put params.name (required)
+bridge method files.put params.type (required)
+bridge method files.put params.bytes (required)
+bridge method files.put answers handle
 bridge method people.picture
+bridge method people.picture params
+bridge method people.picture params.id (required)
+bridge method people.picture answers type
+bridge method people.picture answers bytes
+bridge method people.picture answers kind
 bridge method query
+bridge method query params
+bridge method query params.name (required)
+bridge method query params.args
 bridge method records.get
+bridge method records.get params
+bridge method records.get params.collection (required)
+bridge method records.get params.id (required)
+bridge method records.get params.version
 bridge method records.list
+bridge method records.list params
+bridge method records.list params.collection (required)
+bridge method records.list params.where
+bridge method records.list params.order
+bridge method records.list params.limit
+bridge method records.list params.after
+bridge method records.list params.q
+bridge method records.list params.project
 bridge method records.versions
+bridge method records.versions params
+bridge method records.versions params.collection (required)
+bridge method records.versions params.id (required)
 bridge event command
 bridge event plugin
 bridge event records
+bridge to page ready
+bridge to page unavailable
+bridge to page call
+bridge to page call.id (required)
+bridge to page call.id is a text
+bridge to page call.method (required)
+bridge to page call.params (required)
+bridge to page navigate
+bridge to page navigate.path (required)
+bridge to page navigate.path is a text
+bridge to page resize
+bridge to page resize.height (required)
+bridge to page resize.height is a number
+bridge to page title
+bridge to page title.text (required)
+bridge to page title.text is a text
+bridge to page download
+bridge to page download.id (required)
+bridge to page download.id is a text
+bridge to page subscribe
+bridge to page subscribe.kinds (required)
+bridge to page subscribe.kinds is a list
+bridge to frame init
+bridge to frame init.language
+bridge to frame init.language is a text
+bridge to frame init.page (may be left out)
+bridge to frame init.page is a text
+bridge to frame init.path
+bridge to frame init.path is a text
+bridge to frame init.person
+bridge to frame init.person is an object
+bridge to frame init.person.admin
+bridge to frame init.person.admin is true or false
+bridge to frame init.person.id
+bridge to frame init.person.id is a text
+bridge to frame init.person.language
+bridge to frame init.person.language is a text
+bridge to frame init.person.login
+bridge to frame init.person.login is a text
+bridge to frame init.person.name
+bridge to frame init.person.name = null
+bridge to frame init.person.name is a text
+bridge to frame init.plugin
+bridge to frame init.plugin is an object
+bridge to frame init.plugin.key
+bridge to frame init.plugin.key is a text
+bridge to frame init.plugin.version
+bridge to frame init.plugin.version is a text
+bridge to frame init.project
+bridge to frame init.project = null
+bridge to frame init.project is an object
+bridge to frame init.project.key
+bridge to frame init.project.key is a text
+bridge to frame init.project.name
+bridge to frame init.project.name is a text
+bridge to frame init.roles
+bridge to frame init.roles is a list
+bridge to frame init.size (may be left out)
+bridge to frame init.theme
+bridge to frame init.widget (may be left out)
+bridge to frame init.widget is a text
+bridge to frame init.workspace
+bridge to frame init.workspace is an object
+bridge to frame init.workspace.firstDay
+bridge to frame init.workspace.firstDay is a number
+bridge to frame init.workspace.language
+bridge to frame init.workspace.language is a text
+bridge to frame init.workspace.languages
+bridge to frame init.workspace.languages is a list
+bridge to frame init.workspace.name
+bridge to frame init.workspace.name is a text
+bridge to frame init.workspace.timeZone
+bridge to frame init.workspace.timeZone is a text
+bridge to frame init.workspace.weekStart
+bridge to frame result
+bridge to frame result.error (may be left out)
+bridge to frame result.error is an object
+bridge to frame result.error.code
+bridge to frame result.error.code is a text
+bridge to frame result.error.data (may be left out)
+bridge to frame result.error.message
+bridge to frame result.error.message is a text
+bridge to frame result.id
+bridge to frame result.id is a text
+bridge to frame result.ok
+bridge to frame result.ok is true or false
+bridge to frame result.value (may be left out)
+bridge to frame event
+bridge to frame event.data
+bridge to frame event.kind
+bridge to frame theme
+bridge to frame theme.theme
+bridge to frame path
+bridge to frame path.path
+bridge to frame path.path is a text
+bridge to frame size
+bridge to frame size.size
 
 refusal plugin.conflict 409
 refusal plugin.disabled 409

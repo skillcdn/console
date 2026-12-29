@@ -6,6 +6,7 @@
 # package ships, by their names.
 
 setting cloud
+setting cloud is an object
 setting cloud.environment
 setting cloud.repository
 setting cloud.session
@@ -14,54 +15,81 @@ setting conversation = "continuous"
 setting conversation = "daily"
 setting conversation = "weekly"
 setting driver
+setting driver is a text
 setting driver matches ^[a-z][a-z0-9-]{0,39}$
 setting gather
+setting gather is an object
 setting gather.every
 setting gather.every at least 15
 setting gather.every at most 1440
+setting gather.every is a whole number
 setting gather.outsiders
+setting gather.outsiders is an object
 setting gather.outsiders.day
 setting gather.outsiders.day at least 0
 setting gather.outsiders.day at most 10000
+setting gather.outsiders.day is a whole number
 setting gather.outsiders.every
 setting gather.outsiders.every at least 15
 setting gather.outsiders.every at most 1440
+setting gather.outsiders.every is a whole number
 setting gather.outsiders.hour
 setting gather.outsiders.hour at least 0
 setting gather.outsiders.hour at most 600
+setting gather.outsiders.hour is a whole number
 setting runs
 setting runs = "hosted"
 setting runs = "machine"
 setting secrets
+setting secrets is an object
 setting secrets.env
+setting secrets.env is a map
+setting secrets.env.* is a text
 setting secrets.env.<name> matches ^[A-Za-z_][A-Za-z0-9_]{0,127}$
 setting secrets.files
+setting secrets.files is a map
+setting secrets.files.* is a text
 setting secrets.files.<name> at least 1 characters
 setting secrets.files.<name> at most 200 characters
 setting secrets.files.<name> matches ^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$
 setting status
 setting status = false
+setting status is an object
 setting status.after
 setting status.after at least 5
 setting status.after at most 600
+setting status.after is a whole number
 setting status.limited
+setting status.limited is an object
 setting status.limited.back
+setting status.limited.back is a text
 setting status.limited.emoji
+setting status.limited.emoji is a text
 setting status.limited.emoji matches ^:[a-z0-9_+-]{1,64}:$
 setting status.limited.text
+setting status.limited.text is a text
 setting status.thinking
+setting status.thinking is an object
 setting status.thinking.emoji
+setting status.thinking.emoji is a text
 setting status.thinking.emoji matches ^:[a-z0-9_+-]{1,64}:$
 setting status.thinking.text
+setting status.thinking.text is a text
 setting status.working
+setting status.working is an object
 setting status.working.emoji
+setting status.working.emoji is a text
 setting status.working.emoji matches ^:[a-z0-9_+-]{1,64}:$
 setting status.working.text
+setting status.working.text is a text
 setting wake
 setting wake at most 10 entries
+setting wake is a list
+setting wake[] is a text
 setting wake[] matches ^[a-z][a-z0-9-]{0,39}$
 
 runner.json autosave
+runner.json autosave is true or false
 runner.json autosave left out = true
 runner.json browser
 runner.json browser = "chrome"
@@ -71,8 +99,11 @@ runner.json browser = "window"
 runner.json browser left out = "headless"
 runner.json channels
 runner.json channels at most 50 entries
+runner.json channels is a list
+runner.json channels[] is a text
 runner.json channels[] matches ^[A-Z0-9]{2,24}$
 runner.json cloud
+runner.json cloud is an object
 runner.json cloud.environment
 runner.json cloud.repository
 runner.json cloud.session
@@ -82,38 +113,53 @@ runner.json conversation = "daily"
 runner.json conversation = "weekly"
 runner.json conversation left out = "continuous"
 runner.json driver
+runner.json driver is a text
 runner.json driver left out = "claude"
 runner.json driver matches ^[a-z][a-z0-9-]{0,39}$
 runner.json gather
+runner.json gather is an object
 runner.json gather.every
 runner.json gather.every at least 15
 runner.json gather.every at most 1440
+runner.json gather.every is a whole number
 runner.json gather.outsiders
+runner.json gather.outsiders is an object
 runner.json gather.outsiders.day
 runner.json gather.outsiders.day at least 0
 runner.json gather.outsiders.day at most 10000
+runner.json gather.outsiders.day is a whole number
 runner.json gather.outsiders.every
 runner.json gather.outsiders.every at least 15
 runner.json gather.outsiders.every at most 1440
+runner.json gather.outsiders.every is a whole number
 runner.json gather.outsiders.hour
 runner.json gather.outsiders.hour at least 0
 runner.json gather.outsiders.hour at most 600
+runner.json gather.outsiders.hour is a whole number
 runner.json jobs
 runner.json jobs at most 10 entries
+runner.json jobs is a list
+runner.json jobs[] is an object
 runner.json jobs[].again
 runner.json jobs[].again at least 15
 runner.json jobs[].again at most 10080
+runner.json jobs[].again is a whole number
 runner.json jobs[].every (required)
 runner.json jobs[].every at least 1
 runner.json jobs[].every at most 1440
+runner.json jobs[].every is a whole number
 runner.json jobs[].name (required)
+runner.json jobs[].name is a text
 runner.json jobs[].name matches ^[a-z0-9][a-z0-9-]{0,31}$
 runner.json jobs[].run (required)
 runner.json jobs[].run at least 1 entries
 runner.json jobs[].run at most 40 entries
+runner.json jobs[].run is a list
+runner.json jobs[].run[] is a text
 runner.json jobs[].timeout
 runner.json jobs[].timeout at least 1
 runner.json jobs[].timeout at most 600
+runner.json jobs[].timeout is a whole number
 runner.json jobs[].timeout left out = 60
 runner.json jobs[].wake
 runner.json jobs[].wake = "either"
@@ -121,46 +167,70 @@ runner.json jobs[].wake = "failure"
 runner.json jobs[].wake = "output"
 runner.json jobs[].wake left out = "failure"
 runner.json permissions
+runner.json permissions is a text
 runner.json permissions matches ^[A-Za-z][A-Za-z0-9-]{0,39}$
 runner.json product
+runner.json product is an object
 runner.json product.args
 runner.json product.args at most 40 entries
+runner.json product.args is a list
 runner.json product.args left out = []
 runner.json product.args[] at most 400 characters
+runner.json product.args[] is a text
 runner.json product.command (required)
 runner.json product.command at least 1 characters
 runner.json product.command at most 400 characters
+runner.json product.command is a text
 runner.json secrets
+runner.json secrets is an object
 runner.json secrets left out = {"env":{},"files":{}}
 runner.json secrets.env
+runner.json secrets.env is a map
 runner.json secrets.env left out = {}
+runner.json secrets.env.* is a text
 runner.json secrets.env.<name> matches ^[A-Za-z_][A-Za-z0-9_]{0,127}$
 runner.json secrets.files
+runner.json secrets.files is a map
 runner.json secrets.files left out = {}
+runner.json secrets.files.* is a text
 runner.json secrets.files.<name> at least 1 characters
 runner.json secrets.files.<name> at most 200 characters
 runner.json secrets.files.<name> matches ^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$
 runner.json status
 runner.json status = false
+runner.json status is an object
 runner.json status.after
 runner.json status.after at least 5
 runner.json status.after at most 600
+runner.json status.after is a whole number
 runner.json status.limited
+runner.json status.limited is an object
 runner.json status.limited.back
+runner.json status.limited.back is a text
 runner.json status.limited.emoji
+runner.json status.limited.emoji is a text
 runner.json status.limited.emoji matches ^:[a-z0-9_+-]{1,64}:$
 runner.json status.limited.text
+runner.json status.limited.text is a text
 runner.json status.thinking
+runner.json status.thinking is an object
 runner.json status.thinking.emoji
+runner.json status.thinking.emoji is a text
 runner.json status.thinking.emoji matches ^:[a-z0-9_+-]{1,64}:$
 runner.json status.thinking.text
+runner.json status.thinking.text is a text
 runner.json status.working
+runner.json status.working is an object
 runner.json status.working.emoji
+runner.json status.working.emoji is a text
 runner.json status.working.emoji matches ^:[a-z0-9_+-]{1,64}:$
 runner.json status.working.text
+runner.json status.working.text is a text
 runner.json wake
 runner.json wake at most 10 entries
+runner.json wake is a list
 runner.json wake left out = ["console"]
+runner.json wake[] is a text
 runner.json wake[] matches ^[a-z][a-z0-9-]{0,39}$
 
 # What a key under cloud takes is the two drivers' below, and stands outside the promise.
