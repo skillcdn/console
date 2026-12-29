@@ -552,6 +552,34 @@ describe("the worker's starts, over many workspaces", { timeout: WORKING_MS }, (
     await vi.waitFor(async () => expect(await sessions()).toEqual([]), within);
   });
 
+  it("does not pass over a quiet workspace that woke while the pass had others before it", async () => {
+    const quiet = await invent(["q1", "q2", "q3", "q4", "q5", "q6"], "never");
+    // The passes follow one another, so that the second says that the first one is over.
+    const { worker, jobs } = await begun(
+      async () => {
+        const jobs = standIn();
+        jobs.hold();
+        return { jobs, worker: await working({ build: jobs.build, quietPassEveryMs: 100 }) };
+      },
+      (one) => expect(one.jobs.begun).toHaveLength(4),
+    );
+    const [woken, still] = quiet.filter((row) => !jobs.begun.includes(row.slug));
+    if (woken === undefined || still === undefined) {
+      throw new Error("two quiet workspaces were to wait their turn");
+    }
+    // It has its jobs at once, which are being built, before its turn in the pass has come.
+    await listening();
+    await wake(woken.slug);
+    await vi.waitFor(() => expect(jobs.begun).toContain(woken.slug), within);
+    jobs.release();
+    const times = (slug: string): number => jobs.begun.filter((name) => name === slug).length;
+    await vi.waitFor(() => expect(times(still.slug)).toBeGreaterThanOrEqual(2), within);
+    // Its turn came and went: no other set of its jobs was built beside those that run.
+    expect(times(woken.slug)).toBe(1);
+    expect(jobs.closed()).not.toContain(woken.slug);
+    expect(worker.awake()).toEqual([woken.id]);
+  });
+
   it("runs the jobs of as many workspaces as a process keeps, passes over the others in use, and hands on a place given up", async () => {
     const rows = await invent(["w1", "w2", "w3", "w4"], "now");
     const registry = await registryOpened();
@@ -701,5 +729,29 @@ describe("the worker's starts, over many workspaces", { timeout: WORKING_MS }, (
     await vi.waitFor(() => expect(asked).toBeGreaterThan(after + 20), within);
     expect(tries()).toBe(2);
     expect(worker.awake()).toHaveLength(1);
+  });
+
+  it("tries one whose jobs could not be started again as soon as its row changed, whatever is left of that while", async () => {
+    const [row] = await invent(["broken"], "now");
+    if (row === undefined) {
+      throw new Error("the workspace is not there");
+    }
+    const { worker, jobs } = await begun(
+      async () => {
+        const jobs = standIn(["broken"]);
+        return { jobs, worker: await working({ build: jobs.build, tryAgainAfterMs: NEVER_MS }) };
+      },
+      (one) => expect(one.jobs.begun).toEqual(["broken"]),
+    );
+    await listening();
+    expect(worker.awake()).toEqual([]);
+    // Mended, by whoever keeps it. A try the server was late for fails too, and is made again as
+    // the row changes again.
+    await superuser.query("update workspaces set name = 'mended' where id = $1", [row.id]);
+    await vi.waitFor(async () => {
+      await wake(row.slug);
+      await vi.waitFor(() => expect(worker.awake()).toEqual([row.id]), soon);
+    }, within);
+    expect(new Set(jobs.begun)).toEqual(new Set(["broken", "mended"]));
   });
 });
