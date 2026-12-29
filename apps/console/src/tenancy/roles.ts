@@ -10,6 +10,7 @@ import type { Logger } from "../logger.js";
 import type { AdminAnswer } from "../roles/admin.js";
 import { runVerify } from "../roles/verify.js";
 import { migrateStep, type Role } from "../roles.js";
+import type { Signalled } from "../stop.js";
 import { APP_NAME } from "../version.js";
 import { runWorkspaceAdmin, workspaceFlag } from "./admin.js";
 import { controlClosed, superuserRefusal } from "./provision.js";
@@ -166,7 +167,7 @@ export async function runWorkspacesRole(
   role: Role,
   args: readonly string[],
   /** What the entry point heard of a stop signal (stop.ts), for a role that runs until then. */
-  stopped?: Promise<string>,
+  stopped?: Promise<Signalled>,
 ): Promise<WorkspacesRoleAnswer> {
   if (role === "migrate") {
     const flag = workspaceFlag(args);

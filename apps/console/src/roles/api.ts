@@ -64,7 +64,7 @@ import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
 import type { PreviewThread } from "../previews/thread.js";
 import { type QuotasSaid, quotasOf } from "../quotas.js";
 import { organizationPackOf, Skills, type SkillsConfig } from "../skills.js";
-import { type Stop, shutdownSignal, untilStopped, withinGrace } from "../stop.js";
+import { type Signalled, type Stop, shutdownSignal, untilStopped, withinGrace } from "../stop.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 import {
   type MemberReadingJobs,
@@ -880,7 +880,7 @@ export async function checkSkillsDirectory(
 export function runApi(
   config: Config,
   logger: Logger,
-  stopped: Promise<string> = shutdownSignal(),
+  stopped: Promise<Signalled> = shutdownSignal(),
 ): Promise<void> {
   return withinGrace({ stopped, graceMs: config.http.shutdownGraceMs, logger }, (stop) =>
     serveUntil(stop, config, logger),

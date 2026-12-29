@@ -14,7 +14,7 @@ import { OperatorSessions } from "../operator/sessions.js";
 import { PREVIEW_WORKER } from "../previews/previews.js";
 import { PreviewThread } from "../previews/thread.js";
 import { checkSkillsDirectory, webRootOf } from "../roles/api.js";
-import { type Stop, shutdownSignal, untilStopped, withinGrace } from "../stop.js";
+import { type Signalled, type Stop, shutdownSignal, untilStopped, withinGrace } from "../stop.js";
 import { APP_NAME } from "../version.js";
 import { createFigures } from "./figures.js";
 import { createFront } from "./front.js";
@@ -48,7 +48,7 @@ export interface WorkspacesApiOptions {
   /** The identity providers the front door asks, in place of the ones the configuration names. For tests. */
   readonly providers?: FrontDoorOptions["providers"];
   /** Resolves with what ends the process: what the entry point heard of a stop signal, or a test's own word. Listened for here where left out. */
-  readonly until?: Promise<string> | undefined;
+  readonly until?: Promise<Signalled> | undefined;
   /** Told the port once the server listens. For tests. */
   readonly onListening?: ((port: number) => void) | undefined;
   /** The registry's and the units' own times, which a test shortens. */

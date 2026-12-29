@@ -7,6 +7,12 @@ export interface SignalSource {
   once(signal: "SIGTERM" | "SIGINT", listener: () => void): unknown;
 }
 
+/** What stops a role: the signal, and when it came, on the clock of `performance.now()`. */
+export interface Signalled {
+  readonly signal: string;
+  readonly at: number;
+}
+
 /**
  * Resolves on the first of the signals a platform stops a container with. The entry point asks
  * for it before any other module is loaded, and hands it to the role: the first process of a
@@ -15,10 +21,11 @@ export interface SignalSource {
  * console, so that asking costs no time. Being listened for holds nothing: a role that could not
  * start ends as before.
  */
-export function shutdownSignal(source: SignalSource = process): Promise<string> {
+export function shutdownSignal(source: SignalSource = process): Promise<Signalled> {
   return new Promise((resolve) => {
-    source.once("SIGTERM", () => resolve("SIGTERM"));
-    source.once("SIGINT", () => resolve("SIGINT"));
+    for (const signal of ["SIGTERM", "SIGINT"] as const) {
+      source.once(signal, () => resolve({ signal, at: performance.now() }));
+    }
   });
 }
 
@@ -62,7 +69,9 @@ const LEFT_MS = 250;
 /**
  * Runs a role that ends with a signal, and holds its end to the grace the operator set
  * (`SHUTDOWN_GRACE_SECONDS`), whatever it is at then: a start, requests, a pass of its jobs. The
- * one place that rule is in, for the `api` and the `worker`, over one database or several.
+ * grace counts from the signal, as the platform's own bound does, and not from where the role
+ * comes to hear of it: loading it takes seconds of a busy machine. The one place that rule is in,
+ * for the `api` and the `worker`, over one database or several.
  * What a role was cut off from is the next process's work, as after any end it did not choose: so
  * one that fails because it was cut off has stopped, and has not failed.
  */
@@ -72,7 +81,7 @@ export async function withinGrace(
     graceMs,
     logger,
   }: {
-    readonly stopped: Promise<string>;
+    readonly stopped: Promise<Signalled>;
     readonly graceMs: number;
     readonly logger: Pick<Logger, "warn">;
   },
@@ -85,19 +94,19 @@ export async function withinGrace(
   let ended = false;
   let failure: { readonly why: unknown } | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const end = (): void => {
+  const end = (from: number): void => {
     if (!ended && !asked.signal.aborted) {
       asked.abort();
-      timer = setTimeout(() => over.abort(), graceMs);
+      timer = setTimeout(() => over.abort(), Math.max(0, from + graceMs - performance.now()));
     }
   };
-  const told = stopped.then((signal) => {
-    end();
+  const told = stopped.then(({ signal, at }) => {
+    end(at);
     return signal;
   });
   const failed = (why: unknown): void => {
     failure ??= { why };
-    end();
+    end(performance.now());
   };
   const cutOff = new Promise<void>((resolve, reject) => {
     over.signal.addEventListener(

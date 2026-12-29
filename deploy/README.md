@@ -992,6 +992,7 @@ Why one does not run is on its page, and in the log where it is the operator's t
 - `GET /healthz` is liveness.
   `GET /readyz` is readiness: the database reachable, the schema at least at the version this build ships, the workspace found, and not shutting down.
 - `SIGTERM` or `SIGINT`: readiness fails, the listener stops accepting, requests in flight finish, idle connections close, and the process exits within `SHUTDOWN_GRACE_SECONDS`; what is still open then is cut off, and the process has ended less than a second later.
+  The grace counts from the signal, for a process that was still starting too.
   A `worker`, or an `api` that does its work, begins no other sweep, over one database or over many: it ends the one each job is in, and what is left is the next process's.
   What is cut off is every connection, a sweep's to its database too, one that is silent among them: the session there is ended with it, so that a statement that waits for a lock, a long migration's say, is not left waiting, and a transaction under way is undone.
   That is said by the warning `grace period over: what is still under way is cut off`, and the process ends with `0` all the same.

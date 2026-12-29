@@ -11,7 +11,7 @@ import type { Clock } from "../ports/clock.js";
 import { PREVIEW_WORKER } from "../previews/previews.js";
 import { PreviewThread } from "../previews/thread.js";
 import { buildWorkerUnit, passPlugins, type WorkerUnit } from "../roles/worker.js";
-import { type Stop, shutdownSignal, untilStopped, withinGrace } from "../stop.js";
+import { type Signalled, type Stop, shutdownSignal, untilStopped, withinGrace } from "../stop.js";
 import { APP_NAME } from "../version.js";
 import { openWorkspacesPlugins, type WorkspacesPlugins } from "./plugins.js";
 import { openRegistry, type WorkspaceRegistry } from "./registry.js";
@@ -606,7 +606,7 @@ export async function startWorkspacesWorker(
 export function runWorkspacesWorker(
   config: WorkspacesConfig,
   logger: Logger,
-  stopped: Promise<string> = shutdownSignal(),
+  stopped: Promise<Signalled> = shutdownSignal(),
 ): Promise<void> {
   // `stopped` is what the entry point listened for before this module was loaded, as for the
   // role over one database (stop.ts): a signal that comes while it starts is kept, and the wait

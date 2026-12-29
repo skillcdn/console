@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import process from "node:process";
 import { pino } from "pino";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +7,7 @@ import {
   WORKSPACE_AWAKE_CHANNEL,
   type WorkspaceRow,
 } from "../db/control/workspaces.js";
+import { shutdownSignal } from "../stop.js";
 import { atWorkspace } from "../testing/workspace-jobs.js";
 import { workspacesOf } from "../testing/workspaces.js";
 import { runWorkspacesRole } from "./roles.js";
@@ -201,16 +203,14 @@ describe("the runner role over the workspaces of a deployment", () => {
   });
 
   it("is what the image runs for a deployment of workspaces, until it is asked to stop", async () => {
-    let ask = (_signal: string): void => undefined;
-    const stopped = new Promise<string>((resolve) => {
-      ask = resolve;
-    });
+    const signals = new EventEmitter();
+    const stopped = shutdownSignal(signals);
     // Where accounts are looked after the role takes its word back as it ends; in a quiet workspace,
     // whose database is closed by then, that stands until its time is over.
     await registry("update workspaces set last_active_at = now() where slug = 'acme'");
     const over = runWorkspacesRole(deployment.config, logger, "runner", [], stopped);
     await vi.waitFor(async () => expect(await up(acme)).toBe(true), within);
-    ask("SIGTERM");
+    signals.emit("SIGTERM");
     await over;
     expect(await up(acme)).toBe(false);
   });

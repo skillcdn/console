@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,6 +22,7 @@ import { tablesHeld } from "../testing/workspace-jobs.js";
 import { type ApiUnit, buildApiUnit, runApi } from "./api.js";
 import { buildWorkerUnit, runWorker, type WorkerUnit } from "./worker.js";
 
+import { shutdownSignal } from "../stop.js";
 // Two units in one process (ADR-0360), each over a database of its own: what the `api` and the
 // `worker` roles build for a workspace, built twice, both used, and one closed while the other
 // serves. A unit holds nothing in a module's scope, and its end leaves no connection at its
@@ -393,14 +395,15 @@ describe("a role that is told to stop", () => {
   const endWhileHeld = async (
     testDatabase: TestDatabase,
     role: string,
-    run: (logger: ReturnType<typeof kept>["logger"], stopped: Promise<string>) => Promise<void>,
+    run: (
+      logger: ReturnType<typeof kept>["logger"],
+      stopped: ReturnType<typeof shutdownSignal>,
+    ) => Promise<void>,
     ask: () => void = () => {},
   ): Promise<{ readonly tookMs: number; readonly said: readonly string[] }> => {
     const { logger, said } = kept();
-    let end = (_signal: string): void => {};
-    const stopped = new Promise<string>((resolve) => {
-      end = resolve;
-    });
+    const signals = new EventEmitter();
+    const stopped = shutdownSignal(signals);
     let letGo: (() => Promise<void>) | undefined;
     let ran: Promise<void> | undefined;
     try {
@@ -414,11 +417,11 @@ describe("a role that is told to stop", () => {
         { timeout: 60_000, interval: 50 },
       );
       const from = performance.now();
-      end("SIGTERM");
+      signals.emit("SIGTERM");
       await ran;
       return { tookMs: performance.now() - from, said };
     } finally {
-      end("SIGTERM");
+      signals.emit("SIGTERM");
       await letGo?.();
       await ran;
     }
@@ -476,7 +479,7 @@ describe("a role that is told to stop", () => {
     await runWorker(
       loadConfig({ DATABASE_URL: acme.connectionString, WORKSPACE_NAME: "Acme" }),
       logger,
-      Promise.resolve("SIGTERM"),
+      Promise.resolve({ signal: "SIGTERM", at: performance.now() }),
     );
     expect(said.slice(-2)).toEqual(["shutting down", "shutdown complete"]);
     await vi.waitFor(async () => expect(await sessionsAt(acme)).toEqual([]), 10_000);
@@ -492,7 +495,7 @@ describe("a role that is told to stop", () => {
         PORT: String(await freePort()),
       }),
       logger,
-      Promise.resolve("SIGINT"),
+      Promise.resolve({ signal: "SIGINT", at: performance.now() }),
     );
     expect(said).toContain("api listening");
     expect(said.slice(-2)).toEqual(["shutting down", "shutdown complete"]);
@@ -521,7 +524,7 @@ describe("a role that is told to stop", () => {
           }),
           logger,
           // Nobody stops it: it ends by itself.
-          new Promise<string>(() => {}),
+          shutdownSignal(new EventEmitter()),
         ),
       ).rejects.toMatchObject({ code: "EADDRINUSE" });
       expect(said).not.toContain("api listening");

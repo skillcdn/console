@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { EventEmitter } from "node:events";
 import process from "node:process";
 import { Client } from "pg";
 import { pino } from "pino";
@@ -8,6 +9,7 @@ import { roleOf } from "../db/queries/hosting.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
 import type { HostedOverrides } from "../hosting/host.js";
+import { shutdownSignal } from "../stop.js";
 import { runRunner } from "./runner.js";
 
 // The `runner` role of a console with one workspace (ADR-0380), as the image runs it: over a
@@ -56,11 +58,8 @@ const BEGUN = "runner running: the accounts at the console";
 
 /** One process of the role, stopped at the test's end where the test does not stop it. */
 function begin(over: Config = config, overrides: HostedOverrides = {}) {
-  let ask = (_signal: string): void => undefined;
-  const stopped = new Promise<string>((resolve) => {
-    ask = resolve;
-  });
-  const ended = runRunner(over, logger, stopped, {
+  const signals = new EventEmitter();
+  const ended = runRunner(over, logger, shutdownSignal(signals), {
     lookEveryMs: 100,
     settleMs: 50,
     startAgainMs: 100,
@@ -69,7 +68,7 @@ function begin(over: Config = config, overrides: HostedOverrides = {}) {
   });
   const one = {
     async stop() {
-      ask("SIGTERM");
+      signals.emit("SIGTERM");
       await ended;
     },
   };

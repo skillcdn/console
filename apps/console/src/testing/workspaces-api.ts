@@ -1,7 +1,9 @@
+import { EventEmitter } from "node:events";
 import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
 import { connect } from "node:net";
 import { pino } from "pino";
 import type { WorkspacesConfig } from "../config/config.js";
+import { shutdownSignal } from "../stop.js";
 import { runWorkspacesApi, type WorkspacesApiOptions } from "../tenancy/serve.js";
 
 // Test support: the `api` role of a deployment that holds several workspaces (ADR-0361), run in
@@ -65,10 +67,8 @@ export async function serveWorkspaces(
     { level: "info" },
     { write: (line: string) => void lines.push(JSON.parse(line) as Record<string, unknown>) },
   );
-  let end: (signal: string) => void = () => undefined;
-  const until = new Promise<string>((resolve) => {
-    end = resolve;
-  });
+  const signals = new EventEmitter();
+  const until = shutdownSignal(signals);
   let ran: Promise<void> | undefined;
   const port = await new Promise<number>((resolve, reject) => {
     ran = runWorkspacesApi(
@@ -165,7 +165,7 @@ export async function serveWorkspaces(
     open,
     raw,
     async stop() {
-      end("SIGTERM");
+      signals.emit("SIGTERM");
       await ran;
     },
   };

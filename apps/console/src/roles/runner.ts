@@ -14,7 +14,7 @@ import {
 } from "../hosting/host.js";
 import { noSignIns } from "../hosting/sign-ins.js";
 import type { Logger } from "../logger.js";
-import { type Stop, shutdownSignal, untilStopped, withinGrace } from "../stop.js";
+import { type Signalled, type Stop, shutdownSignal, untilStopped, withinGrace } from "../stop.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 import { buildApiUnit, workspaceResolver } from "./api.js";
 
@@ -33,7 +33,7 @@ const HOLDS_MS = 90_000;
 export async function runRunner(
   config: Config,
   logger: Logger,
-  stopped: Promise<string> = shutdownSignal(),
+  stopped: Promise<Signalled> = shutdownSignal(),
   overrides: HostedOverrides = {},
 ): Promise<void> {
   if (config.auth === undefined) {

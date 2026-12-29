@@ -70,7 +70,10 @@ async function start(role: string, environment: Record<string, string>) {
   return { child, said: () => said, ended };
 }
 
-describe("a role that is stopped", () => {
+/** Loading the console from its sources takes a minute of a machine that has other work. */
+const LOADING = { timeout: 240_000 };
+
+describe("a role that is stopped", LOADING, () => {
   const ENDS = { code: 0, last: "shutdown complete" };
   it.each([
     { name: "the worker", role: "worker", environment: ONE_CONSOLE, ...ENDS },
@@ -89,6 +92,8 @@ describe("a role that is stopped", () => {
     const { said, ended } = await start(one.role, {
       ...one.environment,
       STOP_WHILE_LOADING: "true",
+      // It counts from the signal, and no loading here uses it up.
+      SHUTDOWN_GRACE_SECONDS: "600",
     });
     expect(await ended, said()).toBe(one.code);
     expect(said()).not.toContain("nobody listened");
@@ -145,7 +150,9 @@ describe("a role that is stopped", () => {
         ended.then(() => "ended" as const),
       ]);
     };
-    await expect.poll(said).toContain("the workspace could not be found at start");
+    await expect
+      .poll(said, { timeout: 120_000 })
+      .toContain("the workspace could not be found at start");
     // Once its first passes are over nothing is open, and one timer is what it stays by.
     await expect
       .poll(async () => {

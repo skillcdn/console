@@ -13,11 +13,11 @@ describe("the signal a role is stopped with", () => {
     const first = shutdownSignal(one);
     one.emit("SIGTERM");
     one.emit("SIGINT");
-    expect(await first).toBe("SIGTERM");
+    expect(await first).toMatchObject({ signal: "SIGTERM" });
     const other = new EventEmitter();
     const second = shutdownSignal(other);
     other.emit("SIGINT");
-    expect(await second).toBe("SIGINT");
+    expect(await second).toMatchObject({ signal: "SIGINT" });
   });
 
   it("holds the process while a role waits for it, and lets go when it came", async () => {
@@ -25,7 +25,7 @@ describe("the signal a role is stopped with", () => {
     // connection open: a worker started before its database ended by itself, with nothing said.
     const source = new EventEmitter();
     const before = holding();
-    const waited = untilStopped(shutdownSignal(source));
+    const waited = untilStopped(shutdownSignal(source).then(({ signal }) => signal));
     expect(holding()).toBe(before + 1);
     source.emit("SIGTERM");
     expect(await waited).toBe("SIGTERM");
@@ -56,10 +56,9 @@ describe("the grace a role ends within", () => {
     vi.useFakeTimers();
     try {
       const warned: string[] = [];
-      let end = (): void => {};
-      const stopped = new Promise<string>((resolve) => {
-        end = () => resolve("SIGTERM");
-      });
+      const source = new EventEmitter();
+      const stopped = shutdownSignal(source);
+      const end = (): void => void source.emit("SIGTERM");
       let stop: Stop | undefined;
       let over = false;
       const ran = withinGrace(
@@ -103,6 +102,34 @@ describe("the grace a role ends within", () => {
         expect(over()).toBe(true);
       },
     ));
+
+  it("counts from the signal, which came while the console still loaded", async () => {
+    // Loading takes seconds of a busy machine: the platform's own bound counts from its signal,
+    // and what the loading took was given to the role once more.
+    vi.useFakeTimers();
+    try {
+      const source = new EventEmitter();
+      const stopped = shutdownSignal(source);
+      source.emit("SIGTERM");
+      await vi.advanceTimersByTimeAsync(GRACE_MS - 5_000);
+      let stop: Stop | undefined;
+      const ran = withinGrace(
+        { stopped, graceMs: GRACE_MS, logger: { warn: () => undefined } as never },
+        (told) => {
+          stop = told;
+          return new Promise<void>(() => {});
+        },
+      );
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect([stop?.asked.aborted, stop?.over.aborted]).toEqual([true, false]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(stop?.over.aborted).toBe(true);
+      await vi.advanceTimersByTimeAsync(1_000);
+      await ran;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("holds nothing back of a role that ended before, and says nothing", () =>
     under(

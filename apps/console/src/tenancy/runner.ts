@@ -26,7 +26,7 @@ import {
 import { noSignIns, type SignIns } from "../hosting/sign-ins.js";
 import type { Logger } from "../logger.js";
 import { workspaceResolver } from "../roles/api.js";
-import { type Stop, shutdownSignal, untilStopped, withinGrace } from "../stop.js";
+import { type Signalled, type Stop, shutdownSignal, untilStopped, withinGrace } from "../stop.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 import { openRegistry, type WorkspaceRegistry } from "./registry.js";
 import { atMost, severalAtATime } from "./several.js";
@@ -87,7 +87,7 @@ const works = (request: Request): boolean =>
 export async function runWorkspacesRunner(
   config: WorkspacesConfig,
   logger: Logger,
-  stopped: Promise<string> = shutdownSignal(),
+  stopped: Promise<Signalled> = shutdownSignal(),
   overrides: WorkspacesRunnerOverrides = {},
 ): Promise<void> {
   if (config.auth === undefined) {

@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import process from "node:process";
 import { REST_ROUTES } from "@skillcdn/console/api";
 import { pino } from "pino";
@@ -6,6 +7,7 @@ import type { WorkspaceRow } from "../db/control/workspaces.js";
 import { PreviewThread } from "../previews/thread.js";
 import { buildApiUnit } from "../roles/api.js";
 import type { buildWorkerUnit } from "../roles/worker.js";
+import { shutdownSignal } from "../stop.js";
 import { atWorkspace, plantedAt, plantFor, tablesHeld } from "../testing/workspace-jobs.js";
 import { workspacesOf } from "../testing/workspaces.js";
 import { type Serving, serveWorkspaces } from "../testing/workspaces-api.js";
@@ -126,17 +128,15 @@ describe("an api that carries the worker's work for the workspaces it serves", (
       return () => serving.stop();
     },
     "a worker": async () => {
-      let end = (_signal: string): void => {};
+      const signals = new EventEmitter();
       const ran = runWorkspacesWorker(
         deployment.configWith({ SHUTDOWN_GRACE_SECONDS: "1" }),
         pino({ level: "silent" }),
-        new Promise<string>((resolve) => {
-          end = resolve;
-        }),
+        shutdownSignal(signals),
       );
       ran.catch(() => undefined);
       return () => {
-        end("SIGTERM");
+        signals.emit("SIGTERM");
         return ran;
       };
     },
