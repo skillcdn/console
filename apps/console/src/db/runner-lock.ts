@@ -7,7 +7,9 @@ import { answeredWithin, sslOf } from "./client.js";
 // database, on a connection of its own: a process that ends, however it ends, gives it up with
 // its connection, and one that waits has it within a second. The holder asks its connection every
 // few seconds whether it is there, since a connection that was dropped on the way says nothing:
-// a holder that is not answered has to take the lock for lost, and lets go of everything.
+// a holder that is not answered has to take the lock for lost, and lets go of everything. This one
+// connection is not handed the end of the process's grace (`stop.ts`): what is cut off then ends
+// in a moment, and the lock goes with the process, so that no other begins before.
 
 /** Arbitrary constant of this lock, beside the migrations' and a workspace's making. */
 const RUNNER_ROLE_LOCK_KEY = 5_434_005;

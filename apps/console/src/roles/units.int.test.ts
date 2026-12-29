@@ -25,6 +25,7 @@ import { shutdownSignal } from "../stop.js";
 import { gatewayOf } from "../testing/gateway.js";
 import { tablesHeld } from "../testing/workspace-jobs.js";
 import { type ApiUnit, buildApiUnit, runApi } from "./api.js";
+import { runRunner } from "./runner.js";
 import { buildWorkerUnit, runWorker, type WorkerUnit } from "./worker.js";
 
 // Two units in one process (ADR-0360), each over a database of its own: what the `api` and the
@@ -505,6 +506,28 @@ describe("a role that is told to stop", () => {
     expect(tookMs).toBeLessThan(WITHIN_MS);
     expect(said).toContain(CUT_OFF);
     await vi.waitFor(async () => expect(await sessionsAt(globex)).toEqual([]), 10_000);
+  });
+
+  it("ends the runner within its grace, whatever its first look at the accounts waits for", async () => {
+    const { tookMs, said } = await endWhileHeld(acme, "console-runner", (logger, stopped) =>
+      runRunner(
+        loadConfig({
+          DATABASE_URL: acme.connectionString,
+          WORKSPACE_NAME: "Acme",
+          PUBLIC_URL: "https://console.example.com",
+          AUTH_SECRET: "a".repeat(32),
+          GITHUB_CLIENT_ID: "client-id-of-the-app",
+          GITHUB_CLIENT_SECRET: "client-secret-of-the-app",
+          ...GRACE,
+        }),
+        logger,
+        stopped,
+      ),
+    );
+    expect(tookMs).toBeLessThan(WITHIN_MS);
+    expect(said).toContain(CUT_OFF);
+    // The lock of the role among them: the next process has it once this one is over.
+    await vi.waitFor(async () => expect(await sessionsAt(acme)).toEqual([]), 10_000);
   });
 
   it("begins no other sweep in an api that does the worker's work, whoever still holds a connection to it", async () => {

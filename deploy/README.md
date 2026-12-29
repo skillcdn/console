@@ -994,9 +994,10 @@ Why one does not run is on its page, and in the log where it is the operator's t
 - `SIGTERM` or `SIGINT`: readiness fails, the listener stops accepting, requests in flight finish, idle connections close, and the process exits within `SHUTDOWN_GRACE_SECONDS`; what is still open then is cut off, and the process has ended less than a second later.
   The grace counts from the signal, for a process that was still starting too.
   A `worker`, or an `api` that does its work, begins no other sweep, over one database or over many: it ends the one each job is in, and what is left is the next process's.
+  A `runner` lets go of the accounts it runs, and has a product's command that is at a call end; the next process goes on with them.
   What is cut off is every connection, a sweep's and a plugin's to the database too, one that is silent among them: the session there is ended with it, so that a statement that waits for a lock, a long migration's say, is not left waiting, and a transaction under way is undone.
   That is said by the warning `grace period over: what is still under way is cut off`, and the process ends with `0` all the same.
-  Both are listened for by an `api` and a `worker` before anything of the console is loaded: a signal that comes while the role still starts ends it once it has started, with `0`.
+  Both are listened for by an `api`, a `worker` and a `runner` before anything of the console is loaded: a signal that comes while the role still starts ends it once it has started, with `0`.
   Before that, while Node.js itself starts, nothing in the image listens: an init process in front of it, `init: true` in the compose file, has a signal of then end the process at once.
   A `worker` started before its database answers stays: it logs `the workspace could not be found at start`, and each of its jobs tries again at its next pass.
 - `migrate` waits while another run holds the migrations' lock, up to five minutes each time it asks: for the console's own, and for the plugins'.
