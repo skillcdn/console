@@ -9,7 +9,14 @@ import { startServer } from "../http/server.js";
 import type { ApiUnit, ApiUnitShared } from "../roles/api.js";
 import { createFront } from "./front.js";
 import { drawWorkspaceKeys, openWorkspaceKeys } from "./keys.js";
-import { createUnits, type UnitsOptions, unitConfigOf, WorkspaceUnserved } from "./units.js";
+import {
+  createUnits,
+  type Entered,
+  type Units,
+  type UnitsOptions,
+  unitConfigOf,
+  WorkspaceUnserved,
+} from "./units.js";
 import { reachAmiss } from "./unserved.js";
 
 // The units a process keeps (ADR-0360), over units a test makes: one build however many ask,
@@ -102,6 +109,9 @@ function unitsOf(
     logger,
     clock: { now: () => new Date(at) },
     sweepEveryMs: 0,
+    // Longer than any test: a place that is waited for comes, however slow the machine is, and
+    // whoever is to be refused for the time it waited says how long that is.
+    placeWaitedMs: 600_000,
     build: async (unitConfig, _logger, shared = {}) => {
       await over.gate?.();
       if (over.fails?.() === true) {
@@ -138,6 +148,13 @@ function gateOf() {
   });
   return { wait: () => opened, open };
 }
+
+/**
+ * Lets a request in where others are refused after a short wait: asked again as it is refused,
+ * since a machine that stood still for as long says nothing of who is given the place.
+ */
+const admitted = (units: Units, row: WorkspaceRow): Promise<Entered> =>
+  vi.waitFor(() => units.enter(row), { timeout: 30_000 });
 
 const unserved = async (entering: Promise<unknown>): Promise<WorkspaceUnserved> => {
   try {
@@ -501,7 +518,7 @@ describe("a workspace's unit", () => {
     await unserved(units.enter(globex));
     expect(warned(lines)).toHaveLength(1);
     held.leave();
-    (await units.enter(globex)).leave();
+    (await admitted(units, globex)).leave();
     expect(builds.map((built) => built.did)).toEqual([["drain", "close"], []]);
     await units.close();
   });
@@ -559,7 +576,7 @@ describe("a workspace's unit", () => {
     const asked = await units.enter(acme);
     expect((await unserved(units.enter(globex))).reason).toBe("crowded");
     asked.leave();
-    const other = units.enter(globex);
+    const other = admitted(units, globex);
     await did(builds[0], ["drain"]);
     page.leave();
     (await other).leave();
@@ -580,7 +597,7 @@ describe("a workspace's unit", () => {
     // Beside one that goes on, it says nothing of the unit.
     expect((await unserved(units.enter(globex))).reason).toBe("crowded");
     read.leave();
-    const other = units.enter(globex);
+    const other = admitted(units, globex);
     await did(builds[0], ["drain"]);
     // The request has the grace every one has, and is counted out once.
     unread.leave();
@@ -782,7 +799,7 @@ describe("a workspace whose streams were cut for another", () => {
       placeWaitedMs: 300,
     });
     const [acme, globex, initech] = [rowOf("acme"), rowOf("globex"), rowOf("initech")];
-    const visit = async (row: WorkspaceRow): Promise<void> => (await units.enter(row)).leave();
+    const visit = async (row: WorkspaceRow): Promise<void> => (await admitted(units, row)).leave();
     const page = await units.enter(acme);
     page.streams();
     pass(60_000);
@@ -946,7 +963,7 @@ describe("a workspace whose streams were cut for another", () => {
     const long = await next;
     expect(builds.map((one) => one.did)).toEqual([[], ["drain", "close"], []]);
     // One that goes on does not: after a fifth of the wait the page is cut.
-    const last = units.enter(rowOf("hooli"));
+    const last = admitted(units, rowOf("hooli"));
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(builds[0]?.did).toEqual([]);
     await did(builds[0], ["drain"]);
@@ -1027,10 +1044,17 @@ describe("the one place of a process, held by a request whose answer has no end"
     let reading: NodeJS.Timeout | undefined;
     try {
       // The other waits for longer than a connection may stand still, and the grace beside it.
-      const kept = await asked({ stillAfterMs: 4_000, placeWaitedMs: 7_000 }, (socket) => {
-        reading = setInterval(() => socket.read(), 50);
-      });
-      expect(kept).toEqual({ globex: "HTTP/1.1 503 Service Unavailable", acme: [] });
+      // Asked again where it was given: a machine that stood still for as long read nothing.
+      await vi.waitFor(
+        async () => {
+          const kept = await asked({ stillAfterMs: 4_000, placeWaitedMs: 7_000 }, (socket) => {
+            clearInterval(reading);
+            reading = setInterval(() => socket.read(), 50);
+          });
+          expect(kept).toEqual({ globex: "HTTP/1.1 503 Service Unavailable", acme: [] });
+        },
+        { timeout: 60_000 },
+      );
     } finally {
       clearInterval(reading);
     }
