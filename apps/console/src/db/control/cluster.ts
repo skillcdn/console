@@ -352,6 +352,41 @@ export async function readLetIn(
   return rows;
 }
 
+/** Sessions of a workspace's role that stand at the door of a database which is not its own. */
+export interface AtAnothersDoor {
+  /** The role, a workspace's own or one made for a part of it. */
+  readonly role: string;
+  /** The databases whose lock they hold or wait for. */
+  readonly databases: readonly string[];
+  /** The sessions' numbers at the server. */
+  readonly pids: readonly number[];
+}
+
+/**
+ * The sessions of the workspaces' roles that hold or wait for the lock on a database, as an
+ * object of the server, that is not their own. Any role may ask for one: it changes a setting
+ * of its own in a database it names, in a transaction it leaves open, or asks for a database
+ * to be dropped, which is refused only once the lock was got. A session that waits for the lock
+ * alone keeps everyone who connects to that database waiting behind it, and no right of the
+ * server's takes that away. Of those that concern this deployment alone, by the names of its
+ * workspaces' databases and its control database: a role of one of them, wherever it stands, or
+ * whoever stands at one of theirs. Another deployment at the same server reads its own.
+ */
+export async function readAtOthersDoors(
+  control: ControlDatabase,
+  server: { readonly database: string },
+  names: readonly string[],
+): Promise<AtAnothersDoor[]> {
+  const { rows } = await controlDrizzleOf(control).execute<{
+    role: string;
+    databases: string[];
+    pids: number[];
+  }>(
+    sql`select a.usename::text as role, array_agg(distinct d.datname::text order by d.datname::text) as databases, array_agg(distinct a.pid order by a.pid) as pids from pg_locks l join pg_stat_activity a on a.pid = l.pid join pg_database d on d.oid = l.objid where l.locktype = 'object' and l.classid = 'pg_database'::regclass and a.usename ~ ${WORKSPACE_ROLE_NAME.source} and d.datname <> left(a.usename::text, 19) and (left(a.usename::text, 19) = any(${namesOf(names)}) or d.datname = any(${namesOf([server.database, ...names])})) group by a.usename order by 1`,
+  );
+  return rows;
+}
+
 /**
  * Takes `CONNECT` on the control database from `PUBLIC`, which only its owner can: a workspace's
  * role, as every role of the server, could otherwise open it. Whether it took is read from

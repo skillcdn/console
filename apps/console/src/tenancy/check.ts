@@ -4,6 +4,7 @@ import type { ControlDatabase } from "../db/control/client.js";
 import {
   type ControlServer,
   mayUsePublicSchema,
+  readAtOthersDoors,
   readControlServer,
   readDatabases,
   readLeftRoles,
@@ -20,6 +21,7 @@ import {
   amissLine,
   controlOpen,
   databaseAmiss,
+  doorAmiss,
   membersAmiss,
   saidNames,
   schemaAmiss,
@@ -228,6 +230,15 @@ export async function checkWorkspaces(
       amissOf(whose, [strayAmiss(stray, "its role", "the control database")]);
     } else {
       amiss.push(amissLine(strayAmiss(stray, who, "the control database")));
+    }
+  }
+  for (const door of await readAtOthersDoors(control, server, names)) {
+    // Whose a role is, its own or one made for a part of it, its name begins with.
+    const whose = rows.find((row) => door.role.startsWith(row.databaseName));
+    if (whose === undefined) {
+      amiss.push(amissLine(doorAmiss(door, false)));
+    } else {
+      amissOf(whose, [doorAmiss(door, true)]);
     }
   }
   // Shut, with nothing behind it: whoever names it can keep it there, and breaks nothing by it.

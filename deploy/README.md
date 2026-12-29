@@ -699,6 +699,16 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   It is copied from `template0`: nothing a user left in `template1` or the maintenance database, which every user of a server may open, comes into it.
   The control database's user owns it, so that a workspace's user lets nobody in, not even at its own.
   A workspace's user makes neither databases nor users; one made by a build before this rule may, and `admin workspace check` names it with the statement that takes that away.
+- **What one server does not keep apart** is who gets in at a database's door, and when.
+  Any user of a PostgreSQL server may hold or ask for the lock on any of its databases, by name: with a setting of its own there, changed in a transaction that is left open, or with a `DROP DATABASE`, which is refused only once it has the lock.
+  While it waits, nobody new connects to that database, be it another workspace's or the control database, and no right the server knows takes that away.
+  Only the console's own processes sign in as a workspace's user, and they do nothing of the kind: it takes a user whose password got out.
+  `admin workspace check` names such a session, with the statements that end it, which the control database's user may run; `ALTER ROLE "<user>" NOLOGIN;` before them keeps it from coming back, and its workspace from being served, until `LOGIN` is given again.
+  Where the database is the control database itself, no `admin workspace` word gets in.
+  Run the same as the control database's user, connected to the server's maintenance database (`postgres`): this says who stands there,
+  `SELECT a.usename, a.pid, d.datname FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid JOIN pg_database d ON d.oid = l.objid WHERE l.locktype = 'object' AND l.classid = 'pg_database'::regclass;`
+  and these end it: `GRANT "<user>" TO CURRENT_USER WITH INHERIT TRUE, SET FALSE;`, `SELECT pg_terminate_backend(<pid>);` for each, and `REVOKE "<user>" FROM CURRENT_USER;`.
+  A workspace that has to be kept from that too is one to run as a console of its own ([moving.md](moving.md)).
 - **The server** is PostgreSQL 18, as one console's is.
   What keeps the workspaces apart asks for 16 or later, and an older server is refused: there, a user that may make roles, as the control database's must, may give itself any role of the server.
   The control database's user may make databases and roles, and needs no more.

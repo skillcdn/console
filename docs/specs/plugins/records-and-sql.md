@@ -91,6 +91,9 @@ What the role can still do beyond its schema, since no right keeps a role that m
 - **Notify a channel the console listens on.**
   A notification there says only that something may be new, and whoever hears it reads from where they stood: one from a plugin costs a read that finds nothing.
 - **Read the catalogue**, which names the console's tables and says how many rows each is thought to hold, and never a row of them; and call a catalogue function that takes an object's number, which holds that object's lock for the length of the call and conflicts with no read or write of the board's.
+- **Keep whoever connects to a database of the server waiting**, the console's own among them.
+  Any role may ask for the lock on a database it names: a setting of its own there, changed in a transaction, holds it, and a statement that would drop the database waits for it, and is refused only once it has it.
+  Nobody new connects to that database while the drop waits, and connections that are open go on: ten seconds each time, which is what a statement outside a transaction has.
 - **Make a temporary table**, which the database lets every role do: it goes when its connection is reset.
 
 None of them reads or changes anything of the console's.

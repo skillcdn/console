@@ -12,6 +12,7 @@ import {
   makeWorkspaceDatabase,
   makeWorkspaceRole,
   readControlServer,
+  readRoles,
   WORKSPACE_DATABASE_NAME,
 } from "../db/control/cluster.js";
 import { holdMakingLock } from "../db/control/making.js";
@@ -1087,6 +1088,73 @@ describe("the operator's words", () => {
     expect(("said" in moved ? moved.said : "").split("\n")).toContain(
       `  ${acmes}: its host is the deployment's own (PUBLIC_URL), where its front door answers`,
     );
+  });
+});
+
+describe("a workspace's role at the door of a database that is not its own", () => {
+  it("is named by the check, and the control database's role ends its sessions with what the line says", {
+    timeout: MAKING_MS,
+  }, async () => {
+    const { config, control } = deployment;
+    const acme = await findWorkspaceRow(control, { slug: "acme" });
+    const globex = await findWorkspaceRow(control, { slug: "globex" });
+    const keys = acme === undefined ? undefined : openWorkspaceKeys(config, acme);
+    if (acme === undefined || globex === undefined || keys === undefined) {
+      throw new Error("the workspaces are not there");
+    }
+    const check = async (): Promise<string[]> => {
+      const answered = await runWorkspaceAdmin(config, ["workspace", "check"], { control });
+      return "said" in answered ? answered.said.split("\n") : [];
+    };
+    const [holds, waits] = [keys.databaseUrl, keys.databaseUrl].map(
+      (connectionString) => new Client({ connectionString }),
+    ) as [Client, Client];
+    for (const session of [holds, waits]) {
+      // Ended by the server while nothing is asked.
+      session.on("error", () => {});
+      await session.connect();
+    }
+    try {
+      // Its own setting, in a database it may not open: allowed, and it holds that one's lock for
+      // as long as the transaction is open. The drop is refused, once it has the lock.
+      await holds.query("begin");
+      await holds.query(
+        `alter role "${acme.databaseName}" in database "${globex.databaseName}" set work_mem = '4MB'`,
+      );
+      const dropping = waits
+        .query(`drop database "${globex.databaseName}"`)
+        .catch((error: { code?: string }) => error.code);
+      const { rows: sessions } = await deployment.admin.query<{ pid: number }>(
+        "select pid from pg_stat_activity where usename = $1 and datname = $1 order by pid",
+        [acme.databaseName],
+      );
+      const role = `"${acme.databaseName}"`;
+      const line = `  acme (${acme.databaseName}): its role ${role} holds or waits for a lock on "${globex.databaseName}", no database of its own, and whoever connects there may wait for as long as it does; mend it, as the control database's role, with: grant ${role} to current_user with inherit true, set false; select pg_terminate_backend(pid) from pg_stat_activity where usename = '${acme.databaseName}' and pid in (${sessions.map(({ pid }) => pid).join(", ")}); revoke ${role} from current_user`;
+      const lines = await check();
+      expect(lines).toContain(line);
+      // Nobody new gets in to the other's database meanwhile, which is said beside it.
+      expect(lines).toContain(
+        `  globex (${globex.databaseName}): its role does not reach its database with what the control database keeps`,
+      );
+      // Another deployment at the same server says nothing of a session that is not at its door.
+      // Asked as of before this file's `now`: its line is not the newest of that one's record.
+      const beside = await runWorkspaceAdmin(weak.config, ["workspace", "check"], {
+        control: weak.control,
+        clock: { now: () => new Date(now.getTime() - 60_000) },
+      });
+      expect("said" in beside ? beside.said : "").toMatch(/^[0-9]+ (?:workspaces?: each|of what)/);
+      expect("said" in beside ? beside.said : "").not.toContain(acme.databaseName);
+      await mendBy(line);
+      expect(await dropping).toBe("57P01");
+      expect((await check())[0]).toMatch(/^[0-9]+ workspaces: each one's database lets in/);
+      // What it lent itself for that, it has given back.
+      expect(
+        (await readRoles(control, [acme.databaseName])).get(acme.databaseName)?.given,
+      ).toHaveLength(1);
+    } finally {
+      await holds.end().catch(() => {});
+      await waits.end().catch(() => {});
+    }
   });
 });
 

@@ -5,6 +5,7 @@ import { createDatabase } from "../db/client.js";
 import { type OperatorAct, recordOperatorAct } from "../db/control/audit.js";
 import type { ControlDatabase } from "../db/control/client.js";
 import {
+  type AtAnothersDoor,
   ClusterRefusal,
   type ControlServer,
   closeControlDatabase,
@@ -308,6 +309,25 @@ export const schemaAmiss = (name: string): Amiss => ({
   by: "the control database's role",
   inside: schemaGiven(name),
 });
+
+/**
+ * That a workspace's sessions stand at the door of a database that is not its own
+ * (`readAtOthersDoors`), and what ends them: the control database's role may end a session of a
+ * role whose rights it holds, and lends itself those for as long as that takes. That is less
+ * than the server's own role for it, `pg_signal_backend`, which only a superuser gives and which
+ * ends every session of the server that is no superuser's. A role that is no workspace's of the
+ * registry (`ours`) is another deployment's, whose rights this one's role cannot lend itself.
+ */
+export const doorAmiss = ({ role, databases, pids }: AtAnothersDoor, ours: boolean): Amiss => {
+  const ended = `select pg_terminate_backend(pid) from pg_stat_activity where usename = '${role}' and pid in (${pids.join(", ")})`;
+  return {
+    said: `${ours ? "its role" : "a role of no workspace of the registry's"} ${quoted(role)} holds or waits for a lock on ${saidNames(databases)}, no database of its own, and whoever connects there may wait for as long as it does`,
+    by: ours ? "the control database's role" : "a superuser",
+    mend: ours
+      ? `grant ${quoted(role)} to current_user with inherit true, set false; ${ended}; revoke ${quoted(role)} from current_user`
+      : ended,
+  };
+};
 
 /**
  * What must hold of a workspace's database, or what does not: it is `owner`'s, the control
