@@ -796,9 +796,11 @@ interface OpenSession {
     readonly noDay?: string;
     /** Whether it carried word that the agent was cut (ADR-0321): owed again where nothing says the product took it. */
     readonly cuts?: boolean;
-    /** The signals it named as ones of which it is not known whether the agent took them, and how many more it counted (ADR-0384): told once the product took it. */
+    /** The signals it named as ones of which it is not known whether the agent took them, and how many more it counted (ADR-0384): told once the product took it, under a desk away once a turn that began with it ended well. */
     readonly unsure?: { readonly ranges: readonly NumberRange[]; readonly more: number };
   }[];
+  /** What a message that the product took said of signals in doubt, until it is told. */
+  doubt?: { readonly ranges: readonly NumberRange[]; readonly more: number } | undefined;
   /** How many messages the product was handed in the session. */
   given: number;
   /**
@@ -3494,9 +3496,11 @@ export function createRunner(options: RunnerOptions): Runner {
     const lasted = lastingOwed();
     // The signals of which it is not known whether the agent took them (ADR-0384), until the
     // product took a message that named them: not again while one that did is handed over
-    // and not taken yet.
+    // and not taken yet, or is what the turn under way began with.
     const doubted =
-      unsure.length === 0 || target.handed.some((message) => message.unsure !== undefined)
+      unsure.length === 0 ||
+      target.doubt !== undefined ||
+      target.handed.some((message) => message.unsure !== undefined)
         ? undefined
         : { ranges: unsure, more: unsureMore };
     // What a turn had begun with and was not done with as it ended (ADR-0384), but for what the
@@ -3796,6 +3800,14 @@ export function createRunner(options: RunnerOptions): Runner {
     await persist();
   };
 
+  /** The agent was told which signals nobody knows it took (ADR-0384): those are named no more. */
+  const doubtTold = (target: OpenSession): void => {
+    const { ranges, more } = target.doubt ?? { ranges: [], more: 0 };
+    target.doubt = undefined;
+    unsure = rangesWithout(unsure, ranges);
+    unsureMore = Math.max(0, unsureMore - more);
+  };
+
   /**
    * The product took a message that carried a word of the runner's own, of a newer command
    * (ADR-0204) or to keep the product current (ADR-0206): it stands in the agent's
@@ -3803,7 +3815,10 @@ export function createRunner(options: RunnerOptions): Runner {
    * never took, one it did not start with or a usage limit refused, leaves the word owed, and
    * the next message carries it.
    */
-  const wordsTold = async (message: OpenSession["handed"][number]): Promise<void> => {
+  const wordsTold = async (
+    target: OpenSession,
+    message: OpenSession["handed"][number],
+  ): Promise<void> => {
     if (
       message.newer === undefined &&
       message.keeps !== true &&
@@ -3814,9 +3829,12 @@ export function createRunner(options: RunnerOptions): Runner {
       return;
     }
     if (message.unsure !== undefined) {
-      // Named in a message the product took (ADR-0384): the agent reads them from here on.
-      unsure = rangesWithout(unsure, message.unsure.ranges);
-      unsureMore = Math.max(0, unsureMore - message.unsure.more);
+      target.doubt = message.unsure;
+      // The agent reads them from here on (ADR-0384). Under a desk away a turn that does not end
+      // well leaves the word undone, as all it began with: it is told as the turn is settled.
+      if (!remembers) {
+        doubtTold(target);
+      }
     }
     if (
       message.signs !== undefined &&
@@ -3872,7 +3890,7 @@ export function createRunner(options: RunnerOptions): Runner {
       if (message.asks === true) {
         await updateTold(target);
       }
-      await wordsTold(message);
+      await wordsTold(target, message);
       if (message.returns === true && limited !== undefined) {
         limited.taken = true;
       }
@@ -3921,7 +3939,11 @@ export function createRunner(options: RunnerOptions): Runner {
       await updateTold(target);
     }
     for (const message of messages) {
-      await wordsTold(message);
+      await wordsTold(target, message);
+    }
+    if (target.doubt !== undefined) {
+      doubtTold(target);
+      await persist();
     }
     // Taken with the rest, for the turn after this one: whoever asks whether this turn was
     // the try's own asks before.
@@ -4062,6 +4084,7 @@ export function createRunner(options: RunnerOptions): Runner {
    */
   const keepsUnanswered = (target: OpenSession): void => {
     const begun = target.taken.splice(0).flat();
+    target.doubt = undefined;
     pending = [
       ...begun.filter((signal) => !pending.some((one) => one.number === signal.number)),
       ...pending,
@@ -4491,6 +4514,7 @@ export function createRunner(options: RunnerOptions): Runner {
       }
     }
     target.taken = [];
+    target.doubt = undefined;
     target.sent = [];
     target.returning = false;
     cutUnread();

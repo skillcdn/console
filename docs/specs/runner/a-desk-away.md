@@ -86,6 +86,7 @@ It says so only where nothing tells: a product that refused the message took not
   They are named as ranges, `#2-#61` for sixty that went in one call, and the command reads the record from the newest of them back to the oldest:
   in one page where they lie within 200 numbers, and else a page at a time, which the line then says.
   The ranges are kept in `work/runner-state.json` (`unsure`) until the product took a message that named them, so a runner started after says the line too.
+  Where the driver vouches that the conversation holds what the product took (`holdsTaken`), they are kept until a turn that began with the line ended well: after one that failed, the next message says it again.
   Fifty ranges are kept, and a line names the newest forty.
   A signal of a range the runner keeps no more (`unsureMore`), or of one the line does not name, is counted in the line, `and 11 signals before #23`, and the record's line says how many the runner names no more: none is delivered and then said to nobody.
 - A word of the runner's own that the message carried, that the agent was cut or is back from a usage limit, is owed again: said twice, it costs nothing.

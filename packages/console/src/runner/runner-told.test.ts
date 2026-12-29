@@ -434,6 +434,32 @@ describe.concurrent("what stands in a message that the product did not take, und
   });
 });
 
+describe.concurrent("the word that nobody knows whether the agent took a signal, under a desk away", () => {
+  it("is said again until a turn that began with it ended well, and then no more", async ({
+    setup,
+  }) => {
+    const c = cloud();
+    c.world.next({ lost: "Error: stream closed before the turn was accepted" });
+    const made = setup({ ships: c.driver, config, coolDownMs: 20 });
+    made.console.signal({ text: "DEPLOY-A" });
+    await until("the doubt", () => made.console.lines("outcome_unknown").length === 1);
+    c.world.next({ fails: DENIED });
+    made.console.signal({ text: "ASK-B" });
+    await completed(made, 1);
+    const DOUBT = "Whether you took #1 is not known";
+    const [turns = []] = c.threads();
+    expect(turns).toHaveLength(2);
+    expect(turns[0]).toContain(DOUBT);
+    expect(turns[1]).toContain(DOUBT);
+    expect(turns[1]).toContain(`${ENDED} #2, above in this conversation.`);
+    expect(times(turns, "DEPLOY-A")).toBe(0);
+    await until("the doubt to be told", () => made.saved.at(-1)?.unsure === undefined);
+    made.console.signal({ text: "ASK-C" });
+    await completed(made, 2);
+    expect(c.threads()[0]?.at(-1)).not.toContain("is not known");
+  });
+});
+
 describe.concurrent("the model of a conversation begun elsewhere", () => {
   it("is not known to the console, whatever was chosen", async ({ setup }) => {
     const world = codexCloud({ environments: [ENVIRONMENT] });
