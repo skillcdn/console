@@ -67,9 +67,11 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # Runs `changeset version`; the changelog links every entry to its commit. The version that
-      # begins the promise of a way back, 0.9.0, also writes down which migrations it holds, for
-      # the check that reads every later one (ADR-0344): both travel in the version commit.
+      # Runs `changeset version`; the changelog links every entry to its commit. The same step
+      # writes down what the release holds, for the checks that read every later change: from
+      # 0.9.0 on its migrations (ADR-0344), and the REST schemas, which it builds the package
+      # to take (ADR-0043), and the names under `surface/` with the floors (ADR-0341). All of it
+      # travels in the version commit.
       - uses: changesets/action/version@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
           script: pnpm run version-packages

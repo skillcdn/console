@@ -905,7 +905,7 @@ From 0.9.0 a command and a console go together where their lines of versions are
 So a rollout stops nothing: the console moves first, the agent accounts' commands follow by themselves, and a person's command once it has told them of a newer one ([versions](../docs/specs/versions.md#a-deployment)).
 A move to the first release of the next line asks four things more, the changelog's `Breaking:` entries read first and each plugin published for the new line before the image is built with it among them: [versions](../docs/specs/versions.md#to-the-next-line) gives them in their order.
 Where one machine's command serves several consoles, the consoles move first and the command after them.
-The move from 0.8 to 0.9 is the last made in one sitting: a console of 0.9 takes no command of 0.8 and leaves off every plugin published for 0.8 ([versions](../docs/specs/versions.md#from-08-to-09)).
+The move from 0.8 to 0.9 is the last within 0.x that is made in one sitting, as the one to 1.0 will be again: a console of 0.9 takes no command of 0.8 and leaves off every plugin published for 0.8 ([versions](../docs/specs/versions.md#from-08-to-09)).
 
 Going back to the image before is promised from 0.9.0 on: an installation runs any release of its line, and any of the line before, on the database as it now is, and what the later release wrote that the earlier does not know is left as it is ([upgrading.md](upgrading.md#moving-back)).
 CI moves an installation up to the image of every change, and back again where the release before is 0.9.0 or later ([Testing a move between releases](#testing-a-move-between-releases)).

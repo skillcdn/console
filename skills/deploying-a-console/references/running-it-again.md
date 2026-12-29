@@ -27,7 +27,7 @@ Some of these need more than their row:
   A release of the next line, 0.10 after 0.9, is no push alone, and is taken on the person's word alone: where one is out, say so at the plan, and stay on the line unless they ask to cross.
   It takes the commands of the line before still, leaves off every plugin published for that line, and no longer has what that line announced as going.
   So the changelog's `Breaking:` entries are read and each plugin is published for the new line ahead of the push, and the commands and the pages left open follow it, in the order [versions](/docs/specs/versions.md#to-the-next-line) gives: read it at the plan, and name each of its steps there.
-  The move from 0.8 to 0.9 alone refuses the commands of the line before too, and is made in one sitting ([versions](/docs/specs/versions.md#from-08-to-09)).
+  The move from 0.8 to 0.9 refuses the commands of the line before too, as one to a new first number does, and is made in one sitting ([versions](/docs/specs/versions.md#from-08-to-09)).
   When the run is green, read the version back: `curl -sS -D - -o scratch/me.txt https://<hostname>/api/v1/me | grep -i '^console-version'` names the release that answers, which is the check that the move was made.
   From 0.9.0 on a release is moved back the same way, `CONSOLE_REF` set to the commit of the release before and a push: the release before runs on the database as it now is, and no backup is restored for it ([the guide to upgrading](/deploy/upgrading.md#moving-back)), at what the [rollout contract](/deploy/README.md#rollout-contract) says it costs beside the console.
 - A plugin installed, updated or removed: a push, which builds the image with the plugin installed and rolls it, `migrate` first.
