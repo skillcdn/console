@@ -419,7 +419,7 @@ export interface WorkspaceAdminOptions {
   readonly ships?: readonly string[] | undefined;
   /** An open control database, where the caller holds one; the words open and close their own otherwise. */
   readonly control?: ControlDatabase | undefined;
-  /** Where a step that seals values again says how many: the role's own, or one made here. */
+  /** Where a step says what it is at, or how many values it sealed again: the role's own, or one made here. */
   readonly logger?: Logger | undefined;
 }
 
@@ -450,6 +450,7 @@ export async function runWorkspaceAdmin(
       };
     }
     const now = (options.clock ?? systemClock).now();
+    const logger = options.logger ?? createLogger({ level: config.logLevel, role: "admin" });
     if (asked.step === "list") {
       const rows = await listWorkspaceRows(control);
       await recordOperatorAct(control, {
@@ -475,7 +476,7 @@ export async function runWorkspaceAdmin(
       };
     }
     if (asked.step === "check") {
-      const checked = await checkWorkspaces(config, control);
+      const checked = await checkWorkspaces(config, control, logger);
       await recordOperatorAct(control, {
         act: "workspace check",
         outcome: "done",
@@ -497,7 +498,6 @@ export async function runWorkspaceAdmin(
       ];
       return { said: lines.join("\n"), refused: !checked.holds };
     }
-    const logger = options.logger ?? createLogger({ level: config.logLevel, role: "admin" });
     if (asked.step === "suspend" || asked.step === "resume") {
       return await changeStanding({ control, now }, asked.step, asked.slug);
     }

@@ -5,6 +5,7 @@ import {
   pluginRolePattern,
   readRoles,
   roleNamed,
+  roleStatement,
   VERIFIER,
   WORKSPACE_DATABASE_NAME,
 } from "./cluster.js";
@@ -74,7 +75,8 @@ export async function makePluginRole(
   await made(
     there ? "the plugin's role could not be changed" : "the plugin's role could not be made",
     () =>
-      db.execute(
+      roleStatement(
+        control,
         there
           ? sql`alter role ${roleNamed(name)} with noinherit nocreatedb nocreaterole connection limit ${limit} password ${password}`
           : sql`create role ${roleNamed(name)} with nologin noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls connection limit ${limit} password ${password}`,

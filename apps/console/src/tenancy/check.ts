@@ -2,16 +2,20 @@ import type { WorkspacesConfig } from "../config/config.js";
 import { createDatabase } from "../db/client.js";
 import type { ControlDatabase } from "../db/control/client.js";
 import {
+  type AtAnothersDoor,
   type ControlServer,
+  isPluginRoleOf,
   mayUsePublicSchema,
   readAtOthersDoors,
   readControlServer,
   readDatabases,
   readLeftRoles,
+  readLent,
   readRoles,
 } from "../db/control/cluster.js";
 import { listWorkspaceRows, type WorkspaceRow } from "../db/control/workspaces.js";
 import { getSchemaStatus } from "../db/migrate.js";
+import type { Logger } from "../logger.js";
 import { APP_NAME } from "../version.js";
 import { halfMade } from "./half-made.js";
 import { frontDoorHostOf } from "./host.js";
@@ -22,6 +26,7 @@ import {
   controlOpen,
   databaseAmiss,
   doorAmiss,
+  lentAmiss,
   membersAmiss,
   saidNames,
   schemaAmiss,
@@ -39,6 +44,8 @@ import { HELD_THEN, heldLine, leftAtServer } from "./removal.js";
 
 /** How many names a line lists before it says how many more there are. */
 const NAMES_AT_MOST = 20;
+/** How long a workspace's database may take to let its role in before the log says what the check waits for. */
+const SIGN_IN_SAID_AFTER_MS = 2_000;
 
 export interface WorkspacesChecked {
   /** Whether everything the separation rests on holds. */
@@ -84,10 +91,16 @@ function heldBeside(server: ControlServer): string | undefined {
  * and how far its schema is. Says too which other databases of the server every role may connect
  * to: the maintenance database and a template are made so. The console keeps nothing there, and
  * makes no database from one; what a role leaves there every other role may find.
+ *
+ * Who stands at a database's door is read before any workspace is signed in to, and none is whose
+ * door is held: each would be waited for as long as a connection may take to open, a workspace
+ * after the other, before the first word of who holds them. The log says at once what is read,
+ * and which workspace it waits for where one takes its time.
  */
 export async function checkWorkspaces(
   config: WorkspacesConfig,
   control: ControlDatabase,
+  logger: Logger,
 ): Promise<WorkspacesChecked> {
   const amiss: string[] = [];
   const notes: string[] = [];
@@ -98,6 +111,21 @@ export async function checkWorkspaces(
     // Nothing else is read there: its catalogue does not say what the rest asks.
     return { holds: false, amiss: [old], notes, workspaces: rows.length, behind: 0 };
   }
+  const names = rows.map((row) => row.databaseName);
+  const doors = new Map<string, AtAnothersDoor>();
+  const readDoors = async (): Promise<void> => {
+    for (const door of await readAtOthersDoors(control, server, names)) {
+      doors.set(door.role, door);
+    }
+  };
+  const isHeld = (row: WorkspaceRow): boolean =>
+    row.databaseUrlSealed === null &&
+    [...doors.values()].some((door) => door.databases.includes(row.databaseName));
+  await readDoors();
+  logger.info(
+    { workspaces: rows.length, held: rows.filter(isHeld).length },
+    "reading what keeps each workspace from the others",
+  );
   const almighty = superuserRefusal(server);
   if (almighty !== undefined) {
     amiss.push(almighty);
@@ -122,12 +150,16 @@ export async function checkWorkspaces(
   if (databases.get(server.database)?.publicConnects !== false) {
     amiss.push(amissLine(controlOpen(server)));
   }
-  const names = rows.map((row) => row.databaseName);
   const frontDoor = frontDoorHostOf(config.auth.publicUrl);
   const roles = await readRoles(control, names);
   const amissOf = (row: WorkspaceRow, found: readonly Amiss[]): void => {
     amiss.push(...found.map((one) => `${calledOf(row)}: ${amissLine(one)}`));
   };
+  /** Whose a role is, a workspace's own or one made for a part of it: its name begins with the database's. */
+  const rowOfRole = (role: string): WorkspaceRow | undefined =>
+    rows.find((row) => role.startsWith(row.databaseName));
+  /** Those that were not signed in to, since somebody is at their databases' doors. */
+  const unread: WorkspaceRow[] = [];
   let behind = 0;
   for (const row of rows) {
     if (row.host === frontDoor) {
@@ -180,17 +212,34 @@ export async function checkWorkspaces(
       );
       continue;
     }
+    if (isHeld(row)) {
+      unread.push(row);
+      continue;
+    }
     const database = createDatabase({
       connectionString: keys.databaseUrl,
       ca: config.database.ca,
       maxConnections: 1,
       applicationName: `${APP_NAME}-admin`,
     });
+    const saying = setTimeout(
+      () =>
+        logger.info({ slug: row.slug }, "waiting for the workspace's database to let its role in"),
+      SIGN_IN_SAID_AFTER_MS,
+    );
     try {
-      if (!(await database.ping())) {
-        amiss.push(
-          `${calledOf(row)}: its role does not reach its database with what the control database keeps`,
-        );
+      const reached = await database.ping();
+      clearTimeout(saying);
+      if (!reached) {
+        // Whoever came to its door meanwhile may be why, and is then at the next ones' too.
+        await readDoors();
+        if (isHeld(row)) {
+          unread.push(row);
+        } else {
+          amiss.push(
+            `${calledOf(row)}: its role does not reach its database with what the control database keeps`,
+          );
+        }
       } else {
         // One whose database is gone since it answered is no reason to say nothing of the others.
         const may = await mayUsePublicSchema(database).catch(() => undefined);
@@ -204,8 +253,18 @@ export async function checkWorkspaces(
         }
       }
     } finally {
+      clearTimeout(saying);
       await database.close();
     }
+  }
+  if (unread.length > 0) {
+    notes.push(
+      `${listed(unread.map(calledOf))}: not signed in to while ${
+        unread.length === 1
+          ? "a lock on its database is held or waited for, as is said above: whether its role gets in, and how far its schema is,"
+          : "locks on their databases are held or waited for, as is said above: whether their roles get in, and how far their schemas are,"
+      } the check says once that has ended`,
+    );
   }
   const rowOf = new Map(rows.map((row) => [row.databaseName, row]));
   // One being taken away is shut to everyone before anything of it goes, by a role that takes
@@ -232,13 +291,22 @@ export async function checkWorkspaces(
       amiss.push(amissLine(strayAmiss(stray, who, "the control database")));
     }
   }
-  for (const door of await readAtOthersDoors(control, server, names)) {
-    // Whose a role is, its own or one made for a part of it, its name begins with.
-    const whose = rows.find((row) => door.role.startsWith(row.databaseName));
+  for (const door of doors.values()) {
+    const whose = rowOfRole(door.role);
     if (whose === undefined) {
       amiss.push(amissLine(doorAmiss(door, false)));
     } else {
       amissOf(whose, [doorAmiss(door, true)]);
+    }
+  }
+  for (const lent of await readLent(control)) {
+    const whose = rowOfRole(lent.role);
+    if (whose === undefined) {
+      amiss.push(amissLine(lentAmiss(lent, "the role")));
+    } else if (whose.state !== "deleting") {
+      // One that is taken away is lent as its database goes, and goes with it.
+      const plugins = isPluginRoleOf(whose.databaseName, lent.role);
+      amissOf(whose, [lentAmiss(lent, plugins ? "its plugin's role" : "its role")]);
     }
   }
   // Shut, with nothing behind it: whoever names it can keep it there, and breaks nothing by it.

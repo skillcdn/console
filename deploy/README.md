@@ -783,13 +783,14 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   A workspace's user makes neither databases nor users; one made by a build before this rule may, and `admin workspace check` names it with the statement that takes that away.
 - **What one server does not keep apart** is who gets in at a database's door, and when.
   Any user of a PostgreSQL server may hold or ask for the lock on any of its databases, by name: with a setting of its own there, changed in a transaction that is left open, or with a `DROP DATABASE`, which is refused only once it has the lock.
-  While it waits, nobody new connects to that database, be it another workspace's or the control database, and no right the server knows takes that away.
+  While it waits, nobody new connects to that database, be it another workspace's or the control database, and no right the server knows takes that away; at `template0`, which every workspace's database is copied from, it keeps each deployment at that server from making one.
   Only the console's own processes sign in as a workspace's user, and they do nothing of the kind: it takes a user whose password got out.
-  `admin workspace check` names such a session, with the statements that end it, which the control database's user may run; `ALTER ROLE "<user>" NOLOGIN;` before them keeps it from coming back, and its workspace from being served, until `LOGIN` is given again.
+  `admin workspace check` looks for such a session before it signs in to any workspace, signs in to none whose database is held, and names it with the statements that end it, which the control database's user may run; `ALTER ROLE "<user>" NOLOGIN;` before them keeps it from coming back, and its workspace from being served, until `LOGIN` is given again.
+  A user of another deployment at the same server is named as somebody at the server, with the statement a superuser runs; where you have no superuser, as at a managed server, that deployment's own check says what its control database's user runs.
   Where the database is the control database itself, no `admin workspace` word gets in.
-  Run the same as the control database's user, connected to the server's maintenance database (`postgres`): this says who stands there,
+  Run the same as the control database's user, connected to `postgres`, or to any other database that lets it in, a workspace's among them, which it owns: this says who stands there,
   `SELECT a.usename, a.pid, d.datname FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid JOIN pg_database d ON d.oid = l.objid WHERE l.locktype = 'object' AND l.classid = 'pg_database'::regclass;`
-  and these end it: `GRANT "<user>" TO CURRENT_USER WITH INHERIT TRUE, SET FALSE;`, `SELECT pg_terminate_backend(<pid>);` for each, and `REVOKE "<user>" FROM CURRENT_USER;`.
+  and these end it, in one transaction, so that nothing stays lent where the session ends before the last: `BEGIN;`, `GRANT "<user>" TO CURRENT_USER WITH INHERIT TRUE, SET FALSE;`, `SELECT pg_terminate_backend(<pid>);` for each, `REVOKE "<user>" FROM CURRENT_USER;` and `COMMIT;`.
   A workspace that has to be kept from that too is one to run as a console of its own ([moving.md](moving.md)).
 - **The server** is PostgreSQL 18, as one console's is.
   What keeps the workspaces apart asks for 16 or later, and an older server is refused: there, a user that may make roles, as the control database's must, may give itself any role of the server.
@@ -855,8 +856,11 @@ It is optional, and off unless `CONTROL_DATABASE_URL` is set: a deployment with 
   The `api` listens before the control database answers, and is ready once it has read which workspaces there are, which needs `migrate` to have run; from then on it serves who is signed in while the control database is away.
 - **`admin workspace list`** says which workspaces there are, each with its database, whose name is its user's too, and **`admin workspace check`** reads back, for each, what keeps it from the others, and says what does not hold; it ends with `1` then.
   Who is let in at each database is read from the database itself, so that a user the console did not make, let in at a workspace's database or at the control database, is named as another workspace's is; and so is whoever may act as a workspace's user or as the control database's.
+  The control database's user is among them: it administers the workspaces' users, and where it still holds what one of them holds, as a statement of a mend that was run by itself leaves it, the check says so with what takes that back.
   A workspace whose database lets anyone else in, as one put back from a copy may, is served to nobody until that is mended, while the others are served beside it: the log names its database in an error, and the check names it whatever the workspace is doing.
+  Its log says at once what it reads, and names a workspace whose database takes more than two seconds to let its user in.
   A line of what does not hold names the workspace and its database, and ends with the statements that mend it, where any do.
+  Statements that belong together are one transaction, from `begin` to `commit`: run them all in one session, and one that is cut off leaves nothing done.
   Run them as the user the line says, connected to the database it says; where it says neither, as the control database's user, or as a superuser where the server refuses that one.
   A role given to another is taken back with the statement as it stands: it names who gave it, and without that name the server only warns, and takes nothing back.
 - **`admin workspace limits <slug>`** says what a workspace is held to ([What a workspace may hold](#what-a-workspace-may-hold)), and with flags changes it.

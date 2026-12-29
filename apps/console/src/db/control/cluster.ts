@@ -294,6 +294,36 @@ export async function readPluginRoles(
   return [...roles.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/**
+ * What is held of a workspace's role for as long as something takes and no longer, by one
+ * membership. The role that asks made it and administers it, and neither inherits what it holds
+ * nor becomes it; a workspace's own role holds what its plugin's holds, and does not become it.
+ */
+export interface Lent {
+  /** The workspace's own role, or one of its plugins'. */
+  readonly role: string;
+  /** The role that asks, or, of a plugin's role, its workspace's. */
+  readonly member: string;
+  readonly by: string;
+  /** Whether the same membership lets it administer the role, which it goes on needing. */
+  readonly admin: boolean;
+  readonly inherit: boolean;
+  readonly set: boolean;
+}
+
+/**
+ * The memberships by which the role that asks holds what a workspace's role holds, or may become
+ * it, and those by which a workspace's role may become its plugin's (`lendPluginRole`). None
+ * stands for longer than a statement of the console's or an operator's needs it: one that was cut
+ * off before its end leaves one.
+ */
+export async function readLent(control: ControlDatabase): Promise<Lent[]> {
+  const { rows } = await controlDrizzleOf(control).execute<{ [Key in keyof Lent]: Lent[Key] }>(
+    sql`select r.rolname::text as role, m.rolname::text as member, pg_get_userbyid(a.grantor)::text as by, a.admin_option as admin, a.inherit_option as inherit, a.set_option as set from pg_auth_members a join pg_roles r on r.oid = a.roleid join pg_roles m on m.oid = a.member where r.rolname ~ ${WORKSPACE_ROLE_NAME.source} and ((m.rolname = current_user and (a.inherit_option or a.set_option)) or (m.rolname = split_part(r.rolname, '_p_', 1) and a.set_option)) order by 1, 2, 3`,
+  );
+  return rows;
+}
+
 /** A database as the catalogue has it. */
 export interface DatabaseRights {
   readonly name: string;
@@ -395,6 +425,13 @@ export interface AtAnothersDoor {
 }
 
 /**
+ * The databases of a server that are nobody's and every deployment's: the one a workspace's is
+ * copied from, which is then not copied while somebody stands at its door, and those that whoever
+ * is kept out elsewhere may still sign in to.
+ */
+const EVERYONES: readonly string[] = ["template0", "template1", "postgres"];
+
+/**
  * The sessions of the workspaces' roles that hold or wait for the lock on a database, as an
  * object of the server, that is not their own. Any role may ask for one: it changes a setting
  * of its own in a database it names, in a transaction it leaves open, or asks for a database
@@ -402,7 +439,8 @@ export interface AtAnothersDoor {
  * alone keeps everyone who connects to that database waiting behind it, and no right of the
  * server's takes that away. Of those that concern this deployment alone, by the names of its
  * workspaces' databases and its control database: a role of one of them, wherever it stands, or
- * whoever stands at one of theirs. Another deployment at the same server reads its own.
+ * whoever stands at one of theirs or at one that is everyone's ({@link EVERYONES}), another
+ * deployment's role among them. What stands at another's alone is that one's to read.
  */
 export async function readAtOthersDoors(
   control: ControlDatabase,
@@ -414,7 +452,7 @@ export async function readAtOthersDoors(
     databases: string[];
     pids: number[];
   }>(
-    sql`select a.usename::text as role, array_agg(distinct d.datname::text order by d.datname::text) as databases, array_agg(distinct a.pid order by a.pid) as pids from pg_locks l join pg_stat_activity a on a.pid = l.pid join pg_database d on d.oid = l.objid where l.locktype = 'object' and l.classid = 'pg_database'::regclass and a.usename ~ ${WORKSPACE_ROLE_NAME.source} and d.datname <> left(a.usename::text, 19) and (left(a.usename::text, 19) = any(${namesOf(names)}) or d.datname = any(${namesOf([server.database, ...names])})) group by a.usename order by 1`,
+    sql`select a.usename::text as role, array_agg(distinct d.datname::text order by d.datname::text) as databases, array_agg(distinct a.pid order by a.pid) as pids from pg_locks l join pg_stat_activity a on a.pid = l.pid join pg_database d on d.oid = l.objid where l.locktype = 'object' and l.classid = 'pg_database'::regclass and a.usename ~ ${WORKSPACE_ROLE_NAME.source} and d.datname <> left(a.usename::text, 19) and (left(a.usename::text, 19) = any(${namesOf(names)}) or d.datname = any(${namesOf([server.database, ...names, ...EVERYONES])})) group by a.usename order by 1`,
   );
   return rows;
 }
@@ -431,6 +469,17 @@ export async function closeControlDatabase(control: ControlDatabase): Promise<vo
     db.execute(sql`revoke connect on database ${sql.identifier(database)} from public`),
   );
 }
+
+/**
+ * Runs the statement that makes a role of a workspace's, or changes it. A server may be set to
+ * give whoever makes a role what that role holds: not for this one, which the control database's
+ * role is to administer and no more.
+ */
+export const roleStatement = (control: ControlDatabase, statement: SQL): Promise<void> =>
+  controlDrizzleOf(control).transaction(async (tx) => {
+    await tx.execute(sql`set local createrole_self_grant to ''`);
+    await tx.execute(statement);
+  });
 
 /**
  * Makes a workspace's role, or brings the one there to its password, its limit and what it may
@@ -450,7 +499,6 @@ export async function makeWorkspaceRole(
   if (!Number.isInteger(role.connections) || role.connections < 1) {
     throw new TypeError("not a number of connections");
   }
-  const db = controlDrizzleOf(control);
   const limit = sql.raw(String(role.connections));
   const password = sql.raw(`'${role.verifier}'`);
   const there = (await readRoles(control, [role.name])).has(role.name);
@@ -459,7 +507,8 @@ export async function makeWorkspaceRole(
   await made(
     there ? "the workspace's role could not be changed" : "the workspace's role could not be made",
     () =>
-      db.execute(
+      roleStatement(
+        control,
         there
           ? sql`alter role ${named(role.name)} with login nocreatedb nocreaterole connection limit ${limit} password ${password}`
           : sql`create role ${named(role.name)} with login nosuperuser nocreatedb nocreaterole noreplication nobypassrls connection limit ${limit} password ${password}`,

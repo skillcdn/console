@@ -15,6 +15,7 @@ import {
   type Given,
   isPluginRoleOf,
   isWorkspaceNameTaken,
+  type Lent,
   MIN_SERVER_VERSION,
   makeWorkspaceDatabase,
   makeWorkspaceRole,
@@ -216,6 +217,13 @@ export interface Amiss {
   readonly inside?: { readonly database: string; readonly mend: string } | undefined;
 }
 
+/**
+ * Statements of which a half would leave something: one transaction, so that a paste that is cut
+ * off, or a session that ends before the last of them, leaves nothing done.
+ */
+const atOnce = (...statements: readonly string[]): string =>
+  ["begin", ...statements, "commit"].join("; ");
+
 /** What does not hold as an operator reads it: what it is, and what to run at the server, by whom and where. */
 export const amissLine = ({ said, mend, by, inside }: Amiss): string => {
   const as = by === undefined ? "" : `, as ${by},`;
@@ -312,6 +320,34 @@ export function roleAmiss(role: RoleRights | undefined, connections: number | un
   ].filter((one) => one !== undefined);
 }
 
+/**
+ * That the control database's role holds what a workspace's role holds, which it is to administer
+ * and no more (`readLent`). The mends that lend it that take it back as they end; one that was run
+ * a statement at a time, and not to its end, leaves it. `called` is the workspace's role as the
+ * line calls it. Where one membership gives both, the right to administer the role stays.
+ * Or that a workspace's role may become its plugin's: a process that ended while it gave that one
+ * what came with the database leaves this, and what the role holds of the plugin's stays.
+ */
+export const lentAmiss = (lent: Lent, called: string): Amiss => {
+  const from = `from ${quoted(lent.member)} granted by ${quoted(lent.by)}`;
+  if (isPluginRoleOf(lent.member, lent.role)) {
+    return {
+      said: `the role ${quoted(lent.member)} may become ${called} ${quoted(lent.role)}: it holds what that role holds, and is lent the rest only for as long as it takes to give that role what came with the database`,
+      mend: `revoke set option for ${quoted(lent.role)} ${from}`,
+    };
+  }
+  const options = [lent.inherit ? "inherit" : undefined, lent.set ? "set" : undefined];
+  return {
+    said: `the control database's role holds what ${called} ${quoted(lent.role)} holds, or may become it: it administers that role, and is lent the rest only for as long as a mend runs`,
+    mend: lent.admin
+      ? options
+          .filter((option) => option !== undefined)
+          .map((option) => `revoke ${option} option for ${quoted(lent.role)} ${from}`)
+          .join("; ")
+      : `revoke ${quoted(lent.role)} ${from}`,
+  };
+};
+
 /** What lets a workspace's role make its tables in its own database, run there. */
 const schemaGiven = (name: string): NonNullable<Amiss["inside"]> => ({
   database: name,
@@ -331,15 +367,22 @@ export const schemaAmiss = (name: string): Amiss => ({
  * role whose rights it holds, and lends itself those for as long as that takes. That is less
  * than the server's own role for it, `pg_signal_backend`, which only a superuser gives and which
  * ends every session of the server that is no superuser's. A role that is no workspace's of the
- * registry (`ours`) is another deployment's, whose rights this one's role cannot lend itself.
+ * registry (`ours`) is somebody's at the server, another deployment's it may be, whose rights this
+ * one's role cannot lend itself.
  */
 export const doorAmiss = ({ role, databases, pids }: AtAnothersDoor, ours: boolean): Amiss => {
   const ended = `select pg_terminate_backend(pid) from pg_stat_activity where usename = '${role}' and pid in (${pids.join(", ")})`;
   return {
-    said: `${ours ? "its role" : "a role of no workspace of the registry's"} ${quoted(role)} holds or waits for a lock on ${saidNames(databases)}, no database of its own, and whoever connects there may wait for as long as it does`,
+    said: `${ours ? `its role ${quoted(role)}` : `somebody at the server, the role ${quoted(role)} of no workspace of the registry's,`} holds or waits for a lock on ${saidNames(databases)}, no database of its own, and whoever connects there may wait for as long as it does${
+      databases.includes("template0") ? ", and so may whoever makes a workspace" : ""
+    }`,
     by: ours ? "the control database's role" : "a superuser",
     mend: ours
-      ? `grant ${quoted(role)} to current_user with inherit true, set false; ${ended}; revoke ${quoted(role)} from current_user`
+      ? atOnce(
+          `grant ${quoted(role)} to current_user with inherit true, set false`,
+          ended,
+          `revoke ${quoted(role)} from current_user`,
+        )
       : ended,
   };
 };
@@ -399,7 +442,10 @@ export function databaseAmiss(
   // Handed on, a database's list of rights calls the new owner by what the old one held: where
   // that was the workspace's role, it is let in again. And its schema `public` is whoever's the
   // database is, so that the role is given that too, as a making gives it.
-  const handedOn = `alter database ${name} owner to ${quoted(owner)}; grant connect, create, temporary on database ${name} to ${name}`;
+  const handedOn = [
+    `alter database ${name} owner to ${quoted(owner)}`,
+    `grant connect, create, temporary on database ${name} to ${name}`,
+  ];
   return [
     database.owner === owner
       ? undefined
@@ -410,13 +456,17 @@ export function databaseAmiss(
             // The control database's role is to be the next, and lends itself what the owner
             // holds, which it may since it made that role: no superuser is needed.
             by: "the control database's role",
-            mend: `grant ${name} to current_user with inherit true, set true; ${handedOn}; revoke ${name} from current_user`,
+            mend: atOnce(
+              `grant ${name} to current_user with inherit true, set true`,
+              ...handedOn,
+              `revoke ${name} from current_user`,
+            ),
             inside: schemaGiven(database.name),
           }
         : {
             said: `its database belongs to the role ${saidNames([database.owner])}, not to the control database's`,
             by: "a superuser",
-            mend: handedOn,
+            mend: atOnce(...handedOn),
             inside: schemaGiven(database.name),
           },
     database.owner !== database.name && database.ownRoleGrants

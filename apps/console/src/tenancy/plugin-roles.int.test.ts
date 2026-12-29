@@ -7,7 +7,7 @@ import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database } from "../db/client.js";
 import { createControlDatabase } from "../db/control/client.js";
-import { isPluginRoleOf, readPluginRoles, readRoles } from "../db/control/cluster.js";
+import { isPluginRoleOf, readLent, readPluginRoles, readRoles } from "../db/control/cluster.js";
 import { pluginRoleName } from "../db/control/plugin-roles.js";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
 import { PluginSqlService, rolePassword, sqlNameOf } from "../plugins/sql.js";
@@ -161,7 +161,7 @@ describe("one plugin with a schema in two workspaces", () => {
   });
 
   it("is held apart, as the operator's check and the unit's own reading say", async () => {
-    const checked = await checkWorkspaces(deployment.config, deployment.control);
+    const checked = await checkWorkspaces(deployment.config, deployment.control, logger);
     expect(checked.amiss).toEqual([]);
     for (const slug of ["north", "south"]) {
       const { row, database } = of(slug);
@@ -280,7 +280,7 @@ describe("a plugin's role that is not what the control database's role left", ()
     await admin.query(`grant connect on database ${id(south.row.databaseName)} to ${id(role)}`);
     await admin.query(`alter role ${id(role)} createdb connection limit -1`);
     await admin.query(`grant ${id(foreign)} to ${id(north.row.databaseName)}`);
-    const { amiss } = await checkWorkspaces(config, control);
+    const { amiss } = await checkWorkspaces(config, control, logger);
     const said = amiss.map((line) => line.split("; mend it with: "));
     const ofNorth = `north (${north.row.databaseName})`;
     const ofSouth = `south (${south.row.databaseName})`;
@@ -306,9 +306,72 @@ describe("a plugin's role that is not what the control database's role left", ()
         await admin.query(mend);
       }
     }
-    expect((await checkWorkspaces(config, control)).amiss).toEqual([]);
+    expect((await checkWorkspaces(config, control, logger)).amiss).toEqual([]);
     for (const { row, database } of [north, south]) {
       expect(await unservedOver(config, row, database), row.slug).toBeUndefined();
+    }
+  });
+});
+
+describe("what a plugin's role is lent for", () => {
+  it("is named where it did not end, and taken back by what the line says, with the rest left as it is", async () => {
+    const { row, service } = of("south");
+    const { config, control, controlRole } = deployment;
+    const own = `"${row.databaseName}"`;
+    const role = `"${pluginRoleName(row.databaseName, "leave-days")}"`;
+    await service.provision("leave-days");
+    const session = new Client({ connectionString: config.control.url });
+    await session.connect();
+    /** What the check says is amiss, mended as the control database's role. */
+    const mended = async (): Promise<readonly string[]> => {
+      const { amiss } = await checkWorkspaces(config, control, logger);
+      for (const line of amiss) {
+        await session.query(line.split("; mend it with: ")[1] ?? "");
+      }
+      return amiss;
+    };
+    try {
+      // As a process leaves it that ended while it gave the role what came with the database.
+      await pluginRolesOf(control, row, logger)?.lend("leave-days");
+      expect(await mended()).toEqual([
+        `south (${row.databaseName}): the role ${own} may become its plugin's role ${role}: it holds what that role holds, and is lent the rest only for as long as it takes to give that role what came with the database; mend it with: revoke set option for ${role} from ${own} granted by "${controlRole}"`,
+      ]);
+      await session.query(`grant ${role} to current_user with inherit true, set false`);
+      expect(await mended()).toEqual([
+        `south (${row.databaseName}): the control database's role holds what its plugin's role ${role} holds, or may become it: it administers that role, and is lent the rest only for as long as a mend runs; mend it with: revoke ${role} from "${controlRole}" granted by "${controlRole}"`,
+      ]);
+      expect(await mended()).toEqual([]);
+      const { rows } = await session.query(
+        "select inherit_option as holds, set_option as becomes from pg_auth_members where roleid = $1::regrole and member = $2::regrole",
+        [role, own],
+      );
+      expect(rows).toEqual([{ holds: true, becomes: false }]);
+    } finally {
+      await session.end();
+    }
+  });
+
+  it("is nothing its maker is given, where the server is set to give a role to whoever makes it", async () => {
+    const { admin, config, control, controlRole } = deployment;
+    const { row, url, database } = of("north");
+    deployment.dropLater("role", pluginRoleName(row.databaseName, "given"));
+    await admin.query(`alter role "${controlRole}" set createrole_self_grant = 'set, inherit'`);
+    const maker = createControlDatabase({ connectionString: config.control.url });
+    try {
+      const service = new PluginSqlService({
+        database,
+        connectionString: url,
+        ca: undefined,
+        logger,
+        roles: pluginRolesOf(maker, row, logger),
+      });
+      services.push(service);
+      await service.provision("given");
+      expect(await readLent(control)).toEqual([]);
+      await service.purge("given");
+    } finally {
+      await maker.close();
+      await admin.query(`alter role "${controlRole}" reset createrole_self_grant`);
     }
   });
 });
@@ -339,7 +402,9 @@ describe("a plugin's schema that came with its workspace's database", () => {
       [pluginRoleName(row.databaseName, "moved"), row.databaseName],
     );
     expect(rows).toEqual([{ holds: true, becomes: false }]);
-    expect((await checkWorkspaces(deployment.config, deployment.control)).amiss).toEqual([]);
+    expect((await checkWorkspaces(deployment.config, deployment.control, logger)).amiss).toEqual(
+      [],
+    );
     expect(await unservedOver(deployment.config, row, database)).toBeUndefined();
   });
 });

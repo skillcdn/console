@@ -11,7 +11,9 @@ import {
   ClusterRefusal,
   makeWorkspaceDatabase,
   makeWorkspaceRole,
+  readAtOthersDoors,
   readControlServer,
+  readLent,
   readRoles,
   WORKSPACE_DATABASE_NAME,
 } from "../db/control/cluster.js";
@@ -29,7 +31,7 @@ import { scramVerifier } from "../plugins/sql.js";
 import { deploymentOf } from "../testing/workspaces.js";
 import { runWorkspaceAdmin } from "./admin.js";
 import { openWorkspaceKeys, ownerDatabaseUrl, workspaceDatabaseUrl } from "./keys.js";
-import { provisionWorkspace, workspaceAmiss } from "./provision.js";
+import { amissLine, doorAmiss, provisionWorkspace, workspaceAmiss } from "./provision.js";
 import { runControlMigrate } from "./roles.js";
 
 // The making of a workspace against a real server (ADR-0364), by a control database's role that
@@ -712,7 +714,7 @@ describe("a making that stops", () => {
     expect(stopped).toEqual({
       refused: true,
       said: expect.stringMatching(
-        /^hooli is half made, and served to nobody: it stopped at its database: its database belongs to the role "[^"]+", not to the control database's; mend it, as a superuser, with: alter database "cw_[0-9a-f]{16}" owner to .*Run the same words again once that is mended$/,
+        /^hooli is half made, and served to nobody: it stopped at its database: its database belongs to the role "[^"]+", not to the control database's; mend it, as a superuser, with: begin; alter database "cw_[0-9a-f]{16}" owner to .*Run the same words again once that is mended$/,
       ),
     });
     const half = await findWorkspaceRow(control, { slug: "hooli" });
@@ -1126,22 +1128,143 @@ describe("the operator's words", () => {
   });
 });
 
+/** The check of the deployment's workspaces: the lines it says, and what its log said meanwhile. */
+async function checked(): Promise<{
+  readonly refused: boolean;
+  readonly lines: readonly string[];
+  readonly log: readonly Record<string, unknown>[];
+}> {
+  const { config, control } = deployment;
+  const log: Record<string, unknown>[] = [];
+  const logger = pino(
+    { level: "info", base: undefined, timestamp: false },
+    { write: (line: string) => void log.push(JSON.parse(line) as Record<string, unknown>) },
+  );
+  const answered = await runWorkspaceAdmin(config, ["workspace", "check"], { control, logger });
+  if (!("said" in answered)) {
+    throw new Error("the check was not read");
+  }
+  return { refused: answered.refused, lines: answered.said.split("\n"), log };
+}
+
+/** The first two workspaces of this file, and the address the first one's role signs in with. */
+async function twoWorkspaces() {
+  const { config, control } = deployment;
+  const acme = await findWorkspaceRow(control, { slug: "acme" });
+  const globex = await findWorkspaceRow(control, { slug: "globex" });
+  const keys = acme === undefined ? undefined : openWorkspaceKeys(config, acme);
+  if (acme === undefined || globex === undefined || keys === undefined) {
+    throw new Error("the workspaces are not there");
+  }
+  return { acme, globex, url: keys.databaseUrl };
+}
+
+describe("a workspace whose schema the check may not read", () => {
+  it("is no reason to say nothing of the others", async () => {
+    const { acme } = await twoWorkspaces();
+    const inAcme = new Client({ connectionString: deployment.adminUrlOf(acme.databaseName) });
+    await inAcme.connect();
+    const asked = "function pg_catalog.has_schema_privilege(oid, text)";
+    try {
+      await inAcme.query(`revoke execute on ${asked} from public`);
+      expect(await checked()).toMatchObject({
+        refused: false,
+        lines: expect.arrayContaining([
+          expect.stringMatching(
+            /^[0-9]+ workspaces: each one's database lets in its own role alone/,
+          ),
+        ]),
+      });
+    } finally {
+      await inAcme.query(`grant execute on ${asked} to public`);
+      await inAcme.end();
+    }
+  });
+});
+
+describe("what a mend lends the control database's role", () => {
+  it("is gone with a paste that was cut off, and named where a statement was run by itself", {
+    timeout: MAKING_MS,
+  }, async () => {
+    const { admin, config, control, controlRole } = deployment;
+    const { acme } = await twoWorkspaces();
+    const role = `"${acme.databaseName}"`;
+    const given = (await readRoles(control, [acme.databaseName])).get(acme.databaseName)?.given;
+    expect(given).toHaveLength(1);
+    /** Runs statements as the control database's role, on a session that ends after the last. */
+    const pasted = async (...statements: readonly string[]): Promise<void> => {
+      const session = new Client({ connectionString: config.control.url });
+      await session.connect();
+      try {
+        for (const statement of statements) {
+          await session.query(statement);
+        }
+      } finally {
+        await session.end();
+      }
+    };
+    const [door] = mendsIn(
+      `  ${amissLine(doorAmiss({ role: acme.databaseName, databases: ["postgres"], pids: [0] }, true))}`,
+    );
+    const lends = door?.statements ?? [];
+    expect(lends).toHaveLength(5);
+    // Whichever statement is the last that arrived.
+    for (const most of [2, 3, 4]) {
+      await pasted(...lends.slice(0, most));
+      expect(await readLent(control), String(most)).toEqual([]);
+    }
+
+    const holds = `  acme (${acme.databaseName}): the control database's role holds what its role ${role} holds, or may become it: it administers that role, and is lent the rest only for as long as a mend runs; mend it with: `;
+    for (const how of ["inherit true, set false", "inherit false, set true"]) {
+      await pasted(`grant ${role} to current_user with ${how}`);
+      const found = await checked();
+      const back = `revoke ${role} from "${controlRole}" granted by "${controlRole}"`;
+      expect([found.refused, found.lines[1]], how).toEqual([true, `${holds}${back}`]);
+      await pasted(back);
+      expect(await checked(), how).toMatchObject({ refused: false });
+    }
+
+    // Given by a superuser it is the membership the role administers the workspace's with, which
+    // it goes on doing once the rest is taken back.
+    await admin.query(`grant ${role} to "${controlRole}" with inherit true, set true`);
+    const found = await checked();
+    const from = `${role} from "${controlRole}" granted by "${await firstRole(admin)}"`;
+    expect(found.lines).toContain(
+      `${holds}revoke inherit option for ${from}; revoke set option for ${from}`,
+    );
+    await mendBy(found.lines[1] ?? "");
+    expect(await checked()).toMatchObject({ refused: false });
+    expect((await readRoles(control, [acme.databaseName])).get(acme.databaseName)?.given).toEqual(
+      given,
+    );
+    await pasted(...lends);
+  });
+
+  it("is not what a role gives itself where the server is set to give it to whoever makes one", async () => {
+    const { admin, config, controlRole } = deployment;
+    const name = `cw_${randomBytes(8).toString("hex")}`;
+    deployment.dropLater("role", name);
+    await admin.query(`alter role "${controlRole}" set createrole_self_grant = 'set, inherit'`);
+    const maker = createControlDatabase({ connectionString: config.control.url });
+    try {
+      const verifier = scramVerifier(randomBytes(18).toString("base64url"));
+      await makeWorkspaceRole(maker, { name, verifier, connections: 2 });
+      expect((await readRoles(maker, [name])).get(name)?.given).toHaveLength(1);
+      expect(await readLent(maker)).toEqual([]);
+    } finally {
+      await maker.close();
+      await admin.query(`alter role "${controlRole}" reset createrole_self_grant`);
+    }
+  });
+});
+
 describe("a workspace's role at the door of a database that is not its own", () => {
   it("is named by the check, and the control database's role ends its sessions with what the line says", {
     timeout: MAKING_MS,
   }, async () => {
-    const { config, control } = deployment;
-    const acme = await findWorkspaceRow(control, { slug: "acme" });
-    const globex = await findWorkspaceRow(control, { slug: "globex" });
-    const keys = acme === undefined ? undefined : openWorkspaceKeys(config, acme);
-    if (acme === undefined || globex === undefined || keys === undefined) {
-      throw new Error("the workspaces are not there");
-    }
-    const check = async (): Promise<string[]> => {
-      const answered = await runWorkspaceAdmin(config, ["workspace", "check"], { control });
-      return "said" in answered ? answered.said.split("\n") : [];
-    };
-    const [holds, waits] = [keys.databaseUrl, keys.databaseUrl].map(
+    const { control } = deployment;
+    const { acme, globex, url } = await twoWorkspaces();
+    const [holds, waits] = [url, url].map(
       (connectionString) => new Client({ connectionString }),
     ) as [Client, Client];
     for (const session of [holds, waits]) {
@@ -1164,13 +1287,22 @@ describe("a workspace's role at the door of a database that is not its own", () 
         [acme.databaseName],
       );
       const role = `"${acme.databaseName}"`;
-      const line = `  acme (${acme.databaseName}): its role ${role} holds or waits for a lock on "${globex.databaseName}", no database of its own, and whoever connects there may wait for as long as it does; mend it, as the control database's role, with: grant ${role} to current_user with inherit true, set false; select pg_terminate_backend(pid) from pg_stat_activity where usename = '${acme.databaseName}' and pid in (${sessions.map(({ pid }) => pid).join(", ")}); revoke ${role} from current_user`;
-      const lines = await check();
+      const line = `  acme (${acme.databaseName}): its role ${role} holds or waits for a lock on "${globex.databaseName}", no database of its own, and whoever connects there may wait for as long as it does; mend it, as the control database's role, with: begin; grant ${role} to current_user with inherit true, set false; select pg_terminate_backend(pid) from pg_stat_activity where usename = '${acme.databaseName}' and pid in (${sessions.map(({ pid }) => pid).join(", ")}); revoke ${role} from current_user; commit`;
+      const { lines, log } = await checked();
       expect(lines).toContain(line);
-      // Nobody new gets in to the other's database meanwhile, which is said beside it.
+      // Nobody new gets in to the other's database meanwhile: it is not waited for, and is said.
       expect(lines).toContain(
-        `  globex (${globex.databaseName}): its role does not reach its database with what the control database keeps`,
+        `  globex (${globex.databaseName}): not signed in to while a lock on its database is held or waited for, as is said above: whether its role gets in, and how far its schema is, the check says once that has ended`,
       );
+      expect(lines.join("\n")).not.toContain("its role does not reach its database");
+      // Said before any of them is signed in to: what is read, and how many are not waited for.
+      expect(log[0]).toEqual({
+        level: 30,
+        workspaces: (await listWorkspaceRows(control)).length,
+        held: 1,
+        msg: "reading what keeps each workspace from the others",
+      });
+      expect(log).not.toContainEqual(expect.objectContaining({ slug: "globex" }));
       // Another deployment at the same server says nothing of a session that is not at its door.
       // Asked as of before this file's `now`: its line is not the newest of that one's record.
       const beside = await runWorkspaceAdmin(weak.config, ["workspace", "check"], {
@@ -1181,7 +1313,7 @@ describe("a workspace's role at the door of a database that is not its own", () 
       expect("said" in beside ? beside.said : "").not.toContain(acme.databaseName);
       await mendBy(line);
       expect(await dropping).toBe("57P01");
-      expect((await check())[0]).toMatch(/^[0-9]+ workspaces: each one's database lets in/);
+      expect((await checked()).lines[0]).toMatch(/^[0-9]+ workspaces: each one's database lets in/);
       // What it lent itself for that, it has given back.
       expect(
         (await readRoles(control, [acme.databaseName])).get(acme.databaseName)?.given,
@@ -1189,6 +1321,135 @@ describe("a workspace's role at the door of a database that is not its own", () 
     } finally {
       await holds.end().catch(() => {});
       await waits.end().catch(() => {});
+    }
+  });
+
+  it("is named wherever it stands, and whoever stands at one of theirs as somebody at the server", {
+    timeout: MAKING_MS,
+  }, async () => {
+    const { admin, control, controlDatabase, run, urlOf } = deployment;
+    const { acme, globex, url } = await twoWorkspaces();
+    // As another deployment at the server has them: a role of a workspace's name, and a database.
+    const other = `cw_${randomBytes(8).toString("hex")}`;
+    const theirs = `console_test_${run}_theirs`;
+    const password = randomBytes(18).toString("base64url");
+    deployment.dropLater("role", other);
+    deployment.dropLater("database", theirs);
+    await admin.query(`create role "${other}" login password ${admin.escapeLiteral(password)}`);
+    await admin.query(`create database "${theirs}"`);
+    const [ours, stranger] = [url, urlOf(theirs, other, password)].map(
+      (connectionString) => new Client({ connectionString }),
+    ) as [Client, Client];
+    const stands = (session: Client, role: string, ...databases: string[]): Promise<unknown> =>
+      session.query(
+        [
+          "begin",
+          ...databases.map(
+            (one) => `alter role "${role}" in database "${one}" set work_mem = '4MB'`,
+          ),
+        ].join("; "),
+      );
+    const pidOf = async (session: Client): Promise<number | undefined> =>
+      (await session.query<{ pid: number }>("select pg_backend_pid() as pid")).rows[0]?.pid;
+    for (const session of [ours, stranger]) {
+      session.on("error", () => {});
+      await session.connect();
+    }
+    try {
+      const pids = { ours: await pidOf(ours), stranger: await pidOf(stranger) };
+      await stands(ours, acme.databaseName, theirs);
+      const held = [acme.databaseName, globex.databaseName].sort();
+      await stands(stranger, other, ...held);
+      const { lines } = await checked();
+      const waits =
+        "no database of its own, and whoever connects there may wait for as long as it does";
+      expect(lines).toContainEqual(
+        expect.stringMatching(
+          `^  acme \\(${acme.databaseName}\\): its role "${acme.databaseName}" holds or waits for a lock on "${theirs}", ${waits}; mend it, as the control database's role, with: begin; .* in \\(${pids.ours}\\); `,
+        ),
+      );
+      // Its rights are not this one's role's to lend itself.
+      const line = `  somebody at the server, the role "${other}" of no workspace of the registry's, holds or waits for a lock on "${held.join('", "')}", ${waits}; mend it, as a superuser, with: select pg_terminate_backend(pid) from pg_stat_activity where usename = '${other}' and pid in (${pids.stranger})`;
+      expect(lines).toContain(line);
+      expect(lines).toContain(
+        `  acme (${acme.databaseName}), globex (${globex.databaseName}): not signed in to while locks on their databases are held or waited for, as is said above: whether their roles get in, and how far their schemas are, the check says once that has ended`,
+      );
+      await mendBy(line);
+      await ours.query("rollback");
+      expect(await checked()).toMatchObject({ refused: false });
+    } finally {
+      await ours.end().catch(() => {});
+      await stranger.end().catch(() => {});
+    }
+
+    // Where nobody's workspace is, and every deployment's making passes: read and left at once,
+    // since the server is the other test files' too, whose checks would name it.
+    const passing = new Client({ connectionString: urlOf(theirs, other, password) });
+    await passing.connect();
+    try {
+      const pid = await pidOf(passing);
+      const everyones = ["postgres", "template0", "template1"];
+      await stands(passing, other, ...everyones);
+      const doors = await readAtOthersDoors(control, { database: controlDatabase }, [
+        acme.databaseName,
+      ]).finally(() => passing.query("rollback"));
+      expect(doors).toContainEqual({ role: other, databases: everyones, pids: [pid] });
+    } finally {
+      await passing.end();
+    }
+  });
+
+  it("is why a workspace is not signed in to where it came while the check was at the others", {
+    timeout: MAKING_MS,
+  }, async () => {
+    const { admin, adminUrlOf } = deployment;
+    const { acme, globex, url } = await twoWorkspaces();
+    const [holds, waits, inAcme] = [url, url, adminUrlOf(acme.databaseName)].map(
+      (connectionString) => new Client({ connectionString }),
+    ) as [Client, Client, Client];
+    for (const session of [holds, waits, inAcme]) {
+      session.on("error", () => {});
+      await session.connect();
+    }
+    let dropping: Promise<unknown> | undefined;
+    try {
+      // The check is at the first of them, whose schema it waits to read: the doors were read.
+      await inAcme.query("begin; lock table drizzle.__drizzle_migrations in access exclusive mode");
+      const check = checked();
+      const waiting = async (): Promise<number | undefined> =>
+        (
+          await admin.query<{ waiting: number }>(
+            "select count(*)::int as waiting from pg_stat_activity where datname = $1 and usename = $1 and application_name like '%-admin' and wait_event_type = 'Lock'",
+            [acme.databaseName],
+          )
+        ).rows[0]?.waiting;
+      await expect.poll(waiting, { timeout: 20_000, interval: 50 }).toBe(1);
+      await holds.query(
+        `begin; alter role "${acme.databaseName}" in database "${globex.databaseName}" set work_mem = '4MB'`,
+      );
+      dropping = waits.query(`drop database "${globex.databaseName}"`).catch(() => {});
+      await inAcme.query("commit");
+      const { lines, log } = await check;
+      expect(log).toContainEqual({
+        level: 30,
+        slug: "globex",
+        msg: "waiting for the workspace's database to let its role in",
+      });
+      // Why it was not let in, and not that what the control database keeps of it is wrong.
+      expect(lines).toContainEqual(
+        expect.stringContaining(
+          `"${acme.databaseName}" holds or waits for a lock on "${globex.databaseName}"`,
+        ),
+      );
+      expect(lines).toContainEqual(
+        expect.stringContaining(`  globex (${globex.databaseName}): not signed in to while a lock`),
+      );
+      expect(lines.join("\n")).not.toContain("its role does not reach its database");
+    } finally {
+      for (const session of [holds, waits, inAcme]) {
+        await session.end().catch(() => {});
+      }
+      await dropping;
     }
   });
 });
