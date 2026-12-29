@@ -85,7 +85,8 @@ Of [the contract for its operator](../../deploy/README.md):
 - The address an operator registers at the provider people sign in with: `/auth/gh/callback` and `/auth/google/callback`.
 - **Moving up.**
   An installation at any release since 0.9.0 moves to a later one by running `migrate` of the new release and then its roles.
-  One that passes over a line reads the changelog of the line it passed over: what that line announced is gone in the next.
+  Lines are taken one by one, so that what one took away is dealt with before the next takes more ([versions](versions.md#to-the-next-line)).
+  One that passes over a line all the same reads what the releases of both mark `Breaking:`: what the line between announced is gone in the next.
 - **Moving back.**
   An installation that moved up runs the release it ran before, 0.9.0 or later and of the same line or of the line before, on the database as it now is: a migration adds, and never takes away what such a release uses.
   What the later release wrote and the earlier one does not know is left as it is.

@@ -105,7 +105,8 @@ From 0.9 a console moves to the next line as it moves to a patch, in the order a
    It says in its head that there is a new version, and loads it at a press.
 
 The console itself skips no line: from 0.9.0 each has a release of its own, so there is always a command that goes with the console of before and the one after ([sharing-main.md](../agreement/sharing-main.md#releases)).
-An installation does not pass over one lightly either: a console two lines on takes no command of the line it left, so every command moves in the same sitting, and what the line between announced is gone ([stability.md](stability.md#an-installation)).
+An installation takes them one by one as well, each by the four things above: `install.sh --update` names the next one and what its changelog is read for, where more than one is out too.
+A console two lines on takes no command of the line it left, so every command moves in the same sitting, and what the line between announced is gone ([stability.md](stability.md#an-installation)).
 Where one machine's command serves several consoles, the consoles move first and the command after them: it works with a console a line behind and a line ahead.
 
 ### From 0.8 to 0.9

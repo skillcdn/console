@@ -96,6 +96,15 @@ fail() {
   exit 1
 }
 
+# How this script is run again, as the lines it prints say it: a copy that is not executable, or
+# that was named without its directory, is run by bash and by its path.
+case "$0" in
+  */*) me=$(printf '%q' "$0") ;;
+  *) me=$(printf '%q' "./$0") ;;
+esac
+[ -x "$0" ] || me="bash $me"
+restore=$(printf '%q' "$(dirname "$0")")/restore.sh
+
 # What this run is told beside --update and --release, which the script of the release moved to
 # is told in turn.
 rest=()
@@ -331,25 +340,77 @@ running() {
   [ -z "$(numbers "$said")" ] || echo "$said"
 }
 
-# What the installation runs as this run begins, before anything is written. Where it runs an
-# image of the releases and nothing says of which, no run that was not told the release goes
-# on: it could not know that it moves nothing back.
-ran=$(running)
-unsaid=false
-if [ -z "$ran" ] && [ -n "$(setting CONSOLE_IMAGE)" ] && follows_releases; then
-  unsaid=true
-fi
-stop_unsaid() {
-  fail "nothing here says which release this installation runs: its settings name the image as $(setting CONSOLE_IMAGE), which is no release's number, and neither the console's container nor that image names one. So that no run moves it back unasked, say which release to run, with $0 --release <version>, or which image, with --image"
+# Whether the console of this installation answers that it is healthy.
+healthy() {
+  local id
+  id=$(cd "$here" && docker compose ps -q api 2>/dev/null | head -n 1) || return 1
+  [ -n "$id" ] && [ "$(docker inspect --format '{{.State.Health.Status}}' "$id" 2>/dev/null)" = healthy ]
 }
 
-# A newer line of versions that --update found and did not take (ADR-0345): said in the last
-# line of the run, where it is read, by the script of the release moved to as well.
-newer_line=${SKILLCDN_CONSOLE_NEWER_LINE:-}
-[ -n "$(numbers "$newer_line")" ] || newer_line=""
-say_newer_line() {
-  [ -z "$newer_line" ] ||
-    echo "A newer line of versions is out, ${newer_line%.*}, and --update stays on the line the installation is on. To cross, first read what the changelog marks Breaking: from ${newer_line%.*}.0 on (packages/console/CHANGELOG.md of the repository), then run: $0 --release $newer_line"
+# What the installation runs as this run begins, before anything is written: its release, and the
+# image its settings name, whoever's it is. Where it runs an image of the releases and nothing
+# says of which, no run that was not told the release goes on: it could not know that it moves
+# nothing back.
+ran=$(running)
+was=$(setting CONSOLE_IMAGE)
+was_of_releases=true
+follows_releases || was_of_releases=false
+unsaid=false
+if [ -z "$ran" ] && [ -n "$was" ] && $was_of_releases; then
+  unsaid=true
+fi
+# Whether nothing has run here yet, which is said to whoever's first installation fails, since
+# there is nothing they could go back to: the settings name no image and there is no console's
+# container; or a line in the settings says that the runs before this one never saw it ready.
+not_yet="# Nothing has run here yet: install.sh takes this line out once the console was ready."
+first=false
+if [ -z "$was" ]; then
+  [ -n "$(cd "$here" && docker compose ps -aq api 2>/dev/null)" ] || first=true
+elif grep -qxF "$not_yet" "$env_file" && ! healthy; then
+  first=true
+fi
+mark_first() {
+  local rest
+  if $first; then
+    grep -qxF "$not_yet" "$env_file" || printf '%s\n' "$not_yet" >>"$env_file"
+  elif grep -qxF "$not_yet" "$env_file"; then
+    rest=$(mktemp)
+    grep -vxF "$not_yet" "$env_file" >"$rest" || true
+    cat "$rest" >"$env_file"
+    rm -f "$rest"
+  fi
+}
+# The release the files were of before the run that handed over to this script moved them.
+files_before=${SKILLCDN_CONSOLE_FILES_BEFORE:-}
+[ -n "$(numbers "$files_before")" ] || files_before=""
+stop_unsaid() {
+  fail "nothing here says which release this installation runs: its settings name the image as $(setting CONSOLE_IMAGE), which is no release's number, and neither the console's container nor that image names one. So that no run moves it back unasked, say which release to run, with $me --release <version>, or which image, with --image"
+}
+
+# The newer lines of versions that --update found and did not take (ADR-0345), each by its newest
+# release, in their order: said in the last line of the run, where it is read, by the script of
+# the release moved to as well. Lines are crossed one by one, so the next is the one it names the
+# way to.
+newer_lines=""
+for one in ${SKILLCDN_CONSOLE_NEWER_LINES:-}; do
+  [ -z "$(numbers "$one")" ] || newer_lines=${newer_lines:+$newer_lines }$one
+done
+say_newer_lines() {
+  local next line one lines="" under read
+  [ -n "$newer_lines" ] || return 0
+  next=${newer_lines%% *}
+  line=${next%.*}
+  for one in $newer_lines; do
+    lines=${lines:+$lines, }${one%.*}
+  done
+  under="under $next"
+  [ "$next" = "$line.0" ] || under="from $line.0 to $next"
+  read="what the changelog marks Breaking: $under (packages/console/CHANGELOG.md of the repository), then run: $me --release $next"
+  if [ "$next" = "$newer_lines" ]; then
+    echo "A newer line of versions is out, $line, and --update stays on the line the installation is on. To cross, first read $read"
+  else
+    echo "Newer lines of versions are out, $lines, and --update stays on the line the installation is on. They are crossed one by one, each once what its own releases mark Breaking: was read and done. The next is $line: first read $read"
+  fi
 }
 
 # Git's own words where it refuses, each line marked as its own: what it says of a checkout that
@@ -365,7 +426,7 @@ said_by_git() {
 # before it runs, and never reads on in a file that changed under it: every way out of it after
 # the files moved ends the script or hands over to the other one.
 move_files() {
-  local top tag changed said all one on line newest own count oldest base
+  local top tag changed said all one on line newest own count oldest base at again depth
   ! $named || [ -n "$(numbers "$wanted")" ] || fail "--release is a version of the console, such as 0.9.0"
   command -v git >/dev/null 2>&1 || fail "git is not installed, and it fetches the files of a release"
   if ! said=$(git -C "$here" rev-parse --show-toplevel 2>&1); then
@@ -377,7 +438,7 @@ move_files() {
     # Named, any release is gone to but one before the first whose way back is promised: such a
     # console is not started on a database a later one has migrated without its operator saying so.
     if $start && newer "$promised" "$wanted"; then
-      fail "$wanted is a release before $promised, and nothing is promised of it on the database as a later release left it: it is not started here. The way there is the backup taken before the move, restored first with $(dirname "$0")/restore.sh --no-start <its folder>, and the files taken after it with $0 --release $wanted --no-start (upgrading.md, \"Moving back\"). Nothing was changed"
+      fail "$wanted is a release before $promised, and nothing is promised of it on the database as a later release left it: it is not started here. The way there is the backup taken before the move, restored first with $restore --no-start <its folder>, and the files taken after it with $me --release $wanted --no-start (upgrading.md, \"Moving back\"). Nothing was changed"
     fi
   else
     # Unnamed, the newest release of the line the installation is on: the line of what runs,
@@ -410,12 +471,15 @@ EOF
     # No run moves an installation back unasked: a remote that knows fewer releases than what
     # runs, as a mirror that stood still does, is not followed there.
     if newer "$on" "$wanted"; then
-      fail "this installation runs $on, and the newest release of its line where this checkout was cloned from is $wanted: moving there would move it back. Nothing was changed. To go there all the same, name it: $0 --release $wanted"
+      fail "this installation runs $on, and the newest release of its line where this checkout was cloned from is $wanted: moving there would move it back. Nothing was changed. To go there all the same, name it: $me --release $wanted"
     fi
-    if [ "$newest" != "$wanted" ]; then
-      newer_line=$newest
-      export SKILLCDN_CONSOLE_NEWER_LINE=$newest
-    fi
+    # The newest release of each line after that one.
+    newer_lines=$(printf '%s\n' "$all" | awk -F. -v at="$wanted" '
+      seen { line = $1 "." $2; if (kept != "" && line != last) print kept; last = line; kept = $0 }
+      $0 == at { seen = 1 }
+      END { if (kept != "") print kept }' | tr '\n' ' ')
+    newer_lines=${newer_lines% }
+    export SKILLCDN_CONSOLE_NEWER_LINES=$newer_lines
   fi
   # An image of the installation's own is no release's: the files move, and the image is said.
   if [ -z "$image" ] && ! $build && ! follows_releases; then
@@ -436,19 +500,36 @@ EOF
     count=$(printf '%s\n' "$own" | wc -l | tr -d '[:space:]')
     oldest=$(printf '%s\n' "$own" | tail -n 1)
     base=$(git -C "$top" rev-parse --quiet --verify --short "$oldest^" 2>/dev/null) || base=""
+    tag=$package@$wanted
+    at=$(printf '%q' "$top")
+    again="$me --release $wanted"
+    for one in ${rest[@]+"${rest[@]}"}; do
+      again="$again $(printf '%q' "$one")"
+    done
+    depth=""
+    [ "$(git -C "$top" rev-parse --is-shallow-repository 2>/dev/null)" != true ] || depth=" --depth 1"
     {
       echo "install: this checkout holds what was committed on this host and no release has, $count in all. Moving to $wanted would leave that behind, and start the console without it:"
       git -C "$top" log --no-decorate --format='  %h %s' -n 5 HEAD --not --remotes --tags
-      [ "$count" -le 5 ] || echo "  ... and the rest: git -C $(printf '%q' "$top") log --oneline HEAD --not --remotes --tags"
-      if [ -n "$base" ]; then
-        echo "Nothing was changed. To carry that over, run these five, one by one: the first keeps it under a name, the next two take the files of $wanted without a start, the fourth puts it on top of them, and the last starts the console."
-        echo "  git -C $(printf '%q' "$top") branch kept-${release:-before}"
-        echo "  git -C $(printf '%q' "$top") checkout --detach $base"
-        echo "  $0 --release $wanted --no-start"
-        echo "  git -C $(printf '%q' "$top") cherry-pick $base..kept-${release:-before}"
-        echo "  $0"
-      else
+      [ "$count" -le 5 ] || echo "  ... and the rest: git -C $at log --oneline HEAD --not --remotes --tags"
+      if [ -z "$base" ]; then
         echo "Nothing was changed. It shares no commit with the releases, so nothing here says how it is carried over: take a clone of the release, and bring what was changed there."
+      elif [ -z "$(git -C "$top" rev-list --merges HEAD --not --remotes --tags)" ]; then
+        # One after the other on top of a release: put on top of the other one as they are, but
+        # for what that one has already.
+        echo "Nothing was changed. To carry that over, run these three: the first takes the files of $wanted from the remote, the second keeps what is here under a name, and the third puts what was committed here on top of $wanted and then starts the console."
+        echo "  git -C $at fetch$depth origin tag $tag"
+        echo "  git -C $at branch kept-${release:-before}"
+        echo "  git -C $at rebase --onto refs/tags/$tag $base && $again"
+        echo "Where git stops at a conflict, $wanted and a commit of this host changed the same lines and nothing was started: mend the file as git says, go on with git rebase --continue, and then run $again"
+      elif newer "$wanted" "$release"; then
+        # A merge among them holds what no commit beside it does, and is not taken apart.
+        echo "Nothing was changed. There is a merge among them, so the way on is one more: merge $wanted into what is here, and start the console from that."
+        echo "  git -C $at fetch origin tag $tag"
+        echo "  git -C $at merge --no-edit refs/tags/$tag && $again"
+        echo "Where git stops at a conflict, both changed the same lines and nothing was started: mend the file and commit as git says, and then run $again"
+      else
+        echo "Nothing was changed. There is a merge among them, and what was merged is not taken back out by this script: take a clone of $wanted, and bring what was changed there."
       fi
     } >&2
     exit 1
@@ -470,6 +551,7 @@ EOF
   fi
   git -C "$top" checkout --quiet --detach "refs/tags/$tag" || fail "the files of $wanted could not be checked out; the installation runs as it did"
   echo "these files are of $wanted now, and were of ${release:-no release} before; the installation follows"
+  export SKILLCDN_CONSOLE_FILES_BEFORE=$release
   exec bash "$here/install.sh" ${rest[@]+"${rest[@]}"}
 }
 if $update; then
@@ -528,7 +610,7 @@ if [ -z "$image" ]; then
       # does a run that cannot know which release runs.
       ! $unsaid || stop_unsaid
       if newer "$ran" "$release"; then
-        fail "this installation runs $ran, and these files are of $release: running them would move it back. Move the files forward with $0 --update, or say which release to run with $0 --release <version>"
+        fail "this installation runs $ran, and these files are of $release: running them would move it back. Move the files forward with $me --update, or say which release to run with $me --release <version>"
       fi
       image=$registry_image:${release:-latest}
       ;;
@@ -596,6 +678,7 @@ else
   [ -n "$(setting POSTGRES_PASSWORD)" ] || fail "$env_file sets no POSTGRES_PASSWORD; set one, or move the file away to have one made"
 fi
 chmod 600 "$env_file" 2>/dev/null || true
+mark_first
 set_setting CONSOLE_IMAGE "$image"
 # compose.yaml names the database's image by its digest, and an image loaded from a bundle
 # answers to its name alone: offline, the settings name it as the bundle carries it.
@@ -711,37 +794,55 @@ grant_admins() {
 if ! $start; then
   echo "settings written; bring the console up with: (cd $here && docker compose up -d)"
   [ -z "$admins" ] || echo "then make the first administrators with: (cd $here && docker compose run --rm --no-deps api admin grant <login>), for each of: $admins"
-  say_newer_line
+  say_newer_lines
   exit 0
 fi
 
 # What is said where the console did not come up, in words for whoever keeps it running and is
-# no developer: how it stands, that nothing kept is gone, where the reason is, and the two ways
-# on. The way back names the release that ran as this run began, where the settings said it.
+# no developer: how it stands, that nothing kept is gone, where the reason is, and the ways on.
+# The way back names what ran as this run began, where that is known: its release, and its image
+# by name where that one or the one that did not start is no release's, since the settings keep
+# such an image whatever the files are of. Nothing leads back to what never ran.
 not_started() {
+  local to=${ran:-$files_before} by="" what
+  if $build && [ "$was" = "$image" ]; then
+    by=" --build"
+  elif ! $was_of_releases || ! follows_releases; then
+    by=" --image $was"
+    [ "$was" != "$image" ] || by=" --image <the image that ran before>"
+  fi
+  [ "$to" != "$release" ] || to=""
+  what="$to, which ran before"
+  [ -z "$by" ] || what="$to and the image that ran before"
   {
     echo "install: $1"
     echo "  Nothing that was kept was removed: the database, the files and the settings are there."
     echo "  Why is in the lines above, and in what the console wrote as it began:"
     echo "    (cd $here && docker compose logs migrate api)"
-    echo "  There are two ways on. Mend what those lines name, and run this again:"
-    if $offline; then
-      echo "    $0 --offline"
+    if $first; then
+      echo "  Nothing has run here before, so there is nothing to go back to. Mend what those lines name, and run this again:"
+    else
+      echo "  There are two ways on. Mend what those lines name, and run this again:"
+    fi
+    if $offline; then echo "    $me --offline"; else echo "    $me"; fi
+    if $first; then
+      :
+    elif $offline; then
       echo "  Or go back to the release that ran before: put the files of its bundle over these, and run the same (upgrading.md, \"Moving back\")."
-    elif [ -z "$ran" ] || [ "$ran" = "$release" ]; then
-      echo "    $0"
+    elif [ -z "$to" ] && [ -n "$by" ] && [ "$by" != " --build" ]; then
+      echo "  Or go back to the image that ran before:"
+      echo "    $me$by"
+    elif [ -z "$to" ]; then
       echo "  Or go back to the release that ran before (upgrading.md, \"Moving back\"):"
-      echo "    $0 --release <its version>"
-    elif newer "$promised" "$ran"; then
-      echo "    $0"
-      echo "  Or go back to $ran, which ran before. It is a release before $promised, so the backup taken before the move is restored first, and its files are taken after it (upgrading.md, \"Moving back\"):"
-      echo "    $(dirname "$0")/restore.sh --no-start <the folder of the backup>"
-      echo "    $0 --release $ran --no-start"
+      echo "    $me --release <its version>$by"
+    elif newer "$promised" "$to"; then
+      echo "  Or go back to $what. It is a release before $promised, so the backup taken before the move is restored first, and its files are taken after it (upgrading.md, \"Moving back\"):"
+      echo "    $restore --no-start <the folder of the backup>"
+      echo "    $me --release $to$by --no-start"
       echo "    (cd $here && docker compose up -d)"
     else
-      echo "    $0"
-      echo "  Or go back to $ran, which ran before:"
-      echo "    $0 --release $ran"
+      echo "  Or go back to $what:"
+      echo "    $me --release $to$by"
     fi
   } >&2
   exit 1
@@ -766,14 +867,15 @@ listening=${listening:-11199}
 echo "waiting for the console to be ready"
 ready=false
 for _ in $(seq 1 60); do
-  id=$(docker compose ps -q api 2>/dev/null || true)
-  if [ -n "$id" ] && [ "$(docker inspect --format '{{.State.Health.Status}}' "$id" 2>/dev/null)" = healthy ]; then
+  if healthy; then
     ready=true
     break
   fi
   sleep 2
 done
 $ready || not_started "the console was started and did not become ready in two minutes: it may still be starting, or it ends as it begins."
+first=false
+mark_first
 [ -z "$admins" ] || grant_admins
 
 # The release that answers, as the console says it in every answer of its API: asked inside its
@@ -790,7 +892,7 @@ if $provider; then
   echo "People sign in at $(setting PUBLIC_URL)."
   administrators=$(docker compose run --rm --no-deps -T api admin list 2>/dev/null | tr -d '\r' || true)
   case "$administrators" in
-    "" | "nobody administers"*) echo "Nobody administers it yet: make the first with $0 --admins <login>" ;;
+    "" | "nobody administers"*) echo "Nobody administers it yet: make the first with $me --admins <login>" ;;
     *) echo "$administrators" ;;
   esac
   [ -z "$(setting ADMINS)" ] || echo "ADMINS in $env_file is read no more: the logins it named were made administrators once, and are kept on the People page since. Take the line out."
@@ -802,15 +904,15 @@ else
   origin=${url:-https://console.example.com}
   echo "Nobody can sign in yet. Have this script register the console at GitHub, with one press in a"
   echo "browser signed in there:"
-  echo "  $0 --github-app"
+  echo "  $me --github-app"
   echo "Or register it yourself at the identity provider your people use, with the callback"
   echo "$origin/auth/gh/callback at a git host or $origin/auth/google/callback at Google; write its"
   echo "client id and secret into $env_file; then run:"
-  echo "  $0 --url $origin --admins <your login>"
+  echo "  $me --url $origin --admins <your login>"
 fi
 packs_path=$(setting PACKS_PATH)
 owner=$(setting PACKS_OWNER)
 echo "Packs: a directory <name> under ${packs_path:-$here/packs} is served at /local/${owner:-org}/<name>; the console's own skills are at /local/skillcdn/console."
 echo "Settings and secrets: $env_file."
 echo "Put TLS in front before anything but this host reaches it (README.md, \"Behind a reverse proxy\")."
-say_newer_line
+say_newer_lines

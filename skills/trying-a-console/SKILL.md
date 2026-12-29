@@ -162,10 +162,11 @@ The script reads the releases from where the clone came from, takes the newest o
 It names the release that answers, `SkillCDN Console <version> is running at ...`: that is `<version>` for the command, and where it names the release of before, nothing moved, and what the script printed says why.
 Where the machine's command serves other consoles too, say before the second line that it moves for all of them.
 `--release <version>` names a release instead: the one before to move back, or one of a newer line.
-Where a newer line is out, the script's last line says so and does not go there: tell the person, and cross on their word alone, after reading with them what the changelog marks `Breaking:` from that line's first release on, as [the guide to upgrading](/deploy/upgrading.md#moving-to-a-newer-release) says.
+Where a newer line is out, the script's last line says so and does not go there: tell the person, and cross on their word alone, after reading with them what the changelog marks `Breaking:` under that line's releases, as [the guide to upgrading](/deploy/upgrading.md#moving-to-a-newer-release) says.
+Where several are out, they are crossed one by one, and that line names the next.
 
-Where the board of the trial is worth keeping, take the database's copy first, in `console/deploy`, the first command of [the guide to upgrading](/deploy/upgrading.md#a-backup); the settings file stays where it is, and rule 1 holds.
-A trial made from the files of a release before 0.9.0 has no `--update`: its one move is made by hand, as the same guide says under [Moving to a newer release](/deploy/upgrading.md#moving-to-a-newer-release).
+Where the board of the trial is worth keeping, take the database's copy first, in `console/deploy`, with `umask 077` and the `pg_dump` of [the guide to upgrading](/deploy/upgrading.md#a-backup); the settings file stays where it is, and rule 1 holds.
+A trial made from the files of a release before 0.9.0 has no `--update`: its one move is made by the script of 0.9.0, put beside the one that is there, as the same guide says under [Moving to a newer release](/deploy/upgrading.md#moving-to-a-newer-release).
 
 ## Taking it down
 

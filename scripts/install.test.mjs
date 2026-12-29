@@ -6,6 +6,7 @@
 // pulled. Where no bash is found beside git, as on a Windows without Git Bash, nothing is tried.
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   copyFileSync,
@@ -18,7 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { basename, delimiter, join } from "node:path";
 import process from "node:process";
 import { after, describe, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -28,6 +29,8 @@ import { ofAScratchFolder } from "./git-env.mjs";
 const SCRIPT = fileURLToPath(new URL("../deploy/install.sh", import.meta.url));
 const REGISTRY = "ghcr.io/skillcdn/console";
 const RELEASES = ["0.8.3", "0.9.0", "0.9.1", "0.9.2", "0.10.0"];
+/** The releases of a remote that is further on: two lines and more past the one an installation is on. */
+const LATER = ["0.9.0", "0.10.0", "0.10.1", "0.11.0", "0.11.2", "1.0.0"];
 const LABEL = "org.opencontainers.image.version";
 const tagOf = (version) => `@skillcdn/console@${version}`;
 const SCRATCH = ofAScratchFolder();
@@ -85,6 +88,7 @@ case "$1 \${2:-}" in
     [ -z "\${RIG_UP_FAILS:-}" ] || { echo "service \\"migrate\\" didn't complete successfully: exit 70" >&2; exit 1; } ;;
   "compose ps")
     case "$*" in
+      *"-aq"*) [ -n "\${RIG_NO_CONSOLE:-}" ] || echo abc ;;
       *"--status running"*) { [ -n "\${RIG_UP_FAILS:-}" ] && [ -z "\${RIG_STILL_RUNS:-}" ]; } || echo abc ;;
       *) echo abc ;;
     esac ;;
@@ -117,15 +121,26 @@ const git = (folder, ...argv) =>
     stdio: ["ignore", "pipe", "pipe"],
   });
 
-/** The remote: one commit and one tag a release, each with the script under test and files that say whose they are. */
-function makeOrigin(name, releases) {
+/**
+ * The remote: one commit and one tag a release, each with the script under test and files that
+ * say whose they are. The releases named in `unmoving` have a script that knows no other release
+ * instead, as every one before 0.9.0 has.
+ */
+function makeOrigin(name, releases, unmoving = []) {
   const origin = `${root}/${name}`;
   mkdirSync(`${origin}/deploy`, { recursive: true });
   mkdirSync(`${origin}/packages/console`, { recursive: true });
   git(origin, "init", "--quiet", "--initial-branch", "main");
-  copyFileSync(SCRIPT, `${origin}/deploy/install.sh`);
   writeFileSync(`${origin}/deploy/.gitignore`, ".env\npacks/\n");
   for (const version of releases) {
+    if (unmoving.includes(version)) {
+      writeFileSync(
+        `${origin}/deploy/install.sh`,
+        "#!/usr/bin/env bash\necho unknown option: $1\n",
+      );
+    } else {
+      copyFileSync(SCRIPT, `${origin}/deploy/install.sh`);
+    }
     writeFileSync(
       `${origin}/packages/console/package.json`,
       `{\n  "name": "@skillcdn/console",\n  "version": "${version}",\n  "private": true\n}\n`,
@@ -152,6 +167,8 @@ function program(directory, name, body) {
 }
 
 let origin;
+let later;
+let before;
 if (!skip) {
   mkdirSync(`${root}/bin`);
   writeFileSync(`${root}/bin/docker`, DOCKER);
@@ -160,6 +177,8 @@ if (!skip) {
   program("quick", "seq", "echo 1; echo 2");
   program("quick", "sleep", "exit 0");
   origin = makeOrigin("origin", RELEASES);
+  later = makeOrigin("later", LATER);
+  before = makeOrigin("before", ["0.8.3", "0.9.0"], ["0.8.3"]);
 }
 const quick = { PATH: `${root}/quick${delimiter}${env.PATH}` };
 
@@ -167,13 +186,18 @@ const quick = { PATH: `${root}/quick${delimiter}${env.PATH}` };
  * An installation: a clone at a release's tag, with the settings a run of that release left, or
  * none where `image` is null. With no version, a clone of the branch, at the remote's last commit.
  */
-function installed(name, version, image = `${REGISTRY}:${version}`, { shallow = false } = {}) {
+function installed(
+  name,
+  version,
+  image = `${REGISTRY}:${version}`,
+  { shallow = false, remote = origin } = {},
+) {
   const folder = `${root}/${name}`;
   rmSync(folder, { recursive: true, force: true });
   if (shallow) {
-    git(root, "clone", "--quiet", "--depth", "1", "--branch", tagOf(version), origin, folder);
+    git(root, "clone", "--quiet", "--depth", "1", "--branch", tagOf(version), remote, folder);
   } else {
-    git(root, "clone", "--quiet", origin, folder);
+    git(root, "clone", "--quiet", remote, folder);
     if (version !== null) {
       git(folder, "checkout", "--quiet", "--detach", tagOf(version));
     }
@@ -239,6 +263,31 @@ function from(said, beginning) {
   return lines.slice(first);
 }
 
+/** The commands a refusal prints to be run, in their order. */
+const stepsOf = (said) =>
+  said
+    .split("\n")
+    .filter((line) => /^ {2}git -C \S+ (fetch|branch|rebase|merge) /.test(line))
+    .map((line) => line.trim());
+/** Runs the commands a refusal printed, as many as are expected, each as it is printed. */
+async function carried(folder, said, count) {
+  const steps = stepsOf(said);
+  assert.equal(steps.length, count, said);
+  for (const step of steps) {
+    const taken = await shell(folder, ["-c", step]);
+    assert.equal(taken.status, 0, `${step}\n${taken.said}`);
+  }
+}
+/** So many commits of the operator's own, each of a file of its own; the id of the last. */
+function commits(folder, count) {
+  for (let one = 1; one <= count; one += 1) {
+    writeFileSync(`${folder}/deploy/ours-${one}`, `${one}\n`);
+    git(folder, "add", "--all");
+    git(folder, "commit", "--quiet", "--allow-empty", "-m", `our change ${one}`);
+  }
+  return git(folder, "rev-parse", "HEAD").trim();
+}
+
 describe("install.sh, moving between releases", { concurrency: 8, skip }, () => {
   test("--help prints the usage whole, from its first line to its last option", async () => {
     const folder = installed("help", "0.9.0");
@@ -280,6 +329,28 @@ describe("install.sh, moving between releases", { concurrency: 8, skip }, () => 
     assert.equal(last.status, 0, last.said);
     assert.doesNotMatch(last.said, /newer line/);
     assert.deepEqual(state(folder), at("0.10.0"));
+  });
+
+  test("--update names the next line alone where more are out, with what that line took away, and the lines after it", async () => {
+    const folder = installed("lines", "0.9.0", undefined, { remote: later });
+    const moved = await run(folder, ["--update"]);
+    assert.equal(moved.status, 0, moved.said);
+    assert.deepEqual(state(folder), at("0.9.0"));
+    const last = moved.said.trim().split("\n").at(-1);
+    assert.match(last, /^Newer lines of versions are out, 0\.10, 0\.11, 1\.0, /);
+    assert.match(last, /Breaking: from 0\.10\.0 to 0\.10\.1 \(/);
+    assert.match(last, /install\.sh --release 0\.10\.1$/);
+    // From there the next is the one after, and past the last none is said.
+    const crossed = await run(folder, ["--release", "0.10.1"]);
+    assert.equal(crossed.status, 0, crossed.said);
+    const next = (await run(folder, ["--update"])).said.trim().split("\n").at(-1);
+    assert.match(next, /^Newer lines of versions are out, 0\.11, 1\.0, /);
+    assert.match(next, /Breaking: from 0\.11\.0 to 0\.11\.2 \(/);
+    assert.match(next, /install\.sh --release 0\.11\.2$/);
+    await run(folder, ["--release", "0.11.2", "--no-start"]);
+    const one = (await run(folder, ["--update", "--no-start"])).said.trim().split("\n").at(-1);
+    assert.match(one, /^A newer line of versions is out, 1\.0, .*Breaking: under 1\.0\.0 \(/);
+    assert.match(one, /install\.sh --release 1\.0\.0$/);
   });
 
   test("--update with --no-start moves the files, starts nothing and still says where a newer line is", async () => {
@@ -343,15 +414,9 @@ describe("install.sh, moving between releases", { concurrency: 8, skip }, () => 
       assert.deepEqual(asked(folder, "pull"), []);
     }
     // The way it names is taken as it is printed, line by line, and the change arrives with the release.
-    const refused = await run(folder, ["--release", "0.9.1"]);
-    const steps = refused.said
-      .split("\n")
-      .filter((line) => line.startsWith("  ") && !line.includes(short));
-    assert.equal(steps.length, 5, refused.said);
-    for (const step of steps) {
-      const taken = await shell(folder, ["-c", step.trim()]);
-      assert.equal(taken.status, 0, `${step}\n${taken.said}`);
-    }
+    const refused = await run(folder, ["--release", "0.9.1", "--port", "8080"]);
+    await carried(folder, refused.said, 3);
+    assert.match(readFileSync(`${folder}/deploy/.env`, "utf8"), /^CONSOLE_PORT=8080$/m);
     assert.deepEqual(state(folder), {
       files: "0.9.1",
       image: `${REGISTRY}:0.9.1`,
@@ -359,6 +424,108 @@ describe("install.sh, moving between releases", { concurrency: 8, skip }, () => 
     });
     // Nothing was started from the release's files alone: the one start had the operator's volume.
     assert.deepEqual(started(folder), [`UP ${REGISTRY}:0.9.1 files 0.9.1   data: the operator's`]);
+  });
+
+  test("commits of a shallow clone, one of them in the release already, are carried over by the same three lines", async () => {
+    const folder = installed("carried", "0.9.0", undefined, { shallow: true });
+    // What the next release has too: the operator's own copy of a change that was made there.
+    const compose = `${folder}/deploy/compose.yaml`;
+    writeFileSync(compose, readFileSync(compose, "utf8").replace("of 0.9.0", "of 0.9.1"));
+    git(folder, "commit", "--quiet", "--all", "-m", "taken from the release to come");
+    const last = commits(folder, 5);
+    const refused = await run(folder, ["--release", "0.9.1"]);
+    assert.equal(refused.status, 1, refused.said);
+    // Five are named, and the rest by the command that lists them.
+    assert.match(refused.said, /no release has, 6 in all/);
+    const named = refused.said.split("\n").filter((line) => /^ {2}[0-9a-f]{7,} /.test(line));
+    assert.equal(named.length, 5, refused.said);
+    assert.doesNotMatch(refused.said, /taken from the release to come/);
+    const rest = refused.said.split("\n").find((line) => line.startsWith("  ... and the rest: "));
+    const listed = await shell(folder, ["-c", rest.slice("  ... and the rest: ".length)]);
+    assert.equal(listed.said.trim().split("\n").length, 6, listed.said);
+    await carried(folder, refused.said, 3);
+    assert.deepEqual(state(folder), at("0.9.1"));
+    assert.equal(readFileSync(`${folder}/deploy/ours-5`, "utf8"), "5\n");
+    assert.equal(
+      git(folder, "rev-parse", "HEAD~5"),
+      git(folder, "rev-parse", `${tagOf("0.9.1")}^0`),
+    );
+    assert.equal(git(folder, "rev-parse", "kept-0.9.0").trim(), last);
+  });
+
+  test("where git stops at a conflict, nothing is started from files that hold its marks", async () => {
+    const folder = installed("conflict", "0.9.0");
+    writeFileSync(`${folder}/deploy/compose.yaml`, "# compose of ours\nservices: {}\n");
+    git(folder, "commit", "--quiet", "--all", "-m", "a compose file of our own");
+    const refused = await run(folder, ["--release", "0.9.1"]);
+    const steps = stepsOf(refused.said);
+    assert.equal(steps.length, 3, refused.said);
+    for (const step of steps.slice(0, 2)) {
+      assert.equal((await shell(folder, ["-c", step])).status, 0, step);
+    }
+    const stopped = await shell(folder, ["-c", steps[2]]);
+    assert.notEqual(stopped.status, 0, stopped.said);
+    assert.match(refused.said, /git rebase --continue/);
+    assert.deepEqual(started(folder), []);
+    assert.deepEqual(asked(folder, "pull"), []);
+  });
+
+  test("commits with a merge among them are not taken apart: the release is merged into them", async () => {
+    // An operator who followed the branch by merging it: the remote's own commits came with it.
+    const folder = installed("merged", "0.8.3");
+    git(folder, "checkout", "--quiet", "-b", "ours");
+    commits(folder, 1);
+    git(folder, "merge", "--quiet", "--no-edit", tagOf("0.9.0"));
+    commits(folder, 2);
+    const refused = await run(folder, ["--release", "0.9.2"]);
+    assert.equal(refused.status, 1, refused.said);
+    assert.match(refused.said, /There is a merge among them/);
+    assert.doesNotMatch(refused.said, /rebase|cherry-pick/);
+    assert.deepEqual(started(folder), []);
+    await carried(folder, refused.said, 2);
+    assert.deepEqual(state(folder), at("0.9.2"));
+    assert.equal(readFileSync(`${folder}/deploy/ours-2`, "utf8"), "2\n");
+    // Back to a release what is there already holds, no merge leads.
+    const back = await run(folder, ["--release", "0.9.0"]);
+    assert.equal(back.status, 1, back.said);
+    assert.match(back.said, /take a clone of 0\.9\.0/);
+    assert.deepEqual(stepsOf(back.said), []);
+    assert.deepEqual(state(folder), at("0.9.2"));
+  });
+
+  test("the files of 0.8.3, whose script knows no other release, are moved by the script of 0.9.0 that is put beside it", async () => {
+    // The lines of the guide, as it prints them (deploy/upgrading.md, "Moving to a newer release").
+    const guide = readFileSync(
+      fileURLToPath(new URL("../deploy/upgrading.md", import.meta.url)),
+      "utf8",
+    );
+    const block = guide.slice(guide.indexOf("**Files of a release before 0.9.0**"));
+    const lines = /```sh\n(.*?)```/s.exec(block)[1].trim();
+    const old = (name) => {
+      const folder = installed(name, "0.8.3", undefined, { remote: before });
+      assert.doesNotMatch(readFileSync(`${folder}/deploy/install.sh`, "utf8"), /--release/);
+      return folder;
+    };
+    const plain = old("byhand");
+    const moved = await shell(plain, ["-c", `set -e\n${lines}`]);
+    assert.equal(moved.status, 0, moved.said);
+    assert.deepEqual(state(plain), at("0.9.0"));
+    assert.deepEqual(started(plain), [`UP ${REGISTRY}:0.9.0 files 0.9.0   data: the release's`]);
+    assert.equal(git(plain, "status", "--porcelain").trim(), "");
+    // What an operator committed there stops it, and the lines it prints are run as they are.
+    const folder = old("byhandours");
+    const compose = `${folder}/deploy/compose.yaml`;
+    writeFileSync(
+      compose,
+      readFileSync(compose, "utf8").replace("the release's", "the operator's"),
+    );
+    git(folder, "commit", "--quiet", "--all", "-m", "our volume");
+    const refused = await shell(folder, ["-c", `set -e\n${lines}`]);
+    assert.equal(refused.status, 1, refused.said);
+    assert.match(refused.said, / our volume$/m);
+    assert.deepEqual(started(folder), []);
+    await carried(folder, refused.said, 3);
+    assert.deepEqual(started(folder), [`UP ${REGISTRY}:0.9.0 files 0.9.0   data: the operator's`]);
   });
 
   test("commits that share none with the releases are refused too, and no way to carry them is made up", async () => {
@@ -370,7 +537,7 @@ describe("install.sh, moving between releases", { concurrency: 8, skip }, () => 
     assert.match(refused.said, /everything, written anew/);
     assert.match(refused.said, /Nothing was changed/);
     assert.match(refused.said, /shares no commit with the releases/);
-    assert.doesNotMatch(refused.said, /cherry-pick/);
+    assert.deepEqual(stepsOf(refused.said), []);
     assert.deepEqual(state(folder), at("0.9.0"));
     assert.deepEqual(asked(folder, "pull"), []);
   });
@@ -553,6 +720,102 @@ describe("install.sh, moving between releases", { concurrency: 8, skip }, () => 
     const waited = from(silent.said, "install: the console was started and did not become ready");
     assert.match(waited[1], /Nothing that was kept was removed/);
     assert.equal(waited.at(-1), "    ./install.sh --release <its version>");
+  });
+
+  test("where one of the two images is the installation's own, the way back names the image of before too", async () => {
+    const one = "registry.example.test/ours:1";
+    const two = "registry.example.test/ours:2";
+    const failing = { RIG_UP_FAILS: "1" };
+    const wayBack = (said) => {
+      const told = from(said, "install: the console did not start, and is stopped.");
+      return told.slice(-2).map((line) => line.trim().replace(/^\S*install\.sh/, "install.sh"));
+    };
+    const digest = (ref) => new RegExp(`^${ref.replaceAll(".", "\\.")}@sha256:[0-9a-f]{64}$`);
+    // The files moved and so did the image: both go back, by one line that starts what ran before.
+    const folder = installed("ourfail", "0.9.0", one);
+    const failed = await run(folder, ["--update", "--image", two], failing);
+    assert.equal(failed.status, 1, failed.said);
+    assert.deepEqual(wayBack(failed.said), [
+      "Or go back to 0.9.0 and the image that ran before:",
+      `install.sh --release 0.9.0 --image ${one}`,
+    ]);
+    const back = await run(folder, ["--release", "0.9.0", "--image", one]);
+    assert.equal(back.status, 0, back.said);
+    assert.deepEqual(state(folder), at("0.9.0", one));
+    // The image alone was another: the files stay.
+    const same = await run(folder, ["--image", two], failing);
+    const [said, line] = wayBack(same.said);
+    assert.equal(said, "Or go back to the image that ran before:");
+    assert.match(line.replace("install.sh --image ", ""), digest(one));
+    // Run once more, the settings name what did not start: its name leads back to nothing.
+    const again = await run(folder, [], failing);
+    assert.equal(wayBack(again.said)[1], "install.sh --image <the image that ran before>");
+    // From an image of the releases to one of its own, the release's image is named.
+    const first = installed("ourfirst", "0.9.0");
+    const taken = await run(first, ["--image", one], failing);
+    assert.equal(wayBack(taken.said)[1], `install.sh --image ${REGISTRY}:0.9.0`);
+    // An image of its own made of a release before 0.9.0 waits for the backup, as that release does.
+    const old = installed("ourold", "0.8.3", one);
+    const crossed = await run(old, ["--release", "0.9.0", "--image", two], failing);
+    const told = from(crossed.said, "install: the console did not start, and is stopped.");
+    assert.match(
+      told.at(-2),
+      new RegExp(`install\\.sh --release 0\\.8\\.3 --image ${one} --no-start$`),
+    );
+    // One built from the checkout is built again.
+    const built = installed("ourbuilt", "0.9.0", "skillcdn-console");
+    writeFileSync(`${built}/package.json`, "{}\n");
+    writeFileSync(`${built}/deploy/Dockerfile`, "FROM scratch\n");
+    const unbuilt = await run(built, ["--build"], failing);
+    assert.equal(wayBack(unbuilt.said)[1], "install.sh --release <its version> --build");
+  });
+
+  test("a first installation that fails is told how to try again, and of no way back to what never ran", async () => {
+    const never = { RIG_NO_CONSOLE: "1", RIG_UP_FAILS: "1" };
+    const folder = installed("never", "0.9.0", null);
+    const settings = () => readFileSync(`${folder}/deploy/.env`, "utf8");
+    const told = (said) => {
+      const lines = from(said, "install: the console did not start, and is stopped.");
+      assert.match(lines.at(-2), /Nothing has run here before, so there is nothing to go back to/);
+      assert.doesNotMatch(lines.join("\n"), /go back to (the|0)|--release|two ways/);
+      return lines.at(-1);
+    };
+    const failed = await run(folder, [], never);
+    assert.equal(failed.status, 1, failed.said);
+    assert.equal(told(failed.said), "    ./install.sh");
+    // The settings name an image from then on, and there is a container: still nothing ran.
+    const again = await run(folder, [], { RIG_UP_FAILS: "1", RIG_HEALTH: "unhealthy" });
+    assert.equal(told(again.said), "    ./install.sh");
+    assert.match(settings(), /^# Nothing has run here yet/m);
+    // Once it was ready it ran, and a run that fails later has something to go back to.
+    const ready = await run(folder, []);
+    assert.equal(ready.status, 0, ready.said);
+    assert.doesNotMatch(settings(), /Nothing has run here yet/);
+    const later = await run(folder, [], { RIG_UP_FAILS: "1" });
+    assert.match(later.said, /Or go back to the release that ran before/);
+    // Nor is a console somebody started without the script taken for none.
+    const unstarted = installed("byhandstart", "0.9.0", null);
+    const written = await run(unstarted, ["--no-start"], { RIG_NO_CONSOLE: "1" });
+    assert.equal(written.status, 0, written.said);
+    const moved = await run(unstarted, ["--update"], { RIG_UP_FAILS: "1" });
+    assert.match(from(moved.said, "install: the console did")[0], /./);
+    assert.match(moved.said, /install\.sh --release 0\.9\.0$/m);
+  });
+
+  test("an installation without internet that does not start is told the same, by its bundles", async () => {
+    const folder = installed("offline", "0.9.1");
+    const deploy = `${folder}/deploy`;
+    writeFileSync(`${deploy}/VERSION`, `version=0.9.1\nimage=${REGISTRY}:0.9.1\n`);
+    const digest = createHash("sha256")
+      .update(readFileSync(`${deploy}/VERSION`))
+      .digest("hex");
+    writeFileSync(`${deploy}/SHA256SUMS`, `${digest}  ./${basename(`${deploy}/VERSION`)}\n`);
+    const failed = await run(folder, ["--offline"], { RIG_UP_FAILS: "1" });
+    assert.equal(failed.status, 1, failed.said);
+    const told = from(failed.said, "install: the console did not start, and is stopped.");
+    assert.equal(told.at(-2), "    ./install.sh --offline");
+    assert.match(told.at(-1), /put the files of its bundle over these, and run the same/);
+    assert.deepEqual(asked(folder, "pull"), []);
   });
 
   test("where the release that ran is one before 0.9.0, the way back it names starts nothing", async () => {

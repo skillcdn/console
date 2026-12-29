@@ -46,7 +46,7 @@ cp -p .env console-backup.env
   The first file does not carry them, and is refused on a host that has no such role.
 - **The third** holds every secret of the installation.
   It is kept as the settings are, readable by its owner alone, and not beside the database's copy where another place can be had: whoever holds the two opens everything that was sealed.
-- **A bucket**, where the settings name one, is copied by the store's own means after the first command: an object is written once, under the digest of its bytes, so the later copy holds what the earlier file names.
+- **A bucket**, where the settings name one, is copied by the store's own means after `pg_dump`: an object is written once, under the digest of its bytes, so the later copy holds what the earlier file names.
 - **The packs** are copies already, of where the organization keeps them.
 
 The three files leave the host: a backup on the disk that fails is none.
@@ -64,7 +64,8 @@ Then take [a backup](#a-backup).
 ```
 
 A line of versions is a version's first two numbers, 0.9 say, and `--update` stays on the line of the release that runs.
-Where a newer line is out, the last line of the run says so and nothing moves there: a line is crossed by name, `./install.sh --release 0.10.0`, once what the changelog marks `Breaking:` from its first release on was read and what comes before the console was done, the plugins published for that line among it ([versions](../docs/specs/versions.md#to-the-next-line)).
+Where a newer line is out, the last line of the run says so and nothing moves there: a line is crossed by name, `./install.sh --release 0.10.0`, once what the changelog marks `Breaking:` under the releases of that line was read and what comes before the console was done, the plugins published for that line among it ([versions](../docs/specs/versions.md#to-the-next-line)).
+Lines are crossed one by one: where several are out, the script names the next one and the way to it, and from there the one after.
 
 The script reads the releases from where the checkout was cloned, and takes the image of the one it moves to before any file moves: a release whose image is not published yet changes nothing.
 It then checks out the tag of that release and hands over to the script of those files, which runs that release's `migrate` and then starts it, with every setting kept ([Rollout contract](README.md#rollout-contract)).
@@ -75,7 +76,8 @@ It stops with nothing changed, and says which of these it met:
 
 - **Files of the checkout changed on the host** and not committed, which the move would write over.
 - **Commits made on the host**, which no branch of the remote and no tag has, a volume put elsewhere in `compose.yaml` say: the move would start the console without them.
-  The script names them and prints five commands that carry them over, to be run one by one: the commits kept under a name, the files of the release taken without a start, the commits put on top, the console started.
+  The script names them and prints the commands that carry them over, to be run one by one: what is there is kept under a name, the commits are put on top of the release, and the console is started from that, in the same line, so that nothing starts where git stopped at a conflict.
+  Where one of them is a merge, it is the release that is merged into them.
   What a fork keeps on a branch of the remote the checkout was cloned from is the remote's, and is the fork's to bring to the release.
 - **Nothing says which release runs**: the settings name the image by `latest` or by a digest alone, and neither the console's container nor that image names a version in its label, as the images of the releases do.
   The release is then named, `--release <version>`.
@@ -103,14 +105,16 @@ curl -sD - -o /dev/null http://127.0.0.1:11199/api/v1/me | grep -i '^console-ver
 **An installation with an image of its own**, an organization's with its plugins or its pages, keeps that image: `--update` moves the files and says so.
 Build the organization's image from the image of the new release, and name it in the same run: `./install.sh --update --image <the new image>`.
 
-**Files of a release before 0.9.0** have no `--update`, and `git pull` in a clone of a tag moves nothing.
-Their one move is made by hand, and every later one with the script:
+**Files of a release before 0.9.0** have a script that knows no `--update`, and `git pull` in a clone of a tag moves nothing.
+Their one move is made by the script of 0.9.0, put beside the one that is there, and every later one by the script itself:
 
 ```sh
 git fetch origin tag "@skillcdn/console@0.9.0"
-git checkout "@skillcdn/console@0.9.0"
-./install.sh
+git show "@skillcdn/console@0.9.0:deploy/install.sh" > install-0.9.0.sh
+bash install-0.9.0.sh --release 0.9.0 && rm install-0.9.0.sh
 ```
+
+It stops at the same things as above, commits made on the host among them, and prints the same ways on.
 
 **Without internet**, the bundle of the newer release is made where there is internet ([An installation without internet](README.md#an-installation-without-internet)) and carried in.
 Its files are put over the installation's, in the directory that holds `.env`, and its script is run there:
@@ -137,7 +141,7 @@ What the later release wrote and the earlier one does not know is left as it is.
 
 The files and the image go back, the `migrate` of the earlier release finds nothing to apply, and the script names the release that answers.
 Moving back is always asked for by name: run with nothing asked from files older than the release that runs, the script stops and says the two ways on, and `--update` goes to no release older than the one that runs.
-An installation with an image of its own names the image of before, `--image <the image of before>`, and one without internet puts the files of the bundle of before over its own and runs `./install.sh --offline`.
+An installation with an image of its own names that of before in the same line, `./install.sh --release 0.9.0 --image <the image of before>`, and one without internet puts the files of the bundle of before over its own and runs `./install.sh --offline`.
 
 What moving back costs beside the console, the commands on the agents' machines and the plugins in the image, is in the [rollout contract](README.md#rollout-contract).
 

@@ -139,9 +139,9 @@ Spec: [deploy/README.md](../../deploy/README.md), "Testing a move between releas
 ## ADR-0345: An installation moves to another release with its own script, which never moves it back unasked
 
 `install.sh --update` moves the files of an installation to the newest release of the line of versions it runs, and `--release` to the one named: the image of that release is taken first, its tag is checked out, from a tag or a branch alike, and the script of those files takes over with the settings kept.
-A newer line is said in the run's last line and crossed by name alone, once what its changelog marks `Breaking:` was done.
-A run that was not asked to moves no installation back: which release runs is read from the settings, else from the label of the image that runs, and a run that cannot read it stops.
-A move stops with nothing changed over changes and commits made on the host, which it names with the way to carry them over, and starts no release before 0.9.0.
+The next line is said in the run's last line and crossed by name alone, one by one, once what the changelog marks `Breaking:` was done.
+A run that was not asked to moves no installation back: which release runs is read from the settings, else from the label of the image that runs, or the run stops.
+A move stops with nothing changed over changes and commits made on the host, named with the way to carry them over, and starts no release before 0.9.0.
 Where the console does not start, the script says so, that nothing kept was removed, and the two ways on; every run names the release that answers, read from the running console.
 One guide says what an installation holds, the backup, the move and the way back.
 A restore is a script, `restore.sh`: it restores beside the live board, then changes two names in one transaction, and never removes what was live.
