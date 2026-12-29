@@ -131,7 +131,7 @@ const wordsOf = (language: string | undefined) =>
 
 /** Words as a status holds them: plain, one line, within what the messenger shows. */
 const plain = (text: string): string =>
-  [...withoutForbiddenCodePoints(text)].slice(0, MAX_TEXT).join("").trim();
+  [...withoutForbiddenCodePoints(text, "line")].slice(0, MAX_TEXT).join("").trim();
 
 /** How a state is shown at the messenger, or nothing for an agent with nothing to show. */
 function lookOf(status: AgentStatus, options: Options, now: number): Look | undefined {
@@ -159,6 +159,7 @@ function lookOf(status: AgentStatus, options: Options, now: number): Look | unde
   // together are more than a status holds, the moment is left to the messenger to show.
   const back = withoutForbiddenCodePoints(
     (said?.back ?? own.back).replace("{time}", options.time(status.until)),
+    "line",
   ).trim();
   const whole = `${text} · ${back}`;
   return {

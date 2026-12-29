@@ -53,7 +53,7 @@ const keptText = (most: number) =>
       ),
     );
 /** The same as somebody says them: with no character that hides. */
-const statusText = (most: number) => keptText(most).check(z.superRefine(takenText()));
+const statusText = (most: number) => keptText(most).check(z.superRefine(takenText("line")));
 /** The most a status says: what the messenger of the one source that shows one takes. */
 const MAX_STATUS_TEXT = 100;
 /**
@@ -74,7 +74,7 @@ const keptBack = z
       `is a few plain words with {time} in them once, ${MAX_STATUS_BACK} characters at the most`,
     ),
   );
-const statusBack = keptBack.check(z.superRefine(takenText()));
+const statusBack = keptBack.check(z.superRefine(takenText("line")));
 /** The seconds a turn is given before the agent is shown as at work: where nothing says, and the least and the most that may be said. */
 export const STATUS_AFTER = 30;
 const MIN_STATUS_AFTER = 5;

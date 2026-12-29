@@ -77,7 +77,11 @@ Read the conventions below, then the page of the resource at hand.
   a control character, half of a character, or one that is not shown, a space of no width, a mark of direction or a tag among them.
   Not shown and taken all the same are one variation selector directly after what Unicode gives it a meaning for (U+FE0E and U+FE0F after an emoji or a pictograph held for one, the bases of a keycap among them; U+FE00 to U+FE02 and U+E0100 to U+E011F, those that name a form of one, after a Han ideograph; Mongolian's own after its letters),
   the tags of a region's flag (a black flag, three to six letters or digits, and the tag that ends them), one soft hyphen directly after a character one sees, and the fillers of Hangul.
-  A text somebody reads, a body, a comment, a note, a report or a signal, takes line breaks and tabs too, and U+200D where it joins two emoji into one; a line, a title or a name, takes none of these.
+  Words, a line of them (a title, a name, a label) as well as a text, take U+200C and U+200D where a language is spelled with one, and never two in a run:
+  either directly after a virama on a letter of its script, and U+200D directly before one (Devanagari, Bengali, Gurmukhi, Gujarati, Oriya, Tamil, Telugu, Kannada, Malayalam, Sinhala);
+  and U+200C between two letters of one script whose letters join (Arabic, which Persian and Urdu are written in, Syriac, N'Ko, Mongolian, Mandaic, Adlam, Hanifi Rohingya).
+  A handle, a key, an address, a path, a file's name and what a program calls itself take neither.
+  A text somebody reads, a body, a comment, a note, a report or a signal, takes line breaks and tabs too, and U+200D where it joins two emoji into one; a line takes none of these.
   What was kept before a rule is answered as it stands.
   Links are `https` URLs only.
 - Errors have `{ "error": { "code": "...", "message": "..." } }`.

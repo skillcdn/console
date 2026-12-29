@@ -1,5 +1,5 @@
 import * as z from "zod/mini";
-import { hasForbiddenCodePoint, takenText } from "./text.js";
+import { hasForbiddenCodePoint, notRefused, takenText } from "./text.js";
 
 // A desk's records (ADR-0117, docs/specs/records.md): what its member made and what became of
 // it, as plain JSON files under `records/` that an agent writes with its file tools. The format
@@ -154,30 +154,32 @@ const itemId = z
   );
 const line = z
   .string()
-  .check(z.minLength(1), z.maxLength(MAX_RECORD_LINE_LENGTH), z.superRefine(takenText()));
-const text = z.string().check(z.maxLength(MAX_RECORD_TEXT_LENGTH), z.superRefine(takenText(true)));
+  .check(z.minLength(1), z.maxLength(MAX_RECORD_LINE_LENGTH), z.superRefine(takenText("line")));
+const text = z
+  .string()
+  .check(z.maxLength(MAX_RECORD_TEXT_LENGTH), z.superRefine(takenText("text")));
 const day = z.string().check(z.refine(isRecordDay, "is a day, written as 2026-11-15"));
-const link = z
-  .string()
-  .check(
-    z.maxLength(MAX_RECORD_URL_LENGTH),
-    z.refine(isRecordLink, "is an address that begins with https://"),
-  );
-const preview = z
-  .string()
-  .check(
-    z.maxLength(MAX_RECORD_PATH_LENGTH),
-    z.refine(
-      isRecordPreviewPath,
-      `is a picture under files/, as files/name.png (${RECORD_PREVIEW_KINDS.map((kind) => kind.slice(1)).join(", ")})`,
-    ),
-  );
-const filePath = z
-  .string()
-  .check(
-    z.maxLength(MAX_RECORD_PATH_LENGTH),
-    z.refine(isRecordFilePath, "is a file under files/, as files/name.mp4"),
-  );
+const link = z.string().check(
+  z.maxLength(MAX_RECORD_URL_LENGTH),
+  z.refine(isRecordLink, {
+    error: "is an address that begins with https://",
+    when: notRefused,
+  }),
+);
+const preview = z.string().check(
+  z.maxLength(MAX_RECORD_PATH_LENGTH),
+  z.refine(isRecordPreviewPath, {
+    error: `is a picture under files/, as files/name.png (${RECORD_PREVIEW_KINDS.map((kind) => kind.slice(1)).join(", ")})`,
+    when: notRefused,
+  }),
+);
+const filePath = z.string().check(
+  z.maxLength(MAX_RECORD_PATH_LENGTH),
+  z.refine(isRecordFilePath, {
+    error: "is a file under files/, as files/name.mp4",
+    when: notRefused,
+  }),
+);
 
 /** `records/index.json`: the collections of a desk, each with the key its folder is called by. */
 export const recordsIndexSchema = z.object({

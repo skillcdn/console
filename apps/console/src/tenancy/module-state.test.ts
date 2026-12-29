@@ -61,6 +61,7 @@ const KEPT_BY_THE_PACKAGE: Readonly<Record<string, string>> = {
   "avatar.js kept": "avatars drawn, by their parts: a picture is the same for whoever has them",
   "mentions.js NUMBERS_NEXT": "a pattern set to where it begins before each time it is asked",
   "plugin/sandbox.js global": "the page of a plugin's test, which no server opens",
+  "text.js WORD_JOINER": "a pattern set to where it begins before each time it is asked",
 };
 
 /**

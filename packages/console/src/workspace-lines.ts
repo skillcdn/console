@@ -80,7 +80,7 @@ export function publicWordsProblem(words: string): "unseen" | "hidden" | undefin
   if (!hasVisibleCharacter(words)) {
     return "unseen";
   }
-  return hasForbiddenCodePoint(words) || hasHiddenCharacter(words) ? "hidden" : undefined;
+  return hasForbiddenCodePoint(words, "line") || hasHiddenCharacter(words) ? "hidden" : undefined;
 }
 
 /**

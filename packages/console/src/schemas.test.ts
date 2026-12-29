@@ -23,6 +23,7 @@ import {
   restArtifactInputSchema,
   restCategoryInputSchema,
   restCommentInputSchema,
+  restConnectInputSchema,
   restDecisionInputSchema,
   restDecisionPatchSchema,
   restDecisionSchema,
@@ -30,6 +31,7 @@ import {
   restDocumentSchema,
   restDocumentsSchema,
   restEventSchema,
+  restFileInputSchema,
   restGoalInputSchema,
   restGoalSchema,
   restListingInputSchema,
@@ -980,9 +982,31 @@ describe("a picture joined from several, and what hides (ADR-0358)", () => {
     ],
     ["a person's title", restPersonPatchSchema, (text: string) => ({ title: text })],
     ["a token's name", restTokenInputSchema, (text: string) => ({ name: text })],
-  ])("is not taken in %s, which is compared, where a flag is", (_, schema, of) => {
-    expect(schema.safeParse(of(said)).success).toBe(false);
-    const flag = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
-    expect(schema.safeParse(of(`Our ${flag} \u2764\uFE0F`))).toMatchObject({ success: true });
+  ])(
+    "is not taken in %s, which is compared, where a flag is, and a word of any language",
+    (_, schema, of) => {
+      expect(schema.safeParse(of(said)).success).toBe(false);
+      // Persian for "I want", the Sri of Sri Lanka, and joiners in English.
+      for (const word of [
+        "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645",
+        "\u0DC1\u0DCA\u200D\u0DBB\u0DD3",
+      ]) {
+        expect(schema.safeParse(of(word))).toMatchObject({ success: true });
+      }
+      expect(schema.safeParse(of("pay\u200Cpal")).success).toBe(false);
+      const flag = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
+      expect(schema.safeParse(of(`Our ${flag} \u2764\uFE0F`))).toMatchObject({ success: true });
+    },
+  );
+
+  it.each([
+    ["a file's name", restFileInputSchema, (text: string) => ({ name: `${text}.txt` })],
+    ["what a program calls itself", restConnectInputSchema, (text: string) => ({ agent: text })],
+  ])("leaves %s without the joiner a word may have", (_, schema, of) => {
+    expect(schema.safeParse(of("\u0645\u06CC"))).toMatchObject({ success: true });
+    const refused = schema.safeParse(of("\u0645\u06CC\u200C\u062E"));
+    expect(refused.error?.issues.map((one) => one.message)).toContain(
+      "holds a character that does not show, U+200C, at character 2",
+    );
   });
 });

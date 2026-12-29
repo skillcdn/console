@@ -21,6 +21,7 @@ import {
   restTaskInputSchema,
   restTaskPatchSchema,
   TASK_STATES,
+  type TextKind,
   takenText,
 } from "@skillcdn/console/api";
 import {
@@ -123,12 +124,12 @@ const READ_LIMIT = PLUGIN_LIST_LIMIT;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** A text a plugin writes on the board, as the API takes any: within the bound, and with no character that hides (ADR-0358). */
-const boardText = (max: number, { atLeast = 1, multiline = false } = {}) =>
-  z.string().trim().min(atLeast).max(max).superRefine(takenText(multiline));
+const boardText = (max: number, { atLeast = 1, kind = "line" as TextKind } = {}) =>
+  z.string().trim().min(atLeast).max(max).superRefine(takenText(kind));
 
 const decisionAskSchema = z.object({
   question: boardText(MAX_QUESTION_LENGTH),
-  body: boardText(20_000, { atLeast: 0, multiline: true }).optional(),
+  body: boardText(20_000, { atLeast: 0, kind: "text" }).optional(),
   // Each a label, and optionally a key the plugin reads the answer by (`optionKey` on the
   // answered event), spelled as its own key is; each key once.
   options: z
@@ -783,7 +784,7 @@ export class PluginBoard {
       case "comment": {
         needs("board:tasks");
         const task = await this.ownTask(context, workspace, scope, whole(args[1], "the number"));
-        const said = boardText(MAX_BODY_LENGTH, { multiline: true }).safeParse(args[2]);
+        const said = boardText(MAX_BODY_LENGTH, { kind: "text" }).safeParse(args[2]);
         if (!said.success) {
           throw invalid(`the comment does not fit: ${said.error.issues[0]?.message ?? ""}`);
         }

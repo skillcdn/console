@@ -184,7 +184,7 @@ function idsOf(values: unknown, of: (value: unknown) => unknown): string[] {
 /** A name on one line, of what the console takes in a text and no longer than a name is read. */
 const nameOf = (value: unknown): string =>
   firstOf(
-    withoutForbiddenCodePoints(firstOf(textOf(value) ?? "", MAX_NAME * 4)).trim(),
+    withoutForbiddenCodePoints(firstOf(textOf(value) ?? "", MAX_NAME * 4), "line").trim(),
     MAX_NAME,
   ).trim();
 
@@ -286,7 +286,7 @@ export function discordMessageOf(value: unknown, server?: string): DiscordMessag
 const markedName = (value: unknown, most = MAX_FILE_NAME): string =>
   firstOf(
     // Without what is carried in no text first: taken out later, it would join what it parts.
-    withoutForbiddenCodePoints(firstOf(textOf(value) ?? "", MAX_FILE_NAME * 4), true)
+    withoutForbiddenCodePoints(firstOf(textOf(value) ?? "", MAX_FILE_NAME * 4), "text")
       .replaceAll(/[\s[\]]+/g, " ")
       .replaceAll(/\([\s(]*(?=[0-9]{15})/g, "")
       .trim(),
@@ -501,7 +501,7 @@ export function discordSaidOf(shown: DiscordShown, own?: string): Said {
   let left = 0;
   const hang = (one: Under): void => {
     if (under.length < MAX_UNDER) {
-      under.push({ ...one, words: withoutForbiddenCodePoints(one.words, true) });
+      under.push({ ...one, words: withoutForbiddenCodePoints(one.words, "text") });
     } else {
       left += 1;
     }
@@ -571,7 +571,7 @@ export function discordSaidOf(shown: DiscordShown, own?: string): Said {
     // one left in, the console would refuse the wake whole, and what was said would be lost.
     words: withoutForbiddenCodePoints(
       [ownOf(shown, own), ...marks].filter((part) => part !== "").join("\n"),
-      true,
+      "text",
     ),
     under,
   };

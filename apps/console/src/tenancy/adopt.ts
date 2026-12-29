@@ -503,7 +503,7 @@ async function lookAtBoard(
         "the console was never started on its database: there is no board in it to take in",
       );
     }
-    if (name.length > NAME_CHARACTERS_AT_MOST || hasForbiddenCodePoint(name)) {
+    if (name.length > NAME_CHARACTERS_AT_MOST || hasForbiddenCodePoint(name, "line")) {
       throw new Stopped(
         "the board's name is not one a workspace is called by: say one with --name",
       );

@@ -938,6 +938,7 @@ export {
 export {
   firstOf,
   hasForbiddenCodePoint,
+  type TextKind,
   type TextProblem,
   takenText,
   textProblem,

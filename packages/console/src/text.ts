@@ -17,8 +17,10 @@ const FILLERS: ReadonlySet<number> = new Set([0x115f, 0x1160, 0x3164, 0xffa0]);
 /** Where a word may be broken, which shows only where it is. */
 const SOFT_HYPHEN = 0xad;
 
-/** What joins two pictures into one: a family, a profession, a flag. */
+/** What joins two pictures into one: a family, a profession, a flag; and what words of some languages are spelled with. */
 const JOINER = 0x200d;
+/** What keeps two letters apart that would join, which words of other languages are spelled with. */
+const NON_JOINER = 0x200c;
 const PICTURE_BEFORE = /\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?$/u;
 const PICTURE_AFTER = /^\p{Extended_Pictographic}/u;
 
@@ -30,6 +32,70 @@ const PICTURE_AFTER = /^\p{Extended_Pictographic}/u;
 const joinsPictures = (value: string, at: number): boolean =>
   PICTURE_BEFORE.test(value.slice(Math.max(0, at - 5), at)) &&
   PICTURE_AFTER.test(value.slice(at + 1, at + 3));
+
+/**
+ * The scripts whose words are spelled with a joiner, each with its virama, the sign that takes
+ * the vowel from the letter before it (Unicode, chapters 12 and 13): the scripts of India and Sri
+ * Lanka in use today. A joiner beside the sign says which form the letter takes, a half one or a
+ * whole one, and without it the word is another or is misspelled.
+ */
+const VIRAMAS: readonly (readonly [script: string, virama: string])[] = [
+  ["Devanagari", "\u094D"],
+  ["Bengali", "\u09CD"],
+  ["Gurmukhi", "\u0A4D"],
+  ["Gujarati", "\u0ACD"],
+  ["Oriya", "\u0B4D"],
+  ["Tamil", "\u0BCD"],
+  ["Telugu", "\u0C4D"],
+  ["Kannada", "\u0CCD"],
+  ["Malayalam", "\u0D4D"],
+  ["Sinhala", "\u0DCA"],
+];
+
+/** The scripts in use today whose letters join to the next as they are written: U+200C between two keeps them apart, as a plural or a verb of Persian is spelled. */
+const JOINING_SCRIPTS = [
+  "Arabic",
+  "Syriac",
+  "Nko",
+  "Mongolian",
+  "Mandaic",
+  "Adlam",
+  "Hanifi_Rohingya",
+];
+
+const letterOf = (script: string): string => `(?=\\p{L})\\p{Script=${script}}`;
+/** A mark on a letter, a vowel or a dot say, and none that is refused: what a joiner is taken by stays when a text is cleaned. */
+const MARK = "(?:(?!\\p{Default_Ignorable_Code_Point})\\p{M})";
+
+/**
+ * A joiner where a language spells a word with one: directly after a virama; U+200D directly
+ * before one, which Bengali spells a common syllable with and Sinhala its touching letters; or
+ * U+200C between two letters of one script whose letters join. That is what the standard of
+ * international names allows (RFC 5892, appendix A), and the joiner before a virama besides. It
+ * is told by the letters beside it, so one between letters of English, or a second one in a run,
+ * is none. What stands directly beside the joiner is asked first, and the letter it belongs to
+ * only then: a text of joiners alone costs little.
+ */
+const WORD_JOINER = new RegExp(
+  [
+    `[\\u200C\\u200D](?:${VIRAMAS.map(
+      ([script, virama]) => `(?<=${letterOf(script)}${MARK}?${virama}[\\u200C\\u200D])`,
+    ).join("|")})`,
+    `\\u200D(?:${VIRAMAS.map(
+      ([script, virama]) => `(?=${virama})(?<=${letterOf(script)}${MARK}?\\u200D)`,
+    ).join("|")})`,
+    `\\u200C(?=\\p{L})(?:${JOINING_SCRIPTS.map(
+      (script) => `(?=${letterOf(script)})(?<=${letterOf(script)}${MARK}{0,3}\\u200C)`,
+    ).join("|")})`,
+  ].join("|"),
+  "uy",
+);
+
+/** Whether what stands at a place is a joiner a word is spelled with. */
+function joinsWord(value: string, at: number): boolean {
+  WORD_JOINER.lastIndex = at;
+  return WORD_JOINER.test(value);
+}
 
 /** The flag of a region: a black flag, three to six letters and digits written in tags, and the tag that ends them. */
 const BLACK_FLAG = "\u{1F3F4}";
@@ -80,6 +146,13 @@ function followsSeen(value: string, at: number): boolean {
   return before?.isWellFormed() === true && !UNSEEN.test(before);
 }
 
+/**
+ * What a text is, which says what it may hold: a `key`, which a program compares or opens, a
+ * handle, an address, a path or a file's name; a `line` of words, a title or a person's name; or a
+ * `text` somebody reads, of as many lines as it has. Each takes what the one before it takes.
+ */
+export type TextKind = "key" | "line" | "text";
+
 /** A character the console does not take in a text: where it stands in the string, and what it is. */
 interface Refused {
   readonly at: number;
@@ -91,11 +164,11 @@ interface Refused {
  * character, half of a character, and every character that is not shown and hides or misleads by
  * it. What is not shown and taken all the same: the fillers of Hangul; one soft hyphen, directly
  * after a character one sees; one variation selector, directly after a character it has a meaning
- * for; the tags of a region's flag; and with `multiline`, which is a text somebody reads, line
- * breaks, tabs, and the joiner between two emoji. A line, which is compared with others as a name
- * or a title is, holds none of these last. Linear in the text.
+ * for; the tags of a region's flag; in words, a line of them or a text, a joiner where a language
+ * is spelled with one (`joinsWord`); and in a text, line breaks, tabs, and the joiner between two
+ * emoji. Linear in the text.
  */
-function* refusedIn(value: string, multiline: boolean): Generator<Refused> {
+function* refusedIn(value: string, kind: TextKind): Generator<Refused> {
   /** Up to where the tags belong to a flag. */
   let ofFlag = 0;
   for (const { 0: character, index: at } of value.matchAll(SUSPECT)) {
@@ -104,11 +177,14 @@ function* refusedIn(value: string, multiline: boolean): Generator<Refused> {
       continue;
     }
     if (codePoint === 0x09 || codePoint === 0x0a || codePoint === 0x0d) {
-      if (multiline) {
+      if (kind === "text") {
         continue;
       }
-    } else if (codePoint === JOINER) {
-      if (multiline && joinsPictures(value, at)) {
+    } else if (codePoint === JOINER || codePoint === NON_JOINER) {
+      if (kind !== "key" && joinsWord(value, at)) {
+        continue;
+      }
+      if (kind === "text" && codePoint === JOINER && joinsPictures(value, at)) {
         continue;
       }
     } else if (codePoint === SOFT_HYPHEN) {
@@ -131,12 +207,11 @@ function* refusedIn(value: string, multiline: boolean): Generator<Refused> {
 }
 
 /**
- * True when a text holds a character the console does not take: `refusedIn` says which those
- * are. With `multiline` the text is one a reader reads, a body or a comment, which keeps its line
- * breaks and tabs and an emoji joined from several.
+ * True when a text of this kind holds a character the console does not take: `refusedIn` says
+ * which those are. A `key` where nothing is said, which takes the least.
  */
-export function hasForbiddenCodePoint(value: string, multiline = false): boolean {
-  return refusedIn(value, multiline).next().done !== true;
+export function hasForbiddenCodePoint(value: string, kind: TextKind = "key"): boolean {
+  return refusedIn(value, kind).next().done !== true;
 }
 
 /** The character a text was refused for, and its place as a reader counts. */
@@ -156,8 +231,8 @@ const GLYPHS = new Intl.Segmenter("en", { granularity: "grapheme" });
  * text it takes: what every refusal of a text is made of, so that whoever wrote it finds the
  * place. One that belongs to the character before it, a joiner say, is said at that one's place.
  */
-export function textProblem(value: string, multiline = false): TextProblem | undefined {
-  const first = refusedIn(value, multiline).next();
+export function textProblem(value: string, kind: TextKind = "key"): TextProblem | undefined {
+  const first = refusedIn(value, kind).next();
   if (first.done === true) {
     return undefined;
   }
@@ -186,8 +261,17 @@ export function textProblemWords(problem: TextProblem): string {
   return `holds a character that does not show, ${problem.codePoint}, at character ${problem.at}${place}`;
 }
 
+/**
+ * Whether nothing of a text is refused yet. A schema asks a check after its bounds even where a
+ * bound was not kept, and a text of any length is not looked through to say more of it: every
+ * check that reads a text character by character asks this first.
+ */
+export const notRefused = (text: { readonly issues: readonly unknown[] }): boolean =>
+  text.issues.length === 0;
+
 /** What a check of a schema is given to refuse with: the part of zod's that `takenText` uses. */
 interface RefusesWith {
+  readonly issues: readonly unknown[];
   addIssue(issue: {
     code: "custom";
     message: string;
@@ -199,12 +283,13 @@ interface RefusesWith {
 /**
  * The check every schema of a text the console takes asks, given to `superRefine`: a character
  * it does not take is refused by its name and its place, in words, and beside them as they are
- * (`params.character`), for a page that says it in its reader's language.
+ * (`params.character`), for a page that says it in its reader's language. One refused already,
+ * for its length say, is refused for that alone.
  */
 export const takenText =
-  (multiline = false) =>
+  (kind: TextKind) =>
   (value: string, refused: RefusesWith): void => {
-    const character = textProblem(value, multiline);
+    const character = notRefused(refused) ? textProblem(value, kind) : undefined;
     if (character !== undefined) {
       refused.addIssue({
         code: "custom",
@@ -237,22 +322,22 @@ const SPACE = /^\p{Zs}$/u;
 
 /**
  * Whether a text holds a character that hides: one a reader does not see, a space between words
- * aside, of whatever width, and a variation selector aside where it has a meaning, by the rule
- * every text is held to. For words shown to anyone under the console's name, which an agent reads
- * whole and a person as drawn, and stricter than what the console takes in any text
- * (`hasForbiddenCodePoint`): a filler or a soft hyphen is refused here too, the tags of any flag,
- * and a joiner, so an emoji joined from several is not taken where this is asked.
+ * aside, of whatever width, a variation selector where it has a meaning and a joiner where a word
+ * is spelled with one, by the rule every line of words is held to. For words shown to anyone under
+ * the console's name, which an agent reads whole and a person as drawn, and stricter than what the
+ * console takes in any other line (`hasForbiddenCodePoint`): a filler or a soft hyphen is refused
+ * here too, and the tags of any flag.
  */
 export function hasHiddenCharacter(value: string): boolean {
-  let before = "";
-  for (const character of value) {
-    const hides = SELECTOR.test(character)
-      ? !SELECTS.test(before + character)
-      : UNSEEN.test(character) && !SPACE.test(character);
-    if (hides) {
+  for (const { 0: character, index: at } of value.matchAll(UNSEEN_ALL)) {
+    const shows =
+      SPACE.test(character) ||
+      (SELECTOR.test(character)
+        ? SELECTS.test(value.slice(Math.max(0, at - 2), at) + character)
+        : /[\u200C\u200D]/.test(character) && joinsWord(value, at));
+    if (!shows) {
       return true;
     }
-    before = character;
   }
   return false;
 }
@@ -261,26 +346,38 @@ export function hasHiddenCharacter(value: string): boolean {
  * The string with what the console accepts of it and nothing else: well-formed, and without the
  * characters it does not take, or with `instead` in the place of each. For words that came from
  * elsewhere and are carried on as someone's, a message of a messenger say, where refusing the
- * whole for one character that does not show would lose what was said. With `multiline`, line
- * breaks and tabs stay, and an emoji joined from several stays one picture. What it answers is
- * taken as it is: a character is kept by what stands directly beside it, and that is kept too.
+ * whole for one character that does not show would lose what was said. What stays is what a text
+ * of its kind may hold, so what this answers is taken as it is: a character is kept by what stands
+ * directly beside it, and that is kept too.
  */
-export function withoutForbiddenCodePoints(value: string, multiline = false, instead = ""): string {
+export function withoutForbiddenCodePoints(
+  value: string,
+  kind: TextKind = "key",
+  instead = "",
+): string {
   const text = value.toWellFormed();
   let kept = "";
   let from = 0;
-  for (const { at, codePoint } of refusedIn(text, multiline)) {
+  for (const { at, codePoint } of refusedIn(text, kind)) {
     kept += `${text.slice(from, at)}${instead}`;
     from = at + (codePoint > 0xffff ? 2 : 1);
   }
   return kept + text.slice(from);
 }
 
+/** The end of a text cut within a region's flag: its tags without the one that ends them. */
+const CUT_FLAG = /\u{1F3F4}[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]+$/u;
+
 /**
- * The end of a text cut within one character: a joiner with nothing after it, or a flag's tags
- * without their end, with the joiner that joined the flag to a picture before it.
+ * A text cut from one the console takes, without what the cut left open at its end: a flag's tags
+ * without their end, and a joiner whose second picture or letter went with what was cut off. One
+ * after a virama needs nothing behind it.
  */
-const CUT_OPEN = /(?:\u200D|\u200D?\u{1F3F4}[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]+)$/u;
+function closed(cut: string): string {
+  const whole = cut.replace(CUT_FLAG, "");
+  const last = whole.length - 1;
+  return /[\u200C\u200D]$/.test(whole) && !joinsWord(whole, last) ? whole.slice(0, -1) : whole;
+}
 
 /**
  * The first `most` characters of a text, and never half of one, as a reader counts them: an emoji
@@ -295,8 +392,8 @@ export function firstOf(text: string, most: number): string {
   // The character at the cut is judged by what stands before it and by itself.
   const whole = GLYPHS.segment(text.slice(0, most + 2)).containing(most)?.index ?? 0;
   if (whole > 0) {
-    return text.slice(0, whole);
+    return closed(text.slice(0, whole));
   }
   const last = text.charCodeAt(most - 1);
-  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? most - 1 : most).replace(CUT_OPEN, "");
+  return closed(text.slice(0, last >= 0xd800 && last <= 0xdbff ? most - 1 : most));
 }

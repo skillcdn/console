@@ -100,7 +100,7 @@ import { MAX_NOTIFICATION_PROJECTS_OFF, MAX_NOTIFICATIONS_READ } from "./notific
 import { PLUGIN_WIDGET_SIZE_NAMES } from "./plugin/manifest.js";
 import { isSecretHost } from "./secret-host.js";
 import { isSecretName } from "./secret-name.js";
-import { takenText } from "./text.js";
+import { notRefused, takenText } from "./text.js";
 import {
   AGENT_STATE_REASONS,
   AGENT_STATES,
@@ -152,13 +152,20 @@ import {
 } from "./vocabulary.js";
 import { outsideHref, publicWordsProblem } from "./workspace-lines.js";
 
-/** A line of text a person wrote: trimmed, bounded, and free of characters that hide (ADR-0358). */
-const line = (maxLength: number) =>
-  z.string().check(z.trim(), z.minLength(1), z.maxLength(maxLength), z.superRefine(takenText()));
+const lineOf = (kind: "key" | "line", maxLength: number) =>
+  z
+    .string()
+    .check(z.trim(), z.minLength(1), z.maxLength(maxLength), z.superRefine(takenText(kind)));
+
+/** A line of words, a title or a name: trimmed, bounded, and free of characters that hide (ADR-0358). */
+const line = (maxLength: number) => lineOf("line", maxLength);
+
+/** A line a program says or compares, a path, a file's name or a version: as {@link line}, and with none of the joiners a word may be spelled with. */
+const plainLine = (maxLength: number) => lineOf("key", maxLength);
 
 /** A text of a few lines somebody reads: bounded, with its line breaks and its joined emoji, and otherwise the same rule. */
 const paragraphs = (maxLength: number) =>
-  z.string().check(z.maxLength(maxLength), z.superRefine(takenText(true)));
+  z.string().check(z.maxLength(maxLength), z.superRefine(takenText("text")));
 
 /** A body in Markdown. */
 const body = paragraphs(MAX_BODY_LENGTH);
@@ -172,7 +179,12 @@ const body = paragraphs(MAX_BODY_LENGTH);
 const link = (protocol: RegExp) =>
   z
     .string()
-    .check(z.trim(), z.maxLength(MAX_URL_LENGTH), z.superRefine(takenText()), z.url({ protocol }));
+    .check(
+      z.trim(),
+      z.maxLength(MAX_URL_LENGTH),
+      z.superRefine(takenText("key")),
+      z.url({ protocol }),
+    );
 
 /** A link a person adds to a task: the web, over https, and nothing that runs. */
 const url = link(/^https$/);
@@ -184,10 +196,10 @@ const url = link(/^https$/);
  * (`publicWordsProblem`), so that the three cannot differ.
  */
 const publicLine = line(MAX_WORKSPACE_LINE_LENGTH).check(
-  z.refine(
-    (value) => publicWordsProblem(value) === undefined,
-    "must hold something a reader sees and no character that hides",
-  ),
+  z.refine((value) => publicWordsProblem(value) === undefined, {
+    error: "must hold something a reader sees and no character that hides",
+    when: notRefused,
+  }),
 );
 
 /**
@@ -196,10 +208,11 @@ const publicLine = line(MAX_WORKSPACE_LINE_LENGTH).check(
  * in it, which anyone would be shown.
  */
 const publicAddress = url.check(
-  z.refine(
-    (value) => outsideHref(value) !== undefined,
-    "must be an https address with a host written plainly, no space and no user or password in it",
-  ),
+  z.refine((value) => outsideHref(value) !== undefined, {
+    error:
+      "must be an https address with a host written plainly, no space and no user or password in it",
+    when: notRefused,
+  }),
 );
 
 const uuid = z.uuid();
@@ -870,7 +883,7 @@ export function messengersProblem(
 const ORDINALS = ["first", "second", "third", "fourth", "fifth"] as const;
 
 /** A service as an administrator names one: a kind and a few parameters, each a short line. */
-const serviceInput = z.record(z.string(), line(MAX_SERVICE_VALUE_LENGTH));
+const serviceInput = z.record(z.string(), plainLine(MAX_SERVICE_VALUE_LENGTH));
 
 /**
  * The workspace: its name, its language and what it says to whoever is not in to anyone, and
@@ -1232,7 +1245,7 @@ const handle = z.string().check(
 );
 
 /** A line a runner says: bounded, without characters that hide. */
-const runnerLine = line(MAX_RUNNER_LINE_LENGTH);
+const runnerLine = plainLine(MAX_RUNNER_LINE_LENGTH);
 /**
  * How a model or a level of effort is spelled for the console to take it: letters, digits and a
  * few marks, beginning with a letter or a digit. The runner holds what a product says of itself
@@ -1256,7 +1269,7 @@ export type RestAgentChoice = z.infer<typeof restAgentChoiceSchema>;
 const measured = z.nullable(z.int().check(z.gte(0), z.lte(Number.MAX_SAFE_INTEGER)));
 /** A process that lasts, as a runner says it: its program's name alone, the memory it holds in bytes, and for how many whole days it has run. */
 const runnerLasting = z.object({
-  name: line(MAX_RUNNER_PROGRAM_LENGTH),
+  name: plainLine(MAX_RUNNER_PROGRAM_LENGTH),
   memory: z.int().check(z.gte(0), z.lte(Number.MAX_SAFE_INTEGER)),
   days: z.int().check(z.gte(0), z.lte(100_000)),
 });
@@ -1363,7 +1376,7 @@ const runnerSource = z.object({
 const runnerJob = z.object({
   name: z.string().check(z.regex(/^[a-z0-9][a-z0-9-]{0,31}$/)),
   every: z.int().check(z.gte(MIN_RUNNER_JOB_EVERY), z.lte(MAX_RUNNER_JOB_EVERY)),
-  command: line(MAX_RUNNER_JOB_COMMAND_LENGTH),
+  command: plainLine(MAX_RUNNER_JOB_COMMAND_LENGTH),
   wake: z.enum(RUNNER_JOB_WAKES),
   ranAt: z.nullable(instant),
   ended: z.nullable(z.enum(RUNNER_JOB_ENDS)),
@@ -1378,7 +1391,7 @@ const runnerJob = z.object({
  * it says, whether the product itself calls it near its limit, and when the product said so.
  */
 const runnerUsageWindow = z.object({
-  name: line(MAX_USAGE_WINDOW_NAME_LENGTH),
+  name: plainLine(MAX_USAGE_WINDOW_NAME_LENGTH),
   used: z.nullable(z.number().check(z.gte(0), z.lte(1))),
   resetsAt: z.nullable(instant),
   near: z.optional(z.boolean()),
@@ -2053,7 +2066,7 @@ export type RestAgentReportKept = z.infer<typeof restAgentReportKeptSchema>;
 export const restRunnerWakeSchema = z.object({
   kind: z.literal("wake"),
   source: z.literal("messenger"),
-  key: line(MAX_SIGNAL_KEY_LENGTH),
+  key: plainLine(MAX_SIGNAL_KEY_LENGTH),
   text: z.optional(paragraphs(MAX_SIGNAL_LENGTH)),
   waits: z.optional(z.boolean()),
 });
@@ -2662,7 +2675,7 @@ export type RestPackNotes = z.infer<typeof restPackNotesSchema>;
 const packNoteText = (maxLength: number) =>
   z
     .string()
-    .check(z.trim(), z.minLength(1), z.maxLength(maxLength), z.superRefine(takenText(true)));
+    .check(z.trim(), z.minLength(1), z.maxLength(maxLength), z.superRefine(takenText("text")));
 
 /**
  * Whether a note may be on this path: a path of the pack from its root, as the pack's own
@@ -2681,7 +2694,7 @@ export const isPackNotePath = (path: string): boolean =>
 export const restPackNoteInputSchema = z.object({
   path: z.optional(
     z.nullable(
-      line(MAX_PACK_NOTE_PATH_LENGTH).check(
+      plainLine(MAX_PACK_NOTE_PATH_LENGTH).check(
         z.refine(
           isPackNotePath,
           "is a path of the pack from its root, with no slash at either end, no backslash and no . or .. among its parts",
@@ -2908,10 +2921,10 @@ const projectKey = z.string().check(
 );
 
 /** The address of a project's skills, as the standard spells one; the console checks it as one. */
-const skillsAddress = line(MAX_SKILLS_ADDRESS_LENGTH);
+const skillsAddress = plainLine(MAX_SKILLS_ADDRESS_LENGTH);
 
 /** A project's mark: a letter or two, or a symbol, with no space in it; shown on the project's colour. */
-const projectSymbol = line(MAX_PROJECT_SYMBOL_LENGTH).check(
+const projectSymbol = plainLine(MAX_PROJECT_SYMBOL_LENGTH).check(
   z.refine((value) => !/\s/.test(value), "must have no space in it"),
 );
 
@@ -3919,7 +3932,7 @@ export type RestNotificationSettings = z.infer<typeof restNotificationSettingsSc
  */
 export const restNotificationSettingsInputSchema = z
   .object({
-    kinds: z.optional(z.record(line(MAX_NOTIFICATION_KIND_LENGTH), z.boolean())),
+    kinds: z.optional(z.record(plainLine(MAX_NOTIFICATION_KIND_LENGTH), z.boolean())),
     projectsOff: z.optional(z.array(projectKey).check(z.maxLength(MAX_NOTIFICATION_PROJECTS_OFF))),
     ownAgents: z.optional(z.boolean()),
     reset: z.optional(z.literal(true)),
@@ -4289,7 +4302,7 @@ export type ConnectAs = (typeof CONNECT_AS)[number];
  * runs; and what it asks to be, an agent where nothing is said.
  */
 export const restConnectInputSchema = z.object({
-  agent: line(MAX_TOKEN_NAME_LENGTH),
+  agent: plainLine(MAX_TOKEN_NAME_LENGTH),
   as: z.optional(z.enum(CONNECT_AS)),
 });
 export type RestConnectInput = z.infer<typeof restConnectInputSchema>;
@@ -4728,7 +4741,7 @@ const summary = paragraphs(MAX_SUMMARY_LENGTH);
 export const restRunInputSchema = z.object({
   taskId: uuid,
   /** Left out, the agent is called what its person called the token, or by the person's login. */
-  agent: z.optional(line(MAX_AGENT_LENGTH)),
+  agent: z.optional(plainLine(MAX_AGENT_LENGTH)),
 });
 export type RestRunInput = z.infer<typeof restRunInputSchema>;
 
@@ -4800,7 +4813,7 @@ const mediaType = z
  * file's name and media type come with the `file` part, the `label` is a part of its own.
  */
 export const restFileInputSchema = z.object({
-  name: line(MAX_FILE_NAME_LENGTH).check(
+  name: plainLine(MAX_FILE_NAME_LENGTH).check(
     z.refine(
       (value) => !/[\\/]/.test(value) && value !== "." && value !== "..",
       "must be a file name, not a path",

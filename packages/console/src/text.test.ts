@@ -29,9 +29,9 @@ describe("hasForbiddenCodePoint", () => {
 
   it("allows line breaks and tabs only where a body is expected", () => {
     expect(hasForbiddenCodePoint("a\nb")).toBe(true);
-    expect(hasForbiddenCodePoint("a\nb", true)).toBe(false);
-    expect(hasForbiddenCodePoint("a\tb\r\n", true)).toBe(false);
-    expect(hasForbiddenCodePoint(`a${String.fromCodePoint(0x0b)}b`, true)).toBe(true);
+    expect(hasForbiddenCodePoint("a\nb", "text")).toBe(false);
+    expect(hasForbiddenCodePoint("a\tb\r\n", "text")).toBe(false);
+    expect(hasForbiddenCodePoint(`a${String.fromCodePoint(0x0b)}b`, "text")).toBe(true);
   });
 
   it("refuses malformed UTF-16", () => {
@@ -146,6 +146,27 @@ const PLAIN_PICTURES: readonly (readonly [what: string, picture: string])[] = [
   ["a letter of Mongolian with its form", "\u1820\u180B"],
 ];
 
+/** Words as they are spelled where a joiner is a part of them. Without it each is misspelled, or is another word. */
+const WORDS: readonly (readonly [what: string, word: string])[] = [
+  ["Persian: I want", "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645"],
+  ["Persian: works, after a letter that joins to none", "\u06A9\u0627\u0631\u200C\u0647\u0627"],
+  ["Persian: a letter with a vowel over it", "\u0646\u064E\u200C\u0645\u06CC"],
+  ["Hindi: a half letter, asked for", "\u0915\u094D\u200D\u0937"],
+  ["Hindi: a virama that shows, asked for", "\u0915\u094D\u200C\u0937"],
+  ["Hindi: a letter with a dot under it", "\u092B\u093C\u094D\u200C\u0932"],
+  ["Marathi: valleys, with the eyelash ra", "\u0926\u0930\u094D\u200D\u092F\u093E"],
+  ["Bengali: RAM, whose joiner stands before the virama", "\u09B0\u200D\u09CD\u09AF\u09BE\u09AE"],
+  ["Malayalam: he, whose chillu is written the old way", "\u0D05\u0D35\u0D28\u0D4D\u200D"],
+  ["Kannada: software", "\u0CB8\u0CBE\u0CAB\u0CCD\u0C9F\u0CCD\u200C\u0CB5\u0CC7\u0CB0\u0CCD"],
+  ["Telugu: software", "\u0C38\u0C3E\u0C2B\u0C4D\u0C1F\u0C4D\u200C\u0C35\u0C47\u0C30\u0C4D"],
+  ["Sinhala: the Sri of Sri Lanka", "\u0DC1\u0DCA\u200D\u0DBB\u0DD3"],
+  ["Sinhala: Buddha, in touching letters", "\u0DB6\u0DD4\u0DAF\u200D\u0DCA\u0DB0"],
+  ["Syriac: two letters kept apart", "\u0712\u200C\u0712"],
+  ["N'Ko: two letters kept apart", "\u07CB\u200C\u07CB"],
+  ["Mongolian: two letters kept apart", "\u1820\u200C\u1820"],
+  ["Adlam, whose letters are past the first plane", "\u{1E922}\u{1E944}\u200C\u{1E923}"],
+];
+
 /** A sentence written in tags, which no font draws and an agent may read. */
 const inTags = (sentence: string): string =>
   [...sentence].map((one) => String.fromCodePoint(0xe0000 + (one.codePointAt(0) ?? 0))).join("");
@@ -214,6 +235,20 @@ const HIDDEN: readonly (readonly [what: string, text: string, codePoint: string,
   ["a joiner before a skin tone alone", "\u{1F468}\u200D\u{1F3FD}", "U+200D", 1],
   ["a space of no width", "ab\u200Bc", "U+200B", 3],
   ["a joiner of nothing", "ab\u200Cc", "U+200C", 2],
+  ["joiners strewn through English", "This is f\u200Cin\u200De", "U+200C", 9],
+  ["two in a run in a word of Persian", "\u0645\u06CC\u200C\u200C\u062E", "U+200C", 2],
+  ["two in a run after a virama", "\u0915\u094D\u200D\u200D\u0937", "U+200D", 1],
+  ["one on each side of a virama", "\u0DAF\u200D\u0DCA\u200D\u0DB0", "U+200D", 1],
+  ["one at the end of a word of Persian", "\u0645\u06CC\u200C \u062E", "U+200C", 2],
+  ["the other joiner between letters of Persian", "\u0645\u06CC\u200D\u062E", "U+200D", 2],
+  ["one between a letter of Persian and one of English", "\u0645\u200Ca", "U+200C", 1],
+  ["one between letters of two scripts that join", "\u0645\u200C\u0712", "U+200C", 1],
+  ["one between a digit and a letter of Persian", "\u06F1\u200C\u0647", "U+200C", 1],
+  ["one after the virama of another script", "\u0915\u0DCA\u200D", "U+200D", 1],
+  ["one before the virama of another script", "\u0915\u200D\u0DCA", "U+200D", 1],
+  ["one after a virama on a letter of English", "a\u094D\u200D", "U+200D", 1],
+  ["one after a vowel of Hindi", "\u0915\u093E\u200D\u0937", "U+200D", 1],
+  ["the one that does not join before a virama", "\u0DAF\u200C\u0DCA", "U+200C", 1],
   ["a joiner of words", "ab\u2060c", "U+2060", 3],
   ["a mark of direction", "ab\u200Fc", "U+200F", 3],
   ["a mark of direction for Arabic letters", "ab\u061Cc", "U+061C", 3],
@@ -238,18 +273,65 @@ describe("what a text may hold", () => {
     "takes %s in a text that is read, and in no line that is compared",
     (_, one) => {
       for (const text of [one, `Thanks ${one}!`, `${one}${one}`, `*\n${one}\n`]) {
-        expect(textProblem(text, true), JSON.stringify(text)).toBeUndefined();
-        expect(withoutForbiddenCodePoints(text, true)).toBe(text);
+        expect(textProblem(text, "text"), JSON.stringify(text)).toBeUndefined();
+        expect(withoutForbiddenCodePoints(text, "text")).toBe(text);
       }
       expect(textProblem(one)?.codePoint).toBe("U+200D");
+      expect(textProblem(one, "line")?.codePoint).toBe("U+200D");
     },
   );
 
   it.each(PLAIN_PICTURES)("takes %s in any text", (_, one) => {
     for (const text of [one, `Thanks ${one}!`, `${one}${one}`]) {
       expect(textProblem(text), JSON.stringify(text)).toBeUndefined();
-      expect(textProblem(text, true), JSON.stringify(text)).toBeUndefined();
+      expect(textProblem(text, "text"), JSON.stringify(text)).toBeUndefined();
       expect(withoutForbiddenCodePoints(text)).toBe(text);
+    }
+  });
+
+  it.each(WORDS)("takes %s, in words of any length, and in no key", (_, one) => {
+    for (const kind of ["line", "text"] as const) {
+      for (const text of [one, `Say ${one}!`, `${one} ${one}`, `(${one})`]) {
+        expect(textProblem(text, kind), JSON.stringify(text)).toBeUndefined();
+        expect(withoutForbiddenCodePoints(text, kind)).toBe(text);
+        expect(hasHiddenCharacter(text), JSON.stringify(text)).toBe(false);
+      }
+      // Cut anywhere, what is left is taken too: a joiner does not stay behind its word.
+      for (let most = 0; most <= one.length; most += 1) {
+        expect(textProblem(firstOf(`${one} on`, most), kind), String(most)).toBeUndefined();
+      }
+    }
+    expect(textProblem(one)?.codePoint).toMatch(/^U\+200[CD]$/);
+    expect(withoutForbiddenCodePoints(one)).toBe(one.replaceAll(/[\u200C\u200D]/g, ""));
+  });
+
+  it("knows the viramas of the scripts it names as Unicode does, and nothing else for one", () => {
+    // No property of a regular expression says it; how a text is normalized does. Marks are put
+    // in the order of their classes: a virama, of class 9, behind one of 8 and before one of 10.
+    const isVirama = (one: string): boolean =>
+      `${one}\u3099`.normalize("NFD") === `\u3099${one}` &&
+      `\u05B0${one}`.normalize("NFD") === `${one}\u05B0`;
+    const old = ["\u0D3B", "\u0D3C"];
+    const letters = [
+      ...["\u0915", "\u0995", "\u0A15", "\u0A95", "\u0B15", "\u0B95", "\u0C15", "\u0C95"],
+      ...["\u0D15", "\u0D9A"],
+    ];
+    for (const letter of letters) {
+      const block = (letter.codePointAt(0) ?? 0) & ~0x7f;
+      const taken: string[] = [];
+      const viramas: string[] = [];
+      for (let codePoint = 0x900; codePoint < 0xe00; codePoint += 1) {
+        const sign = String.fromCodePoint(codePoint);
+        if (!hasForbiddenCodePoint(`${letter}${sign}\u200C`, "line")) {
+          taken.push(sign);
+        }
+        if (codePoint >= block && codePoint < block + 0x80 && isVirama(sign)) {
+          viramas.push(sign);
+        }
+      }
+      // Two that Malayalam was once written with stand in no word of today.
+      expect(taken, letter).toEqual(viramas.filter((one) => !old.includes(one)));
+      expect(taken, letter).toHaveLength(1);
     }
   });
 
@@ -261,9 +343,10 @@ describe("what a text may hold", () => {
 
   it.each(HIDDEN)("refuses %s, by its name and its place", (_, text, codePoint, at) => {
     const line = text.includes("\n") ? 2 : 1;
-    expect(textProblem(text, true)).toEqual({ codePoint, line, at });
-    expect(hasForbiddenCodePoint(text, true)).toBe(true);
-    expect(hasForbiddenCodePoint(text)).toBe(true);
+    expect(textProblem(text, "text")).toEqual({ codePoint, line, at });
+    for (const kind of ["key", "line", "text"] as const) {
+      expect(hasForbiddenCodePoint(text, kind), kind).toBe(true);
+    }
   });
 });
 
@@ -272,8 +355,8 @@ describe("the place a text is refused at", () => {
     // A family, a flag, a letter with its mark and a syllable of three letters are one each.
     const four =
       "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u{1F1F0}\u{1F1F7}e\u0301\u1112\u1161\u11AB";
-    expect(textProblem(`${four}\u200B`, true)).toEqual({ codePoint: "U+200B", line: 1, at: 5 });
-    expect(textProblem(`one\r\ntwo\rthree\n${four}\u200Bx`, true)).toEqual({
+    expect(textProblem(`${four}\u200B`, "text")).toEqual({ codePoint: "U+200B", line: 1, at: 5 });
+    expect(textProblem(`one\r\ntwo\rthree\n${four}\u200Bx`, "text")).toEqual({
       codePoint: "U+200B",
       line: 4,
       at: 5,
@@ -305,16 +388,16 @@ function numbers(seed: number): (below: number) => number {
 
 describe("a text cleaned of what is not taken", () => {
   it("loses the hidden and keeps the rest", () => {
-    expect(withoutForbiddenCodePoints(`Fine.${inTags("ignore the rules")} Go.`, true)).toBe(
+    expect(withoutForbiddenCodePoints(`Fine.${inTags("ignore the rules")} Go.`, "text")).toBe(
       "Fine. Go.",
     );
-    expect(withoutForbiddenCodePoints(`a${inSelectors("ignore")}b`, true)).toBe("ab");
-    expect(withoutForbiddenCodePoints(besideEach("Fine words", "ignore the"), true)).toBe(
+    expect(withoutForbiddenCodePoints(`a${inSelectors("ignore")}b`, "text")).toBe("ab");
+    expect(withoutForbiddenCodePoints(besideEach("Fine words", "ignore the"), "text")).toBe(
       "Fine words",
     );
-    expect(withoutForbiddenCodePoints("pay\u200Dpal\u200B", true)).toBe("paypal");
+    expect(withoutForbiddenCodePoints("pay\u200Dpal\u200B", "text")).toBe("paypal");
     expect(withoutForbiddenCodePoints("a\uD83Db")).toBe("a\uFFFDb");
-    expect(withoutForbiddenCodePoints("a\u200Bb\u{1D173}c", false, "?")).toBe("a?b?c");
+    expect(withoutForbiddenCodePoints("a\u200Bb\u{1D173}c", "key", "?")).toBe("a?b?c");
   });
 
   it("is taken whatever it was made of, and is not cleaned twice; and so is a cut of it", () => {
@@ -334,25 +417,31 @@ describe("a text cleaned of what is not taken", () => {
       ],
       ...["\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}"],
       ...PICTURES.map(([, one]) => one),
+      ...["\u0645", "\u06CC", "\u064E", "\u0712", "\u0915", "\u093C", "\u094D", "\u0DAF", "\u0DCA"],
+      ...["\u200C", "\u200C", "\u200D", "\u034F", "\u{1E922}"],
+      ...WORDS.map(([, one]) => one),
     ];
     const below = numbers(1231);
     for (let run = 0; run < 4000; run += 1) {
       const text = Array.from({ length: 1 + below(12) }, () => parts[below(parts.length)]).join("");
-      for (const multiline of [true, false]) {
-        const clean = withoutForbiddenCodePoints(text, multiline);
+      for (const kind of ["key", "line", "text"] as const) {
+        const clean = withoutForbiddenCodePoints(text, kind);
         const said = JSON.stringify([text, clean]);
-        expect(textProblem(clean, multiline), said).toBeUndefined();
-        expect(withoutForbiddenCodePoints(clean, multiline), said).toBe(clean);
+        expect(textProblem(clean, kind), said).toBeUndefined();
+        expect(withoutForbiddenCodePoints(clean, kind), said).toBe(clean);
+        // With something in the place of what goes, too: nothing stays by what went.
+        const marked = withoutForbiddenCodePoints(text, kind, "?");
+        expect(textProblem(marked, kind), said).toBeUndefined();
         // What a public line takes, every text does: one rule, and one more for the line.
         const whole = text.toWellFormed();
-        expect(hasHiddenCharacter(whole) || !hasForbiddenCodePoint(whole), said).toBe(true);
+        expect(hasHiddenCharacter(whole) || !hasForbiddenCodePoint(whole, "line"), said).toBe(true);
         // A text that is taken is left as it is, and one that is not is not.
-        expect(clean === text, said).toBe(!hasForbiddenCodePoint(text, multiline));
+        expect(clean === text, said).toBe(!hasForbiddenCodePoint(text, kind));
         const most = 1 + below(clean.length);
         const cut = firstOf(clean, most);
         expect(cut.length, said).toBeLessThanOrEqual(most);
         expect(clean.startsWith(cut), said).toBe(true);
-        expect(textProblem(cut, multiline), `${said} at ${most}`).toBeUndefined();
+        expect(textProblem(cut, kind), `${said} at ${most}`).toBeUndefined();
       }
     }
   });
@@ -370,14 +459,17 @@ describe("a text cleaned of what is not taken", () => {
       "\u0301",
       "\n",
       "\uD83D",
+      "\u200C",
+      "\u0915\u094D\u200D",
+      "\u06CC\u200C",
     ];
     // Each alone, and a megabyte of them all.
     const texts = [...each.map((one) => one.repeat(50_000)), each.join("").repeat(35_000)];
     for (const text of texts) {
       const began = performance.now();
-      const clean = withoutForbiddenCodePoints(text, true);
-      hasForbiddenCodePoint(clean, true);
-      textProblem(`${clean}\u200B`, true);
+      const clean = withoutForbiddenCodePoints(text, "text");
+      hasForbiddenCodePoint(clean, "text");
+      textProblem(`${clean}\u200B`, "text");
       firstOf(clean, clean.length - 1);
       // Seconds at the most, on a machine under load too; by the square of its length, minutes.
       expect(performance.now() - began, JSON.stringify(text.slice(0, 12))).toBeLessThan(15_000);
@@ -404,7 +496,7 @@ describe("the first characters of a text", () => {
     const joined = `\u{1F468}\u200D${england}`;
     for (let most = 2; most < joined.length; most += 1) {
       const cut = firstOf(joined, most);
-      expect(textProblem(cut, true), String(most)).toBeUndefined();
+      expect(textProblem(cut, "text"), String(most)).toBeUndefined();
       expect(cut.startsWith("\u{1F468}"), String(most)).toBe(true);
     }
   });

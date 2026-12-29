@@ -1066,6 +1066,7 @@ entry ./api
 ./api type TaskPriority
 ./api type TaskState
 ./api type TaskVerdict
+./api type TextKind
 ./api type TextProblem
 ./api type Through
 ./api type TranscriptKind

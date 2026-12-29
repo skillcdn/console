@@ -31,13 +31,15 @@ Spec: [rest/tasks-and-goals.md](../specs/rest/tasks-and-goals.md), "`GET .../tas
 ## ADR-0358: A text that holds a character which hides is refused by its name and its place, and an emoji joined from several is one picture
 
 Every text the console is sent is held to one rule, by what Unicode says of its characters (`text.ts`): a control character, half of one and any a reader's program leaves out are refused, but for those a picture or a language is spelled with.
-U+200D is taken between two emoji, in a text somebody reads and in no title, name or other line that is compared; in any text, one variation selector after what Unicode gives it a meaning for, an emoji, a Han ideograph or a Mongolian letter, the tags of a region's flag, one soft hyphen after a character one sees, and Hangul's fillers.
+U+200D is taken between two emoji, in a text somebody reads and in no title or name.
+In words, titles and names too, one U+200C or U+200D is taken where a language is spelled with it: after a virama of India or Sri Lanka, or between two letters of a script that joins them (RFC 5892), and U+200D before a virama, as Bengali and Sinhala have it; in no key, handle, address or file's name.
+In any text: one variation selector after what Unicode gives it a meaning for, the tags of a region's flag, one soft hyphen after a character one sees, and Hangul's fillers.
 A refusal says which character and where, as a reader counts, and a page says it in its reader's language.
 What a messenger brings is cleaned by the same rule and never refused for it; what was kept before is read as it stands.
 Why: a phone writes a family with a joiner, and a whole comment was refused for one; tags, and a selector beside each letter, spell a sentence that an agent reads and a person is not shown.
-Still carried: under three bits an emoji, by whether it is joined to the next and which selector it has; six letters a black flag; five bits a Han ideograph; a bit a letter, by a soft hyphen; and Hangul's fillers, in any number and drawn as a gap.
-Rejected: Unicode's list of joined emoji, which a newer phone is ahead of; a joiner wherever it stands, by which two names read alike; taking the character out of what a member sends, which keeps other words than they wrote.
-Open: Persian and several scripts of India are spelled with joiners between letters, which are refused as they were.
+Still carried: under three bits an emoji; six letters a black flag; five bits a Han ideograph; a bit a letter, by a soft hyphen, or by a joiner in a script that has one, two beside a virama; and Hangul's fillers, in any number, drawn as a gap.
+Rejected: Unicode's list of joined emoji, which a newer phone is ahead of; a joiner anywhere, by which two names read alike, as two of Persian still may; taking the character out of what a member sends, which keeps other words than they wrote.
+Open: U+200C between English and its Persian ending; U+200B between words of Khmer, Lao, Thai or Burmese.
 Spec: [rest.md](../specs/rest.md), "Conventions"; [rest/refusals.md](../specs/rest/refusals.md).
 
 ## ADR-0263, ADR-0268, ADR-0278, ADR-0281: A picture handed in is kept without what is written beside its image, a transcript's too

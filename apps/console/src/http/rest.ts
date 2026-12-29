@@ -4,7 +4,6 @@ import {
   EVENTS_PAGE_LIMIT,
   GLANCE_ROWS,
   GOAL_STATES,
-  hasForbiddenCodePoint,
   isDocumentPath,
   isFolderPath,
   LIST_LIMIT,
@@ -124,6 +123,7 @@ import {
   rulesPath,
   SECONDS_AWAY_AT_MOST,
   TASK_STATES,
+  takenText,
   taskFollowToKeep,
   taskTold,
   taskToldByDefault,
@@ -557,7 +557,8 @@ const peopleQuery = z.object({
   login: z
     .string()
     .max(MAX_LOGIN_LENGTH)
-    .refine((login) => login.trim().length > 0 && !hasForbiddenCodePoint(login))
+    .superRefine(takenText("key"))
+    .refine((login) => login.trim().length > 0)
     .optional(),
 });
 const workQuery = z.object({

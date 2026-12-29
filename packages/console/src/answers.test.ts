@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as z from "zod/mini";
 import * as api from "./api.js";
+import { MAX_DOCUMENT_LENGTH } from "./limits.js";
 
 // What a text may hold is asked where it is taken in (ADR-0358), and never of an answer: a rule
 // that grows stricter would have a command or a page refuse the whole answer for one character
@@ -116,12 +117,43 @@ describe("what a text may hold", () => {
       ]),
     );
     expect(texts.length).toBeGreaterThan(1000);
-    // Each name that is let off is one that asks.
+    // Each name that is left out above is one that asks.
     for (const name of Object.keys(TAKES_IN)) {
       expect(
         asking.some((one) => one.name === name),
         name,
       ).toBe(true);
     }
+  });
+
+  /** A joiner after every letter, as a text of Persian may have one: what takes the rule longest to tell. */
+  const joined = (length: number): string => `${"\u06CC\u200C".repeat(length / 2 - 1)}\u06CC\u06CC`;
+
+  it("is asked of no text past its bound, whatever it is made of", () => {
+    // Four times the longest field, and more than a request may carry.
+    const long = `\u061C${joined(4 * MAX_DOCUMENT_LENGTH)}`;
+    const began = performance.now();
+    const read = new Set(asking.map(({ text }) => text));
+    for (const text of read) {
+      const { name, path } = asking.find((one) => one.text === text) ?? {};
+      const refused = z.safeParse(text, long).error?.issues ?? [];
+      expect(refused.length, `${name}${path}`).toBeGreaterThan(0);
+      // Said of its length, and nothing of the character it begins with.
+      expect(refused.map(({ message }) => message).join(), `${name}${path}`).not.toMatch(
+        /does not show|that hides/,
+      );
+    }
+    // A thousandth of a second each; the bound is for a machine under load.
+    expect((performance.now() - began) / read.size).toBeLessThan(250);
+  });
+
+  it("is told of the longest text a field takes in well under a second", () => {
+    const read = (body: string) =>
+      api.restDocumentInputSchema.safeParse({ title: "Long", body }).success;
+    const began = performance.now();
+    expect(read(joined(MAX_DOCUMENT_LENGTH))).toBe(true);
+    // And refused for the last of its characters, whose place is counted.
+    expect(read(`${joined(MAX_DOCUMENT_LENGTH - 2)}\u06CC\u200B`)).toBe(false);
+    expect(performance.now() - began).toBeLessThan(1000);
   });
 });

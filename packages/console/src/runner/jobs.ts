@@ -100,7 +100,7 @@ export const jobsKeptFile = (kept: JobsKept): string => `${JSON.stringify({ jobs
  */
 export function shownPlain(text: string): string {
   const lines = text.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
-  return withoutForbiddenCodePoints(lines, true, SHOWN_INSTEAD);
+  return withoutForbiddenCodePoints(lines, "text", SHOWN_INSTEAD);
 }
 
 /** A whole text with the account's secrets out, within `most` characters. */

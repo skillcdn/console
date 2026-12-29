@@ -293,7 +293,13 @@ const environmentSchema = z.object({
     )
     .optional(),
 
-  WORKSPACE_NAME: z.string().trim().min(1).max(100).superRefine(takenText()).default("Console"),
+  WORKSPACE_NAME: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .superRefine(takenText("line"))
+    .default("Console"),
   WORKER_IN_PROCESS: flag(false),
   TASK_ARCHIVE_AFTER_DAYS: integer(30, 0, 3650),
   RUN_ENDED_AFTER_HOURS: integer(12, 0, 8760),

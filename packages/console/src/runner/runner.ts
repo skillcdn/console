@@ -731,6 +731,7 @@ const oneLine = (text: string, most = 160): string => {
         return code < 0x20 || code === 0x7f ? " " : character;
       })
       .join(""),
+    "line",
   ).trim();
   return flat.length > most ? `${firstOf(flat, most)}…` : flat;
 };
@@ -6089,7 +6090,7 @@ export function createRunner(options: RunnerOptions): Runner {
         const parts = "parts" in raised ? raised.parts : [{ words: raised.text }];
         // Cleaned once more as it is now, cut and put together: the console takes a wake whole or
         // not at all, and none is lost for one character that does not show (ADR-0358).
-        const text = withoutForbiddenCodePoints(wakeTextOf(parts), true);
+        const text = withoutForbiddenCodePoints(wakeTextOf(parts), "text");
         // On its way to the agent from here, which the source shows (ADR-0170): until the
         // stream brings it back, or the console did not take it.
         const underWay: { readonly at: number; number: number | undefined } = {

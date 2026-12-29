@@ -43,8 +43,8 @@ And what the workspace says to whoever is not in ([ADR-0346, ADR-0347](../../adr
 `signInNote`, a line for whoever cannot sign in, and `signInLink`, the address it leads to, which the sign-in page shows under its ways in, or inside the refusal of an account that is in no listing;
 `contact`, whom to ask about what the console keeps, in a line, and `policyLink`, the address of a policy of the installation's own, which the page of what the console keeps, `/kept`, shows under the console's own sentences.
 A line is one line of up to `MAX_WORKSPACE_LINE_LENGTH` characters, kept trimmed, with at least one character in it a reader sees and none that hides:
-none of the code points the package forbids in any text, and no character a reader does not see, a filler, a soft hyphen, a tag character, a mark that turns the writing, a joiner or a tab, but for a space between words, of any width, and a variation selector where every text takes one ([rest.md](../rest.md)).
-An emoji joined from several holds a joiner and is not taken; a plain one is.
+none of the code points the package forbids in any text, and no character a reader does not see, a filler, a soft hyphen, a tag character, a mark that turns the writing, a joiner or a tab, but for a space between words, of any width, and a variation selector and a joiner in a word where every line of words takes one ([rest.md](../rest.md)).
+An emoji joined from several is not taken; a plain one is.
 An address is one over `https` of up to `MAX_URL_LENGTH`: `https://`, two slashes and no more, then a host written in letters, digits, combining marks, hyphens and dots, with a port where it has one, then the rest.
 Refused in it: a space, a backslash, a character a reader does not see, a user or a password before the host, which anyone would be shown, and in the host a `%` and every other sign or punctuation.
 Letters of any script are taken, a letter that looks like a slash or like another letter among them: the rule tells no look-alike, and an administrator is the one who vouches for the address.

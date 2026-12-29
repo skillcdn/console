@@ -264,7 +264,7 @@ const key = z
   );
 
 const line = (max: number) =>
-  z.string().check(z.minLength(1), z.maxLength(max), z.superRefine(takenText()));
+  z.string().check(z.minLength(1), z.maxLength(max), z.superRefine(takenText("line")));
 
 const packagePath = z.string().check(
   z.maxLength(200),
@@ -583,7 +583,7 @@ export const noticeTextWith = (
  * long, or was left empty, keeps nobody from the notice.
  */
 export const noticeValueOf = (text: string): string => {
-  const line = withoutForbiddenCodePoints(text.replaceAll(/\s+/g, " ")).trim();
+  const line = withoutForbiddenCodePoints(text.replaceAll(/\s+/g, " "), "line").trim();
   return line.length > MAX_NOTICE_VALUE_LENGTH
     ? `${firstOf(line, MAX_NOTICE_VALUE_LENGTH - 1).trimEnd()}…`
     : line === ""

@@ -65,7 +65,7 @@ const nameSchema = z
   .trim()
   .min(1, "is empty")
   .max(100, "is longer than 100 characters")
-  .superRefine(takenText());
+  .superRefine(takenText("line"));
 
 export type WorkspaceStep =
   | { readonly step: "list" }

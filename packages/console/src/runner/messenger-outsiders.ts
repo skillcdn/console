@@ -1026,7 +1026,7 @@ export function outsidersOf(host: OutsiderHost, shape: OutsiderShape): Outsiders
         // Held without what the console takes in no text, a character that does not show say,
         // whichever source hands the words: one left in would have the console refuse the
         // hand-over whole, and every other writer's message with it.
-        const words = withoutForbiddenCodePoints(written.words, true);
+        const words = withoutForbiddenCodePoints(written.words, "text");
         const cut = words.length > BEGINNING ? words.length : 0;
         begun.push({
           message,

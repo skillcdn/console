@@ -79,6 +79,9 @@ const WORDS = [
   // A space of another width is a space: one that does not break, one as wide as an ideograph.
   "Ask\u00a0Dana",
   "Ask\u3000Dana",
+  // Persian for "I want" and the Sri of Sri Lanka, each spelled with a joiner.
+  "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645",
+  "\u0DC1\u0DCA\u200D\u0DBB\u0DD3",
 ];
 
 /** Words with a character in them that hides, each with why. */
@@ -94,6 +97,7 @@ const HIDDEN: readonly (readonly [string, string])[] = [
   ["Ask\u061cDana", "a mark of direction"],
   ["Ask\u202eDana", "a direction override"],
   ["Ask\u200bDana", "a zero-width space"],
+  ["Ask\u200cDana", "a joiner between letters of English"],
   ["Ask\tDana", "a tab"],
   ["Ask \ufe0f Dana", "a variation selector after a space"],
   ["Ask\ufe0f Dana", "a variation selector after a letter"],

@@ -615,7 +615,7 @@ function saidOf(message: Shown): Said {
       ]
         .filter((part) => part.trim() !== "")
         .join("\n"),
-      true,
+      "text",
     );
     if (words === "") {
       marks.push(leftOut("attachment"));
@@ -640,7 +640,7 @@ function saidOf(message: Shown): Said {
       [shown === "" ? (message.text ?? "") : shown, ...marks, ...filesOf(message.files)]
         .filter((part) => part !== "")
         .join("\n"),
-      true,
+      "text",
     ),
     under,
   };

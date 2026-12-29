@@ -105,7 +105,7 @@ const wordsOf = (language: string | undefined) =>
 
 /** Words as a status holds them: plain, one line, within what is shown. */
 const plain = (text: string): string =>
-  [...withoutForbiddenCodePoints(text).trim()].slice(0, MAX_TEXT).join("").trim();
+  [...withoutForbiddenCodePoints(text, "line").trim()].slice(0, MAX_TEXT).join("").trim();
 
 /** Two parts of a status as one, where the two together are no more than one holds, and else the words alone. */
 const together = (words: string, whole: string): string =>
@@ -128,6 +128,7 @@ function wordsFor(status: AgentStatus, options: Options, now: number): string {
     // With the moment it is back.
     const back = withoutForbiddenCodePoints(
       (options.words.limited?.back ?? own.back).replace("{time}", options.time(status.until)),
+      "line",
     ).trim();
     words = together(words, `${words} · ${back}`);
   }
