@@ -1,7 +1,7 @@
 import { hostOfLogin } from "@skillcdn/console/api";
 import { systemClock } from "../adapters/system-clock.js";
 import type { Config } from "../config/config.js";
-import { createDatabase } from "../db/client.js";
+import { createDatabase, type DatabaseOptions } from "../db/client.js";
 import { getSchemaStatus } from "../db/migrate.js";
 import {
   grantAdministrator,
@@ -48,7 +48,11 @@ export function adminStep(
   return { usage: ADMIN_USAGE };
 }
 
-export async function runAdmin(config: Config, args: readonly string[]): Promise<AdminAnswer> {
+export async function runAdmin(
+  config: Config,
+  args: readonly string[],
+  { over }: Pick<DatabaseOptions, "over"> = {},
+): Promise<AdminAnswer> {
   const asked = adminStep(args);
   if ("usage" in asked) {
     return asked;
@@ -58,6 +62,7 @@ export async function runAdmin(config: Config, args: readonly string[]): Promise
     ca: config.database.ca,
     maxConnections: 2,
     applicationName: `${APP_NAME}-admin`,
+    over,
   });
   try {
     // Before anything is written: a database that `migrate` has not brought to this build is

@@ -5,7 +5,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import type { Client } from "pg";
-import { type Database, drizzleOf, openClient } from "./client.js";
+import { type Database, type DatabaseOptions, drizzleOf, openClient } from "./client.js";
 import { buildIndexes, type IndexesBuilt } from "./indexes.js";
 
 // Generated SQL ships next to the compiled code: <app>/migrations beside <app>/dist, and the
@@ -116,7 +116,7 @@ export async function migrateDatabase(
     readonly ca?: string | undefined;
     readonly lock?: LockWait | undefined;
     readonly note?: ((applied: string | undefined) => Promise<unknown>) | undefined;
-  } = {},
+  } & Pick<DatabaseOptions, "over"> = {},
 ): Promise<{ latest: string; indexes: IndexesBuilt }> {
   const client = await openClient({
     connectionString,
@@ -124,6 +124,7 @@ export async function migrateDatabase(
     applicationName: "console-migrate",
     statementMs: 0,
     lock_timeout: MIGRATION_LOCK_WAIT_MS,
+    over: options.over,
   });
   let indexes: IndexesBuilt;
   try {

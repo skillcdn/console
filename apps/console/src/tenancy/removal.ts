@@ -26,6 +26,7 @@ import {
   type WorkspaceRow,
 } from "../db/control/workspaces.js";
 import type { Logger } from "../logger.js";
+import type { Stop } from "../stop.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 import { adoptionStands } from "./adopt.js";
 import { halfMade } from "./half-made.js";
@@ -76,6 +77,11 @@ export interface RemovalOptions {
    * files are looked for; what a test has happen meanwhile, where it says.
    */
   readonly settle?: ((ms: number) => Promise<unknown>) | undefined;
+  /**
+   * Aborted where the time of the process it is done in is over (`stop.ts`), as `control` is
+   * told: every session of it ends then, at the server too, and the same words go on with it.
+   */
+  readonly over?: Stop["over"] | undefined;
   /** Awaited after each step has ended, where a test stops it. */
   readonly afterStep?: ((step: RemovalStep) => Promise<void>) | undefined;
 }
@@ -181,7 +187,11 @@ export async function removeWorkspace(
     });
     return { said, refused: true };
   };
-  const lock = await holdMakingLock(config.control.url, { ca: config.database.ca, waitMs });
+  const lock = await holdMakingLock(config.control.url, {
+    ca: config.database.ca,
+    waitMs,
+    over: options.over,
+  });
   if ("holder" in lock) {
     return refused(lockedOut(lock, waitMs));
   }
@@ -193,6 +203,7 @@ export async function removeWorkspace(
     statementTimeoutMs: STATEMENT_MS,
     connectTimeoutMs: CONNECT_MS,
     applicationName: `${APP_NAME}-admin`,
+    over: options.over,
   });
   try {
     const row = await findWorkspaceRow(control, { slug });

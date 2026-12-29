@@ -47,6 +47,45 @@ describe("a connection beside the pools", () => {
       await beside.end().catch(() => {});
     }
   });
+
+  it("ends at the server too where the time of its process is over, whatever it stands on there", async () => {
+    const over = new AbortController();
+    const [holder, beside] = await Promise.all(
+      [undefined, over.signal].map((signal) =>
+        openClient({
+          connectionString: testDatabase.connectionString,
+          ca: undefined,
+          applicationName: "console-beside",
+          statementMs: 0,
+          over: signal,
+        }),
+      ),
+    );
+    if (holder === undefined || beside === undefined) {
+      throw new Error("two connections were asked for");
+    }
+    const there = async (): Promise<string | undefined> =>
+      (
+        await holder.query<{ on: string | null }>(
+          "select wait_event_type as on from pg_stat_activity where pid = $1",
+          [pid],
+        )
+      ).rows.map((row) => row.on ?? "nothing")[0];
+    const { rows } = await beside.query<{ pid: number }>("select pg_backend_pid() as pid");
+    const pid = rows[0]?.pid;
+    try {
+      await holder.query("select pg_advisory_lock(7301)");
+      // Neither a bound of its own nor the lock let go ends this one.
+      const refused = expect(beside.query("select pg_advisory_lock(7301)")).rejects.toThrow();
+      await vi.waitFor(async () => expect(await there()).toBe("Lock"), { timeout: 30_000 });
+      over.abort();
+      await refused;
+      await beside.end();
+      await vi.waitFor(async () => expect(await there()).toBeUndefined(), { timeout: 30_000 });
+    } finally {
+      await holder.end();
+    }
+  });
 });
 
 describe("the pool", () => {

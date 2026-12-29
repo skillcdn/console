@@ -1,5 +1,11 @@
 import { type Name, type SQL, sql } from "drizzle-orm";
-import { createDatabase, type Database, drizzleOf, openClient } from "../client.js";
+import {
+  createDatabase,
+  type Database,
+  type DatabaseOptions,
+  drizzleOf,
+  openClient,
+} from "../client.js";
 import { type ControlDatabase, controlDrizzleOf } from "./client.js";
 
 // What the control database's role reads and makes of the server it is on (ADR-0364): a role and
@@ -545,12 +551,13 @@ export async function makeWorkspaceRole(
  * in last, once the schema `public` is ready for it.
  *
  * `url` is the control database's role's own address at the workspace's database, and `ownUrl`
- * the workspace's role's, which is asked what it may do there where it was let in before.
+ * the workspace's role's, which is asked what it may do there where it was let in before; what is
+ * opened there ends where the time of its process is `over`, as `control` does.
  */
 export async function makeWorkspaceDatabase(
   control: ControlDatabase,
   name: string,
-  at: { readonly url: string; readonly ownUrl: string; readonly ca?: string | undefined },
+  at: { readonly url: string; readonly ownUrl: string } & Pick<DatabaseOptions, "ca" | "over">,
 ): Promise<void> {
   const db = controlDrizzleOf(control);
   const database = named(name);
@@ -610,15 +617,15 @@ export async function mayUsePublicSchema(database: Database): Promise<boolean> {
   return rows[0]?.may === true;
 }
 
-async function hasItsSchema(at: {
-  readonly ownUrl: string;
-  readonly ca?: string | undefined;
-}): Promise<boolean> {
+async function hasItsSchema(
+  at: { readonly ownUrl: string } & Pick<DatabaseOptions, "ca" | "over">,
+): Promise<boolean> {
   const database = createDatabase({
     connectionString: at.ownUrl,
     ca: at.ca,
     maxConnections: 1,
     applicationName: "console-admin",
+    over: at.over,
   });
   try {
     return await made("the workspace's role could not be asked for its schema", () =>
@@ -644,7 +651,7 @@ async function hasItsSchema(at: {
  */
 async function openPublicSchema(
   name: string,
-  at: { readonly url: string; readonly ca?: string | undefined },
+  at: { readonly url: string } & Pick<DatabaseOptions, "ca" | "over">,
 ): Promise<void> {
   const role = `"${named(name).value}"`;
   await made("the workspace's role could not be given its schema", async () => {
@@ -653,6 +660,7 @@ async function openPublicSchema(
       ca: at.ca,
       applicationName: "console-admin",
       statementMs: 15_000,
+      over: at.over,
     });
     try {
       await session.query("set search_path to pg_catalog");

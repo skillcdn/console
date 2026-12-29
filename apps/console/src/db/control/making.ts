@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { sql } from "drizzle-orm";
-import { openClient } from "../client.js";
+import { type DatabaseOptions, openClient } from "../client.js";
 import { lockHolder } from "../migrate.js";
 import { type ControlDatabase, controlDrizzleOf } from "./client.js";
 
@@ -56,13 +56,17 @@ export const lockedOut = ({ holder }: MakingLockTaken, waitMs: number): string =
  */
 export async function holdMakingLock(
   connectionString: string,
-  options: { readonly ca?: string | undefined; readonly waitMs: number },
+  options: { readonly ca?: string | undefined; readonly waitMs: number } & Pick<
+    DatabaseOptions,
+    "over"
+  >,
 ): Promise<MakingLock | MakingLockTaken> {
   const client = await openClient({
     connectionString,
     ca: options.ca,
     applicationName: "console-admin",
     statementMs: STATEMENT_MS,
+    over: options.over,
   });
   try {
     for (const [setting, value] of Object.entries(KEEPALIVES)) {

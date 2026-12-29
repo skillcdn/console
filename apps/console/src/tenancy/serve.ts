@@ -177,7 +177,13 @@ async function serveUntil(
   let worker: WorkspacesWorker | undefined;
   // What the deployment's operators read and do at its own pages (ADR-0367): they hold the
   // control database, and of a workspace what is handed to them in numbers.
-  const makings = createMakings({ config, control, logger, clock: systemClock });
+  const makings = createMakings({
+    config,
+    control,
+    logger,
+    clock: systemClock,
+    over: stop.over,
+  });
   const operators = new OperatorSessions({
     control,
     clock: systemClock,
@@ -189,6 +195,7 @@ async function serveUntil(
     clock: systemClock,
     figures: createFigures({ config, logger, clock: systemClock, over: stop.over }),
     makings,
+    over: stop.over,
   });
   // Whoever is signed in to nothing there (ADR-0368): the workspaces of their account, and the one
   // an invitation makes for them, with the same making. Who they are is sealed in their own
@@ -400,7 +407,7 @@ async function serveUntil(
   await units.close();
   // A workspace that is being made is given what is left of the grace, and is finished by
   // asking again where that is not enough.
-  await makings.close(stop.over);
+  await makings.close();
   await jobsEnded;
   await registry?.close();
   await plugins?.close();

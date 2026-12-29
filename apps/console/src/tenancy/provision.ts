@@ -50,6 +50,7 @@ import { listAdministratorAlone } from "../db/queries/admins.js";
 import { ensureWorkspace } from "../db/queries/workspaces.js";
 import { scramVerifier } from "../plugins/sql.js";
 import type { Clock } from "../ports/clock.js";
+import type { Stop } from "../stop.js";
 import { APP_NAME } from "../version.js";
 import { halfMade } from "./half-made.js";
 import { frontDoorHostOf } from "./host.js";
@@ -140,6 +141,11 @@ export interface ProvisionOptions {
    * asked is answered then, and reads how the making goes from the row (ADR-0367).
    */
   readonly onBegun?: ((workspace: WorkspaceRow) => void) | undefined;
+  /**
+   * Aborted where the time of the process it is made in is over (`stop.ts`), as `control` is
+   * told: every session of the making ends then, at the server too, and the workspace is half made.
+   */
+  readonly over?: Stop["over"] | undefined;
 }
 
 /** The step a making stopped at, with what to say of it. */
@@ -640,7 +646,11 @@ export async function provisionWorkspace(
 ): Promise<Provisioned> {
   const { config, control, now } = options;
   const waitMs = options.lockWaitMs ?? MAKING_LOCK_WAIT_MS;
-  const lock = await holdMakingLock(config.control.url, { ca: config.database.ca, waitMs });
+  const lock = await holdMakingLock(config.control.url, {
+    ca: config.database.ca,
+    waitMs,
+    over: options.over,
+  });
   if ("holder" in lock) {
     await recordOperatorAct(control, {
       act: "workspace new",
@@ -758,7 +768,7 @@ async function makeWorkspace(
   asked: NewWorkspace,
   lock: MakingLock,
 ): Promise<Provisioned> {
-  const { config, control, now } = options;
+  const { config, control, now, over } = options;
   const random = options.random ?? randomBytes;
   const clock = options.clock ?? systemClock;
   const actOf = (
@@ -898,10 +908,13 @@ async function makeWorkspace(
         url: ownerDatabaseUrl(config.control.url, name),
         ownUrl: url,
         ca: config.database.ca,
+        over,
       });
       stop("database", await workspaceAmiss(control, server, name, config.control.connectionLimit));
     });
-    const { latest } = await at("schema", () => migrateDatabase(url, { ca: config.database.ca }));
+    const { latest } = await at("schema", () =>
+      migrateDatabase(url, { ca: config.database.ca, over }),
+    );
     await at("administrator", async () => {
       // A run whose machine slept through the migrations has lost its lock, and another may have
       // made the workspace since, for somebody else: whom that one let in is not for this one to
@@ -917,6 +930,7 @@ async function makeWorkspace(
         ca: config.database.ca,
         maxConnections: 1,
         applicationName: `${APP_NAME}-admin`,
+        over,
       });
       try {
         const board = await ensureWorkspace(database, { name: workspace.name, now, rename: true });

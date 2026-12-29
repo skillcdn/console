@@ -12,10 +12,13 @@ import { removeWorkspace } from "./removal.js";
 // word runs (`provision.ts`), begun in this process and watched from any. Whoever asked is
 // answered once the workspace has a row, or with why none was made; how it goes from there is
 // read from the row. A process that ends in the middle leaves the workspace half made, as a
-// word that was interrupted does, and asking again goes on with it.
+// word that was interrupted does, and asking again goes on with it: where the grace of its end
+// is over, every session of the making ends at the server too, and nothing goes on there.
 
 /** How long a making asked for from a page waits for another's end before it says so. */
 const PAGE_LOCK_WAIT_MS = 10_000;
+/** How long what was cut off is waited for, its sessions at the server among it: less than a process whose grace is over has left (`stop.ts`). */
+const CUT_MS = 400;
 
 export interface Makings {
   /** Begins a making in the name of an operator, or of nobody: whoever was invited is no operator. */
@@ -32,8 +35,8 @@ export interface Makings {
     operatorId: string,
     slug: string,
   ): Promise<{ readonly begun: true } | { readonly refused: string }>;
-  /** Resolves once the makings under way have ended, or the process's grace is `over`, whichever is first. */
-  close(over: Stop["over"]): Promise<void>;
+  /** Resolves once the makings under way have ended, of themselves or cut off at the end of the process's grace. */
+  close(): Promise<void>;
 }
 
 export function createMakings(options: {
@@ -41,10 +44,20 @@ export function createMakings(options: {
   readonly control: ControlDatabase;
   readonly logger: Logger;
   readonly clock: Clock;
+  /** When the time of the process is over, which `control` was handed as well. */
+  readonly over: Stop["over"];
   readonly lockWaitMs?: number | undefined;
 }): Makings {
-  const { config, control, logger, clock } = options;
+  const { config, control, logger, clock, over } = options;
   const underWay = new Set<Promise<void>>();
+  /** Says why one ended with nothing answered: cut off, it is the next process's, and no failure. */
+  const sayEnded = (what: string, error: unknown): void => {
+    if (over.aborted) {
+      logger.warn(`${what} was cut off as the process ended: asking again goes on with it`);
+    } else {
+      logger.error({ err: error }, `${what} failed`);
+    }
+  };
 
   return {
     begin(operatorId, asked, ended) {
@@ -56,6 +69,7 @@ export function createMakings(options: {
             now: clock.now(),
             clock,
             lockWaitMs: options.lockWaitMs ?? PAGE_LOCK_WAIT_MS,
+            over,
             onBegun: (workspace: WorkspaceRow) => resolve({ begun: workspace }),
           },
           asked,
@@ -74,7 +88,7 @@ export function createMakings(options: {
             await ended?.(made);
           })
           .catch((error: unknown) => {
-            logger.error({ err: error }, "the making of a workspace failed");
+            sayEnded("the making of a workspace", error);
             // Where it has begun already this says nothing: the row stays as it stood.
             reject(error);
           })
@@ -91,6 +105,7 @@ export function createMakings(options: {
             logger,
             now: clock.now(),
             lockWaitMs: options.lockWaitMs ?? PAGE_LOCK_WAIT_MS,
+            over,
             afterStep: async (step) => {
               if (step === "state") {
                 resolve({ begun: true });
@@ -112,24 +127,26 @@ export function createMakings(options: {
             }
           })
           .catch((error: unknown) => {
-            logger.error({ err: error }, "the taking away of a workspace failed");
+            sayEnded("the taking away of a workspace", error);
             reject(error);
           })
           .finally(() => underWay.delete(removal));
         underWay.add(removal);
       });
     },
-    async close(over) {
+    async close() {
       if (underWay.size === 0) {
         return;
       }
       logger.info({ makings: underWay.size }, "waiting for the workspaces that are being made");
       await new Promise<void>((resolve) => {
         const done = (): void => resolve();
-        over.addEventListener("abort", done, { once: true });
+        const cut = (): void => void setTimeout(done, CUT_MS).unref();
         void Promise.all(underWay).then(done);
         if (over.aborted) {
-          done();
+          cut();
+        } else {
+          over.addEventListener("abort", cut, { once: true });
         }
       });
     },

@@ -4,6 +4,7 @@ import { type ControlDatabase, controlAs } from "../db/control/client.js";
 import type { OperatorPorts } from "../operator/ports.js";
 import type { Clock } from "../ports/clock.js";
 import { runAdmin } from "../roles/admin.js";
+import type { Stop } from "../stop.js";
 import type { Makings } from "./makings.js";
 import { workspaceConfigOf } from "./unit-config.js";
 
@@ -16,8 +17,10 @@ export function operatorPorts(options: {
   readonly clock: Clock;
   readonly figures: OperatorPorts["figures"];
   readonly makings: Makings;
+  /** When the time of the process is over: what is asked of a workspace then is cut off. */
+  readonly over: Stop["over"];
 }): OperatorPorts {
-  const { config, control, clock, figures, makings } = options;
+  const { config, control, clock, figures, makings, over } = options;
   return {
     figures,
     make: (operatorId, asked) => makings.begin(operatorId, asked),
@@ -27,7 +30,7 @@ export function operatorPorts(options: {
       const answered =
         unit === undefined
           ? undefined
-          : await runAdmin(unit, ["grant", login]).catch(() => undefined);
+          : await runAdmin(unit, ["grant", login], { over }).catch(() => undefined);
       const done = answered !== undefined && !("usage" in answered) && !answered.refused;
       // As the image's words write it: the act and the workspace, and never the login.
       await recordOperatorAct(controlAs(control, operatorId), {

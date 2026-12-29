@@ -111,6 +111,13 @@ export const unanswered = (error: unknown): boolean =>
  * time of whoever holds it is `over`.
  */
 export class AnsweredClient extends Client {
+  #unanswered = 0;
+
+  /** Whether something asked on it was not answered yet. */
+  get asking(): boolean {
+    return this.#unanswered > 0;
+  }
+
   constructor(config?: string | (ClientConfig & Pick<DatabaseOptions, "over">)) {
     super(config);
     const over = typeof config === "object" ? config.over : undefined;
@@ -124,11 +131,16 @@ export class AnsweredClient extends Client {
   override query: Client["query"] = ((...asked: Parameters<Client["query"]>): unknown => {
     const answer: unknown = super.query(...asked);
     if (answer instanceof Promise) {
-      answer.catch((error: unknown) => {
-        if (unanswered(error)) {
-          void this.end();
-        }
-      });
+      this.#unanswered += 1;
+      answer
+        .catch((error: unknown) => {
+          if (unanswered(error)) {
+            void this.end();
+          }
+        })
+        .finally(() => {
+          this.#unanswered -= 1;
+        });
     }
     return answer;
   }) as Client["query"];
@@ -157,7 +169,7 @@ export class AnsweredClient extends Client {
  * transaction, takes a `query_timeout` of its own along ({@link queryTimeoutOf}).
  */
 export function answeredWithin(statementMs: number): {
-  readonly Client: typeof Client;
+  readonly Client: typeof AnsweredClient;
   readonly statement_timeout: number;
   readonly query_timeout?: number;
 } {
@@ -179,7 +191,8 @@ export const queryTimeoutOf = (ms: number): number => ms + ANSWER_GRACE_MS;
  * and nothing does where it is 0: the system then asks after thirty seconds without a word
  * whether the other side is there still, so that a migration does not wait on a connection
  * that a gateway forgot. Where the time of its process is `over` it is hung up on, whatever is
- * asked on it, and the server lets go of the lock it held at rest.
+ * asked on it: at rest, the server lets go of the lock it held; at a statement, the server is told
+ * to end the session, as a pool's is, and `end` waits for that as `close` does there.
  */
 export async function openClient(
   options: {
@@ -190,6 +203,7 @@ export async function openClient(
   } & Pick<ClientConfig, "lock_timeout"> &
     Pick<DatabaseOptions, "over">,
 ): Promise<Client> {
+  const { over } = options;
   const { Client: Answered, ...bounds } = answeredWithin(options.statementMs);
   const client = new Answered({
     connectionString: options.connectionString,
@@ -200,7 +214,7 @@ export async function openClient(
     keepAliveInitialDelayMillis: 30_000,
     ...bounds,
     ...(options.lock_timeout === undefined ? {} : { lock_timeout: options.lock_timeout }),
-    ...(options.over === undefined ? {} : { over: options.over }),
+    ...(over === undefined ? {} : { over }),
   });
   // A connection the server ends while nothing is asked says so at the next question, not as an
   // event that nobody hears, which would end the process.
@@ -215,6 +229,21 @@ export async function openClient(
     }
     throw error;
   }
+  if (over !== undefined) {
+    let cut: Promise<unknown> | undefined;
+    const stop = (): void => {
+      if (client.asking) {
+        cut = sessionsEnded(options, [processOf(client)]);
+      }
+    };
+    over.addEventListener("abort", stop, { once: true });
+    const end = client.end.bind(client);
+    client.end = (async () => {
+      over.removeEventListener("abort", stop);
+      await end();
+      await cut;
+    }) as Client["end"];
+  }
   return client;
 }
 
@@ -222,6 +251,10 @@ export async function openClient(
 type PoolEnd = Pick<DatabaseOptions, "connectionString" | "ca" | "applicationName" | "over"> & {
   readonly role?: string | undefined;
 };
+
+/** The process at the server that a connection is, which the driver keeps and does not say. */
+const processOf = (client: Client): number =>
+  (client as unknown as { readonly processID: number }).processID;
 
 /**
  * Has the server end sessions of one user's at this database, by their processes: one whose
@@ -250,6 +283,10 @@ async function endSessions(options: PoolEnd, processes: readonly number[]): Prom
   await client.end().catch(() => undefined);
 }
 
+/** The same, waited for no longer than a process whose grace is over has. */
+const sessionsEnded = (options: PoolEnd, processes: readonly number[]): Promise<unknown> =>
+  Promise.race([endSessions(options, processes), after(SESSIONS_END_MS)]);
+
 /**
  * How a pool the console makes ends, a plugin's role's too: by `close`, more than once if need be,
  * and by the end of the time it is given (`over`). Its connections, each handed the same, hang up
@@ -275,11 +312,9 @@ export function poolEnd(
   // Registered before any connection's own: the pool makes none in place of those cut, and which
   // sessions were at something is read before they come back.
   const stop = (): void => {
-    const processes = [...out].map(
-      (client) => (client as unknown as { readonly processID: number }).processID,
-    );
+    const processes = [...out].map(processOf);
     if (processes.length > 0) {
-      cut = Promise.race([endSessions(options, processes), after(SESSIONS_END_MS)]);
+      cut = sessionsEnded(options, processes);
     }
     void close();
   };
