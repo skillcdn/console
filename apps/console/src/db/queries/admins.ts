@@ -28,6 +28,12 @@ import {
 const waitingListing = (): SQL | undefined =>
   or(isNull(listings.personId), and(eq(people.id, listings.personId), isNull(people.lastLoginAt)));
 
+/** Whom an event about a listing is of: its login, and the person it is bound to, whose page hears of it by that. */
+const ofListing = (listing: { readonly login: string; readonly personId: string | null }) => ({
+  login: listing.login,
+  ...(listing.personId === null ? {} : { personId: listing.personId }),
+});
+
 /** An administrator as the command lists one. */
 export interface AdministratorRow {
   readonly host: ProviderKey;
@@ -184,7 +190,7 @@ export async function grantAdministrator(
           workspaceId,
           kind: "person.role_changed",
           actor: undefined,
-          data: { login: listed.login, role: "admin" },
+          data: { ...ofListing(listed), role: "admin" },
           now,
         });
       }
@@ -298,7 +304,7 @@ export async function listAdministratorAlone(
         workspaceId,
         kind: "person.role_changed",
         actor: undefined,
-        data: { login: asked.login, role: "admin" },
+        data: { ...ofListing(asked), role: "admin" },
         now,
       });
     }
@@ -378,7 +384,7 @@ export async function revokeAdministrator(
         workspaceId,
         kind: "person.role_changed",
         actor: undefined,
-        data: { login: listed.login, role: "member" },
+        data: { ...ofListing(listed), role: "member" },
         now,
       });
       return "unlisted";

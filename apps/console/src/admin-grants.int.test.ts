@@ -1,5 +1,5 @@
 import { REST_ROUTES, restMeSchema } from "@skillcdn/console/api";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import {
@@ -227,6 +227,14 @@ describe("a grant an agent account took over (ADR-0244)", () => {
       .where(and(eq(listings.workspaceId, workspaceId), eq(listings.login, "acme-juno")));
     expect(kept?.role).toBeNull();
     expect(kept?.personId).not.toBeNull();
+    // The board is told whose role it was, by which the account's page hears of it.
+    const [told] = await drizzleOf(testDatabase.database)
+      .select({ data: events.data })
+      .from(events)
+      .where(and(eq(events.workspaceId, workspaceId), eq(events.kind, "person.role_changed")))
+      .orderBy(desc(events.id))
+      .limit(1);
+    expect(told?.data).toEqual({ login: "acme-juno", personId: kept?.personId, role: "member" });
     // Granted again, the account that has not signed in is made one at once, as any member is.
     expect(await grant("acme-juno")).toBe("granted");
   });

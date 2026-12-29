@@ -27,7 +27,41 @@ function insertsIn(text: string): string[] {
   return [...text.matchAll(INSERTS)].map((match) => match[0].replaceAll(/\s+/g, " ").trim());
 }
 
+/** Each call of `recordEvent` in a source, whole: its kinds, as they are written in it, and its text. */
+function recordedIn(text: string): { readonly kinds: readonly string[]; readonly call: string }[] {
+  return [...text.matchAll(/\brecordEvent\(/g)].map((match) => {
+    const from = match.index + match[0].length - 1;
+    let depth = 0;
+    let to = from;
+    do {
+      depth += text[to] === "(" ? 1 : text[to] === ")" ? -1 : 0;
+      to += 1;
+    } while (depth > 0 && to < text.length);
+    const call = text.slice(from, to);
+    const kind = /\bkind:([^,]*),/.exec(call)?.[1] ?? "";
+    return { kinds: [...kind.matchAll(/"([\w.]+)"/g)].map((said) => said[1] ?? ""), call };
+  });
+}
+
+/** What happens to a login that nobody is behind yet, or by the person themselves, who is its actor. */
+const OF_NOBODY = new Set(["person.listed", "person.unlisted", "person.joined"]);
+
 describe("the writers of the feeds", () => {
+  it("say which member an event is about, by which the page of an agent account hears of it", () => {
+    const about = sourcesUnder(SOURCES).flatMap((path) =>
+      recordedIn(readFileSync(path, "utf8"))
+        .filter(({ kinds }) =>
+          kinds.some((kind) => /^(?:person|agent)\./.test(kind) && !OF_NOBODY.has(kind)),
+        )
+        .map(({ kinds, call }) => ({
+          where: `${relative(SOURCES, path).split(sep).join("/")}: ${kinds.join(", ")}`,
+          said: /\bpersonId\b|\.\.\.ofListing\(/.test(call),
+        })),
+    );
+    expect(about.length).toBeGreaterThan(20);
+    expect(about.filter(({ said }) => !said).map(({ where }) => where)).toEqual([]);
+  });
+
   it("are one function a stream, each taking the stream's lock before it inserts", () => {
     const found = sourcesUnder(SOURCES).flatMap((path) =>
       insertsIn(readFileSync(path, "utf8")).map(
