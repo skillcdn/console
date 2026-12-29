@@ -45,6 +45,7 @@ describe("the marks of a changeset", () => {
       unread: undefined,
       marks: ["Breaking:"],
       announced: [null],
+      raises: [],
       miswritten: [],
     });
     assert.deepEqual(
@@ -103,8 +104,26 @@ describe("the marks of a changeset", () => {
       unread: undefined,
       marks: ["Breaking:"],
       announced: [null],
+      raises: [],
       miswritten: [],
     });
+  });
+
+  it("reads which floor an entry says it raises, and to what, in the paragraph its mark begins", () => {
+    const words = [
+      "- Breaking: gone. Announced in 0.9.4. The oldest command is 0.9.4, and the oldest console is",
+      "  0.9.3.",
+      "- Security: a mend. The oldest",
+      "  command is `0.9.5`.",
+      "- The oldest console is 0.9.6.",
+      "",
+      "Deprecated: the way of before. The oldest command is 0.9.7.",
+    ].join("\n");
+    assert.deepEqual(changeset("f.md", "patch", words).raises, [
+      { mark: "Breaking:", floor: "CLIENT_POLICY.atLeast", value: "0.9.4", announced: "0.9.4" },
+      { mark: "Breaking:", floor: "CONSOLE_AT_LEAST", value: "0.9.3", announced: "0.9.4" },
+      { mark: "Security:", floor: "CLIENT_POLICY.atLeast", value: "0.9.5", announced: undefined },
+    ]);
   });
 });
 
@@ -167,15 +186,25 @@ describe("where a floor may stand", () => {
   });
 
   it("passes the floors a line begins with, said with Breaking: beside its minor", () => {
-    const changesets = [minor, changeset("floors.md", "patch", "Breaking: 0.8 is taken no more.")];
-    assert.deepEqual(
+    const begun = (words) =>
       floorProblems({
         floors: floors("0.9.0", "0.9.0"),
         version: "0.8.3",
         next: "0.9.0",
-        changesets,
-      }),
+        changesets: [minor, changeset("floors.md", "patch", words)],
+      });
+    assert.deepEqual(
+      begun(
+        "Breaking: a console and a command of 0.8 go with nothing of 0.9: the oldest command is 0.9.0, and\nthe oldest\nconsole is `0.9.0`.",
+      ),
       [],
+    );
+    // Said of one of the two, the other is raised by nothing.
+    const one = begun("Breaking: 0.8 is taken no more. The oldest command is 0.9.0.");
+    assert.equal(one.length, 1);
+    assert.match(
+      one[0],
+      /CONSOLE_AT_LEAST is raised to 0\.9\.0.*"The oldest console is 0\.9\.0\."/,
     );
   });
 
@@ -231,11 +260,16 @@ describe("where a floor may stand", () => {
     });
     assert.equal(silent.length, 1);
     assert.match(silent[0], /raised to 0\.9\.2, the version being made/);
-    assert.match(silent[0], /no pending changeset says `Security:` or `Forced:`/);
+    // It says what the entry has to look like, and where that stands.
+    assert.match(
+      silent[0],
+      /an entry that begins `Security:` or `Forced:` and says in the same paragraph "The oldest command is 0\.9\.2\." \(docs\/agreement\/sharing-main\.md\)/,
+    );
     // In a patch it is said as what could not wait; `Breaking:` there is refused by its own rule.
     for (const words of [
-      "Security: a command below it sends a token where a log keeps it.",
-      "Forced: the host ended what an older command asks.",
+      "Security: a command below it sends a token where a log keeps it. The oldest command is 0.9.2.",
+      "Forced: the host ended what an older command asks.\nSo the oldest\ncommand is `0.9.2` from here on.",
+      "A page shows more.\n\n- Security: a token is kept out of a log. The oldest command is 0.9.2.",
     ]) {
       assert.deepEqual(
         floorProblems({ ...raised, changesets: [changeset("a.md", "patch", words)] }),
@@ -243,16 +277,90 @@ describe("where a floor may stand", () => {
       );
     }
     // Once released, the floor is the version itself and asks for nothing more.
-    assert.deepEqual(
-      floorProblems({ ...raised, version: "0.9.2", next: "0.9.2", changesets: [] }),
-      [],
+    const released = { ...raised, version: "0.9.2", next: "0.9.2", changesets: [] };
+    const was = { "CLIENT_POLICY.atLeast": "0.9.2", CONSOLE_AT_LEAST: "0.9.0" };
+    assert.deepEqual(floorProblems({ ...released, was }), []);
+    // Raised after the release, with nothing pending to say so, it is refused before anything else is.
+    const after = floorProblems({
+      ...released,
+      was: { ...was, "CLIENT_POLICY.atLeast": "0.9.0" },
+    });
+    assert.equal(after.length, 1);
+    assert.match(after[0], /CLIENT_POLICY\.atLeast is raised to 0\.9\.2/);
+  });
+
+  it("lets a floor be raised by the entry that names it and its new value, and by no other that is pending", () => {
+    const was = { "CLIENT_POLICY.atLeast": "0.9.0", CONSOLE_AT_LEAST: "0.9.0" };
+    const patch = { floors: floors("0.9.2", "0.9.0"), version: "0.9.3", next: "0.9.4", was };
+    const made = { ...patch, floors: floors("0.9.4", "0.9.0") };
+    const line = { ...patch, next: "0.10.0" };
+    const about = (words) => [minor, changeset("why.md", "patch", words)];
+    const told = "The oldest command is";
+    for (const [raise, words] of [
+      [patch, `Security: a token is kept out of a log. ${told} 0.9.2.`],
+      [made, `Forced: the host ended what an older command asks. ${told} 0.9.4.`],
+      [line, `Breaking: the way of before is gone. Announced in 0.9.2. ${told} 0.9.2.`],
+    ]) {
+      assert.deepEqual(floorProblems({ ...raise, changesets: about(words) }), [], words);
+    }
+    for (const [raise, words] of [
+      // Whatever it is about, it speaks of no floor.
+      [patch, "Security: a log no longer holds a token."],
+      [made, "Forced: the host ended a scope."],
+      [line, "Breaking: a route is gone. Announced in 0.9.2."],
+      // Of the other floor, of another value, of one that only begins as this one does.
+      [patch, "Security: a token is kept out of a log. The oldest console is 0.9.2."],
+      [patch, `Security: a token is kept out of a log. ${told} 0.9.1.`],
+      [patch, `Security: a token is kept out of a log. ${told} 0.9.20.`],
+      [made, `Security: a token is kept out of a log. ${told} 0.9.2.`],
+      // In a paragraph the mark does not begin, and under one that takes nothing away.
+      [patch, `Security: a token is kept out of a log.\n\n${told} 0.9.2.`],
+      [patch, `Deprecated: the way of before goes in 0.10.0. ${told} 0.9.2.`],
+      [patch, `${told} 0.9.2.`],
+    ]) {
+      const problems = floorProblems({ ...raise, changesets: about(words) });
+      assert.equal(problems.length, 1, words);
+      assert.match(
+        problems[0],
+        new RegExp(`"The oldest command is ${raise.floors[0].value}\\."`),
+        words,
+      );
+    }
+    // Two entries, each with its half: neither says that this floor is raised for what it mends.
+    const halves = [
+      changeset("a.md", "patch", "Security: a log no longer holds a token."),
+      changeset("b.md", "patch", `${told} 0.9.2.`),
+    ];
+    assert.equal(floorProblems({ ...patch, changesets: halves }).length, 1);
+    // By a line's first release no further than the release that very entry was announced in.
+    const early = `Breaking: a flag is gone. Announced in 0.9.1. ${told} 0.9.2.`;
+    const further = floorProblems({
+      ...line,
+      changesets: [
+        ...about(early),
+        changeset("b.md", "patch", "Breaking: a route is gone. Announced in 0.9.3."),
+      ],
+    });
+    assert.equal(further.length, 1);
+    assert.match(further[0], /names as its announcement is 0\.9\.1/);
+    // Unless another entry says of the same floor that it could not wait.
+    const urgent = changeset(
+      "b.md",
+      "patch",
+      `Security: a token is kept out of a log. ${told} 0.9.2.`,
     );
+    assert.deepEqual(floorProblems({ ...line, changesets: [...about(early), urgent] }), []);
   });
 
   it("refuses a floor raised to a line's first version, which takes nothing of the line before, unless it could not wait", () => {
     const raised = { floors: floors("0.10.0", "0.9.0"), version: "0.9.6", next: "0.10.0" };
-    const breaking = changeset("a.md", "patch", "Breaking: a command of 0.9 is taken no more.");
-    const told = floorProblems({ ...raised, changesets: [minor, breaking] });
+    const breaking = (version) =>
+      changeset(
+        "a.md",
+        "patch",
+        `Breaking: what an older command asks is gone. The oldest command is ${version}.`,
+      );
+    const told = floorProblems({ ...raised, changesets: [minor, breaking("0.10.0")] });
     assert.equal(told.length, 1);
     assert.match(told[0], /CLIENT_POLICY\.atLeast is raised to 0\.10\.0/);
     assert.match(told[0], /raises a floor to a release of the line before/);
@@ -261,14 +369,22 @@ describe("where a floor may stand", () => {
         ...raised,
         changesets: [
           minor,
-          changeset("a.md", "patch", "Security: a command of 0.9 sends a token in the clear."),
+          changeset(
+            "a.md",
+            "patch",
+            "Security: a command of 0.9 sends a token in the clear. The oldest command is 0.10.0.",
+          ),
         ],
       }),
       [],
     );
     // To the release of the line before that announced it: nothing more is asked.
     assert.deepEqual(
-      floorProblems({ ...raised, floors: floors("0.9.4", "0.9.0"), changesets: [minor, breaking] }),
+      floorProblems({
+        ...raised,
+        floors: floors("0.9.4", "0.9.0"),
+        changesets: [minor, breaking("0.9.4")],
+      }),
       [],
     );
   });
@@ -642,7 +758,7 @@ describe("the first version of a major", () => {
   const major = changeset(
     "one.md",
     "major",
-    "Breaking: a console of 1.0 takes no command of 0.x. Announced in 0.12.3.",
+    "Breaking: a console of 1.0 takes no command of 0.x. Announced in 0.12.3. The oldest command is 1.0.0, and the oldest console is 1.0.0.",
   );
 
   it("takes nothing of the major before, so its floors are its own", () => {
@@ -668,7 +784,11 @@ describe("the first version of a major", () => {
   });
 
   it("does not take Breaking: for a floor raised to the first version of a later line", () => {
-    const line = changeset("line.md", "minor", "Breaking: gone. Announced in 1.0.4.");
+    const line = changeset(
+      "line.md",
+      "minor",
+      "Breaking: gone. Announced in 1.0.4. The oldest command is 1.1.0, and the oldest console is 1.1.0.",
+    );
     const raised = floors.map((floor) => ({ ...floor, value: "1.1.0" }));
     const problems = floorProblems({
       floors: raised,
@@ -696,15 +816,24 @@ describe("a floor raised since the last release", () => {
     assert.equal(problems.length, 1);
     assert.match(problems[0], /raised to 0\.9\.3, and 0\.9\.6 was released with 0\.9\.0/);
     assert.deepEqual(at("0.9.0", "0.9.7", [patch]), []);
-    const urgent = changeset("s.md", "patch", "Security: a command before 0.9.3 sends its token.");
+    const urgent = changeset(
+      "s.md",
+      "patch",
+      "Security: a command before 0.9.3 sends its token. The oldest command is 0.9.3.",
+    );
     assert.deepEqual(at("0.9.3", "0.9.7", [patch, urgent]), []);
   });
 
-  it("goes, at a line's first release, no further than the newest release that announced something", () => {
-    const breaking = changeset("b.md", "patch", "Breaking: gone. Announced in 0.9.4.");
-    assert.deepEqual(at("0.9.4", "0.10.0", [line, breaking]), []);
-    assert.deepEqual(at("0.9.2", "0.10.0", [line, breaking]), []);
-    const past = at("0.9.6", "0.10.0", [line, breaking]);
+  it("goes, at a line's first release, no further than the release that announced what the entry takes away", () => {
+    const breaking = (client) =>
+      changeset(
+        "b.md",
+        "patch",
+        `Breaking: gone. Announced in 0.9.4. The oldest command is ${client}.`,
+      );
+    assert.deepEqual(at("0.9.4", "0.10.0", [line, breaking("0.9.4")]), []);
+    assert.deepEqual(at("0.9.2", "0.10.0", [line, breaking("0.9.2")]), []);
+    const past = at("0.9.6", "0.10.0", [line, breaking("0.9.6")]);
     assert.equal(past.length, 1);
     assert.match(past[0], /names as its announcement is 0\.9\.4/);
     assert.equal(at("0.9.4", "0.10.0", [line]).length, 1);

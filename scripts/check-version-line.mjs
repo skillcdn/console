@@ -47,6 +47,8 @@ const UNRELEASED = "0.0.0";
 const MOVE = 'pnpm -r update "@skillcdn/*"';
 const COMPAT = "packages/console/src/compat.ts";
 const PROMISE = "docs/specs/stability.md";
+/** Where it says how a changeset raises a floor. */
+const SHARING = "docs/agreement/sharing-main.md";
 const GUIDE = ".changeset/README.md";
 /** Where the records of the names a release keeps are, a workspace each (ADR-0340). */
 const SURFACES = ["packages/console/surface", "apps/console/surface"];
@@ -132,12 +134,17 @@ const markOf = (word) => MARKS.find((mark) => mark.toLowerCase().startsWith(word
 /** The line of a changeset's front matter that says the bump of the package, as YAML lets it be written. */
 const BUMP = /^(["'])@skillcdn\/console\1\s*:\s*(["']?)(major|minor|patch)\2\s*(?:#.*)?$/;
 const ANNOUNCED = /\bAnnounced in (\d+\.\d+\.\d+)(?!\d)/;
+/** How an entry says that it raises a floor, and to what: `The oldest command is 0.9.5.`, in words for whoever installs the release. */
+const RAISES = /\boldest\s+(command|console)\s+is\s+`?(\d+\.\d+\.\d+)(?!\d)/gi;
+/** The two floors by the word such a sentence has for each: the oldest command a console answers, and the oldest console a command works with. */
+const FLOORS = { command: "CLIENT_POLICY.atLeast", console: "CONSOLE_AT_LEAST" };
 
 /**
  * A changeset as its file says it: the bump it asks of the package, the marks its words begin
  * a paragraph or a list item with, for each `Breaking:` the release its paragraph names as the
- * one that announced it (`Announced in 0.9.4.`), and every line that begins with the word of a
- * mark and is not the mark. `front` says whether it has the front matter that says the bump, found
+ * one that announced it (`Announced in 0.9.4.`), the floors the paragraph of a mark that takes
+ * something away says it raises (`RAISES`), and every line that begins with the word of a mark
+ * and is not the mark. `front` says whether it has the front matter that says the bump, found
  * as the tool that versions a release finds it: after nothing but blank space, between two lines
  * of dashes. `unread` is a line that names the package with a bump this check cannot read. A paragraph begins the words, or follows an empty line, a heading or a block of code; what
  * stands in a block of code is an example, and marks nothing.
@@ -157,6 +164,7 @@ export function changesetOf(name, text) {
   const body = lines.slice(end + 1);
   const marks = new Set();
   const announced = [];
+  const raises = [];
   const miswritten = [];
   let begins = true;
   for (let at = 0; at < body.length; ) {
@@ -170,8 +178,11 @@ export function changesetOf(name, text) {
     const mark = AHEAD.exec(line)?.[1];
     if ((begins || ITEM.test(line)) && mark !== undefined && MARKS.includes(mark)) {
       marks.add(mark);
-      if (mark === "Breaking:") {
-        announced.push(ANNOUNCED.exec(paragraphAt(body, at))?.[1] ?? null);
+      const words = paragraphAt(body, at);
+      const named = mark === "Breaking:" ? (ANNOUNCED.exec(words)?.[1] ?? null) : undefined;
+      if (named !== undefined) announced.push(named);
+      for (const [, which, value] of TAKES_AWAY.includes(mark) ? words.matchAll(RAISES) : []) {
+        raises.push({ mark, floor: FLOORS[which.toLowerCase()], value, announced: named });
       }
     } else if (LOOKS_MARKED.test(line)) {
       miswritten.push(line.trim());
@@ -179,7 +190,8 @@ export function changesetOf(name, text) {
     begins = line.trim() === "" || HEADING.test(line);
     at += 1;
   }
-  return { name, front: end >= 0, bump, unread, marks: [...marks], announced, miswritten };
+  const said = { marks: [...marks], announced, raises, miswritten };
+  return { name, front: end >= 0, bump, unread, ...said };
 }
 
 /** The words of the paragraph or the list item that begins at a line: to the next empty line, heading, block of code or item. */
@@ -380,17 +392,6 @@ export function floorsOf(compat) {
 export function floorProblems({ floors, version, next, changesets, was = {} }) {
   const problems = [];
   const lowest = lowestFloor(next);
-  const marked = (marks) =>
-    changesets.some((set) => set.marks.some((mark) => marks.includes(mark)));
-  const says = next === TOGETHER_FROM || beginsMajor(next) ? ["Breaking:", ...URGENT] : URGENT;
-  const said = marked(says);
-  const announced = changesets
-    .flatMap((set) => set.announced)
-    .filter((named) => named !== null)
-    .sort(compareVersions)
-    .at(-1);
-  const quoted = says.map((mark) => `\`${mark}\``);
-  const asked = `${quoted.slice(0, -1).join(", ")} or ${quoted.at(-1)}`;
   for (const floor of floors) {
     if (floor.value === undefined) {
       problems.push(`${COMPAT} does not name ${floor.name} as a version`);
@@ -406,28 +407,48 @@ export function floorProblems({ floors, version, next, changesets, was = {} }) {
         `${COMPAT}: ${floor.name} is ${floor.value}, later than ${next}, the version the pending changesets make`,
       );
     }
-    if (floor.value === next && next !== version && !said) {
-      problems.push(
-        `${COMPAT}: ${floor.name} is raised to ${next}, the version being made, which leaves nothing of a release before it going with it, and no pending changeset says ${asked} (${PROMISE}). A line's first release raises a floor to a release of the line before, the one that announced what the line takes away`,
-      );
-      continue;
-    }
+    // To the version being made, or beyond where the last release had it.
+    const made = floor.value === next && next !== version;
     const before = was[floor.name];
     const raised = before !== undefined && compareVersions(floor.value, before) > 0;
-    if (!raised || floor.value === lowest || floor.value === next || marked(URGENT)) {
+    if (!made && (!raised || floor.value === lowest)) {
       continue;
     }
-    if (!marked(["Breaking:"])) {
-      problems.push(
-        `${COMPAT}: ${floor.name} is raised to ${floor.value}, and ${version} was released with ${before}: what went with that release is refused by the next (${PROMISE}). A floor stays through the patches of a line. At a line's first release it moves with the rule of two lines, no further than ${lowest} with no mark, and further under \`Breaking:\`; or, where it cannot wait, under \`Security:\` or \`Forced:\``,
+    const whole = !made || next === TOGETHER_FROM || beginsMajor(next);
+    const marks = whole ? ["Breaking:", ...URGENT] : URGENT;
+    const entries = changesets
+      .flatMap((set) => set.raises)
+      .filter(
+        (one) => marks.includes(one.mark) && one.floor === floor.name && one.value === floor.value,
       );
-    } else if (announced !== undefined && compareVersions(floor.value, announced) > 0) {
+    if (entries.length === 0) {
+      const why = made
+        ? `the version being made, which leaves nothing of a release before it going with it. A line's first release raises a floor to a release of the line before, the one that announced what the line takes away`
+        : `and ${version} was released with ${before}: what went with that release is refused by the next. A floor stays through the patches of a line. At a line's first release it moves with the rule of two lines, no further than ${lowest} with no mark, and further under \`Breaking:\`; or, where it cannot wait, under \`Security:\` or \`Forced:\``;
       problems.push(
-        `${COMPAT}: ${floor.name} is raised to ${floor.value}, and the newest release a pending \`Breaking:\` entry names as its announcement is ${announced}: a line's first release asks for nothing newer than that (${PROMISE})`,
+        `${COMPAT}: ${floor.name} is raised to ${floor.value}, ${why} (${PROMISE}). No pending changeset says that it is raised, whatever else is pending: ${raisedBy(marks, floor)}`,
+      );
+      continue;
+    }
+    const late = ({ announced }) =>
+      typeof announced === "string" && compareVersions(floor.value, announced) > 0;
+    if (!made && entries.every(late)) {
+      problems.push(
+        `${COMPAT}: ${floor.name} is raised to ${floor.value}, and the newest release the \`Breaking:\` entry that says so names as its announcement is ${entries
+          .map((one) => one.announced)
+          .sort(compareVersions)
+          .at(-1)}: a line's first release asks for nothing newer than that (${PROMISE})`,
       );
     }
   }
   return problems;
+}
+
+/** What the entry that raises a floor has to look like. */
+function raisedBy(marks, { name, value }) {
+  const quoted = marks.map((mark) => `\`${mark}\``);
+  const which = Object.keys(FLOORS).find((word) => FLOORS[word] === name);
+  return `an entry that begins ${quoted.slice(0, -1).join(", ")} or ${quoted.at(-1)} and says in the same paragraph "The oldest ${which} is ${value}." (${SHARING})`;
 }
 
 /**

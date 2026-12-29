@@ -33,7 +33,7 @@ Spec: [rest.md](../specs/rest.md), "Conventions"; [versions.md](../specs/version
 From 0.9.0 the common rule is two lines: a command and a console go together where their lines, SkillCDN's (ADR-0034), are the same or next to each other within one major, whatever the patch.
 Neither takes anything before 0.9.0, and a version before it goes by its line alone, as it did.
 Each side names the oldest version of the other it works with (`CLIENT_POLICY`, `CONSOLE_AT_LEAST`) and judges the other on every request: the console refuses a command below its floor or outside those lines (ADR-0025), and the command a console below its own.
-A floor stays through the patches of a line and moves at a line's first release: with the rule, to the first version of the line before, and no mark; further, to a release of the line before, under a changeset that begins `Breaking:`; sooner only with a mend that cannot wait (ADR-0339).
+A floor stays through the patches of a line and moves at a line's first release: with the rule, to the first version of the line before, and no mark; further, to a release of the line before, under an entry that begins `Breaking:`; sooner only with a mend that cannot wait (ADR-0339).
 `pnpm check` holds each floor to the rule (ADR-0341).
 Why: a console and the commands on its machines never move in one moment, so a console that refuses the line before makes every move of a line a sitting at every machine, and the way back another;
 most releases change nothing the command reads or sends.

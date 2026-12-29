@@ -9,6 +9,15 @@ A changeset is `patch` within a line of SkillCDN; `minor` only to adopt the next
 A patch takes away nothing a release keeps ([stability.md](../specs/stability.md)): what goes is announced with an entry that begins `Deprecated:` and taken away in a line's first release with one that begins `Breaking:` and names the release that announced it, which `pnpm check` refuses in a patch;
 `Security:` and `Forced:` begin what could not wait.
 What goes under any of the three is named, line by line as `pnpm check` prints it, in `scripts/taken-away.json` under the changeset's file name ([ADR-0342](../adr/repository.md)); before 0.9.0 is out nothing is held and nothing is named.
+A floor of `compat.ts` is raised by the entry that says so, and by no other that is pending ([ADR-0341](../adr/repository.md)).
+Its paragraph names which of the two and its new value: `The oldest command is 0.9.5.` for `CLIENT_POLICY.atLeast`, `The oldest console is 0.9.5.` for `CONSOLE_AT_LEAST`.
+A floor that the rule of two lines moves by itself, to the first version of the line before in a line's first release, asks for no entry.
+The entry begins `Security:` or `Forced:`, or `Breaking:` in a line's first release, as in:
+
+```md
+Security: a command before 0.9.5 wrote its token into the log of its runner. The oldest command is 0.9.5.
+```
+
 What an agent account set up before must do itself for the version is a paragraph or a list item there that begins `Agent accounts:`, written to the account, what is to be done first and whole and what explains it after,
 in a paragraph that begins `Why:` ([ADR-0205](../adr/runner.md)),
 which its runner hands it after the update ([ADR-0187](../adr/runner.md)).

@@ -2,7 +2,7 @@
 "@skillcdn/console": patch
 ---
 
-Breaking: a console of 0.9 answers no command of 0.8 and leaves off every plugin published for 0.8, and a command of 0.9 works with no console of 0.8: both floors are `0.9.0`. So this move is made in one sitting, the last within 0.x that is, in this order:
+Breaking: a console of 0.9 answers no command of 0.8 and leaves off every plugin published for 0.8, and a command of 0.9 works with no console of 0.8: for a console the oldest command is 0.9.0, and for a command the oldest console is 0.9.0. So this move is made in one sitting, the last within 0.x that is, in this order:
 
 1. Publish each of your plugins for 0.9: the `console` range of its manifest raised to admit 0.9, its web bundle built with this version of the package. One that is not is off after the move, and what it keeps stays, until the image holds a version of it that is.
 2. See which commands move by themselves. A runner that installs its own updates does so in step 4; every other one is updated by hand there, and `console agent <handle>` prints which version runs on which machine.

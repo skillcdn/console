@@ -21,10 +21,11 @@ Each side also names the oldest version of the other it works with, the console'
 A floor stays where it is through the patches of a line, since a command that was answered is answered by the next release ([stability.md](stability.md#the-command-and-the-console-together)).
 It moves at a line's first release.
 The rule of two lines moves it there by itself, to the first version of the line before, and that asks for no mark: 0.11.0 has both floors at 0.10.0, whether or not anything was taken away.
-Further, to a release of the line before no later than the one that announced what the line takes away, it moves under a changeset that begins `Breaking:`; and at any other time only with a mend that cannot wait, under one that begins `Security:` or `Forced:`.
+Further, to a release of the line before no later than the one that announced what the line takes away, it moves under an entry that begins `Breaking:`; and at any other time only with a mend that cannot wait, under one that begins `Security:` or `Forced:`.
+That entry says which floor it raises and to what, `The oldest command is 0.9.5.` or `The oldest console is 0.9.5.`, so that whoever installs the release reads it in the changelog.
 `pnpm check` holds a floor to a version the rule takes and the changelog names, the package's line or the line before and never before 0.9.0 ([ADR-0341](../adr/repository.md)).
-It refuses one left below what the rule takes, one raised above that and above where the last release had it with no pending changeset that says why, one raised past the newest release a `Breaking:` entry names as its announcement,
-and one raised to the very version being made unless a changeset says that it could not wait; the first release of a major, which takes nothing of the major before, raises both under `Breaking:`.
+It refuses one left below what the rule takes, one raised above that and above where the last release had it with no pending entry that names it and its new value, whatever else is pending, one raised past the release that very entry names as its announcement where it begins `Breaking:`,
+and one raised to the very version being made unless such an entry says that it could not wait; the first release of a major, which takes nothing of the major before, raises both under `Breaking:`.
 
 The console's policy may also refuse single versions of the command outright, for a release whose command is wrong (`CLIENT_POLICY.refused`), and a floor outside the range the console takes without one is ignored: a policy narrows that range and never widens it ([ADR-0025](../adr/cli.md)).
 `console whoami` says both versions and the floor.

@@ -287,6 +287,26 @@ describe("the check of the version line, as it is run", { concurrency: 4 }, () =
     );
   });
 
+  it("raises a floor by the changeset that says so, and by no other", async () => {
+    const raised = {
+      ...on("0.9", "0.9.5"),
+      "packages/console/CHANGELOG.md": `# Changelog\n\n## 0.9.5\n\n- abcdef3: More.\n\n${KEPT["packages/console/CHANGELOG.md"].split("\n").slice(2).join("\n")}`,
+      [BASELINE]: json({ ...JSON.parse(KEPT[BASELINE]), version: "0.9.5" }),
+      [COMPAT]: compat("0.9.4", "0.9.0"),
+    };
+    const why = (words) => ({ ".changeset/why.md": changeset("patch", words) });
+    const security = "Security: a log no longer holds what was asked.";
+    await refuses(
+      LINE,
+      { ...raised, ...why(security) },
+      /CLIENT_POLICY\.atLeast is raised to 0\.9\.4, and 0\.9\.5 was released with 0\.9\.0/,
+      /"The oldest command is 0\.9\.4\." \(docs\/agreement\/sharing-main\.md\)/,
+    );
+    await passes(LINE, { ...raised, ...why(`${security} The oldest command is 0.9.4.`) }, [
+      /the console answers the command from 0\.9\.4/,
+    ]);
+  });
+
   it("refuses a snapshot that is not the last release's, whatever is pending", async () => {
     const taken = { [SNAPSHOT]: json({ floors: {}, schemas: {} }) };
     await refuses(LINE, taken, /is not the one 0\.9\.4 was released with/);
