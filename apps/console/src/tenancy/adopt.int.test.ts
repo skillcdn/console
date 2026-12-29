@@ -269,7 +269,8 @@ beforeAll(async () => {
     blobs: createBucketStore(bucket, { logger, userAgent: "console-test/0" }),
     admission,
   }));
-}, 180_000);
+  // Two consoles, each with every migration and work put in it through the API.
+}, 360_000);
 
 afterAll(async () => {
   for (const [deployment, role] of [
