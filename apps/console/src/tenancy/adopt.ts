@@ -3,7 +3,7 @@ import { hasForbiddenCodePoint } from "@skillcdn/console/api";
 import { createBucketStore } from "../adapters/bucket.js";
 import { createProbe, createSecrets } from "../auth/secrets.js";
 import type { WorkspacesConfig } from "../config/config.js";
-import { createDatabase, type Database } from "../db/client.js";
+import { CONNECT_MS, createDatabase, type Database } from "../db/client.js";
 import { type OperatorAct, recordOperatorAct } from "../db/control/audit.js";
 import type { ControlDatabase } from "../db/control/client.js";
 import {
@@ -135,9 +135,6 @@ type Answer = { readonly said: string; readonly refused: boolean };
 
 /** What stopped it, with words of its own. */
 class Stopped extends Error {}
-
-/** How long a connection to the console's database may take to open. */
-const CONNECT_MS = 15_000;
 
 /** How many files of each place are looked for in the bucket before anything is changed. */
 const FILES_LOOKED_FOR = 5;

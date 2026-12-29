@@ -1,5 +1,5 @@
 import { type Name, type SQL, sql } from "drizzle-orm";
-import { createDatabase, type Database, drizzleOf, openClient } from "../client.js";
+import { CONNECT_MS, createDatabase, type Database, drizzleOf, openClient } from "../client.js";
 import { type ControlDatabase, controlDrizzleOf } from "./client.js";
 
 // What the control database's role reads and makes of the server it is on (ADR-0364): a role and
@@ -525,6 +525,7 @@ async function hasItsSchema(at: {
     connectionString: at.ownUrl,
     ca: at.ca,
     maxConnections: 1,
+    connectTimeoutMs: CONNECT_MS,
     applicationName: "console-admin",
   });
   try {

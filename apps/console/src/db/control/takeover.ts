@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { Client } from "pg";
-import { answeredWithin, sslOf } from "../client.js";
+import { answeredWithin, CONNECT_MS, sslOf } from "../client.js";
 import { type ControlDatabase, controlDrizzleOf } from "./client.js";
 import { made, WORKSPACE_DATABASE_NAME } from "./cluster.js";
 
@@ -17,8 +17,6 @@ import { made, WORKSPACE_DATABASE_NAME } from "./cluster.js";
 /** How long one statement in the database may take, and how long one waits for a lock there. */
 const STATEMENT_MS = 60_000;
 const LOCK_MS = 10_000;
-/** How long the server may take to let that session in: an operator waits for it, and no request does. */
-const CONNECT_MS = 15_000;
 
 /** The database a server keeps for whoever has none to name: nobody's console is taken out of it. */
 const MAINTENANCE_DATABASE = "postgres";

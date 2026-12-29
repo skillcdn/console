@@ -2,6 +2,7 @@ import { hasForbiddenCodePoint, takenText } from "@skillcdn/console/api";
 import * as z from "zod";
 import { systemClock } from "../adapters/system-clock.js";
 import type { WorkspacesConfig } from "../config/config.js";
+import { CONNECT_MS } from "../db/client.js";
 import { recordOperatorAct } from "../db/control/audit.js";
 import { type ControlDatabase, createControlDatabase } from "../db/control/client.js";
 import { getControlSchemaStatus } from "../db/control/migrate.js";
@@ -358,6 +359,7 @@ export async function runWorkspaceAdmin(
     createControlDatabase({
       connectionString: config.control.url,
       ca: config.database.ca,
+      connectTimeoutMs: CONNECT_MS,
       applicationName: `${APP_NAME}-admin`,
     });
   try {

@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { hostOfLogin } from "@skillcdn/console/api";
 import type { WorkspacesConfig } from "../config/config.js";
-import { createDatabase } from "../db/client.js";
+import { CONNECT_MS, createDatabase } from "../db/client.js";
 import { type OperatorAct, recordOperatorAct } from "../db/control/audit.js";
 import type { ControlDatabase } from "../db/control/client.js";
 import {
@@ -785,6 +785,7 @@ async function makeWorkspace(
         connectionString: url,
         ca: config.database.ca,
         maxConnections: 1,
+        connectTimeoutMs: CONNECT_MS,
         applicationName: `${APP_NAME}-admin`,
       });
       try {

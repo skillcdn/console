@@ -1,6 +1,6 @@
 import { createRotation } from "../auth/secrets.js";
 import { type Config, ConfigError } from "../config/config.js";
-import { createDatabase } from "../db/client.js";
+import { CONNECT_MS, createDatabase } from "../db/client.js";
 import { resealAll } from "../db/queries/reseal.js";
 import type { Logger } from "../logger.js";
 import { APP_NAME } from "../version.js";
@@ -42,7 +42,7 @@ export async function runReseal(
     ca: config.database.ca,
     maxConnections: 2,
     // An operator waits for this step, and no request does.
-    connectTimeoutMs: 15_000,
+    connectTimeoutMs: CONNECT_MS,
     applicationName: `${APP_NAME}-migrate`,
   });
   try {

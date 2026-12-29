@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { createBucketStore } from "../adapters/bucket.js";
 import { BUCKET_TIMEOUT_MS } from "../adapters/s3-blob-store.js";
 import type { WorkspacesConfig } from "../config/config.js";
+import { CONNECT_MS } from "../db/client.js";
 import { recordOperatorAct } from "../db/control/audit.js";
 import { type ControlDatabase, createControlDatabase } from "../db/control/client.js";
 import {
@@ -46,9 +47,6 @@ import { quoted, wordsOf } from "./provision.js";
  * waits for whoever is signing in (`HELD_UP`), which the server bounds by itself.
  */
 const STATEMENT_MS = 600_000;
-
-/** How long the server may take to let its session in: an operator waits for it, and no request does. */
-const CONNECT_MS = 15_000;
 
 /**
  * How long after its database is gone the last file of a workspace may still arrive. A process
