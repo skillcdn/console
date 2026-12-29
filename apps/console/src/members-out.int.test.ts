@@ -24,6 +24,8 @@ const h = boardOf(process.env.TEST_DATABASE_URL, {
 });
 const { get, send, idOf } = apiOf(h);
 const db = () => drizzleOf(h.database);
+const SETTINGS = `${REST_ROUTES.notifications}/settings`;
+
 let alice: string;
 
 beforeAll(async () => {
@@ -89,6 +91,41 @@ describe("an administrator who takes themselves out", () => {
     expect(await statusOf(eliId)).toBe("deactivated");
     expect((await linesAbout(eliId)).at(-1)?.kind).toBe("person.deactivated");
   });
+});
+
+describe("what a member keeps of their own", () => {
+  it(
+    "is refused as their next request is, where they were let go or erased meanwhile",
+    async () => {
+      const bob = await h.signIn("bob");
+      const bobId = await idOf(bob);
+      const changes = () => [
+        held(bob, "PATCH", REST_ROUTES.me, { language: "ko" }),
+        held(bob, "PATCH", REST_ROUTES.me, { home: null }),
+        held(bob, "PUT", SETTINGS, { reset: true }),
+      ];
+      const kept = async () =>
+        db()
+          .select({ language: people.language, updatedAt: people.updatedAt })
+          .from(people)
+          .where(eq(people.id, bobId));
+      const first = changes();
+      await Promise.all(first.map((one) => one.letIn));
+      const second = changes();
+      await Promise.all(second.map((one) => one.letIn));
+      await letGo(bobId);
+      const before = await kept();
+      for (const one of first) {
+        expect(await answerOf(one)).toEqual([403, "auth.deactivated"]);
+      }
+      expect(await kept()).toEqual(before);
+      await erase(bobId);
+      for (const one of second) {
+        expect(await answerOf(one)).toEqual([401, "auth.required"]);
+      }
+    },
+    LONG,
+  );
 });
 
 describe("what a plugin does of its own accord", () => {

@@ -349,7 +349,7 @@ export async function chosenNotificationsOf(
  * Changes what a member chose to be told of: `change` is handed what they chose before and
  * answers what they choose now, or nothing for the defaults of what they are. The member's row
  * is held while it is read and written, so that two changes made at once, on a page and through
- * an agent say, are made one after the other and neither is lost.
+ * an agent say, are made one after the other and neither is lost. Theirs to say while they are in.
  */
 export async function changeChosenNotifications(
   database: Database,
@@ -363,6 +363,8 @@ export async function changeChosenNotifications(
       .from(people)
       .where(eq(people.id, personId))
       .for("update");
+    // Once the row is held: asked before, two changes at once would each wait for the other.
+    await stillIn(tx, personId);
     await tx
       .update(people)
       .set({ notifications: change(row?.chosen ?? undefined) ?? null, updatedAt: now })

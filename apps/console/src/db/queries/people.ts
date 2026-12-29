@@ -1384,18 +1384,21 @@ export async function homeOf(database: Database, personId: string): Promise<Rest
   return row?.home ?? undefined;
 }
 
-/** Keeps what the person arranged of the front page, or nothing. */
+/** Keeps what the person arranged of the front page, or nothing; theirs to say while they are in. */
 export async function setHome(
   database: Database,
   personId: string,
   home: RestHome | undefined,
   now: Date,
 ): Promise<void> {
-  await drizzleOf(database)
-    .update(people)
-    .set({ home: home ?? null, updatedAt: now })
-    .where(eq(people.id, personId));
-  await tellPeople(drizzleOf(database), [personId]);
+  await drizzleOf(database).transaction(async (tx) => {
+    await stillIn(tx, personId);
+    await tx
+      .update(people)
+      .set({ home: home ?? null, updatedAt: now })
+      .where(eq(people.id, personId));
+    await tellPeople(tx, [personId]);
+  });
 }
 
 /** The language the person reads in, or nothing until the pages have seen them. */
@@ -1411,18 +1414,21 @@ export async function languageOf(
   return row?.language ?? undefined;
 }
 
-/** Keeps the person's language, or none. */
+/** Keeps the person's language, or none; theirs to say while they are in. */
 export async function setLanguage(
   database: Database,
   personId: string,
   language: string | undefined,
   now: Date,
 ): Promise<void> {
-  await drizzleOf(database)
-    .update(people)
-    .set({ language: language ?? null, updatedAt: now })
-    .where(eq(people.id, personId));
-  await tellPeople(drizzleOf(database), [personId]);
+  await drizzleOf(database).transaction(async (tx) => {
+    await stillIn(tx, personId);
+    await tx
+      .update(people)
+      .set({ language: language ?? null, updatedAt: now })
+      .where(eq(people.id, personId));
+    await tellPeople(tx, [personId]);
+  });
 }
 
 /** What narrows the people read: the policy's condition, and a login looked up. */
