@@ -31,7 +31,7 @@ One role needs more than its row:
 The `api` and the `worker` each hold one worker thread of previews ([ADR-0287](../adr/documents-and-files.md)):
 started when a picture's preview is first asked for, with an empty environment, it decodes a PNG or a JPEG with decoders written in JavaScript and draws one preview at a time, its picture weighed by its header first, within fifteen seconds before it is ended and another started, and ends after a minute with nothing to draw;
 what it drew is kept in the process's memory, 32 MiB of it, and never in storage.
-A process that holds several workspaces has the one thread for all of them, which draws for each in turn; what waits, what failed and what is kept, 8 MiB of it, is each workspace's own.
+A process that holds several workspaces has the one thread for all of them, which draws for each in turn; what waits, what failed and what is kept, 8 MiB of it, is each workspace's own, and the pictures that wait have one bound in bytes over all of them (`PREVIEW_WAITING_BYTES`), past which a workspace still has one of its own wait.
 Its heap is bounded (`PREVIEW_HEAP_MB`), and a thread that ends or fails under a picture is that picture's failure: the process goes on.
 A flag (`WORKER_IN_PROCESS`) lets `api` run the worker loop in-process for a single-container install, over one database or over every workspace of a deployment.
 `GET /healthz` reports liveness and `GET /readyz` readiness (database reachable, schema at the expected version, workspace found).

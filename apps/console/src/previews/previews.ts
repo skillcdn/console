@@ -12,7 +12,8 @@ import { PreviewThread, type PreviewThreadOptions } from "./thread.js";
 // holds is kept anywhere but in this process's memory, so that a file taken away leaves no
 // preview of it behind, and nothing it holds makes an answer differ: another process answers the
 // same. In a process that serves several workspaces each has previews of its own, and the thread
-// alone is all of theirs (ADR-0360): what is kept, what failed and what waits is a workspace's.
+// alone is all of theirs (ADR-0360): what is kept, what failed and what waits is a workspace's,
+// and the bytes of all that waits have one bound, since they are held in one process's memory.
 
 /** How many pictures wait while one is drawn, and how many of them one asker's may be. */
 export const PREVIEW_WAITING_AT_MOST = 16;
@@ -161,7 +162,8 @@ export class Previews {
       this.#closed ||
       waiting.length >= (this.#options.waitingAtMost ?? PREVIEW_WAITING_AT_MOST) ||
       waiting.filter((job) => job.asker === asker).length >=
-        (this.#options.waitingPerAsker ?? PREVIEW_WAITING_PER_ASKER)
+        (this.#options.waitingPerAsker ?? PREVIEW_WAITING_PER_ASKER) ||
+      !this.#thread.roomFor(this, bytes.length)
     ) {
       return none("busy");
     }

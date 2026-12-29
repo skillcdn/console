@@ -68,8 +68,8 @@ A PNG is drawn as a PNG where that is within the bytes and else as a JPEG, a JPE
 The address finds the file and decides the asker may read it before anything is read or drawn, as without a size.
 Where none is drawn, the file itself is answered as it would be without one, with `x-preview: none` and `x-preview-reason`: `unsupported`, a file that is no PNG or JPEG by its bytes, a WebP and a GIF among them;
 `too_large`, a picture its header says would take more to draw than the console gives one, a side past `PREVIEW_SIDE_AT_MOST` pixels or more bytes to decode it and write its preview than `PREVIEW_WORK_BYTES`, reckoned from its width and its height before a byte of its image is decoded;
-`busy`, too many being drawn just now, `PREVIEW_WAITING_AT_MOST` waiting while one is drawn or `PREVIEW_WAITING_PER_ASKER` of them the asker's, two askers of the same preview waiting for one drawing; `failed`, one that could not be drawn, not tried again for ten minutes.
-The four bounds are declared in `apps/console/src/previews/previews.ts`.
+`busy`, too many being drawn just now, `PREVIEW_WAITING_AT_MOST` waiting while one is drawn or `PREVIEW_WAITING_PER_ASKER` of them the asker's, two askers of the same preview waiting for one drawing, or `PREVIEW_WAITING_BYTES` of pictures waiting in the whole process, which refuses nobody in a workspace that has none waiting; `failed`, one that could not be drawn, not tried again for ten minutes.
+The bounds are declared in `previews.ts` and `thread.ts` of `apps/console/src/previews/`.
 A size outside the list is `request.invalid` (`400`).
 
 ## `POST .../runs/<id>/end`

@@ -25,6 +25,12 @@ export const PREVIEW_TIME_MS = 15_000;
 /** How long the thread stays with nothing to draw before it is ended, its memory with it. */
 export const PREVIEW_IDLE_MS = 60_000;
 
+/**
+ * How many bytes of pictures wait for the thread at most, those of everyone who draws with it
+ * together: what the queue of a console by itself holds, sixteen of the largest files.
+ */
+export const PREVIEW_WAITING_BYTES = 160 * 1024 * 1024;
+
 export interface PreviewThreadOptions {
   /** The compiled thread, `dist/previews/preview-worker.js`; another in tests. */
   readonly worker: URL;
@@ -33,6 +39,7 @@ export interface PreviewThreadOptions {
   readonly idleMs?: number | undefined;
   readonly workAtMost?: number | undefined;
   readonly sideAtMost?: number | undefined;
+  readonly waitingBytes?: number | undefined;
 }
 
 /** What came of a picture the thread was asked to draw. */
@@ -102,6 +109,23 @@ export class PreviewThread {
   /** What waits of `owner`, without the picture being drawn: how much is its own to bound. */
   waiting(owner: object): readonly DrawingAsked[] {
     return this.#turns.get(owner) ?? [];
+  }
+
+  /**
+   * Whether `bytes` more of `owner`'s may wait. One that has nothing waiting is let in however
+   * much the others have there: it waits for one turn of each, and never for their queues.
+   */
+  roomFor(owner: object, bytes: number): boolean {
+    if (this.waiting(owner).length === 0) {
+      return true;
+    }
+    let held = bytes;
+    for (const waiting of this.#turns.values()) {
+      for (const job of waiting) {
+        held += job.bytes.length;
+      }
+    }
+    return held <= (this.#options.waitingBytes ?? PREVIEW_WAITING_BYTES);
   }
 
   /** Draws a picture for `owner` once its turn comes. Never rejects. */

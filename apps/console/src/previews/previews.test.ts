@@ -41,8 +41,8 @@ function previews(options: Partial<PreviewThreadOptions> & PreviewsBounds = {}):
  * The previews of two workspaces one process serves, drawn in the one thread it has. No picture
  * of theirs is to run out of time: a thread's start counts as its first picture's.
  */
-function twoOver(bounds: PreviewsBounds = {}) {
-  const shared = new PreviewThread({ worker: FIXTURE, timeMs: 60_000 });
+function twoOver(bounds: PreviewsBounds = {}, waitingBytes?: number) {
+  const shared = new PreviewThread({ worker: FIXTURE, timeMs: 60_000, waitingBytes });
   const own: PreviewsOptions = { ...bounds, thread: shared };
   const acme = new Previews(own);
   const globex = new Previews(own);
@@ -327,6 +327,28 @@ describe("the previews of several workspaces, drawn in one thread", () => {
     await Promise.all(asked);
     // After the picture under way each waits for one of the other's at most.
     expect(order).toEqual(["a4 busy", "a0", "b1", "a1", "b2", "a2", "a3"]);
+  });
+
+  it("wait within one bound in bytes, which keeps out nobody who has none waiting", async () => {
+    const [a1, a2, a3] = [picture(undefined, 1), picture(undefined, 2), picture(undefined, 3)];
+    const { acme, globex, shared } = twoOver({}, a1.length + a2.length);
+    const waiting = () => [shared.waiting(acme).length, shared.waiting(globex).length];
+    const first = heldPicture();
+    const asked = [acme.of("a0", loads(first.bytes), 512, "ann")];
+    await first.held;
+    // What is being drawn waits no more: the bound is full with the two behind it.
+    asked.push(acme.of("a1", loads(a1), 512, "ann"), acme.of("a2", loads(a2), 512, "ann"));
+    await vi.waitFor(() => expect(waiting()).toEqual([2, 0]));
+    expect(await acme.of("a3", loads(a3), 512, "ann")).toEqual(busy);
+    asked.push(globex.of("b1", loads(picture(undefined, 4)), 512, "bob"));
+    await vi.waitFor(() => expect(waiting()).toEqual([2, 1]));
+    expect(await globex.of("b2", loads(picture(undefined, 5)), 512, "bob")).toEqual(busy);
+    first.letGo();
+    for (const answer of await Promise.all(asked)) {
+      expectPreview(answer);
+    }
+    // Refused for the room alone: it is drawn once there is some.
+    expectPreview(await acme.of("a3", loads(a3), 512, "ann"));
   });
 
   it("go with the workspace that closes, and leave the other's and the thread", async () => {
