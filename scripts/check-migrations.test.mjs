@@ -1,31 +1,39 @@
 // Holds the check of the migrations (scripts/check-migrations.mjs) to what it says: how it cuts
-// a file into statements, what it knows to only add, what it refuses, what answers for a
-// statement and when a break may come, and which files it reads as of which release.
+// a file into statements, what it knows to be harmless to a release before, that it refuses all
+// else, what answers for a statement and when a break may come, and which files it reads as of
+// which release.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 // biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
 import * as check from "./check-migrations.mjs";
+// biome-ignore lint/correctness/useImportExtensions: the module beside this one is .mjs, as every script here is
+import { nothingYet, schemaOf, statementsOf, takenBy } from "./sql-statements.mjs";
 
 const {
   breakFault,
   byVersion,
   findingsOf,
   nextVersion,
-  nothingYet,
   orderOf,
   planOf,
   promisedAt,
   readingOf,
   recordAt,
-  statementsOf,
-  takenBy,
 } = check;
 
-const whats = (sql, context) => findingsOf(sql, context).map(({ what }) => what);
+/** The columns of the tables below that every release has, so that an index over them is held to what it says and not to their length. */
+const schema = schemaOf([
+  'CREATE TABLE "vessels" ("id" uuid, "harbour_id" uuid, "berth_id" uuid, "name" varchar(80), "beam" int, "log" text);',
+  "CREATE TABLE tasks (id uuid, project_id uuid, state varchar(20), title varchar(200), body text, weight int, made_on date, data jsonb, kinds text[], pins uuid[]);",
+  "CREATE TABLE berths (id uuid, length int, call_sign varchar(9));",
+]);
+const copied = () => new Map([...schema].map(([name, columns]) => [name, new Map(columns)]));
+const read = (sql, context) => findingsOf(sql, { schema: copied(), ...context });
+const whats = (sql, context) => read(sql, context).map(({ what }) => what);
 /** The kinds of what one statement takes, read as the first of its file. */
 const kinds = (sql) => {
   const [{ text, bodies }] = statementsOf(sql);
-  return takenBy(text, { bodies }).map(({ kind }) => kind);
+  return takenBy(text, { bodies, schema }).map(({ kind }) => kind);
 };
 
 /** What the check says of a constraint over new columns that the row of a release before fails, and of one it cannot tell of. */
@@ -35,6 +43,8 @@ const UNSURE =
   "adds a check, and cannot tell that the row of a release before passes it, which leaves the new column empty or at its default";
 const PINS =
   "adds a foreign key that keeps a release before from changing what it points to: point it at an id, or say ON UPDATE cascade";
+const EMPTIES =
+  "lets a foreign key empty a column that must be filled (ON DELETE set null), which stops the delete of a release before";
 const HOLDS =
   "adds a foreign key that keeps a release before from deleting what it points to: say ON DELETE cascade or set null";
 
@@ -57,7 +67,7 @@ test("passes what only adds, as drizzle-kit writes it", () => {
     'ALTER TABLE "vessels" ADD CONSTRAINT "vessels_berth_id_berths_id_fk" FOREIGN KEY ("berth_id") REFERENCES "public"."berths"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint',
     'ALTER TABLE "vessels" ADD CONSTRAINT "vessels_flag_check" CHECK ("vessels"."flag" in (\'\', \'red\') and ("vessels"."draught" is null or "vessels"."draught" > 0));--> statement-breakpoint',
     'CREATE INDEX "vessels_flag_idx" ON "vessels" USING btree ("flag");--> statement-breakpoint',
-    'CREATE UNIQUE INDEX "vessels_berth_key" ON "vessels" USING btree ("harbour_id","berth_id") WHERE "vessels"."berth_id" is not null;--> statement-breakpoint',
+    'CREATE UNIQUE INDEX "vessels_berth_key" ON "vessels" USING btree ("berth_number","berth_id") WHERE "vessels"."berth_id" is not null;--> statement-breakpoint',
     'CREATE UNIQUE INDEX "berths_vessel_key" ON "berths" USING btree ("vessel_id");--> statement-breakpoint',
     'ALTER TYPE "public"."mooring" ADD VALUE \'anchor\';--> statement-breakpoint',
     'INSERT INTO "berths" ("id", "vessel_id") SELECT gen_random_uuid(), "id" FROM "vessels";--> statement-breakpoint',
@@ -121,7 +131,7 @@ test("says of each statement that does not only add which kind of answer it need
       "ALTER TABLE vessels DROP identity;",
       'ALTER TABLE "vessels" * DROP COLUMN "flag";',
       'ALTER TABLE "harbour" . "vessels" DROP COLUMN "flag";',
-      'ALTER TABLE "vessels" ADD COLUMN "owner_id" uuid NOT NULL REFERENCES "owners"("id") ON DELETE CASCADE;',
+      'ALTER TABLE "vessels" ADD COLUMN "owner_id" uuid NOT NULL;',
       'ALTER TABLE "vessels" ADD COLUMN "owner_id" uuid PRIMARY KEY;',
       'ALTER TABLE "vessels" ADD COLUMN "owner_id" uuid DEFAULT NULL NOT NULL;',
       'ALTER TABLE "vessels" ADD CONSTRAINT "vessels_pkey" PRIMARY KEY ("id");',
@@ -138,6 +148,9 @@ test("says of each statement that does not only add which kind of answer it need
       'UPDATE "vessels" SET "flag" = \'\';',
       'INSERT INTO "vessels" ("id") VALUES (1) ON CONFLICT ("id") DO UPDATE SET "flag" = excluded."flag";',
       'WITH moved AS (UPDATE "vessels" SET "berth_id" = NULL RETURNING "id") INSERT INTO "log" SELECT "id" FROM moved;',
+      'INSERT INTO "vessels" ("id") VALUES (1);',
+      'INSERT INTO "vessels" ("id") VALUES (1) ON CONFLICT ("id") DO NOTHING;',
+      'WITH lying AS (SELECT * FROM "berths") INSERT INTO "vessels" SELECT * FROM lying;',
       'MERGE INTO "vessels" v USING "arrivals" a ON v.id = a.id WHEN NOT MATCHED THEN INSERT VALUES (a.id);',
     ],
     unread: [
@@ -169,6 +182,16 @@ test("says of each statement that does not only add which kind of answer it need
       "SET search_path TO away;",
       'COPY "vessels" FROM STDIN;',
       'LOCK TABLE "vessels";',
+      "CREATE EXTENSION pg_trgm;",
+      'CREATE SCHEMA "away" CREATE TABLE "berths" ("id" uuid);',
+      'CREATE TABLE "berths" AS SELECT * FROM "vessels";',
+      'CREATE TABLE "berths" ("id" uuid) WITH (fillfactor = 70);',
+      'CREATE TABLE "berths" (LIKE "vessels" INCLUDING ALL);',
+      'CREATE TABLE "berths" ("id" uuid, EXCLUDE USING gist ("id" WITH =));',
+      'ALTER TABLE "vessels" ADD COLUMN "draught" integer STORAGE plain;',
+      'ALTER TABLE "vessels" ADD COLUMN "draught" harbour.depth;',
+      'ALTER TABLE "vessels" ADD COLUMN "draught" integer DEFAULT sounded();',
+      'ALTER TABLE "vessels" ADD COLUMN "number" int GENERATED ALWAYS AS IDENTITY (MAXVALUE 9);',
     ],
   };
   for (const [kind, statements] of Object.entries(cases)) {
@@ -227,6 +250,7 @@ test("reads nothing in a comment, a text or a name", () => {
   );
   // The text between dollar marks is a body the check does not read; nothing else is found.
   assert.deepEqual(findingsOf(sql), [
+    { line: 4, what: "adds rows to a table a release before reads" },
     { line: 5, what: "holds a body the check does not read (INSERT INTO)" },
   ]);
 });
@@ -481,10 +505,13 @@ test("passes a unique index only where a row the release before writes holds not
   ].join("\n");
   const after = (statement) => whats(`${added}\n${statement}`);
   const index = ["adds a unique index over what a release before writes"];
+  const unsure = [
+    "adds a unique index over new columns, and cannot tell that the rows of a release before differ there, which leaves each of them empty or at its default",
+  ];
   const constraint = ["adds a constraint over what a release before writes"];
   assert.deepEqual(
     after(
-      'CREATE UNIQUE INDEX "k" ON "vessels" USING btree ("harbour_id","call_sign" text_pattern_ops);',
+      'CREATE UNIQUE INDEX "k" ON "vessels" USING btree ("flag","call_sign" text_pattern_ops);',
     ),
     [],
   );
@@ -495,13 +522,23 @@ test("passes a unique index only where a row the release before writes holds not
     [],
   );
   assert.deepEqual(
-    after('ALTER TABLE "vessels" ADD CONSTRAINT "k" UNIQUE ("harbour_id", "call_sign");'),
+    after('ALTER TABLE "vessels" ADD CONSTRAINT "k" UNIQUE ("flag", "call_sign");'),
     [],
   );
   // Every row the release before writes holds the same flag, and nothing it writes is kept out by a column of its own.
   assert.deepEqual(after('CREATE UNIQUE INDEX "k" ON "vessels" ("flag");'), index);
-  assert.deepEqual(after('CREATE UNIQUE INDEX "k" ON "vessels" ("harbour_id","name");'), index);
-  assert.deepEqual(after('CREATE UNIQUE INDEX "k" ON "vessels" (lower("call_sign"));'), index);
+  assert.deepEqual(after('CREATE UNIQUE INDEX "k" ON "vessels" ("harbour_id","berth_id");'), index);
+  // What is worked out of nothing is nothing, unless something else is given for it.
+  assert.deepEqual(after('CREATE UNIQUE INDEX "k" ON "vessels" (lower("call_sign"));'), []);
+  assert.deepEqual(
+    after('CREATE UNIQUE INDEX "k" ON "vessels" (coalesce("call_sign", \'\'));'),
+    index,
+  );
+  // A row that does not meet the condition of the index is not in it.
+  assert.deepEqual(
+    after('CREATE UNIQUE INDEX "k" ON "vessels" ("flag") WHERE "call_sign" is not null;'),
+    [],
+  );
   assert.deepEqual(
     after('CREATE UNIQUE INDEX "k" ON "vessels" ("call_sign") NULLS NOT DISTINCT;'),
     index,
@@ -517,7 +554,7 @@ test("passes a unique index only where a row the release before writes holds not
     after(
       'ALTER TABLE "vessels" ALTER COLUMN "call_sign" SET DEFAULT \'none\';\nCREATE UNIQUE INDEX "k" ON "vessels" ("call_sign");',
     ),
-    index,
+    unsure,
   );
   // Written with the column: one value for every row cannot differ from row to row.
   assert.deepEqual(whats('ALTER TABLE "vessels" ADD COLUMN "hull" text UNIQUE;'), []);
@@ -617,6 +654,7 @@ test("lets a statement answer for itself with a reason, and for no other stateme
     readingOf(`${backfill}\nUPDATE "a" SET "b" = 1;\n${contract}\nDROP TABLE "a";`).answered,
     {
       backfill: 1,
+      harmless: 0,
       contract: 1,
     },
   );
@@ -872,7 +910,26 @@ test("refuses a check over new columns that a row of the release before fails, i
     [number(" DEFAULT 0 NOT NULL"), '"weight" is not null', []],
     [word(" DEFAULT 'a' NOT NULL"), "\"kind\" in ('a', 'b')", []],
     [word(" DEFAULT 'c'"), "\"kind\" in ('a', 'b')", [FAILS]],
-    [word(" DEFAULT 'a'::text"), "\"kind\" = any (array['a', 'b'])", [UNSURE]],
+    [word(" DEFAULT 'a'::text"), "\"kind\" = any (array['a', 'b'])", []],
+    [word(" DEFAULT 'c'::text"), "\"kind\" = any (array['a', 'b']::text[])", [FAILS]],
+    [word(" DEFAULT 'c'::text"), "\"kind\" <> all (array['a', 'b'])", []],
+    [word(" DEFAULT 'a'::text"), "\"kind\" <> all (array['a', 'b'])", [FAILS]],
+    [word(" DEFAULT 'a'::text"), "\"kind\" = any (array['a', 'b'] || array['c'])", [UNSURE]],
+    // What PostgreSQL has of its own answers nothing for nothing, and is not followed beyond that.
+    [word(""), "btrim(\"kind\") <> ''", []],
+    [word(""), 'btrim("kind") is not null', [FAILS]],
+    [word(" DEFAULT 'a'"), "btrim(\"kind\") <> ''", [UNSURE]],
+    [['"tags" text[]'], 'cardinality("tags") > 0', []],
+    // JSON is known by its kind, and by no more: another spelling may say the same.
+    [["\"more\" jsonb DEFAULT '[]'::jsonb NOT NULL"], "jsonb_typeof(\"more\") = 'array'", []],
+    [["\"more\" jsonb DEFAULT '{}' NOT NULL"], "jsonb_typeof(\"more\") = 'array'", [FAILS]],
+    [
+      ["\"more\" jsonb DEFAULT 'null'::jsonb"],
+      '"more" is null or jsonb_typeof("more") = \'null\'',
+      [],
+    ],
+    [["\"more\" jsonb DEFAULT '[1, 2]'"], "\"more\" <> '[1,2]'", [UNSURE]],
+    [["\"weight\" integer DEFAULT '5'"], '"weight" < 10', []],
     [word(" DEFAULT 'it''s'"), 'char_length("kind") = 4', []],
     [word(" DEFAULT '09:00' NOT NULL"), "\"kind\" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'", []],
     [word(" DEFAULT '9' NOT NULL"), "\"kind\" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'", [FAILS]],
@@ -901,7 +958,25 @@ test("refuses a check over new columns that a row of the release before fails, i
     ).length;
   const reason = "backfill: every release before gives the column a value by its own trigger";
   assert.equal(marked(reason, "weight int"), 1);
-  assert.equal(marked(reason, "weight int DEFAULT heavy()"), 0);
+  assert.equal(
+    marked(reason, "weight timestamptz; ALTER TABLE tasks ALTER weight SET DEFAULT now()"),
+    0,
+  );
+});
+
+test("passes what asks the rows that are there, and what the migration alone waits for", () => {
+  assert.deepEqual(whats('ALTER TABLE "tasks" VALIDATE CONSTRAINT "c";'), []);
+  assert.deepEqual(whats("SET LOCAL lock_timeout = '5s';\nSET statement_timeout TO 0;"), []);
+  // What else is set may change how the statements behind it are read.
+  for (const set of [
+    "SET LOCAL search_path = other",
+    "SET ROLE other",
+    "SET LOCAL lock_timeout = '5s', x",
+  ]) {
+    assert.equal(whats(`${set};`).length, 1, set);
+  }
+  // A default that its type refuses fails the write of the release before.
+  assert.equal(whats("ALTER TABLE tasks ADD COLUMN more jsonb DEFAULT '[';").length, 1);
 });
 
 test("refuses a foreign key that keeps the release before from deleting, onto a table it has or one that goes with it", () => {
@@ -915,15 +990,13 @@ test("refuses a foreign key that keeps the release before from deleting, onto a 
     "",
     " ON DELETE no action ON UPDATE no action",
     " ON DELETE RESTRICT",
-    " ON DELETE SET DEFAULT",
     " ON UPDATE cascade",
   ]) {
     assert.deepEqual(whats(pins(rule)), [HOLDS], rule);
   }
   assert.deepEqual(whats(pins(" ON DELETE cascade ON UPDATE no action")), []);
   // What lets go must be able to: a column that must be filled stops the delete all the same.
-  const letsGo = /lets go with ON DELETE set null over a column that must be filled/;
-  assert.match(whats(pins(" ON DELETE set null")).join(), letsGo);
+  assert.deepEqual(whats(pins(" ON DELETE set null")), [EMPTIES]);
   assert.deepEqual(
     whats(pins(" ON DELETE set null").replace('"team_id" uuid NOT NULL', '"team_id" uuid')),
     [],
@@ -946,6 +1019,10 @@ test("refuses a foreign key that keeps the release before from deleting, onto a 
     ),
     [],
   );
+  // Where the columns are not said they are what names its rows, which may be no id.
+  assert.deepEqual(whats("CREATE TABLE pins (team uuid REFERENCES teams ON DELETE CASCADE);"), [
+    PINS,
+  ]);
   // A name the release before may change is kept from it as a row it may delete is.
   const named = (rule) =>
     `CREATE TABLE pins (handle text REFERENCES people(handle) ON DELETE CASCADE${rule});`;
@@ -1001,6 +1078,32 @@ test("refuses what changes how the release before writes or reads a column it ha
   const own = "ALTER TABLE tasks ADD COLUMN pin int NOT NULL DEFAULT 1;";
   assert.deepEqual(whats(`${own} ALTER TABLE tasks ALTER pin DROP NOT NULL;`), []);
   assert.deepEqual(whats(`${own} ALTER TABLE tasks ALTER pin SET DEFAULT 2;`), []);
+  // Nobody tries a default before a row is written with it.
+  const given = (type, value) =>
+    whats(
+      `ALTER TABLE tasks ADD given ${type}; ALTER TABLE tasks ALTER given SET DEFAULT ${value};`,
+    );
+  for (const [type, value] of [
+    ["text", "'some'"],
+    ["boolean", "false"],
+    ["integer", "7"],
+    ["timestamptz", "now()"],
+    ["uuid", "gen_random_uuid()"],
+    ["uuid", "NULL"],
+  ]) {
+    assert.deepEqual(given(type, value), [], value);
+  }
+  for (const [type, value, said = value] of [
+    ["varchar(2)", "'some'"],
+    ["integer", "'1'"],
+    ["smallint", "70000"],
+    ["integer", "4 / 0"],
+    ["integer", "heavy()", "HEAVY()"],
+  ]) {
+    assert.deepEqual(given(type, value), [
+      `gives a column a default, which is tried first as a release before writes, and cannot tell that it is one of its type (${said.toUpperCase()})`,
+    ]);
+  }
   // A default given behind a unique index gives every row of the release before the same.
   const bound = [
     "gives a column a default behind a constraint or a unique index it was laid under",
@@ -1028,7 +1131,16 @@ test("refuses what changes how the release before writes or reads a column it ha
   for (const key of ["(body::int)", "(cast(body as int))", "(1 / weight)", "(parsed(body))"]) {
     assert.deepEqual(whats(`CREATE INDEX i ON tasks (${key});`), works, key);
   }
-  for (const key of ["body", "lower(body)", "(data->>'key')", "(data->'a'::text), made_on DESC"]) {
+  // So may a type made of a text that is there, a document say, which is no other spelling of it.
+  for (const key of [
+    "(body::jsonb)",
+    "(weight * 2)",
+    "id) WHERE (body::int > 2",
+    "id) WHERE (due(state)",
+  ]) {
+    assert.deepEqual(whats(`CREATE INDEX i ON tasks (${key});`), works, key);
+  }
+  for (const key of ["title", "length(body)", "(md5(body))", "weight, made_on DESC NULLS LAST"]) {
     assert.deepEqual(whats(`CREATE INDEX i ON tasks (${key});`), [], key);
   }
   assert.deepEqual(
@@ -1058,4 +1170,356 @@ test("refuses a constraint dropped where it may not be there, as any other", () 
   ]) {
     assert.deepEqual(whats(statement), [what], statement);
   }
+});
+
+const LONG =
+  "adds an index, and cannot tell that it holds whatever a release before writes: a value longer than an index holds fails the write";
+
+test("refuses an index over what a release before writes at any length, by the types of the columns that are there", () => {
+  for (const key of [
+    "body",
+    "id, body DESC",
+    "(lower(body))",
+    "(data->>'key')",
+    "id) INCLUDE (body",
+    "elsewhere",
+  ]) {
+    assert.deepEqual(whats(`CREATE INDEX i ON tasks (${key});`), [LONG], key);
+  }
+  // A hash holds little of anything, and so do the words of a document; those of a list are held whole.
+  assert.deepEqual(whats("CREATE INDEX i ON tasks USING hash (body);"), []);
+  assert.deepEqual(whats("CREATE INDEX i ON tasks USING gin (data jsonb_path_ops);"), []);
+  assert.deepEqual(whats("CREATE INDEX i ON tasks USING gin (pins);"), []);
+  assert.deepEqual(whats("CREATE INDEX i ON tasks USING gin (kinds);"), [LONG]);
+  assert.deepEqual(whats("CREATE INDEX i ON tasks USING gist (id);"), [LONG]);
+  // What the release adds the release before does not write.
+  assert.deepEqual(whats("ALTER TABLE tasks ADD note text; CREATE INDEX i ON tasks (note);"), []);
+  assert.deepEqual(
+    whats("ALTER TABLE tasks ADD note text; CREATE INDEX i ON tasks (lower(note));"),
+    [],
+  );
+  assert.deepEqual(
+    whats("ALTER TABLE tasks ADD note text; CREATE INDEX i ON tasks (lower(body || note));"),
+    [LONG],
+  );
+  assert.deepEqual(whats("CREATE INDEX i ON tasks (id) WITH (fillfactor = 70);"), [
+    "adds an index in words the check does not know (WITH (FILLFACTOR =)",
+  ]);
+});
+
+test("keeps the types of the columns as the migrations leave them", () => {
+  const over = (before, columns, now = "") =>
+    whats(`${now}CREATE INDEX i ON a (${columns});`, { schema: schemaOf(before) });
+  const table =
+    'CREATE TABLE "a" ("one" int NOT NULL, "two" text, CONSTRAINT "c" CHECK ("one" > 0));';
+  assert.deepEqual(over([table], "one"), []);
+  assert.deepEqual(over([table], "two"), [LONG]);
+  // Whatever its last migration made of it, and nothing of what a name no longer is of.
+  assert.deepEqual(over([table, "ALTER TABLE a ALTER one TYPE text;"], "one"), [LONG]);
+  assert.deepEqual(
+    over([table, "ALTER TABLE a ALTER COLUMN two SET DATA TYPE uuid USING two::uuid;"], "two"),
+    [],
+  );
+  assert.deepEqual(
+    over([table, "ALTER TABLE a ADD COLUMN three uuid, DROP COLUMN one;"], "three"),
+    [],
+  );
+  assert.deepEqual(over([table, "ALTER TABLE a DROP COLUMN one;"], "one"), [LONG]);
+  assert.deepEqual(over([table, "ALTER TABLE a RENAME one TO two;"], "one"), [LONG]);
+  assert.deepEqual(over([table, "ALTER TABLE a RENAME TO b;"], "one"), [LONG]);
+  assert.deepEqual(over([table, "DROP TABLE IF EXISTS a CASCADE;"], "one"), [LONG]);
+  assert.deepEqual(over([table, "CREATE TABLE IF NOT EXISTS a (two uuid);"], "one"), []);
+  // A block may have changed the table it names, and one that builds its statements any.
+  assert.deepEqual(
+    over([table, "DO $$ BEGIN ALTER TABLE ONLY a ALTER one TYPE text; END $$;"], "one"),
+    [LONG],
+  );
+  assert.deepEqual(over([table, 'DO $$ BEGIN ALTER TABLE public."a" ADD b int; END $$;'], "one"), [
+    LONG,
+  ]);
+  assert.deepEqual(over([table, "DO $$ BEGIN ALTER TABLE b ADD b int; END $$;"], "one"), []);
+  assert.deepEqual(over([table, "DO $$ BEGIN EXECUTE x; END $$;"], "one"), [LONG]);
+  // And what the same migration did to it a statement before.
+  const retyped =
+    "-- contract: since 0.9.0, every release reads the column as the text it now is\nALTER TABLE a ALTER one TYPE text;\n";
+  assert.deepEqual(over([table], "one", retyped), [LONG]);
+});
+
+test("refuses a key that empties a column which must be filled or is under a condition, in whatever order they come", () => {
+  const RULE =
+    "lets a foreign key empty or change a column under a condition that may then fail, which stops the delete or the change of a release before";
+  const UNIQUE =
+    "lets a foreign key empty or change a column of a unique index in which the row may then meet another, which stops the delete or the change of a release before";
+  const REFUSES =
+    "lets a foreign key empty or change a column of a type that may refuse it, which may stop the delete or the change of a release before";
+  const POINTED =
+    "lets a foreign key empty or change a column that another key points to, which stops the delete or the change of a release before";
+  const pins = (more, team = "") =>
+    whats(
+      `CREATE TABLE pins (id uuid PRIMARY KEY, task_id uuid REFERENCES tasks(id) ON DELETE CASCADE, team_id uuid REFERENCES teams(id) ON DELETE SET NULL${team}${more};`,
+    );
+  // The review's case: exactly one of two, and the team goes.
+  assert.deepEqual(pins(", CHECK (num_nonnulls(task_id, team_id) = 1))"), [RULE]);
+  assert.deepEqual(
+    pins("); ALTER TABLE pins ADD CHECK (team_id IS NOT NULL OR task_id IS NOT NULL)"),
+    [RULE],
+  );
+  assert.deepEqual(pins(")", " CHECK (team_id IS NOT NULL)"), [RULE]);
+  // A condition that an empty one meets, and one of other columns.
+  assert.deepEqual(
+    pins(", at_day int, CHECK (at_day > 0), CHECK (team_id IS NULL OR task_id IS NOT NULL))"),
+    [],
+  );
+  assert.deepEqual(pins(", CHECK (team_id <> id))"), []);
+  // Filled at once, later in the release, or as a part of what names the row.
+  assert.deepEqual(pins(")", " NOT NULL"), [EMPTIES]);
+  assert.deepEqual(pins("); ALTER TABLE pins ALTER COLUMN team_id SET NOT NULL"), [EMPTIES]);
+  assert.deepEqual(
+    whats(
+      "CREATE TABLE pins (a uuid, team_id uuid REFERENCES teams(id) ON DELETE SET NULL, PRIMARY KEY (a, team_id));",
+    ),
+    [EMPTIES],
+  );
+  assert.deepEqual(
+    pins(
+      "); ALTER TABLE pins ALTER team_id SET NOT NULL; ALTER TABLE pins ALTER team_id DROP NOT NULL",
+    ),
+    [EMPTIES],
+  );
+  // A type of somebody's own may refuse to be empty; one of the release's own words does not.
+  assert.deepEqual(
+    whats("CREATE TABLE pins (team filled REFERENCES teams(id) ON DELETE SET NULL);"),
+    [REFUSES],
+  );
+  assert.deepEqual(
+    whats(
+      "CREATE TYPE kind AS ENUM ('a'); CREATE TABLE pins (kind kind REFERENCES kinds(id) ON DELETE SET NULL); ALTER TABLE tasks ADD kind kind;",
+    ),
+    [],
+  );
+  // A default is as good as nothing where it is nothing, and else names a row that may not be there.
+  const byDefault = (given) =>
+    whats(`CREATE TABLE pins (team_id uuid${given} REFERENCES teams(id) ON DELETE SET DEFAULT);`);
+  assert.deepEqual(byDefault(""), []);
+  assert.deepEqual(byDefault(" NOT NULL"), [EMPTIES]);
+  assert.deepEqual(byDefault(" CHECK (team_id IS NOT NULL)"), [RULE]);
+  assert.deepEqual(byDefault(" DEFAULT gen_random_uuid()"), [
+    "adds a foreign key that gives a column its default as the row it points to goes or changes, and cannot tell that the row the default names is there",
+  ]);
+  // A unique index in which two rows are alike once both are empty.
+  assert.deepEqual(pins("); CREATE UNIQUE INDEX i ON pins (team_id)"), []);
+  assert.deepEqual(
+    pins("); CREATE UNIQUE INDEX i ON pins (task_id, team_id) WHERE team_id IS NOT NULL"),
+    [],
+  );
+  assert.deepEqual(
+    pins("); CREATE UNIQUE INDEX i ON pins (task_id) WHERE team_id IS NOT NULL"),
+    [],
+  );
+  assert.deepEqual(pins("); CREATE UNIQUE INDEX i ON pins (task_id) WHERE team_id IS NULL"), [
+    UNIQUE,
+  ]);
+  assert.deepEqual(pins("); CREATE UNIQUE INDEX i ON pins (task_id, team_id) NULLS NOT DISTINCT"), [
+    UNIQUE,
+  ]);
+  assert.deepEqual(pins(", UNIQUE NULLS NOT DISTINCT (task_id, team_id))"), [UNIQUE]);
+  assert.deepEqual(
+    pins("); CREATE UNIQUE INDEX i ON pins (task_id, coalesce(team_id::text, ''))"),
+    [UNIQUE],
+  );
+  // And what another table of the release points to.
+  assert.deepEqual(
+    pins(
+      ", UNIQUE (id, team_id)); CREATE TABLE notes (a uuid, b uuid, FOREIGN KEY (a, b) REFERENCES pins (id, team_id) ON DELETE CASCADE)",
+    ),
+    [POINTED],
+  );
+  // The same of a table every release has, whose new columns the later release fills.
+  const lent =
+    "ALTER TABLE tasks ADD lent_to uuid; ALTER TABLE tasks ADD lent_at timestamptz; ALTER TABLE tasks ADD FOREIGN KEY (lent_to) REFERENCES people(id) ON DELETE SET NULL;";
+  const together = "ALTER TABLE tasks ADD CHECK ((lent_to IS NULL) = (lent_at IS NULL));";
+  assert.deepEqual(whats(lent), []);
+  assert.deepEqual(whats(`${lent} ${together}`), [RULE]);
+  const [one, two, key] = lent.split(/(?<=;) /);
+  assert.deepEqual(whats([one, two, together, key].join(" ")), [RULE]);
+  // Given another value and not emptied, a column is held to its conditions and to no more.
+  const named = (more) =>
+    whats(
+      `CREATE TABLE pins (task_id uuid, handle text NOT NULL REFERENCES people(handle) ON DELETE CASCADE ON UPDATE CASCADE, UNIQUE (task_id, handle)${more});`,
+    );
+  assert.deepEqual(named(""), []);
+  assert.deepEqual(named(", CHECK (handle IS NOT NULL)"), []);
+  assert.deepEqual(named(", CHECK (length(handle) < 20)"), [RULE]);
+  // The name of the table alone is the whole row, whatever is in it.
+  assert.deepEqual(pins(", CHECK (pins IS NOT NULL))"), [RULE]);
+  assert.deepEqual(pins("); CREATE UNIQUE INDEX i ON pins ((pins IS NULL))"), [UNIQUE]);
+  assert.deepEqual(
+    whats(
+      "CREATE TABLE pins (handle varchar(9) REFERENCES people(handle) ON DELETE CASCADE ON UPDATE CASCADE);",
+    ),
+    [REFUSES],
+  );
+});
+
+test("refuses a key that takes rows of a table the release before has along with another's", () => {
+  const along =
+    "adds a foreign key that deletes rows of a table a release before has as another's row goes (ON DELETE cascade), which that release does not know of: say ON DELETE set null";
+  assert.deepEqual(
+    whats("ALTER TABLE tasks ADD COLUMN team_id uuid REFERENCES teams(id) ON DELETE CASCADE;"),
+    [along],
+  );
+  assert.deepEqual(
+    whats(
+      "ALTER TABLE tasks ADD team_id uuid; ALTER TABLE tasks ADD FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE;",
+    ),
+    [along],
+  );
+  assert.deepEqual(
+    whats("CREATE TABLE pins (id uuid REFERENCES teams(id) ON DELETE SET NULL DEFERRABLE);"),
+    ["adds a foreign key in words the check does not know (DEFERRABLE)"],
+  );
+});
+
+test("refuses a unique index or constraint that holds a column the release before writes, though a new one stands beside it", () => {
+  // The review's cases: that release moves a task, or changes its state, and meets a row the later one filled.
+  const beside =
+    "adds a unique index or constraint over a column a release before writes beside a new one: that release changes its own column in a row the later one filled, and may meet another row";
+  const rank = "ALTER TABLE tasks ADD COLUMN rank int;";
+  for (const index of [
+    "CREATE UNIQUE INDEX i ON tasks (project_id, rank);",
+    "CREATE UNIQUE INDEX i ON tasks (rank) WHERE state = 'doing';",
+    "CREATE UNIQUE INDEX i ON tasks (rank, length(title));",
+    "CREATE UNIQUE INDEX i ON tasks (project_id) WHERE rank IS NOT NULL;",
+    "ALTER TABLE tasks ADD CONSTRAINT c UNIQUE (project_id, rank);",
+  ]) {
+    assert.deepEqual(whats(`${rank} ${index}`), [beside], index);
+    // It is answered for by why no row meets another, with any release.
+    assert.deepEqual(
+      whats(
+        `${rank}\n-- harmless: no release moves a task to another project, nor gives it a state anew\n${index}`,
+        {
+          release: "0.9.2",
+          before: "0.9.1",
+        },
+      ),
+      [],
+      index,
+    );
+  }
+  assert.deepEqual(whats(`${rank} CREATE UNIQUE INDEX i ON tasks (rank) WHERE rank > 0;`), []);
+  assert.deepEqual(
+    whats(`${rank} CREATE UNIQUE INDEX i ON tasks (rank) WHERE public.tasks.rank IS NOT NULL;`),
+    [],
+  );
+});
+
+test("refuses a column that may refuse to be left empty, in whatever words", () => {
+  assert.deepEqual(whats("ALTER TABLE tasks ADD COLUMN w text DEFAULT (null) NOT NULL;"), [
+    "adds a column that must be filled and has no default",
+  ]);
+  assert.deepEqual(
+    whats("CREATE DOMAIN filled AS text NOT NULL; ALTER TABLE tasks ADD COLUMN kind filled;"),
+    ["adds a column of a type the check does not know, which may refuse to be left empty (filled)"],
+  );
+  assert.deepEqual(whats('ALTER TABLE tasks ADD COLUMN kind "char", ADD COLUMN state "State";'), [
+    'adds a column of a type the check does not know, which may refuse to be left empty ("char")',
+    'adds a column of a type the check does not know, which may refuse to be left empty ("State")',
+  ]);
+  assert.deepEqual(whats("ALTER TABLE tasks ADD COLUMN kind text DEFAULT kind_of() NOT NULL;"), [
+    "adds a column in words the check does not know (DEFAULT KIND_OF() NOT NULL)",
+  ]);
+  assert.deepEqual(whats("ALTER TABLE tasks ADD COLUMN at timestamptz DEFAULT now() UNIQUE;"), [
+    "adds a column that must differ from row to row, and cannot tell that its default does",
+  ]);
+  for (const column of [
+    "at timestamp (3) with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL",
+    "sum numeric(12, 2) DEFAULT 0.5",
+    'said character varying(20) COLLATE "C" DEFAULT NULL NULL',
+    "one uuid CONSTRAINT k UNIQUE NULLS DISTINCT",
+    '"bytes" "bytea"',
+    'number bigint GENERATED ALWAYS AS IDENTITY (sequence name "s_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1) NOT NULL',
+    "many double precision[] DEFAULT '{}'::double precision[] NOT NULL",
+  ]) {
+    assert.deepEqual(whats(`ALTER TABLE tasks ADD COLUMN ${column};`), [], column);
+  }
+});
+
+test("refuses rows added where the release before reads them, and a query that calls what the check does not know", () => {
+  const own = "CREATE TABLE pins (id uuid, n int, body jsonb);";
+  const calls = (name) => [`calls what the check does not read (${name})`];
+  assert.deepEqual(
+    whats(
+      `${own} WITH lying (a) AS (SELECT id FROM tasks) INSERT INTO pins (id, n) SELECT gen_random_uuid(), count(*) FROM lying;`,
+    ),
+    calls("lying"),
+  );
+  assert.deepEqual(
+    whats(
+      `${own} INSERT INTO pins (id, n, body) SELECT t.id, coalesce((SELECT max(e.n) FROM events e WHERE e.id IN (t.id)), 0), jsonb_build_object('a', c.a) FROM tasks t CROSS JOIN (VALUES ('x')) AS c (a);`,
+    ),
+    [],
+  );
+  assert.deepEqual(
+    whats(`${own} INSERT INTO pins (id) SELECT scuttle(id) FROM tasks;`),
+    calls("scuttle"),
+  );
+  assert.deepEqual(
+    whats('CREATE MATERIALIZED VIEW v AS SELECT "scuttle"(id) FROM tasks;'),
+    calls('"scuttle"'),
+  );
+  assert.deepEqual(whats("CREATE MATERIALIZED VIEW v AS SELECT count(*) FROM tasks;"), []);
+  assert.deepEqual(whats("INSERT INTO tasks (id) VALUES (gen_random_uuid());"), [
+    "adds rows to a table a release before reads",
+  ]);
+  assert.deepEqual(
+    whats(
+      "-- backfill: every project gets the task its first release made by hand, as any other\nINSERT INTO tasks (id) VALUES (gen_random_uuid());",
+    ),
+    [],
+  );
+});
+
+test("lets what it cannot prove be answered for as harmless, with a reason, and nothing it knows to harm", () => {
+  const harmless = "-- harmless: no title is longer than the 200 letters every release takes";
+  const context = { release: "0.9.2", before: "0.9.1" };
+  assert.deepEqual(whats(`${harmless}\nCREATE INDEX i ON tasks (body);`, context), []);
+  assert.deepEqual(whats(`${harmless}\nVACUUM tasks;`, context), []);
+  assert.deepEqual(whats("-- harmless: it is fine\nCREATE INDEX i ON tasks (body);", context), [
+    `says "harmless:" and no reason beside it (${LONG})`,
+  ]);
+  assert.deepEqual(whats(`${harmless}\nALTER TABLE tasks DROP COLUMN body;`, context), [
+    "drops a column",
+  ]);
+  assert.deepEqual(whats(`${harmless}\nUPDATE tasks SET body = '';`, context), ["changes rows"]);
+  assert.equal(readingOf(`${harmless}\nVACUUM tasks;`).answered.harmless, 1);
+});
+
+test("refuses what a table of the release's own says that it has no word for", () => {
+  const own = "CREATE TABLE pins (id uuid, n int);";
+  for (const [action, words] of [
+    ["ENABLE ROW LEVEL SECURITY", "ENABLE ROW LEVEL"],
+    ["RENAME TO notes", "RENAME TO NOTES"],
+    ["ALTER n SET STATISTICS 9", "ALTER N SET"],
+  ]) {
+    assert.deepEqual(whats(`${own} ALTER TABLE pins ${action};`), [
+      `changes a table in a way the check does not know (${words})`,
+    ]);
+  }
+  for (const action of [
+    "DROP n CASCADE",
+    "DROP CONSTRAINT IF EXISTS c",
+    "ALTER n TYPE text",
+    "ALTER n SET DEFAULT 1",
+    "ALTER n DROP DEFAULT",
+    "ALTER n SET NOT NULL",
+    "ADD PRIMARY KEY (id)",
+    "ADD UNIQUE (id, n) NOT DEFERRABLE",
+    "ADD CHECK (scored(n)) NOT VALID",
+    "ADD m int GENERATED ALWAYS AS (n * 2) STORED",
+  ]) {
+    assert.deepEqual(whats(`${own} ALTER TABLE pins ${action};`), [], action);
+  }
+  assert.deepEqual(whats("CREATE TABLE pins (id uuid STORAGE plain);"), [
+    "makes a table in words the check does not know (STORAGE PLAIN)",
+  ]);
 });

@@ -49,10 +49,16 @@ export const ANY = Symbol("anything");
 export const SOME = Symbol("something");
 /** What a condition comes to that is true or empty, which a constraint passes either way. */
 const FINE = Symbol("true or empty");
+/** A value of JSON that is there, by what `jsonb_typeof` answers for it. */
+const JSON_OF = new Map(
+  ["object", "array", "string", "number", "boolean", "null"].map((kind) => [kind, Symbol(kind)]),
+);
 // The rest are what they are: `null` for nothing, true and false, a number, a string.
 
 const known = (value) => typeof value !== "symbol";
 const there = (value) => value !== null && value !== ANY && value !== FINE;
+/** Whether a value is empty, where that is known. */
+const isEmpty = (value) => value === null || (there(value) ? false : ANY);
 
 /** Whether a condition that came to `value` is one a constraint passes. */
 export const passes = (value) => value === true || value === null || value === FINE;
@@ -172,8 +178,47 @@ const cased = (change) =>
 const counted = (one) => (values) =>
   values.every((value) => value === null || there(value)) ? values.filter(one).length : ANY;
 
+/** What a text says as JSON, which is refused where it is none; any other value is what it was. */
+function jsonOf(value) {
+  if (typeof value !== "string") {
+    return value;
+  }
+  let said;
+  try {
+    said = JSON.parse(value);
+  } catch {
+    throw new Unreadable("a text that is no JSON");
+  }
+  return JSON_OF.get(said === null ? "null" : Array.isArray(said) ? "array" : typeof said);
+}
+
+/**
+ * What PostgreSQL has of its own that answers nothing for nothing, by name: what else each may
+ * do, fail among it, is not followed here, so that any other value it is given is unreadable.
+ */
+const OF_NOTHING = Object.fromEntries(
+  [
+    "abs btrim cardinality ceil ceiling date_part date_trunc floor initcap isfinite",
+    "json_array_length json_typeof jsonb_array_length left lpad ltrim md5 regexp_replace repeat",
+    "replace reverse right round rpad rtrim sign split_part starts_with strpos substr substring",
+    "to_char translate trunc",
+  ]
+    .join(" ")
+    .split(" ")
+    .map((name) => [
+      name,
+      (values) => {
+        if (values.includes(null)) {
+          return null;
+        }
+        throw new Unreadable(name);
+      },
+    ]),
+);
+
 /** What a condition may call and still be worked out here. */
 const CALLS = {
+  ...OF_NOTHING,
   char_length: lengthOf,
   character_length: lengthOf,
   length: lengthOf,
@@ -182,7 +227,10 @@ const CALLS = {
   ),
   lower: cased((text) => text.toLowerCase()),
   upper: cased((text) => text.toUpperCase()),
-  jsonb_typeof: strict(() => SOME),
+  jsonb_typeof: ([value]) => {
+    const kind = [...JSON_OF].find(([, of]) => of === jsonOf(value))?.[0];
+    return kind ?? (value === null ? null : there(value) ? SOME : ANY);
+  },
   coalesce: (values) => {
     for (const value of values) {
       if (value !== null) {
@@ -202,9 +250,12 @@ const BUILT_IN =
   /^(?:jsonb?|bytea|date|time|timetz|timestamp|timestamptz|interval|uuid|inet|cidr|macaddr|bit|money|xml|double|name|tsvector|tsquery)$/;
 
 /** What a value is as another type: a text stays itself as a text or as a type of the console's own, whose values are its words. */
-function cast(value, type, isList) {
+export function cast(value, type, isList) {
   if (value === null || !known(value)) {
     return value === FINE ? ANY : value;
+  }
+  if (/^jsonb?$/.test(type) && !isList && typeof value === "string") {
+    return jsonOf(value);
   }
   if (isList || BUILT_IN.test(type)) {
     return SOME;
@@ -237,10 +288,11 @@ function piecesOf(text) {
     const found = TOKEN.exec(text);
     if (found === null) {
       // What follows may be no part of the condition, as behind the default of a column.
-      pieces.push({ end: true });
+      pieces.push({ end: true, from: at });
       break;
     }
     const [, quoted, number, name, sign] = found;
+    const from = at;
     if (quoted !== undefined) {
       // Behind an E a backslash writes a letter, which is not read here.
       pieces.push({
@@ -249,23 +301,25 @@ function piecesOf(text) {
           : quoted === "''"
             ? ""
             : SOME,
+        from,
       });
     } else if (number !== undefined) {
-      pieces.push({ value: Number(number) });
+      pieces.push({ value: Number(number), from });
     } else if (name !== undefined) {
       const word = /["\s.]/.test(name) ? undefined : name.toLowerCase();
-      pieces.push({ name, word });
+      pieces.push({ name, word, from });
     } else {
-      pieces.push({ sign });
+      pieces.push({ sign, from });
     }
   }
   return pieces;
 }
 
 class Reader {
-  constructor(text, holds) {
+  constructor(text, holds, calls = {}) {
     this.pieces = piecesOf(text);
     this.holds = holds;
+    this.calls = { ...CALLS, ...calls };
     this.at = 0;
   }
 
@@ -316,9 +370,9 @@ class Reader {
       let answer;
       let turned = false;
       if (this.takes("isnull")) {
-        answer = known(value) || value === SOME ? value === null : ANY;
+        answer = isEmpty(value);
       } else if (this.takes("notnull")) {
-        answer = known(value) || value === SOME ? value !== null : ANY;
+        answer = not(isEmpty(value));
       } else if (this.takes("is")) {
         turned = this.takes("not");
         answer = this.is(value);
@@ -331,7 +385,7 @@ class Reader {
 
   is(value) {
     if (this.takes("null") || this.takes("unknown")) {
-      return known(value) || value === SOME ? value === null : ANY;
+      return isEmpty(value);
     }
     for (const word of ["true", "false"]) {
       if (this.takes(word)) {
@@ -352,17 +406,43 @@ class Reader {
     while (COMPARING.has(this.next.sign)) {
       const operator = this.next.sign;
       this.at += 1;
+      const all = this.next.word === "all";
       if (this.takes("any") || this.takes("some") || this.takes("all")) {
         this.must("(");
-        const list = this.either();
+        const values = this.written();
+        const list = values ?? this.either();
         this.must(")");
-        // An empty list answers yes or no even for nothing.
-        value = value === null && there(list) ? null : ANY;
+        if (values === undefined) {
+          // An empty list answers yes or no even for nothing.
+          value = value === null && there(list) ? null : ANY;
+        } else {
+          const answers = values.map((one) => compared(operator, value, one));
+          value = all ? answers.reduce(and, true) : answers.reduce(or, false);
+        }
       } else {
         value = compared(operator, value, this.among());
       }
     }
     return value;
+  }
+
+  /** The values of a list that is written out, `ARRAY['a', 'b']::text[]`, where one is all there is up to the bracket. */
+  written() {
+    const from = this.at;
+    if (!this.takes("array") || this.next.sign !== "[") {
+      this.at = from;
+      return undefined;
+    }
+    let values = this.list("[", "]");
+    while (this.takes("::")) {
+      const { type } = this.type();
+      values = values.map((value) => cast(value, type, false));
+    }
+    if (this.next.sign !== ")") {
+      this.at = from;
+      return undefined;
+    }
+    return values;
   }
 
   among() {
@@ -546,7 +626,7 @@ class Reader {
         this.must(")");
         return cast(from, type, isList);
       }
-      const call = Object.hasOwn(CALLS, word ?? "") ? CALLS[word] : undefined;
+      const call = Object.hasOwn(this.calls, word ?? "") ? this.calls[word] : undefined;
       if (call === undefined) {
         throw new Unreadable(name);
       }
@@ -599,21 +679,14 @@ export function valueOfCondition(condition, holds) {
   return value;
 }
 
-/** What a column holds where a row is written without it, given its definition behind the type. */
-export function defaultOf(definition) {
-  const found = /\bDEFAULT\b/i.exec(definition);
-  if (found === null) {
-    return null;
-  }
-  try {
-    // The default ends where the next word of the definition begins, which is no operator.
-    return new Reader(definition.slice(found.index + found[0].length), () => {
-      throw new Unreadable("a name");
-    }).worked();
-  } catch (error) {
-    if (error instanceof Unreadable) {
-      return ANY;
-    }
-    throw error;
-  }
+/**
+ * What the value at the front of a text comes to, and the text behind it: a default ends where
+ * the next word of its column's definition begins, which is no operator. `calls` are what it may
+ * call beside what a condition may. Throws `Unreadable`.
+ */
+export function valueAhead(text, holds, calls) {
+  const reader = new Reader(text, holds, calls);
+  const value = reader.worked();
+  const next = reader.pieces[reader.at];
+  return { value, rest: next === undefined ? "" : text.slice(next.from) };
 }

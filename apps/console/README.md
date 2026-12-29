@@ -475,7 +475,7 @@ Migrations follow expand, then contract, a line apart: a migration takes away no
 From 0.9.0 on `pnpm check` holds each new one to it ([ADR-0344](../../docs/adr/deploy.md)): within a line of versions a migration only adds, and a statement that changes rows says above itself why the release before runs on them, `-- backfill: <reason>`.
 The upgrade test compares every value before and after, so what such a statement changes is named in its list as well ([deploy/README.md](../../deploy/README.md#testing-a-move-between-releases)).
 What takes something away, or binds what a release before writes, waits for the first release of the next line, and names the release that stopped needing it: `-- contract: since <release>, <reason>`.
-A constraint over nothing but the columns a release adds is an addition; what the check refuses and passes is said at the head of `scripts/check-migrations.mjs`.
+Whatever the check does not know to be harmless to the release before says why it is, `-- harmless: <reason>`, with any release; what it knows and what it refuses is said at the head of `scripts/check-migrations.mjs`.
 An index on a table the board writes all the time (`events` above all, and `runs`) is never built in a migration, whose transaction would hold every write for the length of the build:
 it is listed in `src/db/indexes.ts` (`BUILT_INDEXES`), which `migrate` builds concurrently after the migrations, and is left out of `src/db/schema.ts`, so that the generator never writes a migration for it ([ADR-0285](../../docs/adr/deploy.md)).
 The generator does not know such an index: a migration that changes a column one is on (`events.task_id` and `events.id`; `runs.project_id`, `started_at`, `id` and `person_id`) takes the index into account by hand.

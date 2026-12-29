@@ -125,8 +125,8 @@ Spec: [deploy/README.md](../../deploy/README.md), "Building a release".
 ## ADR-0344: Moving up is tested from the release before, the way back is promised from 0.9.0, and migrations only add
 
 Every change is tried on the image it builds: an installation of the release before, with work in it, is moved to that image by its `migrate` and its roles and held to everything it kept, and where the release before is 0.9.0 or later that release runs and writes on the migrated database again, the way back an operator is promised.
-A migration added from 0.9.0 on only adds, in either database, and `pnpm check` holds it to that failing closed: it passes the statements it knows to only add and refuses every other one, unless a comment above the statement answers for it.
-Rows changed are answered for with any release, by why the release before runs on them.
+A migration added from 0.9.0 on only adds, in either database, and `pnpm check` fails closed: it passes what it knows to be harmless to the release before and refuses all else, unless a comment above it answers.
+Rows changed, and what is not proved harmless, are answered for with any release, by why the one before runs on them.
 A removal, and whatever binds what a release before writes or removes, is a break: it comes only where a `Breaking:` entry may, with the first release of a line, and takes only what no release of the line before needs, so its answer names the release that stopped needing it, the first of the line before at the latest.
 Within a line every migration only adds, so the way back holds to any release of the same line and of the line before.
 The versioning writes down which migrations a release holds; those of before 0.9.0 are free.
