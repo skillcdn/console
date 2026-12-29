@@ -22,7 +22,9 @@ import { neighboursOf, unservedAt, unservedOver } from "./unserved.js";
 // workspace past that is given the place of the one unused the longest. Where every one is in
 // use it waits its turn for a few seconds, and is then refused, rather than cut another's
 // requests: with every workspace taking another's place none is served. What only streams hold is
-// in use as well until it has stood a while, since a page whose stream ends opens it again.
+// in use as well until it has stood a while, since a page whose stream ends opens it again. A
+// request whose connection stands still for a while is in use no longer: whoever asks for an answer
+// and does not read it would else keep the place for as long as they like.
 
 /** How much of pictures from elsewhere a unit keeps in memory, and how much of previews, one of many in its process. */
 const UNIT_PICTURE_CACHE_BYTES = 8 * 1024 * 1024;
@@ -89,6 +91,11 @@ export interface Entered {
   readonly unit: ApiUnit;
   /** Called where the request's answer is a stream, which stays open for as long as a page does. */
   streams(): void;
+  /**
+   * Called where nothing has gone over the request's connection for a while, either way: its
+   * unit may be closed for another workspace from here on, with the grace every request has.
+   */
+  still(): void;
   /** Called once the request has ended: its answer sent whole, or its connection gone. More than once is once. */
   leave(): void;
 }
@@ -224,6 +231,8 @@ interface Entry {
   inFlight: number;
   /** How many of them are answered by a stream. */
   streams: number;
+  /** How many of them have it in use, so that it is closed for no other: no stream, and none that stands still. */
+  uses: number;
   /** When it was built. */
   builtAt: number;
   lastUsed: number;
@@ -423,14 +432,15 @@ export function createUnits(options: UnitsOptions): Units {
   const toClose = (at: number): Entry | undefined => {
     let out: Entry | undefined;
     for (const entry of entries.values()) {
-      const held = entry.inFlight > 0;
+      const held = entry.streams > 0;
       if (
         entry.unit === undefined ||
-        (held && (entry.inFlight > entry.streams || at - entry.builtAt < STREAMS_STAND_MS))
+        entry.uses > 0 ||
+        (held && at - entry.builtAt < STREAMS_STAND_MS)
       ) {
         continue;
       }
-      const outHeld = out !== undefined && out.inFlight > 0;
+      const outHeld = out !== undefined && out.streams > 0;
       if (
         out === undefined ||
         (outHeld && !held) ||
@@ -531,6 +541,7 @@ export function createUnits(options: UnitsOptions): Units {
       drained: false,
       inFlight: 0,
       streams: 0,
+      uses: 0,
       builtAt: 0,
       lastUsed: now(),
       quiet: undefined,
@@ -634,23 +645,33 @@ export function createUnits(options: UnitsOptions): Units {
       }
       const held = entry;
       held.inFlight += 1;
+      held.uses += 1;
       held.lastUsed = at;
-      let left = false;
-      let streaming = false;
+      /** What the request is to the unit; one that stood still stays so, and one that has left. */
+      let is: "using" | "streaming" | "still" | "gone" = "using";
       const streams = (): void => {
-        if (!left && !streaming) {
-          streaming = true;
+        if (is === "using") {
+          is = "streaming";
+          held.uses -= 1;
           held.streams += 1;
           settle();
         }
       };
+      const still = (): void => {
+        if (is === "using") {
+          is = "still";
+          held.uses -= 1;
+          settle();
+        }
+      };
       const leave = (): void => {
-        if (left) {
+        if (is === "gone") {
           return;
         }
-        left = true;
         held.inFlight -= 1;
-        held.streams -= streaming ? 1 : 0;
+        held.uses -= is === "using" ? 1 : 0;
+        held.streams -= is === "streaming" ? 1 : 0;
+        is = "gone";
         held.lastUsed = now();
         if (held.inFlight === 0) {
           held.quiet?.();
@@ -671,7 +692,7 @@ export function createUnits(options: UnitsOptions): Units {
         throw new WorkspaceUnserved("retired", 1);
       }
       note(row, at);
-      return { unit, streams, leave };
+      return { unit, streams, still, leave };
     },
     changed(changes) {
       for (const change of changes) {

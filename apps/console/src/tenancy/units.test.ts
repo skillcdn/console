@@ -1,10 +1,13 @@
 import { randomBytes } from "node:crypto";
+import { connect, type Socket } from "node:net";
 import { pino } from "pino";
 import { describe, expect, it, vi } from "vitest";
 import { type Config, holdsWorkspaces, loadDeployment } from "../config/config.js";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
 import type { SessionReach } from "../db/queries/separation.js";
+import { startServer } from "../http/server.js";
 import type { ApiUnit, ApiUnitShared } from "../roles/api.js";
+import { createFront } from "./front.js";
 import { drawWorkspaceKeys, openWorkspaceKeys } from "./keys.js";
 import { createUnits, type UnitsOptions, unitConfigOf, WorkspaceUnserved } from "./units.js";
 import { reachAmiss } from "./unserved.js";
@@ -80,6 +83,8 @@ function unitsOf(
     readonly config?: ReturnType<typeof configOf>;
     readonly gate?: () => Promise<void>;
     readonly fails?: () => boolean;
+    /** What a unit answers; else its workspace's name. */
+    readonly fetch?: ApiUnit["fetch"];
   } = {},
 ) {
   let at = 1_000_000;
@@ -101,7 +106,7 @@ function unitsOf(
       }
       const did: string[] = [];
       const unit: ApiUnit = {
-        fetch: () => new Response(unitConfig.workspace.name),
+        fetch: over.fetch ?? (() => new Response(unitConfig.workspace.name)),
         signIn: [],
         drain: () => void did.push("drain"),
         issueSignInTicket: async () => void did.push("issue"),
@@ -559,6 +564,29 @@ describe("a workspace's unit", () => {
     await units.close();
   });
 
+  it("that a request alone holds is closed for another once that stands still, and for none before", async () => {
+    const { units, builds, pass } = unitsOf({
+      config: configOf({ WORKSPACES_AWAKE_AT_MOST: "1" }),
+      placeWaitedMs: 500,
+    });
+    const [acme, globex] = [rowOf("acme"), rowOf("globex")];
+    const [read, unread] = [await units.enter(acme), await units.enter(acme)];
+    pass(3_600_000);
+    unread.still();
+    unread.still();
+    // Beside one that goes on, it says nothing of the unit.
+    expect((await unserved(units.enter(globex))).reason).toBe("crowded");
+    read.leave();
+    const other = units.enter(globex);
+    await did(builds[0], ["drain"]);
+    // The request has the grace every one has, and is counted out once.
+    unread.leave();
+    unread.leave();
+    (await other).leave();
+    expect(builds.map((built) => built.did)).toEqual([["drain", "close"], []]);
+    await units.close();
+  });
+
   it("nobody uses goes before one that streams hold, however long ago that was used", async () => {
     const { units, builds, pass } = unitsOf({
       config: configOf({ WORKSPACES_AWAKE_AT_MOST: "2" }),
@@ -741,6 +769,86 @@ describe("a workspace's unit", () => {
     }
     expect(builds).toHaveLength(0);
     await units.close();
+  });
+});
+
+describe("the one place of a process, held by a request whose answer has no end", () => {
+  /** Asks acme for a file without end, over a real connection, and what `reads` does with it; then globex, for a word. */
+  async function asked(
+    { stillAfterMs, placeWaitedMs }: { stillAfterMs: number; placeWaitedMs: number },
+    reads: (socket: Socket) => void,
+  ): Promise<{ readonly globex: string; readonly acme: readonly string[] }> {
+    const { units, builds } = unitsOf({
+      config: configOf({ WORKSPACES_AWAKE_AT_MOST: "1" }),
+      placeWaitedMs,
+      fetch: (request) =>
+        request.headers.get("host") === "acme.console.example.com"
+          ? new Response(
+              new ReadableStream({
+                pull: (controller) => controller.enqueue(new Uint8Array(64 * 1024)),
+              }),
+              { headers: { "content-type": "application/octet-stream" } },
+            )
+          : new Response("a word"),
+    });
+    const rows = [rowOf("acme"), rowOf("globex")];
+    const front = createFront({
+      host: "console.example.com",
+      workspaceOf: async (host) => rows.find((row) => row.host === host),
+      units,
+      ready: async () => ({ ready: true }),
+      stillAfterMs,
+    });
+    const server = await startServer({
+      fetch: front.fetch,
+      host: "127.0.0.1",
+      port: 0,
+      keepAliveMs: 5_000,
+      requestTimeoutMs: 60_000,
+      logger: pino({ level: "silent" }),
+    });
+    const ask = (host: string): Socket => {
+      const socket = connect({ host: "127.0.0.1", port: server.port });
+      socket.on("error", () => undefined);
+      socket.write(`GET /file HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`);
+      return socket;
+    };
+    const file = ask("acme.console.example.com");
+    try {
+      await new Promise((resolve) => file.once("readable", resolve));
+      reads(file);
+      const word = ask("globex.console.example.com");
+      let globex = "";
+      for await (const chunk of word) {
+        globex += String(chunk);
+      }
+      return { globex: globex.slice(0, globex.indexOf("\r\n")), acme: [...(builds[0]?.did ?? [])] };
+    } finally {
+      file.destroy();
+      units.drain();
+      await units.close();
+      await server.close(AbortSignal.abort());
+    }
+  }
+
+  it("is given to another workspace once nobody reads the answer", async () => {
+    expect(await asked({ stillAfterMs: 200, placeWaitedMs: 30_000 }, () => undefined)).toEqual({
+      globex: "HTTP/1.1 200 OK",
+      acme: ["drain", "close"],
+    });
+  });
+
+  it("is kept from another for as long as the answer is read, slowly as it may be", async () => {
+    let reading: NodeJS.Timeout | undefined;
+    try {
+      // The other waits for longer than a connection may stand still, and the grace beside it.
+      const kept = await asked({ stillAfterMs: 4_000, placeWaitedMs: 7_000 }, (socket) => {
+        reading = setInterval(() => socket.read(), 50);
+      });
+      expect(kept).toEqual({ globex: "HTTP/1.1 503 Service Unavailable", acme: [] });
+    } finally {
+      clearInterval(reading);
+    }
   });
 });
 

@@ -129,8 +129,24 @@ export function answerInPlace(why: InPlace): Response {
   }
 }
 
-/** What tells the connection a request came on that its answer has ended, where there is one. */
-function whenEnded(env: unknown, ended: () => void): boolean {
+/**
+ * How long nothing may go over a request's connection, neither way, before the request no longer
+ * keeps its workspace's place from another. Bytes taken a few at a time are bytes taken: a slow
+ * reader of a large file is none of these.
+ */
+const STILL_AFTER_MS = 60_000;
+
+/**
+ * Has the connection a request came on say when its answer has ended, and when it has stood still
+ * for `stillAfterMs`; nothing where there is none to ask. The second is Node's own clock of a
+ * connection, begun again by every byte: with someone to tell, it cuts nothing, and the server
+ * sets it anew behind each answer.
+ */
+function followed(
+  env: unknown,
+  stillAfterMs: number,
+  { leave, still }: Pick<Entered, "leave" | "still">,
+): boolean {
   if (typeof env !== "object" || env === null || !("outgoing" in env)) {
     return false;
   }
@@ -146,7 +162,10 @@ function whenEnded(env: unknown, ended: () => void): boolean {
   if ("closed" in outgoing && outgoing.closed === true) {
     return false;
   }
-  outgoing.once("close", ended);
+  outgoing.once("close", leave);
+  if ("setTimeout" in outgoing && typeof outgoing.setTimeout === "function") {
+    outgoing.setTimeout(stillAfterMs, still);
+  }
   return true;
 }
 
@@ -173,6 +192,8 @@ export interface FrontOptions {
   readonly frontDoor?:
     | ((request: Request, env?: unknown) => Response | Promise<Response>)
     | undefined;
+  /** {@link STILL_AFTER_MS}, for tests. */
+  readonly stillAfterMs?: number | undefined;
 }
 
 export interface Front {
@@ -189,7 +210,7 @@ export interface Front {
  * served for now, as unavailable, with when to ask again and nothing of why.
  */
 export function createFront(options: FrontOptions): Front {
-  const { units } = options;
+  const { units, stillAfterMs = STILL_AFTER_MS } = options;
   let draining = false;
 
   /** Lets a request into the unit of the workspace its host names, or says why it is not. */
@@ -224,7 +245,7 @@ export function createFront(options: FrontOptions): Front {
     const { entered } = admittance;
     // The request is the unit's until its answer has been sent whole or its connection is gone,
     // a stream as long as it stays open; with no connection to ask, until the answer is made.
-    const waits = whenEnded(env, entered.leave);
+    const waits = followed(env, stillAfterMs, entered);
     try {
       const answered = await entered.unit.fetch(request, env as never);
       if (answered.headers.get("content-type")?.startsWith("text/event-stream") === true) {

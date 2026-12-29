@@ -181,6 +181,7 @@ function frontOf(
         return {
           unit,
           streams: () => void streams.push(found.id),
+          still: () => undefined,
           leave: () => void left.push(found.id),
         };
       }),
@@ -367,6 +368,7 @@ describe("routing by host", () => {
           close: async () => undefined,
         },
         streams: () => undefined,
+        still: () => undefined,
         leave: () => void left.push(found.id),
       }),
     });
