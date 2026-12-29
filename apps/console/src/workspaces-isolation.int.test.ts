@@ -611,6 +611,7 @@ describe("what is no route", () => {
     const page = { cookie: of.ada.cookie, origin: of.origin, "content-type": "application/json" };
     for (const [path, body] of [
       [inProject(of.refs.project, "tasks", of.refs.task, "comments"), { body: said }],
+      [inProject(of.only.project, "tasks"), { title: said }],
       [agentPath(of.refs.agent, "signals"), { kind: "tell", text: said }],
     ] as const) {
       const answered = await serving.ask(of.host, path, {
@@ -633,16 +634,20 @@ describe("what is no route", () => {
     const [[page, runner], theirs] = await Promise.all([heldAt(acme), heldAt(globex)]);
     try {
       await written(globex, `Told at ${globex.mark}.`);
-      await vi.waitFor(() => expect(theirs[1].text()).toContain(globex.mark), WAIT);
+      await vi.waitFor(() => {
+        expect(theirs[1].text()).toContain(globex.mark);
+        expect(theirs[0].text()).toContain(globex.only.project);
+      }, WAIT);
       // A change of their own is what the streams are heard to be alive by: whatever the other's
       // change had sent them came before it.
       await written(acme, `Told at ${acme.mark}.`);
       await vi.waitFor(() => {
         expect(runner.text()).toContain(acme.mark);
-        expect(page.text()).toContain(acme.refs.project);
+        expect(page.text()).toContain(acme.only.project);
       }, WAIT);
       for (const said of [page.text(), runner.text()]) {
-        for (const word of wordsOf(globex)) {
+        // A page is told names alone, so that a project both have would say nothing of whose it is.
+        for (const word of [...wordsOf(globex), globex.only.project]) {
           expect(said).not.toContain(word);
         }
       }
@@ -798,9 +803,10 @@ describe("a host", () => {
   it("is not left by what a connection is asked to become", async () => {
     // No route takes a connection over: one asked to be a socket is answered as any request is.
     const said = await serving.raw(
-      `GET ${REST_ROUTES.changes} HTTP/1.1\r\nHost: ${globex.host}\r\nCookie: ${acme.ada.cookie}\r\nConnection: Upgrade, close\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${randomBytes(16).toString("base64")}\r\n\r\n`,
+      `GET ${me} HTTP/1.1\r\nHost: ${globex.host}\r\nCookie: ${acme.ada.cookie}\r\nConnection: Upgrade, close\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${randomBytes(16).toString("base64")}\r\n\r\n`,
     );
-    expect(said).toMatch(/^HTTP\/1\.1 401 /);
+    expect(said).toMatch(/^HTTP\/1\.1 200 /);
+    expect(namedIn(said)).toEqual(["globex", undefined]);
   });
 
   it("takes a write of a page of its own alone: a page at the other's host is another's", async () => {
