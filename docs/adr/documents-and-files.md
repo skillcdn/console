@@ -31,16 +31,15 @@ Spec: [rest/tasks-and-goals.md](../specs/rest/tasks-and-goals.md), "`GET .../tas
 ## ADR-0358: A text that holds a character which hides is refused by its name and its place, and an emoji joined from several is one picture
 
 Every text the console is sent is held to one rule, by what Unicode says of its characters (`text.ts`): a control character, half of one and any a reader's program leaves out are refused, but for those a picture or a language is spelled with.
-U+200D is taken between two emoji, in a text somebody reads and in no title or name.
-In words, titles and names too, one U+200C or U+200D is taken where a language is spelled with it: after a virama of India or Sri Lanka, or between two letters of a script that joins them (RFC 5892), and U+200D before a virama, as Bengali and Sinhala have it; in no key, handle, address or file's name.
-In any text: one variation selector after what Unicode gives it a meaning for, the tags of a region's flag, one soft hyphen after a character one sees, and Hangul's fillers.
-A refusal says which character and where, as a reader counts, and a page says it in its reader's language.
-An address of the web takes none of these: a browser writes them in percents.
-What nobody is there to mend, a messenger's words, a provider's or a pack's names, is cleaned by the same rule and never refused; what was kept before is read as it stands.
+A joiner is taken between two emoji, in a text somebody reads and in no title or name.
+In words, titles and names too, one joiner, non-joiner or break of no width is taken where a language is spelled with it: beside a virama of India or Sri Lanka; between two letters or digits, one of them of a script that joins them, wider than RFC 5892, since Persian is spelled so after any; and between two letters of Thai, Lao, Khmer or Burmese; none in a key, handle, address or file's name.
+In any text: a variation selector after what Unicode gives it a meaning for, a region's flag, a soft hyphen after a character one sees, Hangul's fillers.
+A refusal says which character and where, a page in its reader's language.
+What nobody is there to mend, a messenger's words, a provider's or a pack's names, is cleaned by the rule and never refused; what was kept before is read as it stands.
 Why: a phone writes a family with a joiner, and a whole comment was refused for one; tags, and a selector beside each letter, spell a sentence that an agent reads and a person is not shown.
-Still carried: under three bits an emoji; six letters a black flag; five bits a Han ideograph; a bit a letter, by a soft hyphen, or by a joiner in a script that has one, two beside a virama; and what is drawn as a gap, in any number: Hangul's fillers, spaces of any width, the blank of braille.
-Rejected: Unicode's list of joined emoji, which a newer phone is ahead of; a joiner anywhere, by which two names read alike, as two of Persian still may; taking the character out of what a member sends, which keeps other words than they wrote.
-Open: U+200C between English and its Persian ending; U+200B between words of Khmer, Lao, Thai or Burmese.
+Still carried: a few bits an emoji, a flag, an ideograph or a letter that may have such a character beside it; and what is drawn as a gap, in any number.
+Rejected: Unicode's list of joined emoji, which a newer phone is ahead of; a joiner anywhere, by which two names read alike; taking it out of what a member sends, which keeps other words than they wrote.
+Open, true writing that is refused: U+200C at a word's end, as Kurdish has it, or after the mark that ends bold words; U+200D after heh in the abbreviation of a year; U+180E of Mongolian.
 Spec: [rest.md](../specs/rest.md), "Conventions"; [rest/refusals.md](../specs/rest/refusals.md).
 
 ## ADR-0359: What Markdown leaves out of what it draws is drawn as it was written

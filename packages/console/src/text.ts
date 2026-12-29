@@ -21,6 +21,8 @@ const SOFT_HYPHEN = 0xad;
 const JOINER = 0x200d;
 /** What keeps two letters apart that would join, which words of other languages are spelled with. */
 const NON_JOINER = 0x200c;
+/** Where a line may end between two words, which languages that write no space between them are typeset by. */
+const WORD_BREAK = 0x200b;
 const PICTURE_BEFORE = /\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?$/u;
 const PICTURE_AFTER = /^\p{Extended_Pictographic}/u;
 
@@ -52,7 +54,11 @@ const VIRAMAS: readonly (readonly [script: string, virama: string])[] = [
   ["Sinhala", "\u0DCA"],
 ];
 
-/** The scripts in use today whose letters join to the next as they are written: U+200C between two keeps them apart, as a plural or a verb of Persian is spelled. */
+/**
+ * The scripts in use today whose letters join to the next as they are written: U+200C beside one
+ * keeps it apart from what is on its other side, as a plural or a verb of Persian is spelled, and
+ * a word of another language or a number with a Persian ending.
+ */
 const JOINING_SCRIPTS = [
   "Arabic",
   "Syriac",
@@ -63,18 +69,27 @@ const JOINING_SCRIPTS = [
   "Hanifi_Rohingya",
 ];
 
+/** The scripts that write no space between words, in daily use: U+200B between two letters says where a line may end. */
+const UNSPACED_SCRIPTS = ["Thai", "Lao", "Khmer", "Myanmar"];
+
 const letterOf = (script: string): string => `(?=\\p{L})\\p{Script=${script}}`;
+/** A letter or a digit of any script, and none of the fillers, which nobody sees. */
+const LETTER_OR_DIGIT = "(?:(?!\\p{Default_Ignorable_Code_Point})[\\p{L}\\p{Nd}])";
+const JOINING_LETTER = `(?:(?=\\p{L})[${JOINING_SCRIPTS.map((script) => `\\p{Script=${script}}`).join("")}])`;
 /** A mark on a letter, a vowel or a dot say, and none that is refused: what a joiner is taken by stays when a text is cleaned. */
 const MARK = "(?:(?!\\p{Default_Ignorable_Code_Point})\\p{M})";
 
 /**
  * A joiner where a language spells a word with one: directly after a virama; U+200D directly
  * before one, which Bengali spells a common syllable with and Sinhala its touching letters; or
- * U+200C between two letters of one script whose letters join. That is what the standard of
- * international names allows (RFC 5892, appendix A), and the joiner before a virama besides. It
- * is told by the letters beside it, so one between letters of English, or a second one in a run,
- * is none. What stands directly beside the joiner is asked first, and the letter it belongs to
- * only then: a text of joiners alone costs little.
+ * U+200C between two letters or digits, one of them at least a letter of a script whose letters
+ * join. The standard of international names (RFC 5892, appendix A) takes the first of these, and
+ * of the last only what changes how a letter is drawn; Persian writes it after a letter that
+ * joins to none as well. And U+200B between two letters of one script that writes no space
+ * between words, of which one of Burmese has up to eight marks. All are told by what is beside
+ * them, so one between letters of English, or a second one in a run, is none. What stands
+ * directly beside it is asked first, and the letter it belongs to only then: a text of joiners
+ * alone costs little.
  */
 const WORD_JOINER = new RegExp(
   [
@@ -84,14 +99,18 @@ const WORD_JOINER = new RegExp(
     `\\u200D(?:${VIRAMAS.map(
       ([script, virama]) => `(?=${virama})(?<=${letterOf(script)}${MARK}?\\u200D)`,
     ).join("|")})`,
-    `\\u200C(?=\\p{L})(?:${JOINING_SCRIPTS.map(
-      (script) => `(?=${letterOf(script)})(?<=${letterOf(script)}${MARK}{0,3}\\u200C)`,
+    `\\u200C(?=${LETTER_OR_DIGIT})(?:${[
+      `(?=${JOINING_LETTER})(?<=${LETTER_OR_DIGIT}${MARK}{0,3}\\u200C)`,
+      `(?<=${JOINING_LETTER}${MARK}{0,3}\\u200C)`,
+    ].join("|")})`,
+    `\\u200B(?=\\p{L})(?:${UNSPACED_SCRIPTS.map(
+      (script) => `(?=${letterOf(script)})(?<=${letterOf(script)}${MARK}{0,8}\\u200B)`,
     ).join("|")})`,
   ].join("|"),
   "uy",
 );
 
-/** Whether what stands at a place is a joiner a word is spelled with. */
+/** Whether what stands at a place is a joiner a word is spelled with, or a break between two words. */
 function joinsWord(value: string, at: number): boolean {
   WORD_JOINER.lastIndex = at;
   return WORD_JOINER.test(value);
@@ -177,8 +196,9 @@ interface Refused {
  * it. What is not shown and taken all the same: the fillers of Hangul; one soft hyphen, directly
  * after a character one sees; one variation selector, directly after a character it has a meaning
  * for; the tags of a region's flag; in words, a line of them or a text, a joiner where a language
- * is spelled with one (`joinsWord`); and in a text, line breaks, tabs, and the joiner between two
- * emoji. An address takes none of all these. Linear in the text.
+ * is spelled with one and a break where one writes no space (`joinsWord`); and in a text, line
+ * breaks, tabs, and the joiner between two emoji. An address takes none of all these. Linear in
+ * the text.
  */
 export function* refusedIn(value: string, kind: TextKind): Generator<Refused> {
   if (kind === "address") {
@@ -198,7 +218,7 @@ export function* refusedIn(value: string, kind: TextKind): Generator<Refused> {
       if (kind === "text") {
         continue;
       }
-    } else if (codePoint === JOINER || codePoint === NON_JOINER) {
+    } else if (codePoint === JOINER || codePoint === NON_JOINER || codePoint === WORD_BREAK) {
       if (kind !== "key" && joinsWord(value, at)) {
         continue;
       }
@@ -245,6 +265,8 @@ export interface TextProblem {
 }
 
 const GLYPHS = new Intl.Segmenter("en", { granularity: "grapheme" });
+/** What stands as a character of its own though nobody sees it: a break between words, a soft hyphen. */
+const TAKEN_ALONE = /^[\u200B\u00AD]$/;
 
 /**
  * The first character of a text the console does not take, and where it stands, or nothing for a
@@ -263,10 +285,11 @@ export function textProblem(value: string, kind: TextKind = "key"): TextProblem 
     line += 1;
     begins = end.index + end[0].length;
   }
-  let counted = 0;
   const upTo = value.slice(begins, at + (codePoint > 0xffff ? 2 : 1));
-  for (const _ of GLYPHS.segment(upTo)) {
-    counted += 1;
+  let counted = 0;
+  for (const { segment, index } of GLYPHS.segment(upTo)) {
+    // One that is taken and not shown, a break between two words say, is no character to a reader.
+    counted += TAKEN_ALONE.test(segment) && index + 1 < upTo.length ? 0 : 1;
   }
   return {
     codePoint: `U+${codePoint.toString(16).toUpperCase().padStart(4, "0")}`,
@@ -356,11 +379,11 @@ const SPACE = /^\p{Zs}$/u;
 
 /**
  * Whether a text holds a character that hides: one a reader does not see, a space between words
- * aside, of whatever width, a variation selector where it has a meaning and a joiner where a word
- * is spelled with one, by the rule every line of words is held to. For words shown to anyone under
- * the console's name, which an agent reads whole and a person as drawn, and stricter than what the
- * console takes in any other line (`hasForbiddenCodePoint`): a filler or a soft hyphen is refused
- * here too, and the tags of any flag.
+ * aside, of whatever width, a variation selector where it has a meaning, and a joiner or a break
+ * where words are written with one, by the rule every line of words is held to. For words shown to
+ * anyone under the console's name, which an agent reads whole and a person as drawn, and stricter
+ * than what the console takes in any other line (`hasForbiddenCodePoint`): a filler or a soft
+ * hyphen is refused here too, and the tags of any flag.
  */
 export function hasHiddenCharacter(value: string): boolean {
   for (const { 0: character, index: at } of value.matchAll(UNSEEN_ALL)) {
@@ -368,7 +391,7 @@ export function hasHiddenCharacter(value: string): boolean {
       SPACE.test(character) ||
       (SELECTOR.test(character)
         ? selects(value, at, character)
-        : /[\u200C\u200D]/.test(character) && joinsWord(value, at));
+        : /[\u200B-\u200D]/.test(character) && joinsWord(value, at));
     if (!shows) {
       return true;
     }
@@ -407,13 +430,13 @@ const CUT_KEYCAP = /(?<=[0-9#*])[\uFE0E\uFE0F]$/;
 
 /**
  * A text cut from one the console takes, without what the cut left open at its end: a flag's tags
- * without their end, a keycap's selector without the cap, and a joiner whose second picture or
- * letter went with what was cut off. One after a virama needs nothing behind it.
+ * without their end, a keycap's selector without the cap, and a joiner or a break whose second
+ * picture or letter went with what was cut off. One after a virama needs nothing behind it.
  */
 function closed(cut: string): string {
   const whole = cut.replace(CUT_FLAG, "").replace(CUT_KEYCAP, "");
   const last = whole.length - 1;
-  return /[\u200C\u200D]$/.test(whole) && !joinsWord(whole, last) ? whole.slice(0, -1) : whole;
+  return /[\u200B-\u200D]$/.test(whole) && !joinsWord(whole, last) ? whole.slice(0, -1) : whole;
 }
 
 /**

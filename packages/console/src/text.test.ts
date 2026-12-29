@@ -157,7 +157,7 @@ const PLAIN_PICTURES: readonly (readonly [what: string, picture: string])[] = [
   ["a letter of Mongolian with its form", "\u1820\u180B"],
 ];
 
-/** Words as they are spelled where a joiner is a part of them. Without it each is misspelled, or is another word. */
+/** Words as they are spelled where a joiner is a part of them, without which each is misspelled or another word; and words that nothing but a break parts. */
 const WORDS: readonly (readonly [what: string, word: string])[] = [
   ["Persian: I want", "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645"],
   ["Persian: works, after a letter that joins to none", "\u06A9\u0627\u0631\u200C\u0647\u0627"],
@@ -176,6 +176,18 @@ const WORDS: readonly (readonly [what: string, word: string])[] = [
   ["N'Ko: two letters kept apart", "\u07CB\u200C\u07CB"],
   ["Mongolian: two letters kept apart", "\u1820\u200C\u1820"],
   ["Adlam, whose letters are past the first plane", "\u{1E922}\u{1E944}\u200C\u{1E923}"],
+  ["letters of two scripts that join, kept apart", "\u0645\u200C\u0712"],
+  ["an English word with its Persian ending", "PDF\u200C\u0647\u0627"],
+  ["one whose last letter has a mark", "cafe\u0301\u200C\u0647\u0627"],
+  ["Persian: twenty years old", "\u06F2\u06F0\u200C\u0633\u0627\u0644\u0647"],
+  ["the same with the digits of English", "20\u200C\u0633\u0627\u0644\u0647"],
+  ["a Persian beginning before an English word", "\u063A\u06CC\u0631\u200CHTTPS"],
+  ["Thai: the Thai language", "\u0E20\u0E32\u0E29\u0E32\u200B\u0E44\u0E17\u0E22"],
+  ["Thai: here, after a vowel and a tone", "\u0E17\u0E35\u0E48\u200B\u0E19\u0E35\u0E48"],
+  ["Lao: the Lao language", "\u0E9E\u0EB2\u0EAA\u0EB2\u200B\u0EA5\u0EB2\u0EA7"],
+  ["Khmer: the Khmer language", "\u1797\u17B6\u179F\u17B6\u200B\u1781\u17D2\u1798\u17C2\u179A"],
+  ["Burmese: writing in Burmese", "\u1019\u103C\u1014\u103A\u1019\u102C\u200B\u1005\u102C"],
+  ["Burmese: a letter with five marks", "\u101C\u103B\u103E\u1031\u102C\u1037\u200B\u1015\u102B"],
 ];
 
 /** A sentence written in tags, which no font draws and an agent may read. */
@@ -248,6 +260,16 @@ const HIDDEN: readonly (readonly [what: string, text: string, codePoint: string,
   ["a joiner between a letter and a picture", "a\u200D\u{1F468}", "U+200D", 1],
   ["a joiner before a skin tone alone", "\u{1F468}\u200D\u{1F3FD}", "U+200D", 1],
   ["a space of no width", "ab\u200Bc", "U+200B", 3],
+  ["one between syllables of Hangul", "\uAC00\u200B\uAC01", "U+200B", 2],
+  ["one between letters of Persian", "\u0645\u200B\u0647", "U+200B", 2],
+  ["two in a run between words of Thai", "\u0E01\u200B\u200B\u0E02", "U+200B", 2],
+  ["one between a letter of Thai and one of English", "\u0E01\u200Ba", "U+200B", 2],
+  ["one between a letter of Thai and one of Lao", "\u0E01\u200B\u0E81", "U+200B", 2],
+  ["one between a letter of Thai and a digit", "\u0E01\u200B1", "U+200B", 2],
+  ["one between a digit and a letter of Thai", "\u0E51\u200B\u0E01", "U+200B", 2],
+  ["one at the end of a word of Thai", "\u0E01\u200B \u0E02", "U+200B", 2],
+  ["one at the beginning of a word of Thai", "a \u200B\u0E02", "U+200B", 3],
+  ["the second of two apart, after one that is taken", "\u0E01\u200B\u0E02\u200B", "U+200B", 3],
   ["a joiner of nothing", "ab\u200Cc", "U+200C", 2],
   ["joiners strewn through English", "This is f\u200Cin\u200De", "U+200C", 9],
   ["two in a run in a word of Persian", "\u0645\u06CC\u200C\u200C\u062E", "U+200C", 2],
@@ -255,9 +277,12 @@ const HIDDEN: readonly (readonly [what: string, text: string, codePoint: string,
   ["one on each side of a virama", "\u0DAF\u200D\u0DCA\u200D\u0DB0", "U+200D", 1],
   ["one at the end of a word of Persian", "\u0645\u06CC\u200C \u062E", "U+200C", 2],
   ["the other joiner between letters of Persian", "\u0645\u06CC\u200D\u062E", "U+200D", 2],
-  ["one between a letter of Persian and one of English", "\u0645\u200Ca", "U+200C", 1],
-  ["one between letters of two scripts that join", "\u0645\u200C\u0712", "U+200C", 1],
-  ["one between a digit and a letter of Persian", "\u06F1\u200C\u0647", "U+200C", 1],
+  ["one between a filler and a letter of Persian", "\u3164\u200C\u0647", "U+200C", 1],
+  ["one between a letter of Persian and a filler", "\u0647\u200C\u3164", "U+200C", 1],
+  ["one between a letter of English and one of Hindi", "a\u200C\u0915", "U+200C", 1],
+  ["one between an English word and a digit of Persian", "a\u200C\u06F1", "U+200C", 1],
+  ["one between two digits of Persian", "\u06F1\u200C\u06F2", "U+200C", 1],
+  ["the other joiner after a letter that ends an abbreviation", "\u0647\u200D.\u0634", "U+200D", 1],
   ["one after the virama of another script", "\u0915\u0DCA\u200D", "U+200D", 1],
   ["one before the virama of another script", "\u0915\u200D\u0DCA", "U+200D", 1],
   ["one after a virama on a letter of English", "a\u094D\u200D", "U+200D", 1],
@@ -269,10 +294,10 @@ const HIDDEN: readonly (readonly [what: string, text: string, codePoint: string,
   ["an override of direction", "ab\u202Ec", "U+202E", 3],
   ["a deprecated format character", "ab\u206Ac", "U+206A", 3],
   ["the separator of Mongolian vowels", "ab\u180Ec", "U+180E", 3],
-  ["a soft hyphen twice", "co\u00AD\u00ADop", "U+00AD", 4],
+  ["a soft hyphen twice", "co\u00AD\u00ADop", "U+00AD", 3],
   ["a soft hyphen after a space", "a \u00ADb", "U+00AD", 3],
   ["a soft hyphen after a filler", "a\u3164\u00AD", "U+00AD", 3],
-  ["bits in soft hyphens and fillers", "a\u00AD\u3164\u00AD", "U+00AD", 4],
+  ["bits in soft hyphens and fillers", "a\u00AD\u3164\u00AD", "U+00AD", 3],
   ["the joiner of graphemes", "a\u034Fb", "U+034F", 1],
   ["a vowel of Khmer that is not written", "\u1780\u17B4", "U+17B4", 1],
   ["an annotation", "ab\uFFF9c", "U+FFF9", 3],
@@ -315,8 +340,8 @@ describe("what a text may hold", () => {
         expect(textProblem(firstOf(`${one} on`, most), kind), String(most)).toBeUndefined();
       }
     }
-    expect(textProblem(one)?.codePoint).toMatch(/^U\+200[CD]$/);
-    expect(withoutForbiddenCodePoints(one)).toBe(one.replaceAll(/[\u200C\u200D]/g, ""));
+    expect(textProblem(one)?.codePoint).toMatch(/^U\+200[BCD]$/);
+    expect(withoutForbiddenCodePoints(one)).toBe(one.replaceAll(/[\u200B-\u200D]/g, ""));
   });
 
   it("knows the viramas of the scripts it names as Unicode does, and nothing else for one", () => {
@@ -433,6 +458,7 @@ describe("a text cleaned of what is not taken", () => {
       ...PICTURES.map(([, one]) => one),
       ...["\u0645", "\u06CC", "\u064E", "\u0712", "\u0915", "\u093C", "\u094D", "\u0DAF", "\u0DCA"],
       ...["\u200C", "\u200C", "\u200D", "\u034F", "\u{1E922}"],
+      ...["\u200B", "\u200B", "\u0E01", "\u0E35", "\u0E81", "\u1019", "\u103C"],
       ...WORDS.map(([, one]) => one),
     ];
     const below = numbers(1231);
@@ -458,7 +484,7 @@ describe("a text cleaned of what is not taken", () => {
         expect(textProblem(cut, kind), `${said} at ${most}`).toBeUndefined();
       }
     }
-  });
+  }, 60_000);
 
   it("takes time by its length and no more, of a megabyte made to be slow", () => {
     const each = [
@@ -476,17 +502,22 @@ describe("a text cleaned of what is not taken", () => {
       "\u200C",
       "\u0915\u094D\u200D",
       "\u06CC\u200C",
+      "\u0E01\u200B",
+      `\u1019${"\u103C".repeat(9)}\u200B`,
+      "\u103C",
     ];
     // Each alone, and a megabyte of them all.
-    const texts = [...each.map((one) => one.repeat(50_000)), each.join("").repeat(35_000)];
+    const texts = [...each.map((one) => one.repeat(50_000)), each.join("").repeat(24_000)];
     for (const text of texts) {
-      const began = performance.now();
+      const began = process.cpuUsage();
       const clean = withoutForbiddenCodePoints(text, "text");
       hasForbiddenCodePoint(clean, "text");
       textProblem(`${clean}\u200B`, "text");
       firstOf(clean, clean.length - 1);
-      // Seconds at the most, on a machine under load too; by the square of its length, minutes.
-      expect(performance.now() - began, JSON.stringify(text.slice(0, 12))).toBeLessThan(15_000);
+      // The processor's time, since the clock's is whatever else the machine does: a second or
+      // two at the most, and minutes by the square of the length.
+      const { user, system } = process.cpuUsage(began);
+      expect((user + system) / 1e6, JSON.stringify(text.slice(0, 12))).toBeLessThan(15);
     }
   }, 120_000);
 });

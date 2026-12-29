@@ -82,6 +82,8 @@ const WORDS = [
   // Persian for "I want" and the Sri of Sri Lanka, each spelled with a joiner.
   "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645",
   "\u0DC1\u0DCA\u200D\u0DBB\u0DD3",
+  // Two words of Thai, with the break they are typeset by.
+  "\u0E17\u0E35\u0E48\u200B\u0E19\u0E35\u0E48",
 ];
 
 /** Words with a character in them that hides, each with why. */
