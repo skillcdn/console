@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { answeredWithin, sslOf } from "../client.js";
+import { openClient } from "../client.js";
 import { lockHolder } from "../migrate.js";
 
 // One making or taking away of a workspace at a time in a deployment (ADR-0364, ADR-0370): every
@@ -56,18 +56,12 @@ export async function holdMakingLock(
   connectionString: string,
   options: { readonly ca?: string | undefined; readonly waitMs: number },
 ): Promise<MakingLock | MakingLockTaken> {
-  const { Client, ...bounds } = answeredWithin(STATEMENT_MS);
-  const client = new Client({
+  const client = await openClient({
     connectionString,
-    ssl: sslOf(options.ca),
-    application_name: "console-admin",
-    // An operator waits for it, and no request does.
-    connectionTimeoutMillis: 15_000,
-    ...bounds,
+    ca: options.ca,
+    applicationName: "console-admin",
+    statementMs: STATEMENT_MS,
   });
-  // A connection the server ends while it waits says so at the next statement, not as a fatal event.
-  client.on("error", () => {});
-  await client.connect();
   try {
     for (const [setting, value] of Object.entries(KEEPALIVES)) {
       await client.query("select set_config($1, $2, false)", [setting, value]);

@@ -2,8 +2,7 @@ import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { Client } from "pg";
-import { sslOf } from "../client.js";
+import { openClient } from "../client.js";
 import {
   type LockWait,
   latestMigration,
@@ -42,13 +41,13 @@ export async function migrateControlDatabase(
   connectionString: string,
   options: { readonly ca?: string | undefined; readonly lock?: LockWait | undefined } = {},
 ): Promise<{ latest: string }> {
-  const client = new Client({
+  const client = await openClient({
     connectionString,
-    ssl: sslOf(options.ca),
-    application_name: "console-migrate",
+    ca: options.ca,
+    applicationName: "console-migrate",
+    statementMs: 0,
     lock_timeout: MIGRATION_LOCK_WAIT_MS,
   });
-  await client.connect();
   try {
     await takeMigrationLock(client, { ...options.lock, key: CONTROL_MIGRATION_LOCK_KEY });
     await migrate(drizzle({ client }), {

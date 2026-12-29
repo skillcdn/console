@@ -9,6 +9,7 @@ import { Client, Pool } from "pg";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type Config, ConfigError, loadConfig } from "../config/config.js";
+import { AGENTS_CHANNEL } from "../db/queries/agent-runners.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
 import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
 import { gatewayOf } from "../testing/gateway.js";
@@ -155,6 +156,32 @@ describe("a unit of the api role whose connections die without a word", () => {
         }
       }),
   );
+});
+
+describe("a unit of the api role that is told to stop as its connections died", () => {
+  it("closes, its listener's connection among them", () =>
+    gatewayOf(acme.connectionString, async ({ connectionString, forget }) => {
+      const unit = await buildApiUnit(
+        loadConfig({ DATABASE_URL: connectionString, WORKSPACE_NAME: "Acme" }),
+        silent,
+      );
+      expect(await workspaceOf(unit)).toBe("Acme");
+      // It listens, and from then on nothing is under way on that connection.
+      await vi.waitFor(async () => {
+        const { rows } = await admin.query(
+          "select query from pg_stat_activity where datname = $1 and application_name = 'console-listener' and state = 'idle'",
+          [nameOf(acme)],
+        );
+        expect(rows).toEqual([{ query: `listen ${AGENTS_CHANNEL}` }]);
+      }, 20_000);
+      forget();
+      unit.drain();
+      const left = await Promise.race([
+        unit.close().then(() => "closed"),
+        sleep(45_000, "still open", { ref: false }),
+      ]);
+      expect(left).toBe("closed");
+    }));
 });
 
 describe("a unit of the api role that cannot be built", () => {

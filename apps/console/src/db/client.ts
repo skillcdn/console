@@ -1,5 +1,5 @@
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import { Client, Pool, type PoolClient } from "pg";
+import { Client, type ClientConfig, Pool, type PoolClient } from "pg";
 import * as schema from "./schema.js";
 
 export type Drizzle = NodePgDatabase<typeof schema>;
@@ -70,6 +70,11 @@ const GOODBYE_MS = 5_000;
 /** What the driver says of a question nothing answered in `query_timeout`: it gives the error no code. */
 const UNANSWERED = "Query read timeout";
 
+/** How long the server has to take a connection beside the pools: a start or an operator waits for it, seldom a request. */
+const CONNECT_MS = 15_000;
+/** What the driver says of a connection that was not made in `connectionTimeoutMillis`. */
+const UNTAKEN = "timeout expired";
+
 /** Whether a question failed because nothing answered it in time, and not by what the database said. */
 export const unanswered = (error: unknown): boolean =>
   error instanceof Error && error.message === UNANSWERED;
@@ -132,6 +137,50 @@ export function answeredWithin(statementMs: number): {
 
 /** How long the process waits for the answer to a question that is allowed `ms`, as the driver's `query_timeout`. */
 export const queryTimeoutOf = (ms: number): number => ms + ANSWER_GRACE_MS;
+
+/**
+ * Opens a connection of the console's own beside its pools, for what a pool's connection is not
+ * for: the migrations, a lock held while other work is done. It gives up connecting after a
+ * bound and says so, and is hung up on after its goodbye (`AnsweredClient`): neither waits for a
+ * server that says nothing. `statementMs` bounds its questions as {@link answeredWithin} does,
+ * and nothing does where it is 0: the system then asks after thirty seconds without a word
+ * whether the other side is there still, so that a migration does not wait on a connection
+ * that a gateway forgot.
+ */
+export async function openClient(
+  options: {
+    readonly connectionString: string;
+    readonly ca: string | undefined;
+    readonly applicationName: string;
+    readonly statementMs: number;
+  } & Pick<ClientConfig, "lock_timeout">,
+): Promise<Client> {
+  const { Client: Answered, ...bounds } = answeredWithin(options.statementMs);
+  const client = new Answered({
+    connectionString: options.connectionString,
+    ssl: sslOf(options.ca),
+    application_name: options.applicationName,
+    connectionTimeoutMillis: CONNECT_MS,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 30_000,
+    ...bounds,
+    ...(options.lock_timeout === undefined ? {} : { lock_timeout: options.lock_timeout }),
+  });
+  // A connection the server ends while nothing is asked says so at the next question, not as an
+  // event that nobody hears, which would end the process.
+  client.on("error", () => {});
+  try {
+    await client.connect();
+  } catch (error) {
+    if (error instanceof Error && error.message === UNTAKEN) {
+      throw new Error(`the database did not take a connection within ${CONNECT_MS / 1000} s`, {
+        cause: error,
+      });
+    }
+    throw error;
+  }
+  return client;
+}
 
 /**
  * For this directory only: the pool every handle of it is made over, the board's and the control

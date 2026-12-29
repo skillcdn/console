@@ -1,6 +1,5 @@
 import { type Name, type SQL, sql } from "drizzle-orm";
-import { Client } from "pg";
-import { sslOf } from "../client.js";
+import { openClient } from "../client.js";
 import { type ControlDatabase, controlDrizzleOf } from "./client.js";
 
 // What the control database's role reads and makes of the server it is on (ADR-0364): a role and
@@ -460,18 +459,13 @@ async function openPublicSchema(
 ): Promise<void> {
   const role = `"${named(name).value}"`;
   await made("the workspace's role could not be given its schema", async () => {
-    const session = new Client({
+    const session = await openClient({
       connectionString: at.url,
-      ssl: sslOf(at.ca),
-      application_name: "console-admin",
-      // An operator waits for it, and no request does.
-      connectionTimeoutMillis: 15_000,
-      statement_timeout: 15_000,
-      query_timeout: 20_000,
+      ca: at.ca,
+      applicationName: "console-admin",
+      statementMs: 15_000,
     });
-    session.on("error", () => {});
     try {
-      await session.connect();
       await session.query("set search_path to pg_catalog");
       await session.query(`grant usage, create on schema public to ${role}`);
       const { rows } = await session.query<{ held: boolean }>(

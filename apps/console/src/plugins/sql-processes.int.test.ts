@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import { setTimeout as sleep } from "node:timers/promises";
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
 import { pino } from "pino";
@@ -10,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDatabase, type Database, drizzleOf } from "../db/client.js";
 import { migrateDatabase } from "../db/migrate.js";
 import { DEV_DATABASE_URL } from "../db/testing.js";
+import { gatewayOf } from "../testing/gateway.js";
 import { MigrationsWaitRefusal, type PluginSqlOptions, PluginSqlService } from "./sql.js";
 
 // A plugin's role between the processes of one deployment (ADR-0148): the `api`, the `worker` and
@@ -46,7 +48,12 @@ function processOf(
   options: Partial<
     Pick<
       PluginSqlOptions,
-      "transactionMs" | "migrationMs" | "statementMs" | "idleSessionMs" | "sessionWaitsMs"
+      | "connectionString"
+      | "transactionMs"
+      | "migrationMs"
+      | "statementMs"
+      | "idleSessionMs"
+      | "sessionWaitsMs"
     >
   > = {},
 ): PluginSqlService {
@@ -524,6 +531,41 @@ insert into things values (1);
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  it("is given up past its time where its connections died without a word, the lock's among them", () =>
+    gatewayOf(url, async ({ connectionString, forget }) => {
+      const key = keyOf("mute");
+      const migrate = processOf({ migrationMs: 3_000, connectionString });
+      await migrate.provision(key);
+      const dir = await mkdtemp(join(tmpdir(), "console-migrations-"));
+      try {
+        await writeFile(
+          join(dir, "0001-slow.sql"),
+          "set local statement_timeout = 0;\nselect pg_sleep(120);\n",
+        );
+        const applying = migrate.applyMigrations(key, dir).then(
+          () => "applied",
+          (error: unknown) => error,
+        );
+        await expect
+          .poll(async () => {
+            const { rows } = await drizzleOf(console_).execute(
+              sql`select 1 from pg_stat_activity where usename = ${`plugin_${key}`} and state = 'active' and query like '%pg_sleep%'`,
+            );
+            return rows.length;
+          })
+          .toBe(1);
+        forget();
+        expect(
+          await Promise.race([applying, sleep(40_000, "still waiting", { ref: false })]),
+        ).toMatchObject({
+          code: "plugin.timeout",
+          message: "the migration 0001-slow.sql ran past its time",
+        });
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    }));
 
   it("is ended where it runs past the time a step of a plugin's life has, and lets the console's migration lock go", async () => {
     const key = keyOf("mig");

@@ -24,11 +24,12 @@ import {
   PluginRefusal,
 } from "@skillcdn/console/plugin";
 import { sql } from "drizzle-orm";
-import { Client, Pool, type PoolClient, type QueryConfig } from "pg";
+import { type Client, Pool, type PoolClient, type QueryConfig } from "pg";
 import {
   answeredWithin,
   type Database,
   drizzleOf,
+  openClient,
   queryTimeoutOf,
   SESSION_OPTIONS,
   sslOf,
@@ -66,6 +67,8 @@ const SESSIONS_TAKEN =
  * asks once and waits no more. Past it the lock may be another run's, and is waited for anew.
  */
 const LOCK_WAIT_KEPT_MS = 60_000;
+/** What is asked on the session of that lock is answered from memory, or not at all. */
+const LOCK_STATEMENT_MS = 10_000;
 const MIGRATION_NAME = /^\d{4}-[a-z0-9-]+\.sql$/;
 /** What a role may hold that a plugin's never does: the column that says so, and how it is taken. */
 const ROLE_POWERS = [
@@ -1102,10 +1105,11 @@ export class PluginSqlService {
     if (names.every((name) => before.has(name))) {
       return 0;
     }
-    const lock = new Client({
+    const lock = await openClient({
       connectionString: this.options.connectionString,
-      ssl: sslOf(this.options.ca),
-      application_name: "console-plugin-migrate",
+      ca: this.options.ca,
+      applicationName: "console-plugin-migrate",
+      statementMs: LOCK_STATEMENT_MS,
     });
     // The session may be ended at the database, by whoever keeps it or as it fails over. The
     // driver says so as an event, which ends the process where nobody hears it, and the lock is
@@ -1128,7 +1132,6 @@ export class PluginSqlService {
         );
       }
     };
-    await lock.connect();
     let applied = 0;
     try {
       // The console's own migration lock, never asked for in a statement that waits: an index a

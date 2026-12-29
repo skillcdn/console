@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createControlDatabase } from "../db/control/client.js";
 import { writeSchemaTarget } from "../db/control/meta.js";
 import {
+  CONTROL_CHANNEL,
   findWorkspaceRow,
   insertWorkspaceRow,
   markWorkspaceMade,
@@ -292,6 +293,14 @@ describe("the registry of workspaces", () => {
         // not again and again: the reading behind that one is of another connection, and is done
         // within milliseconds.
         const unread: boolean[] = [];
+        const listeners = async (): Promise<number> =>
+          (
+            await deployment.admin.query(
+              "select count(*)::int as n from pg_stat_activity where datname = $1 and state = 'idle' and query = $2",
+              [deployment.controlDatabase, `listen ${CONTROL_CHANNEL}`],
+            )
+          ).rows[0].n;
+        const before = await listeners();
         const control = createControlDatabase({ connectionString, statementTimeoutMs: 500 });
         const registry: WorkspaceRegistry = await openRegistry({
           control,
@@ -312,6 +321,11 @@ describe("the registry of workspaces", () => {
         try {
           await registry.refresh();
           expect(registry.status().reachable).toBe(true);
+          // The connection it listens on among them, once it listens: nothing is under way on that
+          // one from then on, and it says nothing of its end until it is asked.
+          await vi.waitFor(async () => expect(await listeners()).toBe(before + 1), {
+            timeout: 20_000,
+          });
           // Neither end is told: what the registry asks now is answered by nobody, and every
           // reading after it waits its turn behind that one.
           forget();

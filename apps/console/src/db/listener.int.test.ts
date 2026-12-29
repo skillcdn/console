@@ -1,4 +1,5 @@
 import process from "node:process";
+import { setTimeout as sleep } from "node:timers/promises";
 import { sql } from "drizzle-orm";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -101,6 +102,22 @@ describe("the listener of what other processes changed", () => {
       await vi.waitFor(() => expect([made(), open()]).toEqual([1, 0]), 5_000);
       expect(said).toEqual([]);
     }));
+
+  it("is over as well where it is closed after its connection died and nobody was told", () =>
+    gatewayOf(testDatabase.connectionString, ({ connectionString, forget }) =>
+      listening(
+        async (_said, listener) => {
+          // Nothing is under way on it, as nearly always, and it is not asked again before the end.
+          forget();
+          const left = await Promise.race([
+            listener.close().then(() => "closed"),
+            sleep(30_000, "still open", { ref: false }),
+          ]);
+          expect(left).toBe("closed");
+        },
+        { connectionString, askEveryMs: 3_600_000 },
+      ),
+    ));
 
   it("comes back as well where its connection was dropped without a word", () =>
     gatewayOf(testDatabase.connectionString, ({ connectionString, made, asked, forget }) =>

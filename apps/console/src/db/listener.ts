@@ -1,6 +1,6 @@
-import { Client } from "pg";
+import type { Client } from "pg";
 import type { Logger } from "../logger.js";
-import { sslOf } from "./client.js";
+import { answeredWithin, sslOf } from "./client.js";
 import { AGENTS_CHANNEL } from "./queries/agent-runners.js";
 import { EVENTS_CHANNEL } from "./queries/events.js";
 
@@ -119,6 +119,7 @@ export function startChannelListener(options: ChannelListenerOptions): EventList
   const firstDelay = options.reconnectDelayMs ?? 1000;
   const askEveryMs = options.askEveryMs ?? ASK_EVERY_MS;
   const answerWithinMs = options.answerWithinMs ?? ANSWER_WITHIN_MS;
+  const { Client: Answered } = answeredWithin(answerWithinMs);
   let client: Client | undefined;
   /** The connection that is being made, which does not listen yet. */
   let making: Client | undefined;
@@ -133,7 +134,9 @@ export function startChannelListener(options: ChannelListenerOptions): EventList
     if (closed) {
       return;
     }
-    const next = new Client({
+    // The pools' kind of connection, which is hung up on after a goodbye nobody answers: one that
+    // only listens may be dead for as long as it takes until it is asked, and nobody knows.
+    const next = new Answered({
       connectionString,
       ssl: sslOf(options.ca),
       application_name: options.applicationName,

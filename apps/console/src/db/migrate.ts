@@ -4,8 +4,8 @@ import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { Client } from "pg";
-import { type Database, drizzleOf, sslOf } from "./client.js";
+import type { Client } from "pg";
+import { type Database, drizzleOf, openClient } from "./client.js";
 import { buildIndexes, type IndexesBuilt } from "./indexes.js";
 
 // Generated SQL ships next to the compiled code: <app>/migrations beside <app>/dist, and the
@@ -102,13 +102,13 @@ export async function migrateDatabase(
   connectionString: string,
   options: { readonly ca?: string | undefined; readonly lock?: LockWait | undefined } = {},
 ): Promise<{ latest: string; indexes: IndexesBuilt }> {
-  const client = new Client({
+  const client = await openClient({
     connectionString,
-    ssl: sslOf(options.ca),
-    application_name: "console-migrate",
+    ca: options.ca,
+    applicationName: "console-migrate",
+    statementMs: 0,
     lock_timeout: MIGRATION_LOCK_WAIT_MS,
   });
-  await client.connect();
   let indexes: IndexesBuilt;
   try {
     await takeMigrationLock(client, options.lock);
