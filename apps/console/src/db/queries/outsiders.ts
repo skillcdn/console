@@ -116,7 +116,7 @@ export interface OutsiderErased {
    * The long texts this call passed over, by the month they stand in: nobody could say whether
    * one names the writer past the beginning the database keeps, since the store does not hand
    * it out, holds other bytes or none; or one that names them stands still, since the store did
-   * not let its bytes go. Each stays as it was, for the removal to be asked again.
+   * not let its bytes go. Each stands unsealed, for the removal to be asked again.
    */
   readonly textsLeft: readonly { readonly month: string; readonly texts: number }[];
   /** Whether something is left to read: the next call goes on from `cursor`. */
@@ -457,7 +457,10 @@ export async function eraseOutsider(
   };
   /** The long texts passed over, by month. */
   const left = new Map<string, number>();
-  /** Counts an event's long text as passed over, unless the event was sealed meanwhile, its bytes with it. */
+  /**
+   * Counts an event's long text as passed over, unless the event was sealed meanwhile, its bytes
+   * with it: a seal takes the bytes before it stands, so one under way is waited for.
+   */
   const leave = async (events: TranscriptTables["events"], event: Found): Promise<void> => {
     const [still] = await db
       .select({ n: events.n })
@@ -470,7 +473,8 @@ export async function eraseOutsider(
           isNull(events.sealedAt),
         ),
       )
-      .limit(1);
+      .limit(1)
+      .for("update");
     if (still !== undefined) {
       left.set(event.month, (left.get(event.month) ?? 0) + 1);
     }
@@ -506,14 +510,15 @@ export async function eraseOutsider(
       return;
     }
     try {
-      await sealIn(database, blobs, tables, {
+      const sealed = await sealIn(database, blobs, tables, {
         session,
         n: event.n,
         by,
         reason: REMOVED_REASON,
         now: input.now,
       });
-      done.events += 1;
+      // One another removal sealed meanwhile is that one's to count.
+      done.events += sealed ? 1 : 0;
     } catch (error) {
       // The bytes go with the seal or neither does: what the store does not let go stands. An
       // event that went meanwhile is none to seal.

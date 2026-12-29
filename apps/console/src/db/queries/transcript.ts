@@ -1191,14 +1191,14 @@ export async function sealEvent(
  * where nothing else of the month names the same bytes. Its number, its kind and its time stay,
  * and its session notes that it was sealed (ADR-0103). The bytes go with the seal: a store that
  * refuses to let them go leaves the event as it was, unsealed, for the seal to be asked again.
- * An event sealed already stays as it was sealed.
+ * An event sealed already stays as it was sealed. Answers whether this sealed it.
  */
 export async function sealIn(
   database: Database,
   blobs: BlobStore,
   tables: TranscriptTables,
   input: Seal,
-): Promise<void> {
+): Promise<boolean> {
   const { session, n, by, reason, now } = input;
   const { events, files } = tables;
   const one = and(
@@ -1207,7 +1207,7 @@ export async function sealIn(
     eq(events.n, n),
   );
   const shelf = { transcript: session.month };
-  await drizzleOf(database).transaction(async (tx) => {
+  return drizzleOf(database).transaction(async (tx) => {
     // The session first, as an append takes it: its row says which of its events were sealed.
     await tx
       .select({ id: transcriptSessions.id })
@@ -1223,7 +1223,7 @@ export async function sealIn(
       throw new TranscriptError("transcript.event_not_found");
     }
     if (row.sealedAt !== null) {
-      return;
+      return false;
     }
     await tx
       .update(events)
@@ -1279,5 +1279,6 @@ export async function sealIn(
           .where(and(eq(tables.blobs.month, session.month), eq(tables.blobs.sha256, sha256)));
       }
     }
+    return true;
   });
 }

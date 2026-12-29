@@ -717,6 +717,94 @@ describe("the months of a transcript (ADR-0357)", () => {
     expect(leftOf(went)).toEqual({});
   });
 
+  /**
+   * The same bucket, that takes its time to answer that an object is gone, and is out of reach
+   * where `away` says so: what a second removal finds meanwhile is half done.
+   */
+  const slowly = async (ms: number, away: () => boolean = () => false) => {
+    const { blobs, objects } = await inBucket();
+    const looked = (): void => {
+      if (away()) {
+        throw new BlobStoreError("unavailable", "the bucket could not be reached");
+      }
+    };
+    const slow: BlobStore = {
+      ...blobs,
+      get: async (sha256, shelf) => {
+        looked();
+        return blobs.get(sha256, shelf);
+      },
+      remove: async (sha256, shelf) => {
+        looked();
+        await blobs.remove(sha256, shelf);
+        await new Promise((done) => setTimeout(done, ms));
+      },
+    };
+    return { slow, objects };
+  };
+  /** Asks until nothing is left to read, a call that the store ended once more from where it stood. */
+  const askedOn = async (
+    bounds: { readonly page?: number; readonly callMs?: number },
+    blobs: BlobStore,
+  ): Promise<{ readonly went: OutsiderErased[]; readonly ended: number }> => {
+    const went: OutsiderErased[] = [];
+    let cursor: string | undefined;
+    let ended = 0;
+    do {
+      try {
+        const answer = await erase(bounds, cursor, undefined, blobs);
+        if ("refused" in answer) {
+          throw new Error(`refused: ${answer.refused}`);
+        }
+        went.push(answer);
+        cursor = answer.cursor;
+      } catch (error) {
+        if (!(error instanceof BlobStoreError)) {
+          throw error;
+        }
+        ended += 1;
+      }
+      expect(went.length + ended, "it goes on for ever").toBeLessThan(400);
+    } while (went.at(-1)?.more !== false);
+    return { went, ended };
+  };
+
+  it.each([
+    ["in one call each", {}],
+    ["a page a call", LEAST],
+  ])(
+    "are removed from once by two removals side by side, %s: no event is counted twice, and none as passed over",
+    async (_, bounds) => {
+      const { slow, objects } = await slowly(60);
+      const both = await Promise.all([askedOn(bounds, slow), askedOn(bounds, slow)]);
+      const answers = both.flatMap((one) => one.went);
+      expect(sumOf(answers)).toEqual({ words: 2, counts: 0, signals: 6, events: 12 });
+      expect(leftOf(answers)).toEqual({});
+      expect([await sealedIn(PAST), await sealedIn(now)]).toEqual([4, 8]);
+      // Of the bytes, another writer's alone are left, a month each.
+      expect(objects.size).toBe(2);
+    },
+  );
+
+  it("are removed by two removals side by side where the store is out of reach now and then", async () => {
+    let looks = 0;
+    let steady = false;
+    const { slow, objects } = await slowly(20, () => {
+      looks += 1;
+      return !steady && looks % 3 === 0;
+    });
+    const both = await Promise.all([askedOn(LEAST, slow), askedOn(LEAST, slow)]);
+    expect(both.reduce((sum, one) => sum + one.ended, 0)).toBeGreaterThan(0);
+    // What a call did that the store ended is in no answer, and what is answered is done.
+    const answers = both.flatMap((one) => one.went);
+    expect(sumOf(answers).events).toBeLessThanOrEqual(12);
+    expect(leftOf(answers)).toEqual({});
+    expect([await sealedIn(PAST), await sealedIn(now)]).toEqual([4, 8]);
+    expect(objects.size).toBe(2);
+    steady = true;
+    expect(await eraseAll({}, undefined, undefined, slow)).toEqual([ALL_READ]);
+  });
+
   it("are looked at for the asker's own record too, wherever they stand", async () => {
     const { id } = account("mira");
     await raw(`delete from agent_signals where person_id = '${id}'`);

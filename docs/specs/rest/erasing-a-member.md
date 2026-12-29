@@ -114,13 +114,14 @@ The id is in the body and in no path, and the console logs counts alone.
 **It goes in parts.**
 No index serves the search for an id in a text, so every wake and every event of a transcript is read once, a page of a thousand a statement, and a call goes on for about five seconds.
 It answers what it removed itself, `more` where something is left to read, and with it the `cursor` that the next call is sent with the same `source` and `writer`; `more` is false once it went through everything.
+Two removals of one writer side by side count each wake and each event once between them.
 The first calls look at whatever would refuse it, and touch nothing; then the accounts' words and the runners' rows go, in one short change that searches for nothing, and after them the wakes and the events.
 A removal that was broken off is asked for again without a `cursor`: what went is gone, and the rest is found.
 That nothing is left is said by a whole pass whose counts are all zero and that passed over no text, and by nothing less.
 
 **A long text that cannot be read is passed over, and counted.**
 The store refuses that one object, as one in an archive class or under a key that is off, it holds other bytes under the hash, or nobody has the bytes any more: the event stays as it was, and the call goes on.
-So does an event that names the writer whose text or picture the store does not let go.
+An event that names the writer, whose text or one of whose pictures the store does not let go, stands unsealed too, though what the store did let go of it is gone.
 `textsLeft` is `[{ "month", "texts" }, ...]`, how many of each month the call passed over: whoever sends the calls adds them up, as the command does, which never says then that everything was read.
 What to do is the operator's: bring that month's objects back, and send the same removal again from the beginning ([deploy/README.md](../../../deploy/README.md)).
 A store that is away or answers an error of its own ends the call (`file.store_unavailable`, 503), and the same call sent again goes on from there.
