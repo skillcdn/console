@@ -1346,6 +1346,9 @@ export class PluginBoard {
   /**
    * The administrator who enabled the plugin: who owns what the console's own calls make on the
    * board, and whose view of every project `projects:read:all` opens; never whom a call is for.
+   * They may be out by now, or erased (ADR-0352): the plugin is the workspace's until an
+   * administrator turns it off, and sees what it was given, though the row that is left of
+   * somebody erased administers nothing.
    */
   private async enabler(context: BoardContext, workspace: WorkspaceRecord): Promise<PersonRecord> {
     const id = context.install.enabledBy;
@@ -1354,7 +1357,7 @@ export class PluginBoard {
     if (person === undefined) {
       throw forbidden("the plugin was not enabled by a person it could act as on the board");
     }
-    return person;
+    return person.erased === true ? { ...person, role: "admin" } : person;
   }
 
   /** Who a change is attributed to: the person, with the agent they act through, and always the plugin. */
@@ -1373,6 +1376,7 @@ export class PluginBoard {
       ...(agent === undefined ? {} : { agent }),
       plugin: context.key,
       ...(via === undefined ? {} : { via }),
+      ...(actsAsPerson(context.caller) ? {} : { itself: true as const }),
     };
   }
 }

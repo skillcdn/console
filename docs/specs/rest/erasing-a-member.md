@@ -32,6 +32,7 @@ Nobody finds an erased member by a name, so the `id` is what a later asking name
 
 A request of the member that was under way when they were erased is refused by what would have written it, as their next request is: `auth.required` (401) once they are erased, `auth.deactivated` (403) once they are taken out.
 Nothing is written for an erased member after `person.erased`: no row kept for them, no event of theirs, and no message of the console's that calls them by name.
+What a plugin does of its own accord, in a job, a hook or as itself to another plugin, goes on whoever enabled it is out or erased, and is recorded under that administrator's id as before ([The board](../plugins/board.md)).
 What a request of somebody else's had read of them before and writes after is looked for once more an hour later, by their id.
 
 Erase nobody while a new version is being rolled out: a process of 0.8 beside one of 0.9 may write a line that says a login and no id, which nothing finds afterwards.

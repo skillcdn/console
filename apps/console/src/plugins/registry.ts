@@ -3693,6 +3693,7 @@ export class Plugins {
       id: actorId,
       ...(caller.kind === "person" && caller.agent !== null ? { agent: caller.agent } : {}),
       plugin: entry.key,
+      ...(caller.kind === "person" ? {} : { itself: true as const }),
     };
   }
 

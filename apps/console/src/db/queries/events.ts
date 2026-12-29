@@ -35,6 +35,12 @@ export interface Actor {
   readonly plugin?: string | undefined;
   /** The plugin that acted for the person (ADR-0072), by key, when one did: the event says they acted through it. */
   readonly via?: string | undefined;
+  /**
+   * Said where the plugin acts of its own accord, in a job, a hook or as itself to another, and
+   * for nobody: `id` is then the administrator who enabled it, under whom the act is recorded
+   * and who does nothing by it, so nobody asks whether they are in (ADR-0352).
+   */
+  readonly itself?: true | undefined;
 }
 
 /** Where a change on the board belongs: the workspace, and the project within it. */
@@ -148,7 +154,8 @@ async function refuseInArchived(
  * the end of the transaction, so that no reader by number passes over it. A change in a project
  * that is archived is refused here, before the order is held (ADR-0193). So is one by a member
  * who is out, by whom nothing happens any more (ADR-0352): whoever sent a request was decided
- * before its body was read, and every change of the board comes through here.
+ * before its body was read, and every change of the board comes through here. What a plugin does
+ * of its own accord goes on whoever enabled it is out or not, since they do nothing by it.
  */
 export async function recordEvent(
   tx: Transaction,
@@ -170,7 +177,7 @@ export async function recordEvent(
     readonly now: Date;
   },
 ): Promise<number> {
-  if (event.actor !== undefined) {
+  if (event.actor !== undefined && event.actor.itself !== true) {
     await stillIn(tx, event.actor.id);
   }
   await refuseInArchived(tx, event);
