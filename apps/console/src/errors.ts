@@ -31,17 +31,21 @@ export class ProjectArchivedError extends DomainError {
  * A write for a member who is out (ADR-0352): let go, or erased. Thrown by a writer that asks
  * again in its own transaction, since whoever asked was decided before their body was read and
  * may have been let go and erased since. Every edge answers it as it answers the next request
- * of the same caller: `auth.deactivated` for one let go, `auth.required` for one erased, whose
- * token is gone.
+ * of the same caller. Where the member is the caller: `auth.deactivated` for one let go,
+ * `auth.required` for one erased, whose token is gone. Where it is the agent account the caller
+ * wrote to, there is no such account any more.
  */
 export class MemberOutError extends DomainError {
   readonly erased: boolean;
+  /** Whose write it was, or to whom. */
+  readonly personId: string;
 
-  constructor(how: "deactivated" | "erased") {
+  constructor(how: "deactivated" | "erased", personId: string) {
     super(
       how === "erased" ? "auth.required" : "auth.deactivated",
       how === "erased" ? "the member was erased" : "the member is deactivated",
     );
     this.erased = how === "erased";
+    this.personId = personId;
   }
 }

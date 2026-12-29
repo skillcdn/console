@@ -250,7 +250,7 @@ export async function lockStore(tx: Transaction, accountId: string): Promise<voi
     .where(eq(people.id, accountId))
     .for("update");
   if (row === undefined || row.erasedAt !== null) {
-    throw new MemberOutError("erased");
+    throw new MemberOutError("erased", accountId);
   }
 }
 

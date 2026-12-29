@@ -814,10 +814,10 @@ export async function stillIn(tx: Transaction, personId: string): Promise<void> 
     .where(eq(people.id, personId))
     .for("key share");
   if (row === undefined || row.erasedAt !== null) {
-    throw new MemberOutError("erased");
+    throw new MemberOutError("erased", personId);
   }
   if (row.status !== "active") {
-    throw new MemberOutError("deactivated");
+    throw new MemberOutError("deactivated", personId);
   }
 }
 
@@ -828,7 +828,7 @@ export async function stillIn(tx: Transaction, personId: string): Promise<void> 
  */
 export async function notErased(tx: Transaction, personId: string): Promise<void> {
   if (await isErased(tx, personId)) {
-    throw new MemberOutError("erased");
+    throw new MemberOutError("erased", personId);
   }
 }
 
@@ -850,10 +850,10 @@ export async function refuseOut(database: Database, personId: string): Promise<v
     .where(eq(people.id, personId))
     .limit(1);
   if (row === undefined || row.erasedAt !== null) {
-    throw new MemberOutError("erased");
+    throw new MemberOutError("erased", personId);
   }
   if (row.status !== "active") {
-    throw new MemberOutError("deactivated");
+    throw new MemberOutError("deactivated", personId);
   }
 }
 

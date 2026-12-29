@@ -13,6 +13,8 @@ export interface AppEnv {
     clientAddress: string | undefined;
     /** Where the client is, as a trusted proxy names it (ADR-0241); nothing when none did. */
     clientPlace: ClientPlace | undefined;
+    /** Whom the request was let in as, by id: what a refusal of a writer's is told apart by (ADR-0352). */
+    askedBy: string | undefined;
     /**
      * Why whoever the request names is refused: the person of the token presented is out
      * (ADR-0044), or the page asking is shown to another than who is signed in (ADR-0334).

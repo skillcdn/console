@@ -192,6 +192,7 @@ export function createAccess(auth: AppAuth | undefined): Access {
           c.set("refusal", refusalOf(found.person));
           return undefined;
         }
+        c.set("askedBy", found.person.id);
         return "token" in found
           ? {
               person: found.person,
@@ -222,6 +223,7 @@ export function createAccess(auth: AppAuth | undefined): Access {
         c.set("refusal", ANOTHER_PERSON);
         return undefined;
       }
+      c.set("askedBy", person.id);
       return { person, token: undefined, by: { kind: "session", id: session.id } };
     },
     async standing(held) {

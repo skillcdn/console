@@ -1,12 +1,12 @@
-import { REST_ROUTES, restErrorSchema, restPersonSchema } from "@skillcdn/console/api";
+import { agentPath, REST_ROUTES, restErrorSchema, restPersonSchema } from "@skillcdn/console/api";
 import { asc, eq, sql } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { ensureWorkspace } from "./db/queries/workspaces.js";
-import { comments, events, people, tasks } from "./db/schema.js";
+import { agentSignals, comments, events, people, tasks } from "./db/schema.js";
 import { MemberOutError } from "./errors.js";
 import { PluginBoard } from "./plugins/board.js";
-import { type As, apiOf, boardOf, fromPages } from "./testing/api.js";
+import { type As, apiOf, bearer, boardOf, fromPages } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 import { heldRequest } from "./testing/held-request.js";
 import { CONSOLE, callersOf } from "./testing/plugin-callers.js";
@@ -22,7 +22,7 @@ const h = boardOf(process.env.TEST_DATABASE_URL, {
   admins: ["alice", "carol", "dana", "eli"],
   listed: ["alice", "bob", "carol", "dana", "eli", "acme-mira"],
 });
-const { get, send, idOf } = apiOf(h);
+const { get, send, idOf, commandOf, makeAgent } = apiOf(h);
 const db = () => drizzleOf(h.database);
 const SETTINGS = `${REST_ROUTES.notifications}/settings`;
 
@@ -123,6 +123,33 @@ describe("what a member keeps of their own", () => {
       for (const one of second) {
         expect(await answerOf(one)).toEqual([401, "auth.required"]);
       }
+    },
+    LONG,
+  );
+});
+
+describe("whoever writes to an account that was erased meanwhile", () => {
+  it(
+    "is told that there is no such account, and stays signed in; the account itself is not",
+    async () => {
+      const miraId = await makeAgent(alice, { login: "acme-mira", handle: "mira", name: "Mira" });
+      const mira = bearer(await commandOf(await h.signIn("acme-mira")));
+      const theirs = [
+        held(alice, "POST", agentPath("mira", "signals"), { kind: "tell", text: "Are you there?" }),
+        held(alice, "PUT", agentPath("mira", "secrets", "api.key"), { value: "nobody reads it" }),
+      ];
+      const own = held(mira, "PATCH", REST_ROUTES.me, { language: "ko" });
+      await Promise.all([...theirs, own].map((one) => one.letIn));
+      await letGo(miraId);
+      await erase(miraId);
+      for (const one of theirs) {
+        expect(await answerOf(one)).toEqual([404, "agent.not_found"]);
+      }
+      expect(await answerOf(own)).toEqual([401, "auth.required"]);
+      expect((await get(alice, REST_ROUTES.people)).status).toBe(200);
+      expect(
+        await db().select().from(agentSignals).where(eq(agentSignals.personId, miraId)),
+      ).toEqual([]);
     },
     LONG,
   );

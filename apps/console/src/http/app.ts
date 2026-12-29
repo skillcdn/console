@@ -283,7 +283,12 @@ export function createApp(dependencies: AppDependencies): Hono<AppEnv> {
     }
     // A writer that asked again in its own transaction and found its member out (ADR-0352): the
     // caller was let go, or erased, after they were decided. Answered as their next request is.
+    // Of an account the caller wrote to, that request finds none; the caller is in, and stays so.
     if (error instanceof MemberOutError) {
+      const askedBy = c.get("askedBy");
+      if (error.erased && askedBy !== undefined && askedBy !== error.personId) {
+        return c.json(errorBody("agent.not_found", "The agent account was not found."), 404);
+      }
       return error.erased
         ? c.json(errorBody("auth.required", "Sign in to continue."), 401)
         : c.json(
