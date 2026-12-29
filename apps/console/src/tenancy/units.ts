@@ -25,6 +25,11 @@ import { neighboursOf, unservedAt, unservedOver } from "./unserved.js";
 // in use as well until it has stood a while, since a page whose stream ends opens it again. A
 // request whose connection stands still for a while is in use no longer: whoever asks for an answer
 // and does not read it would else keep the place for as long as they like.
+//
+// A workspace whose streams were cut for another is back at once, and stays. For a while it lets
+// the others go first and takes no place that was used within the last minute: agents that call
+// now and then, with no page open, pass a few places on among themselves between two calls, and
+// would lose them all to the pages that come back.
 
 /** How much of pictures from elsewhere a unit keeps in memory, and how much of previews, one of many in its process. */
 const UNIT_PICTURE_CACHE_BYTES = 8 * 1024 * 1024;
@@ -38,6 +43,8 @@ const NOTE_EVERY_MS = 60_000;
 const PLACE_WAITED_MS = 5_000;
 /** How long a unit stands before it may be closed for another workspace while streams alone hold it. */
 const STREAMS_STAND_MS = 60_000;
+/** How long a workspace whose streams were cut for another lets the others go first. */
+const CUT_GIVES_WAY_MS = 3 * 60_000;
 /** How lately used a unit is whose closing for another says that the process keeps too few. */
 const LATELY_MS = 60_000;
 /** How often at most it is said that more workspaces are in use at once than the process keeps. */
@@ -214,6 +221,8 @@ const served = (row: WorkspaceRow): boolean => row.state === "active" || row.sta
 
 /** A unit's place among as many as the process keeps: asked for, held, and given back at its end. */
 interface Place {
+  /** The workspace it is for, by its id. */
+  readonly workspace: string;
   state: "asked" | "held" | "over";
   /** Ends the wait for it: with the place, or with why there is none. Nothing where none waits. */
   turn: ((none?: UnservedReason) => void) | undefined;
@@ -258,6 +267,8 @@ export function createUnits(options: UnitsOptions): Units {
   let open = 0;
   /** The places waited for, the one asked for first at the head. */
   const line: Place[] = [];
+  /** The workspaces whose unit was closed for another while streams held it, and when. */
+  const cut = new Map<string, number>();
   /** The units taken out of the map and not yet closed. */
   const closing = new Set<Promise<void>>();
   /** The workspaces that could not be built, why, and until when that is believed; kept until one is. */
@@ -428,15 +439,23 @@ export function createUnits(options: UnitsOptions): Units {
     }
   };
 
-  /** The unit to close for another workspace: the longest unused of those nobody uses, or of those that streams alone have held for a while. */
-  const toClose = (at: number): Entry | undefined => {
+  /** Whether whoever waits for this place lets the others go first: its streams were cut lately. */
+  const givesWay = (place: Place, at: number): boolean =>
+    at - (cut.get(place.workspace) ?? Number.NEGATIVE_INFINITY) < CUT_GIVES_WAY_MS;
+
+  /**
+   * The unit to close for another workspace: the longest unused of those nobody uses, or of those
+   * that streams alone have held for a while. One used lately is none for whoever gives way.
+   */
+  const toClose = (at: number, forOneThatGivesWay: boolean): Entry | undefined => {
     let out: Entry | undefined;
     for (const entry of entries.values()) {
       const held = entry.streams > 0;
       if (
         entry.unit === undefined ||
         entry.uses > 0 ||
-        (held && at - entry.builtAt < STREAMS_STAND_MS)
+        (held && at - entry.builtAt < STREAMS_STAND_MS) ||
+        (!held && forOneThatGivesWay && at - entry.lastUsed < LATELY_MS)
       ) {
         continue;
       }
@@ -453,13 +472,14 @@ export function createUnits(options: UnitsOptions): Units {
   };
 
   /**
-   * Hands the places that are free to those that wait, in the order they came, and has a unit
-   * closed for each that waits still, where one may be. Run whenever one of these may have
-   * changed: a place asked for or given back, a request that ended.
+   * Hands the places that are free to those that wait, in the order they came, those that give
+   * way last, and has a unit closed for each that waits still, where one may be. Run whenever one
+   * of these may have changed: a place asked for or given back, a request that ended.
    */
   const settle = (): void => {
+    const at = now();
     while (open < awakeAtMost && line.length > 0) {
-      line[0]?.turn?.();
+      (line.find((place) => !givesWay(place, at)) ?? line[0])?.turn?.();
     }
     if (line.length === 0) {
       return;
@@ -468,15 +488,18 @@ export function createUnits(options: UnitsOptions): Units {
     for (const entry of entries.values()) {
       staying += entry.place.state === "held" ? 1 : 0;
     }
+    const first = line.filter((place) => !givesWay(place, at)).length;
     // Those on their way out make room already.
-    for (let short = line.length - (open - staying); short > 0; short -= 1) {
-      const at = now();
-      const out = toClose(at);
+    for (let nth = open - staying; nth < line.length; nth += 1) {
+      const out = toClose(at, nth >= first);
       if (out === undefined || at - out.lastUsed < LATELY_MS) {
         sayCrowded(at);
       }
       if (out === undefined) {
         return;
+      }
+      if (out.streams > 0) {
+        cut.set(out.row.id, at);
       }
       void retire(out, "room");
     }
@@ -526,7 +549,7 @@ export function createUnits(options: UnitsOptions): Units {
   };
 
   const begin = (row: WorkspaceRow): Entry => {
-    const place: Place = { state: "asked", turn: undefined };
+    const place: Place = { workspace: row.id, state: "asked", turn: undefined };
     // A place that is free is taken at once, not a turn of the loop later: whoever is told that
     // the workspace changed, or that the process ends, then finds a unit being built, and closes it.
     const held =
@@ -605,6 +628,11 @@ export function createUnits(options: UnitsOptions): Units {
     for (const [id, last] of noted) {
       if (at - last >= NOTE_EVERY_MS) {
         noted.delete(id);
+      }
+    }
+    for (const [id, last] of cut) {
+      if (at - last >= CUT_GIVES_WAY_MS) {
+        cut.delete(id);
       }
     }
     await Promise.all(ends);

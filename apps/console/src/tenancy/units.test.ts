@@ -772,6 +772,157 @@ describe("a workspace's unit", () => {
   });
 });
 
+describe("a workspace whose streams were cut for another", () => {
+  it("lets the others go first for three minutes, and takes no place used within the last one", async () => {
+    const { units, builds, pass } = unitsOf({
+      config: configOf({ WORKSPACES_AWAKE_AT_MOST: "1" }),
+      placeWaitedMs: 300,
+    });
+    const [acme, globex, initech] = [rowOf("acme"), rowOf("globex"), rowOf("initech")];
+    const visit = async (row: WorkspaceRow): Promise<void> => (await units.enter(row)).leave();
+    const page = await units.enter(acme);
+    page.streams();
+    pass(60_000);
+    const other = visit(globex);
+    await did(builds[0], ["drain"]);
+    page.leave();
+    await other;
+    // Back at once, it finds the place used a moment ago; one that was not cut is given it.
+    expect((await unserved(units.enter(acme))).reason).toBe("crowded");
+    await visit(initech);
+    // Both wait: the one that was not cut is first, though it came last.
+    const held = await units.enter(initech);
+    const back = unserved(units.enter(acme));
+    const after = visit(globex);
+    held.leave();
+    await after;
+    expect((await back).reason).toBe("crowded");
+    // A place nobody used for a minute is anybody's.
+    pass(60_000);
+    await visit(acme);
+    // And past its three minutes it takes its turn as any does.
+    await visit(globex);
+    expect((await unserved(units.enter(acme))).reason).toBe("crowded");
+    pass(119_999);
+    await visit(globex);
+    expect((await unserved(units.enter(acme))).reason).toBe("crowded");
+    pass(1);
+    await visit(acme);
+    await units.close();
+  });
+
+  /**
+   * Ten minutes of a process of ten places: the share of the time each page had its stream open,
+   * and of each agent, that asks something short every so often with no page open, how many of
+   * its calls were answered and the longest it was without an answer.
+   */
+  async function tenMinutes(pages: number, agents: number, everyMs: number) {
+    vi.useFakeTimers({ now: 1_000_000_000 });
+    try {
+      const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+      /** What lets the streams of each unit go. */
+      const streams = new Map<ApiUnit, Set<() => void>>();
+      const units = createUnits({
+        config: configOf({ WORKSPACES_AWAKE_AT_MOST: "10" }),
+        logger: pino({ level: "silent" }),
+        build: async () => {
+          await sleep(200);
+          const open = new Set<() => void>();
+          const unit: ApiUnit = {
+            fetch: () => new Response(""),
+            signIn: [],
+            drain: () => {
+              for (const end of open) {
+                end();
+              }
+            },
+            issueSignInTicket: async () => undefined,
+            close: () => sleep(50),
+          };
+          streams.set(unit, open);
+          return unit;
+        },
+      });
+      const end = Date.now() + 600_000;
+      const page = async (row: WorkspaceRow): Promise<number> => {
+        let opened = 0;
+        while (Date.now() < end) {
+          try {
+            const entered = await units.enter(row);
+            entered.streams();
+            const from = Date.now();
+            await new Promise<void>((resolve) => {
+              streams.get(entered.unit)?.add(resolve);
+              setTimeout(resolve, end - from);
+            });
+            opened += Date.now() - from;
+            entered.leave();
+            await sleep(1_000);
+          } catch (error) {
+            await sleep((error as WorkspaceUnserved).retryAfterSeconds * 1_000);
+          }
+        }
+        return opened / 600_000;
+      };
+      const agent = async (row: WorkspaceRow) => {
+        let [answered, refused, longestMs, last] = [0, 0, 0, Date.now()];
+        while (Date.now() < end) {
+          const began = Date.now();
+          try {
+            const entered = await units.enter(row);
+            await sleep(50);
+            entered.leave();
+            answered += 1;
+            longestMs = Math.max(longestMs, Date.now() - last);
+            last = Date.now();
+          } catch {
+            refused += 1;
+          }
+          await sleep(Math.max(0, everyMs - (Date.now() - began)));
+        }
+        return { answered: answered / (answered + refused), longestMs };
+      };
+      const all = Promise.all([
+        Promise.all(
+          Array.from({ length: pages }, async (_, nth) => {
+            await sleep(100 * nth);
+            return page(rowOf(`page-${nth}`));
+          }),
+        ),
+        Promise.all(
+          Array.from({ length: agents }, async (_, nth) => {
+            await sleep(30_000 + 137 * nth);
+            return agent(rowOf(`agents-${nth}`));
+          }),
+        ),
+      ]);
+      await vi.advanceTimersByTimeAsync(660_000);
+      const [open, told] = await all;
+      return {
+        leastOpen: Math.min(...open),
+        leastAnswered: Math.min(...told.map((one) => one.answered)),
+        longestMs: Math.max(...told.map((one) => one.longestMs)),
+      };
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it("leaves agents that call now and then their places, where pages want them all", async () => {
+    const { leastOpen, leastAnswered, longestMs } = await tenMinutes(15, 2, 10_000);
+    expect(leastAnswered).toBeGreaterThan(0.9);
+    // Half a minute of it is the first pages' minute, which nobody is cut before.
+    expect(longestMs).toBeLessThan(45_000);
+    expect(leastOpen).toBeGreaterThan(0.45);
+  });
+
+  it("leaves no agent without a place where they are the many, and cuts no page for them", async () => {
+    const { leastOpen, leastAnswered, longestMs } = await tenMinutes(5, 30, 20_000);
+    expect([leastAnswered, longestMs < 30_000]).toEqual([1, true]);
+    expect(leastOpen).toBeGreaterThan(0.95);
+  });
+});
+
 describe("the one place of a process, held by a request whose answer has no end", () => {
   /** Asks acme for a file without end, over a real connection, and what `reads` does with it; then globex, for a word. */
   async function asked(
