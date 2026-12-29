@@ -1208,6 +1208,10 @@ export class PluginSqlService {
    * it set for what it makes later each keep a role from being dropped, and no right keeps a role
    * from either. The console's user may do all of it since it holds what the role holds, which a
    * role made before that was given to it is given here. Purged twice is purged.
+   *
+   * A role is the server's and not the database's, and the server drops none that owns something
+   * in another database: the board a restore put aside holds this plugin too. There it stays,
+   * and signs in nowhere until the plugin is provisioned again.
    */
   async purge(key: string): Promise<void> {
     const name = sqlNameOf(key);
@@ -1234,7 +1238,21 @@ export class PluginSqlService {
       await db.execute(sql.raw(`drop owned by ${quoted(name)}`));
     }
     await db.execute(sql.raw(`drop schema if exists ${quoted(name)} cascade`));
-    await db.execute(sql.raw(`drop role if exists ${quoted(name)}`));
+    if (!(await this.keptElsewhere(name))) {
+      await db.execute(sql.raw(`drop role if exists ${quoted(name)}`));
+    }
+  }
+
+  /** Whether another database of the server holds something that is a role's, or that names it. */
+  private async keptElsewhere(name: string): Promise<boolean> {
+    const found = await drizzleOf(this.options.database).execute(sql`
+      select 1
+      from pg_shdepend d
+      join pg_roles r on r.oid = d.refobjid and d.refclassid = 'pg_authid'::regclass
+      join pg_database other on other.oid = d.dbid
+      where r.rolname = ${name} and other.datname <> current_database()
+      limit 1`);
+    return found.rows.length > 0;
   }
 
   /** Ends what is open, a statement that still runs with it, and every pool. */

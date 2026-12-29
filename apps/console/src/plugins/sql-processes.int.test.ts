@@ -36,6 +36,13 @@ const opened: Database[] = [];
 const services: PluginSqlService[] = [];
 const keys: string[] = [];
 
+/** The address of a database of the server, as its administrator. */
+function urlOf(database: string): string {
+  const address = new URL(adminUrl);
+  address.pathname = `/${database}`;
+  return address.href;
+}
+
 /** A key of this run's own, whose role is dropped at the end whatever the test left. */
 function keyOf(name: string): string {
   const key = `${name}${run}`;
@@ -291,6 +298,56 @@ describe("purging a plugin's schema", () => {
     await api.provision(key);
     expect((await worker.query(key, "select 1 as n", [])).rows).toEqual([{ n: 1 }]);
     await api.purge(key);
+  });
+
+  it("is done where another database of the server holds the plugin too, whose role stays and signs in nowhere", async () => {
+    const key = keyOf("aside");
+    const name = `plugin_${key}`;
+    const api = processOf();
+    await api.provision(key);
+    await api.query(key, "create table things (id int)", []);
+    // As a restore leaves it: the board that was live stands beside the one restored.
+    const aside = `${databaseName}_aside`;
+    await admin.query(`create database "${aside}"`);
+    const there = new Client({ connectionString: urlOf(aside) });
+    await there.connect();
+    const left = async () =>
+      (
+        await admin.query(
+          "select (select rolcanlogin from pg_roles where rolname = $1) as signs_in",
+          [name],
+        )
+      ).rows[0];
+    const schemas = async () =>
+      (
+        await drizzleOf(console_).execute(
+          sql`select nspname from pg_namespace where nspname = ${name}`,
+        )
+      ).rows;
+    try {
+      await there.query(`create schema "${name}"`);
+      await there.query(`create table "${name}".things (id int)`);
+      await there.query(`alter table "${name}".things owner to "${name}"`);
+
+      await api.purge(key);
+      expect(await schemas()).toEqual([]);
+      expect(await left()).toEqual({ signs_in: false });
+      // Purged twice is purged, and enabled again the role is the plugin's again.
+      await api.purge(key);
+      await api.provision(key);
+      expect((await api.query(key, "select 1 as n", [])).rows).toEqual([{ n: 1 }]);
+      await api.purge(key);
+      expect((await there.query(`select count(*)::int as n from "${name}".things`)).rows).toEqual([
+        { n: 0 },
+      ]);
+    } finally {
+      await there.end();
+      await admin.query(`drop database "${aside}" with (force)`);
+    }
+    // Once the one put aside is gone, so is what was left for it.
+    await api.provision(key);
+    await api.purge(key);
+    expect(await left()).toEqual({ signs_in: null });
   });
 });
 
