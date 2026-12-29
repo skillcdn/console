@@ -171,6 +171,7 @@ S3_CREDENTIALS = "platform"
 S3_CREDENTIALS left out = "keys"
 S3_ENDPOINT
 S3_KEY_PREFIX
+S3_KEY_PREFIX left out = ""
 S3_KEY_PREFIX matches ^(?:[A-Za-z0-9._-]+\/)*(?:[A-Za-z0-9._-]+)?$
 S3_PATH_STYLE
 S3_PATH_STYLE = "false"
@@ -201,6 +202,7 @@ SKILLS_ADDRESS at least 1 characters
 SKILLS_ADDRESS at most 2048 characters
 SKILLS_DIR
 SKILLS_DIR at least 1 characters
+SKILLS_DIR left out = "/app/packs"
 TASK_ARCHIVE_AFTER_DAYS
 TASK_ARCHIVE_AFTER_DAYS at least 0
 TASK_ARCHIVE_AFTER_DAYS at most 3650
@@ -214,6 +216,7 @@ TRUSTED_PROXIES
 TRUSTED_PROXIES left out = []
 WEB_ROOT
 WEB_ROOT at least 1 characters
+WEB_ROOT left out = "/app/web"
 WORKER_IN_PROCESS
 WORKER_IN_PROCESS = "false"
 WORKER_IN_PROCESS = "true"

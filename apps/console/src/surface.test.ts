@@ -1,5 +1,6 @@
 import { generateKeyPairSync } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { ConfigError, environmentNames, loadDeployment } from "./config/config.js";
 import { REFUSALS } from "./refusals.js";
@@ -85,9 +86,15 @@ const WITH_A_BUCKET = [
 const { http, ...started } = loadDeployment(
   Object.fromEntries(WITH_A_BUCKET.map((name) => [name, VALUES[name]])),
 );
+/** What the image itself sets a variable to, for whoever leaves it out. */
+const ofTheImage = (name: string): string | undefined =>
+  new RegExp(`^(?:ENV| ) *${name}=(\\S+)`, "m").exec(
+    readFileSync(new URL("../../../deploy/Dockerfile", import.meta.url), "utf8"),
+  )?.[1];
 /**
  * What a variable stands for where it is left out, as deploy/README.md says it, and what an
- * installation that never set it would lose the day it stood for something else.
+ * installation that never set it would lose the day it stood for something else. Every variable
+ * the image reads is in this list or in one of the two under it, and in one alone.
  */
 const LEFT_OUT: Readonly<Record<string, readonly [stands: unknown, was: unknown, lost: string]>> = {
   ACCESS_LOG: [http.accessLog, true, "the line of its log for each request"],
@@ -116,6 +123,11 @@ const LEFT_OUT: Readonly<Record<string, readonly [stands: unknown, was: unknown,
     "keys",
     "its bucket, whose requests its keys sign",
   ],
+  S3_KEY_PREFIX: [
+    started.blobs.bucket?.keyPrefix,
+    "",
+    "every file it keeps, each at the key it was written to",
+  ],
   S3_PATH_STYLE: [started.blobs.bucket?.pathStyle, true, "its bucket, asked for by its path"],
   S3_REGION: [
     started.blobs.bucket?.region,
@@ -127,11 +139,13 @@ const LEFT_OUT: Readonly<Record<string, readonly [stands: unknown, was: unknown,
     "https://skillcdn.ai",
     "the skills its projects are bound to",
   ],
+  SKILLS_DIR: [ofTheImage("SKILLS_DIR"), "/app/packs", "the packs the image and its mounts hold"],
   TRUSTED_PROXIES: [
     http.trustedProxies,
     [],
     "what keeps a client from naming an address of its own: nobody is believed unnamed",
   ],
+  WEB_ROOT: [ofTheImage("WEB_ROOT"), "/app/web", "its pages"],
   WORKER_IN_PROCESS: [
     started.worker.inProcess,
     false,
@@ -139,6 +153,50 @@ const LEFT_OUT: Readonly<Record<string, readonly [stands: unknown, was: unknown,
   ],
   WORKSPACE_NAME: [started.workspace.name, "Console", "the name its people know it by"],
 };
+/**
+ * What stands for nothing where it is left out: a part that is not set up, a bound nobody set,
+ * or a setting another one takes the place of. The day one stands for something, each
+ * installation that left it out has what it never asked for: it moves to the list above, and the
+ * check of what was released asks for the mark (scripts/check-version-line.mjs, `narrows`).
+ */
+const STANDS_FOR_NOTHING = [
+  "ADOPT_AUTH_SECRET",
+  "ADOPT_DATABASE_URL",
+  "AUTH_SECRET",
+  "AUTH_SECRET_PREVIOUS",
+  "AWS_CONTAINER_AUTHORIZATION_TOKEN",
+  "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+  "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+  "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+  "CLIENT_CITY_HEADER",
+  "CLIENT_COUNTRY_HEADER",
+  "CLIENT_REGION_HEADER",
+  "CONTROL_DATABASE_URL",
+  "DATABASE_CA",
+  "DATABASE_URL",
+  "GITHUB_APP_ID",
+  "GITHUB_APP_PRIVATE_KEY",
+  "GITHUB_CLIENT_ID",
+  "GITHUB_CLIENT_SECRET",
+  "GITHUB_ORG",
+  "GOOGLE_CLIENT_ID",
+  "GOOGLE_CLIENT_SECRET",
+  "GOOGLE_WORKSPACE_DOMAIN",
+  "PLUGINS_DIR",
+  "PLUGIN_FILE_BYTES_AT_MOST",
+  "PROJECT_FILE_BYTES_AT_MOST",
+  "PROXY_HEADERS",
+  "PUBLIC_URL",
+  "S3_ACCESS_KEY_ID",
+  "S3_BUCKET",
+  "S3_ENDPOINT",
+  "S3_SECRET_ACCESS_KEY",
+  "S3_SESSION_TOKEN",
+  "SKILLS_ADDRESS",
+  "TOKEN_DAYS_AT_MOST",
+  "WORKSPACE_HOST_PATTERN",
+  "WORKSPACE_LIMIT_SETS",
+];
 /**
  * What else has a default: the numbers that are tuned from release to release, which nobody is
  * promised (docs/specs/stability.md, "What is not covered"), and a setting given up (ADR-0244).
@@ -155,55 +213,138 @@ const PROMISED_TO_NOBODY = [
   "SHUTDOWN_GRACE_SECONDS",
   "TASK_ARCHIVE_AFTER_DAYS",
   "TRANSCRIPT_PUT_AWAY_AFTER_DAYS",
+  "WORKSPACES_AWAKE_AT_MOST",
+  "WORKSPACE_CONNECTION_LIMIT",
+  "WORKSPACE_IDLE_SECONDS",
+  "WORKSPACE_POOL_MAX",
 ];
 
 /**
- * What an installation made with `deploy/compose.yaml` goes by, as a line of the file says it,
- * and what it would lose with the file of a release that said it otherwise.
+ * What an installation made with `deploy/compose.yaml` goes by, as it stands under a key of the
+ * file, and what it would lose with the file of a release that said it otherwise: one line among
+ * those there, or, as a list, all that stands there, where a line more would take as much away.
  */
-const COMPOSED: readonly (readonly [line: string, lost: string])[] = [
+const COMPOSED: readonly (readonly [
+  under: readonly string[],
+  stands: string | RegExp | readonly string[],
+  lost: string,
+])[] = [
   [
-    "\nname: skillcdn-console\n",
+    ["name"],
+    ["skillcdn-console"],
     "its database: the volume is made under this name, so under another one it comes up empty beside the one that holds its work",
   ],
-  ["\nvolumes:\n  postgres-data:\n", "its database, which is in the volume of this name"],
+  [["volumes"], "postgres-data:", "its database, which is in the volume of this name"],
   [
-    "      - postgres-data:/var/lib/postgresql\n",
+    ["volumes", "postgres-data"],
+    [],
+    "its database: with a name of its own under the key, a driver or a folder, the volume is another one, and empty",
+  ],
+  [
+    ["services", "postgres", "volumes"],
+    ["- postgres-data:/var/lib/postgresql"],
     "its database: the server would find its directory empty and begin another",
   ],
   [
-    ":-postgres:18.",
+    ["services", "postgres", "image"],
+    /^\$\{POSTGRES_IMAGE:-postgres:18\./,
     "its database until somebody moves it by hand: the files of the volume are read by the major that wrote them and by no other",
   ],
-  ["      POSTGRES_USER: console\n", "its database: the user was made with the volume"],
-  ["      POSTGRES_DB: console\n", "its database, which was made under this name with the volume"],
   [
-    `postgres://console:\${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/console`,
+    ["services", "postgres", "environment"],
+    [
+      "POSTGRES_USER: console",
+      `POSTGRES_PASSWORD: \${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}`,
+      "POSTGRES_DB: console",
+    ],
+    "its database: the user and the database were made under these names with the volume, in the directory the server's image goes by",
+  ],
+  [
+    ["x-console", "environment"],
+    `DATABASE_URL: postgres://console:\${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/console`,
     "its database, which is asked for by the user, the password and the name it was made with",
   ],
   [
-    `"\${CONSOLE_BIND:-127.0.0.1}:\${CONSOLE_PORT:-11199}:11199"`,
+    ["x-console", "environment"],
+    'WORKER_IN_PROCESS: "true"',
+    "all that its worker does, since it runs none beside its api",
+  ],
+  [["x-console", "env_file"], "- path: .env", "every setting its operator wrote"],
+  [
+    ["services", "api", "ports"],
+    `- "\${CONSOLE_BIND:-127.0.0.1}:\${CONSOLE_PORT:-11199}:11199"`,
     "the address its proxy passes requests to, or what keeps the port from the network around it",
   ],
   [
-    '    WORKER_IN_PROCESS: "true"\n',
-    "all that its worker does, since it runs none beside its api",
-  ],
-  [
+    ["services", "api", "volumes"],
     `- \${PACKS_PATH:-./packs}:/app/packs/\${PACKS_OWNER:-org}:ro`,
     "the packs its projects are bound to at /local/org/<name>",
   ],
-  ["    - path: .env\n", "every setting its operator wrote"],
+  [
+    ["services"],
+    "postgres:",
+    "its backups, which ask the service of this name for the database, and the host its console asks",
+  ],
+  [
+    ["services"],
+    "api:",
+    "the way to its administrators' role and to its log, and its port, which the container of this name holds until it is taken down",
+  ],
+  [
+    ["services"],
+    "migrate:",
+    "what its operator reads and runs again where a release did not come up",
+  ],
 ];
 
+/** What stands under a key of the compose file, a line each, as deep as it is within it and without the comments. */
+function under(file: string, keys: readonly string[]): readonly string[] {
+  let lines = file.split("\n").filter((line) => !/^\s*(?:#|$)/.test(line));
+  for (const key of keys) {
+    const at = lines.findIndex((line) => line === `${key}:` || line.startsWith(`${key}: `));
+    const rest = at < 0 ? [] : lines.slice(at + 1);
+    const next = rest.findIndex((line) => !line.startsWith("  "));
+    const value = (lines[at] ?? "").slice(key.length + 2).replace(/^&\S+\s*/, "");
+    lines = [
+      ...(value === "" ? [] : [value]),
+      ...rest.slice(0, next < 0 ? undefined : next).map((line) => line.slice(2)),
+    ];
+  }
+  return lines;
+}
+
+/** The services the commands of a text ask `docker compose` for. */
+const servicesOf = (text: string): readonly string[] =>
+  [
+    ...text.matchAll(
+      /\bcompose (exec|run|ps|logs|stop)((?: --?[a-z-]+(?: (?:running|\d+)(?= ))?)*)((?: [a-z]+)*)/g,
+    ),
+  ].flatMap(([, verb = "", , words = ""]) => {
+    const named = words.split(" ").filter((word) => word !== "");
+    // After the service come the words of what is run in it.
+    return verb === "exec" || verb === "run" ? named.slice(0, 1) : named;
+  });
+
 describe("an installation that moves to the next release", () => {
-  it("finds what it left out standing for what it did", () => {
-    const declared = environmentNames()
-      .filter(({ said }) => said.default !== undefined)
-      .map(({ name }) => name);
-    // A variable whose default stands in neither list is new: whoever adds it says which it is.
+  it("finds what it left out standing for what it did, and for nothing where it did", async () => {
+    const variables = environmentNames();
     expect(
-      declared.filter((name) => LEFT_OUT[name] === undefined && !PROMISED_TO_NOBODY.includes(name)),
+      [...Object.keys(LEFT_OUT), ...STANDS_FOR_NOTHING, ...PROMISED_TO_NOBODY].sort(),
+      "A variable the image reads is in none of the three lists, or in two, or one is read no more: whoever adds it says what stands for it where it is left out",
+    ).toEqual(variables.map(({ name }) => name).sort());
+    // The default of the schema, or one the reading of it falls back on.
+    const config = await readFile(new URL("./config/config.ts", import.meta.url), "utf8");
+    const standing = variables.filter(
+      ({ name, said }) =>
+        said.default !== undefined ||
+        ofTheImage(name) !== undefined ||
+        new RegExp(`\\benv\\.${name} \\?\\? (?!preset\\?\\.\\w+,)`).test(config),
+    );
+    // Fewer, and neither is read as it is written.
+    expect(standing.length).toBeGreaterThan(30);
+    expect(
+      standing.map(({ name }) => name).filter((name) => STANDS_FOR_NOTHING.includes(name)),
+      "An installation that sets none of these would have what it never asked for",
     ).toEqual([]);
     for (const [name, [stands, was, lost]] of Object.entries(LEFT_OUT)) {
       expect(stands, `An installation that sets no ${name} would lose ${lost}`).toEqual(was);
@@ -212,12 +353,32 @@ describe("an installation that moves to the next release", () => {
 
   it("finds its database, its settings and its address where the compose file had them", async () => {
     const file = await readFile(new URL("../../../deploy/compose.yaml", import.meta.url), "utf8");
-    for (const [line, lost] of COMPOSED) {
-      expect(
-        file.includes(line),
-        `An installation made with compose.yaml would lose ${lost}: ${line.trim()}`,
-      ).toBe(true);
+    for (const [keys, stands, lost] of COMPOSED) {
+      const lines = under(file, keys);
+      const said = `An installation made with compose.yaml would lose ${lost} (${keys.join(".")})`;
+      if (stands instanceof RegExp) {
+        expect(lines.join("\n"), said).toMatch(stands);
+      } else if (typeof stands === "string") {
+        expect(lines, said).toContain(stands);
+      } else {
+        expect(lines, said).toEqual(stands);
+      }
     }
+  });
+
+  it("finds each service where the scripts and the pages beside the compose file ask for it", async () => {
+    const folder = new URL("../../../deploy/", import.meta.url);
+    const services = under(await readFile(new URL("compose.yaml", folder), "utf8"), ["services"]);
+    const asked = new Set<string>();
+    for (const name of (await readdir(folder)).filter((one) => /\.(?:sh|md|mjs)$/.test(one))) {
+      for (const service of servicesOf(await readFile(new URL(name, folder), "utf8"))) {
+        asked.add(service);
+        expect(services, `${name} asks docker compose for the service ${service}`).toContain(
+          `${service}:`,
+        );
+      }
+    }
+    expect([...asked].sort()).toEqual(["api", "migrate", "postgres"]);
   });
 });
 

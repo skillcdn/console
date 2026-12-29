@@ -149,7 +149,9 @@ Two things come sooner than that.
   and of the image the roles with their words, the exit codes, the variables with what each stands for where it is left out, and the settings it starts with.
   Beside a key stand the kind of its value, the words it takes and its bounds, where a schema or a type says them; a type whose kind has no word there fails the test, and what has none beside it may be anything.
   A test prints each from what the code declares and fails where the two differ; `pnpm surface:write` writes the records again.
-- **What an installation was made with** and nothing declares, the names in `compose.yaml`, is held by a test beside the image's record, which fails with what an installation would lose.
+- **What an installation was made with** and nothing declares is held by a test beside the image's record, which fails with what an installation would lose.
+  It reads of `compose.yaml` the project's name, the database's volume with all that stands under it, the user, the database and the directory they were made in, the paths and the port bound from outside, and the services by the names the scripts and the pages beside it ask for.
+  Every variable the image reads is there as well, with what it stands for where it is left out, as one that stands for nothing, or as a number a release tunes.
 - **What was released is held to.**
   The step that versions a release writes the records and the two floors as they stand into `scripts/surface-baseline.json`, once a version, and from then on `pnpm check` refuses a line that release was made with and a record no longer holds,
   whoever wrote the record again ([ADR-0342](../adr/repository.md)).
