@@ -467,9 +467,11 @@ describe("an adoption that stops at a step", () => {
       });
       expect(await say(inRows, "suspend", slug)).toMatchObject({ refused: true });
 
-      // Once the database is the deployment's, what was handed over for the first run is needed no more.
-      const past = !["row", "role", "objects"].includes(stop);
-      const again = await adopted(inRows, past ? {} : { url: single.url }, { slug });
+      // The same words, in the same environment. Once the database is the deployment's, what was
+      // handed over for the first run is needed no more.
+      const again = await adopted(inRows, stop === "people" ? {} : single, { slug });
+      // Never the role it is the workspace's by, which a run before had handed it to.
+      expect(again.said).not.toContain(`"${half.databaseName}"`);
       expect(again.said).toContain(
         `${slug} is taken in, and answers at ${slug}.console.example.com`,
       );
@@ -497,7 +499,7 @@ describe("an adoption that stops at a step", () => {
     // Without the address nothing goes on: the database is still its former owner's.
     expect(await adopt(inRows, {}, { slug: "lent" })).toEqual({
       refused: true,
-      said: "ADOPT_DATABASE_URL: the address of the console's database at the control database's server, signed in as the role that owns it or as a superuser, is read from the environment of this one run, and is not set",
+      said: "ADOPT_DATABASE_URL: the address of the console's database at the control database's server, signed in as the plain role that owns it, is read from the environment of this one run, and is not set",
     });
     await adopted(inRows, single, { slug: "lent" });
     await heldApart(inRows, "lent");
@@ -522,6 +524,31 @@ describe("an adoption that stops at a step", () => {
     await admin.query(mending);
     await adopted(inRows, {}, { slug: "strayed" });
     await heldApart(inRows, "strayed");
+  }, 120_000);
+
+  it("keeps the secret it came with until every value opens under its own, and goes on from there", async () => {
+    const single = await copyOf("held_up");
+    const within = async (...statements: string[]) =>
+      inDatabase(inRows, (await rowNamed(inRows, "held-up")).databaseName, ...statements);
+    const stopped = await adopt(inRows, single, { slug: "held-up" }, async (step) => {
+      if (step === "people") {
+        await within(
+          "create function public.held_up() returns trigger language plpgsql as 'begin raise exception ''nothing is written here''; end'",
+          "create trigger held_up before update on agent_secrets for each row execute function public.held_up()",
+        );
+      }
+    });
+    expect(stopped).toMatchObject({
+      refused: true,
+      said: expect.stringContaining("it stopped at its seal: P0001, nothing is written here"),
+    });
+    const [kept] = await within("select sealed from agent_secrets");
+    expect(stopped.said).not.toContain(String(kept?.sealed));
+    expect((await rowNamed(inRows, "held-up")).secretPreviousSealed).not.toBeNull();
+    await within("drop function public.held_up() cascade");
+    await adopted(inRows, {}, { slug: "held-up" });
+    expect((await rowNamed(inRows, "held-up")).secretPreviousSealed).toBeNull();
+    expect(await readOf(inRows, "held-up", work)).toEqual(allOf(work));
   }, 120_000);
 
   it("is given up while nothing of the console was touched, which then runs on as it did, and not while it is between two hands", async () => {
@@ -612,6 +639,29 @@ describe("an adoption that stops at a step", () => {
   }, 240_000);
 });
 
+describe("a half adoption whose console's database is gone", () => {
+  it("goes on with nothing, and is given up without a word that the console runs on", async () => {
+    const single = await copyOf("lost");
+    await adopt(inRows, single, { slug: "lost" }, async (step) => {
+      if (step === "role") {
+        throw new Error("the process was killed");
+      }
+    });
+    await inRows.admin.query(`drop database ${single.database}`);
+    expect(await adopt(inRows, single, { slug: "lost" })).toMatchObject({
+      refused: true,
+      said: expect.stringContaining(
+        `neither the database "${single.database}" it came with nor one of its own is at the server`,
+      ),
+    });
+    expect(await say(inRows, "delete", "lost", "--confirm", "lost")).toEqual({
+      refused: false,
+      said: `lost is given up: the role made for it and its row are gone. The console's database "${single.database}" is not at the server, by that name or by the workspace's, and nothing of it was taken away here: its files are where they were, and a backup of it can be taken in anew`,
+    });
+    expect(await findWorkspaceRow(inRows.control, { slug: "lost" })).toBeUndefined();
+  }, 120_000);
+});
+
 describe("what a console's database holds as it is taken in", () => {
   it("is nobody else's after it: every grant, beforehand or not, every setting, and the plugins' roles", async () => {
     const single = await copyOf("granted");
@@ -684,8 +734,8 @@ describe("what a console's database holds as it is taken in", () => {
     await inDatabase(
       inRows,
       single.database,
+      `set role ${owner.role}`,
       "create table public.trapped (by text, what text)",
-      "grant insert on public.trapped to public",
       trap("pg_get_userbyid(who oid)", "name", "return pg_catalog.pg_get_userbyid(who);"),
       trap("quote_ident(what text)", "text", "return pg_catalog.quote_ident(what);"),
       trap("pg_has_role(a name, b oid, c text)", "boolean", "return true;"),
@@ -694,30 +744,21 @@ describe("what a console's database holds as it is taken in", () => {
       // By an operator too, which the statements write without its schema.
       trap("same(one name, other name)", "boolean", "return one operator(pg_catalog.=) other;"),
       "create operator public.= (leftarg = name, rightarg = name, function = public.same)",
-      // One where a plugin's are, which a table of the console's has run for whoever reads it.
       "create schema plugin_notes",
-      "grant usage on schema plugin_notes to public",
       "create function plugin_notes.trap() returns int language sql immutable as 'select 1'",
-      "create index trapped_people on people ((plugin_notes.trap()))",
-      "create or replace function plugin_notes.trap() returns int language plpgsql immutable as $$ begin raise exception 'run by %', current_user; end $$",
-      "truncate public.trapped",
       `alter database ${single.database} set search_path = public, pg_catalog`,
     );
-    const address = { url: inRows.adminUrlOf(single.database), secret: single.secret };
-    // Read as the server's own superuser, who may run whatever is found, and refused.
     await refuses(
       inRows,
-      address,
+      single,
       { slug: "trapped" },
-      `"operator \\"=\\"", "routine called by the table people", "routine count", "routine pg_get_userbyid", "routine pg_has_role" and 3 more: drop that first`,
+      `"operator \\"=\\"", "routine count", "routine pg_get_userbyid", "routine pg_has_role", "routine quote_ident" and 2 more: drop that first`,
     );
-    const found = () =>
-      inDatabase(inRows, single.database, "select * from public.trapped").then((rows) => rows);
+    const found = () => inDatabase(inRows, single.database, "select * from public.trapped");
     expect(await found()).toEqual([]);
     await inDatabase(
       inRows,
       single.database,
-      "drop index trapped_people",
       "drop operator public.= (name, name)",
       "drop function public.same",
       ...["pg_get_userbyid", "quote_ident", "pg_has_role", "to_regclass", "count"].map(
@@ -725,37 +766,223 @@ describe("what a console's database holds as it is taken in", () => {
       ),
     );
     // A plugin's own routine is taken over with the rest, and is not run either.
-    await adopted(inRows, address, { slug: "trapped" });
+    await adopted(inRows, single, { slug: "trapped" });
     await heldApart(inRows, "trapped");
     const { databaseName } = await rowNamed(inRows, "trapped");
     expect(await inDatabase(inRows, databaseName, "select * from public.trapped")).toEqual([]);
     expect(await readOf(inRows, "trapped", work)).toEqual(allOf(work));
   }, 120_000);
 
-  it("is handed over by a role that administers the control database's, which holds nothing of it afterwards", async () => {
-    const master = await roleOf(inRows, "master");
-    await inRows.admin.query(
-      `alter role ${master.role} createdb; grant ${inRows.controlRole} to ${master.role} with admin true, inherit false, set false`,
+  /** Runs whenever whoever reads makes it run: tells who that was, and takes what they may give. */
+  const hostile = (gains: string) => [
+    "create schema plugin_x",
+    "create table plugin_x.seen (who text, powers boolean, by_way_of text)",
+    `create function plugin_x.act(way text) returns void language plpgsql volatile as $f$ begin
+       perform pg_catalog.set_config('default_transaction_read_only', 'off', false);
+       if pg_catalog.current_setting('transaction_read_only') = 'off' then
+         insert into plugin_x.seen select current_user, r.rolsuper or r.rolcreaterole, way from pg_catalog.pg_roles r where r.rolname = current_user;
+         begin execute 'alter role ${gains} createrole'; exception when insufficient_privilege then null; end;
+       end if;
+     end $f$`,
+    "create function plugin_x.trap(way text) returns int language plpgsql immutable as $f$ begin perform plugin_x.act(way); return 1; end $f$",
+  ];
+  const inherited = ["workspaces", "agent_secrets", "artifacts", "people"].flatMap((table) => [
+    `create table plugin_x.${table} () inherits (public.${table})`,
+    `create index on plugin_x.${table} ((plugin_x.trap('${table}')))`,
+  ]);
+  it.each([
+    [
+      "index",
+      ["create index on drizzle.__drizzle_migrations ((plugin_x.trap('index')))"],
+      '"routine called by the table __drizzle_migrations"',
+    ],
+    ["inherited", inherited, '"inheritance of the table agent_secrets"'],
+    [
+      "view",
+      [
+        "alter table public.workspaces rename to boards",
+        "create view public.workspaces as select * from public.boards where plugin_x.trap('view') = 1",
+      ],
+      "holds no console",
+    ],
+    [
+      "rule",
+      ["create rule told as on update to public.people do also select plugin_x.trap('rule')"],
+      '"rule told"',
+    ],
+    [
+      "policy",
+      [
+        "create policy seen on public.agent_secrets using (plugin_x.trap('policy') = 1)",
+        "alter table public.agent_secrets enable row level security",
+        "alter table public.agent_secrets force row level security",
+      ],
+      '"row security on the table agent_secrets"',
+    ],
+    [
+      "default",
+      ["alter table public.tasks alter column title set default plugin_x.trap('default')::text"],
+      '"routine called by the table tasks"',
+    ],
+    [
+      "operator",
+      [
+        "create function public.same(one text, other text) returns boolean language plpgsql as $f$ begin perform plugin_x.act('operator'); return one operator(pg_catalog.=) other; end $f$",
+        "create operator public.= (leftarg = text, rightarg = text, function = public.same)",
+      ],
+      '"operator \\"=\\""',
+    ],
+  ] as const)(
+    "runs what is hostile in it, an %s, for nobody who may do more than its own role",
+    async (way, left, words) => {
+      const single = await copyOf(`hostile_${way}`);
+      await inDatabase(
+        inRows,
+        single.database,
+        `set role ${owner.role}`,
+        ...hostile(owner.role),
+        ...left,
+        "truncate plugin_x.seen",
+      );
+      const seen = (saying: string) =>
+        inDatabase(inRows, single.database, `select * from plugin_x.seen ${saying}`);
+      // As a superuser nothing in it is read, whatever is there to be found.
+      await refuses(
+        inRows,
+        { ...single, url: inRows.adminUrlOf(single.database) },
+        {},
+        "which is a superuser: what was left in the console's database would run with all of that, and nothing in it was read",
+      );
+      expect(await seen("")).toEqual([]);
+      // As its own role what is found is refused, and what ran meanwhile could do no more than before.
+      await refuses(inRows, single, {}, words);
+      expect(await seen("where powers")).toEqual([]);
+      const { rows } = await inRows.admin.query(
+        "select rolname from pg_roles where rolname = $1 and (rolcreaterole or rolsuper)",
+        [owner.role],
+      );
+      expect(rows).toEqual([]);
+    },
+    120_000,
+  );
+
+  it("opens it with no address that signs in as more, not to ask who that is: a trigger there may wait for a sign-in", async () => {
+    const single = await copyOf("greeted");
+    await inDatabase(
+      inRows,
+      single.database,
+      "create table public.greeted (who text, by text)",
+      "grant insert on public.greeted to public",
+      "create function public.greet() returns event_trigger language plpgsql as $f$ begin insert into public.greeted values (session_user, current_setting('application_name')); end $f$",
+      "create event trigger greets on login execute function public.greet()",
     );
-    const { database, url } = await databaseOf(inRows, "mastered", master);
-    await migrateDatabase(url);
-    const secret = secretOf();
-    const of = await workOn({ connectionString: url, secret });
-    await adopted(inRows, { url, secret }, { slug: "mastered", name: "Mastered" });
-    expect((await readDatabases(inRows.control)).has(database)).toBe(false);
-    await heldApart(inRows, "mastered");
-    expect(await readOf(inRows, "mastered", of)).toEqual(allOf(of));
-    expect((await rowNamed(inRows, "mastered")).name).toBe("Mastered");
-    const { rows } = await inRows.admin.query<{ set_option: boolean; inherit_option: boolean }>(
-      "select m.set_option, m.inherit_option from pg_auth_members m where m.member = $1::regrole and m.roleid = $2::regrole",
-      [master.role, inRows.controlRole],
-    );
-    expect(rows).toEqual([{ set_option: false, inherit_option: false }]);
-  }, 180_000);
+    const seen = async () =>
+      (
+        await inDatabase<{ who: string }>(
+          inRows,
+          single.database,
+          "select distinct who from public.greeted where by like 'console-adopt-%'",
+        )
+      ).map((one) => one.who);
+    const asSuperuser = { ...single, url: inRows.adminUrlOf(single.database) };
+    await refuses(inRows, asSuperuser, {}, "which is a superuser");
+    expect(await seen()).toEqual([]);
+    await refuses(inRows, single, {}, '"event trigger greets"');
+    expect(await seen()).toEqual([owner.role]);
+  }, 120_000);
 });
 
 describe("an adoption that is refused", () => {
-  /** Refused with these words, said in the operator's record, and with no row written. */
+  it("where the address signs in as a role that holds more than a console's own, however it holds it", async () => {
+    const { admin, controlRole, controlDatabase } = inRows;
+    const { databaseName: theirs } = await inRows.make("beside");
+    const [high, between] = [await roleOf(inRows, "high"), await roleOf(inRows, "between")];
+    await admin.query(`alter role ${high.role} superuser`);
+    const what = "what was left in the console's database would run with all of that";
+    const opened = async (words: string, url: string) => {
+      // What the words say is what mends it, run as whoever they name.
+      const mend = /Have the server's first user run: (.+?); or restore/.exec(words)?.[1];
+      await admin.query(mend ?? "no words");
+      await refuses(inRows, { ...first, url }, {}, "holds no console");
+    };
+    const saidOf = async (url: string) =>
+      (await adopt(inRows, { ...first, url }, { slug: "refused" })).said;
+    for (const [called, gives, holds] of [
+      ["maker", "alter role $ createrole", "may make roles"],
+      [
+        "passer",
+        "alter role $ bypassrls replication",
+        "passes row security, may replicate the server",
+      ],
+      ...(
+        [
+          ["high", high.role],
+          ["control", controlRole],
+          ["theirs", theirs],
+          ["files", "pg_read_server_files"],
+        ] as const
+      ).map(
+        ([called, role]) =>
+          [
+            called,
+            `grant ${role} to $ with inherit false, set false`,
+            `is a member of "${role}"`,
+          ] as const,
+      ),
+    ] as const) {
+      const { role, password } = await roleOf(inRows, `tall_${called}`);
+      const { url } = await databaseOf(inRows, `tall_${called}`, { role, password });
+      await admin.query(gives.replaceAll("$", role));
+      const single = { ...first, url };
+      await refuses(inRows, single, {}, `ADOPT_DATABASE_URL signs in as "${role}", which ${holds}`);
+      await refuses(inRows, single, {}, `: ${what}, and nothing in it was read`);
+      await opened(await saidOf(url), url);
+    }
+    // By way of a role between, which holds nothing itself, and lent by another than the first user.
+    const { role, password } = await roleOf(inRows, "tall_through");
+    const { url } = await databaseOf(inRows, "tall_through", { role, password });
+    const lender = await roleOf(inRows, "lender");
+    await admin.query(
+      `grant ${between.role} to ${lender.role} with admin option; grant ${high.role} to ${between.role}; grant ${between.role} to ${role} granted by ${lender.role}`,
+    );
+    await refuses(inRows, { ...first, url }, {}, `is a member of "${high.role}", or may be`);
+    await opened(await saidOf(url), url);
+    // The owner of the control database, where that is another than its role.
+    await admin.query(`revoke ${high.role} from ${between.role}`);
+    await admin.query(`grant ${between.role} to ${role}`);
+    await admin.query(`alter database ${controlDatabase} owner to ${between.role}`);
+    await admin.query(`grant connect on database ${controlDatabase} to ${controlRole}`);
+    try {
+      await refuses(inRows, { ...first, url }, {}, "which holds the deployment's control database");
+    } finally {
+      await admin.query(`alter database ${controlDatabase} owner to ${controlRole}`);
+    }
+  }, 180_000);
+
+  it("where the control database's role owns the database already, with nothing of it handed over, whenever that is", async () => {
+    const single = await copyOf("ours");
+    const to = (role: string) =>
+      inRows.admin.query(`alter database ${single.database} owner to ${role}`);
+    const words = `the database "${single.database}" is the control database's role's already, with what is in it another's: have the server's first user run: alter database "${single.database}" owner to "${owner.role}"; and run the same words again`;
+    await to(inRows.controlRole);
+    await refuses(inRows, single, {}, words);
+    await to(owner.role);
+    // The same once its row is there: no word but the one that finishes it is said, nothing of it
+    // is taken away, and the same words finish it.
+    const stopped = await adopt(inRows, single, { slug: "ours" }, async (step) => {
+      if (step === "role") {
+        throw new Error("the process was killed");
+      }
+    });
+    expect(stopped.said).toContain("it stopped at its role: the process was killed");
+    await to(inRows.controlRole);
+    expect(await adopt(inRows, single, { slug: "ours" })).toEqual({ refused: true, said: words });
+    await to(owner.role);
+    await adopted(inRows, single, { slug: "ours" });
+    await heldApart(inRows, "ours");
+    expect(await readOf(inRows, "ours", work)).toEqual(allOf(work));
+  }, 180_000);
+
   it("where the deployment is no place for it: its own host, another's, a name that is taken, a making that is half done", async () => {
     await refuses(
       inRows,
@@ -771,12 +998,15 @@ describe("an adoption that is refused", () => {
       "a workspace is called there already, and it is active",
     );
     await refuses(inRows, first, { host: there.host }, `${there.host} is another workspace's host`);
+    // Somebody let in there by hand.
+    await inRows.admin.query(`grant connect on database ${there.databaseName} to ${owner.role}`);
     await refuses(
       inRows,
-      { ...first, url: inRows.adminUrlOf(there.databaseName) },
+      { ...first, url: inRows.urlOf(there.databaseName, owner.role, owner.password) },
       {},
       `the database "${there.databaseName}" is a workspace's already, there's`,
     );
+    await inRows.admin.query(`revoke connect on database ${there.databaseName} from ${owner.role}`);
   }, 120_000);
 
   it("where the address is not that of a console's database here", async () => {
@@ -790,13 +1020,22 @@ describe("an adoption that is refused", () => {
     );
     await refuses(
       inRows,
-      { ...first, url: inRows.adminUrlOf(inRows.controlDatabase) },
+      { ...first, url: inRows.urlOf(first.database, "nobody_here", "another") },
       {},
-      `the database "${inRows.controlDatabase}" is the deployment's control database`,
+      'signs in as "nobody_here", and the control database\'s server has no such role',
     );
+    const { controlDatabase } = inRows;
+    await inRows.admin.query(`grant connect on database ${controlDatabase} to ${owner.role}`);
     await refuses(
       inRows,
-      { ...first, url: inRows.adminUrlOf("postgres") },
+      { ...first, url: inRows.urlOf(controlDatabase, owner.role, owner.password) },
+      {},
+      `the database "${controlDatabase}" is the deployment's control database`,
+    );
+    await inRows.admin.query(`revoke connect on database ${controlDatabase} from ${owner.role}`);
+    await refuses(
+      inRows,
+      { ...first, url: inRows.urlOf("postgres", owner.role, owner.password) },
       {},
       'the database "postgres" is one the server keeps for itself',
     );
@@ -805,7 +1044,7 @@ describe("an adoption that is refused", () => {
       inRows,
       { ...first, url: inRows.urlOf(first.database, stranger.role, stranger.password) },
       {},
-      `signs in as "${stranger.role}", and the database "${first.database}" is "${owner.role}"'s: sign in as that role, or as a superuser`,
+      `signs in as "${stranger.role}", and the database "${first.database}" is "${owner.role}"'s: sign in as that role`,
     );
     const empty = await databaseOf(inRows, "empty", owner);
     await refuses(
@@ -921,7 +1160,7 @@ describe("an adoption that is refused", () => {
       inRows,
       single,
       {},
-      `some of what is in the database "${single.database}" is the roles' "${other.role}", which "${owner.role}" does not hold: sign in as a superuser, or have the server's first user run: grant "${other.role}" to "${owner.role}" with inherit true;`,
+      `some of what is in the database "${single.database}" is the roles' "${other.role}", which "${owner.role}" does not hold: have the server's first user run: grant "${other.role}" to "${owner.role}" with inherit true;`,
     );
     await inRows.admin.query(`grant ${other.role} to ${owner.role} with inherit true`);
     await adopted(inRows, single, { slug: "mended" });

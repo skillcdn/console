@@ -21,26 +21,27 @@ The operator makes the copy, and whoever takes the workspace along starts a cons
 
    It names the workspace's database and where its files are, and writes the secret what it keeps sealed opens under to the file, which must not be there yet.
    The secret is said nowhere else, and is refused while a rotation of it lasts.
-3. **Copy its database** with the command it says, as a superuser of the server, in a shell whose files their owner alone reads (`umask 077`):
-
-   ```sh
-   pg_dump --format=custom --no-owner --no-privileges --dbname=cw_0123456789abcdef > console-backup-acme.dump
-   ```
-
-   A managed server has no superuser to sign in as.
-   Its first user, the one that made the control database's, lends itself the workspace's role for the length of the copy and gives it back:
+3. **Copy its database** as a role made for that alone.
+   What was left in a database may run for whoever opens a session in it, so that nobody opens this one with more rights than the workspace's own role has: no superuser, and not the server's first user.
+   As the server's first user, connected to any database but the workspace's:
 
    ```sql
-   GRANT console_control TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
+   CREATE ROLE acme_copy LOGIN PASSWORD '<password>';
+   GRANT console_control TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
    SET ROLE console_control;
-   GRANT cw_0123456789abcdef TO <that user> WITH INHERIT TRUE, SET TRUE;
-   -- pg_dump, signed in as that user, and then:
-   REVOKE cw_0123456789abcdef FROM <that user>;
+   GRANT cw_0123456789abcdef TO acme_copy WITH INHERIT TRUE, SET FALSE;
    RESET ROLE;
    REVOKE console_control FROM CURRENT_USER;
    ```
 
-   Until both are given back, the workspace's role and the control database's, no workspace is held apart from that user: `admin workspace check` says so, the console serves this one to nobody new, and no other is made.
+   Then the command it says, in a shell whose files their owner alone reads (`umask 077`):
+
+   ```sh
+   pg_dump --format=custom --no-owner --no-privileges --username=acme_copy --dbname=cw_0123456789abcdef > console-backup-acme.dump
+   ```
+
+   And at once, as the first user again: `DROP ROLE acme_copy;`.
+   Until it is dropped the workspace is not held apart from that role: `admin workspace check` says so, the console serves this one to nobody new, and no other is made.
 4. **Copy its files**: where the deployment keeps no bucket they are rows of that database and copied with it; otherwise every object under the prefix the second step named, by the store's own means, each under the rest of its key.
 5. **Hand over the three**, the file of the secret apart from the copy of the database: who holds both opens everything that was sealed.
 
@@ -96,27 +97,43 @@ A single console is taken in where its database is: at the PostgreSQL server of 
 Nothing is copied. Its database becomes the workspace's, its files stay where they lie, and at the address it had everybody stays signed in, and the commands and the runners go on without being told.
 Both run the same version first, since a console behind the deployment's schema, or ahead of it, is refused.
 
-### Where its database is at another server
+### A copy under a plain role
 
-Restore a backup of it, the one [upgrading.md](upgrading.md) takes, into a database of its own at the deployment's server, under a role of its own.
+What was left in a console's database, by whoever ran it, may run for whoever opens a session there.
+So the adoption opens one as the role that owns the database and as nobody else, and only where that role is a plain one: no superuser, none that may make roles, pass row security or replicate, and no member of one that does.
+The deployment's own role opens none, and neither do you.
+
+Where the console's role is a plain one and its database is at the deployment's server already, go on to the steps.
+Make a copy under a role of its own where either is not so:
+
+- **Its database is at another server.**
+- **Its role is a superuser**, as on the smallest install, whose `compose.yaml` gives PostgreSQL one user for everything.
+- **Its role may make roles**, as a console's with plugins that keep tables may.
+  At the deployment's server already, it can lose that instead: `ALTER ROLE <that role> NOCREATEROLE;`, and gets it back where the adoption is given up.
+
+Restore a backup of it, the one [upgrading.md](upgrading.md) takes, into a database of its own at the deployment's server.
 As the server's first user:
 
 ```sql
 CREATE ROLE acme_before LOGIN PASSWORD '<password>';
 GRANT acme_before TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
 CREATE DATABASE acme_before OWNER acme_before;
+REVOKE acme_before FROM CURRENT_USER;
 ```
+
+And as `acme_before` itself, so that restoring it runs with no more than that role holds either:
 
 ```sh
 pg_restore --exit-on-error --no-owner --no-privileges --dbname='postgres://acme_before:<password>@<server>/acme_before' < console-backup-acme.dump
 ```
 
+`--no-owner` gives everything in it to that role, a plugin's tables too.
 Then go on with that database: the console stays stopped from its backup on, or what is written after it is not in the copy.
 
 ### The steps
 
 1. **Stop the console**, its `api` and its `worker`, and [back it up](upgrading.md): a database somebody is in is refused, and going back is by the backup.
-2. **Write what opens it to a file** its owner alone reads, for this one run: the address of its database, signed in as the role that owns it or as a superuser, and the `AUTH_SECRET` it ran with.
+2. **Write what opens it to a file** its owner alone reads, for this one run: the address of its database, signed in as the plain role that owns it, and the `AUTH_SECRET` it ran with.
 
    ```sh
    umask 077
@@ -134,6 +151,7 @@ Then go on with that database: the console stays stopped from its backup on, or 
 
    Everything that can refuse it is read before anything is changed, and each refusal says what to do.
    One is usual: nobody but the server's first user may hand a database to another role, and the words then say the statement that user runs, and the one that takes it back at the end.
+   `admin workspace check` names what was lent until it is taken back.
    With files in a bucket, the deployment uses the same one, and `--files` says the console's `S3_KEY_PREFIX` where it is not the deployment's own.
 4. **Say the same words again** where it stopped at a step: it goes on from there, and the workspace is served to nobody until all of it holds.
    While nothing of the console was touched yet, `admin workspace delete acme --confirm acme` gives the adoption up, and the console runs on as it did; the words say so for as long as that is true.

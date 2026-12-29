@@ -259,7 +259,7 @@ export const amissLine = ({ said, mend, by, inside }: Amiss): string => {
  * The statements that take memberships back, as many as a line says. Each names who gave it, or
  * the server takes back what whoever runs it gave, warns that there is none, and is done.
  */
-const revoked = (given: readonly Given[], how = ""): string =>
+export const revoked = (given: readonly Given[], how = ""): string =>
   given
     .slice(0, NAMES_SAID)
     .map(

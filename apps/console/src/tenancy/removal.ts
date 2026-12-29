@@ -235,8 +235,11 @@ export async function removeWorkspace(
           row.id,
         );
       }
-      if (stands === "untouched") {
-        return await giveUp(options, server, row, row.adoptedFrom);
+      if (stands === "untouched" || stands === "gone") {
+        return await giveUp(options, server, row, {
+          name: row.adoptedFrom,
+          there: stands === "untouched",
+        });
       }
     }
     return await takeAway(options, server, row);
@@ -255,7 +258,7 @@ async function giveUp(
   { control, now }: RemovalOptions,
   server: ControlDatabase,
   row: WorkspaceRow,
-  from: string,
+  from: { readonly name: string; readonly there: boolean },
 ): Promise<{ readonly said: string; readonly refused: boolean }> {
   const { slug } = row;
   let held: readonly HeldRole[];
@@ -280,7 +283,11 @@ async function giveUp(
   const rows = held.length === 0 ? [] : await listWorkspaceRows(control);
   return {
     said: [
-      `${slug} is given up: ${held.length === 0 ? "the role made for it and its row are gone" : "its row is gone"}. The console's database ${JSON.stringify(from)} and its files are as they were, and it runs on them as it did`,
+      `${slug} is given up: ${held.length === 0 ? "the role made for it and its row are gone" : "its row is gone"}. The console's database ${quoted(from.name)} ${
+        from.there
+          ? "and its files are as they were, and it runs on them as it did"
+          : "is not at the server, by that name or by the workspace's, and nothing of it was taken away here: its files are where they were, and a backup of it can be taken in anew"
+      }`,
       ...held.map((one) => heldLine(one, rows)),
       ...(held.length === 0 ? [] : [HELD_THEN]),
     ].join("; "),

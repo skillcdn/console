@@ -1,18 +1,27 @@
 import { sql } from "drizzle-orm";
-import type { Client } from "pg";
+import { Client } from "pg";
 import { answeredWithin, CONNECT_MS, sslOf } from "../client.js";
 import { type ControlDatabase, controlDrizzleOf } from "./client.js";
-import { made, WORKSPACE_DATABASE_NAME } from "./cluster.js";
+import { type Given, made, WORKSPACE_DATABASE_NAME } from "./cluster.js";
 
 // The taking over of a single console's database at the server (ADR-0370): everything in it
 // becomes the workspace's role's, the database itself the control database's role's, and nothing
-// of what anybody was granted there is left. What is done inside the database is done by the
-// session of whoever owned it, which the operator hands over for that one run: the control
-// database's role opens none there, since what was left in it, a function, an operator, could be
-// made to run with that role's rights. That one session looks names up in the catalogue alone,
-// and so do the statements it writes for itself, which name what they touch in full. A statement
-// that changes an owner or a right takes no parameters: the names in one are the catalogue's,
-// written by the server's own quoting, or the driver's, and never anything a person typed.
+// of what anybody was granted there is left.
+//
+// Whatever was left in that database may run for whoever opens a session in it: planning a read
+// is enough, where an index is over what a routine answers, and so is signing in, where a trigger
+// waits for that. No look at it finds every way. So who an address signs in as is read of the
+// control database's server before the address is used, and the database is opened by a session
+// that holds what the console's own plain role holds, and by none that holds more: neither the
+// control database's role nor a superuser, nor any that may make itself one, which `set role`
+// would not hide, since what runs there sets it back. What that role may not do, the database's
+// new owner, its rights and its name, is done from the control database by its role, in the
+// catalogue alone.
+//
+// The one session looks names up in the catalogue alone, and so do the statements it writes for
+// itself, which name what they touch in full. A statement that changes an owner or a right takes
+// no parameters: the names in one are the catalogue's, written by the server's own quoting, or
+// the driver's, and never anything a person typed.
 
 /** How long one statement in the database may take, and how long one waits for a lock there. */
 const STATEMENT_MS = 60_000;
@@ -21,13 +30,30 @@ const LOCK_MS = 10_000;
 /** The database a server keeps for whoever has none to name: nobody's console is taken out of it. */
 const MAINTENANCE_DATABASE = "postgres";
 
+/** A role as the server has it, by the powers a console's own never needs. */
+export interface PoweredRole {
+  readonly name: string;
+  readonly superuser: boolean;
+  readonly createrole: boolean;
+  readonly bypassrls: boolean;
+  readonly replication: boolean;
+}
+
+/** Who an address signs in as: what may run in the database it names runs as this. */
+export interface FormerSigner {
+  readonly role: PoweredRole;
+  /** Every other role it is a member of, itself or through another, and by whatever the membership gives. */
+  readonly memberOf: readonly PoweredRole[];
+  /** Its own memberships, each with every role it leads to, the one it is in first of all. */
+  readonly given: readonly (Given & { readonly leadsTo: readonly string[] })[];
+}
+
 /** What is read of the database an address names, before anything of it is changed. */
 export interface FormerDatabase {
   readonly name: string;
   readonly owner: string;
-  /** The role the address signs in as, and what it may do. */
+  /** The role the address signs in as. */
   readonly user: string;
-  readonly superuser: boolean;
   /** Whether that role holds what the database's owner holds. */
   readonly owns: boolean;
   /** Whether it is one the server keeps for itself, a template or the maintenance database. */
@@ -48,6 +74,8 @@ export interface FormerDatabase {
 export interface FormerSession {
   /** What this session calls itself, for the control database's role to find it at its own server. */
   readonly tag: string;
+  /** Who signed in, and to which database: the first thing asked, and of nothing in it. */
+  where(): Promise<{ readonly role: string; readonly database: string }>;
   read(): Promise<FormerDatabase>;
   /** When the last migration applied to the board there was made; nothing where none was. */
   migratedTo(): Promise<number | undefined>;
@@ -57,8 +85,6 @@ export interface FormerSession {
    * all of it is.
    */
   handOver(role: string): Promise<readonly string[]>;
-  /** Makes the control database's role the owner of the database: by a superuser, or by a role that administers that one. */
-  giveDatabase(database: string, to: string, by: "superuser" | "administrator"): Promise<void>;
   end(): Promise<void>;
 }
 
@@ -127,9 +153,11 @@ const DEFAULTS = `
  * another role's, run on its own, or reach out of the database. A view, a rule, row security and
  * a routine are a plugin's to have in its own schema. Beside the console's tables they would
  * stand between the console and what it reads, or be found by a statement in place of the
- * catalogue's own; and a console's table that calls a routine (an index over what one answers, a
- * default, a trigger) has it run by whoever only reads the table, the operator's superuser here.
- * The console has one routine of its own, and no table of its calls it.
+ * catalogue's own; a console's table that calls a routine (an index over what one answers, a
+ * default, a trigger) has it run by whoever only reads the table; and a table that inherits from
+ * a console's is read with it. The console has one routine of its own, and no table of its calls
+ * it. It is a look at what would be in the way later, and holds nothing back by itself: who may
+ * open a session here at all does (`readSigner`).
  */
 const FOREIGN = `
   select 'extension' as kind, e.extname::pg_catalog.text as name from pg_catalog.pg_extension e where e.extname <> 'plpgsql'
@@ -161,6 +189,12 @@ const FOREIGN = `
              where c.oid >= 16384 and c.relrowsecurity and n.nspname !~ '^(pg|plugin)_'
   union all select 'routine', p.proname::pg_catalog.text from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
              where p.oid >= 16384 and n.nspname !~ '^(pg|plugin)_' and p.oid::pg_catalog.regprocedure::pg_catalog.text <> 'feed_order.writers_ended(text)'
+  union all select 'inheritance of the table', c.relname::pg_catalog.text from pg_catalog.pg_inherits i
+             join pg_catalog.pg_class c on c.oid = i.inhparent join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+             join pg_catalog.pg_class k on k.oid = i.inhrelid join pg_catalog.pg_namespace m on m.oid = k.relnamespace
+             where c.relkind in ('r', 'p', 'f') and (n.nspname !~ '^(pg|plugin)_' or m.nspname !~ '^(pg|plugin)_')
+               -- A month of the transcript is a part of it, in the schema that is theirs.
+               and not (k.relispartition and k.relnamespace = c.relnamespace)
   union all select 'routine called by the table', c.relname::pg_catalog.text from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
              where c.oid >= 16384 and c.relkind in ('r', 'p') and n.nspname !~ '^(pg|plugin)_' and exists (
                select 1 from pg_catalog.pg_depend d
@@ -177,6 +211,40 @@ const TABLE_NAMED = (schema: "public" | "drizzle", table: string): string =>
 /** A role as a statement that grants or revokes names it. */
 const roleIn = (session: Client, role: string | null): string =>
   role === null ? "public" : session.escapeIdentifier(role);
+
+/** The role an address signs in as, as the driver reads it; nothing is opened. */
+export const roleNamedIn = (address: string): string =>
+  new Client({ connectionString: address }).user ?? "";
+
+/**
+ * Who a role of the control database's server is, read there before anything signs in as it;
+ * nothing where the server has no such role.
+ */
+export async function readSigner(
+  control: ControlDatabase,
+  role: string,
+): Promise<FormerSigner | undefined> {
+  const db = controlDrizzleOf(control);
+  const { rows } = await db.execute<PoweredRole & { own: boolean } & Record<string, unknown>>(
+    sql`select r.rolname::text as name, r.rolsuper as superuser, r.rolcreaterole as createrole, r.rolbypassrls as bypassrls, r.rolreplication as replication, r.oid = s.oid as own
+      from pg_roles s join pg_roles r on pg_has_role(s.oid, r.oid, 'MEMBER') where s.rolname = ${role} order by 1`,
+  );
+  const held = rows.map(({ own, ...one }) => ({ own, one }));
+  const self = held.find(({ own }) => own);
+  if (self === undefined) {
+    return undefined;
+  }
+  const { rows: given } = await db.execute<FormerSigner["given"][number] & Record<string, unknown>>(
+    sql`select r.rolname::text as role, s.rolname::text as member, pg_get_userbyid(m.grantor)::text as by,
+        array(select x.rolname::text from pg_roles x where pg_has_role(r.oid, x.oid, 'MEMBER')) as "leadsTo"
+      from pg_auth_members m join pg_roles r on r.oid = m.roleid join pg_roles s on s.oid = m.member where s.rolname = ${role} order by 1, 3`,
+  );
+  return {
+    role: self.one,
+    memberOf: held.filter(({ own }) => !own).map(({ one }) => one),
+    given,
+  };
+}
 
 /**
  * Opens the one session in the database that is taken over. What it is refused with is said as
@@ -205,6 +273,17 @@ export async function openFormer(
     await session.query("set search_path to pg_catalog");
   });
 
+  const where = async (): Promise<{ role: string; database: string }> => {
+    const { rows } = await session.query<{ role: string; database: string }>(
+      "select session_user::pg_catalog.text as role, pg_catalog.current_database()::pg_catalog.text as database",
+    );
+    const [found] = rows;
+    if (found === undefined) {
+      throw new Error("the server did not say who signed in");
+    }
+    return found;
+  };
+
   const names = async (statement: string, values: readonly unknown[] = []): Promise<string[]> =>
     (await session.query<{ name: string }>(statement, [...values])).rows.map((row) => row.name);
 
@@ -213,7 +292,6 @@ export async function openFormer(
       name: string;
       owner: string;
       user: string;
-      superuser: boolean;
       owns: boolean;
       template: boolean;
       sessions: number;
@@ -221,25 +299,24 @@ export async function openFormer(
       migrations: boolean;
     }>(
       `select d.datname::pg_catalog.text as name, pg_catalog.pg_get_userbyid(d.datdba)::pg_catalog.text as owner,
-              current_user::pg_catalog.text as user, r.rolsuper as superuser,
+              current_user::pg_catalog.text as user,
               pg_catalog.pg_has_role(current_user, d.datdba, 'USAGE') as owns, d.datistemplate as template,
               (select pg_catalog.count(*)::int from pg_catalog.pg_stat_activity a
                 where a.datid = d.oid and a.usesysid is not null and a.pid <> pg_catalog.pg_backend_pid()) as sessions,
               exists (${TABLE_NAMED("public", "workspaces")}) as board,
               exists (${TABLE_NAMED("drizzle", "__drizzle_migrations")}) as migrations
-         from pg_catalog.pg_database d join pg_catalog.pg_roles r on r.rolname = current_user
+         from pg_catalog.pg_database d
         where d.datname = pg_catalog.current_database()`,
     );
     const [found] = rows;
     if (found === undefined) {
       throw new Error("the database did not say what it is");
     }
-    const { name, owner, user, superuser, owns, sessions } = found;
+    const { name, owner, user, owns, sessions } = found;
     return {
       name,
       owner,
       user,
-      superuser,
       owns,
       servers: found.template || name === MAINTENANCE_DATABASE,
       sessions,
@@ -321,6 +398,7 @@ export async function openFormer(
 
   return {
     tag: options.tag,
+    where: () => made("the server did not say who signs in there", where),
     read: () => made("the database of the console could not be read", read),
     migratedTo: () =>
       made("the record of the console's migrations could not be read", async () => {
@@ -331,64 +409,20 @@ export async function openFormer(
         return at === null ? undefined : Number(at);
       }),
     handOver,
-    giveDatabase: (database, to, by) =>
-      made("the database could not be handed to the control database's role", async () => {
-        const next = session.escapeIdentifier(to);
-        const change = `alter database ${session.escapeIdentifier(database)} owner to ${next}`;
-        await session.query("begin");
-        try {
-          if (by === "administrator") {
-            // For this transaction alone: whoever hands a database over must be able to become
-            // the role it is handed to.
-            await session.query(`grant ${next} to current_user with set true, inherit false`);
-          }
-          await session.query(change);
-          if (by === "administrator") {
-            await session.query(`revoke ${next} from current_user granted by current_user`);
-          }
-          await session.query("commit");
-        } catch (error) {
-          await session.query("rollback").catch(() => {});
-          throw error;
-        }
-      }),
     end: () => session.end().catch(() => {}),
   };
 }
 
-/** Whose hand can make the control database's role the owner of the console's database. */
-export type OwnerHand =
-  /** The address's own role, a superuser. */
-  | "superuser"
-  /** The control database's role, which holds what the owner holds, or may give itself that. */
-  | "control"
-  /** The address's own role, which administers the control database's. */
-  | "administrator";
-
 /**
- * Whose hand can hand the console's database over, or nothing where nobody's here can: then the
- * server's first user lends the control database's role what the owner holds, by the statement
- * the caller says.
+ * Whether the control database's role may make itself the owner of the console's database: it
+ * holds what the owner holds, or may give itself that. Where it does not, whoever runs the
+ * server lends it that, by the statement the caller says.
  */
-export async function ownerHandOf(
-  control: ControlDatabase,
-  former: Pick<FormerDatabase, "owner" | "user" | "superuser">,
-): Promise<OwnerHand | undefined> {
-  if (former.superuser) {
-    return "superuser";
-  }
-  const { rows } = await controlDrizzleOf(control).execute<{
-    holds: boolean;
-    administers: boolean;
-    administered: boolean;
-  }>(
-    sql`select pg_has_role(current_user, ${former.owner}::name, 'USAGE') as holds, pg_has_role(current_user, ${former.owner}::name, 'MEMBER WITH ADMIN OPTION') as administers, (pg_has_role(${former.user}::name, current_user, 'MEMBER WITH ADMIN OPTION') and (select r.rolcreatedb from pg_roles r where r.rolname = ${former.user})) as administered`,
+export async function mayTakeFrom(control: ControlDatabase, owner: string): Promise<boolean> {
+  const { rows } = await controlDrizzleOf(control).execute<{ may: boolean }>(
+    sql`select pg_has_role(current_user, ${owner}::name, 'USAGE') or pg_has_role(current_user, ${owner}::name, 'MEMBER WITH ADMIN OPTION') as may`,
   );
-  const [hands] = rows;
-  if (hands?.holds === true || hands?.administers === true) {
-    return "control";
-  }
-  return hands?.administered === true ? "administrator" : undefined;
+  return rows[0]?.may === true;
 }
 
 /** Whether the session that calls itself `tag` is at the control database's own server, in the database named. */
@@ -536,10 +570,10 @@ export async function renameDatabase(
   );
 }
 
-/** The roles whose rights the control database's role holds, lent to it by whoever made them; no workspace's among them. */
+/** The roles whose rights the control database's role holds, lent to it by whoever made them; no workspace's among them, nor any the server predefines. */
 export async function lentToControl(control: ControlDatabase): Promise<readonly string[]> {
   const { rows } = await controlDrizzleOf(control).execute<{ role: string }>(
-    sql`select distinct r.rolname::text as role from pg_auth_members m join pg_roles r on r.oid = m.roleid where m.member = (select oid from pg_roles where rolname = current_user) and m.inherit_option and r.rolname !~ ${WORKSPACE_DATABASE_NAME.source} order by 1`,
+    sql`select distinct r.rolname::text as role from pg_auth_members m join pg_roles r on r.oid = m.roleid where m.member = (select oid from pg_roles where rolname = current_user) and m.inherit_option and r.rolname !~ ${WORKSPACE_DATABASE_NAME.source} and r.rolname !~ '^pg_' order by 1`,
   );
   return rows.map((row) => row.role);
 }

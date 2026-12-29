@@ -24,13 +24,16 @@ import {
   atOwnServer,
   type FormerDatabase,
   type FormerSession,
+  type FormerSigner,
   lendWorkspaceRole,
   lentToControl,
-  type OwnerHand,
+  mayTakeFrom,
   openFormer,
   ownedBy,
-  ownerHandOf,
+  type PoweredRole,
+  readSigner,
   renameDatabase,
+  roleNamedIn,
   settleDatabase,
   takeDatabase,
   takeWorkspaceRoleBack,
@@ -73,6 +76,7 @@ import {
   deploymentAmiss,
   drawWorkspaceName,
   quoted,
+  revoked,
   roleAmiss,
   saidNames,
   separationAmiss,
@@ -91,6 +95,10 @@ import { workspaceConfigOf } from "./unit-config.js";
 // read before anything is written. A run that stopped at a step is finished by the same words:
 // each step brings a thing to what it must be, and where the database stands says how far a run
 // before came. Until the last of them it is served to nobody.
+//
+// What was left in the database may run for whoever opens a session there, so nobody does who
+// may do more than the console's own plain role: an address that signs in as more is refused
+// before anything signs in with it.
 
 /** What the operator asks for, each already read at the edge (`tenancy/admin.ts`). */
 export interface AdoptedWorkspace {
@@ -190,24 +198,30 @@ async function standingOf(
   if (former === undefined) {
     return "gone";
   }
-  if (former.owner === server.user) {
-    return "taken";
+  // What is in it is handed over in one act, before the database is: where none of it is the
+  // workspace's, the database was made the control database's role's by somebody's own hand.
+  if ((await ownedBy(control, row.databaseName)) === 0) {
+    return "former";
   }
-  return (await ownedBy(control, row.databaseName)) > 0 ? "handed" : "former";
+  return former.owner === server.user ? "taken" : "handed";
 }
 
 /**
  * Whether an adoption that stopped is given up by taking its row and its role away: nothing of
  * the console was touched yet. `begun` where some of it was handed over, and only going on makes
- * it whole; `past` where the database is the workspace's, and is taken away as any other's is.
+ * it whole; `past` where the database is the workspace's, and is taken away as any other's is;
+ * `gone` where neither is at the server any longer, and there is nothing to go on with.
  */
 export async function adoptionStands(
   control: ControlDatabase,
   row: Pick<WorkspaceRow, "databaseName" | "adoptedFrom">,
-): Promise<"untouched" | "begun" | "past"> {
+): Promise<"untouched" | "begun" | "past" | "gone"> {
   const standing = await standingOf(control, await readControlServer(control), row);
   if (standing === "named") {
     return "past";
+  }
+  if (standing === "gone") {
+    return "gone";
   }
   return standing === "taken" || standing === "handed" ? "begun" : "untouched";
 }
@@ -215,7 +229,6 @@ export async function adoptionStands(
 /** What was found of the console before anything was changed. */
 interface Found {
   readonly former: FormerDatabase;
-  readonly hand: OwnerHand;
   /** What its board is called; nothing where its row says so already. */
   readonly name: string | undefined;
   /** Where its files lie after the deployment's own prefix; nothing where it keeps none in a bucket. */
@@ -272,7 +285,7 @@ async function takeIn(
     if (stands === "former" || stands === "handed") {
       if (address === undefined) {
         return await refused(
-          "ADOPT_DATABASE_URL: the address of the console's database at the control database's server, signed in as the role that owns it or as a superuser, is read from the environment of this one run, and is not set",
+          "ADOPT_DATABASE_URL: the address of the console's database at the control database's server, signed in as the plain role that owns it, is read from the environment of this one run, and is not set",
         );
       }
       if (row === undefined && carried === undefined) {
@@ -281,6 +294,8 @@ async function takeIn(
         );
       }
       try {
+        // Before the address is used at all: signing in is enough for what was left there to run.
+        await holdPlain(control, server, roleNamedIn(address), row);
         session = await openFormer(address, {
           ca: config.database.ca,
           tag: `console-adopt-${randomBytes(8).toString("hex")}`,
@@ -358,6 +373,93 @@ async function takeIn(
   }
 }
 
+/** What a console's own role never needs, and whoever may open a session in its database never has. */
+const powersOf = (role: PoweredRole): string[] =>
+  [
+    role.superuser ? "is a superuser" : undefined,
+    role.createrole ? "may make roles" : undefined,
+    role.bypassrls ? "passes row security" : undefined,
+    role.replication ? "may replicate the server" : undefined,
+  ].filter((one) => one !== undefined);
+
+/**
+ * Why a session of whoever signed in opens nothing in the console's database, or nothing where
+ * they are a plain role: what was left in it may run for them, with every right they hold or may
+ * give themselves. `own` is the workspace's role this adoption made, lent for as long as it runs.
+ */
+function beyondPlain(signer: FormerSigner, own: string | undefined): string | undefined {
+  const { role, memberOf, given } = signer;
+  const as = `ADOPT_DATABASE_URL signs in as ${quoted(role.name)}`;
+  const why =
+    "what was left in the console's database would run with all of that, and nothing in it was read";
+  if (role.superuser) {
+    return `${as}, which is a superuser: ${why}. Sign in as the plain role that owns the database; where a superuser does, restore a copy of it as deploy/moving.md says under "A copy under a plain role", and give the copy's address`;
+  }
+  const others = memberOf.filter(
+    (one) =>
+      one.name !== own &&
+      (powersOf(one).length > 0 ||
+        ANY_WORKSPACES_ROLE.test(one.name) ||
+        // What the owner of a database is in it by itself is no membership anybody gave.
+        (one.name.startsWith("pg_") && one.name !== "pg_database_owner")),
+  );
+  const powers = powersOf(role);
+  // Only what it holds is named: a server's first user may not name every power, even to take it.
+  const without = [
+    role.createrole ? "nocreaterole" : undefined,
+    role.bypassrls ? "nobypassrls" : undefined,
+    role.replication ? "noreplication" : undefined,
+  ].filter((one) => one !== undefined);
+  if (powers.length === 0 && others.length === 0) {
+    return undefined;
+  }
+  const names = others.map((one) => one.name);
+  const said = [
+    ...powers,
+    ...(names.length === 0 ? [] : [`is a member of ${saidNames(names)}, or may be`]),
+  ].join(", ");
+  // One that is reached through another role is no membership of its own to take from it.
+  const ways = given.filter(({ leadsTo }) => leadsTo.some((one) => names.includes(one)));
+  const mend = [
+    ...(powers.length === 0 ? [] : [`alter role ${quoted(role.name)} ${without.join(" ")}`]),
+    ...(ways.length === 0 ? [] : [revoked(ways)]),
+  ].join("; ");
+  return `${as}, which ${said}: ${why}. Have the server's first user run: ${mend}; or restore a copy of it under a plain role of its own, as deploy/moving.md says under "A copy under a plain role", and give the copy's address`;
+}
+
+/** Refuses an address that signs in as more than a plain role, read at the control database's server. */
+async function holdPlain(
+  control: ControlDatabase,
+  server: ControlServer,
+  named: string,
+  row: WorkspaceRow | undefined,
+): Promise<void> {
+  if (named === server.user) {
+    throw new Stopped(
+      "ADOPT_DATABASE_URL signs in as the control database's own role, which opens no session in a console's database: have the database and what is in it be another role's, a plain one, and sign in as that one",
+    );
+  }
+  const signer = await readSigner(control, named);
+  if (signer === undefined) {
+    throw new Stopped(
+      `ADOPT_DATABASE_URL signs in as ${quoted(named)}, and the control database's server has no such role: a console is taken in where the deployment is. Restore a copy of it there, as deploy/moving.md says, and give the copy's own address`,
+    );
+  }
+  const beyond = beyondPlain(signer, row?.databaseName);
+  if (beyond !== undefined) {
+    throw new Stopped(beyond);
+  }
+  const keeps = (await readDatabases(control)).get(server.database)?.owner;
+  if ([signer.role, ...signer.memberOf].some((one) => one.name === keeps)) {
+    throw new Stopped(
+      `ADOPT_DATABASE_URL signs in as ${quoted(named)}, which holds the deployment's control database: what was left in the console's database would run with that, and nothing in it was read. Restore a copy of it under a plain role of its own, as deploy/moving.md says under "A copy under a plain role", and give the copy's address`,
+    );
+  }
+}
+
+/** The role of any workspace, or one made for a part of it. */
+const ANY_WORKSPACES_ROLE = /^cw_[0-9a-f]{16}/;
+
 /**
  * Reads everything that can refuse the console, before anything of it or of the deployment is
  * changed: whose database it is and where, that it is a console's of this build, stopped, and
@@ -377,13 +479,19 @@ async function look(
 ): Promise<Found> {
   const { control } = options;
   const { server, session, row } = at;
-  const former = await session.read();
-  const called = quoted(former.name);
-  if (!(await atOwnServer(control, { tag: session.tag, database: former.name }))) {
+  const { role, database } = await session.where();
+  const called = quoted(database);
+  if (!(await atOwnServer(control, { tag: session.tag, database }))) {
     throw new Stopped(
       `the database ${called} is not at the control database's server, or is reached through a pooler: a console is taken in where the deployment is. Restore a copy of it there, as deploy/moving.md says, and give the copy's own address`,
     );
   }
+  if (role !== roleNamedIn(at.address)) {
+    throw new Stopped(
+      `ADOPT_DATABASE_URL names the role ${quoted(roleNamedIn(at.address))} and signs in as ${quoted(role)}: give the address of the server itself, and no pooler's`,
+    );
+  }
+  const former = await session.read();
   if (former.name === server.database) {
     throw new Stopped(`the database ${called} is the deployment's control database`);
   }
@@ -404,19 +512,26 @@ async function look(
       `the database ${called} is one the server keeps for itself, and is not given away: restore a copy of the console into a database of its own, and give that one's address`,
     );
   }
-  if (former.user === server.user) {
+  if (former.owner === server.user) {
+    // No console's is, and one that is half taken in is only once what is in it was handed over.
     throw new Stopped(
-      `ADOPT_DATABASE_URL signs in as the control database's own role, which opens no session in a console's database: have the database and what is in it be another role's, and sign in as that one`,
+      `the database ${called} is the control database's role's already, with what is in it another's: have the server's first user run: alter database ${called} owner to ${quoted(former.user)}; and run the same words again`,
     );
   }
   if (!former.owns) {
     throw new Stopped(
-      `ADOPT_DATABASE_URL signs in as ${quoted(former.user)}, and the database ${called} is ${quoted(former.owner)}'s: sign in as that role, or as a superuser`,
+      `ADOPT_DATABASE_URL signs in as ${quoted(former.user)}, and the database ${called} is ${quoted(former.owner)}'s: sign in as that role`,
     );
   }
   if (!former.board) {
     throw new Stopped(
       `the database ${called} holds no console: no board, or no record of its migrations`,
+    );
+  }
+  // Before any table of it is read: what is said here would run as one is.
+  if (former.foreign.length > 0) {
+    throw new Stopped(
+      `the database ${called} holds what no console puts there, and what would not be taken over with it: ${saidNames(former.foreign)}: drop that first`,
     );
   }
   // What is the workspace's role's already was read by the run that handed it over, and is the
@@ -439,29 +554,23 @@ async function look(
       `${counted(former.sessions, "session is", "sessions are")} open in the database ${called}: stop the console first, its api and its worker, and whoever else is in it`,
     );
   }
-  if (former.foreign.length > 0) {
-    throw new Stopped(
-      `the database ${called} holds what no console puts there, and what would not be taken over with it: ${saidNames(former.foreign)}: drop that first`,
-    );
-  }
   const withheld = former.withheld.filter((role) => role !== row?.databaseName);
   if (withheld.length > 0) {
     throw new Stopped(
-      `some of what is in the database ${called} is the roles' ${saidNames(withheld)}, which ${quoted(former.user)} does not hold: sign in as a superuser, or have the server's first user run: ${withheld
+      `some of what is in the database ${called} is the roles' ${saidNames(withheld)}, which ${quoted(former.user)} does not hold: have the server's first user run: ${withheld
         .map((role) => `grant ${quoted(role)} to ${quoted(former.user)} with inherit true;`)
         .join(" ")}`,
     );
   }
-  const hand = await ownerHandOf(control, former);
-  if (hand === undefined) {
+  if (!(await mayTakeFrom(control, former.owner))) {
     throw new Stopped(
       `nobody here may make the control database's role the owner of the database ${called}: have the server's first user, or whoever made the role ${quoted(former.owner)}, run: grant ${quoted(former.owner)} to ${quoted(server.user)} with inherit true, set false; and take it back once the workspace answers: revoke ${quoted(former.owner)} from ${quoted(server.user)}`,
     );
   }
   if (handed) {
-    return { former, hand, name: undefined, blobPrefix: undefined, notes: [] };
+    return { former, name: undefined, blobPrefix: undefined, notes: [] };
   }
-  return { former, hand, ...(await lookAtBoard(options, asked, at.address, row, rows)) };
+  return { former, ...(await lookAtBoard(options, asked, at.address, row, rows)) };
 }
 
 /**
@@ -486,7 +595,7 @@ async function lookAtBoard(
   address: string,
   row: WorkspaceRow | undefined,
   rows: readonly WorkspaceRow[],
-): Promise<Omit<Found, "former" | "hand">> {
+): Promise<Omit<Found, "former">> {
   const notes: string[] = [];
   const { bucket } = config.blobs;
   const database = createDatabase({
@@ -662,11 +771,9 @@ async function takeOver(
       if (session === undefined || found === undefined) {
         throw new Error("a console's database is handed over by a session of its owner");
       }
-      const { former, hand } = found;
+      const { former } = found;
       step = "objects";
-      if (!former.superuser) {
-        await lendWorkspaceRole(control, name, former.user);
-      }
+      await lendWorkspaceRole(control, name, former.user);
       let left: readonly string[];
       try {
         left = await session.handOver(name);
@@ -680,11 +787,7 @@ async function takeOver(
       await after("objects");
 
       step = "owner";
-      if (hand === "control") {
-        await takeDatabase(control, former);
-      } else {
-        await session.giveDatabase(former.name, server.user, hand);
-      }
+      await takeDatabase(control, former);
       if ((await readDatabases(control)).get(former.name)?.owner !== server.user) {
         throw new Stopped("its database is still its former owner's");
       }
@@ -788,7 +891,7 @@ async function takeOver(
         `the control database's role still holds what ${saidNames(lent)} ${lent.length === 1 ? "holds" : "hold"}: have whoever lent it take it back: ${lent.map((role) => `revoke ${quoted(role)} from ${quoted(server.user)};`).join(" ")}`,
       );
     }
-    const idle = found === undefined ? [] : idleRoles(found.former);
+    const idle = found === undefined ? [] : idleRoles(found.former, name);
     if (idle.length > 0) {
       notes.push(
         `${idle.length === 1 ? "the role" : "the roles"} ${saidNames(idle)} ${idle.length === 1 ? "owns" : "own"} nothing in it any longer: drop ${idle.length === 1 ? "it" : "them"} where nothing else is ${idle.length === 1 ? "its" : "theirs"}`,
@@ -813,9 +916,7 @@ async function takeOver(
     }
     const why = error instanceof Stopped ? error.message : wordsOf(error);
     await recordOperatorAct(control, actOf("failed", row.id, { step, said: why }));
-    const untouched =
-      stands !== "gone" &&
-      (await adoptionStands(control, row).catch(() => undefined)) === "untouched";
+    const untouched = (await adoptionStands(control, row).catch(() => undefined)) === "untouched";
     return {
       said: `${slug} is half taken in, and served to nobody: it stopped at its ${step}: ${why}. Run the same words again once that is mended${
         untouched
@@ -827,8 +928,6 @@ async function takeOver(
   }
 }
 
-/** The roles that owned the console and are nobody's now: never a superuser the operator signs in with. */
-const idleRoles = (former: FormerDatabase): string[] =>
-  [...new Set([former.owner, ...former.others])].filter(
-    (role) => !(former.superuser && role === former.user),
-  );
+/** The roles that owned the console and are nobody's now: never the workspace's own, which owns it where a run before handed it over. */
+const idleRoles = (former: FormerDatabase, own: string): string[] =>
+  [...new Set([former.owner, ...former.others])].filter((role) => role !== own);

@@ -13,6 +13,7 @@ import {
   readLent,
   readRoles,
 } from "../db/control/cluster.js";
+import { lentToControl } from "../db/control/takeover.js";
 import { listWorkspaceRows, type WorkspaceRow } from "../db/control/workspaces.js";
 import { getSchemaStatus } from "../db/migrate.js";
 import type { Logger } from "../logger.js";
@@ -28,6 +29,7 @@ import {
   doorAmiss,
   lentAmiss,
   membersAmiss,
+  quoted,
   saidNames,
   schemaAmiss,
   strayAmiss,
@@ -144,6 +146,13 @@ export async function checkWorkspaces(
   if (own !== undefined && own.administeredBy.length > 0) {
     notes.push(
       `${saidNames(own.administeredBy)} may give the control database's role (${server.user}) to whom it likes, itself among them: so may a server's first user with a role it made, and nobody else should`,
+    );
+  }
+  // What an adoption asks for, and is over with it: nobody but whoever lent it can take it back.
+  const lent = await lentToControl(control);
+  if (lent.length > 0) {
+    notes.push(
+      `the control database's role (${server.user}) holds what ${saidNames(lent)} ${lent.length === 1 ? "holds" : "hold"}, which it needs only while a console of theirs is taken in: once none is, whoever lent it runs: ${lent.map((role) => `revoke ${quoted(role)} from ${quoted(server.user)};`).join(" ")}`,
     );
   }
   const databases = await readDatabases(control);

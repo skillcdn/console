@@ -132,13 +132,15 @@ Spec: [deploy/README.md](../../deploy/README.md), "Several workspaces".
 ## ADR-0370: A workspace is taken in, left with everything and taken away whole, by words said again until they are done
 
 `suspend` keeps a workspace as it is, read and not changed, with no job run; `resume` serves it again.
-`export` says how one is copied out, and writes the one part no copy carries, its secret, to a file its owner alone reads: a console of its own on the copy takes it as the secret before its own, and the rows, the files, whoever was signed in, the tokens and what was sealed go on there.
-`adopt` takes such a console in where its database is: everything that can refuse it is read first; a session of its former owner hands what is in it to the workspace's role and the database to the control database's, whose role opens none there; every grant of before is taken away; and it is sealed again under a secret of its own, the one it came with forgotten.
-`delete`, the short name said twice, serves a workspace to nobody, then removes its database, its roles, its files and its row, in that order: the registry names it for as long as anything of it is left but a role, which is shut for good first and which another workspace may keep at the server by naming it.
-Each step goes on from what the server's catalogue and the bucket's listing show, never from a list kept beside them, so a run that stopped anywhere is finished by the same words, and what could not be removed is said.
-One line of the operator's record outlives it, its id and the moment, beside the lines of before.
+`export` says how one is copied out, and writes its secret, which no copy carries, to a file its owner alone reads: a console of its own on the copy takes it as the secret before its own and goes on with everything.
+`adopt` takes such a console in where its database is: all that can refuse it is read first, its secret and its files too; then everything there is the workspace's role's, every earlier grant is taken away, and it is sealed again under a secret of its own.
+No session opens a console's database with more than its own plain role holds, not to read, hand over or copy it: what was left there may run for whoever opens it.
+A superuser, a role that makes roles and a member of either are refused first.
+`delete`, the short name said twice, serves a workspace to nobody, then removes its database, its roles, its files and its row, which names it while anything of it is left but a role, shut for good, that another workspace may keep by naming it.
+Each step goes on from what the server and the bucket show, never from a list kept beside them, so the same words finish a run that stopped anywhere, and what could not be removed is said.
+One line of the operator's record outlives it.
 Why: people build on a deployment somebody else runs, and are owed that they can leave with everything and that what is deleted is gone, which is only true of what was looked for.
-Rejected: an archive the console writes, a second dump beside the database's own; copying a console in, twice its size and a moment behind it; a grace period the console keeps, which suspending is for; removing the row first, which forgets where the rest is.
+Rejected: a superuser's session after a look for what is hostile, which finds no end of ways, or with `set role`, which what runs there sets back; an archive the console writes; copying a console in, a moment behind it; a grace period, which suspending is for; removing the row first, which forgets where the rest is.
 Spec: [deploy/README.md](../../deploy/README.md), "Several workspaces"; [deploy/moving.md](../../deploy/moving.md).
 
 ## ADR-0371: The wall between workspaces is held by tests that take what there is from the code, never from a list

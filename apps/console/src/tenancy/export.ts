@@ -113,7 +113,7 @@ export async function exportWorkspace(
         : `${slug} is served, and what is written after its copy is not in it: admin workspace suspend ${slug} first, where it is to leave. To copy it:`,
       `  its rows: the database ${row.databaseName}${
         row.databaseUrlSealed === null ? "" : ", at the server its row names"
-      }: pg_dump --format=custom --no-owner --no-privileges --dbname=${row.databaseName} > console-backup-${slug}.dump`,
+      }: pg_dump --format=custom --no-owner --no-privileges --username=${slug.replaceAll("-", "_")}_copy --dbname=${row.databaseName} > console-backup-${slug}.dump, by a role that is made for it, holds what the workspace's own holds and nothing beside, and is dropped after it`,
       bucket === undefined
         ? "  its files: rows of that database, copied with it"
         : `  its files: every object of the bucket ${bucket.bucket} under ${bucket.keyPrefix}${row.blobPrefix}, by the store's own means`,

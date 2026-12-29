@@ -160,7 +160,7 @@ describe("a workspace that leaves with everything", () => {
       refused: false,
       said: [
         "leaves is suspended, so that nothing changes after its copy. To copy it:",
-        `  its rows: the database ${row.databaseName}: pg_dump --format=custom --no-owner --no-privileges --dbname=${row.databaseName} > console-backup-leaves.dump`,
+        `  its rows: the database ${row.databaseName}: pg_dump --format=custom --no-owner --no-privileges --username=leaves_copy --dbname=${row.databaseName} > console-backup-leaves.dump, by a role that is made for it, holds what the workspace's own holds and nothing beside, and is dropped after it`,
         `  its files: every object of the bucket ${at.bucket} under ${files}${row.blobPrefix}, by the store's own means`,
         `  its secret: written to ${file}, which its owner alone reads: one line, for the settings of the console on the copy until migrate reseal has run there`,
         'deploy/moving.md, "A workspace becomes a console of its own", says the steps in order, and what a copy does not hold',
@@ -243,46 +243,55 @@ describe("a workspace that leaves with everything", () => {
     expect(await findWorkspaceRow(inRows.control, { slug: "rows" })).toEqual(row);
   }, 180_000);
 
-  it("is copied by a managed server's first user, who by the page's own statements holds nothing of it afterwards", async () => {
+  it("is copied by a role made for that alone, by the page's own statements, whoever the server's first user is", async () => {
     const { databaseName } = await inRows.make("lent");
     const { admin } = inRows;
-    // Who made the control database's role administers it, as at a managed server, and is no superuser.
-    const first = `console_test_${inRows.run}_first`;
-    await admin.query(`create role ${first} with login createdb createrole password 'fixture'`);
-    inRows.dropLater("role", first);
-    await admin.query(
-      `grant ${inRows.controlRole} to ${first} with admin true, inherit false, set false`,
-    );
     const page = await readFile(new URL("../../../../deploy/moving.md", import.meta.url), "utf8");
-    const block =
-      /```sql\n(\s*GRANT console_control TO CURRENT_USER[^`]*)```/.exec(page)?.[1] ?? "";
-    const [lending, givingBack] = block
-      .replaceAll("console_control", inRows.controlRole)
-      .replaceAll("cw_0123456789abcdef", databaseName)
-      .replaceAll("<that user>", first)
-      .split(/^\s*-- pg_dump.*$/m);
-    if (lending === undefined || givingBack === undefined) {
-      throw new Error("deploy/moving.md says no longer how the roles are lent and given back");
+    const block = /```sql\n(\s*CREATE ROLE acme_copy[^`]*)```/.exec(page)?.[1];
+    const dropping = /`(DROP ROLE acme_copy;)`/.exec(page)?.[1];
+    if (block === undefined || dropping === undefined) {
+      throw new Error("deploy/moving.md says no longer how the copy's role is made and dropped");
     }
-    const session = new Client({ connectionString: inRows.urlOf("postgres", first, "fixture") });
-    await session.connect();
-    try {
-      await session.query(lending);
-      const copying = new Client({
-        connectionString: inRows.urlOf(databaseName, first, "fixture"),
-      });
-      await copying.connect();
-      const { rows } = await copying.query("select count(*)::int as boards from workspaces");
-      await copying.end();
-      expect(rows).toEqual([{ boards: 1 }]);
-      expect(await say(inRows, "check")).toMatchObject({
-        refused: true,
-        said: expect.stringContaining("other roles may act as the control database's role"),
-      });
-      await session.query(givingBack);
-      expect(await say(inRows, "check")).toMatchObject({ refused: false });
-    } finally {
-      await session.end();
+    // Who made the control database's role administers it, as at a managed server, and is no superuser.
+    const managed = `console_test_${inRows.run}_first`;
+    await admin.query(`create role ${managed} with login createdb createrole password 'fixture'`);
+    inRows.dropLater("role", managed);
+    await admin.query(
+      `grant ${inRows.controlRole} to ${managed} with admin true, inherit false, set false`,
+    );
+    for (const [called, url] of [
+      ["managed", inRows.urlOf("postgres", managed, "fixture")],
+      ["own", inRows.adminUrlOf("postgres")],
+    ] as const) {
+      const copier = `console_test_${inRows.run}_${called}_copy`;
+      const said = (statements: string) =>
+        statements
+          .replaceAll("console_control", inRows.controlRole)
+          .replaceAll("cw_0123456789abcdef", databaseName)
+          .replaceAll("acme_copy", copier)
+          .replaceAll("<password>", "fixture");
+      const session = new Client({ connectionString: url });
+      await session.connect();
+      try {
+        await session.query(said(block));
+        const copying = new Client({
+          connectionString: inRows.urlOf(databaseName, copier, "fixture"),
+        });
+        await copying.connect();
+        const { rows } = await copying.query(
+          "select (select count(*)::int from workspaces) as boards, r.rolsuper or r.rolcreaterole or r.rolcreatedb as powers from pg_roles r where r.rolname = session_user",
+        );
+        await copying.end();
+        expect(rows, called).toEqual([{ boards: 1, powers: false }]);
+        expect(await say(inRows, "check"), called).toMatchObject({
+          refused: true,
+          said: expect.stringContaining(copier),
+        });
+        await session.query(said(dropping));
+        expect(await say(inRows, "check"), called).toMatchObject({ refused: false });
+      } finally {
+        await session.end();
+      }
     }
   }, 120_000);
 });
