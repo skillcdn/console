@@ -8,6 +8,7 @@ import {
   createDatabase,
   type Database,
   drizzleOf,
+  openClient,
   type Transaction,
 } from "./client.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./testing.js";
@@ -23,6 +24,29 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await testDatabase?.drop();
+});
+
+describe("a connection beside the pools", () => {
+  it("fails the next question where the server ended it while nothing was asked, and no more than that", async () => {
+    const beside = await openClient({
+      connectionString: testDatabase.connectionString,
+      ca: undefined,
+      applicationName: "console-beside",
+      statementMs: 15_000,
+    });
+    try {
+      const { rows } = await beside.query<{ pid: number }>("select pg_backend_pid() as pid");
+      const gone = new Promise<void>((resolve) => beside.on("end", () => resolve()));
+      // The driver says so with an event, which ends the process where nobody hears it.
+      await drizzleOf(testDatabase.database).execute(
+        sql`select pg_terminate_backend(${rows[0]?.pid ?? 0})`,
+      );
+      await gone;
+      await expect(beside.query("select 1")).rejects.toThrow("not queryable");
+    } finally {
+      await beside.end().catch(() => {});
+    }
+  });
 });
 
 describe("the pool", () => {
