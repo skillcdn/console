@@ -58,6 +58,14 @@ function rootOf(node: Node): string | undefined {
   return named(one);
 }
 
+/** Whether a chain is members alone, so that what is changed at its end is the very thing it begins with, and not what a call of it answered. */
+function isOwnPart(node: Node): boolean {
+  const one = bare(node);
+  return one.type === "MemberExpression" && isNode(one.object)
+    ? isOwnPart(one.object)
+    : named(one) !== undefined;
+}
+
 /** The name of a member asked for, however it is asked. */
 const memberOf = (node: Node): string | undefined =>
   node.type === "MemberExpression"
@@ -145,9 +153,13 @@ function keptBy(value: Node | undefined): string | undefined {
       );
     // Several values of one: a table of collections is as much a place to keep something.
     case "ObjectExpression":
-      return (one.properties as Node[])
-        .map((property) => (isNode(property.value) ? keptBy(property.value) : undefined))
-        .find((said) => said !== undefined);
+      return (
+        (one.properties as Node[])
+          // `...cache()`: what is spread keeps what it closes over.
+          .map((property) => property.value ?? property.argument)
+          .map((value) => (isNode(value) ? keptBy(value) : undefined))
+          .find((said) => said !== undefined)
+      );
     case "ArrayExpression":
       return (one.elements as unknown[])
         .map((element) => (isNode(element) ? keptBy(element) : undefined))
@@ -174,9 +186,11 @@ function namesIn(pattern: Node): string[] {
  * What of a source could keep something between two requests, each as `name: why`. The top of
  * the module and the static members of its classes are what is looked at: a `let`, a collection
  * made empty, a value of a class, what a function answers, a table something in the module
- * writes to, a pattern that moves, and what is said to a module that is somebody else's. A name
+ * writes to, its own or one it was given by another, a pattern that moves, and what is said to a
+ * module that is somebody else's. A name
  * written to inside a function that has one of its own by that name is said too: whoever reads
- * the module once sees that it is another.
+ * the module once sees that it is another. What is not seen is a table that goes by a second
+ * name, or that is handed to a function which fills it.
  */
 export function moduleStateOf(source: string, path = "module.ts"): string[] {
   const { program, errors } = parseSync(path, source);
@@ -188,6 +202,14 @@ export function moduleStateOf(source: string, path = "module.ts"): string[] {
 
   // Everything the module changes, by the name the change begins with.
   const changed = new Map<string, string>();
+  // The same, of what is changed itself and not what a call of it answers: `a.b.set()`, not `a().set()`.
+  const itself = new Map<string, string>();
+  const change = (root: string, how: string, target: Node): void => {
+    changed.set(root, how);
+    if (isOwnPart(target)) {
+      itself.set(root, how);
+    }
+  };
   const asked = new Set<string>();
   let sets = false;
   const walk = (node: Node): void => {
@@ -200,7 +222,7 @@ export function moduleStateOf(source: string, path = "module.ts"): string[] {
       const left = bare(node.left);
       const root = rootOf(left);
       if (root !== undefined && left.type === "MemberExpression") {
-        changed.set(root, "is written to");
+        change(root, "is written to", left);
       }
     }
     if (
@@ -209,8 +231,8 @@ export function moduleStateOf(source: string, path = "module.ts"): string[] {
     ) {
       const argument = isNode(node.argument) ? bare(node.argument) : undefined;
       const root = argument?.type === "MemberExpression" ? rootOf(argument) : undefined;
-      if (root !== undefined) {
-        changed.set(root, "is written to");
+      if (argument !== undefined && root !== undefined) {
+        change(root, "is written to", argument);
       }
     }
     if (node.type === "CallExpression" && isNode(node.callee)) {
@@ -219,7 +241,7 @@ export function moduleStateOf(source: string, path = "module.ts"): string[] {
       const root = callee.type === "MemberExpression" ? rootOf(callee.object as Node) : undefined;
       if (root !== undefined && member !== undefined) {
         if (CHANGING.has(member)) {
-          changed.set(root, `is written to by ${member}`);
+          change(root, `is written to by ${member}`, callee.object as Node);
         }
         if (member === "test" || member === "exec") {
           asked.add(root);
@@ -227,14 +249,16 @@ export function moduleStateOf(source: string, path = "module.ts"): string[] {
       }
       const [first] = node.arguments as unknown[];
       if (
-        root === "Object" &&
+        (root === "Object" || root === "Reflect") &&
         member !== undefined &&
-        ["assign", "defineProperty", "defineProperties", "setPrototypeOf"].includes(member) &&
+        ["assign", "defineProperty", "defineProperties", "setPrototypeOf", "set"].includes(
+          member,
+        ) &&
         isNode(first)
       ) {
         const target = rootOf(first);
         if (target !== undefined) {
-          changed.set(target, `is written to by Object.${member}`);
+          change(target, `is written to by ${root}.${member}`, first);
         }
       }
     }
@@ -261,7 +285,10 @@ export function moduleStateOf(source: string, path = "module.ts"): string[] {
       if (member.type === "StaticBlock") {
         found.push(`${name}: a static block`);
       }
-      if (member.type !== "PropertyDefinition" || member.static !== true) {
+      if (
+        (member.type !== "PropertyDefinition" && member.type !== "AccessorProperty") ||
+        member.static !== true
+      ) {
         continue;
       }
       const key = `${name}.${named(member.key) ?? "?"}`;
@@ -275,9 +302,17 @@ export function moduleStateOf(source: string, path = "module.ts"): string[] {
   const statement = (node: Node): void => {
     switch (node.type) {
       case "ExportNamedDeclaration":
-      case "ExportDefaultDeclaration":
         if (isNode(node.declaration)) {
           statement(node.declaration);
+        }
+        return;
+      case "ExportDefaultDeclaration":
+        if (isNode(node.declaration)) {
+          if (/Declaration$/.test(node.declaration.type)) {
+            statement(node.declaration);
+          } else {
+            values("const", "default", node.declaration);
+          }
         }
         return;
       case "VariableDeclaration":
@@ -293,8 +328,22 @@ export function moduleStateOf(source: string, path = "module.ts"): string[] {
           }
         }
         return;
-      case "ClassDeclaration":
-        classes(node, named(node.id) ?? "a class");
+      case "ClassDeclaration": {
+        const name = named(node.id) ?? "a class";
+        classes(node, name);
+        if (itself.has(name)) {
+          found.push(`${name}: ${itself.get(name)}`);
+        }
+        return;
+      }
+      // A table another module holds is as much kept where it is filled from here.
+      case "ImportDeclaration":
+        for (const one of node.specifiers as Node[]) {
+          const name = named(one.local);
+          if (name !== undefined && itself.has(name)) {
+            found.push(`${name}: ${itself.get(name)}`);
+          }
+        }
         return;
       case "FunctionDeclaration": {
         const name = named(node.id);
@@ -303,21 +352,17 @@ export function moduleStateOf(source: string, path = "module.ts"): string[] {
         }
         return;
       }
+      case "ExportAllDeclaration":
+      case "EmptyStatement":
+        return;
       // Not a declaration and not an import: something is done as the module is loaded, once
       // for every workspace. Setting another module right is the most of it, and is said.
-      case "ExpressionStatement":
-      case "IfStatement":
-      case "ForStatement":
-      case "ForOfStatement":
-      case "ForInStatement":
-      case "WhileStatement":
-      case "TryStatement":
-      case "BlockStatement":
-        found.push(
-          `${rootOf(isNode(node.expression) ? node.expression : node) ?? node.type}: done as the module is loaded`,
-        );
-        return;
       default:
+        if (!node.type.startsWith("TS")) {
+          found.push(
+            `${rootOf(isNode(node.expression) ? node.expression : node) ?? node.type}: done as the module is loaded`,
+          );
+        }
         return;
     }
   };

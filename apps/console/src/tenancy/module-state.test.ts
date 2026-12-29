@@ -221,6 +221,20 @@ describe("what a module keeps between two requests", READING, () => {
     expect(
       said("class A { static last = 1; static readonly by = new Map(); #own = new Map(); }"),
     ).toEqual(["A.last: a static field that may be changed", "A.by: new Map"]);
+    expect(
+      said("class A { static readonly seen: string[] = []; f(a: string) { A.seen.push(a); } }"),
+    ).toEqual(["A: is written to by push"]);
+    expect(said("class A { static accessor last = 1; }")).toEqual([
+      "A.last: a static field that may be changed",
+    ]);
+    expect(said("export default new Map();")).toEqual(["default: new Map"]);
+    expect(said("const by = { ...lru() };")).toEqual(["by: what lru() answers"]);
+    expect(said('const at = {}; const f = () => Reflect.set(at, "a", 1);')).toEqual([
+      "at: is written to by Reflect.set",
+    ]);
+    expect(said("switch (1) { default: f(); }")).toEqual([
+      "SwitchStatement: done as the module is loaded",
+    ]);
     expect(said("const WORD = /a/g; export const f = (t: string) => WORD.test(t);")).toEqual([
       "WORD: a pattern that moves as it is asked",
     ]);
@@ -233,6 +247,16 @@ describe("what a module keeps between two requests", READING, () => {
       "by: what was waited for as the module is loaded",
       "at: what was waited for as the module is loaded",
     ]);
+    // What another module made is said where it is written to, and not what a call of it answers.
+    expect(
+      said('import { BY, all } from "./a.js"; export const f = (k: string) => { BY[k] = 1; };'),
+    ).toEqual(["BY: is written to"]);
+    expect(said('import * as a from "./a.js"; export const f = () => { a.seen.add(1); };')).toEqual(
+      ["a: is written to by add"],
+    );
+    expect(
+      said('import { open } from "./a.js"; export const f = () => open().set("a", 1);'),
+    ).toEqual([]);
     expect(said("export function f() { globalThis.last = 1; }")).toEqual([
       "globalThis: is written to",
     ]);
@@ -251,6 +275,9 @@ describe("what a module keeps between two requests", READING, () => {
         const WORDS = /a/g;
         export const all = (text: string) => text.replaceAll(WORDS, "");
         export type A = { b: Map<string, string> };
+        export * from "./c.js";
+        export interface B { readonly b: string }
+        export default function g() {}
         export class Cache { readonly #kept = new Map<string, string>(); }
         export function f() { const kept = new Map(); kept.set(1, 2); let n = 0; n += 1; return n; }
       `),
