@@ -42,6 +42,8 @@ let workers: WorkspacesWorker[] = [];
 let registries: WorkspaceRegistry[] = [];
 /** What lets go every build a test still holds, so that one that failed halfway closes too. */
 let releases: (() => void)[] = [];
+/** The sessions that hold a lock a worker waits for. */
+let holders: Client[] = [];
 
 beforeAll(async () => {
   superuser = new Client({ connectionString: deployment.adminUrlOf(deployment.controlDatabase) });
@@ -60,6 +62,10 @@ afterEach(async () => {
     release();
   }
   releases = [];
+  for (const holder of holders) {
+    await holder.end();
+  }
+  holders = [];
   for (const worker of workers) {
     await worker.close();
   }
@@ -240,7 +246,7 @@ async function working(
  */
 const begun = <T extends { worker: WorkspacesWorker; jobs: ReturnType<typeof standIn> }>(
   begin: () => Promise<T>,
-  there: (one: T) => void,
+  there: (one: T) => void | Promise<void>,
 ): Promise<T> =>
   vi.waitFor(async () => {
     const one = await begin();
@@ -328,6 +334,39 @@ const turnsOf = (events: readonly string[]): string[] =>
  */
 const closingBegun = (): Promise<unknown> => superuser.query("select 1");
 
+/**
+ * Holds what the worker asks a workspace's database before it builds anything: the record of its
+ * migrations is locked, so that the question is asked and not answered. `asked` holds that so many
+ * wait for it at once; `answer` lets them have it, and `over` waits until none is left open.
+ */
+async function questionsHeld(): Promise<{
+  asked(count: number): Promise<void>;
+  answer(): Promise<void>;
+  over(): Promise<void>;
+}> {
+  const [base] = deployment.workspaces;
+  const databaseName = base?.databaseName ?? "";
+  const holder = new Client({ connectionString: deployment.adminUrlOf(databaseName) });
+  await holder.connect();
+  holders.push(holder);
+  await holder.query("begin");
+  await holder.query("lock table drizzle.__drizzle_migrations in access exclusive mode");
+  const sessionsOf = async (waiting: boolean): Promise<number> => {
+    const { rows } = await deployment.admin.query(
+      `select 1 from pg_stat_activity where datname = $1 and application_name = 'console-worker'${
+        waiting ? " and wait_event_type = 'Lock'" : ""
+      }`,
+      [databaseName],
+    );
+    return rows.length;
+  };
+  return {
+    asked: async (count) => expect(await sessionsOf(true)).toBeGreaterThanOrEqual(count),
+    answer: async () => void (await holder.query("rollback")),
+    over: () => vi.waitFor(async () => expect(await sessionsOf(false)).toBe(0), within),
+  };
+}
+
 describe("the worker's starts, over many workspaces", { timeout: WORKING_MS }, () => {
   it("starts four sets of jobs at once, and reads a workspace again when its turn comes", async () => {
     const rows = await invent(["w1", "w2", "w3", "w4", "w5", "w6"], "now");
@@ -404,6 +443,71 @@ describe("the worker's starts, over many workspaces", { timeout: WORKING_MS }, (
     // The registry it was handed is its owner's still, and open.
     expect(registry.all().length).toBeGreaterThan(0);
     await vi.waitFor(async () => expect(await sessions()).toEqual(["console-registry"]), within);
+  });
+
+  it("builds nothing where it is closed while it still asks their databases whether it may", async () => {
+    await invent(["w1", "w2", "w3", "w4", "w5"], "now");
+    await invent(["q1", "q2", "q3", "q4", "q5"], "never");
+    const questions = await questionsHeld();
+    // Four starts and four quiet ones' passes, each at the question it asks before its jobs are.
+    const { worker, jobs } = await begun(
+      async () => {
+        const jobs = standIn();
+        return { jobs, worker: await working({ build: jobs.build }) };
+      },
+      () => questions.asked(8),
+    );
+    const closing = worker.close();
+    await closingBegun();
+    await questions.answer();
+    await closing;
+    expect(jobs.begun).toEqual([]);
+    expect(worker.awake()).toEqual([]);
+  });
+
+  it("builds no jobs for a workspace suspended while its database is asked, nor from a row that changed meanwhile", async () => {
+    const rows = await invent(["held", "named"], "now");
+    const quiet = await invent(["quiet"], "never");
+    const [held, named] = rows;
+    if (held === undefined || named === undefined || quiet[0] === undefined) {
+      throw new Error("the workspaces are not there");
+    }
+    const registry = await registryOpened();
+    const questions = await questionsHeld();
+    const { worker, jobs, lines } = await begun(
+      async () => {
+        const jobs = standIn();
+        const { logger, lines } = logged();
+        // A start that failed is left alone for longer than the test takes: one whose row
+        // changed did not fail.
+        const worker = await working({
+          registry,
+          logger,
+          build: jobs.build,
+          tryAgainAfterMs: NEVER_MS,
+        });
+        return { worker, jobs, lines };
+      },
+      () => questions.asked(3),
+    );
+    await suspend(held.id);
+    await suspend(quiet[0].id);
+    await superuser.query("update workspaces set name = 'renamed' where id = $1", [named.id]);
+    await superuser.query("select pg_notify('control_changed', $1)", [named.id]);
+    await vi.waitFor(() => {
+      expect(registry.byId(held.id)?.state).toBe("suspended");
+      expect(registry.byId(quiet[0]?.id ?? "")?.state).toBe("suspended");
+      expect(registry.byId(named.id)?.name).toBe("renamed");
+    }, within);
+    await questions.answer();
+    // The one that is served still has its jobs, built once and from its row as it is now.
+    await vi.waitFor(() => expect(worker.awake()).toEqual([named.id]), within);
+    await questions.over();
+    expect(jobs.begun).toEqual(["renamed"]);
+    // Nothing is wrong with the others, and nothing is said to be, but of a server that was late.
+    expect(
+      lines.filter((line) => line.level !== 30 && line.why !== "its database did not answer"),
+    ).toEqual([]);
   });
 
   it("passes over four quiet workspaces at once, and closed in a pass keeps the control database to the end", async () => {

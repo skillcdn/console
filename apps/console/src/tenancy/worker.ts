@@ -218,14 +218,29 @@ export async function startWorkspacesWorker(
       over: options.over,
     });
 
-  /** A workspace's jobs, built and passed once; nothing, and why said, where it gets none. Rejects where they cannot be built. */
-  const open = async (row: WorkspaceRow): Promise<WorkerUnit | undefined> => {
+  /** Whether a set of jobs may be built from this reading of a workspace's row: nothing was closed, and the workspace is served and the row as it was read. */
+  const holds = (row: WorkspaceRow): boolean => {
+    const now = registry.byId(row.id);
+    return !closed && now !== undefined && now.state === "active" && fits(row, now);
+  };
+
+  /**
+   * A workspace's jobs, built and passed once; nothing, and why said, where it gets none; and
+   * `passed` where what they were to be built from changed while its database was asked, which
+   * may take many seconds: whatever changed it settles the workspace again. Rejects where they
+   * cannot be built.
+   */
+  const open = async (row: WorkspaceRow): Promise<WorkerUnit | "passed" | undefined> => {
     const unit = workspaceConfigOf(config, row);
     if (unit === undefined) {
       sayOnce(row, "keys");
       return undefined;
     }
     const stopped = await stoppedBy(row, unit);
+    // Looked at in the tick the jobs are built in: nothing may change between the two.
+    if (!holds(row)) {
+      return "passed";
+    }
     if (stopped !== undefined) {
       sayOnce(row, stopped.reason, stopped.said);
       return undefined;
@@ -312,7 +327,7 @@ export async function startWorkspacesWorker(
           }
           beginning.add(id);
           const unit = await open(current);
-          return unit === undefined ? undefined : { unit, row: current };
+          return unit === undefined || unit === "passed" ? unit : { unit, row: current };
         });
         if (started === "passed") {
           return;
@@ -367,7 +382,7 @@ export async function startWorkspacesWorker(
         }
         try {
           const unit = await open(row);
-          if (unit !== undefined) {
+          if (unit !== undefined && unit !== "passed") {
             const hurried = new Promise<void>((resolve) => {
               hurry.set(id, resolve);
               if (closed) {
