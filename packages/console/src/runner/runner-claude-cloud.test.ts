@@ -7,14 +7,16 @@ import { type FakeConsole, it, MIRA, TOKEN, until } from "./testing/runner.js";
 // command (`testing/claude-cloud.ts`): what becomes of a signal where a message is a call that
 // ends as soon as it was taken, and the turn runs where neither the runner nor its driver reads.
 
+/** For a test that waits for a turn to be let go: every step of it then waits for what it speaks of, and none for the time. */
+const SOON = [30, 30] as const;
 const FILE = "0199c4d8-0000-7000-8000-0000000000a1";
 const PICTURE = "0199c4d8-0000-7000-8000-0000000000a2";
 
 function cloud(
   over: Parameters<typeof claudeCloud>[0] = {},
   named = true,
-  /** How long a turn nothing reports the end of is waited for: its first word, and what follows. */
-  reportMs: readonly [number, number] = [30, 30],
+  /** How long a turn nothing reports the end of is waited for: past any pause of the machine's, unless a test waits for that end. */
+  reportMs: readonly [number, number] = [600_000, 600_000],
 ) {
   const world = claudeCloud(over);
   const kept = world.session();
@@ -22,7 +24,6 @@ function cloud(
     spawn: world.spawn,
     cwd: "/home/mira/desk",
     ...(named ? { cloud: { session: kept.id } } : {}),
-    // A turn nothing reports the end of is waited for this long, and no longer.
     timing: { reportMs },
   });
   return {
@@ -163,7 +164,7 @@ describe.concurrent("a runner over the claude-cloud driver", () => {
   it("lets a turn go that nothing reports the end of, with no word that it completed, and hands the next signal over", async ({
     setup,
   }) => {
-    const { kept, driver, config, calls } = cloud();
+    const { kept, driver, config, calls } = cloud({}, true, SOON);
     const made = setup({ ships: driver, config });
     made.console.signal({ text: "Deploy it." });
     await until("the turn to be let go", () => made.console.lines("turn_unheard").length === 1);
@@ -247,7 +248,7 @@ describe.concurrent("a runner over the claude-cloud driver", () => {
     setup,
   }) => {
     // The first message's turn runs on where the product works, and nothing ends it here.
-    const { world, kept, driver, config, calls } = cloud({}, true, [60_000, 60_000]);
+    const { world, kept, driver, config, calls } = cloud();
     const made = setup({ ships: driver, config, coolDownMs: 20 });
     made.console.signal({ text: "Deploy it." });
     await until("the first to be counted", () => made.saved.at(-1)?.delivered === 1);
@@ -318,7 +319,7 @@ describe.concurrent("a runner over the claude-cloud driver", () => {
   it("begins nothing anew for a new day, where the desk asks for a conversation a day", async ({
     setup,
   }) => {
-    const { kept, driver, config, calls } = cloud();
+    const { kept, driver, config, calls } = cloud({}, true, SOON);
     const made = setup({ ships: driver, config: { ...config, conversation: "daily" } });
     made.console.signal({ text: "Deploy it." });
     await until("the turn to be let go", () => made.console.lines("turn_unheard").length === 1);

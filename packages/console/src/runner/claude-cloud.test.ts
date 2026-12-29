@@ -1131,7 +1131,8 @@ describe("a turn's end that comes while a message has no answer yet", () => {
   );
 
   it("lets a turn go of which nothing was heard while the call is under way, and not the message", async () => {
-    const made = started({ host: { timing: { reportMs: [30, 30] } } });
+    // Longer than the machine pauses between two lines: the second call is under way by then.
+    const made = started({ host: { timing: { reportMs: [2000, 600_000] } } });
     await made.session.send(message("Go."));
     await until("the first to be taken", () => made.count("taken") === 1);
     made.world.next({ holds: true });
