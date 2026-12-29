@@ -89,13 +89,18 @@ export interface WorkerUnit {
 export async function buildWorkerUnit(
   config: Config,
   logger: Logger,
-  shared: { readonly previewThread?: PreviewThread | undefined } = {},
+  shared: {
+    readonly previewThread?: PreviewThread | undefined;
+    /** Aborted when the time the process has to end is over: the unit's connections are hung up on then. */
+    readonly over?: AbortSignal | undefined;
+  } = {},
 ): Promise<WorkerUnit> {
   const database = createDatabase({
     connectionString: config.database.url,
     ca: config.database.ca,
     maxConnections: WORKER_POOL_MAX,
     applicationName: `${APP_NAME}-worker`,
+    over: shared.over,
   });
   // The plugins' previews of pictures, drawn in a thread of this process (ADR-0287).
   const previews = new Previews({

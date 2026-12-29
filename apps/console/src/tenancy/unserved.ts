@@ -103,17 +103,21 @@ export async function unservedAt(
   config: WorkspacesConfig,
   row: Pick<WorkspaceRow, "databaseName" | "databaseUrlSealed">,
   unit: Pick<Config, "database">,
-  applicationName: string,
-  neighbours?: Neighbours,
+  asking: {
+    readonly applicationName: string;
+    readonly neighbours?: Neighbours | undefined;
+    readonly over?: AbortSignal | undefined;
+  },
 ): ReturnType<typeof unservedOver> {
   const database = createDatabase({
     connectionString: unit.database.url,
     ca: unit.database.ca,
     maxConnections: 1,
-    applicationName,
+    applicationName: asking.applicationName,
+    over: asking.over,
   });
   try {
-    return await unservedOver(config, row, database, neighbours);
+    return await unservedOver(config, row, database, asking.neighbours);
   } finally {
     await database.close();
   }

@@ -1,6 +1,6 @@
 import type { Client } from "pg";
 import type { Logger } from "../logger.js";
-import { answeredWithin, sslOf } from "./client.js";
+import { AnsweredClient, sslOf } from "./client.js";
 import { AGENTS_CHANNEL } from "./queries/agent-runners.js";
 import { EVENTS_CHANNEL } from "./queries/events.js";
 
@@ -9,7 +9,10 @@ import { EVENTS_CHANNEL } from "./queries/events.js";
 // used for it: a listening connection is held for the life of the process.
 
 export interface EventListener {
-  /** Stops listening. Resolves once the connection is closed. */
+  /**
+   * Stops listening. Resolves once the connection is closed: some seconds at most where the
+   * server says nothing any more, and at once where the time of its process is over.
+   */
   close(): Promise<void>;
 }
 
@@ -37,6 +40,8 @@ export interface EventListenerOptions {
   readonly askEveryMs?: number | undefined;
   /** How long an answer, or a connection being made, is waited for. */
   readonly answerWithinMs?: number | undefined;
+  /** Aborted when the time its process has to end is over: it hangs up then, and connects no more. */
+  readonly over?: AbortSignal | undefined;
 }
 
 const MAX_RECONNECT_DELAY_MS = 30_000;
@@ -82,6 +87,7 @@ export function startEventListener(options: EventListenerOptions): EventListener
     reconnectDelayMs: options.reconnectDelayMs,
     askEveryMs: options.askEveryMs,
     answerWithinMs: options.answerWithinMs,
+    over: options.over,
   });
 }
 
@@ -106,6 +112,7 @@ export interface ChannelListenerOptions {
   readonly reconnectDelayMs?: number | undefined;
   readonly askEveryMs?: number | undefined;
   readonly answerWithinMs?: number | undefined;
+  readonly over?: AbortSignal | undefined;
 }
 
 /**
@@ -119,11 +126,11 @@ export function startChannelListener(options: ChannelListenerOptions): EventList
   const firstDelay = options.reconnectDelayMs ?? 1000;
   const askEveryMs = options.askEveryMs ?? ASK_EVERY_MS;
   const answerWithinMs = options.answerWithinMs ?? ANSWER_WITHIN_MS;
-  const { Client: Answered } = answeredWithin(answerWithinMs);
   let client: Client | undefined;
   /** The connection that is being made, which does not listen yet. */
   let making: Client | undefined;
   let closed = false;
+  const ended = (): boolean => closed || options.over?.aborted === true;
   /** Whether it was connected before. */
   let before = false;
   let delay = firstDelay;
@@ -131,18 +138,19 @@ export function startChannelListener(options: ChannelListenerOptions): EventList
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const connect = async (): Promise<void> => {
-    if (closed) {
+    if (ended()) {
       return;
     }
     // The pools' kind of connection, which is hung up on after a goodbye nobody answers: one that
     // only listens may be dead for as long as it takes until it is asked, and nobody knows.
-    const next = new Answered({
+    const next = new AnsweredClient({
       connectionString,
       ssl: sslOf(options.ca),
       application_name: options.applicationName,
       connectionTimeoutMillis: answerWithinMs,
       query_timeout: answerWithinMs,
       keepAlive: true,
+      over: options.over,
     });
     next.on("notification", (message) => {
       options.onNotification(message.channel, message.payload ?? "");
@@ -152,7 +160,7 @@ export function startChannelListener(options: ChannelListenerOptions): EventList
         return;
       }
       client = undefined;
-      if (closed) {
+      if (ended()) {
         return;
       }
       logger.warn({ err: error, retryInMs: delay }, `the ${what} listener lost its connection`);
@@ -188,7 +196,7 @@ export function startChannelListener(options: ChannelListenerOptions): EventList
       }
     } catch (error) {
       await next.end().catch(() => {});
-      if (!closed) {
+      if (!ended()) {
         logger.warn({ err: error, retryInMs: delay }, `the ${what} listener could not connect`);
         timer = setTimeout(() => void connect(), delay);
         timer.unref();

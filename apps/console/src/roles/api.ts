@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { setMaxListeners } from "node:events";
 import { stat } from "node:fs/promises";
 import { type ClientPolicy, MAX_FILE_BYTES, MAX_TOKENS_PER_PERSON } from "@skillcdn/console/api";
 import { loadWebRoot, type WebRoot, WebRootError } from "@skillcdn/console/web";
@@ -560,6 +561,11 @@ export interface ApiUnitShared {
    * throws leaves the unit unbuilt, with nothing open.
    */
   readonly before?: ((database: Database) => Promise<void>) | undefined;
+  /**
+   * Aborted when the time the process has to end is over: the unit's connections to its database
+   * are hung up on then, whatever waits for an answer on them.
+   */
+  readonly over?: AbortSignal | undefined;
 }
 
 /**
@@ -611,6 +617,7 @@ export async function buildApiUnit(
     ca: config.database.ca,
     maxConnections: config.database.poolMax,
     applicationName: `${APP_NAME}-api`,
+    over: shared.over,
   });
   // The previews for the pages and the plugins (ADR-0287), drawn in one thread that the first
   // picture starts: the process's where it shares one among its units, else this unit's own.
@@ -683,6 +690,7 @@ async function wireApiUnit(
     onNudge: (payload) => feed.nudge(payload),
     onMissed: () => feed.missed(),
     onAgentNudge: (accountId) => feed.agents.nudge(accountId),
+    over: shared.over,
   });
   // A single-container install has no worker; the flag makes this process carry its work.
   const janitor = config.worker.inProcess
@@ -798,6 +806,29 @@ async function wireApiUnit(
   };
 }
 
+/**
+ * The time a process has to end in: its signal aborts `graceMs` after `begin`, unless the end
+ * was `reached` before. What the process holds is made with the signal, so that nothing that
+ * waits, for a server that says nothing any more, keeps it past what its operator was told.
+ */
+export function endingOf(graceMs: number): {
+  readonly signal: AbortSignal;
+  begin(): void;
+  reached(): void;
+} {
+  const over = new AbortController();
+  // Every connection of every workspace listens to it.
+  setMaxListeners(0, over.signal);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    signal: over.signal,
+    begin() {
+      timer ??= setTimeout(() => over.abort(), graceMs);
+    },
+    reached: () => clearTimeout(timer),
+  };
+}
+
 /** The build of the default UI the configuration names, read once for the process; none where it names none. */
 export async function webRootOf(
   config: Pick<Config, "web">,
@@ -856,7 +887,8 @@ export async function runApi(
   // signal that comes while the role still starts ends it once it has started.
   const web = await webRootOf(config, logger);
   await checkSkillsDirectory(config, logger);
-  const unit = await buildApiUnit(config, logger, { web });
+  const over = endingOf(config.http.shutdownGraceMs);
+  const unit = await buildApiUnit(config, logger, { web, over: over.signal });
   let server: Awaited<ReturnType<typeof startServer>>;
   try {
     server = await startServer({
@@ -887,10 +919,12 @@ export async function runApi(
   const signal = await untilStopped(stopped);
   logger.info({ signal }, "shutting down");
   // Readiness fails from here on; the feed lets its streams go, the listener stops accepting,
-  // requests in flight finish.
+  // requests in flight finish. What still waits for the database once the grace is over is cut.
+  over.begin();
   unit.drain();
   await server.close(config.http.shutdownGraceMs);
   await unit.close();
+  over.reached();
   logger.info("shutdown complete");
 }
 

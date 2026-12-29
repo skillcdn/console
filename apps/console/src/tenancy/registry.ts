@@ -45,6 +45,8 @@ export interface RegistryOptions {
   readonly reconnectDelayMs?: number | undefined;
   readonly askEveryMs?: number | undefined;
   readonly answerWithinMs?: number | undefined;
+  /** Aborted when the time its process has to end is over: its connection is hung up on then. */
+  readonly over?: AbortSignal | undefined;
 }
 
 export interface WorkspaceRegistry {
@@ -206,6 +208,7 @@ export async function openRegistry(options: RegistryOptions): Promise<WorkspaceR
     reconnectDelayMs: options.reconnectDelayMs,
     askEveryMs: options.askEveryMs,
     answerWithinMs: options.answerWithinMs,
+    over: options.over,
   });
   const timer = setInterval(refreshLater, options.refreshEveryMs ?? REGISTRY_REFRESH_EVERY_MS);
   timer.unref();

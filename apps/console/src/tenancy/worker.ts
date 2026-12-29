@@ -76,6 +76,8 @@ export interface WorkspacesWorkerOptions {
   readonly reconnectDelayMs?: number | undefined;
   readonly askEveryMs?: number | undefined;
   readonly answerWithinMs?: number | undefined;
+  /** Aborted when the time its process has to end is over: every connection made here is hung up on then. */
+  readonly over?: AbortSignal | undefined;
 }
 
 export interface WorkspacesWorker {
@@ -210,7 +212,11 @@ export async function startWorkspacesWorker(
    * reaches further than its workspace, nor over a schema the build is ahead of.
    */
   const stoppedBy = (row: WorkspaceRow, unit: Config): ReturnType<typeof unservedAt> =>
-    unservedAt(config, row, unit, `${APP_NAME}-worker`, neighbours);
+    unservedAt(config, row, unit, {
+      applicationName: `${APP_NAME}-worker`,
+      neighbours,
+      over: options.over,
+    });
 
   /** A workspace's jobs, built and passed once; nothing, and why said, where it gets none. Rejects where they cannot be built. */
   const open = async (row: WorkspaceRow): Promise<WorkerUnit | undefined> => {
@@ -225,7 +231,7 @@ export async function startWorkspacesWorker(
       return undefined;
     }
     said.delete(row.id);
-    return build(unit, logger.child({ slug: row.slug }), { previewThread });
+    return build(unit, logger.child({ slug: row.slug }), { previewThread, over: options.over });
   };
 
   /** Runs a step for a workspace after whatever is under way for it; never rejects. */
@@ -427,6 +433,7 @@ export async function startWorkspacesWorker(
     reconnectDelayMs: options.reconnectDelayMs,
     askEveryMs: options.askEveryMs,
     answerWithinMs: options.answerWithinMs,
+    over: options.over,
   });
   logger.info({ workspaces: registry.all().length }, "worker running over the workspaces");
   look();

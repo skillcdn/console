@@ -48,7 +48,7 @@ async function listening(
   });
   try {
     // Connected, it has everyone look once: what came before it listened is found by asking.
-    await vi.waitFor(() => expect(said).toEqual(["nudge:", "agent:every"]), 10_000);
+    await vi.waitFor(() => expect(said).toEqual(["nudge:", "agent:every"]), 20_000);
     said.length = 0;
     await work(said, listener);
   } finally {
@@ -118,6 +118,25 @@ describe("the listener of what other processes changed", () => {
         { connectionString, askEveryMs: 3_600_000 },
       ),
     ));
+
+  it("is over at once, whatever the server says, where the time of its process is over", () =>
+    gatewayOf(testDatabase.connectionString, async ({ connectionString, forget }) => {
+      const over = new AbortController();
+      const said: string[] = [];
+      const listener = startEventListener({
+        connectionString,
+        logger: pino({ level: "silent" }),
+        onNudge: (payload) => void said.push(payload),
+        over: over.signal,
+      });
+      await vi.waitFor(() => expect(said).toEqual([""]), 20_000);
+      forget();
+      over.abort();
+      // A goodbye alone is waited for longer than this.
+      const began = performance.now();
+      await listener.close();
+      expect(performance.now() - began).toBeLessThan(2_000);
+    }));
 
   it("comes back as well where its connection was dropped without a word", () =>
     gatewayOf(testDatabase.connectionString, ({ connectionString, made, asked, forget }) =>

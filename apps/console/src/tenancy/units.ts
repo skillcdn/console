@@ -97,8 +97,8 @@ export interface UnitsOptions {
   readonly config: WorkspacesConfig;
   readonly logger: Logger;
   readonly clock?: Clock | undefined;
-  /** What the process made once for every unit: the UI's build, the thread of previews. */
-  readonly shared?: Pick<ApiUnitShared, "web" | "previewThread"> | undefined;
+  /** What the process made once for every unit: the UI's build, the thread of previews, the end of its time. */
+  readonly shared?: Pick<ApiUnitShared, "web" | "previewThread" | "over"> | undefined;
   /**
    * What the unit of one workspace, named by its id, signs people in with: the front door and
    * the reading of that workspace's own tickets (ADR-0362). Asked each time a unit is built.
@@ -308,7 +308,8 @@ export function createUnits(options: UnitsOptions): Units {
       }
       const log = logger.child({ workspace: row.id });
       const own = configured(row, log);
-      refuse(await look(config, row, own, `${APP_NAME}-api`, neighbours), log);
+      const asking = { applicationName: `${APP_NAME}-api`, neighbours, over: options.shared?.over };
+      refuse(await look(config, row, own, asking), log);
     });
 
   const construct = async (row: WorkspaceRow): Promise<ApiUnit> => {

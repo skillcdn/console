@@ -23,7 +23,11 @@ export interface ControlDatabase {
 const handles = new WeakMap<ControlDatabase, ControlDrizzle>();
 
 export function createControlDatabase(options: DatabaseOptions): ControlDatabase {
-  const pool = openPool({ maxConnections: 2, applicationName: "console-control", ...options });
+  const { pool, close } = openPool({
+    maxConnections: 2,
+    applicationName: "console-control",
+    ...options,
+  });
   const control: ControlDatabase = Object.freeze({
     ping: async () => {
       try {
@@ -33,7 +37,7 @@ export function createControlDatabase(options: DatabaseOptions): ControlDatabase
         return false;
       }
     },
-    close: () => pool.end(),
+    close,
   });
   handles.set(control, drizzle({ client: pool, schema, casing: "snake_case" }));
   return control;

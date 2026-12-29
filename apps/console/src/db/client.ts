@@ -22,6 +22,12 @@ export interface DatabaseOptions {
    * said. A transaction that holds a lock across slow work sets its own, longer, for itself.
    */
   readonly idleInTransactionMs?: number;
+  /**
+   * Aborted when the time its process has to end is over: every connection is hung up on then,
+   * whatever is asked on it, which fails, and none is made any more. Until then `close` waits
+   * for what is under way, and with none it waits as long as a question may.
+   */
+  readonly over?: AbortSignal | undefined;
 }
 
 /**
@@ -80,14 +86,25 @@ export const unanswered = (error: unknown): boolean =>
   error instanceof Error && error.message === UNANSWERED;
 
 /**
- * A connection of a pool that is let go as soon as a question on it was not answered. The driver
+ * A connection that is let go as soon as a question on it was not answered. The driver
  * alone only fails the question: the connection still waits for the answer, and whatever is
  * asked on it next waits behind it, a transaction's `rollback` first, after which the pool would
  * hand it to the next one who asks. Ended, it fails what waits on it at once, and the pool drops
  * it where it comes back. One whose server is silent is hung up on after its goodbye too, which
- * would else keep the process for as long as the system goes on asking.
+ * would else keep the process for as long as the system goes on asking, and at once where the
+ * time of whoever holds it is `over`.
  */
-class AnsweredClient extends Client {
+export class AnsweredClient extends Client {
+  constructor(config?: string | (ClientConfig & Pick<DatabaseOptions, "over">)) {
+    super(config);
+    const over = typeof config === "object" ? config.over : undefined;
+    if (over !== undefined) {
+      const hangUp = (): void => void this.connection.stream.destroy();
+      over.addEventListener("abort", hangUp, { once: true });
+      this.connection.once("end", () => over.removeEventListener("abort", hangUp));
+    }
+  }
+
   override query: Client["query"] = ((...asked: Parameters<Client["query"]>): unknown => {
     const answer: unknown = super.query(...asked);
     if (answer instanceof Promise) {
@@ -185,9 +202,14 @@ export async function openClient(
 /**
  * For this directory only: the pool every handle of it is made over, the board's and the control
  * database's alike (ADR-0363), with the same bounds and the same deaf ear to a connection lost.
+ * It is closed by `close`, more than once if need be, and by the end of the time it is given.
  */
-export function openPool(options: DatabaseOptions): Pool {
+export function openPool(options: DatabaseOptions): {
+  readonly pool: Pool;
+  close(): Promise<void>;
+} {
   const maxConnections = options.maxConnections ?? 10;
+  const { over } = options;
   const pool = new Pool({
     connectionString: options.connectionString,
     ssl: sslOf(options.ca),
@@ -199,6 +221,8 @@ export function openPool(options: DatabaseOptions): Pool {
     ...answeredWithin(options.statementTimeoutMs ?? 15_000),
     lock_timeout: 5000,
     idle_in_transaction_session_timeout: options.idleInTransactionMs ?? 30_000,
+    // Handed to each connection as the pool makes it.
+    ...(over === undefined ? {} : { over }),
   });
   // An idle client that loses its connection emits "error"; without a listener that is fatal.
   // The pool replaces the client on its own, so there is nothing to do here.
@@ -223,12 +247,24 @@ export function openPool(options: DatabaseOptions): Pool {
       }
     });
   });
-  return pool;
+  let closed: Promise<void> | undefined;
+  const close = (): Promise<void> => {
+    closed ??= pool.end().finally(() => over?.removeEventListener("abort", stop));
+    return closed;
+  };
+  // Registered before any connection's own: the pool makes none in place of those cut.
+  const stop = (): void => void close();
+  if (over?.aborted === true) {
+    stop();
+  } else {
+    over?.addEventListener("abort", stop, { once: true });
+  }
+  return { pool, close };
 }
 
 export function createDatabase(options: DatabaseOptions): Database {
   const maxConnections = options.maxConnections ?? 10;
-  const pool = openPool(options);
+  const { pool, close } = openPool(options);
 
   const database: Database = Object.freeze({
     maxConnections,
@@ -240,7 +276,7 @@ export function createDatabase(options: DatabaseOptions): Database {
         return false;
       }
     },
-    close: () => pool.end(),
+    close,
   });
   handles.set(database, drizzle({ client: pool, schema, casing: "snake_case" }));
   return database;

@@ -13,6 +13,8 @@ export interface Gateway {
   asked(): number;
   /** Forgets the connections there are now; one made later passes. */
   forget(): void;
+  /** Forgets the connections there are, and passes on none made later: whoever connects is answered by nobody. */
+  silence(): void;
   /** How many ends of a connection are open. */
   open(): number;
 }
@@ -25,10 +27,19 @@ export async function gatewayOf(
   const { hostname, port } = new URL(connectionString);
   const sockets = new Set<Socket>();
   let forgotten = new Set<Socket>();
+  let silent = false;
   let made = 0;
   let asked = 0;
   const server = createServer({ allowHalfOpen: true }, (from) => {
     made += 1;
+    if (silent) {
+      // Nobody is asked behind it: at the server, a connection that never signs in holds up every
+      // `DROP DATABASE` of any test for as long as it is there.
+      sockets.add(from);
+      from.on("error", () => from.destroy());
+      from.resume();
+      return;
+    }
     const to = connect({ port: Number(port || 5432), host: hostname, allowHalfOpen: true });
     for (const [one, another] of [
       [from, to],
@@ -60,6 +71,10 @@ export async function gatewayOf(
       made: () => made,
       asked: () => asked,
       forget: () => {
+        forgotten = new Set(sockets);
+      },
+      silence: () => {
+        silent = true;
         forgotten = new Set(sockets);
       },
       open: () => [...sockets].filter((socket) => !socket.destroyed).length,

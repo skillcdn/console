@@ -8,7 +8,7 @@ import { startServer } from "../http/server.js";
 import type { Logger } from "../logger.js";
 import { PREVIEW_WORKER } from "../previews/previews.js";
 import { PreviewThread } from "../previews/thread.js";
-import { checkSkillsDirectory, webRootOf } from "../roles/api.js";
+import { checkSkillsDirectory, endingOf, webRootOf } from "../roles/api.js";
 import { shutdownSignal, untilStopped } from "../stop.js";
 import { APP_NAME } from "../version.js";
 import { createFront } from "./front.js";
@@ -94,10 +94,13 @@ export async function runWorkspacesApi(
       "a previous secret is read beside the current one: run migrate reseal, then take AUTH_SECRET_PREVIOUS out",
     );
   }
+  // The grace a shutdown has: once it is over, no connection to a database keeps the process.
+  const over = endingOf(config.http.shutdownGraceMs);
   const control = createControlDatabase({
     connectionString: config.control.url,
     ca: config.database.ca,
     applicationName: `${APP_NAME}-api`,
+    over: over.signal,
   });
   // One thread of previews for every unit (ADR-0287), started by the first picture drawn, which
   // takes the workspaces in turn; the previews themselves are each unit's own.
@@ -128,7 +131,7 @@ export async function runWorkspacesApi(
   const units = createUnits({
     config,
     logger,
-    shared: { web, previewThread },
+    shared: { web, previewThread, over: over.signal },
     signIn: (workspace) => door.signInFor(workspace),
     noteActive: (id, now) => noteWorkspaceActive(control, id, now),
     databases: () => registry?.all().map((one) => one.databaseName) ?? [],
@@ -165,6 +168,7 @@ export async function runWorkspacesApi(
             connectionString: config.control.url,
             ca: config.database.ca,
             logger,
+            over: over.signal,
             ...options.registry,
           });
           if (stopping.signal.aborted) {
@@ -197,6 +201,7 @@ export async function runWorkspacesApi(
       logger,
       registry,
       previewThread,
+      over: over.signal,
       ...options.worker,
     });
   });
@@ -228,6 +233,7 @@ export async function runWorkspacesApi(
     });
   } catch (error) {
     // The port could not be taken: nothing stays open behind a process that did not start.
+    over.begin();
     stopping.abort();
     await opening;
     await worker?.close();
@@ -235,6 +241,7 @@ export async function runWorkspacesApi(
     await units.close();
     await previewThread.close();
     await control.close();
+    over.reached();
     throw error;
   }
   logger.info(
@@ -252,7 +259,9 @@ export async function runWorkspacesApi(
   logger.info({ signal }, "shutting down");
   // Readiness fails from here on, no request is let into a unit, and every unit lets its streams
   // go; the server stops accepting, and requests in flight finish. Then the units close, each
-  // its pool last, and after them what the process held for all of them.
+  // its pool last, and after them what the process held for all of them. What still waits for a
+  // database once the grace is over is cut: one that is silent keeps no process.
+  over.begin();
   stopping.abort();
   front.drain();
   units.drain();
@@ -265,5 +274,6 @@ export async function runWorkspacesApi(
   await registry?.close();
   await previewThread.close();
   await control.close();
+  over.reached();
   logger.info("shutdown complete");
 }

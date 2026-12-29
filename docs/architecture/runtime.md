@@ -91,6 +91,7 @@ A unit is closed once no request and no stream has been its for `WORKSPACE_IDLE_
 At no moment are more than `WORKSPACES_AWAKE_AT_MOST` of them open, those being built or closed among them: past that the unit nobody uses, the longest unused first, is closed for the one asked for, and one that only streams have held for a minute after it.
 Where every one is in use the newcomer waits five seconds for its turn and is then answered the same `503`; the log warns once a minute, with how many are open and how many wait.
 Requests in flight finish first, within the grace period, and none is answered by another workspace's unit; a signal closes every unit, each its pool last, and the control database's connections after them.
+Once the grace is over the process hangs up on every connection it still has to a database, a silent one's too, and ends.
 `/healthz` and `/readyz` are the process's own at every name and wake no workspace: it listens at once, is ready when it has read the registry, which needs the control database at the build's schema, and stays ready while the control database is away.
 A workspace someone asks something of is written down in the control database, once a minute at most, and told on the channel the `worker` hears (`workspace_awake`).
 

@@ -825,7 +825,7 @@ Run each of these with the settings the `api` runs with: the secret that seals w
     Once it runs it stays, and goes on with the workspaces it read while the control database is away.
 - `GET /healthz` is liveness.
   `GET /readyz` is readiness: the database reachable, the schema at least at the version this build ships, the workspace found, and not shutting down.
-- `SIGTERM` or `SIGINT`: readiness fails, the listener stops accepting, requests in flight finish, idle connections close, and the process exits within `SHUTDOWN_GRACE_SECONDS`; what is still open then is cut off.
+- `SIGTERM` or `SIGINT`: readiness fails, the listener stops accepting, requests in flight finish, idle connections close, and the process exits within `SHUTDOWN_GRACE_SECONDS`; what is still open then is cut off, what waits for an answer of a database that is silent with it.
   Both are listened for by an `api` and a `worker` before anything of the console is loaded: a signal that comes while the role still starts ends it once it has started, with `0`.
   Before that, while Node.js itself starts, nothing in the image listens: an init process in front of it, `init: true` in the compose file, has a signal of then end the process at once.
   A `worker` started before its database answers stays: it logs `the workspace could not be found at start`, and each of its jobs tries again at its next pass.

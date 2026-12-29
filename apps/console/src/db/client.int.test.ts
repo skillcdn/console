@@ -152,6 +152,29 @@ describe("a connection that dies without a word", () => {
       expect(left).toBe("closed");
     }));
 
+  it("is hung up on where the time of its process is over, whatever is asked on it, and none is made again", () =>
+    gatewayOf(testDatabase.connectionString, async ({ connectionString, made, forget }) => {
+      const over = new AbortController();
+      const database = createDatabase({ connectionString, maxConnections: 2, over: over.signal });
+      expect(await database.ping()).toBe(true);
+      forget();
+      // Unbounded but by the pool's own, twenty seconds: longer than whoever ends has.
+      const asked = drizzleOf(database).execute(sql`select 1`);
+      const refused = expect(asked).rejects.toThrow();
+      const began = performance.now();
+      over.abort();
+      await refused;
+      await database.close();
+      expect(performance.now() - began).toBeLessThan(5_000);
+      expect(await database.ping()).toBe(false);
+      expect(made()).toBe(1);
+      // A pool opened after it makes none either.
+      const late = createDatabase({ connectionString, over: over.signal });
+      expect(await late.ping()).toBe(false);
+      await late.close();
+      expect(made()).toBe(1);
+    }));
+
   it("is hung up on where its goodbye is not answered, and keeps no process", () =>
     gatewayOf(testDatabase.connectionString, async ({ connectionString, forget }) => {
       const { Client } = answeredWithin(500);
