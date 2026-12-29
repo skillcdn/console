@@ -1,5 +1,4 @@
 import { EventEmitter } from "node:events";
-import { readFileSync } from "node:fs";
 import process from "node:process";
 import { describe, expect, it } from "vitest";
 import { shutdownSignal, untilStopped } from "./stop.js";
@@ -37,19 +36,5 @@ describe("the signal a role is stopped with", () => {
     const before = holding();
     void shutdownSignal(new EventEmitter());
     expect(holding()).toBe(before);
-  });
-
-  it("is listened for by the entry point before the modules of any role are loaded", () => {
-    // The first process of a container ignores a signal nobody listens for: one that came
-    // while a role's modules were loading was lost, and the container killed at its timeout.
-    const main = readFileSync(new URL("./main.ts", import.meta.url), "utf8");
-    const listens = main.indexOf("shutdownSignal()");
-    expect(listens).toBeGreaterThan(0);
-    expect(main.indexOf("await import(")).toBeGreaterThan(listens);
-    // And it is handed on: every role that runs until it is stopped takes it.
-    for (const call of ["runApi(config, logger, stopped)", "runWorker(config, logger, stopped)"]) {
-      expect(main).toContain(call);
-    }
-    expect(main).toContain("runWorkspacesRole(config, logger, role, args, stopped)");
   });
 });

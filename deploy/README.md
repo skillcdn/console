@@ -811,7 +811,8 @@ Run each of these with the settings the `api` runs with: the secret that seals w
 - `GET /healthz` is liveness.
   `GET /readyz` is readiness: the database reachable, the schema at least at the version this build ships, the workspace found, and not shutting down.
 - `SIGTERM` or `SIGINT`: readiness fails, the listener stops accepting, requests in flight finish, idle connections close, and the process exits within `SHUTDOWN_GRACE_SECONDS`; what is still open then is cut off.
-  A role is listened for from its first moment, before its own code is loaded: a signal that comes while it still starts ends it once it has started, with `0`.
+  Both are listened for by an `api` and a `worker` before anything of the console is loaded: a signal that comes while the role still starts ends it once it has started, with `0`.
+  Before that, while Node.js itself starts, nothing in the image listens: an init process in front of it, `init: true` in the compose file, has a signal of then end the process at once.
   A `worker` started before its database answers stays: it logs `the workspace could not be found at start`, and each of its jobs tries again at its next pass.
 - `migrate` waits while another run holds the migrations' lock, up to five minutes each time it asks: for the console's own, and for the plugins'.
   It logs `waiting for the migrations' lock` with the session that holds it (`holder`), and where it does not get it ends with `70` and says so.

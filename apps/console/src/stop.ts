@@ -7,8 +7,8 @@ export interface SignalSource {
 
 /**
  * Resolves on the first of the signals a platform stops a container with. The entry point asks
- * for it before the modules of a role are loaded, and hands it to the role: the first process of
- * a container ignores a signal nobody listens for, so one that came while a role still loaded
+ * for it before any other module is loaded, and hands it to the role: the first process of a
+ * container ignores a signal nobody listens for, so one that came while the console still loaded
  * was lost, and the container was killed at its stop timeout. This module imports nothing of the
  * console, so that asking costs no time. Being listened for holds nothing: a role that could not
  * start ends as before.

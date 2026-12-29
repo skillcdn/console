@@ -1,8 +1,19 @@
 import process from "node:process";
-import { ConfigError, holdsWorkspaces, loadDeployment } from "./config/config.js";
-import { createLogger } from "./logger.js";
-import { IMAGE_EXIT, migrateStep, ROLE_USAGE, ROLES, type Role, selectRole } from "./roles.js";
+import type { Role } from "./roles.js";
 import { shutdownSignal } from "./stop.js";
+
+// The roles that run until they are stopped are listened for here, before anything else of the
+// console is loaded, and are handed what was heard (stop.ts): the first process of a container
+// ignores a signal nobody listens for. So this module imports nothing but that, and loads the
+// rest itself, below: what a module imports is loaded before its first line runs, and the
+// configuration alone took seconds of a busy machine, in which a stop was lost. The other roles
+// end by themselves, and a signal ends them as it ends any process.
+const word = process.argv[2];
+const stopped = word === "api" || word === "worker" ? shutdownSignal() : undefined;
+
+const { ConfigError, holdsWorkspaces, loadDeployment } = await import("./config/config.js");
+const { createLogger } = await import("./logger.js");
+const { IMAGE_EXIT, migrateStep, ROLE_USAGE, ROLES, selectRole } = await import("./roles.js");
 
 // The one entry point of the image: the first argument selects the role (ADR-0002). Exit
 // codes, which the image keeps: 64 for a usage error, 78 for invalid configuration, 70 for an
@@ -15,11 +26,6 @@ const EXIT_CONFIG = IMAGE_EXIT.configuration;
 const EXIT_FAILURE = IMAGE_EXIT.failure;
 
 async function run(role: Role, args: readonly string[]): Promise<void> {
-  // The roles that run until they are stopped are listened for here, before anything of theirs
-  // is loaded, and are handed what was heard (stop.ts): the first process of a container
-  // ignores a signal nobody listens for, and one that came in a role's first moments was lost.
-  // The other roles end by themselves, and a signal ends them as it ends any process.
-  const stopped = role === "api" || role === "worker" ? shutdownSignal() : undefined;
   let config: ReturnType<typeof loadDeployment>;
   try {
     config = loadDeployment();

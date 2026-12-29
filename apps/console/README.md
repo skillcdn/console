@@ -72,7 +72,8 @@ The tests need none of it: they sign people in through a fixture.
 
 ```
 src/
-  main.ts        role dispatch and exit codes; nothing else
+  main.ts        listens for a stop before the console is loaded, then role dispatch and exit
+                 codes; nothing else
   roles.ts       the list of roles
   roles/         api.ts (the composition root: the unit of one database, which is everything
                  the role builds but the server, ADR-0360; the server; shutdown), worker.ts (the
