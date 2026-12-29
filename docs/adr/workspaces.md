@@ -151,6 +151,8 @@ Two workspaces are seeded alike. Each route of one is asked with every sign-in o
 A query that leaves its condition out, run through one workspace's own handle over every table, reads and changes its rows alone, and its role is refused at the other's database by the server.
 A module keeps nothing at its top but what a list names with its reason, and no file a unit is built from names what holds every workspace.
 What is new and asked by nothing fails, with words that say what to add; each test was seen to fail over the mistake it is for.
+An answer counts only where it says something of its own workspace, or the other's in its place would not be known: one that cannot is named with why.
+One thing is left to whoever adds it: a field of a body that names a thing by a new word. An id is known by its type and the words a query has by their name; any other word looks like every other, and goes into the route's line by hand.
 Why: the wall is the database's refusal, and what goes round it is a cache or a route written by somebody who never thought of a second workspace.
 Rejected: a list of what to ask, which the next route is left out of; a review as the only reader, which has to remember every time.
 Spec: [apps/console/AGENTS.md](../../apps/console/AGENTS.md), "Rules"; [apps/console/README.md](../../apps/console/README.md), "Tests".

@@ -9,6 +9,7 @@ import { z } from "zod";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
 import { formOf } from "./api.js";
 import { tinyPng } from "./picture-bytes.js";
+import { pngOf } from "./picture-pixels.js";
 import { atWorkspace } from "./workspace-jobs.js";
 import { type SignedIn, signedInTo } from "./workspace-people.js";
 import type { Deployment } from "./workspaces.js";
@@ -122,6 +123,8 @@ export interface Seeded {
   readonly origin: string;
   /** A word every text of this workspace carries, and no address of it. */
   readonly mark: string;
+  /** The digest of the picture its project is known by, which is another at each. */
+  readonly icon: string;
   /** The workspace's administrator, who may do everything a person may. */
   readonly ada: SignedIn;
   /** The agent account, with its runner's session as `command`. */
@@ -167,6 +170,9 @@ const namesOf = (slug: string): Names => ({
   wake: `${slug}-wake`,
   secret: `${slug}.own`,
 });
+
+/** The pack a workspace's project under the name both have reads its skills from, where the machine serves one. */
+export const packOf = (slug: string): string => `/local/${slug}/skills`;
 
 /** The address of something in a project: its key, then each word of the path under it. */
 export const inProject = (key: string, ...parts: readonly string[]): string =>
@@ -283,6 +289,7 @@ export async function seedWorkspace(
       key: names.project,
       name: `${mark} ${names.project}`,
       description: `What ${mark} works on.`,
+      skillsAddress: names === COMMON ? packOf(row.slug) : null,
     });
     const account = z.object({ person: withId }).parse(
       (
@@ -306,7 +313,12 @@ export async function seedWorkspace(
   }
   const inWeb = (...parts: string[]): string => inProject(COMMON.project, ...parts);
   await by("PUT", inWeb("docs", own.doc), { title: `${mark} own`, body: `Of ${mark} alone.` });
-  await by("POST", inWeb("icon"), formOf({}, [picture]));
+  // A picture of its own: what a picture's bytes carry beside it is taken out, so that whose it
+  // is is known by its digest.
+  const [red = 0, green = 0] = Buffer.from(row.slug);
+  const drawn = { ...picture, bytes: pngOf(32, 32, () => [red, green, 0, 255]) };
+  await by("POST", inWeb("icon"), formOf({}, [drawn]));
+  const icon = /[0-9a-f]{64}/.exec((await by("GET", inWeb("icon"))).headers.etag ?? "")?.[0] ?? "";
   const docFile = lastFileOf(
     (await by("POST", inWeb("docs", COMMON.doc, "files"), formOf({}, [picture]))).json(),
   );
@@ -425,6 +437,16 @@ export async function seedWorkspace(
     restAgentInvitationMadeSchema.parse((await by("POST", agentPath(handle, "invitation"))).json())
       .code;
   const setupCode = await invitation(own.agent);
+  // One that stands says who made it, at the account both have by one name.
+  await invitation(COMMON.agent);
+  await send(runner, "PATCH", agent("settings"), {
+    settings: { secrets: { env: { SITE_KEY: own.secret } } },
+  });
+  await send(runner, "POST", me("listens"), { listens: [{ source: "messenger", place: mark }] });
+  await by("PUT", `${REST_ROUTES.notifications}/settings`, {
+    kinds: {},
+    projectsOff: [own.project],
+  });
 
   // Who comes in, and with what; and who left.
   await by("PATCH", `${REST_ROUTES.people}/${leaver.id}`, { status: "deactivated" });
@@ -514,10 +536,10 @@ export async function seedWorkspace(
     claimSecret: claimed.secret,
     setupCode,
   };
-  for (const [kind, ref] of Object.entries(refs)) {
+  for (const [kind, ref] of Object.entries({ ...refs, icon })) {
     if (ref === "") {
       throw new Error(`${row.slug} was seeded with no ${kind}`);
     }
   }
-  return { row, host, origin, mark, ada, mira, refs, only: { ...refs, ...own } };
+  return { row, host, origin, mark, icon, ada, mira, refs, only: { ...refs, ...own } };
 }

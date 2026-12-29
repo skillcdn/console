@@ -36,6 +36,12 @@ export interface Given {
   readonly open?: string;
   /** Whether what it writes is the asker's own whoever asks: it is not asked for nobody. */
   readonly leaves?: true;
+  /**
+   * Why its answer has no word of the workspace that gives it, so that another's in its place
+   * would not be known: every other route's says something of its own, but for one that is
+   * `open`.
+   */
+  readonly anyones?: string;
   /** Whether its answer is a stream, which does not end by itself. */
   readonly stream?: true;
   /** When it is asked for its own, where what it does would take from the others: the higher, the later. */
@@ -148,9 +154,14 @@ export const OF_A_PLUGIN = /^\/api\/v1\/plugins\/:key(?:\/|$)/;
 const png = () => ({ name: "a.png", type: "image/png", bytes: tinyPng() });
 const text = () => ({ name: "a.txt", type: "text/plain", bytes: "a line" });
 const PREVIEW = { query: () => ({ preview: "1024" }) } as const;
+const SKILL = { query: () => ({ path: "review/SKILL.md" }) } as const;
+const DOCUMENT = { query: () => ({ path: "docs/how.md" }) } as const;
+const FOUND = { query: () => ({ query: "diff" }) } as const;
 const STREAM = { stream: true } as const;
 const NO_BODY = { body: "none" } as const;
 const OPEN_PAGE = "the workspace says who it is and how to come in";
+const THE_MACHINES = "the machine's pack, which every workspace reads";
+const NO_CODE = "whether a code is out: a pack of the machine is read with none";
 
 /** The arguments of the routes that need any, by method and path. */
 export const GIVEN: Readonly<Record<string, Given>> = {
@@ -224,7 +235,14 @@ export const GIVEN: Readonly<Record<string, Given>> = {
     open: "the console's own fonts",
     own: "404 not_found",
   },
+  "GET /api/v1/plugins": { anyones: "no plugin is installed where these are asked" },
   // --- The workspace.
+  "GET /api/v1/workspace/hosting": {
+    anyones: "whether agent accounts are run at the console, and how many: numbers alone",
+  },
+  "GET /api/v1/workspace/usage": {
+    anyones: "numbers alone, held by a test of their own: what is written at one of them",
+  },
   "PATCH /api/v1/workspace": {
     body: (r) => ({ contact: "the front desk", packKeeperId: r.person }),
   },
@@ -236,7 +254,7 @@ export const GIVEN: Readonly<Record<string, Given>> = {
     ...NO_BODY,
     own: "400 workspace.pack_connect_refused",
   },
-  "GET /api/v1/workspace/pack-token/connect": {},
+  "GET /api/v1/workspace/pack-token/connect": { anyones: NO_CODE },
   "DELETE /api/v1/workspace/pack-token/connect": { ...NO_BODY, turn: 5 },
   "POST /api/v1/workspace/pack-token/connect/claim": { ...NO_BODY, turn: 1 },
   "POST /api/v1/categories": { body: () => ({ key: "later", name: "Later" }) },
@@ -254,7 +272,7 @@ export const GIVEN: Readonly<Record<string, Given>> = {
     body: (r) => ({ title: "Designer", managerId: r.admin }),
   },
   "POST /api/v1/people/:id/erase": { ...NO_BODY, params: { id: "leaver" }, turn: 8 },
-  "GET /api/v1/people/:id/tokens": {},
+  "GET /api/v1/people/:id/tokens": { params: { id: "admin" } },
   "DELETE /api/v1/people/:id/tokens/:tokenId": {
     ...NO_BODY,
     params: { id: "admin", tokenId: "otherToken" },
@@ -270,17 +288,19 @@ export const GIVEN: Readonly<Record<string, Given>> = {
   "POST /api/v1/notifications/read": { body: (r) => ({ ids: [r.notification] }) },
   "POST /api/v1/pack-notes": { body: (r) => ({ body: "A note.", project: r.project }) },
   "POST /api/v1/pack-notes/:id/close": { body: () => ({ state: "done", outcome: "Written." }) },
-  // --- The skills: the machine's packs, which every workspace may read.
-  "GET /api/v1/workspace/skills/one": { query: () => ({ path: "review/SKILL.md" }) },
-  "GET /api/v1/workspace/skills/file": { query: () => ({ path: "how.md" }) },
-  "GET /api/v1/workspace/skills/find": { query: () => ({ query: "diff" }) },
-  "GET /api/v1/workspace/skills/rows": { query: () => ({ path: "list.csv" }) },
-  "GET /api/v1/workspace/skills/code": { query: () => ({ path: "how.md" }) },
-  "GET /api/v1/projects/:key/skills/one": { query: () => ({ path: "review/SKILL.md" }) },
-  "GET /api/v1/projects/:key/skills/file": { query: () => ({ path: "how.md" }) },
-  "GET /api/v1/projects/:key/skills/find": { query: () => ({ query: "diff" }) },
-  "GET /api/v1/projects/:key/skills/rows": { query: () => ({ path: "list.csv" }) },
-  "GET /api/v1/projects/:key/skills/code": { query: () => ({ path: "how.md" }) },
+  // --- The skills: a workspace's from a pack both read, a project's from one it alone names.
+  "GET /api/v1/workspace/skills": { anyones: THE_MACHINES },
+  "GET /api/v1/workspace/skills/browse": { anyones: THE_MACHINES },
+  "GET /api/v1/workspace/skills/one": { ...SKILL, anyones: THE_MACHINES },
+  "GET /api/v1/workspace/skills/file": { ...DOCUMENT, anyones: THE_MACHINES },
+  "GET /api/v1/workspace/skills/find": { ...FOUND, anyones: THE_MACHINES },
+  "GET /api/v1/workspace/skills/rows": { ...DOCUMENT, anyones: THE_MACHINES },
+  "GET /api/v1/workspace/skills/code": { ...DOCUMENT, anyones: THE_MACHINES },
+  "GET /api/v1/projects/:key/skills/one": SKILL,
+  "GET /api/v1/projects/:key/skills/file": DOCUMENT,
+  "GET /api/v1/projects/:key/skills/find": FOUND,
+  "GET /api/v1/projects/:key/skills/rows": DOCUMENT,
+  "GET /api/v1/projects/:key/skills/code": DOCUMENT,
   // --- A project and its board.
   "POST /api/v1/projects": { body: () => ({ key: "lab", name: "Laboratory" }) },
   "PATCH /api/v1/projects/:key": { body: () => ({ description: "What we work on." }) },
@@ -298,7 +318,7 @@ export const GIVEN: Readonly<Record<string, Given>> = {
     // A pack of the machine is read with no token: nothing is asked of a deployment here.
     own: "400 project.pack_connect_refused",
   },
-  "GET /api/v1/projects/:key/pack-token/connect": {},
+  "GET /api/v1/projects/:key/pack-token/connect": { anyones: NO_CODE },
   "DELETE /api/v1/projects/:key/pack-token/connect": { ...NO_BODY, turn: 5 },
   "POST /api/v1/projects/:key/pack-token/connect/claim": { ...NO_BODY, turn: 1 },
   "POST /api/v1/projects/:key/tasks": {
@@ -327,6 +347,7 @@ export const GIVEN: Readonly<Record<string, Given>> = {
     body: () => ({ verdict: "pass" }),
     turn: 5,
   },
+  "GET /api/v1/projects/:key/tasks/:id/follow": { anyones: "whether one follows it, and why" },
   "PUT /api/v1/projects/:key/tasks/:id/follow": { body: () => ({ on: true }) },
   "POST /api/v1/projects/:key/tasks/:id/archive": {
     ...NO_BODY,
@@ -393,6 +414,8 @@ export const GIVEN: Readonly<Record<string, Given>> = {
   "POST /api/v1/decisions/:id/answer": { body: () => ({ own: "Tomorrow." }), turn: 4 },
   "GET /api/v1/decisions/:id/files/:fileId": PREVIEW,
   // --- The agent accounts, by whoever supervises them.
+  "GET /api/v1/agents/:handle/hosting": { anyones: "whether the console runs the account" },
+  "GET /api/v1/agents/proposals": { anyones: "names drawn for an account nobody has yet" },
   "POST /api/v1/agents": {
     body: (r) => ({
       host: "gh",
@@ -538,15 +561,17 @@ export function routesOf(app: Hono): Route[] {
     if (method === "ALL" && /^\/(?:api\/)?\*$/.test(path)) {
       continue;
     }
-    const verb = method === "ALL" ? "POST" : method;
-    const key = `${verb} ${path}`;
     const query = Object.keys(declaredBy(handler)?.shape ?? {});
-    found.set(key, {
-      key,
-      method: verb,
-      path,
-      query: [...(found.get(key)?.query ?? []), ...query],
-    });
+    // One that takes every method is asked as one that reads and as one that writes.
+    for (const verb of method === "ALL" ? ["GET", "POST"] : [method]) {
+      const key = `${verb} ${path}`;
+      found.set(key, {
+        key,
+        method: verb,
+        path,
+        query: [...(found.get(key)?.query ?? []), ...query],
+      });
+    }
   }
   return [...found.values()];
 }

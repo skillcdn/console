@@ -190,7 +190,8 @@ function namesIn(pattern: Node): string[] {
  * module that is somebody else's. A name
  * written to inside a function that has one of its own by that name is said too: whoever reads
  * the module once sees that it is another. What is not seen is a table that goes by a second
- * name, or that is handed to a function which fills it.
+ * name or as a parameter's default, that is handed to a function which fills it, or that is
+ * written to where a list or a loop is taken apart.
  */
 export function moduleStateOf(source: string, path = "module.ts"): string[] {
   const { program, errors } = parseSync(path, source);

@@ -44,6 +44,7 @@ async function within<T>(
     connectionString: keys.databaseUrl,
     maxConnections: 1,
     applicationName: "console-test",
+    connectTimeoutMs: 30_000,
   });
   try {
     const logger = pino({ level: "silent" });

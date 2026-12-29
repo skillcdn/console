@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
-import { agentPath, REST_ROUTES } from "@skillcdn/console/api";
+import { agentPath, REST_ROUTES, restWorkspaceUsageSchema } from "@skillcdn/console/api";
 import { is, sql } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import type { Hono } from "hono";
@@ -19,6 +19,7 @@ import { unservedOver } from "./tenancy/unserved.js";
 import { startWorkspacesWorker } from "./tenancy/worker.js";
 import { bearer, formOf } from "./testing/api.js";
 import { pngOf, quarters } from "./testing/picture-pixels.js";
+import { listenToBodies } from "./testing/workspace-bodies.js";
 import { atWorkspace, plantFor } from "./testing/workspace-jobs.js";
 import { signedInTo } from "./testing/workspace-people.js";
 import {
@@ -73,17 +74,34 @@ vi.mock("./previews/previews.js", async (original) => ({
   PREVIEW_WORKER: new URL("../dist/previews/preview-worker.js", import.meta.url),
 }));
 
-// The packs of the machine, which every workspace of a deployment may read: nobody's own.
+// The packs of the machine, which every workspace of a deployment may read: one that is nobody's
+// own and read by both, and one named by a project of each, in the words of that workspace.
 const PACKS = mkdtempSync(join(tmpdir(), "console-packs-"));
-const PACK = join(PACKS, "acme", "skills");
-mkdirSync(join(PACK, "review"), { recursive: true });
-writeFileSync(join(PACK, "SKILLCDN.md"), "---\nname: Acme\ndescription: Skills.\n---\nBe kind.\n");
-writeFileSync(
-  join(PACK, "review", "SKILL.md"),
-  "---\nname: review\ndescription: Reviews a change.\n---\nRead the diff.\n",
-);
-writeFileSync(join(PACK, "list.csv"), "week,orders\n2026-W45,12\n");
-writeFileSync(join(PACK, "how.md"), "# How\n\n```sh\nls\n```\n");
+for (const [owner, word] of [
+  ["common", "everybody"],
+  ["acme", "acmemark"],
+  ["globex", "globexmark"],
+] as const) {
+  const pack = join(PACKS, owner, "skills");
+  mkdirSync(join(pack, "review"), { recursive: true });
+  mkdirSync(join(pack, "docs"));
+  for (const [path, lines] of [
+    [
+      "SKILLCDN.md",
+      ["---", `name: ${word}`, "description: Skills.", "documents:", "  - docs", "---", "Be kind."],
+    ],
+    [
+      "review/SKILL.md",
+      ["---", "name: review", `description: Reviews for ${word}.`, "---", "Read the diff."],
+    ],
+    [
+      "docs/how.md",
+      ["# How", "", "```sh", `ls ${word}`, "```", "", "| Who |", "| --- |", `| ${word} |`],
+    ],
+  ] as const) {
+    writeFileSync(join(pack, path), `${lines.join("\n")}\n`);
+  }
+}
 afterAll(() => rmSync(PACKS, { recursive: true, force: true }));
 
 /** How long what follows by itself is waited for: a change told, a unit built again. */
@@ -94,11 +112,13 @@ const WAIT = { timeout: 60_000, interval: 25 } as const;
  * and many times that beside every other test file.
  */
 const KNOCKING_MS = 900_000;
+/** How long a handle of this file's own waits to be let in: a pool's five seconds are a page's patience, and no test's. */
+const LET_IN_MS = 60_000;
 
 const deployment = workspacesOf(process.env.TEST_DATABASE_URL, ["acme", "globex"], {
   environment: {
     SKILLS_DIR: PACKS,
-    SKILLS_ADDRESS: "/local/acme/skills",
+    SKILLS_ADDRESS: "/local/common/skills",
     // Nothing of a test asks a deployment for a pack: a port nobody listens on.
     SKILLCDN_URL: "http://127.0.0.1:9",
     LOG_LEVEL: "info",
@@ -138,7 +158,11 @@ beforeAll(async () => {
     throw new Error("what the control database keeps sealed of acme did not open");
   }
   settings = read;
-  handle = createDatabase({ connectionString: settings.database.url, maxConnections: 2 });
+  handle = createDatabase({
+    connectionString: settings.database.url,
+    maxConnections: 2,
+    connectTimeoutMs: LET_IN_MS,
+  });
 }, KNOCKING_MS);
 afterAll(async () => {
   await handle?.close();
@@ -207,7 +231,7 @@ const outOfTime = ({ status, headers }: Answered): boolean =>
   serving.lines.some(
     ({ requestId, err }) =>
       requestId === headers["x-request-id"] &&
-      /timeout exceeded when trying to connect|due to connection timeout|statement timeout/.test(
+      /timeout exceeded when trying to connect|due to connection timeout|(?:statement|lock|read) timeout|timeout expired/i.test(
         JSON.stringify(err),
       ),
   );
@@ -221,6 +245,10 @@ const whyOf = ({ status, headers }: Answered): string =>
           ({ requestId, err }) => err !== undefined && requestId === headers["x-request-id"],
         )?.err ?? "nothing logged",
       ).slice(0, 600);
+
+/** What an answer says, with what the process logged of it where it could not serve: for a failure to be read by. */
+const withWhy = (route: Route, answered: Answered): string =>
+  `${sayingOf(route, answered)} ${whyOf(answered)}`.trim();
 
 /** Asks, and asks again where the machine was too slow to say anything. */
 async function answerTo(...asked: Parameters<typeof answerOnce>): Promise<Answered> {
@@ -317,8 +345,15 @@ async function restingDigestOf(row: Seeded["row"]): Promise<Record<string, strin
   throw new Error(`the database of ${row.slug} did not come to rest`);
 }
 
-/** What no request of these tests brings to the other: its mark, its host, and the ids of its people. */
-const wordsOf = (of: Seeded): string[] => [of.mark, of.host, of.ada.id, of.mira.id];
+/** What no request of these tests brings to the other: its mark, its host, its own id, its project's picture, and the ids of its people. */
+const wordsOf = (of: Seeded): string[] => [
+  of.mark,
+  of.host,
+  of.row.id,
+  of.icon,
+  of.ada.id,
+  of.mira.id,
+];
 
 /** The tables of a workspace that hold a word of the other's. */
 const holdingOf = (row: Seeded["row"], of: Seeded): Promise<string[]> =>
@@ -436,6 +471,7 @@ describe("code that leaves out whose a thing is", () => {
     const theirs = createDatabase({
       connectionString: read?.database.url ?? "",
       maxConnections: 1,
+      connectTimeoutMs: LET_IN_MS,
     });
     const stopped = async (): Promise<readonly (string | undefined)[]> => [
       (await unservedOver(deployment.config, acme.row, handle))?.reason,
@@ -495,16 +531,12 @@ describe("two workspaces of one deployment, seeded alike", () => {
   it("each serve their own to their own, with not a word of the other's in it", async () => {
     const failed: string[] = [];
     const told: string[] = [];
+    const mute = new Set<string>();
     const logged = serving.lines.length;
-    const asked = [acme, globex].flatMap((of) =>
-      registered()
-        .unit.filter((route) => !CHANGES.has(route.method))
-        .map((route) => ({ of, route })),
-    );
-    await each(asked, async ({ of, route }) => {
+    const answer = async (of: Seeded, route: Route): Promise<void> => {
       const { asking } = await askingFor(route, of.refs, of);
-      const as = carriedBy(of, GIVEN[route.key]?.as ?? "ada");
-      const answered = await answerTo(of.host, route, asking, as);
+      const { as = "ada", anyones, open, stream } = GIVEN[route.key] ?? {};
+      const answered = await answerTo(of.host, route, asking, carriedBy(of, as));
       if (!isServed(route, answered)) {
         failed.push(
           `${route.key}: ${shortly(answered)} ${answered.text.slice(0, 200)} ${whyOf(answered)}`,
@@ -513,8 +545,28 @@ describe("two workspaces of one deployment, seeded alike", () => {
       told.push(
         ...foreignIn(answered, of === acme ? globex : acme).map((word) => `${route.key}: ${word}`),
       );
-    });
+      // By the same words its own is known: an answer that has none would hide the other's.
+      const says = foreignIn(answered, of).length > 0;
+      if (says && anyones !== undefined) {
+        mute.add(`${route.key}: says whose it is: take \`anyones\` out`);
+      }
+      if (!says && (anyones ?? open) === undefined && answered.status < 300 && stream !== true) {
+        mute.add(`${route.key}: ${answered.text.slice(0, 200)}`);
+      }
+    };
+    // Both are asked at one moment: what two requests share only while they are under way, or
+    // what is kept for a second, is over by the time the other is asked after.
+    await each(
+      registered().unit.filter((route) => !CHANGES.has(route.method)),
+      async (route) => {
+        await Promise.all([answer(acme, route), answer(globex, route)]);
+      },
+    );
     expect(told).toEqual([]);
+    expect(
+      [...mute].sort(),
+      "says nothing of whose it is: give the seed something of it that is another at each, or say in GIVEN why it is `anyones`",
+    ).toEqual([]);
     expect(failed.sort(), "what a route is asked with is not what it takes").toEqual([]);
     // Whoever keeps the log apart by its workspace keeps every word of one apart from the other.
     for (const [of, other] of [
@@ -559,19 +611,21 @@ describe("two workspaces of one deployment, seeded alike", () => {
           return;
         }
         const { asking } = await askingFor(route, globex.refs, globex);
-        const asNobody = new Map<string, string>();
+        const asNobody = new Map<string, Answered>();
         for (const [kind, headers] of Object.entries(nobodys)) {
           const answered = await answerTo(globex.host, route, asking, headers);
-          asNobody.set(kind, sayingOf(route, answered));
+          asNobody.set(kind, answered);
         }
         for (const [who, headers, kind] of signIns) {
           const answered = await answerTo(globex.host, route, asking, headers);
           if (open === undefined && ![401, 403, 404].includes(answered.status)) {
             entered.push(`${route.key}, ${who}: ${shortly(answered)}`);
           }
-          const said = sayingOf(route, answered);
-          if (said !== asNobody.get(kind)) {
-            different.push(`${route.key}, ${who}: ${said} not ${asNobody.get(kind)}`);
+          const nobodys = asNobody.get(kind) ?? answered;
+          if (sayingOf(route, answered) !== sayingOf(route, nobodys)) {
+            different.push(
+              `${route.key}, ${who}: ${withWhy(route, answered)} not ${withWhy(route, nobodys)}`,
+            );
           }
         }
       });
@@ -599,7 +653,7 @@ describe("two workspaces of one deployment, seeded alike", () => {
         ];
         for (const { kind, by } of named) {
           // What is asked beside it is the asker's own: the one thing alone is not theirs.
-          const saidOf = async (whose: Refs): Promise<string> => {
+          const answerFor = async (whose: Refs): Promise<Answered> => {
             const refs: Refs = { ...acme.refs, [kind]: whose[kind] };
             const { asking } = await askingFor(route, refs, acme, by);
             const answered = await answerTo(acme.host, route, asking, as);
@@ -612,17 +666,22 @@ describe("two workspaces of one deployment, seeded alike", () => {
                 .filter((word) => word !== whose[kind])
                 .map((word) => `${route.key} by ${kind}: ${word}`),
             );
-            return namesTakenOut(sayingOf(route, answered), whose[kind]);
+            return answered;
           };
           if (by !== undefined) {
             // A parameter its route refuses whatever it names would tell nothing apart.
-            await saidOf(acme.refs);
+            await answerFor(acme.refs);
           }
           compared += 1;
-          const theirs = await saidOf(globex.only);
-          const nobodys = await saidOf(NOBODYS);
-          if (theirs !== nobodys) {
-            different.push(`${route.key} by ${by?.name ?? kind}: ${theirs} not ${nobodys}`);
+          const theirs = await answerFor(globex.only);
+          const nobodys = await answerFor(NOBODYS);
+          if (
+            namesTakenOut(sayingOf(route, theirs), globex.only[kind]) !==
+            namesTakenOut(sayingOf(route, nobodys), NOBODYS[kind])
+          ) {
+            different.push(
+              `${route.key} by ${by?.name ?? kind}: ${withWhy(route, theirs)} not ${withWhy(route, nobodys)}`,
+            );
           }
         }
       };
@@ -823,7 +882,9 @@ describe("a host", () => {
           const none = await answerTo(host, route, asking, nobodys);
           told.push(...foreignIn(theirs, acme).map((word) => `${route.key} at ${host}: ${word}`));
           if (sayingOf(route, theirs) !== sayingOf(route, none)) {
-            different.push(`${route.key} at ${host}: ${sayingOf(route, theirs)}`);
+            different.push(
+              `${route.key} at ${host}: ${withWhy(route, theirs)} not ${withWhy(route, none)}`,
+            );
           }
         });
       }
@@ -899,12 +960,33 @@ describe("a host", () => {
 });
 
 describe("what is written at one of them", () => {
+  it("is counted at the one it is written at", async () => {
+    const page = (of: Seeded) => ({ cookie: of.ada.cookie, origin: of.origin });
+    const countedAt = async (of: Seeded): Promise<number> => {
+      const answered = await serving.ask(of.host, REST_ROUTES.workspaceUsage, {
+        headers: page(of),
+      });
+      const { items } = restWorkspaceUsageSchema.parse(answered.json());
+      return items.find(({ bound }) => bound === "projects")?.used ?? 0;
+    };
+    const [here, there] = [await countedAt(acme), await countedAt(globex)];
+    const made = await serving.ask(globex.host, REST_ROUTES.projects, {
+      method: "POST",
+      headers: { ...page(globex), "content-type": "application/json" },
+      body: JSON.stringify({ key: "counted", name: "Counted" }),
+    });
+    expect(made.status, made.text).toBe(201);
+    expect(there).toBeGreaterThan(0);
+    expect([await countedAt(acme), await countedAt(globex)]).toEqual([here, there + 1]);
+  });
+
   it(
     "write to their own and to nothing of the other's, on every route that changes something",
     async () => {
       const before = await restingDigestOf(globex.row);
       const failed: string[] = [];
       const told: string[] = [];
+      const bodies = listenToBodies();
       const changing = registered()
         .unit.filter((route) => CHANGES.has(route.method) && !OF_A_PLUGIN.test(route.path))
         .sort((a, b) => (GIVEN[a.key]?.turn ?? 0) - (GIVEN[b.key]?.turn ?? 0));
@@ -921,6 +1003,11 @@ describe("what is written at one of them", () => {
       }
       // One that is refused writes nothing, and would hold for a reason that is not the wall.
       expect(failed, "what a route is asked with is not what it takes").toEqual([]);
+      expect(
+        bodies.unasked(),
+        "a body names a thing by it and none did: name one in GIVEN",
+      ).toEqual([]);
+      expect(bodies.read).toBeGreaterThan(30);
       expect(told).toEqual([]);
       expect(await restingDigestOf(globex.row)).toEqual(before);
     },
@@ -936,8 +1023,12 @@ describe("what is written at one of them", () => {
 });
 
 describe("the worker's jobs", () => {
-  /** A worker over the deployment, where the jobs of `failing` throw as they begin. */
-  const working = (failing?: Seeded) =>
+  /**
+   * A worker over the deployment, where the jobs of `failing` throw as they begin. One that the
+   * machine had no time for ends as it starts, and whatever runs it starts it again: so does this.
+   */
+  const working = (failing?: Seeded) => vi.waitFor(() => started(failing), WAIT);
+  const started = (failing?: Seeded) =>
     startWorkspacesWorker({
       config: deployment.config,
       logger: pino({ level: "silent" }),

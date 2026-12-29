@@ -37,8 +37,8 @@ const KEPT: Readonly<Record<string, string>> = {
     "the names a bound may have, which are the source's own words",
   "transcript-turns.ts EARLIER": "a day before every other, which a sum begins at",
   "version.ts IfStatement": "ends a process whose own manifest is not read",
-  // A local list of the same name as a table's column names: no module's.
-  "jobs/briefings.ts named": "a list within a function, by the name of a table beside it",
+  // A list a function makes for itself, by the name of another function: no module's.
+  "jobs/briefings.ts named": "a list within a function, by the name of a function beside it",
   // The entry point: one process, one role.
   "main.ts IfStatement": "begins the role",
   "main.ts process": "the code the process ends with",
