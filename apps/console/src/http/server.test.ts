@@ -1,4 +1,5 @@
 import { Agent, request } from "node:http";
+import { connect } from "node:net";
 import { pino } from "pino";
 import { describe, expect, it } from "vitest";
 import { startServer } from "./server.js";
@@ -35,6 +36,88 @@ describe("startServer", () => {
     expect(Date.now() - started).toBeLessThan(4_000);
     agent.destroy();
     await expect(fetch(`http://127.0.0.1:${server.port}/`)).rejects.toThrow();
+  });
+
+  it("closes a connection once the answer that was under way on it is out, a stream's too", async () => {
+    let finish: () => void = () => undefined;
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const reached = new Set<string>();
+    const server = await startServer({
+      fetch: async (asked: Request) => {
+        const { pathname } = new URL(asked.url);
+        reached.add(pathname);
+        if (pathname === "/stream") {
+          return new Response(
+            new ReadableStream<Uint8Array>({
+              async start(controller) {
+                controller.enqueue(new TextEncoder().encode("first "));
+                await finished;
+                controller.enqueue(new TextEncoder().encode("last"));
+                controller.close();
+              },
+            }),
+          );
+        }
+        await finished;
+        return new Response("late");
+      },
+      host: "127.0.0.1",
+      port: 0,
+      keepAliveMs: 65_000,
+      requestTimeoutMs: 10_000,
+      logger,
+    });
+    const agent = new Agent({ keepAlive: true });
+    const answers = ["/late", "/stream"].map(
+      (path) =>
+        new Promise<string>((resolve, reject) => {
+          request({ host: "127.0.0.1", port: server.port, path, agent }, (reply) => {
+            let text = "";
+            reply.setEncoding("utf8");
+            reply.on("data", (part: string) => {
+              text += part;
+            });
+            reply.once("end", () => resolve(text));
+          })
+            .once("error", reject)
+            .end();
+        }),
+    );
+    await expect.poll(() => reached.size).toBe(2);
+    const over = AbortSignal.timeout(15_000);
+    const closed = server.close(over);
+    finish();
+    expect(await Promise.all(answers)).toEqual(["late", "first last"]);
+    await closed;
+    expect(over.aborted).toBe(false);
+    agent.destroy();
+  });
+
+  it("closes a connection that was opened ahead of use and never asked anything", async () => {
+    const server = await startServer({
+      fetch: () => new Response("hello"),
+      host: "127.0.0.1",
+      port: 0,
+      keepAliveMs: 65_000,
+      requestTimeoutMs: 60_000,
+      logger,
+    });
+    const silent = connect(server.port, "127.0.0.1");
+    silent.on("error", () => undefined);
+    const gone = new Promise<void>((resolve) => {
+      silent.once("close", () => resolve());
+    });
+    await new Promise<void>((resolve) => {
+      silent.once("connect", resolve);
+    });
+    // Connections are taken in their order: the silent one was, once a later one is answered.
+    await (await fetch(`http://127.0.0.1:${server.port}/`)).text();
+    const over = AbortSignal.timeout(15_000);
+    await server.close(over);
+    expect(over.aborted).toBe(false);
+    await gone;
   });
 
   it("cuts off what is still open once the grace period is over", async () => {

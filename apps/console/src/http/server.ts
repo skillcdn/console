@@ -1,6 +1,10 @@
 import type { Server } from "node:http";
+import type { Socket } from "node:net";
 import { serve } from "@hono/node-server";
 import type { Logger } from "../logger.js";
+
+/** How often a server that closes looks for connections with nothing under way on them. */
+const LOOK_AGAIN_MS = 250;
 
 export interface ServerOptions {
   readonly fetch: Parameters<typeof serve>[0]["fetch"];
@@ -16,8 +20,9 @@ export interface RunningServer {
   /** The port actually listened on. */
   readonly port: number;
   /**
-   * Stops accepting, lets requests in flight finish, and resolves once every connection is
-   * gone, or once the grace period is `over` and what is still open has been cut off.
+   * Stops accepting, lets requests in flight finish and closes each connection once nothing is
+   * under way on it. Resolves once every one is gone, or once the grace period is `over` and what
+   * is still open has been cut off.
    */
   close(over: AbortSignal): Promise<void>;
 }
@@ -37,6 +42,11 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       headersTimeout: Math.min(options.requestTimeoutMs, 60_000),
     },
   }) as Server;
+  const sockets = new Set<Socket>();
+  server.on("connection", (socket) => {
+    sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
+  });
   await new Promise<void>((resolve, reject) => {
     server.once("listening", resolve);
     server.once("error", reject);
@@ -54,7 +64,20 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           server.closeAllConnections();
         };
         over.addEventListener("abort", force, { once: true });
+        // A connection whose answer is under way now is idle once that is out, and is kept for a
+        // next request then: nothing but another look closes it before the grace is over. One
+        // that was opened ahead of use and has sent nothing by then is closed here as well: to
+        // the server it is busy, with a request to come.
+        const again = setInterval(() => {
+          server.closeIdleConnections();
+          for (const socket of sockets) {
+            if (socket.bytesRead === 0) {
+              socket.destroy();
+            }
+          }
+        }, LOOK_AGAIN_MS);
         server.close(() => {
+          clearInterval(again);
           over.removeEventListener("abort", force);
           resolve();
         });
