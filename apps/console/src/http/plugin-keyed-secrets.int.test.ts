@@ -265,31 +265,50 @@ describe("a secret kept per key", () => {
     expect(sent.at(-1)?.headers.authorization).toBe("Bearer xoxb-again-s3cret");
   });
 
-  it("is the plugin's to forget and to move in a hook or a job, once the administrator who enabled it is out", async () => {
+  it("is the plugin's to renew, to forget and to move in a hook or a job, once the administrator who enabled it is out", async () => {
     // Enabled by somebody who was let go since: what the plugin does by itself is recorded under them.
     const bobId = await idOf(await h.signIn("bob"));
     const db = drizzleOf(h.database);
     const by = async (enabledBy: string) => {
       await db.update(pluginInstalls).set({ enabledBy }).where(eq(pluginInstalls.key, "chat"));
     };
-    const asJob = (method: string, team: string) =>
+    const inJob = (member: string, method: string, args: readonly unknown[]) =>
       h.plugins.contextHandler({
         plugin: "chat",
         call: { kind: "job", name: "tidy", caller: CONSOLE },
-        member: "secrets",
+        member,
         method,
-        args: ["tokens", team],
+        args,
       } as never);
+    const asJob = (method: string, team: string) => inJob("secrets", method, ["tokens", team]);
     const [before] = await db.select().from(pluginInstalls).where(eq(pluginInstalls.key, "chat"));
     await by(bobId);
     const out = await send(admin, "PATCH", `${REST_ROUTES.people}/${bobId}`, {
       status: "deactivated",
     });
     expect(out.status, await out.clone().text()).toBe(200);
+    const lineIsTheirs = async () => {
+      const [line] = await db.select().from(events).orderBy(desc(events.id)).limit(1);
+      expect(line).toMatchObject({ kind: "plugin.configured", actorId: bobId, plugin: "chat" });
+    };
+    // A token the service gives once: not kept, the installation would be lost with it.
+    const renewed = await inJob("fetch", "fetch", [
+      "https://chat.example.test/oauth.access",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ code: "one" }),
+        seal: { tokens: { path: "$.access_token", key: "$.team.id", expiresIn: "$.expires_in" } },
+        withhold: ["$.verification_token"],
+      },
+    ]);
+    expect(renewed).toMatchObject({ sealed: { tokens: "sealed" } });
+    await lineIsTheirs();
+    await run(["post", "T-one"]);
+    expect(sent.at(-1)?.headers.authorization).toBe("Bearer xoxb-one-s3cret");
     expect(await asJob("move", "T-old")).toBe(false);
     expect(await asJob("forget", "T-old")).toBe(true);
-    const [line] = await db.select().from(events).orderBy(desc(events.id)).limit(1);
-    expect(line).toMatchObject({ kind: "plugin.configured", actorId: bobId, plugin: "chat" });
+    await lineIsTheirs();
     await by(before?.enabledBy ?? "");
   });
 
