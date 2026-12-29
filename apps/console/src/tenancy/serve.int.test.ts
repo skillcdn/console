@@ -80,6 +80,28 @@ const meOf = (answered: Answered) => {
 const said = (lines: readonly Record<string, unknown>[], workspace: string, msg: string): number =>
   lines.filter((line) => line.workspace === workspace && line.msg === msg).length;
 
+const BEHIND = "a workspace is not served: its database is behind this build's schema";
+const NOT_HELD_APART =
+  "a workspace is not served: it is not held apart from the others (admin workspace check reads the same)";
+
+/**
+ * Asks a workspace until it is refused for what is meant, which its line in the log says, and
+ * answers that refusal. The status alone does not say it: where the machine has other work, a
+ * connection that took too long is a 503 as well, and is asked past once it is believed no more.
+ */
+const refusedFor = (row: WorkspaceRow, msg: string): Promise<Answered> => {
+  const before = said(serving.lines, row.id, msg);
+  return vi.waitFor(async () => {
+    const asked = await serving.ask(hostOf(row.slug), REST_ROUTES.me);
+    const now = said(serving.lines, row.id, msg);
+    if (asked.status === 503 && now === before) {
+      at += 10_001;
+    }
+    expect([asked.status, now]).toEqual([503, before + 1]);
+    return asked;
+  }, WAIT);
+};
+
 /**
  * Moves the units' time past what a workspace is kept unused, until it sleeps. At every look and
  * not once: a workspace was last used when the server saw a request's connection close, which may
@@ -380,17 +402,9 @@ describe("the api of a deployment that holds several workspaces", () => {
       if (last === undefined) {
         throw new Error("the workspace's database keeps no migration");
       }
-      const refused = await serving.ask(hostOf("initech"), REST_ROUTES.me);
-      expect(refused.status).toBe(503);
+      const refused = await refusedFor(initech, BEHIND);
       expect(refused.json()).toEqual(UNAVAILABLE);
       expect(Number(refused.headers["retry-after"])).toBeGreaterThan(0);
-      expect(
-        said(
-          serving.lines,
-          initech.id,
-          "a workspace is not served: its database is behind this build's schema",
-        ),
-      ).toBe(1);
       // Nothing of a unit that was not built is left at its database.
       await vi.waitFor(
         async () => expect(await sessionsAt(initech.databaseName)).toEqual([]),
@@ -398,13 +412,7 @@ describe("the api of a deployment that holds several workspaces", () => {
       );
       // Asked again at once, it is refused without another try.
       expect((await serving.ask(hostOf("initech"), REST_ROUTES.me)).status).toBe(503);
-      expect(
-        said(
-          serving.lines,
-          initech.id,
-          "a workspace is not served: its database is behind this build's schema",
-        ),
-      ).toBe(1);
+      expect(said(serving.lines, initech.id, BEHIND)).toBe(1);
       // The others are served as before.
       expect((await serving.ask(hostOf("globex"), REST_ROUTES.me)).status).toBe(200);
 
@@ -511,20 +519,15 @@ describe("the api of a deployment that holds several workspaces", () => {
       const before = serving.lines.length;
       await deployment.admin.query(breach);
       try {
-        const refused = await serving.ask(hostOf("initech"), REST_ROUTES.me);
-        expect(refused.status, breach).toBe(503);
+        const refused = await refusedFor(initech, NOT_HELD_APART);
         // The answer says nothing of why.
         expect(refused.json()).toEqual(UNAVAILABLE);
         expect(
           serving.lines
             .slice(before)
-            .filter((line) => line.workspace === initech.id && line.level === 50),
-        ).toMatchObject([
-          {
-            amiss: expect.arrayContaining([amiss]) as unknown,
-            msg: "a workspace is not served: it is not held apart from the others (admin workspace check reads the same)",
-          },
-        ]);
+            .filter((line) => line.workspace === initech.id && line.msg === NOT_HELD_APART),
+          breach,
+        ).toMatchObject([{ level: 50, amiss: expect.arrayContaining([amiss]) as unknown }]);
         await vi.waitFor(
           async () => expect(await sessionsAt(initech.databaseName)).toEqual([]),
           WAIT,
@@ -594,18 +597,14 @@ describe("the api of a deployment that holds several workspaces", () => {
           expect([whom, slug, asked.status]).toEqual([whom, slug, 200]);
         }
         // Found open by another's reading, it is let go of, though it was in use, and refused.
-        await vi.waitFor(
-          async () =>
-            expect((await serving.ask(hostOf("globex"), REST_ROUTES.me)).status).toBe(503),
-          WAIT,
-        );
+        await refusedFor(globex, NOT_HELD_APART);
         const lines = serving.lines.slice(before).filter((line) => line.level === 50);
         // Named once however many units were built beside it, by the name that says nothing.
         expect(
           lines.filter((line) => line.workspace === undefined).map((line) => line.databases),
         ).toEqual([[globex.databaseName]]);
         expect(
-          lines.filter((line) => line.workspace !== undefined).map((line) => line.workspace),
+          lines.filter((line) => line.msg === NOT_HELD_APART).map((line) => line.workspace),
         ).toEqual([globex.id]);
       } finally {
         await deployment.admin.query(`revoke ${open} from ${whom}`);
@@ -634,12 +633,12 @@ describe("the api of a deployment that holds several workspaces", () => {
       expect((await serving.ask(hostOf("initech"), REST_ROUTES.me)).status).toBe(200);
       expect(said(serving.lines, initech.id, "a workspace's unit is built")).toBe(built + 1);
       const before = serving.lines.length;
-      expect((await serving.ask(hostOf("globex"), REST_ROUTES.me)).status).toBe(503);
+      await refusedFor(globex, NOT_HELD_APART);
       expect(
         serving.lines
           .slice(before)
-          .filter((line) => line.workspace === globex.id && line.level === 50),
-      ).toMatchObject([{ amiss: ["1 other roles are let into its database"] }]);
+          .filter((line) => line.workspace === globex.id && line.msg === NOT_HELD_APART),
+      ).toMatchObject([{ level: 50, amiss: ["1 other roles are let into its database"] }]);
     } finally {
       await deployment.admin.query(
         `revoke connect on database ${name(globex.databaseName)} from ${name(initech.databaseName)}`,
