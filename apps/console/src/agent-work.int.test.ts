@@ -3,19 +3,20 @@ import {
   REST_ROUTES,
   restAgentSchema,
   restAgentSessionSchema,
+  restAgentSignInsSchema,
   restAgentsSchema,
   restOwnWakeRaisedSchema,
+  restPersonSchema,
   restRunnerHeartbeatSchema,
   restSignalSchema,
   restTranscriptBatchSchema,
 } from "@skillcdn/console/api";
 import { eq, sql } from "drizzle-orm";
-import { Client } from "pg";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { drizzleOf } from "./db/client.js";
 import { noteUnheardRunners } from "./db/queries/agent-runners.js";
-import { EVENTS_CHANNEL } from "./db/queries/events.js";
 import { people } from "./db/schema.js";
+import { accountsTold } from "./testing/accounts-told.js";
 import { apiOf, bearer, boardOf } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 
@@ -32,7 +33,7 @@ const h = boardOf(process.env.TEST_DATABASE_URL, {
   listed: ["alice", "bob"],
   clock: { now: () => now },
 });
-const { send, readAs, sendAs, commandOf } = apiOf(h);
+const { send, readAs, sendAs, idOf, commandOf } = apiOf(h);
 /** The clock some minutes after the test began. */
 const minute = (minutes: number) => new Date(start + minutes * 60_000);
 const iso = (minutes: number) => minute(minutes).toISOString();
@@ -99,23 +100,9 @@ const woken = (source: string, signal: number | null = null) =>
   ["wake", { signal, kind: "wake", source, key: null }] as const;
 const DONE = ["status", { turn: "completed" }] as const;
 
-/** Everything the console's pages are told while something is done. */
-async function toldBy(does: () => Promise<void>): Promise<string[]> {
-  const heard: string[] = [];
-  const listener = new Client({ connectionString: h.testDatabase.connectionString });
-  await listener.connect();
-  try {
-    listener.on("notification", ({ payload }) => heard.push(payload ?? ""));
-    await listener.query(`listen ${EVENTS_CHANNEL}`);
-    await does();
-    // A word of the test's own, behind whatever was told before it.
-    await drizzleOf(h.database).execute(sql`select pg_notify(${EVENTS_CHANNEL}, 'the end')`);
-    await expect.poll(() => heard.at(-1)).toBe("the end");
-    return heard.slice(0, -1).filter((one) => one.startsWith("agent:"));
-  } finally {
-    await listener.end();
-  }
-}
+/** The accounts whose own pages are told while something is done. */
+const toldBy = (does: () => Promise<unknown>) =>
+  accountsTold(h.testDatabase.connectionString, does);
 
 beforeAll(async () => {
   alice = await h.signIn("alice");
@@ -265,7 +252,7 @@ describe("what an agent account is at (ADR-0332)", () => {
     const list = await readAs(restAgentsSchema, { cookie: alice }, REST_ROUTES.agents);
     expect(list.items.map((one) => one.work)).toEqual([undefined]);
     // The next that comes is folded on nothing, and told to the pages.
-    expect(await toldBy(() => says(["status"]))).toEqual([`agent:${miraId}`]);
+    expect(await toldBy(() => says(["status"]))).toEqual([miraId]);
     expect(await workOf()).toMatchObject({ turn: null, subagents: null, lastAt: iso(300) });
     now = minute(301);
     await says(woken("person"));
@@ -285,18 +272,65 @@ describe("what an agent account is at (ADR-0332)", () => {
     await says(DONE);
   });
 
-  it("tells the account's own page of a name, of what it does and of its day that somebody changed", async () => {
-    const named = `agent:${miraId}`;
+  it("tells the account's own page of whatever of it somebody changed", async () => {
     const changes = (body: Record<string, unknown>) => async () =>
       void (await sendAs(restAgentSchema, alice, "PATCH", agentPath("mira"), body));
     // The page of an account hears of that account alone: a change told to the lists only
     // leaves a second reader of the page with the values of before until the next beat.
-    expect(await toldBy(changes({ title: "Keeps the releases" }))).toEqual([named]);
-    expect(await toldBy(changes({ name: "Mira Two" }))).toEqual([named]);
-    expect(await toldBy(changes({ dayStart: "08:30", dayEnd: "17:45" }))).toEqual([named]);
+    expect(await toldBy(changes({ title: "Keeps the releases" }))).toEqual([miraId]);
+    expect(await toldBy(changes({ name: "Mira Two" }))).toEqual([miraId]);
+    expect(await toldBy(changes({ dayStart: "08:30", dayEnd: "17:45" }))).toEqual([miraId]);
+    expect(await toldBy(changes({ accounts: { github: "acme-mira" } }))).toEqual([miraId]);
     // What changes nothing is told to nobody.
     expect(await toldBy(changes({ title: "Keeps the releases", dayEnd: "17:45" }))).toEqual([]);
+    expect(await toldBy(changes({ accounts: { github: "acme-mira" } }))).toEqual([]);
     await changes({ name: "Mira" })();
+    // What a member is besides, whom it reports to among it, is changed where members are.
+    const { manager } = await agentOf();
+    const bobId = await idOf(bob);
+    const asMember = (body: Record<string, unknown>) => async () =>
+      void (await sendAs(
+        restPersonSchema,
+        alice,
+        "PATCH",
+        `${REST_ROUTES.people}/${miraId}`,
+        body,
+      ));
+    for (const body of [
+      { managerId: bobId },
+      { managerId: manager?.id },
+      { email: "mira@example.com" },
+      { role: "admin" },
+      { role: "member" },
+      { status: "deactivated" },
+      { status: "active" },
+    ]) {
+      expect(await toldBy(asMember(body)), JSON.stringify(body)).toEqual([miraId]);
+    }
+  });
+
+  it("tells the account's own page of its sign-ins, begun and ended, whoever ends them", async () => {
+    let cookie = "";
+    expect(
+      await toldBy(async () => {
+        cookie = await h.signIn("carol");
+      }),
+    ).toEqual([miraId]);
+    const signIns = agentPath("mira", "sign-ins");
+    const last = async () =>
+      (await readAs(restAgentSignInsSchema, alice, signIns)).items.find(
+        (one) => one.kind === "browser",
+      )?.id;
+    // By a supervisor on the page, and by the account in a browser of its own.
+    expect(await toldBy(async () => send(alice, "DELETE", `${signIns}/${await last()}`))).toEqual([
+      miraId,
+    ]);
+    cookie = await h.signIn("carol");
+    expect(
+      await toldBy(async () => send(cookie, "DELETE", `${REST_ROUTES.sessions}/others`)),
+    ).toEqual([miraId]);
+    // The command's own was among the others.
+    command = await commandOf(cookie);
   });
 
   it("is at nothing while its work is cut and its runner waits to go on with it (ADR-0321)", async () => {
@@ -313,9 +347,8 @@ describe("what an agent account is at (ADR-0332)", () => {
   it("is told to the pages as its work begins and ends, and not at every event", async () => {
     await begin();
     await heartbeat();
-    const named = `agent:${miraId}`;
     now = minute(1);
-    expect(await toldBy(() => says(woken("board")))).toEqual([named]);
+    expect(await toldBy(() => says(woken("board")))).toEqual([miraId]);
     const between = async () => {
       for (let batch = 0; batch < 5; batch += 1) {
         await says(["thinking"], ["tool_call", { tool: "Read", id: `r${batch}` }], ["tool_result"]);
@@ -324,14 +357,14 @@ describe("what an agent account is at (ADR-0332)", () => {
     expect(await toldBy(between)).toEqual([]);
     // One more sub-agent is news, and what it does is none.
     const starts = ["tool_call", { tool: "Agent", id: "c1", starts: "Explore" }] as const;
-    expect(await toldBy(() => says(starts))).toEqual([named]);
+    expect(await toldBy(() => says(starts))).toEqual([miraId]);
     expect(await toldBy(() => says(["tool_call", { id: "s1", parent: "c1" }]))).toEqual([]);
     // Heard of again after a while of nothing: a page may say that it is quiet.
     now = minute(12);
-    expect(await toldBy(() => says(["assistant"]))).toEqual([named]);
-    expect(await toldBy(() => says(DONE))).toEqual([named]);
+    expect(await toldBy(() => says(["assistant"]))).toEqual([miraId]);
+    expect(await toldBy(() => says(DONE))).toEqual([miraId]);
     // A session its runner names no more: what was under way in it is not.
-    expect(await toldBy(async () => void (await heartbeat({ session: null })))).toEqual([named]);
+    expect(await toldBy(async () => void (await heartbeat({ session: null })))).toEqual([miraId]);
   });
 
   it("is read as data: what a runner names a sub-agent by is held to a length and a number", async () => {

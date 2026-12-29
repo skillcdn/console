@@ -82,6 +82,15 @@ const givenToMany = ({ kind, data }: ChangeRecord): boolean =>
   ((kind === "plugin.granted" || kind === "plugin.revoked") &&
     (data.team !== undefined || data.key !== undefined));
 
+/**
+ * The page of an agent account shows the member it is: whatever an event says of a member, their
+ * own page is another after it. It is said here, of the kinds and not of the writers, so that no
+ * writer has to think of it. A member who is no agent account has no such page, and nobody hears
+ * the word, which the streams find as they look for who does.
+ */
+const itsPage = ({ data }: ChangeRecord): Word[] =>
+  data.personId === undefined ? [] : [{ to: { account: data.personId } }];
+
 /** The names an event says changed, each with who hears it. */
 export function wordsOf(change: ChangeRecord): readonly Word[] {
   const { kind, projectId, data } = change;
@@ -108,7 +117,7 @@ export function wordsOf(change: ChangeRecord): readonly Word[] {
       }
       break;
     case "person":
-      words.push(...say("whole", "people", "agents"));
+      words.push(...say("whole", "people", "agents"), ...itsPage(change));
       if (data.login !== undefined) {
         words.push(...say({ login: data.login }, "me"));
         if (kind === "person.role_changed") {
@@ -138,7 +147,7 @@ export function wordsOf(change: ChangeRecord): readonly Word[] {
       );
       break;
     case "agent":
-      words.push(...say("whole", "agents"));
+      words.push(...say("whole", "agents"), ...itsPage(change));
       break;
     case "plugin":
       if (

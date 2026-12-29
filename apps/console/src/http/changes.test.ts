@@ -192,6 +192,15 @@ describe("what an event says changed", () => {
     expect(said(kind, data)).toEqual(words);
   });
 
+  it("is the account's own page's, whatever is said of a member who may be one", () => {
+    for (const kind of EVENT_KINDS) {
+      const page = said(kind, { login: "bob", personId: PERSON }).filter((word) =>
+        word.startsWith("own > account"),
+      );
+      expect(page, kind).toEqual(/^(person|agent)\./.test(kind) ? [`own > account ${PERSON}`] : []);
+    }
+  });
+
   it("is something for every kind of event there is, but for a plugin's command, which changes nothing a page shows", () => {
     const silent = EVENT_KINDS.filter((kind) => said(kind).length === 0).filter(
       (kind) => !/^(task|decision|run|goal|document|project)\./.test(kind),

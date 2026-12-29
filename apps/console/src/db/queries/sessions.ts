@@ -165,6 +165,20 @@ const ended = (now: Date, by: SignInEnd | SQL<SignInEnd>) => ({
 /** A session that lives at `now`: not ended, and within its time. */
 const living = (now: Date) => and(isNull(sessions.endedAt), gt(sessions.expiresAt, now));
 
+/**
+ * Tells whoever is shown that members' sign-ins ended: their own windows, and the page of an
+ * agent account, whose sign-ins its supervisors see there. No event says it.
+ */
+async function tellOfEnd(
+  handle: Parameters<typeof tellPeople>[0],
+  personIds: readonly string[],
+): Promise<void> {
+  await tellPeople(handle, personIds);
+  for (const personId of new Set(personIds)) {
+    await tellAgent(handle, personId);
+  }
+}
+
 export async function createSession(
   database: Database,
   session: {
@@ -293,7 +307,7 @@ export async function endSessionById(
         .delete(sessions)
         .where(eq(sessions.id, sessionId))
         .returning({ personId: sessions.personId });
-  await tellPeople(
+  await tellOfEnd(
     drizzleOf(database),
     rows.map((row) => row.personId),
   );
@@ -345,7 +359,7 @@ export async function endSession(
         .delete(sessions)
         .where(eq(sessions.tokenHash, tokenHash))
         .returning({ personId: sessions.personId });
-  await tellPeople(
+  await tellOfEnd(
     drizzleOf(database),
     rows.map((row) => row.personId),
   );
@@ -430,7 +444,7 @@ export async function endSessionOf(
     if (gone === undefined) {
       return undefined;
     }
-    await tellPeople(drizzleOf(database), [personId]);
+    await tellOfEnd(drizzleOf(database), [personId]);
     return { current: current !== undefined && gone.tokenHash === current };
   }
   const [row] = await drizzleOf(database)
@@ -449,7 +463,7 @@ export async function endSessionOf(
   if (row === undefined) {
     return undefined;
   }
-  await tellPeople(drizzleOf(database), [personId]);
+  await tellOfEnd(drizzleOf(database), [personId]);
   return { current: current !== undefined && row.endedBy === "sign_out" };
 }
 
@@ -477,7 +491,7 @@ export async function endOtherSessionsOf(
         .delete(sessions)
         .where(others)
         .returning({ personId: sessions.personId });
-  await tellPeople(
+  await tellOfEnd(
     drizzleOf(database),
     rows.map((row) => row.personId),
   );

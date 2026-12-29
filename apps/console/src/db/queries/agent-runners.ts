@@ -704,8 +704,6 @@ export async function setAgentHours(
       data: { login: account.login, personId: account.id, handle: account.handle, fields },
       now,
     });
-    // The event tells the lists; the account's own page hears of the account alone.
-    await tellAgent(tx, account.id);
     return toRunner(row ?? before);
   });
 }
