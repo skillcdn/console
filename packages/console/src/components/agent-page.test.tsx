@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { AgentSettings } from "../agent-settings.js";
 import {
@@ -24,9 +25,36 @@ import {
   SessionOlder,
   settingFieldsOf,
   settingsChangeOf,
+  tickSource,
 } from "./agent-page.js";
+import { useChanging } from "./changed.js";
 
 const drawAgentStateBadge = drawer(AgentStateBadge, { state: null, full: true });
+
+/** One reading of the page while its form is open: the sources that stand, and one ticked or not then. */
+interface SourceStep {
+  readonly stands: readonly string[];
+  readonly tick?: readonly [source: string, ticked: boolean];
+}
+
+/** The form over an account's settings through a few readings of the page, all within one drawing. */
+function SourcesTicked(props: {
+  readonly steps: readonly SourceStep[];
+  readonly onShown: (wake: readonly string[]) => void;
+}) {
+  const [at, setAt] = useState(0);
+  const step = props.steps[Math.min(at, props.steps.length - 1)];
+  const stands = settingFieldsOf({ wake: ["console", ...(step?.stands ?? [])] });
+  const form = useChanging(stands);
+  props.onShown(form.laidOn(stands).wake ?? stands.wake);
+  if (at < props.steps.length) {
+    if (step?.tick !== undefined) {
+      tickSource(form, stands, ...step.tick);
+    }
+    setAt(at + 1);
+  }
+  return null;
+}
 
 describe("an agent account's page (ADR-0085, ADR-0086)", () => {
   const WHEN = HEARD;
@@ -839,19 +867,54 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
     expect(textOf(plain)).toContain("Secrets handed to a session None");
     // An account that runs on a machine is told nothing of one the console runs.
     expect(plain).not.toContain("Nothing runs an account at the console yet");
-    // Where a product works that works on its provider's machines is asked of such a one alone.
-    expect(textOf(plain)).not.toContain("In the cloud Environment");
-    expect(textOf(drawRunSettings({ settings: { driver: "codex-cloud" } }))).toContain(
-      "In the cloud Environment",
-    );
     expect(plain).toMatch(/<button[^>]*disabled=""[^>]*>Save</);
   });
 
+  it("asks where a product works of one that works on its provider's machines, and of each what its driver reads", () => {
+    const asked = (driver: string, cloud?: AgentSettings["cloud"]) => {
+      const seen = textOf(drawRunSettings({ settings: { driver, ...(cloud && { cloud }) } }));
+      return ["Environment", "Session", "Repository"].filter((word) =>
+        seen.slice(seen.indexOf("In the cloud ")).includes(`${word} `),
+      );
+    };
+    const all = { environment: "env_1", session: "s-1", repository: "acme/web" };
+    // One that works on the machine reads none of them, whatever is kept.
+    expect(textOf(drawRunSettings({ settings: { driver: "codex", cloud: all } }))).not.toContain(
+      "In the cloud ",
+    );
+    expect(asked("codex-cloud")).toEqual(["Environment", "Session"]);
+    expect(asked("claude-cloud", all)).toEqual(["Session"]);
+    // Of a driver the package ships none of, nothing is known: each is offered.
+    expect(asked("house")).toEqual(["Environment", "Session", "Repository"]);
+  });
+
+  it("says that no runner took the desk's file into them yet, and what is kept and not read", () => {
+    const yet = "until it does the runner.json on its desk counts";
+    expect(textOf(drawRunSettings({}))).not.toContain(yet);
+    expect(textOf(drawRunSettings({ moved: true, notRead: [] }))).not.toContain("later version");
+    expect(textOf(drawRunSettings({ moved: false }))).toContain(yet);
+    expect(textOf(drawRunSettings({ moved: true, notRead: ["gather.quiet", "tone"] }))).toContain(
+      "Written by a later version, not read by this one and kept as it stands: gather.quiet, tone.",
+    );
+  });
+
+  it("says under the product what another one asks for, and to each who changes what is only read here", () => {
+    const own = textOf(drawRunSettings({ who: "account" }));
+    const supervised = textOf(drawRunSettings({ who: "supervisor" }));
+    for (const seen of [own, supervised]) {
+      expect(seen).toContain("Another product begins a new conversation, and has to be on the");
+    }
+    expect(own).toContain("The status and the secrets are changed with console agent settings.");
+    // The command refuses a supervisor the secrets: the page sends nobody there for them.
+    expect(supervised).not.toContain("the secrets are changed with");
+    expect(supervised).toContain("which secrets are handed over is the account");
+  });
+
   it("shows what is kept, and of an account the console is to run that nothing runs it there yet", () => {
-    const kept = drawRunSettings({ settings: KEPT });
+    const kept = drawRunSettings({ settings: { ...KEPT, driver: "codex-cloud" } });
     expect(kept).toContain('<option value="hosted" selected="">At the console</option>');
     expect(kept).toContain("Nothing runs an account at the console yet.");
-    expect(kept).toContain('<option value="codex" selected="">Codex</option>');
+    expect(kept).toContain('<option value="codex-cloud" selected="">Codex, in the cloud</option>');
     expect(kept).toContain('<option value="daily" selected="">New every day</option>');
     expect(kept).toContain('<input type="checkbox" checked=""/>Slack');
     expect(kept).toContain('<input type="checkbox"/>Discord');
@@ -863,6 +926,9 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
     expect(textOf(kept)).toContain(
       "Secrets handed to a session GH_TOKEN: github.token, work/keys/deploy.json: deploy.key",
     );
+    // A variable's name and a file's path are as long as they are: the list that breaks them, and
+    // stands them under their name on a phone.
+    expect(kept).toContain('<dl class="sc-facts sc-facts-plain"><div><dt>Status at a messenger');
     expect(textOf(drawRunSettings({ settings: { status: { after: 10 } } }))).toContain(
       "Status at a messenger In words of its own",
     );
@@ -889,7 +955,10 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
 
   it("holds a name the provider gives to what the settings take of one, and says what that is", () => {
     const wrong = drawRunSettings({
-      settings: { cloud: { environment: "env 1", repository: "web" } } as unknown as AgentSettings,
+      settings: {
+        driver: "house",
+        cloud: { environment: "env 1", repository: "web" },
+      } as unknown as AgentSettings,
     });
     expect(count(wrong, 'aria-invalid="true"')).toBe(2);
     expect(textOf(wrong)).toContain("Letters, digits, dots, hyphens and underscores, as the");
@@ -899,9 +968,12 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
   it("is said in Korean too", () => {
     const korean = drawnIn(
       KOREAN,
-      <AgentRunSettings settings={KEPT} who="supervisor" onSave={nothing} />,
+      <AgentRunSettings settings={KEPT} moved={false} who="supervisor" onSave={nothing} />,
     );
     for (const word of [
+      "데스크의 runner.json에 적힌 설정으로 실행됩니다.",
+      "제품을 바꾸면 새 대화로 시작합니다.",
+      "전달할 시크릿은 계정이 직접 정합니다.",
       "실행 위치",
       "Codex",
       "매일 새로 시작",
@@ -915,13 +987,38 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
     expect(korean).not.toContain("How it runs");
   });
 
+  it("lays a wake source ticked here on those somebody else changes meanwhile, each shown as it is sent", () => {
+    /** The sources the form shows, and would send, once every step was taken. */
+    const after = (...steps: readonly SourceStep[]): readonly string[] => {
+      const seen: (readonly string[])[] = [];
+      renderToStaticMarkup(<SourcesTicked steps={steps} onShown={(wake) => seen.push(wake)} />);
+      return seen.at(-1) ?? [];
+    };
+    expect(after({ stands: [], tick: ["slack", true] })).toEqual(["slack"]);
+    // Discord is added at the console while Slack is ticked here: both stay.
+    expect(after({ stands: [], tick: ["slack", true] }, { stands: ["discord"] })).toEqual([
+      "discord",
+      "slack",
+    ]);
+    // One taken off there meanwhile stays off.
+    expect(after({ stands: ["pager"], tick: ["slack", true] }, { stands: [] })).toEqual(["slack"]);
+    // And what was added there is shown, and can be taken off here.
+    expect(
+      after(
+        { stands: [], tick: ["slack", true] },
+        { stands: ["discord"], tick: ["discord", false] },
+        { stands: ["discord"] },
+      ),
+    ).toEqual(["slack"]);
+  });
+
   it("says of a change every key it is of, whole, and the default where nothing is left", () => {
     const fields = settingFieldsOf(KEPT);
     expect(fields).toEqual({
       runs: "hosted",
       driver: "codex",
       conversation: "daily",
-      wake: "slack",
+      wake: ["slack"],
       gatherEvery: "30",
       outsidersEvery: "",
       outsidersHour: "5",
@@ -934,7 +1031,7 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
       runs: "machine",
       driver: "claude",
       conversation: "continuous",
-      wake: "",
+      wake: [],
     });
     // Nothing changed, nothing said: what another changed meanwhile stays.
     expect(settingsChangeOf(fields, {})).toEqual({});
@@ -943,9 +1040,9 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
     });
     // A source more, with the console's own; the last one taken back is the default again.
     expect(
-      settingsChangeOf({ ...fields, wake: "slack,discord" }, { wake: "slack,discord" }),
+      settingsChangeOf({ ...fields, wake: ["slack", "discord"] }, { wake: ["slack", "discord"] }),
     ).toEqual({ wake: ["console", "slack", "discord"] });
-    expect(settingsChangeOf({ ...fields, wake: "" }, { wake: "" })).toEqual({ wake: null });
+    expect(settingsChangeOf({ ...fields, wake: [] }, { wake: [] })).toEqual({ wake: null });
     // One bound changed says the whole of what is gathered, the others as they stand.
     expect(settingsChangeOf({ ...fields, outsidersDay: "40" }, { outsidersDay: "40" })).toEqual({
       gather: { every: 30, outsiders: { hour: 5, day: 40 } },

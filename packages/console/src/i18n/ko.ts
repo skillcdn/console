@@ -2859,6 +2859,7 @@ export const ko: Messages = {
           ends_for: {
             update: "러너의 명령 업데이트",
             change: "runner.json 변경",
+            settings: "계정 설정 변경",
             choice: "모델·추론 강도 변경",
             reset: "에이전트가 요청한 새 대화",
           },
@@ -2902,7 +2903,7 @@ export const ko: Messages = {
             machine: "머신이 다시 시작되었습니다.",
             stopped: "러너가 밖에서 종료되었습니다.",
             updated: "명령 업데이트로 러너가 끝났습니다.",
-            changed: "runner.json 변경으로 러너가 끝났습니다.",
+            changed: "runner.json이나 계정 설정이 바뀌어 러너가 끝났습니다.",
             product: "제품의 프로세스가 끝났습니다.",
             lost: "러너가 끝났고, 이유는 알 수 없습니다.",
           },
@@ -3303,6 +3304,8 @@ export const ko: Messages = {
           places: { machine: "머신", hosted: "콘솔" },
           hostedWaits: "아직 콘솔에서 계정을 실행하지 않습니다.",
           driver: "제품",
+          driverHint:
+            "제품을 바꾸면 새 대화로 시작합니다. 바꿀 제품은 계정이 실행되는 머신에 설치되어 있어야 합니다.",
           drivers: {
             claude: "Claude Code",
             codex: "Codex",
@@ -3336,8 +3339,16 @@ export const ko: Messages = {
           statusPlain: "기본 문구",
           secrets: "세션에 전달하는 시크릿",
           secretsNone: "없음",
-          intro:
-            "변경한 내용은 진행 중인 턴이 끝나면 30초 안에 반영됩니다. 상태 표시와 시크릿은 console agent settings로 변경합니다.",
+          notMoved:
+            "이 버전의 러너가 아직 시작되지 않아, 지금은 데스크의 runner.json에 적힌 설정으로 실행됩니다. 러너가 시작되면 여기서 정한 설정은 그대로 두고 나머지를 파일에서 가져옵니다.",
+          notRead: (names) =>
+            `더 높은 버전에서 저장해 이 버전이 읽지 못하고 그대로 보관하는 설정: ${names}`,
+          intro: "변경한 내용은 진행 중인 턴이 끝나면 30초 안에 반영됩니다.",
+          byCommand: {
+            account: "상태 표시와 시크릿은 console agent settings로 변경합니다.",
+            supervisor:
+              "상태 표시는 console agent settings로 변경하고, 전달할 시크릿은 계정이 직접 정합니다.",
+          },
           save: "저장",
           couldNotLoad: "설정을 불러오지 못했습니다.",
         },

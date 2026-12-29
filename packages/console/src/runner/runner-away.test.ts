@@ -580,5 +580,10 @@ describe("what the runner says to an agent that works elsewhere, and of what it 
     expect(
       cutWords({ ...cut, by: "product", detail: "with code 1" }, { ...options, away: true }),
     ).toContain("the process that spoke to your product ended with code 1");
+    // A runner begins again for its file and for the account's settings, and the words hold for
+    // both (ADR-0385).
+    expect(cutWords({ ...cut, by: "changed" }, options)).toContain(
+      "the runner ended for a change of its runner.json or of the account's settings",
+    );
   });
 });

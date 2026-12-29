@@ -1112,6 +1112,8 @@ function AgentRuns(props: {
       ) : (
         <AgentRunSettings
           settings={kept.settings}
+          moved={kept.moved}
+          notRead={kept.notRead}
           who={props.who}
           busy={busy}
           onSave={(settings) =>

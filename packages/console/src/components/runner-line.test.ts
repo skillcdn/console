@@ -170,6 +170,11 @@ const WRITTEN: Readonly<Record<RunnerLine, readonly (readonly [Data, string, str
       "2개를 최대 60분",
       "60 minutes at most, for 2 sub-agents",
     ],
+    [
+      { for: "settings", agents: 1, minutes: 60 },
+      "세션을 끝내기 전에(계정 설정 변경)",
+      "to end for a change of the account's settings. The runner waits",
+    ],
   ],
   waited_for_subagents: [
     [
@@ -253,6 +258,11 @@ const WRITTEN: Readonly<Record<RunnerLine, readonly (readonly [Data, string, str
       { cut: "updated", at: AT, times: 4 },
       "더는 스스로 이어 주지 않습니다",
       "4 cuts in a row: the runner no longer brings the agent back by itself.",
+    ],
+    [
+      { cut: "changed", at: AT },
+      "runner.json이나 계정 설정이 바뀌어 러너가 끝났습니다.",
+      "for a change of runner.json or of the account's settings.",
     ],
   ],
   cut_back: [[{ cut: "back", by: "stopped", at: AT }, "다시 맡겼습니다. 러너가 밖에서"]],

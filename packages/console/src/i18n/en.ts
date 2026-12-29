@@ -3106,6 +3106,7 @@ export const en = {
           ends_for: {
             update: "an update of the runner's command",
             change: "a change of runner.json",
+            settings: "a change of the account's settings",
             choice: "the model or the effort chosen",
             reset: "a new conversation the agent asked for",
           },
@@ -3152,7 +3153,7 @@ export const en = {
             machine: "The machine started again.",
             stopped: "The runner was ended from outside.",
             updated: "The runner ended for an update of its command.",
-            changed: "The runner ended for a change of runner.json.",
+            changed: "The runner ended for a change of runner.json or of the account's settings.",
             product: "The product's process ended.",
             lost: "The runner ended, and nothing says why.",
           },
@@ -3604,6 +3605,8 @@ export const en = {
           >,
           hostedWaits: "Nothing runs an account at the console yet.",
           driver: "Product",
+          driverHint:
+            "Another product begins a new conversation, and has to be on the machine the account runs on.",
           drivers: {
             claude: "Claude Code",
             codex: "Codex",
@@ -3638,8 +3641,18 @@ export const en = {
           statusPlain: "Shown in the usual words",
           secrets: "Secrets handed to a session",
           secretsNone: "None",
-          intro:
-            "A change is taken within half a minute, once no turn is under way. The status and the secrets are changed with console agent settings.",
+          /** No runner took the desk's `runner.json` into the settings yet. */
+          notMoved:
+            "The account's runner has not started on this version yet, and until it does the runner.json on its desk counts. What is said here by then stands, and the rest is taken over from the file.",
+          notRead: (names: string) =>
+            `Written by a later version, not read by this one and kept as it stands: ${names}.`,
+          intro: "A change is taken within half a minute, once no turn is under way.",
+          /** What is read on the page and changed with the command, by who reads it. */
+          byCommand: {
+            account: "The status and the secrets are changed with console agent settings.",
+            supervisor:
+              "The status is changed with console agent settings, and which secrets are handed over is the account's own to say.",
+          },
           save: "Save",
           couldNotLoad: "The settings could not be read.",
         },

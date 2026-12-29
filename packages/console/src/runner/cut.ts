@@ -94,7 +94,7 @@ function causeOf(cut: Pick<Cut, "by" | "booted" | "detail">, moment: Moment, awa
   const why = {
     stopped: "the runner was ended from outside",
     updated: "the runner ended for an update of its command",
-    changed: "the runner ended for a runner.json that changed",
+    changed: "the runner ended for a change of its runner.json or of the account's settings",
     product: `${away ? "the process that spoke to your product" : "the product's process"} ended ${cut.detail ?? "by itself"}`,
     lost: "the runner ended, and nothing says why",
   }[cut.by];
