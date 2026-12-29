@@ -56,7 +56,7 @@ Spec: [versions.md](../specs/versions.md), "The contract, held to a snapshot".
 
 What a program, an agent account, a plugin and an operator go by is written down in `surface/` of the workspace that declares it, one name a line: the command's words, forms, options and exit codes, the keys of what `--json` prints where the command composes it, the variables it reads, an account's settings and the keys of `runner.json`, with the modules and the skills,
 the manifest, the capabilities, the parts, `ctx`, the bridge with its messages and the refusals of a plugin, the names `/api` and `/plugin` export, the routes with what each reads of its query and of a form and what its stream tells, the refusals each with its status,
-and the roles, exit codes, variables and least settings of the image; beside a key, the kind of its value, the words it takes and its bounds.
+and the roles, exit codes, variables with their defaults and least settings of the image; beside a key, the kind of its value, the words it takes and its bounds.
 A test prints each record from what the code declares, a schema, the dispatch, the usage lines of the help, a registry, the router, and fails on a difference; a plain run writes nothing, and `pnpm surface:write` writes the records again.
 A test holds each form's options to its own usage line, and the compiler each composed answer to one table of keys; a route reads the query and the form, and tells the events, it declared where it is registered, and a refusal's status is its code's.
 Why: the REST snapshot (ADR-0043) holds what passes over the API and nothing else, so a command renamed, an option dropped or a variable no longer read failed no test; a record makes it a line of a diff, beside the changelog entry it asks for.

@@ -79,10 +79,11 @@ So a plugin built on an earlier release keeps working, and may lose some of its 
 Of [the contract for its operator](../../deploy/README.md):
 
 - The names and the meanings of the environment variables.
-  A new variable has a default under which the installation behaves as it did.
+  A new variable has a default under which the installation behaves as it did, and one that is there keeps what it stands for where it is left out, but for [the numbers that are tuned](#what-is-not-covered).
 - The settings an installation starts with: no later release asks for one more.
 - The roles of the image (`api`, `worker`, `migrate`, `verify`, `admin`), the words a role takes after it (`admin grant`, `migrate reseal`), what each exits with, and the routes `GET /healthz` and `GET /readyz`.
 - The address an operator registers at the provider people sign in with: `/auth/gh/callback` and `/auth/google/callback`.
+- What an installation made with [the compose file](../../deploy/compose.yaml) goes by: the names of its project, its volume and its database, the major of PostgreSQL that wrote the volume, the address it answers at on its machine, and where its settings and its packs are read.
 - **Moving up.**
   An installation at any release since 0.9.0 moves to a later one by running `migrate` of the new release and then its roles.
   Lines are taken one by one, so that what one took away is dealt with before the next takes more ([versions](versions.md#to-the-next-line)).
@@ -145,9 +146,10 @@ Two things come sooner than that.
   `packages/console/surface/` holds the commands with their forms, options and exit codes, the keys of each answer of `--json` the command puts together, the variables the command and the runner read, an agent account's settings and the keys of `runner.json`, with the modules and the skills;
   and of a plugin the manifest, the capabilities, the parts of its server module with the keys within each, the members of `ctx`, what its frame asks over the bridge and the messages each way with their members, and the refusals, with every name the entry points for `/api` and `/plugin` export.
   `apps/console/surface/` holds the routes of the API with what each reads of its query, the parts it reads of a form and the events its stream tells, the refusals each with its status, where a provider sends a person back to,
-  and of the image the roles with their words, the exit codes, the variables and the settings it starts with.
+  and of the image the roles with their words, the exit codes, the variables with what each stands for where it is left out, and the settings it starts with.
   Beside a key stand the kind of its value, the words it takes and its bounds, where a schema or a type says them.
   A test prints each from what the code declares and fails where the two differ; `pnpm surface:write` writes the records again.
+- **What an installation was made with** and nothing declares, the names in `compose.yaml`, is held by a test beside the image's record, which fails with what an installation would lose.
 - **What was released is held to.**
   The step that versions a release writes the records and the two floors as they stand into `scripts/surface-baseline.json`, once a version, and from then on `pnpm check` refuses a line that release was made with and a record no longer holds,
   whoever wrote the record again ([ADR-0342](../adr/repository.md)).

@@ -3,8 +3,9 @@
 # over several workspaces; what a role exits with beside 0; the least settings it starts
 # with, which every role reads alike before its own work, and none of them without its
 # database; and every variable it reads of the environment, with the words it takes
-# where they are a closed list, its bounds and its pattern. A name in _FILE names a file
-# that holds the value. A variable not listed is not read.
+# where they are a closed list, its bounds, its pattern, and what it stands for where it
+# is left out, but for the numbers that are tuned from release to release. A name in _FILE
+# names a file that holds the value. A variable not listed is not read.
 
 role api
 role worker
@@ -51,6 +52,7 @@ starts with CONTROL_DATABASE_URL, PUBLIC_URL, AUTH_SECRET, GOOGLE_CLIENT_ID, GOO
 ACCESS_LOG
 ACCESS_LOG = "false"
 ACCESS_LOG = "true"
+ACCESS_LOG left out = true
 ADMINS
 ADOPT_AUTH_SECRET
 ADOPT_AUTH_SECRET at least 32 characters
@@ -73,6 +75,7 @@ CLIENT_CITY_HEADER matches ^[A-Za-z0-9-]{1,64}$
 CLIENT_COUNTRY_HEADER
 CLIENT_COUNTRY_HEADER matches ^[A-Za-z0-9-]{1,64}$
 CLIENT_IP_HEADER
+CLIENT_IP_HEADER left out = "x-forwarded-for"
 CLIENT_IP_HEADER matches ^[A-Za-z0-9-]{1,64}$
 CLIENT_REGION_HEADER
 CLIENT_REGION_HEADER matches ^[A-Za-z0-9-]{1,64}$
@@ -89,6 +92,7 @@ DATABASE_URL
 DATABASE_URL matches ^postgres(ql)?:\/\/
 DATABASE_URL_FILE
 GITHUB_API_URL
+GITHUB_API_URL left out = "https://api.github.com"
 GITHUB_APP_ID
 GITHUB_APP_ID matches ^[A-Za-z0-9._-]{1,64}$
 GITHUB_APP_PRIVATE_KEY
@@ -102,6 +106,7 @@ GITHUB_CLIENT_SECRET_FILE
 GITHUB_ORG
 GITHUB_ORG matches ^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$
 GITHUB_WEB_URL
+GITHUB_WEB_URL left out = "https://github.com"
 GOOGLE_CLIENT_ID
 GOOGLE_CLIENT_ID matches ^[A-Za-z0-9._-]{1,128}$
 GOOGLE_CLIENT_SECRET
@@ -111,6 +116,7 @@ GOOGLE_WORKSPACE_DOMAIN
 GOOGLE_WORKSPACE_DOMAIN matches ^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$
 HOST
 HOST at least 1 characters
+HOST left out = "0.0.0.0"
 HTTP_KEEP_ALIVE_SECONDS
 HTTP_KEEP_ALIVE_SECONDS at least 1
 HTTP_KEEP_ALIVE_SECONDS at most 3600
@@ -125,10 +131,12 @@ LOG_LEVEL = "info"
 LOG_LEVEL = "silent"
 LOG_LEVEL = "trace"
 LOG_LEVEL = "warn"
+LOG_LEVEL left out = "info"
 NODE_ENV
 NODE_ENV = "development"
 NODE_ENV = "production"
 NODE_ENV = "test"
+NODE_ENV left out = "production"
 PLUGINS_DIR
 PLUGINS_DIR at least 1 characters
 PLUGIN_FILE_BYTES_AT_MOST
@@ -139,6 +147,7 @@ PLUGIN_MEMORY_MB_AT_MOST at most 8192
 PORT
 PORT at least 1
 PORT at most 65535
+PORT left out = 11199
 PROJECT_FILE_BYTES_AT_MOST
 PROJECT_FILE_BYTES_AT_MOST at least 1
 PROXY_HEADERS
@@ -146,6 +155,7 @@ PROXY_HEADERS = "cloudflare"
 PROXY_HEADERS = "cloudfront"
 PUBLIC_URL
 REQUEST_ID_HEADER
+REQUEST_ID_HEADER left out = "x-request-id"
 REQUEST_ID_HEADER matches ^[A-Za-z0-9-]{1,64}$
 RUN_ENDED_AFTER_HOURS
 RUN_ENDED_AFTER_HOURS at least 0
@@ -157,13 +167,16 @@ S3_BUCKET matches ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$
 S3_CREDENTIALS
 S3_CREDENTIALS = "keys"
 S3_CREDENTIALS = "platform"
+S3_CREDENTIALS left out = "keys"
 S3_ENDPOINT
 S3_KEY_PREFIX
 S3_KEY_PREFIX matches ^(?:[A-Za-z0-9._-]+\/)*(?:[A-Za-z0-9._-]+)?$
 S3_PATH_STYLE
 S3_PATH_STYLE = "false"
 S3_PATH_STYLE = "true"
+S3_PATH_STYLE left out = true
 S3_REGION
+S3_REGION left out = "us-east-1"
 S3_REGION matches ^[a-z0-9-]{1,64}$
 S3_SECRET_ACCESS_KEY
 S3_SECRET_ACCESS_KEY at least 1 characters
@@ -181,6 +194,7 @@ SHUTDOWN_GRACE_SECONDS
 SHUTDOWN_GRACE_SECONDS at least 1
 SHUTDOWN_GRACE_SECONDS at most 600
 SKILLCDN_URL
+SKILLCDN_URL left out = "https://skillcdn.ai"
 SKILLS_ADDRESS
 SKILLS_ADDRESS at least 1 characters
 SKILLS_ADDRESS at most 2048 characters
@@ -196,11 +210,13 @@ TRANSCRIPT_PUT_AWAY_AFTER_DAYS
 TRANSCRIPT_PUT_AWAY_AFTER_DAYS at least 0
 TRANSCRIPT_PUT_AWAY_AFTER_DAYS at most 3650
 TRUSTED_PROXIES
+TRUSTED_PROXIES left out = []
 WEB_ROOT
 WEB_ROOT at least 1 characters
 WORKER_IN_PROCESS
 WORKER_IN_PROCESS = "false"
 WORKER_IN_PROCESS = "true"
+WORKER_IN_PROCESS left out = false
 WORKSPACES_AWAKE_AT_MOST
 WORKSPACES_AWAKE_AT_MOST at least 1
 WORKSPACES_AWAKE_AT_MOST at most 10000
@@ -215,6 +231,7 @@ WORKSPACE_IDLE_SECONDS at most 86400
 WORKSPACE_NAME
 WORKSPACE_NAME at least 1 characters
 WORKSPACE_NAME at most 100 characters
+WORKSPACE_NAME left out = "Console"
 WORKSPACE_POOL_MAX
 WORKSPACE_POOL_MAX at least 1
 WORKSPACE_POOL_MAX at most 200
