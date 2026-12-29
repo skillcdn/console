@@ -3,6 +3,7 @@ import { createDatabase } from "../db/client.js";
 import type { ControlDatabase } from "../db/control/client.js";
 import {
   type ControlServer,
+  mayUsePublicSchema,
   readControlServer,
   readDatabases,
   readLeftRoles,
@@ -21,6 +22,7 @@ import {
   databaseAmiss,
   membersAmiss,
   saidNames,
+  schemaAmiss,
   strayAmiss,
   strayConnects,
   superuserRefusal,
@@ -106,8 +108,8 @@ export async function checkWorkspaces(
   // database with it.
   const own = (await readRoles(control, [server.user])).get(server.user);
   const asControl = own?.setBy ?? [];
-  if (asControl.length > 0) {
-    amiss.push(amissLine(membersAmiss(server.user, "the control database's role", asControl)));
+  if (own !== undefined && asControl.length > 0) {
+    amiss.push(amissLine(membersAmiss(own, "the control database's role", asControl)));
   }
   if (own !== undefined && own.administeredBy.length > 0) {
     notes.push(
@@ -188,6 +190,11 @@ export async function checkWorkspaces(
           `${calledOf(row)}: its role does not reach its database with what the control database keeps`,
         );
       } else {
+        // One whose database is gone since it answered is no reason to say nothing of the others.
+        const may = await mayUsePublicSchema(database).catch(() => undefined);
+        if (row.databaseUrlSealed === null && may === false) {
+          amissOf(row, [schemaAmiss(row.databaseName)]);
+        }
         const board = await getSchemaStatus(database);
         if (!board.current) {
           behind += 1;

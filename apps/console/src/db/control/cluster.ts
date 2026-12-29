@@ -1,5 +1,5 @@
 import { type Name, type SQL, sql } from "drizzle-orm";
-import { openClient } from "../client.js";
+import { createDatabase, type Database, drizzleOf, openClient } from "../client.js";
 import { type ControlDatabase, controlDrizzleOf } from "./client.js";
 
 // What the control database's role reads and makes of the server it is on (ADR-0364): a role and
@@ -113,6 +113,17 @@ const namesOf = (names: readonly string[]): SQL =>
     sql`, `,
   )}]::text[]`;
 
+/**
+ * A membership as the catalogue keeps it: `member` in `role`, given by `by`. A role may be given
+ * twice, by two roles, and each takes back its own; a superuser takes back either, where the
+ * statement says whose, and without that only warns and takes nothing.
+ */
+export interface Given {
+  readonly role: string;
+  readonly member: string;
+  readonly by: string;
+}
+
 /** The server, and who the control database's role is on it. */
 export interface ControlServer {
   /** The server's version as one number, `180007` for 18.7. */
@@ -130,6 +141,12 @@ export interface ControlServer {
    * membership gives, administering it among them, it may make itself one of them.
    */
   readonly superusers: readonly string[];
+  /**
+   * The memberships that lead from it to one of those, its own first: a way there is closed by
+   * taking back any one of it. Without its own in a workspace's role, which it administers since
+   * it made it, and has to.
+   */
+  readonly ways: readonly Given[];
   /** The roles the server predefines that it is a member of, itself or through another. */
   readonly predefined: readonly string[];
 }
@@ -155,12 +172,16 @@ export async function readControlServer(control: ControlDatabase): Promise<Contr
   if (server.version < MIN_SERVER_VERSION) {
     // Refused for its version, whoever its role is: what a membership gives is not kept apart
     // in its catalogue, and asking for it would fail before that could be said.
-    return { ...server, superusers: [], predefined: [] };
+    return { ...server, superusers: [], ways: [], predefined: [] };
   }
-  const { rows: held } = await db.execute<{ superusers: string[]; predefined: string[] }>(
-    sql`with recursive above(roleid) as (select m.roleid from pg_auth_members m join pg_roles r on r.oid = m.member where r.rolname = current_user and (m.admin_option or m.inherit_option or m.set_option) union select m.roleid from pg_auth_members m join above on m.member = above.roleid where m.admin_option or m.inherit_option or m.set_option), held as (select g.rolname::text as name, g.rolsuper from above join pg_roles g on g.oid = above.roleid) select array(select name from held where rolsuper order by 1) as superusers, array(select name from held where name ~ '^pg_' order by 1) as predefined`,
+  const { rows: held } = await db.execute<{
+    superusers: string[];
+    ways: Given[];
+    predefined: string[];
+  }>(
+    sql`with recursive given as (select m.roleid, m.member, m.grantor from pg_auth_members m where m.admin_option or m.inherit_option or m.set_option), above(roleid) as (select g.roleid from given g join pg_roles r on r.oid = g.member where r.rolname = current_user union select g.roleid from given g join above on g.member = above.roleid), below(roleid) as (select r.oid from pg_roles r where r.rolsuper union select g.member from given g join below on g.roleid = below.roleid), held as (select r.rolname::text as name, r.rolsuper from above join pg_roles r on r.oid = above.roleid) select array(select name from held where rolsuper order by 1) as superusers, array(select name from held where name ~ '^pg_' order by 1) as predefined, (select coalesce(json_agg(json_build_object('role', r.rolname, 'member', m.rolname, 'by', pg_get_userbyid(g.grantor)) order by m.rolname <> current_user, m.rolname, r.rolname, g.grantor), '[]') from given g join pg_roles r on r.oid = g.roleid join pg_roles m on m.oid = g.member where g.roleid in (select roleid from below) and (m.rolname = current_user or g.member in (select roleid from above)) and not m.rolsuper and not (m.rolname = current_user and r.rolname ~ ${WORKSPACE_ROLE_NAME.source})) as ways`,
   );
-  return { ...server, superusers: [], predefined: [], ...held[0] };
+  return { ...server, superusers: [], ways: [], predefined: [], ...held[0] };
 }
 
 /** A role as the catalogue has it. */
@@ -193,6 +214,8 @@ export interface RoleRights {
   readonly setBy: readonly string[];
   /** The others that administer it, and may so give themselves either with one statement. */
   readonly administeredBy: readonly string[];
+  /** Every membership in it and of it, with who gave each. */
+  readonly given: readonly Given[];
 }
 
 /** The roles named that are there, as the catalogue has them. */
@@ -213,8 +236,9 @@ export async function readRoles(
     reaches: string[];
     set_by: string[];
     administered_by: string[];
+    given: Given[];
   }>(
-    sql`select r.rolname as name, r.rolsuper as superuser, r.rolcreatedb as createdb, r.rolcreaterole as createrole, r.rolreplication as replication, r.rolbypassrls as bypassrls, r.rolcanlogin as can_login, r.rolconnlimit as connection_limit, array(select g.rolname::text from pg_auth_members m join pg_roles g on g.oid = m.roleid where m.member = r.oid order by 1) as member_of, array(with recursive above(roleid) as (select m.roleid from pg_auth_members m where m.member = r.oid union select m.roleid from pg_auth_members m join above on m.member = above.roleid) select g.rolname::text from above join pg_roles g on g.oid = above.roleid where g.oid <> r.oid and (g.rolsuper or g.rolcreatedb or g.rolreplication or g.rolbypassrls or g.rolname = current_user or g.rolname ~ '^pg_' or g.rolname ~ ${WORKSPACE_DATABASE_NAME.source}) order by 1) as reaches, array(select distinct g.rolname::text from pg_auth_members m join pg_roles g on g.oid = m.member where m.roleid = r.oid and g.rolname <> current_user and not g.rolsuper and (m.set_option or m.inherit_option) order by 1) as set_by, array(select distinct g.rolname::text from pg_auth_members m join pg_roles g on g.oid = m.member where m.roleid = r.oid and g.rolname <> current_user and not g.rolsuper and m.admin_option order by 1) as administered_by from pg_roles r where r.rolname = any(${namesOf(names)})`,
+    sql`select r.rolname as name, r.rolsuper as superuser, r.rolcreatedb as createdb, r.rolcreaterole as createrole, r.rolreplication as replication, r.rolbypassrls as bypassrls, r.rolcanlogin as can_login, r.rolconnlimit as connection_limit, array(select g.rolname::text from pg_auth_members m join pg_roles g on g.oid = m.roleid where m.member = r.oid order by 1) as member_of, array(with recursive above(roleid) as (select m.roleid from pg_auth_members m where m.member = r.oid union select m.roleid from pg_auth_members m join above on m.member = above.roleid) select g.rolname::text from above join pg_roles g on g.oid = above.roleid where g.oid <> r.oid and (g.rolsuper or g.rolcreatedb or g.rolreplication or g.rolbypassrls or g.rolname = current_user or g.rolname ~ '^pg_' or g.rolname ~ ${WORKSPACE_DATABASE_NAME.source}) order by 1) as reaches, array(select distinct g.rolname::text from pg_auth_members m join pg_roles g on g.oid = m.member where m.roleid = r.oid and g.rolname <> current_user and not g.rolsuper and (m.set_option or m.inherit_option) order by 1) as set_by, array(select distinct g.rolname::text from pg_auth_members m join pg_roles g on g.oid = m.member where m.roleid = r.oid and g.rolname <> current_user and not g.rolsuper and m.admin_option order by 1) as administered_by, (select coalesce(json_agg(json_build_object('role', g.rolname, 'member', m.rolname, 'by', pg_get_userbyid(a.grantor)) order by g.rolname, m.rolname, a.grantor), '[]') from pg_auth_members a join pg_roles g on g.oid = a.roleid join pg_roles m on m.oid = a.member where r.oid in (a.roleid, a.member)) as given from pg_roles r where r.rolname = any(${namesOf(names)})`,
   );
   return new Map(
     rows.map((row) => [
@@ -232,6 +256,7 @@ export async function readRoles(
         reaches: row.reaches,
         setBy: row.set_by,
         administeredBy: row.administered_by.filter((name) => !row.set_by.includes(name)),
+        given: row.given,
       },
     ]),
   );
@@ -391,12 +416,13 @@ export async function makeWorkspaceRole(
  * closed so takes no connection from anyone, and `readDatabases` says why. Its own role is let
  * in last, once the schema `public` is ready for it.
  *
- * `url` is the control database's role's own address at the workspace's database.
+ * `url` is the control database's role's own address at the workspace's database, and `ownUrl`
+ * the workspace's role's, which is asked what it may do there where it was let in before.
  */
 export async function makeWorkspaceDatabase(
   control: ControlDatabase,
   name: string,
-  at: { readonly url: string; readonly ca?: string | undefined },
+  at: { readonly url: string; readonly ownUrl: string; readonly ca?: string | undefined },
 ): Promise<void> {
   const db = controlDrizzleOf(control);
   const database = named(name);
@@ -428,9 +454,10 @@ export async function makeWorkspaceDatabase(
   if (!closed) {
     return;
   }
-  // Whether its role was ever let in: the last thing done here, and so the word that the rest is.
+  // One whose role was let in has its schema too, unless the database was another role's before
+  // and was handed over since: so the role is asked, and no session is opened there where it has.
   const [letIn] = await readLetIn(control, [name]);
-  if (letIn?.roles.includes(name) !== true) {
+  if (letIn?.roles.includes(name) !== true || !(await hasItsSchema(at))) {
     await openPublicSchema(name, at);
   }
   await made("the workspace's role could not be let into its database", () =>
@@ -445,13 +472,45 @@ export async function makeWorkspaceDatabase(
 }
 
 /**
+ * Whether the role signed in to a workspace's database may make its tables there, in the schema
+ * `public`: asked as that role, so that nobody else opens its database to know.
+ */
+export async function mayUsePublicSchema(database: Database): Promise<boolean> {
+  const { rows } = await drizzleOf(database).execute<{ may: boolean }>(
+    sql`select coalesce(pg_catalog.has_schema_privilege(pg_catalog.to_regnamespace('public'), 'usage') and pg_catalog.has_schema_privilege(pg_catalog.to_regnamespace('public'), 'create'), false) as may`,
+  );
+  return rows[0]?.may === true;
+}
+
+async function hasItsSchema(at: {
+  readonly ownUrl: string;
+  readonly ca?: string | undefined;
+}): Promise<boolean> {
+  const database = createDatabase({
+    connectionString: at.ownUrl,
+    ca: at.ca,
+    maxConnections: 1,
+    applicationName: "console-admin",
+  });
+  try {
+    return await made("the workspace's role could not be asked for its schema", () =>
+      mayUsePublicSchema(database),
+    );
+  } finally {
+    await database.close();
+  }
+}
+
+/**
  * Lets a workspace's role make its tables in the schema `public` of its database, which only the
  * database's owner can: the one session the control database's role ever opens in a workspace's
  * database. What a workspace's role leaves in its database is the workspace's, and a session of
  * a stronger role there could be made to run it, so this one is opened before that role was let
  * in, over a copy of `template0` where nothing of anybody's is, and looks names up in the
  * catalogue alone. Nothing later opens another: whatever is done in a workspace's database is
- * done as the workspace's own role.
+ * done as the workspace's own role. A making that goes on opens one after that only where the
+ * role was let in and may not use its schema: nobody was served from that database yet, and what
+ * is in it a making left there.
  */
 async function openPublicSchema(
   name: string,

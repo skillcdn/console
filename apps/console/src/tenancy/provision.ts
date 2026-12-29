@@ -9,6 +9,7 @@ import {
   type ControlServer,
   closeControlDatabase,
   type DatabaseRights,
+  type Given,
   isWorkspaceNameTaken,
   MIN_SERVER_VERSION,
   makeWorkspaceDatabase,
@@ -147,7 +148,7 @@ export function superuserRefusal(server: ControlServer): string | undefined {
     return `the control database's role is a superuser, and what every process of the console holds would be the whole server's: have it sign in as a role that may make roles and databases and no more, which a superuser makes: create role <name> login createrole createdb password '<password>'; alter database ${quoted(server.database)} owner to <name>`;
   }
   return server.superusers.length > 0
-    ? `the control database's role may become a superuser (${saidNames(server.superusers)}), and what every process of the console holds would be the whole server's: have a superuser take that from ${quoted(server.user)}, or out of the role it holds it through: ${revoked(server.superusers.map((above) => [above, server.user]))}`
+    ? `the control database's role may become a superuser (${saidNames(server.superusers)}), and what every process of the console holds would be the whole server's: have a superuser take back one membership of each way there: ${revoked(server.ways)}`
     : undefined;
 }
 
@@ -191,27 +192,60 @@ export function saidNames(names: readonly string[]): string {
     : said.join(", ");
 }
 
-/** Something that does not hold: a line that says it, and the statement that mends it where one does. */
+/** Something that does not hold: a line that says it, and the statements that mend it where any do. */
 export interface Amiss {
   readonly said: string;
   readonly mend?: string | undefined;
+  /** Who runs them, where it is not whoever the server lets: the control database's role first, or a superuser. */
+  readonly by?: string | undefined;
+  /** What is run after them, connected to the workspace's own database and not to another. */
+  readonly inside?: { readonly database: string; readonly mend: string } | undefined;
 }
 
-/** What does not hold as an operator reads it: what it is, and what to run at the server. */
-export const amissLine = (amiss: Amiss): string =>
-  amiss.mend === undefined ? amiss.said : `${amiss.said}; mend it with: ${amiss.mend}`;
+/** What does not hold as an operator reads it: what it is, and what to run at the server, by whom and where. */
+export const amissLine = ({ said, mend, by, inside }: Amiss): string => {
+  const as = by === undefined ? "" : `, as ${by},`;
+  const at = inside === undefined ? "" : `connected to ${quoted(inside.database)}, with: `;
+  return [
+    said,
+    mend === undefined ? undefined : `mend it${as} with: ${mend}`,
+    inside === undefined
+      ? undefined
+      : mend === undefined
+        ? `mend it${as || ","} ${at}${inside.mend}`
+        : `then, ${at}${inside.mend}`,
+  ]
+    .filter((part) => part !== undefined)
+    .join("; ");
+};
 
-/** The statements that take a membership away from each of the pairs, as many as a line says. */
-const revoked = (pairs: readonly (readonly [role: string, member: string])[]): string =>
-  pairs
+/**
+ * The statements that take memberships back, as many as a line says. Each names who gave it, or
+ * the server takes back what whoever runs it gave, warns that there is none, and is done.
+ */
+const revoked = (given: readonly Given[], how = ""): string =>
+  given
     .slice(0, NAMES_SAID)
-    .map(([role, member]) => `revoke ${quoted(role)} from ${quoted(member)}`)
+    .map(
+      ({ role, member, by }) =>
+        `revoke ${quoted(role)} from ${quoted(member)} granted by ${quoted(by)}${how}`,
+    )
     .join("; ");
 
-/** That others act as the role `name`, which the line calls `called`, or could give themselves that. */
-export const membersAmiss = (name: string, called: string, members: readonly string[]): Amiss => ({
+/**
+ * That `members` act as the role, which the line calls `called`, or could give themselves that.
+ * What one of them passed on goes with it: whoever has it from there acts as the role too.
+ */
+export const membersAmiss = (
+  role: Pick<RoleRights, "name" | "given">,
+  called: string,
+  members: readonly string[],
+): Amiss => ({
   said: `other roles may act as ${called}: ${saidNames(members)}`,
-  mend: revoked(members.map((member) => [name, member])),
+  mend: revoked(
+    role.given.filter((one) => one.role === role.name && members.includes(one.member)),
+    " cascade",
+  ),
 });
 
 /**
@@ -253,11 +287,27 @@ export function roleAmiss(role: RoleRights | undefined, connections: number | un
               ? ""
               : `, and so reaches what no workspace's may: ${saidNames(role.reaches)}`
           }`,
-          mend: revoked(role.memberOf.map((above) => [above, name])),
+          mend: revoked(
+            role.given.filter((one) => one.member === name),
+            " cascade",
+          ),
         },
-    actedAsBy.length === 0 ? undefined : membersAmiss(name, "its role", actedAsBy),
+    actedAsBy.length === 0 ? undefined : membersAmiss(role, "its role", actedAsBy),
   ].filter((one) => one !== undefined);
 }
+
+/** What lets a workspace's role make its tables in its own database, run there. */
+const schemaGiven = (name: string): NonNullable<Amiss["inside"]> => ({
+  database: name,
+  mend: `grant usage, create on schema public to ${quoted(name)}`,
+});
+
+/** That a workspace's role may not make its tables in its own database, where every migration fails then. */
+export const schemaAmiss = (name: string): Amiss => ({
+  said: "its role may make nothing in the schema public of its database, and no migration goes through there",
+  by: "the control database's role",
+  inside: schemaGiven(name),
+});
 
 /**
  * What must hold of a workspace's database, or what does not: it is `owner`'s, the control
@@ -275,18 +325,29 @@ export function databaseAmiss(
     return making ? [] : [{ said: "its database is not there" }];
   }
   const name = quoted(database.name);
+  // Handed on, a database's list of rights calls the new owner by what the old one held: where
+  // that was the workspace's role, it is let in again. And its schema `public` is whoever's the
+  // database is, so that the role is given that too, as a making gives it.
+  const handedOn = `alter database ${name} owner to ${quoted(owner)}; grant connect, create, temporary on database ${name} to ${name}`;
   return [
     database.owner === owner
       ? undefined
-      : {
-          said:
-            database.owner === database.name
-              ? "its database belongs to its own role, which may let anyone in"
-              : `its database belongs to the role ${saidNames([database.owner])}, not to the control database's`,
-          // Handed on, a database's list of rights calls the new owner by what the old one held:
-          // where that was the workspace's role, it is let in again.
-          mend: `alter database ${name} owner to ${quoted(owner)}; grant connect, create, temporary on database ${name} to ${name}`,
-        },
+      : database.owner === database.name
+        ? {
+            said: "its database belongs to its own role, which may let anyone in",
+            // To hand a database on takes a role that is its owner and may become the next one.
+            // The control database's role is to be the next, and lends itself what the owner
+            // holds, which it may since it made that role: no superuser is needed.
+            by: "the control database's role",
+            mend: `grant ${name} to current_user with inherit true, set true; ${handedOn}; revoke ${name} from current_user`,
+            inside: schemaGiven(database.name),
+          }
+        : {
+            said: `its database belongs to the role ${saidNames([database.owner])}, not to the control database's`,
+            by: "a superuser",
+            mend: handedOn,
+            inside: schemaGiven(database.name),
+          },
     database.owner !== database.name && database.ownRoleGrants
       ? {
           said: "its database may be opened to others by its own role",
@@ -678,16 +739,17 @@ async function makeWorkspace(
       const role = (await readRoles(control, [name])).get(name);
       stop("role", roleAmiss(role, config.control.connectionLimit));
     });
+    // As the workspace's own role, which is how every process will reach it: that it signs in
+    // with what the registry keeps, and may make its own schema, is proved by doing it.
+    const url = workspaceDatabaseUrl(config.control.url, name, opened);
     await at("database", async () => {
       await makeWorkspaceDatabase(control, name, {
         url: ownerDatabaseUrl(config.control.url, name),
+        ownUrl: url,
         ca: config.database.ca,
       });
       stop("database", await workspaceAmiss(control, server, name, config.control.connectionLimit));
     });
-    // As the workspace's own role, which is how every process will reach it: that it signs in
-    // with what the registry keeps, and may make its own schema, is proved by doing it.
-    const url = workspaceDatabaseUrl(config.control.url, name, opened);
     const { latest } = await at("schema", () => migrateDatabase(url, { ca: config.database.ca }));
     await at("administrator", async () => {
       // A run whose machine slept through the migrations has lost its lock, and another may have
