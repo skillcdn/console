@@ -84,6 +84,7 @@ export const BY_PLACE: Readonly<Record<string, Kind | { readonly is: string }>> 
   "/sessions/:id/files/": "transcriptFile",
   "/plugin-runtime/assets/": { is: "none.woff2" },
   "/auth/": { is: "gh" },
+  "/operator/v1/workspaces/": { is: "acme" },
 };
 
 /**
@@ -132,6 +133,8 @@ export const BY_QUERY: Readonly<Record<string, Kind | null>> = {
   unassigned: null,
   unread: null,
   wait: null,
+  // A workspace's short name, which the deployment's operators alone ask by.
+  workspace: null,
 };
 
 /**
@@ -183,6 +186,19 @@ export const GIVEN: Readonly<Record<string, Given>> = {
   "GET /api/v1/me/manager": { as: "mira" },
   "GET /healthz": { as: "nobody", open: "the process's own" },
   "GET /readyz": { as: "nobody", open: "the process's own" },
+  // --- The front door, for whoever operates the deployment, which nobody of a workspace does by it.
+  "POST /operator/v1/sign-out": NO_BODY,
+  "POST /operator/v1/workspaces": {
+    body: () => ({ slug: "later", name: "Later", administrator: "ada" }),
+  },
+  "PUT /operator/v1/workspaces/:slug/limits": {
+    body: () => ({ set: "default", bounds: { projects: 1 }, until: null }),
+  },
+  "PUT /operator/v1/workspaces/:slug/host": {
+    body: () => ({ host: "later.console.example.com" }),
+  },
+  "POST /operator/v1/workspaces/:slug/administrators": { body: () => ({ login: "bob" }) },
+  "POST /operator/v1/*": NO_BODY,
   // --- What everyone's pages are made of.
   "GET /api/v1/changes": STREAM,
   "GET /api/v1/pictures": {

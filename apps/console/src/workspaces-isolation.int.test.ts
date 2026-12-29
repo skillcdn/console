@@ -485,7 +485,7 @@ describe("two workspaces of one deployment, seeded alike", () => {
       Object.keys(GIVEN).filter((key) => !keys.has(key)),
       "given arguments and registered no more: take the line out",
     ).toEqual([]);
-    const names = new Set(unit.flatMap((route) => route.query));
+    const names = new Set([...unit, ...door].flatMap((route) => route.query));
     expect(
       Object.keys(BY_QUERY).filter((name) => !names.has(name)),
       "said of a query and read by no route any more: take the line out",
