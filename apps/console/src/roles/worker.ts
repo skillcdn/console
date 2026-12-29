@@ -1,7 +1,7 @@
 import { systemClock } from "../adapters/system-clock.js";
 import { createSecrets } from "../auth/secrets.js";
 import { type Config, WORKER_POOL_MAX } from "../config/config.js";
-import { createDatabase, type Database } from "../db/client.js";
+import { createDatabase, type Database, SERVING_CONNECT_MS } from "../db/client.js";
 import { anyPluginEnabled } from "../db/queries/plugins.js";
 import { Archivist } from "../jobs/archivist.js";
 import { BoardWakes } from "../jobs/board-wakes.js";
@@ -133,6 +133,7 @@ export async function buildWorkerUnit(
     connectionString: config.database.url,
     ca: config.database.ca,
     maxConnections: WORKER_POOL_MAX,
+    connectTimeoutMs: SERVING_CONNECT_MS,
     applicationName: `${APP_NAME}-worker`,
     over: shared.over,
   });
@@ -383,6 +384,7 @@ export async function passPlugins(
     ca: config.database.ca,
     maxConnections: WORKER_POOL_MAX,
     applicationName: `${APP_NAME}-worker`,
+    connectTimeoutMs: SERVING_CONNECT_MS,
     over: shared.over,
   });
   const previews = new Previews({ thread: shared.previewThread, logger });

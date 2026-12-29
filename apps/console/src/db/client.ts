@@ -16,7 +16,10 @@ export interface DatabaseOptions {
   /** Shows up in `pg_stat_activity`. */
   readonly applicationName?: string;
   readonly statementTimeoutMs?: number;
-  /** How long a connection may take to open: five seconds unless said. An operator's word waits longer than a request does ({@link CONNECT_MS}). */
+  /**
+   * How long a connection may take to open: {@link CONNECT_MS} unless said, so that no word of
+   * an operator's has to ask for it. What requests and jobs wait on says {@link SERVING_CONNECT_MS}.
+   */
   readonly connectTimeoutMs?: number;
   /**
    * How long a transaction may sit idle before the server ends its session: thirty seconds unless
@@ -83,8 +86,14 @@ const SESSIONS_END_MS = 300;
 /** What the driver says of a question nothing answered in `query_timeout`: it gives the error no code. */
 const UNANSWERED = "Query read timeout";
 
-/** How long the server has to take a connection that a start or an operator waits for, and seldom a request. */
+/**
+ * How long the server has to take a connection that an operator's word waits for, be it of
+ * `admin`, `migrate` or `verify`: the time every pool gives that names none, and every
+ * connection beside the pools.
+ */
 export const CONNECT_MS = 15_000;
+/** The same for the pools the `api`, the `worker` and the `runner` serve with: a request does not wait as long, and a job runs again. */
+export const SERVING_CONNECT_MS = 5_000;
 /** What the driver says of a connection that was not made in `connectionTimeoutMillis`. */
 const UNTAKEN = "timeout expired";
 
@@ -250,7 +259,7 @@ export function openPool(options: DatabaseOptions): {
     options: SESSION_OPTIONS,
     max: maxConnections,
     application_name: options.applicationName ?? "console",
-    connectionTimeoutMillis: options.connectTimeoutMs ?? 5000,
+    connectionTimeoutMillis: options.connectTimeoutMs ?? CONNECT_MS,
     idleTimeoutMillis: 30_000,
     ...answeredWithin(options.statementTimeoutMs ?? 15_000),
     lock_timeout: 5000,

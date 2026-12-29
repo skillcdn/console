@@ -1,5 +1,5 @@
 import type { WorkspacesConfig } from "../config/config.js";
-import { CONNECT_MS, createDatabase } from "../db/client.js";
+import { createDatabase } from "../db/client.js";
 import type { ControlDatabase } from "../db/control/client.js";
 import {
   type ControlServer,
@@ -184,7 +184,6 @@ export async function checkWorkspaces(
       connectionString: keys.databaseUrl,
       ca: config.database.ca,
       maxConnections: 1,
-      connectTimeoutMs: CONNECT_MS,
       applicationName: `${APP_NAME}-admin`,
     });
     try {

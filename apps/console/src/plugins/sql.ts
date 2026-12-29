@@ -31,6 +31,7 @@ import {
   drizzleOf,
   openClient,
   queryTimeoutOf,
+  SERVING_CONNECT_MS,
   SESSION_OPTIONS,
   sslOf,
   unanswered,
@@ -108,6 +109,8 @@ export interface PluginSqlOptions {
   readonly migrationMs?: number | undefined;
   /** How long a run waits for the migrations' lock: a moment where left out, since the process serves, and longer for the `migrate` role. */
   readonly lockWaitMs?: number | undefined;
+  /** How long a session of a plugin's role waits to be let in: {@link SERVING_CONNECT_MS} where left out, and longer for the `migrate` role. */
+  readonly connectTimeoutMs?: number | undefined;
   /** How long one statement may run; the package's bound unless a test says otherwise. */
   readonly statementMs?: number | undefined;
   /** How long a session the process is done with stays in its pool; {@link IDLE_SESSION_MS} unless a test says otherwise. */
@@ -634,7 +637,7 @@ export class PluginSqlService {
       options: SESSION_OPTIONS,
       max: PLUGIN_SQL_CONNECTIONS,
       application_name: `console-${sqlNameOf(key)}`,
-      connectionTimeoutMillis: 5_000,
+      connectionTimeoutMillis: this.options.connectTimeoutMs ?? SERVING_CONNECT_MS,
       idleTimeoutMillis: this.options.idleSessionMs ?? IDLE_SESSION_MS,
       ...answeredWithin(this.options.statementMs ?? PLUGIN_SQL_STATEMENT_MS),
     });

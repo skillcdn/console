@@ -1,5 +1,5 @@
 import type { Config, WorkspacesConfig } from "../config/config.js";
-import { createDatabase, type Database } from "../db/client.js";
+import { createDatabase, type Database, SERVING_CONNECT_MS } from "../db/client.js";
 import { pluginRolePattern } from "../db/control/cluster.js";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
 import { getSchemaStatus } from "../db/migrate.js";
@@ -113,6 +113,7 @@ export async function unservedAt(
     connectionString: unit.database.url,
     ca: unit.database.ca,
     maxConnections: 1,
+    connectTimeoutMs: SERVING_CONNECT_MS,
     applicationName: asking.applicationName,
     over: asking.over,
   });

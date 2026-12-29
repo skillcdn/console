@@ -4,7 +4,7 @@ import {
   RUNNER_POOL_MAX,
   type WorkspacesConfig,
 } from "../config/config.js";
-import { createDatabase, type Database } from "../db/client.js";
+import { createDatabase, type Database, SERVING_CONNECT_MS } from "../db/client.js";
 import { createControlDatabase } from "../db/control/client.js";
 import { getControlSchemaStatus } from "../db/control/migrate.js";
 import {
@@ -129,6 +129,7 @@ export async function startWorkspacesRunner(
     connectionString: config.control.url,
     ca: config.database.ca,
     maxConnections: 2,
+    connectTimeoutMs: SERVING_CONNECT_MS,
     applicationName: `${APP_NAME}-runner`,
     over,
   });
@@ -230,6 +231,7 @@ export async function startWorkspacesRunner(
       connectionString: own.database.url,
       ca: own.database.ca,
       maxConnections: RUNNER_POOL_MAX,
+      connectTimeoutMs: SERVING_CONNECT_MS,
       applicationName: `${APP_NAME}-runner`,
       over,
     });

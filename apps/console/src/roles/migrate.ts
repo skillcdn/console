@@ -1,5 +1,5 @@
 import type { Config } from "../config/config.js";
-import { createDatabase } from "../db/client.js";
+import { CONNECT_MS, createDatabase } from "../db/client.js";
 import { MIGRATE_ROLE_LOCK_WAIT_MS, migrateDatabase } from "../db/migrate.js";
 import type { Logger } from "../logger.js";
 import type { SharedPlugins } from "../plugins/catalogue.js";
@@ -69,6 +69,7 @@ export async function upgradePlugins(
       hostEntry,
       renames: false,
       lockWaitMs,
+      connectTimeoutMs: CONNECT_MS,
       shared,
     });
     await host.start();

@@ -12,9 +12,11 @@ import {
 } from "@skillcdn/console/api";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { CONNECT_MS } from "../db/client.js";
 import { setWorkspaceState, type WorkspaceRow } from "../db/control/workspaces.js";
 import { NOTICES_AFTER_START_MS } from "../plugins/notices.js";
 import type { OutboundSend } from "../plugins/outbound.js";
+import { connections } from "../testing/connections.js";
 import {
   HOST_ENTRY,
   hostEnvironment,
@@ -438,6 +440,7 @@ describe("one plugin on in two workspaces", () => {
       { write: (line: string) => void lines.push(JSON.parse(line) as Record<string, unknown>) },
     );
     // From the same start again where the server was late to a workspace, and for nothing else.
+    const opened: ReturnType<typeof connections>[number][] = [];
     const outcome = await answered(async () => {
       for (const [side, said] of words) {
         await at(side, "update plugin_installs set version = '0.0.0', data_version = 1");
@@ -448,9 +451,11 @@ describe("one plugin on in two workspaces", () => {
         );
       }
       lines.length = 0;
+      const asked = connections();
       const rolled = await rollOutWorkspaces(deployment.configWith(environment()), logger, {
         plugins: { hostEntry: HOST_ENTRY, startMs: HOST_START_MS },
-      });
+      }).finally(() => vi.restoreAllMocks());
+      opened.push(...asked);
       const behind = lines.find((line) => line.msg === "workspace left behind");
       if (behind !== undefined) {
         throw new Error(String(behind.why));
@@ -458,6 +463,9 @@ describe("one plugin on in two workspaces", () => {
       return rolled;
     });
     expect(outcome).toEqual({ left: 0 });
+    // A plugin's role waits as long to be let in as whoever runs the word does (words-wait.int.test.ts).
+    expect(opened).toContainEqual({ as: "console-plugin_kiosk", waits: CONNECT_MS });
+    expect(opened.filter(({ waits }) => waits < CONNECT_MS)).toEqual([]);
     const upgrades = lines.filter((line) => line.msg === "plugin upgrades applied");
     expect(upgrades).toHaveLength(2);
     expect(upgrades).toEqual(

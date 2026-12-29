@@ -1,5 +1,6 @@
 import { systemClock } from "../adapters/system-clock.js";
 import type { Config, WorkspacesConfig } from "../config/config.js";
+import { SERVING_CONNECT_MS } from "../db/client.js";
 import { type ControlDatabase, createControlDatabase } from "../db/control/client.js";
 import { getControlSchemaStatus } from "../db/control/migrate.js";
 import { WORKSPACE_AWAKE_CHANNEL, type WorkspaceRow } from "../db/control/workspaces.js";
@@ -153,6 +154,7 @@ export async function startWorkspacesWorker(
       connectionString: config.control.url,
       ca: config.database.ca,
       maxConnections: 2,
+      connectTimeoutMs: SERVING_CONNECT_MS,
       applicationName: `${APP_NAME}-worker`,
       over,
     });

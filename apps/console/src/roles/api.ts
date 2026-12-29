@@ -20,7 +20,7 @@ import { Sessions } from "../auth/sessions.js";
 import { type FrontDoorSignIn, TicketLogin } from "../auth/ticket-login.js";
 import { Tokens } from "../auth/tokens.js";
 import { type AuthConfig, type Config, ConfigError } from "../config/config.js";
-import { createDatabase, type Database } from "../db/client.js";
+import { createDatabase, type Database, SERVING_CONNECT_MS } from "../db/client.js";
 import { startEventListener } from "../db/listener.js";
 import { issueSignInTicket } from "../db/queries/sign-in-tickets.js";
 import { ensureWorkspace, type WorkspaceRecord } from "../db/queries/workspaces.js";
@@ -633,6 +633,7 @@ export async function buildApiUnit(
     connectionString: config.database.url,
     ca: config.database.ca,
     maxConnections: config.database.poolMax,
+    connectTimeoutMs: SERVING_CONNECT_MS,
     applicationName: `${APP_NAME}-api`,
     over: shared.over,
   });
@@ -1060,6 +1061,8 @@ export interface BuildPluginsOptions {
   readonly previews?: Previews | undefined;
   /** How long the plugins' migrations wait for the migrations' lock, where the role has longer than one that serves. */
   readonly lockWaitMs?: number | undefined;
+  /** How long a session of a plugin's role waits to be let in, where the role has longer than one that serves. */
+  readonly connectTimeoutMs?: number | undefined;
   /** What the process read once for every workspace it serves (ADR-0372), in place of the directory. */
   readonly shared?: SharedPlugins | undefined;
 }
@@ -1140,6 +1143,7 @@ export async function buildPlugins(
             ca: config.database.ca,
             logger,
             lockWaitMs: options.lockWaitMs,
+            connectTimeoutMs: options.connectTimeoutMs,
             roles: shared?.roles,
             keepsFit: shared?.keepsFit,
           }),

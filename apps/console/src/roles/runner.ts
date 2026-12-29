@@ -1,5 +1,5 @@
 import { type Config, ConfigError } from "../config/config.js";
-import { createDatabase } from "../db/client.js";
+import { createDatabase, SERVING_CONNECT_MS } from "../db/client.js";
 import { getSchemaStatus } from "../db/migrate.js";
 import { endRole, sayRole } from "../db/queries/hosting.js";
 import type { HostedPlace } from "../hosting/account.js";
@@ -78,6 +78,7 @@ export async function startRunner(
     connectionString: config.database.url,
     ca: config.database.ca,
     maxConnections: 4,
+    connectTimeoutMs: SERVING_CONNECT_MS,
     applicationName: `${APP_NAME}-runner`,
     over,
   });

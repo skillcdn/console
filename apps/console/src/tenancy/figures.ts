@@ -1,6 +1,6 @@
 import { TROUBLE_DAYS } from "@skillcdn/console/front-door/api";
 import type { WorkspacesConfig } from "../config/config.js";
-import { createDatabase } from "../db/client.js";
+import { createDatabase, SERVING_CONNECT_MS } from "../db/client.js";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
 import { readFigures } from "../db/queries/figures.js";
 import { RUNNER_UNHEARD_MS } from "../jobs/runner-watch.js";
@@ -63,6 +63,7 @@ export function createFigures(
       connectionString: keys.databaseUrl,
       ca: config.database.ca,
       maxConnections: 1,
+      connectTimeoutMs: SERVING_CONNECT_MS,
       applicationName: `${APP_NAME}-operator`,
       statementTimeoutMs: STATEMENT_MS,
       over: options.over,

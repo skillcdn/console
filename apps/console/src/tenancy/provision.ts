@@ -3,7 +3,7 @@ import { hostOfLogin } from "@skillcdn/console/api";
 import { PLUGIN_SQL_CONNECTIONS } from "@skillcdn/console/plugin";
 import { systemClock } from "../adapters/system-clock.js";
 import type { WorkspacesConfig } from "../config/config.js";
-import { CONNECT_MS, createDatabase } from "../db/client.js";
+import { createDatabase } from "../db/client.js";
 import { type OperatorAct, recordOperatorAct } from "../db/control/audit.js";
 import type { ControlDatabase } from "../db/control/client.js";
 import {
@@ -841,7 +841,6 @@ async function makeWorkspace(
         connectionString: url,
         ca: config.database.ca,
         maxConnections: 1,
-        connectTimeoutMs: CONNECT_MS,
         applicationName: `${APP_NAME}-admin`,
       });
       try {

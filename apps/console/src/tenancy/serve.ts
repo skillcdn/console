@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { loadWebRoot, type WebRoot, WebRootError } from "@skillcdn/console/web";
 import { systemClock } from "../adapters/system-clock.js";
 import { ConfigError, type WorkspacesConfig } from "../config/config.js";
+import { SERVING_CONNECT_MS } from "../db/client.js";
 import { createControlDatabase } from "../db/control/client.js";
 import { getControlSchemaStatus } from "../db/control/migrate.js";
 import { noteWorkspaceActive } from "../db/control/workspaces.js";
@@ -149,6 +150,7 @@ async function serveUntil(
   const control = createControlDatabase({
     connectionString: config.control.url,
     ca: config.database.ca,
+    connectTimeoutMs: SERVING_CONNECT_MS,
     applicationName: `${APP_NAME}-api`,
     over: stop.over,
   });
