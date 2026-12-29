@@ -564,6 +564,35 @@ describe("a workspace's database", () => {
     expect(await refusalOf(own.ownUrl, "create table public.first (id int)")).toBeUndefined();
   });
 
+  it("is not opened to its role where the schema is not the control database's role's to give", {
+    timeout: MAKING_MS,
+  }, async () => {
+    const { admin, control, controlRole } = deployment;
+    const name = `cw_${randomBytes(8).toString("hex")}`;
+    const password = randomBytes(18).toString("base64url");
+    deployment.dropLater("database", name);
+    deployment.dropLater("role", name);
+    await makeWorkspaceRole(control, {
+      name,
+      verifier: scramVerifier(password),
+      connections: 4,
+    });
+    await admin.query(`create database "${name}" owner "${controlRole}" template template0`);
+    const inside = new Client({ connectionString: deployment.adminUrlOf(name) });
+    await inside.connect();
+    try {
+      await inside.query("alter schema public owner to current_user");
+    } finally {
+      await inside.end();
+    }
+    const own = ownerAt(name, password);
+    // The server says of such a grant that it took, with a warning that nobody reads.
+    await expect(makeWorkspaceDatabase(control, name, own)).rejects.toThrow(
+      "the workspace's role could not be given its schema: the grant on the schema public did not take",
+    );
+    expect(await refusalAt(own.ownUrl)).toBe("42501");
+  });
+
   it("takes no connection from the moment it is there until it is closed to every role", {
     timeout: MAKING_MS,
   }, async () => {
@@ -705,9 +734,8 @@ describe("a making that stops", () => {
     expect(checked).toMatchObject({ refused: true });
     const said = "said" in checked ? checked.said : "";
     // Told with the words that finish it, whole but for the login, which is kept nowhere.
-    expect(said.split("\n")).toContain(
-      `  hooli (${name}) is half made, and served to nobody: finish it with admin workspace new hooli <login> --host hooli.console.example.com --name 'Hooli'`,
-    );
+    const finish = `  hooli (${name}) is half made, and served to nobody: finish it with admin workspace new hooli <login> --host hooli.console.example.com --name 'Hooli'`;
+    expect(said.split("\n")).toContain(finish);
     expect(said).toMatch(
       / {2}hooli \(cw_[0-9a-f]{16}\): its database belongs to the role "[^"]+", not to the control database's; mend it, as a superuser, with: /,
     );
@@ -731,6 +759,13 @@ describe("a making that stops", () => {
     // A role that holds more than a workspace's may, as one made by a build before did, is
     // brought to what it must be by the same words.
     await admin.query(`drop database "${name}"`);
+    // Not there yet is nothing amiss: the words that finish the workspace make it.
+    const without = await runWorkspaceAdmin(config, ["workspace", "check"], { control });
+    expect(
+      ("said" in without ? without.said : "")
+        .split("\n")
+        .filter((line) => line.startsWith(`  hooli (${name})`)),
+    ).toEqual([finish]);
     await admin.query(`alter role "${name}" with createrole createdb`);
     const whole = await runWorkspaceAdmin(
       config,

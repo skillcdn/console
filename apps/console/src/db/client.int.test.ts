@@ -62,6 +62,27 @@ describe("the pool", () => {
       await database.close();
     }
   });
+
+  it("has the server say that a statement ran past its bound, and goes on with the transaction", async () => {
+    const database = createDatabase({
+      connectionString: testDatabase.connectionString,
+      maxConnections: 1,
+      statementTimeoutMs: 1_000,
+      connectTimeoutMs: 60_000,
+    });
+    try {
+      await drizzleOf(database).transaction(async (tx) => {
+        // Ended by the server, `query_canceled`, before the process gives up waiting for it.
+        await expect(
+          tx.transaction((inner) => inner.execute(sql`select pg_sleep(60)`)),
+        ).rejects.toMatchObject({ cause: { code: "57014" } });
+        // Refused, it was answered: only a connection that answers nothing is let go.
+        expect((await tx.execute(sql`select 1 as one`)).rows).toEqual([{ one: 1 }]);
+      });
+    } finally {
+      await database.close();
+    }
+  });
 });
 
 /**
@@ -89,6 +110,29 @@ describe("a connection that dies without a word", () => {
         // the test's own time.
         await expect(drizzleOf(database).execute(sql`select 1`)).rejects.toThrow();
         await reached(database);
+        expect(made()).toBeGreaterThan(1);
+      } finally {
+        await database.close();
+      }
+    }));
+
+  it("gives its place to whoever waits for it", () =>
+    gatewayOf(testDatabase.connectionString, async ({ connectionString, made, forget }) => {
+      const database = createDatabase({
+        connectionString,
+        maxConnections: 1,
+        statementTimeoutMs: 500,
+        connectTimeoutMs: 60_000,
+      });
+      try {
+        await reached(database);
+        forget();
+        const [first, second] = await Promise.allSettled([
+          drizzleOf(database).execute(sql`select 1`),
+          // Asked while the first is waited for, it waits for the one place there is.
+          drizzleOf(database).execute(sql`select 2`),
+        ]);
+        expect([first.status, second.status]).toEqual(["rejected", "fulfilled"]);
         expect(made()).toBeGreaterThan(1);
       } finally {
         await database.close();
