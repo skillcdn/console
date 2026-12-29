@@ -27,6 +27,7 @@ import {
   RemovalUnderWay,
   StandingBadge,
   StandingPane,
+  TakingIn,
 } from "./components/operator.js";
 import { PageBoundary, ScreenBoundary } from "./components/page-boundary.js";
 import { Pager, ShowMore } from "./components/paged.js";
@@ -439,6 +440,7 @@ function WorkspacePage(props: OperatorPageProps & { readonly slug: string }) {
                   }
                 />
               )}
+              {workspace.takingIn !== null && <TakingIn words={workspace.takingIn} />}
               {workspace.removing !== null && (
                 <RemovalUnderWay
                   removing={workspace.removing}

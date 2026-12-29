@@ -146,6 +146,11 @@ export const operatorWorkspaceSchema = z.object({
       why: z.nullable(z.string()),
     }),
   ),
+  /**
+   * The words that go on with it at the server, while a console of its own is being taken in as
+   * this workspace (ADR-0370): no page does. It is `making` then, with no making of these pages.
+   */
+  takingIn: z.nullable(z.string()),
   /** Where the taking away of it stands, while it is being deleted: whether it stopped, and why. */
   removing: z.nullable(z.object({ stopped: z.boolean(), why: z.nullable(z.string()) })),
   limits: z.object({

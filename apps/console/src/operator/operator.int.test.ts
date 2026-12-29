@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,7 +19,12 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { readOperatorActs } from "../db/control/audit.js";
 import { findOperatorSession, signOperatorIn } from "../db/control/operators.js";
-import { findWorkspaceRow, setWorkspaceState } from "../db/control/workspaces.js";
+import {
+  findWorkspaceRow,
+  insertWorkspaceRow,
+  newWorkspaceId,
+  setWorkspaceState,
+} from "../db/control/workspaces.js";
 import { runWorkspaceAdmin } from "../tenancy/admin.js";
 import { createFixtureProvider } from "../testing/fixture-provider.js";
 import { tokenIn } from "../testing/workspace-people.js";
@@ -553,6 +559,44 @@ describe("what an operator changes", () => {
     // Nobody else's went with it.
     expect((await alice.get(operatorWorkspacePath("acme"))).status).toBe(200);
   }, 180_000);
+
+  it("leaves a console that is taken in to the words at the server, and gives it up when asked", async () => {
+    const { control } = deployment;
+    const id = await newWorkspaceId(control);
+    // Its database is not at the server, as before anything of it was handed over.
+    const inserted = await insertWorkspaceRow(control, {
+      id,
+      slug: "dogwood",
+      name: "Dogwood",
+      host: "dogwood.example.org",
+      databaseName: `cw_${randomBytes(8).toString("hex")}`,
+      databasePasswordSealed: "v1.fixture",
+      secretSealed: "v1.fixture",
+      blobPrefix: `w/${id}/`,
+      adopted: { from: "a_console_of_its_own", secretPreviousSealed: "v1.fixture" },
+      now: new Date(),
+    });
+    expect(inserted).toBe("inserted");
+    const one = operatorOneWorkspaceSchema.parse(
+      (await alice.get(operatorWorkspacePath("dogwood"))).json(),
+    ).workspace;
+    expect(one).toMatchObject({
+      state: "making",
+      making: null,
+      takingIn: "admin workspace adopt dogwood --host dogwood.example.org",
+    });
+    // A making from a page would give it a database beside the one it came with.
+    const made = await alice.post(OPERATOR_ROUTES.workspaces, {
+      slug: "dogwood",
+      host: "dogwood.example.org",
+      administrator: "alice",
+    });
+    expect(codeOf(made)).toBe("workspace.not_made");
+    const removal = operatorWorkspacePath("dogwood", "removal");
+    const gone = await alice.post(removal, { confirm: "dogwood" });
+    expect(gone.status, gone.text).toBe(204);
+    expect((await alice.get(operatorWorkspacePath("dogwood"))).status).toBe(404);
+  }, 60_000);
 
   it("says where a taking away stopped, and goes on with it when asked again", async () => {
     await deployment.make("cedar", { name: "Cedar Works" });

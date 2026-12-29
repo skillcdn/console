@@ -153,6 +153,11 @@ export const frontKo: FrontWords = {
       },
     },
 
+    takingIn: {
+      title: "콘솔을 가져오는 중",
+      body: "따로 쓰던 콘솔 하나를 이 워크스페이스로 가져오고 있습니다. 서버에서 아래 명령으로 진행하며, 다 옮겨지면 열립니다.",
+    },
+
     usage: {
       title: "담고 있는 것",
       unread: "담고 있는 것을 읽지 못했습니다.",

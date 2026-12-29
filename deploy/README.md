@@ -942,6 +942,7 @@ They are served from the image's own build (`front.html` in `WEB_ROOT`); an imag
   Nothing anybody wrote in a workspace is shown there, nor who its people are; opening the page is not counted as using the workspace.
 - **Making** a workspace asks for a name, a short name, an address where `WORKSPACE_HOST_PATTERN` makes none, and the login of its first administrator; it goes on in the `api` process whether or not the page stays open.
   One that stopped says at which step and why, and is gone on with from the same page, or with `admin workspace new`.
+  A console that is being taken in (`admin workspace adopt`) is shown with the words that go on with it at the server, which no page does.
   A stop of the process waits for a making under way within `SHUTDOWN_GRACE_MS`, and one cut off is half made, as an interrupted word leaves it.
 - **Changing** a workspace: what it is called; its set of limits and its own, until a day or without end; its address, which its people then sign in at again; and an administrator named by login, where nobody who administers it can get in.
 - **Suspending** a workspace, serving it again and **deleting** it do what `admin workspace suspend`, `resume` and `delete` do.

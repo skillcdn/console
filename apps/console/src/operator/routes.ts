@@ -48,6 +48,7 @@ import type { AppEnv } from "../http/request-context.js";
 import type { Clock } from "../ports/clock.js";
 import type { Quotas } from "../quotas.js";
 import { type RefusalCode, statusOf } from "../refusals.js";
+import { wordsToFinish } from "../tenancy/half-made.js";
 import { frontDoorHostOf, workspaceHostOf, workspaceOriginOf } from "../tenancy/host.js";
 import { changeWorkspaceLimits, type LimitsRefusal, untilTyped } from "../tenancy/limits.js";
 import { nameProblem, nameSchema, slugSchema } from "../tenancy/names.js";
@@ -158,8 +159,11 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
     const limits = limitsOf(config.limits.sets, row);
     const ended =
       limits.own?.until !== undefined && limits.own.until.getTime() <= clock.now().getTime();
+    // A console of its own that is taken in is half made too, and gone on with at the server alone.
+    const isTakenIn = row.state === "making" && row.adoptedFrom !== null;
+    const isMade = row.state === "making" && !isTakenIn;
     const stopped =
-      (row.state === "making" && (row.makingStoppedAt !== null || !underWay)) ||
+      (isMade && (row.makingStoppedAt !== null || !underWay)) ||
       (row.state === "deleting" && !underWay);
     const [last] = stopped
       ? await readOperatorActs(control, { workspaceId: row.id, limit: 1 })
@@ -172,7 +176,8 @@ export function operatorRoutes(options: OperatorRoutesOptions): Hono<OperatorEnv
       host: row.host,
       url: workspaceOriginOf(publicUrl, row.host),
       state: row.state,
-      making: row.state === "making" ? { step: row.makingStep, stopped, why } : null,
+      making: isMade ? { step: row.makingStep, stopped, why } : null,
+      takingIn: isTakenIn ? wordsToFinish(row) : null,
       removing: row.state === "deleting" ? { stopped, why } : null,
       limits: {
         set: row.limitSet ?? DEFAULT_LIMIT_SET,

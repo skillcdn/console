@@ -13,6 +13,7 @@ const workspace = {
   url: "https://acme.console.example.com",
   state: "active",
   making: null,
+  takingIn: null,
   removing: null,
   limits: { set: "default", known: true, held: {}, own: null },
   schema: { version: null, current: false },

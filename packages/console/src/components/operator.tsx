@@ -248,6 +248,16 @@ export function MakingSteps(props: {
   );
 }
 
+/** A console of its own that is becoming this workspace: it goes on by the words at the server alone. */
+export function TakingIn(props: { readonly words: string }) {
+  const words = useFrontWords().one.takingIn;
+  return (
+    <Pane title={words.title} lead={words.body}>
+      <pre className="sc-code">{props.words}</pre>
+    </Pane>
+  );
+}
+
 /** What a workspace holds against what it may, or why it is not known. */
 export function OperatorUsage(props: {
   readonly workspace: OperatorWorkspace;

@@ -158,6 +158,11 @@ export const frontEn = {
       } as Readonly<Record<string, string>>,
     },
 
+    takingIn: {
+      title: "Being taken in",
+      body: "A console of its own is becoming this workspace. It goes on at the server, with the command below, and the workspace opens once it is whole.",
+    },
+
     usage: {
       title: "What it holds",
       unread: "What it holds could not be read.",

@@ -29,6 +29,7 @@ const workspaceOf = (over: Partial<OperatorWorkspace> = {}): OperatorWorkspace =
   url: "https://acme.console.example.com",
   state: "active",
   making: null,
+  takingIn: null,
   removing: null,
   limits: { set: "default", known: true, held: { people: 10 }, own: null },
   schema: { version: "0100_made_up", current: true },
@@ -84,6 +85,10 @@ describe("the workspaces of a deployment", () => {
     expect(removed(true)).toContain(list.stopped);
     expect(removed(false)).toContain(state.deleting);
     expect(removed(false)).not.toContain(list.stopped);
+    // One that is taken in at the server stopped at nothing a page could go on with.
+    const taken = rows(workspaceOf({ state: "making", takingIn: "admin workspace adopt acme" }));
+    expect(taken).toContain(state.making);
+    expect(taken).not.toContain(list.stopped);
   });
 });
 
