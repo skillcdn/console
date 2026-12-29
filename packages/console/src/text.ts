@@ -133,9 +133,9 @@ const SELECTS = new RegExp(
  */
 const UNSEEN = /[\p{White_Space}\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u;
 const UNSEEN_ALL = new RegExp(UNSEEN.source, "gu");
-/** As {@link UNSEEN}, but for a plain space, which words have between them. */
-const UNSEEN_BUT_SPACE =
-  /(?! )[\p{White_Space}\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u;
+/** What no address holds: whatever a reader does not see, but for a plain space, and half of a character. */
+const NOT_IN_AN_ADDRESS =
+  /(?! )[\p{White_Space}\p{Cc}\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}\u2800]/gu;
 
 /**
  * Whether what stands directly before a place is a character one sees: never another that is not
@@ -147,11 +147,12 @@ function followsSeen(value: string, at: number): boolean {
 }
 
 /**
- * What a text is, which says what it may hold: a `key`, which a program compares or opens, a
- * handle, an address, a path or a file's name; a `line` of words, a title or a person's name; or a
- * `text` somebody reads, of as many lines as it has. Each takes what the one before it takes.
+ * What a text is, which says what it may hold: an `address` of the web, which holds nothing a
+ * reader does not see; a `key`, which a program compares or opens, a handle, a path or a file's
+ * name; a `line` of words, a title or a person's name; or a `text` somebody reads, of as many
+ * lines as it has. Each takes what the one before it takes.
  */
-export type TextKind = "key" | "line" | "text";
+export type TextKind = "address" | "key" | "line" | "text";
 
 /** A character the console does not take in a text: where it stands in the string, and what it is. */
 interface Refused {
@@ -166,9 +167,15 @@ interface Refused {
  * after a character one sees; one variation selector, directly after a character it has a meaning
  * for; the tags of a region's flag; in words, a line of them or a text, a joiner where a language
  * is spelled with one (`joinsWord`); and in a text, line breaks, tabs, and the joiner between two
- * emoji. Linear in the text.
+ * emoji. An address takes none of all these. Linear in the text.
  */
 function* refusedIn(value: string, kind: TextKind): Generator<Refused> {
+  if (kind === "address") {
+    for (const { 0: character, index: at } of value.matchAll(NOT_IN_AN_ADDRESS)) {
+      yield { at, codePoint: character.codePointAt(0) ?? 0 };
+    }
+    return;
+  }
   /** Up to where the tags belong to a flag. */
   let ofFlag = 0;
   for (const { 0: character, index: at } of value.matchAll(SUSPECT)) {
@@ -307,14 +314,6 @@ export const takenText =
  */
 export function hasVisibleCharacter(value: string): boolean {
   return value.replace(UNSEEN_ALL, "") !== "";
-}
-
-/**
- * Whether a text holds a character a reader does not see, a plain space aside. For an address,
- * which has no use for one and reads as another address with one in it.
- */
-export function hasUnseenCharacter(value: string): boolean {
-  return UNSEEN_BUT_SPACE.test(value);
 }
 
 /** A space of any width: it stands between words, and is drawn as the gap it is. */

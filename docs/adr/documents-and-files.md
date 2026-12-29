@@ -35,7 +35,8 @@ U+200D is taken between two emoji, in a text somebody reads and in no title or n
 In words, titles and names too, one U+200C or U+200D is taken where a language is spelled with it: after a virama of India or Sri Lanka, or between two letters of a script that joins them (RFC 5892), and U+200D before a virama, as Bengali and Sinhala have it; in no key, handle, address or file's name.
 In any text: one variation selector after what Unicode gives it a meaning for, the tags of a region's flag, one soft hyphen after a character one sees, and Hangul's fillers.
 A refusal says which character and where, as a reader counts, and a page says it in its reader's language.
-What a messenger brings is cleaned by the same rule and never refused for it; what was kept before is read as it stands.
+An address of the web takes none of these: a browser writes them in percents.
+What nobody is there to mend, a messenger's words, a provider's name for a member, a pack's for a skill, is cleaned by the same rule and never refused; what was kept before is read as it stands.
 Why: a phone writes a family with a joiner, and a whole comment was refused for one; tags, and a selector beside each letter, spell a sentence that an agent reads and a person is not shown.
 Still carried: under three bits an emoji; six letters a black flag; five bits a Han ideograph; a bit a letter, by a soft hyphen, or by a joiner in a script that has one, two beside a virama; and Hangul's fillers, in any number, drawn as a gap.
 Rejected: Unicode's list of joined emoji, which a newer phone is ahead of; a joiner anywhere, by which two names read alike, as two of Persian still may; taking the character out of what a member sends, which keeps other words than they wrote.

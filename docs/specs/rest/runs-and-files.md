@@ -29,7 +29,7 @@ what the agent said at the end, or `null`), `reports` (each `id`, `body` in Mark
 How the work goes, and what was made.
 A report takes `body` (Markdown, `MAX_BODY_LENGTH`, not blank) and tells the board (`run.reported`, with the first words as `excerpt`); a link takes a `url` and optionally a `label` (`run.handed_in`, with the label or the link's first words).
 The `url` is over https, or over http where it is an address of the console itself (of `PUBLIC_URL`'s origin), as a console on one machine is served; an address with a backslash in it or a name before an `@`, which a browser reads as the console's and another client as another machine's, is none of its own.
-No `url`, here or among a task's `links`, holds a control or an invisible character, which a terminal would run and a reader not see.
+No `url`, here or among a task's `links`, holds a control or an invisible character, which a terminal would run and a reader not see; written in percents it is taken.
 Both answer `201` with the run.
 Only the run's person adds to it (`run.not_yours`), only while it is open (`run.over`), and only so many (`run.too_many_reports`, `run.too_many_artifacts`, counting links and files together).
 

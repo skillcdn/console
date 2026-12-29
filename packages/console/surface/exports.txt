@@ -345,6 +345,7 @@ entry ./api
 ./api formatVersion
 ./api guideServicesOf
 ./api hasForbiddenCodePoint
+./api hasVisibleCharacter
 ./api hostOfLogin
 ./api iconElement
 ./api iconPlace
@@ -1097,6 +1098,7 @@ entry ./api
 ./api wakePartsOf
 ./api wakeTextOf
 ./api wakerOfSource
+./api withoutForbiddenCodePoints
 
 entry ./plugin
 ./plugin ANSWER_PATH

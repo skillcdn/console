@@ -10,6 +10,7 @@ import {
   MAX_PROJECT_NAME_LENGTH,
   MAX_TEAM_KEY_LENGTH,
 } from "../limits.js";
+import { takenText } from "../text.js";
 import { COLOR_NAMES, PLUGIN_STATES } from "../vocabulary.js";
 import { ARG_TYPES } from "./args.js";
 import {
@@ -371,8 +372,16 @@ export const restPluginEnableInputSchema = z.object({
       z.object({
         create: z.object({
           key: z.string().check(z.minLength(1), z.maxLength(MAX_PROJECT_KEY_LENGTH)),
-          name: z.string().check(z.minLength(1), z.maxLength(MAX_PROJECT_NAME_LENGTH)),
-          description: z.string().check(z.maxLength(MAX_PROJECT_DESCRIPTION_LENGTH)),
+          name: z
+            .string()
+            .check(
+              z.minLength(1),
+              z.maxLength(MAX_PROJECT_NAME_LENGTH),
+              z.superRefine(takenText("line")),
+            ),
+          description: z
+            .string()
+            .check(z.maxLength(MAX_PROJECT_DESCRIPTION_LENGTH), z.superRefine(takenText("text"))),
           /** The project's mark (ADR-0155): left out or `null`, a colour from its key and its symbol. */
           color: z.optional(z.nullable(z.enum(COLOR_NAMES))),
           glyph: z.optional(

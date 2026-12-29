@@ -940,11 +940,13 @@ export {
 export {
   firstOf,
   hasForbiddenCodePoint,
+  hasVisibleCharacter,
   type TextKind,
   type TextProblem,
   takenText,
   textProblem,
   textProblemWords,
+  withoutForbiddenCodePoints,
 } from "./text.js";
 export {
   AGENT_STATE_REASONS,

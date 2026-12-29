@@ -172,9 +172,10 @@ const body = paragraphs(MAX_BODY_LENGTH);
 
 /**
  * An address of the web someone sent, of the schemes named: trimmed, bounded, and with nothing
- * in it that hides. A control character is run by the terminal a link is printed in, and an
- * invisible one makes an address read as another, so neither is taken, a tab and a line break
- * among them, which an address has no use for.
+ * in it a reader does not see. A control character is run by the terminal a link is printed in,
+ * and an invisible one makes an address read as another, so neither is taken, a tab, a line break
+ * and a soft hyphen among them, which an address has no use for: a browser writes one that is
+ * part of a page's name in percents.
  */
 const link = (protocol: RegExp) =>
   z
@@ -182,7 +183,7 @@ const link = (protocol: RegExp) =>
     .check(
       z.trim(),
       z.maxLength(MAX_URL_LENGTH),
-      z.superRefine(takenText("key")),
+      z.superRefine(takenText("address")),
       z.url({ protocol }),
     );
 
@@ -380,7 +381,7 @@ export type RestOrganization = z.infer<typeof restOrganizationSchema>;
 export const restListingInputSchema = z
   .object({
     host: z.enum(PROVIDER_KEYS),
-    login: z.string().check(z.trim(), z.minLength(1), z.maxLength(MAX_LOGIN_LENGTH)),
+    login: plainLine(MAX_LOGIN_LENGTH),
   })
   .check(z.refine((input) => isLoginAt(input.host, input.login), "must be a login at the host"));
 export type RestListingInput = z.infer<typeof restListingInputSchema>;
@@ -1325,7 +1326,8 @@ const runnerLoad = z.object({
 });
 
 /** Where a runner runs: the machine as it calls itself, its operating system, and the OS account. */
-const runnerMachine = z.object({ name: runnerLine, os: runnerLine, user: runnerLine });
+const machineWords = line(MAX_RUNNER_LINE_LENGTH);
+const runnerMachine = z.object({ name: machineWords, os: machineWords, user: machineWords });
 /** The product a runner starts: the driver, what the product is called, its version, and whether the driver was tried with it. */
 const runnerProduct = z.object({
   driver: runnerLine,
@@ -2905,7 +2907,7 @@ export type RestAgents = z.infer<typeof restAgentsSchema>;
 export const restAgentInputSchema = z
   .object({
     host: z.enum(PROVIDER_KEYS),
-    login: z.string().check(z.trim(), z.minLength(1), z.maxLength(MAX_LOGIN_LENGTH)),
+    login: plainLine(MAX_LOGIN_LENGTH),
     handle,
     name: line(MAX_PERSON_NAME_LENGTH),
     title: z.optional(z.nullable(line(MAX_PERSON_TITLE_LENGTH))),

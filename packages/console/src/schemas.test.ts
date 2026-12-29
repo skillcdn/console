@@ -13,6 +13,7 @@ import {
   MAX_WORKERS,
 } from "./limits.js";
 import { projectGlyphOf } from "./marks.js";
+import { restPluginEnableInputSchema } from "./plugin/rest-schemas.js";
 import {
   hostOfLogin,
   isLoginAt,
@@ -1008,5 +1009,36 @@ describe("a picture joined from several, and what hides (ADR-0358)", () => {
     expect(refused.error?.issues.map((one) => one.message)).toContain(
       "holds a character that does not show, U+200C, at character 2",
     );
+  });
+});
+
+describe("what a person does not see in what they send (ADR-0358)", () => {
+  it.each([
+    ["the path", "https://example.com/in\u00ADvoice", "U+00AD", 23],
+    ["the host", "https://exam\u00ADple.com/", "U+00AD", 13],
+    ["a space that does not break", "https://example.com/a\u00A0b", "U+00A0", 22],
+    ["a picture's selector", "https://example.com/\u2764\uFE0F", "U+FE0F", 21],
+  ])("is refused in %s of an address, by its name and its place", (_, url, codePoint, at) => {
+    const read = restTaskInputSchema.safeParse({ title: "Ship it", links: [{ url }] });
+    expect(read.error?.issues[0]?.message).toBe(
+      `holds a character that does not show, ${codePoint}, at character ${at}`,
+    );
+  });
+
+  it("is refused in a login, and in what a plugin's project is called", () => {
+    const login = restListingInputSchema.safeParse({
+      host: "google",
+      login: "bob\u200B@example.com",
+    });
+    expect(login.error?.issues[0]?.message).toContain("U+200B, at character 4");
+    const board = (create: object) =>
+      restPluginEnableInputSchema.safeParse({
+        consent: [],
+        projects: "all",
+        board: { create: { key: "leave", name: "Leave", description: "", ...create } },
+      });
+    expect(board({ description: "Days off.\nOne line each." }).success).toBe(true);
+    expect(board({ name: "Leave\u{E0061}" }).success).toBe(false);
+    expect(board({ description: "Days\u0000" }).success).toBe(false);
   });
 });

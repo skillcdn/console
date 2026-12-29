@@ -86,7 +86,8 @@ Read the conventions below, then the page of the resource at hand.
   A handle, a key, an address, a path, a file's name and what a program calls itself take neither.
   A text somebody reads, a body, a comment, a note, a report or a signal, takes line breaks and tabs too, and U+200D where it joins two emoji into one; a line takes none of these.
   What was kept before a rule is answered as it stands.
-  Links are `https` URLs only.
+  Links are `https` URLs only, and hold no character that is not shown, one a word or an emoji is spelled with neither: a browser writes those in percents, and such a link is taken.
+  What comes from elsewhere, where nobody is there to write it again, is cleaned of the characters that hide and never refused for one: what a messenger brings an agent account, a member's name as an identity provider has it, and what a pack calls itself and its skills.
 - Errors have `{ "error": { "code": "...", "message": "..." } }`.
   Every code and when it is answered is under [The refusals](rest/refusals.md), or beside its route where one subject alone answers it: an agent account with its runner, secrets and sessions, a team, a member's address and manager, the workspace's settings, a note on the pack.
   The code is stable; the message is in English, for whoever reads the API by hand or through the command.

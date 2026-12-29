@@ -3,7 +3,6 @@ import {
   firstOf,
   hasForbiddenCodePoint,
   hasHiddenCharacter,
-  hasUnseenCharacter,
   hasVisibleCharacter,
   textProblem,
   textProblemWords,
@@ -56,11 +55,22 @@ describe("what a reader sees of a text", () => {
   });
 
   it("names a character nobody sees among others, a plain space aside", () => {
-    for (const one of [...unseen, "\t", "\u00a0", "\u200b"]) {
-      expect(hasUnseenCharacter(`a${one}b`), JSON.stringify(one)).toBe(true);
+    // An address holds none of them: not a space of another width, nor the half of a character.
+    for (const one of [...unseen, "\t", "\u00a0", "\u200b", "\u{E0067}", "\u0000", "\uD83D"]) {
+      expect(
+        textProblem(`https://a.example/in${one}voice`, "address"),
+        JSON.stringify(one),
+      ).toEqual({
+        codePoint: `U+${(one.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`,
+        line: 1,
+        at: expect.any(Number),
+      });
+      expect(withoutForbiddenCodePoints(`a${one}b`, "address")).toBe(
+        one === "\uD83D" ? "a\uFFFDb" : "ab",
+      );
     }
     for (const text of ["", "a b", "https://chat.example/join", "배포하기 🚀"]) {
-      expect(hasUnseenCharacter(text), text).toBe(false);
+      expect(hasForbiddenCodePoint(text, "address"), text).toBe(false);
     }
   });
 

@@ -1,9 +1,4 @@
-import {
-  hasForbiddenCodePoint,
-  hasHiddenCharacter,
-  hasUnseenCharacter,
-  hasVisibleCharacter,
-} from "./text.js";
+import { hasForbiddenCodePoint, hasHiddenCharacter, hasVisibleCharacter } from "./text.js";
 
 // What a workspace says to whoever is not in (ADR-0346, ADR-0347): the line of the sign-in page
 // and the address it leads to, whom to ask about what the console keeps, and the address of a
@@ -45,8 +40,7 @@ export function outsideHref(address: string | null | undefined): string | undefi
   if (
     typeof address !== "string" ||
     !HOST.test(WRITTEN.exec(address)?.[1] ?? "") ||
-    hasForbiddenCodePoint(address) ||
-    hasUnseenCharacter(address)
+    hasForbiddenCodePoint(address, "address")
   ) {
     return undefined;
   }
