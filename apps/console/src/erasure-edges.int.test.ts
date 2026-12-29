@@ -100,7 +100,7 @@ const h = boardOf(process.env.TEST_DATABASE_URL, (testDatabase) => {
   return {
     clock,
     // As a deployment has it for the case that waits for a store in vain, and past every other's.
-    erasingMs: () => (refusing === "in silence" ? 3_000 : 60_000),
+    erasingMs: () => (refusing === "in silence" ? undefined : 60_000),
     providers: [
       createFixtureProvider("gh", {
         changed: {
@@ -828,11 +828,16 @@ describe("the records of an erased agent account", () => {
       await sessionOf(nell.command, [long("nell")]);
       await letGo(nell.id);
       refusing = "in silence";
+      const asked = performance.now();
       try {
         expect(await erase(nell.id)).toMatchObject({ stands: "going", sessionsLeft: 1 });
       } finally {
         refusing = false;
       }
+      // About three seconds, as it is documented, and what the machine adds under load.
+      const waited = performance.now() - asked;
+      expect(waited).toBeGreaterThan(2_500);
+      expect(waited).toBeLessThan(30_000);
       expect(await erase(nell.id)).toMatchObject({ stands: "gone", sessionsLeft: 0 });
     },
     LONG,

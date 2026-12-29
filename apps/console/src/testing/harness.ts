@@ -133,8 +133,8 @@ export interface HarnessOptions {
   readonly agents?: { readonly waitMs?: number };
   /** How much of the board a workspace, a project, a task or a person holds at once; the package's bounds where left out. */
   readonly quotas?: Partial<Quotas> | undefined;
-  /** How long the request that erases a member goes on with it, asked at each; a minute when left out. */
-  readonly erasingMs?: (() => number) | undefined;
+  /** How long the request that erases a member goes on with it, asked at each; a minute when left out, a deployment's own where it says none. */
+  readonly erasingMs?: (() => number | undefined) | undefined;
   /** The organization's skills: their address, and the deployment's side of reading them. None when left out. */
   readonly skills?:
     | {

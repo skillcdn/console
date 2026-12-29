@@ -182,8 +182,8 @@ export type ApiConfig = Pick<Config, "workspace"> & {
   readonly agents?: { readonly waitMs?: number } | undefined;
   /** How much of the board a workspace, a project, a task or a person holds at once; the package's bounds where left out. For tests. */
   readonly quotas?: Partial<Quotas> | undefined;
-  /** How long the request that erases a member goes on with it, asked at each; the built-in value when left out. For tests. */
-  readonly erasingMs?: (() => number) | undefined;
+  /** How long the request that erases a member goes on with it, asked at each; the built-in value when left out or where it says none. For tests. */
+  readonly erasingMs?: (() => number | undefined) | undefined;
   /** The organization's skills, and the directory packs served from this machine are read from. Left out: no address, the public deployment, no directory. */
   readonly skills?: (SkillsConfig & { readonly directory?: string | undefined }) | undefined;
 };
@@ -408,7 +408,7 @@ export function createApi(
     feed,
     plugins,
     quotas: quotasOf(config.quotas),
-    erasingMs: config.erasingMs ?? (() => ERASING_MS),
+    erasingMs: () => config.erasingMs?.() ?? ERASING_MS,
     pictures: new PictureCache({
       source:
         ports.pictures ??
