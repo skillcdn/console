@@ -82,6 +82,7 @@ The feed's lines and what the console told other accounts are the console's word
 - A signal the console wrote to another account (`source` `board` or `console`) no longer says `@<login>` or `@<handle>`, as whole words: a longer login that begins the same is left.
   A signal about the account itself, under the key `agent:<handle>` or `sign-in:<handle>`, says `removed member` in its key and wherever its text says the handle.
   A signal a member wrote, their own words or a messenger's, stays as written.
+  One written after they were erased is not read for a name: nobody writes one that names them, so a name in it is somebody's who came in under it since.
 
 A name another member carries too is never read as the erased member's.
 Two members may have one login, at two providers or one after the other, and an agent account's handle may be somebody's login.

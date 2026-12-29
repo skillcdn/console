@@ -20,6 +20,7 @@ import { setSecret } from "./db/queries/agent-secrets.js";
 import { changeSettings } from "./db/queries/agent-settings.js";
 import { keepOwnWake } from "./db/queries/agent-wakes.js";
 import { approveConnectRequest } from "./db/queries/connect.js";
+import { erasePerson } from "./db/queries/erasure.js";
 import { setFollow } from "./db/queries/notifications.js";
 import { startPackConnect } from "./db/queries/pack-connects.js";
 import { closePackNote, leavePackNote } from "./db/queries/pack-notes.js";
@@ -68,6 +69,8 @@ const h = boardOf(process.env.TEST_DATABASE_URL, {
     "acme-late",
     "acme-solo",
     "acme-tardy",
+    "acme-pia",
+    "acme-ivo",
     "solo",
   ],
 });
@@ -92,9 +95,8 @@ const change = async (id: string, body: unknown) => {
   const changed = await send(alice, "PATCH", `${REST_ROUTES.people}/${id}`, body);
   expect(changed.status, JSON.stringify(body)).toBe(200);
 };
-/** Lets a member go and erases them, for as long as the console answers that it is going. */
-const erase = async (id: string) => {
-  await change(id, { status: "deactivated" });
+/** Asks for the erasure of a member who is out, for as long as the console answers that it is going. */
+const eraseWhole = async (id: string) => {
   for (;;) {
     const answer = await sendAs(
       restErasedSchema,
@@ -106,6 +108,11 @@ const erase = async (id: string) => {
       return answer;
     }
   }
+};
+/** Lets a member go and erases them. */
+const erase = async (id: string) => {
+  await change(id, { status: "deactivated" });
+  return eraseWhole(id);
 };
 const signalsTo = async (id: string) =>
   db()
@@ -254,6 +261,50 @@ describe("a name another member carries too", () => {
     },
     LONG,
   );
+
+  it("is whoever's came in under it since, where a message was written after they were erased", async () => {
+    const reader = await accountOf(
+      await makeAgent(alice, { login: "acme-pia", handle: "reader", name: "Reader" }),
+    );
+    const ivoId = await idOf(await h.signIn("acme-ivo"));
+    const text = "@acme-ivo offers you a secret.";
+    const tell = async (names: readonly string[], now: Date) =>
+      sendSignal(h.database, {
+        account: reader,
+        kind: "tell",
+        by: undefined,
+        source: "console",
+        key: undefined,
+        text,
+        names,
+        set: undefined,
+        now,
+      });
+    const now = clock.now();
+    await tell([ivoId], now);
+    await change(ivoId, { status: "deactivated" });
+    // The first step alone, as where the worker takes the rest: they are erased, and whoever has
+    // the login next comes in and offers the account a secret before the messages are read.
+    await erasePerson(h.database, {
+      workspaceId,
+      actor: { id: aliceId },
+      personId: ivoId,
+      now,
+    });
+    const listed = await send(alice, "POST", REST_ROUTES.listings, {
+      host: "gh",
+      login: "acme-ivo",
+    });
+    expect(listed.status, await listed.clone().text()).toBe(201);
+    const laterId = await idOf(await h.signIn("acme-ivo"));
+    expect(laterId).not.toBe(ivoId);
+    await tell([laterId], new Date(now.getTime() + 2 * 60_000));
+    expect((await eraseWhole(ivoId)).namesLeft).toBe(false);
+    expect((await signalsTo(reader.id)).map((one) => one.text).slice(-2)).toEqual([
+      `${ERASED_LOGIN} offers you a secret.`,
+      text,
+    ]);
+  });
 
   it("is answered as left where a message of the console's alone says it", async () => {
     const namesake = await makeAgent(alice, { login: "solo", handle: "namesake", name: "Two" });

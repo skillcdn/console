@@ -92,6 +92,12 @@ export const handleDigest = (handle: string): string =>
  */
 export const ERASURE_SETTLES_MS = 3_600_000;
 
+/**
+ * How much later than the erasure a message may say it was written and still be of before it: the
+ * erasure tells the time and then waits for whatever writes for the member, never this long.
+ */
+const UNDER_WAY_MS = 60_000;
+
 /** How much one step of an erasure takes on, so that none runs long however much there is; a test makes them small. */
 export interface ErasureSizes {
   /** Lines of the feed read by one transaction. */
@@ -282,7 +288,9 @@ const NO_SIGNAL = "00000000-0000-0000-0000-000000000000/0";
  *
  * A name another member carries is not read as this one's: `@gus` may be either's, so it is left
  * as written and noted. A key is an account's whoever else is called so, since no two accounts
- * have one handle.
+ * have one handle. And a name is theirs only in a message of before they were erased: whoever
+ * writes one after asks first whether it names a member who was (`names` of a signal), so a name
+ * in it is somebody's who came in under it since.
  */
 async function forgetInSignals(tx: Transaction, at: Erasure, sizes: ErasureSizes): Promise<Moved> {
   const from = at.reached ?? NO_SIGNAL;
@@ -312,6 +320,7 @@ async function forgetInSignals(tx: Transaction, at: Erasure, sizes: ErasureSizes
       names.map((name) => sql`strpos(lower(s.text), lower(${`@${spoken(name)}`})) > 0`),
       sql` or `,
     )})`;
+  const ofBefore = sql`s.created_at < ${new Date(at.settlesAt.getTime() - ERASURE_SETTLES_MS + UNDER_WAY_MS).toISOString()}::timestamptz`;
   const { theirs, shared } = namesOf(at);
   const put = `\\1${ERASED_LOGIN}`;
   const keyed =
@@ -327,12 +336,12 @@ async function forgetInSignals(tx: Transaction, at: Erasure, sizes: ErasureSizes
     update ${agentSignals} as s set
       text = ${theirs.length === 0 ? own : sql`regexp_replace(${own}, ${called(theirs)}, ${put}, 'gi')`},
       key = case when ${keyed} then split_part(s.key, ':', 1) || ':' || ${ERASED_LOGIN} else s.key end
-    where ${here} and (${keyed} ${theirs.length === 0 ? sql`` : sql`or ${says(theirs)}`})`);
+    where ${here} and (${keyed} ${theirs.length === 0 ? sql`` : sql`or (${ofBefore} and ${says(theirs)})`})`);
   if (shared.length > 0) {
     await noteLeft(
       tx,
       at,
-      sql`select 1 from ${agentSignals} as s where ${here} and ${says(shared)} and s.text ~* ${called(shared)}`,
+      sql`select 1 from ${agentSignals} as s where ${here} and ${ofBefore} and ${says(shared)} and s.text ~* ${called(shared)}`,
     );
   }
   // The last step that reads by a name: from here on nothing says what they were called.
