@@ -417,7 +417,7 @@ export async function startBrowserConsole(options: BrowserConsoleOptions): Promi
           ? `${publicUrl}${fixture}/sign-in`
           : `${publicUrl}${fixture}/sign-in/${encodeURIComponent(person)}`,
       async close(closing = {}) {
-        await server.close(2_000);
+        await server.close(AbortSignal.timeout(2_000));
         await dispatcher.close();
         await scheduler.close();
         await wakes.close();

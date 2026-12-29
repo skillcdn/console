@@ -8,8 +8,8 @@ import { startServer } from "../http/server.js";
 import type { Logger } from "../logger.js";
 import { PREVIEW_WORKER } from "../previews/previews.js";
 import { PreviewThread } from "../previews/thread.js";
-import { checkSkillsDirectory, endingOf, webRootOf } from "../roles/api.js";
-import { shutdownSignal, untilStopped } from "../stop.js";
+import { checkSkillsDirectory, webRootOf } from "../roles/api.js";
+import { type Stop, shutdownSignal, untilStopped, withinGrace } from "../stop.js";
 import { APP_NAME } from "../version.js";
 import { createFront } from "./front.js";
 import { createFrontDoor, type FrontDoorOptions } from "./front-door.js";
@@ -74,18 +74,29 @@ export function frontHostOf(config: WorkspacesConfig): string {
  * what the process holds once, opens the registry, serves every workspace by its host, and owns
  * shutdown. It listens before the control database has answered, so that a platform's probes
  * are answered while it waits; it is ready once the registry is read. Resolves when the process
- * has shut down cleanly.
+ * has shut down, within its grace (`withinGrace`).
  */
-export async function runWorkspacesApi(
+export function runWorkspacesApi(
   config: WorkspacesConfig,
   logger: Logger,
   options: WorkspacesApiOptions = {},
 ): Promise<void> {
-  const host = frontHostOf(config);
   // What the entry point listened for before this module was loaded (stop.ts), as a console's
   // api is handed it: a signal that comes while the role still starts ends it once it has
   // started.
   const stopped = options.until ?? shutdownSignal();
+  return withinGrace({ stopped, graceMs: config.http.shutdownGraceMs, logger }, (stop) =>
+    serveUntil(stop, config, logger, options),
+  );
+}
+
+async function serveUntil(
+  stop: Stop,
+  config: WorkspacesConfig,
+  logger: Logger,
+  options: WorkspacesApiOptions,
+): Promise<void> {
+  const host = frontHostOf(config);
   const web = await webRootOf(config, logger);
   await checkSkillsDirectory(config, logger);
   if (config.auth.previousSecret !== undefined) {
@@ -94,13 +105,11 @@ export async function runWorkspacesApi(
       "a previous secret is read beside the current one: run migrate reseal, then take AUTH_SECRET_PREVIOUS out",
     );
   }
-  // The grace a shutdown has: once it is over, no connection to a database keeps the process.
-  const over = endingOf(config.http.shutdownGraceMs);
   const control = createControlDatabase({
     connectionString: config.control.url,
     ca: config.database.ca,
     applicationName: `${APP_NAME}-api`,
-    over: over.signal,
+    over: stop.over,
   });
   // One thread of previews for every unit (ADR-0287), started by the first picture drawn, which
   // takes the workspaces in turn; the previews themselves are each unit's own.
@@ -131,7 +140,7 @@ export async function runWorkspacesApi(
   const units = createUnits({
     config,
     logger,
-    shared: { web, previewThread, over: over.signal },
+    shared: { web, previewThread, over: stop.over },
     signIn: (workspace) => door.signInFor(workspace),
     noteActive: (id, now) => noteWorkspaceActive(control, id, now),
     databases: () => registry?.all().map((one) => one.databaseName) ?? [],
@@ -168,7 +177,7 @@ export async function runWorkspacesApi(
             connectionString: config.control.url,
             ca: config.database.ca,
             logger,
-            over: over.signal,
+            over: stop.over,
             ...options.registry,
           });
           if (stopping.signal.aborted) {
@@ -201,7 +210,7 @@ export async function runWorkspacesApi(
       logger,
       registry,
       previewThread,
-      over: over.signal,
+      over: stop.over,
       ...options.worker,
     });
   });
@@ -233,7 +242,7 @@ export async function runWorkspacesApi(
     });
   } catch (error) {
     // The port could not be taken: nothing stays open behind a process that did not start.
-    over.begin();
+    stop.failed(error);
     stopping.abort();
     await opening;
     await worker?.close();
@@ -241,7 +250,6 @@ export async function runWorkspacesApi(
     await units.close();
     await previewThread.close();
     await control.close();
-    over.reached();
     throw error;
   }
   logger.info(
@@ -255,25 +263,22 @@ export async function runWorkspacesApi(
   );
   options.onListening?.(server.port);
 
-  const signal = await untilStopped(stopped);
+  const signal = await untilStopped(stop.told);
   logger.info({ signal }, "shutting down");
   // Readiness fails from here on, no request is let into a unit, and every unit lets its streams
   // go; the server stops accepting, and requests in flight finish. Then the units close, each
-  // its pool last, and after them what the process held for all of them. What still waits for a
-  // database once the grace is over is cut: one that is silent keeps no process.
-  over.begin();
+  // its pool last, and after them what the process held for all of them.
   stopping.abort();
   front.drain();
   units.drain();
-  // The jobs end beside the requests, and not after them: a pass under way is finished, and none
-  // is begun while the last requests are answered.
+  // The jobs end beside the requests, and not after them: a pass under way ends with the sweep it
+  // is in, and none is begun while the last requests are answered.
   const jobsEnded = opening.then(() => worker?.close());
-  await server.close(config.http.shutdownGraceMs);
+  await server.close(stop.over);
   await units.close();
   await jobsEnded;
   await registry?.close();
   await previewThread.close();
   await control.close();
-  over.reached();
   logger.info("shutdown complete");
 }

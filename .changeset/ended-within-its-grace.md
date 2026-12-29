@@ -1,0 +1,6 @@
+---
+"@skillcdn/console": patch
+---
+
+A console that is told to stop has ended when `SHUTDOWN_GRACE_SECONDS` are over, its `worker` too.
+What a job, a request or the start itself still waits for then is cut off, at the database as well: while a long migration held a table, a stop took half a minute and more, and the platform killed the process.

@@ -11,11 +11,15 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type Config, ConfigError, loadConfig } from "../config/config.js";
 import { AGENTS_CHANNEL } from "../db/queries/agent-runners.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/testing.js";
+import { BoardWakes } from "../jobs/board-wakes.js";
+import { Janitor } from "../jobs/janitor.js";
+import { RunnerWatch } from "../jobs/runner-watch.js";
 import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
 import { PreviewThread } from "../previews/thread.js";
 import { gatewayOf } from "../testing/gateway.js";
+import { tablesHeld } from "../testing/workspace-jobs.js";
 import { type ApiUnit, buildApiUnit, runApi } from "./api.js";
-import { buildWorkerUnit, runWorker } from "./worker.js";
+import { buildWorkerUnit, runWorker, type WorkerUnit } from "./worker.js";
 
 // Two units in one process (ADR-0360), each over a database of its own: what the `api` and the
 // `worker` roles build for a workspace, built twice, both used, and one closed while the other
@@ -259,9 +263,10 @@ describe("two units of the worker role in one process", () => {
     await board.query("begin");
     await board.query("select id from pack_notes where id = $1 for update", [note]);
     let ended = false;
-    let closing: Promise<void> = Promise.resolve();
+    let unit: WorkerUnit | undefined;
+    let closing: Promise<void> | undefined;
     try {
-      const unit = await buildWorkerUnit(
+      unit = await buildWorkerUnit(
         loadConfig({ DATABASE_URL: acme.connectionString, WORKSPACE_NAME: "Acme" }),
         silent,
       );
@@ -274,19 +279,81 @@ describe("two units of the worker role in one process", () => {
       expect((await board.query("select 1 from connect_requests")).rows).toEqual([]);
       closing = unit.close();
     } finally {
+      // Whatever was found, nothing is left open for the tests after this one.
       await board.query("commit");
+      await (closing ?? unit?.close());
     }
-    await closing;
+    const { rows } = await board.query("select agent from pack_notes").finally(() => board.end());
     expect(ended).toBe(true);
-    expect((await board.query("select agent from pack_notes")).rows).toEqual([
-      { agent: ERASED_AGENT },
-    ]);
-    await board.end();
+    expect(rows).toEqual([{ agent: ERASED_AGENT }]);
     await vi.waitFor(async () => expect(await sessionsAt(acme)).toEqual([]), 10_000);
   });
 });
 
-describe("a role that was told to stop before its modules were loaded", () => {
+describe("the jobs of a worker that is told to stop", () => {
+  it("begin no other sweep of the first pass, and are all told at once", async () => {
+    const asked = new AbortController();
+    let release = (): void => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // The signal comes while the first of them sweeps, which then takes its time to end.
+    vi.spyOn(Janitor.prototype, "sweep").mockImplementation(async () => asked.abort());
+    vi.spyOn(Janitor.prototype, "close").mockImplementation(() => held);
+    const swept = [RunnerWatch, BoardWakes].map((job) => vi.spyOn(job.prototype, "sweep"));
+    const told = [RunnerWatch, BoardWakes].map((job) => vi.spyOn(job.prototype, "close"));
+    let closing: Promise<void> | undefined;
+    try {
+      const unit = await buildWorkerUnit(
+        loadConfig({ DATABASE_URL: acme.connectionString, WORKSPACE_NAME: "Acme" }),
+        silent,
+        { asked: asked.signal },
+      );
+      closing = unit.close();
+      for (const sweep of swept) {
+        expect(sweep).not.toHaveBeenCalled();
+      }
+      for (const close of told) {
+        expect(close).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      release();
+      await closing;
+      vi.restoreAllMocks();
+    }
+    await vi.waitFor(async () => expect(await sessionsAt(acme)).toEqual([]), 10_000);
+  });
+});
+
+describe("a unit whose process may wait no longer", () => {
+  it("has its pool cut off, whichever role's it is, before anything closes it", async () => {
+    const over = new AbortController();
+    const api = await buildApiUnit(
+      loadConfig({ DATABASE_URL: acme.connectionString, WORKSPACE_NAME: "Acme" }),
+      silent,
+      { over: over.signal },
+    );
+    const worker = await buildWorkerUnit(
+      loadConfig({ DATABASE_URL: globex.connectionString, WORKSPACE_NAME: "Globex" }),
+      silent,
+      { over: over.signal },
+    );
+    try {
+      await vi.waitFor(async () => expect((await ask(api, "/readyz")).status).toBe(200), 60_000);
+      expect(await sessionsAt(globex)).toContain("console-worker");
+      over.abort();
+      expect(await (await ask(api, "/readyz")).json()).toEqual({ status: "database_unreachable" });
+      // Sooner than a pool lets go of a connection nobody uses, which is half a minute.
+      await vi.waitFor(async () => expect(await sessionsAt(globex)).toEqual([]), 20_000);
+    } finally {
+      await api.close();
+      await worker.close();
+    }
+    await vi.waitFor(async () => expect(await sessionsAt(acme)).toEqual([]), 10_000);
+  });
+});
+
+describe("a role that is told to stop", () => {
   /** A logger whose lines are kept, each by what it says. */
   const kept = () => {
     const said: string[] = [];
@@ -310,7 +377,100 @@ describe("a role that was told to stop before its modules were loaded", () => {
       });
     });
 
-  it("ends the worker once its first passes ran, with every connection it opened closed", async () => {
+  /** How many sessions of a role wait for a lock at a database. */
+  const waitingAt = async (testDatabase: TestDatabase, role: string): Promise<number> =>
+    (
+      await admin.query(
+        "select 1 from pg_stat_activity where datname = $1 and application_name = $2 and wait_event_type = 'Lock'",
+        [nameOf(testDatabase), role],
+      )
+    ).rows.length;
+
+  /**
+   * Has a role wait for tables that are held, tells it to stop, and answers how long its end
+   * took, which each wait alone would make five seconds of.
+   */
+  const endWhileHeld = async (
+    testDatabase: TestDatabase,
+    role: string,
+    run: (logger: ReturnType<typeof kept>["logger"], stopped: Promise<string>) => Promise<void>,
+    ask: () => void = () => {},
+  ): Promise<{ readonly tookMs: number; readonly said: readonly string[] }> => {
+    const { logger, said } = kept();
+    let end = (_signal: string): void => {};
+    const stopped = new Promise<string>((resolve) => {
+      end = resolve;
+    });
+    let letGo: (() => Promise<void>) | undefined;
+    let ran: Promise<void> | undefined;
+    try {
+      letGo = await tablesHeld(testDatabase.connectionString);
+      ran = run(logger, stopped);
+      await vi.waitFor(
+        async () => {
+          ask();
+          expect(await waitingAt(testDatabase, role)).toBeGreaterThan(0);
+        },
+        { timeout: 60_000, interval: 50 },
+      );
+      const from = performance.now();
+      end("SIGTERM");
+      await ran;
+      return { tookMs: performance.now() - from, said };
+    } finally {
+      end("SIGTERM");
+      await letGo?.();
+      await ran;
+    }
+  };
+  /** A grace of one second, and what a machine that has other work takes beside it. */
+  const GRACE = { SHUTDOWN_GRACE_SECONDS: "1" };
+  const WITHIN_MS = 3_500;
+  const CUT_OFF = "grace period over: what is still under way is cut off";
+
+  it("ends the worker within its grace, whatever its first pass waits for", async () => {
+    const { tookMs, said } = await endWhileHeld(acme, "console-worker", (logger, stopped) =>
+      runWorker(
+        loadConfig({
+          DATABASE_URL: acme.connectionString,
+          WORKSPACE_NAME: "Acme",
+          ...GRACE,
+        }),
+        logger,
+        stopped,
+      ),
+    );
+    expect(tookMs).toBeLessThan(WITHIN_MS);
+    expect(said).toContain(CUT_OFF);
+    await vi.waitFor(async () => expect(await sessionsAt(acme)).toEqual([]), 10_000);
+  });
+
+  it("ends the api within its grace, whatever a request of its waits for", async () => {
+    const port = await freePort();
+    const { tookMs, said } = await endWhileHeld(
+      globex,
+      "console-api",
+      (logger, stopped) =>
+        runApi(
+          loadConfig({
+            DATABASE_URL: globex.connectionString,
+            WORKSPACE_NAME: "Globex",
+            HOST: "127.0.0.1",
+            PORT: String(port),
+            ...GRACE,
+          }),
+          logger,
+          stopped,
+        ),
+      // Readiness asks for the workspace, which is among what is held.
+      () => void fetch(`http://127.0.0.1:${port}/readyz`).catch(() => undefined),
+    );
+    expect(tookMs).toBeLessThan(WITHIN_MS);
+    expect(said).toContain(CUT_OFF);
+    await vi.waitFor(async () => expect(await sessionsAt(globex)).toEqual([]), 10_000);
+  });
+
+  it("ends the worker told so before its modules were loaded, with every connection it opened closed", async () => {
     const { logger, said } = kept();
     // The entry point listens before it loads the role, and hands on what it heard (stop.ts).
     await runWorker(
@@ -322,7 +482,7 @@ describe("a role that was told to stop before its modules were loaded", () => {
     await vi.waitFor(async () => expect(await sessionsAt(acme)).toEqual([]), 10_000);
   });
 
-  it("ends the api once it listens, with every connection it opened closed", async () => {
+  it("ends the api told so before its modules were loaded once it listens, with every connection it opened closed", async () => {
     const { logger, said } = kept();
     await runApi(
       loadConfig({

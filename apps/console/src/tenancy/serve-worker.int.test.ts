@@ -1,13 +1,15 @@
 import process from "node:process";
 import { REST_ROUTES } from "@skillcdn/console/api";
+import { pino } from "pino";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceRow } from "../db/control/workspaces.js";
 import { PreviewThread } from "../previews/thread.js";
 import { buildApiUnit } from "../roles/api.js";
 import type { buildWorkerUnit } from "../roles/worker.js";
-import { atWorkspace, plantedAt, plantFor } from "../testing/workspace-jobs.js";
+import { atWorkspace, plantedAt, plantFor, tablesHeld } from "../testing/workspace-jobs.js";
 import { workspacesOf } from "../testing/workspaces.js";
 import { type Serving, serveWorkspaces } from "../testing/workspaces-api.js";
+import { runWorkspacesWorker } from "./worker.js";
 
 // An `api` over several workspaces that carries the worker's work (`WORKER_IN_PROCESS`,
 // ADR-0369), over real databases: every workspace's jobs run in the process that serves them,
@@ -15,11 +17,11 @@ import { type Serving, serveWorkspaces } from "../testing/workspaces-api.js";
 // job did is read from the workspace's own database.
 
 const deployment = workspacesOf(process.env.TEST_DATABASE_URL, ["acme", "globex"]);
-const NEVER_MS = 3_600_000;
 const WAIT = { timeout: 30_000, interval: 50 };
 /** A whole start, its passes over real databases and an end, on a machine that has other work. */
 const SERVING = { timeout: 120_000 };
-const carrying = { SHUTDOWN_GRACE_SECONDS: "5", WORKER_IN_PROCESS: "true" };
+/** Ends within a grace no test uses up: what is held here is let go of by the test. */
+const carrying = { SHUTDOWN_GRACE_SECONDS: "60", WORKER_IN_PROCESS: "true" };
 
 let acme: WorkspaceRow;
 let globex: WorkspaceRow;
@@ -69,7 +71,8 @@ describe("an api that carries the worker's work for the workspaces it serves", (
       await plantFor(deployment, acme);
       await plantFor(deployment, globex);
       const serving = await serveWorkspaces(deployment.configWith(carrying), {
-        worker: { quietPassEveryMs: NEVER_MS, lookEveryMs: 50 },
+        // A database that does not answer in time is left for the next pass.
+        worker: { quietPassEveryMs: 1_000, lookEveryMs: 50 },
       });
       try {
         await ready(serving);
@@ -96,7 +99,11 @@ describe("an api that carries the worker's work for the workspaces it serves", (
           "console-listener",
           "console-worker",
         ]);
-        expect(await sessionsAt(globex.databaseName)).toEqual([]);
+        // The other holds none between two passes.
+        await vi.waitFor(
+          async () => expect(await sessionsAt(globex.databaseName)).toEqual([]),
+          WAIT,
+        );
       } finally {
         await serving.stop();
       }
@@ -107,6 +114,72 @@ describe("an api that carries the worker's work for the workspaces it serves", (
           ).toEqual([]),
         WAIT,
       );
+    },
+  );
+
+  /** Each role that does the workspaces' jobs, begun: what ends it, and resolves as it has ended. */
+  const doing = {
+    "an api": async () => {
+      const serving = await serveWorkspaces(
+        deployment.configWith({ ...carrying, SHUTDOWN_GRACE_SECONDS: "1" }),
+      );
+      return () => serving.stop();
+    },
+    "a worker": async () => {
+      let end = (_signal: string): void => {};
+      const ran = runWorkspacesWorker(
+        deployment.configWith({ SHUTDOWN_GRACE_SECONDS: "1" }),
+        pino({ level: "silent" }),
+        new Promise<string>((resolve) => {
+          end = resolve;
+        }),
+      );
+      ran.catch(() => undefined);
+      return () => {
+        end("SIGTERM");
+        return ran;
+      };
+    },
+  } as const;
+
+  it.each(["an api", "a worker"] as const)(
+    "ends %s within its grace while a workspace's tables are held, and what it was cut off from is done by the next",
+    SERVING,
+    async (role) => {
+      await plantFor(deployment, acme);
+      const letGo = await tablesHeld(deployment.adminUrlOf(acme.databaseName));
+      const waiting = async (): Promise<number> =>
+        (
+          await deployment.admin.query(
+            "select 1 from pg_stat_activity where datname = $1 and application_name = 'console-worker' and wait_event_type = 'Lock'",
+            [acme.databaseName],
+          )
+        ).rows.length;
+      try {
+        const stop = await doing[role]();
+        let tookMs = Number.NaN;
+        try {
+          await vi.waitFor(async () => expect(await waiting()).toBeGreaterThan(0), WAIT);
+        } finally {
+          const from = performance.now();
+          await stop();
+          tookMs = performance.now() - from;
+        }
+        // The grace is a second; each sweep alone may wait for a table for five.
+        expect(tookMs).toBeLessThan(3_500);
+      } finally {
+        await letGo();
+      }
+      expect(await plantedAt(deployment, acme)).toBe(1);
+      // Passed over more than once: one whose database does not answer in time is left for the next.
+      const next = await serveWorkspaces(deployment.configWith(carrying), {
+        worker: { quietPassEveryMs: 1_000 },
+      });
+      try {
+        await vi.waitFor(async () => expect(await plantedAt(deployment, acme)).toBe(0), WAIT);
+      } finally {
+        await next.stop();
+      }
     },
   );
 
@@ -133,12 +206,14 @@ describe("an api that carries the worker's work for the workspaces it serves", (
   });
 
   it(
-    "draws with one thread, and ends with the pass under way finished and none begun after",
+    "draws with one thread, and ends with the pass under way and none begun after",
     SERVING,
     async () => {
       const events: string[] = [];
       /** The thread of previews each unit was handed: those that serve, and those that work. */
       const threads: { serve?: unknown; work?: unknown } = {};
+      /** When what each does over its database is cut off, as it was handed it. */
+      const overs: { serve?: AbortSignal | undefined; work?: AbortSignal | undefined } = {};
       let release = (): void => {};
       const held = new Promise<void>((resolve) => {
         release = resolve;
@@ -146,6 +221,7 @@ describe("an api that carries the worker's work for the workspaces it serves", (
       const build: typeof buildWorkerUnit = async (config, _logger, shared) => {
         events.push(`built ${config.workspace.name}`);
         threads.work = shared?.previewThread;
+        overs.work = shared?.over;
         if (events.length === 1) {
           await held;
         }
@@ -160,6 +236,7 @@ describe("an api that carries the worker's work for the workspaces it serves", (
         units: {
           build: (config, logger, shared) => {
             threads.serve = shared?.previewThread;
+            overs.serve = shared?.over;
             return buildApiUnit(config, logger, shared);
           },
         },
@@ -171,6 +248,9 @@ describe("an api that carries the worker's work for the workspaces it serves", (
         expect((await serving.ask(acme.host, REST_ROUTES.me)).status).toBe(200);
         expect(threads.work).toBeInstanceOf(PreviewThread);
         expect(threads.serve).toBe(threads.work);
+        // The process's own, for both, and not come: the end below waits for what is held.
+        expect(overs.work?.aborted).toBe(false);
+        expect(overs.serve).toBe(overs.work);
         const stopped = serving.stop().then(() => {
           ended = true;
         });

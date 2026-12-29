@@ -1,4 +1,6 @@
+import { setMaxListeners } from "node:events";
 import process from "node:process";
+import type { Logger } from "./logger.js";
 
 /** Where the signals are listened for: the process, or a stand-in in a test. */
 export interface SignalSource {
@@ -34,4 +36,99 @@ export async function untilStopped(stopped: Promise<string>): Promise<string> {
   } finally {
     clearInterval(held);
   }
+}
+
+/** What a role that runs until it is stopped is told of its end. */
+export interface Stop {
+  /** The signal that ends it, once one came. */
+  readonly told: Promise<string>;
+  /** Aborted as the signal comes: work of several steps finishes the one in hand and begins no other. */
+  readonly asked: AbortSignal;
+  /**
+   * Aborted when the grace that begins with the signal has passed: what still runs is cut off.
+   * Every connection of the role to a database is handed it (`db/client.ts`), so that whatever
+   * waits for one waits no longer, a silent one too, and the database does not go on with it.
+   */
+  readonly over: AbortSignal;
+  /** Says that the role could not start, and why, before it closes what it opened: that has the same grace. */
+  failed(why: unknown): void;
+}
+
+/** How long what was cut off may take to end, before the role is over without it. */
+const CUT_OFF_MS = 500;
+/** How long a process whose role is over may be held by what the role left. */
+const LEFT_MS = 250;
+
+/**
+ * Runs a role that ends with a signal, and holds its end to the grace the operator set
+ * (`SHUTDOWN_GRACE_SECONDS`), whatever it is at then: a start, requests, a pass of its jobs. The
+ * one place that rule is in, for the `api` and the `worker`, over one database or several.
+ * What a role was cut off from is the next process's work, as after any end it did not choose: so
+ * one that fails because it was cut off has stopped, and has not failed.
+ */
+export async function withinGrace(
+  {
+    stopped,
+    graceMs,
+    logger,
+  }: {
+    readonly stopped: Promise<string>;
+    readonly graceMs: number;
+    readonly logger: Pick<Logger, "warn">;
+  },
+  role: (stop: Stop) => Promise<void>,
+): Promise<void> {
+  const asked = new AbortController();
+  const over = new AbortController();
+  // Every connection of every workspace listens to it.
+  setMaxListeners(0, over.signal);
+  let ended = false;
+  let failure: { readonly why: unknown } | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const end = (): void => {
+    if (!ended && !asked.signal.aborted) {
+      asked.abort();
+      timer = setTimeout(() => over.abort(), graceMs);
+    }
+  };
+  const told = stopped.then((signal) => {
+    end();
+    return signal;
+  });
+  const failed = (why: unknown): void => {
+    failure ??= { why };
+    end();
+  };
+  const cutOff = new Promise<void>((resolve, reject) => {
+    over.signal.addEventListener(
+      "abort",
+      () => {
+        logger.warn({ graceMs }, "grace period over: what is still under way is cut off");
+        timer = setTimeout(
+          () => (failure === undefined ? resolve() : reject(failure.why)),
+          CUT_OFF_MS,
+        );
+      },
+      { once: true },
+    );
+  });
+  try {
+    await Promise.race([role({ told, asked: asked.signal, over: over.signal, failed }), cutOff]);
+  } catch (error) {
+    if (failure !== undefined || !over.signal.aborted) {
+      throw error;
+    }
+    logger.warn({ err: error }, "the role ended as it was cut off");
+  } finally {
+    ended = true;
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Ends the process soon, once its role is over. It ends by itself where nothing is left open; what
+ * a role was cut off from may hold it, a question to another server that nobody waits for any more.
+ */
+export function endSoon(exit: () => void = () => process.exit()): void {
+  setTimeout(exit, LEFT_MS).unref();
 }

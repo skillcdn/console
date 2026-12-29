@@ -15,7 +15,7 @@ import type { BlobStore } from "../ports/blob-store.js";
 import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
 import type { PreviewThread } from "../previews/thread.js";
 import { organizationPackOf } from "../skills.js";
-import { shutdownSignal, untilStopped } from "../stop.js";
+import { type Stop, shutdownSignal, untilStopped, withinGrace } from "../stop.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 import {
   blobStoreOf,
@@ -43,19 +43,25 @@ const RUN_CLOSE_INTERVAL_MS = 15 * 60_000;
  * ending of runs not heard from where the deployment keeps them on, the reading of the organization at the git host where one is named
  * (ADR-0022) and of the Workspace's directory at Google where a domain is named (ADR-0242), and the plugins' hooks and jobs in a host of this process's own. Any number may
  * run; each is interruptible: a pass that a signal cuts short is the next one's work. Resolves
- * when the process has shut down cleanly.
+ * when the process has shut down, within its grace (`withinGrace`).
  */
-export async function runWorker(
+export function runWorker(
   config: Config,
   logger: Logger,
   stopped: Promise<string> = shutdownSignal(),
 ): Promise<void> {
-  // `stopped` is what the entry point listened for before this module was loaded (stop.ts): a
-  // signal that comes while the modules load or the first sweeps run is kept until they are
-  // done. The wait holds the process, which the jobs' timers do not: a worker whose database is
-  // away at its start stays, and each job tries again at its next pass.
-  const unit = await buildWorkerUnit(config, logger);
-  const signal = await untilStopped(stopped);
+  return withinGrace({ stopped, graceMs: config.http.shutdownGraceMs, logger }, (stop) =>
+    workUntil(stop, config, logger),
+  );
+}
+
+async function workUntil(stop: Stop, config: Config, logger: Logger): Promise<void> {
+  // What the entry point listened for before this module was loaded (stop.ts): a signal that
+  // comes while the modules load is kept, and one that comes while the first sweeps run ends
+  // them at the one in hand. The wait holds the process, which the jobs' timers do not: a worker
+  // whose database is away at its start stays, and each job tries again at its next pass.
+  const unit = await buildWorkerUnit(config, logger, { asked: stop.asked, over: stop.over });
+  const signal = await untilStopped(stop.told);
   logger.info({ signal }, "shutting down");
   await unit.close();
   logger.info("shutdown complete");
@@ -74,9 +80,8 @@ export interface WorkerUnit {
    */
   passed(): Promise<void>;
   /**
-   * Stops every job in the order the role always stopped them, a pass under way finished first,
-   * an erasure's with the step in hand, then the plugins and their host, a thread of previews of
-   * its own, and the pool last.
+   * Stops every job at once, the sweep each is in finished first, an erasure's with the step in
+   * hand, then the plugins and their host, a thread of previews of its own, and the pool last.
    */
   close(): Promise<void>;
 }
@@ -84,15 +89,17 @@ export interface WorkerUnit {
 /**
  * Builds the jobs of one database and runs the first pass of each (ADR-0360). `shared` is what
  * the process made once: the thread previews are drawn in, where several units draw with one,
- * which is then its maker's to close. One that cannot be built leaves nothing open.
+ * which is then its maker's to close; and, where the process is told to stop, when: a first pass
+ * learns of it between two sweeps (`asked`), and what is under way when the grace is over is cut
+ * off (`over`). One that cannot be built leaves nothing open.
  */
 export async function buildWorkerUnit(
   config: Config,
   logger: Logger,
   shared: {
     readonly previewThread?: PreviewThread | undefined;
-    /** Aborted when the time the process has to end is over: the unit's connections are hung up on then. */
-    readonly over?: AbortSignal | undefined;
+    readonly asked?: Stop["asked"] | undefined;
+    readonly over?: Stop["over"] | undefined;
   } = {},
 ): Promise<WorkerUnit> {
   const database = createDatabase({
@@ -110,7 +117,7 @@ export async function buildWorkerUnit(
     logger,
   });
   try {
-    return await startWorkerUnit(config, logger, database, previews);
+    return await startWorkerUnit(config, logger, database, previews, shared.asked);
   } catch (error) {
     await previews.close();
     await database.close();
@@ -124,6 +131,7 @@ async function startWorkerUnit(
   logger: Logger,
   database: Database,
   previews: Previews,
+  asked: AbortSignal | undefined,
 ): Promise<WorkerUnit> {
   const workspace = workspaceResolver(database, systemClock, config.workspace.name);
   // Made when something first needs it, so that a store that is not there yet holds no start
@@ -206,12 +214,24 @@ async function startWorkerUnit(
   // Beside the others and awaited by none of them: an erasure may have much to go through.
   eraser.start(ERASER_INTERVAL_MS);
   const erased = eraser.sweep();
-  await janitor.sweep();
-  janitor.start(JANITOR_INTERVAL_MS);
+  // The others one after another: a sweep, then the job's own timer. Told to stop between two,
+  // the pass is over: what is left of it is the next one's.
+  const begin = async (sweep: () => Promise<void>, start: () => void): Promise<void> => {
+    if (asked?.aborted !== true) {
+      await sweep();
+      start();
+    }
+  };
+  await begin(
+    () => janitor.sweep(),
+    () => janitor.start(JANITOR_INTERVAL_MS),
+  );
   // The runners of the agent accounts not heard from for a while are noted (ADR-0085).
   const runnerWatch = new RunnerWatch({ database, clock: systemClock, logger });
-  await runnerWatch.sweep();
-  runnerWatch.start();
+  await begin(
+    () => runnerWatch.sweep(),
+    () => runnerWatch.start(),
+  );
   // The board wakes the agent accounts by its rules, from where the feed was read to (ADR-0085).
   const boardWakes = new BoardWakes({
     database,
@@ -220,41 +240,56 @@ async function startWorkerUnit(
     logger,
     organizationPack: organizationPackOf(config.skills),
   });
-  await boardWakes.sweep();
-  boardWakes.start();
+  await begin(
+    () => boardWakes.sweep(),
+    () => boardWakes.start(),
+  );
   if (archivist !== undefined) {
-    await archivist.sweep();
-    archivist.start(ARCHIVE_INTERVAL_MS);
+    await begin(
+      () => archivist.sweep(),
+      () => archivist.start(ARCHIVE_INTERVAL_MS),
+    );
   }
   if (transcriptArchivist !== undefined) {
-    await transcriptArchivist.sweep();
-    transcriptArchivist.start(ARCHIVE_INTERVAL_MS);
+    await begin(
+      () => transcriptArchivist.sweep(),
+      () => transcriptArchivist.start(ARCHIVE_INTERVAL_MS),
+    );
   }
   if (runCloser !== undefined) {
-    await runCloser.sweep();
-    runCloser.start(RUN_CLOSE_INTERVAL_MS);
+    await begin(
+      () => runCloser.sweep(),
+      () => runCloser.start(RUN_CLOSE_INTERVAL_MS),
+    );
   }
   if (sync !== undefined) {
-    await sync.sync();
-    sync.start(ORGANIZATION_SYNC_INTERVAL_MS);
+    await begin(
+      () => sync.sync(),
+      () => sync.start(ORGANIZATION_SYNC_INTERVAL_MS),
+    );
   }
   if (directorySync !== undefined) {
-    await directorySync.sync();
-    directorySync.start(DIRECTORY_SYNC_INTERVAL_MS);
+    await begin(
+      () => directorySync.sync(),
+      () => directorySync.start(DIRECTORY_SYNC_INTERVAL_MS),
+    );
   }
 
   return {
     passed: () => erased,
     async close() {
-      await eraser.close();
-      await janitor.close();
-      await runnerWatch.close();
-      await boardWakes.close();
-      await archivist?.close();
-      await transcriptArchivist?.close();
-      await runCloser?.close();
-      await sync?.close();
-      await directorySync?.close();
+      // All at once: none begins a sweep by its timer while another's is waited for.
+      await Promise.all([
+        eraser.close(),
+        janitor.close(),
+        runnerWatch.close(),
+        boardWakes.close(),
+        archivist?.close(),
+        transcriptArchivist?.close(),
+        runCloser?.close(),
+        sync?.close(),
+        directorySync?.close(),
+      ]);
       await streams?.close();
       await plugins?.stop();
       await previews.close();

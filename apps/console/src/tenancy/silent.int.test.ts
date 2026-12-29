@@ -85,7 +85,11 @@ it("ends once its grace is over, with a question waiting and a unit half built, 
     expect(took).toBeGreaterThanOrEqual(1_900);
     expect(took).toBeLessThan(12_000);
     await cut;
-    expect(serving.lines.at(-1)).toMatchObject({ msg: "shutdown complete" });
+    // The role is over half a second after its grace, whatever it is at: it says its last after.
+    await vi.waitFor(
+      () => expect(serving.lines.at(-1)).toMatchObject({ msg: "shutdown complete" }),
+      WAIT,
+    );
     // Nothing is left that would keep a process: it ends by itself.
     await vi.waitFor(() => expect(socketsBeside(gateway)).toBeLessThanOrEqual(before), WAIT);
   }));

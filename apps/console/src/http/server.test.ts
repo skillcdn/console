@@ -31,7 +31,7 @@ describe("startServer", () => {
         .end();
     });
     const started = Date.now();
-    await server.close(5_000);
+    await server.close(AbortSignal.timeout(5_000));
     expect(Date.now() - started).toBeLessThan(4_000);
     agent.destroy();
     await expect(fetch(`http://127.0.0.1:${server.port}/`)).rejects.toThrow();
@@ -57,10 +57,32 @@ describe("startServer", () => {
     // Give the request time to reach the handler before shutting down.
     await new Promise((resolve) => setTimeout(resolve, 100));
     const started = Date.now();
-    await server.close(300);
+    await server.close(AbortSignal.timeout(300));
     expect(Date.now() - started).toBeLessThan(4_000);
     release();
     await pending;
+  });
+
+  it("cuts off at once what is open where the grace period is over already", async () => {
+    let asked: () => void = () => undefined;
+    const reached = new Promise<void>((resolve) => {
+      asked = resolve;
+    });
+    const server = await startServer({
+      fetch: () => {
+        asked();
+        return new Promise<Response>(() => {});
+      },
+      host: "127.0.0.1",
+      port: 0,
+      keepAliveMs: 65_000,
+      requestTimeoutMs: 10_000,
+      logger,
+    });
+    const pending = fetch(`http://127.0.0.1:${server.port}/`).catch((error: unknown) => error);
+    await reached;
+    await server.close(AbortSignal.abort());
+    expect(await pending).toBeInstanceOf(Error);
   });
 
   it("rejects when the port is taken", async () => {
@@ -82,6 +104,6 @@ describe("startServer", () => {
         logger,
       }),
     ).rejects.toThrow();
-    await first.close(1000);
+    await first.close(AbortSignal.timeout(1000));
   });
 });

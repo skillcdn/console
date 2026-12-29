@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { setMaxListeners } from "node:events";
 import { stat } from "node:fs/promises";
 import { type ClientPolicy, MAX_FILE_BYTES, MAX_TOKENS_PER_PERSON } from "@skillcdn/console/api";
 import { loadWebRoot, type WebRoot, WebRootError } from "@skillcdn/console/web";
@@ -63,7 +62,7 @@ import type { WorkspaceDirectory } from "../ports/workspace-directory.js";
 import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
 import type { PreviewThread } from "../previews/thread.js";
 import { organizationPackOf, Skills, type SkillsConfig } from "../skills.js";
-import { shutdownSignal, untilStopped } from "../stop.js";
+import { type Stop, shutdownSignal, untilStopped, withinGrace } from "../stop.js";
 import { APP_NAME, APP_VERSION } from "../version.js";
 import {
   type MemberReadingJobs,
@@ -561,11 +560,8 @@ export interface ApiUnitShared {
    * throws leaves the unit unbuilt, with nothing open.
    */
   readonly before?: ((database: Database) => Promise<void>) | undefined;
-  /**
-   * Aborted when the time the process has to end is over: the unit's connections to its database
-   * are hung up on then, whatever waits for an answer on them.
-   */
-  readonly over?: AbortSignal | undefined;
+  /** When what still runs over the unit's pool is cut off, where its process is told to stop (`stop.ts`). */
+  readonly over?: Stop["over"] | undefined;
 }
 
 /**
@@ -592,9 +588,9 @@ export interface ApiUnit {
   issueSignInTicket(ticket: { readonly id: string; readonly expiresAt: Date }): Promise<void>;
   /**
    * Releases everything the unit opened, in the order the role always closed them, and takes no
-   * file from a request that outlived it: the listener's connection, the jobs, the plugins and
-   * their host, a thread of previews of its own, and the
-   * pool last. Called after `drain`, once the requests in flight have finished.
+   * file from a request that outlived it: the listener's connection, the jobs all at once, the
+   * plugins and their host, a thread of previews of its own, and the pool last. Called after
+   * `drain`, once the requests in flight have finished.
    */
   close(): Promise<void>;
 }
@@ -789,43 +785,23 @@ async function wireApiUnit(
     async close() {
       blobs.close();
       await listener.close();
-      await eraser?.close();
-      await janitor?.close();
-      await archivist?.close();
-      await transcriptArchivist?.close();
-      await runCloser?.close();
-      await runnerWatch?.close();
-      await boardWakes?.close();
-      await sync?.close();
-      await directorySync?.close();
+      // All at once: none begins a sweep by its timer while another's is waited for.
+      await Promise.all([
+        eraser?.close(),
+        janitor?.close(),
+        archivist?.close(),
+        transcriptArchivist?.close(),
+        runCloser?.close(),
+        runnerWatch?.close(),
+        boardWakes?.close(),
+        sync?.close(),
+        directorySync?.close(),
+      ]);
       await streams?.close();
       await plugins?.stop();
       await previews.close();
       await database.close();
     },
-  };
-}
-
-/**
- * The time a process has to end in: its signal aborts `graceMs` after `begin`, unless the end
- * was `reached` before. What the process holds is made with the signal, so that nothing that
- * waits, for a server that says nothing any more, keeps it past what its operator was told.
- */
-export function endingOf(graceMs: number): {
-  readonly signal: AbortSignal;
-  begin(): void;
-  reached(): void;
-} {
-  const over = new AbortController();
-  // Every connection of every workspace listens to it.
-  setMaxListeners(0, over.signal);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  return {
-    signal: over.signal,
-    begin() {
-      timer ??= setTimeout(() => over.abort(), graceMs);
-    },
-    reached: () => clearTimeout(timer),
   };
 }
 
@@ -875,20 +851,25 @@ export async function checkSkillsDirectory(
 
 /**
  * The composition root of the `api` role: reads what the process holds once, builds the unit of
- * its one database, serves HTTP, and owns shutdown. Resolves when the process has shut down
- * cleanly.
+ * its one database, serves HTTP, and owns shutdown. Resolves when the process has shut down,
+ * within its grace (`withinGrace`).
  */
-export async function runApi(
+export function runApi(
   config: Config,
   logger: Logger,
   stopped: Promise<string> = shutdownSignal(),
 ): Promise<void> {
-  // `stopped` is what the entry point listened for before this module was loaded (stop.ts): a
-  // signal that comes while the role still starts ends it once it has started.
+  return withinGrace({ stopped, graceMs: config.http.shutdownGraceMs, logger }, (stop) =>
+    serveUntil(stop, config, logger),
+  );
+}
+
+async function serveUntil(stop: Stop, config: Config, logger: Logger): Promise<void> {
+  // What the entry point listened for before this module was loaded (stop.ts): a signal that
+  // comes while the role still starts ends it once it has started.
   const web = await webRootOf(config, logger);
   await checkSkillsDirectory(config, logger);
-  const over = endingOf(config.http.shutdownGraceMs);
-  const unit = await buildApiUnit(config, logger, { web, over: over.signal });
+  const unit = await buildApiUnit(config, logger, { web, over: stop.over });
   let server: Awaited<ReturnType<typeof startServer>>;
   try {
     server = await startServer({
@@ -902,6 +883,7 @@ export async function runApi(
   } catch (error) {
     // The port could not be taken. What the unit holds open would keep a process that serves
     // nobody, and whatever runs it would never see it end.
+    stop.failed(error);
     unit.drain();
     await unit.close();
     throw error;
@@ -916,15 +898,13 @@ export async function runApi(
     "api listening",
   );
 
-  const signal = await untilStopped(stopped);
+  const signal = await untilStopped(stop.told);
   logger.info({ signal }, "shutting down");
   // Readiness fails from here on; the feed lets its streams go, the listener stops accepting,
-  // requests in flight finish. What still waits for the database once the grace is over is cut.
-  over.begin();
+  // requests in flight finish.
   unit.drain();
-  await server.close(config.http.shutdownGraceMs);
+  await server.close(stop.over);
   await unit.close();
-  over.reached();
   logger.info("shutdown complete");
 }
 

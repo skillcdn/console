@@ -36,6 +36,7 @@ Its heap is bounded (`PREVIEW_HEAP_MB`), and a thread that ends or fails under a
 A flag (`WORKER_IN_PROCESS`) lets `api` run the worker loop in-process for a single-container install, over one database or over every workspace of a deployment.
 `GET /healthz` reports liveness and `GET /readyz` readiness (database reachable, schema at the expected version, workspace found).
 On `SIGTERM` the process stops accepting work, drains what is in flight and exits within the grace period.
+That bound is one rule for the `api` and the `worker`, over one database or several (`withinGrace`, `apps/console/src/stop.ts`): a job's first pass learns of the signal between two sweeps, and when the grace is over every pool the role opened is cut off, a silent database's too, its sessions ended at the server as well, whatever they wait for.
 The exit codes and the probes are the process contract in [`deploy/README.md`](../../deploy/README.md#process-contract).
 
 What a role builds over its database is a unit ([ADR-0360](../adr/workspaces.md)): the pool, the store of files, the app with its feed, the listener's connection, the jobs and the plugins, with the order they close in, made by one function from that database's configuration (`buildApiUnit`, `buildWorkerUnit`).
@@ -91,7 +92,6 @@ A unit is closed once no request and no stream has been its for `WORKSPACE_IDLE_
 At no moment are more than `WORKSPACES_AWAKE_AT_MOST` of them open, those being built or closed among them: past that the unit nobody uses, the longest unused first, is closed for the one asked for, and one that only streams have held for a minute after it.
 Where every one is in use the newcomer waits five seconds for its turn and is then answered the same `503`; the log warns once a minute, with how many are open and how many wait.
 Requests in flight finish first, within the grace period, and none is answered by another workspace's unit; a signal closes every unit, each its pool last, and the control database's connections after them.
-Once the grace is over the process hangs up on every connection it still has to a database, a silent one's too, and ends.
 `/healthz` and `/readyz` are the process's own at every name and wake no workspace: it listens at once, is ready when it has read the registry, which needs the control database at the build's schema, and stays ready while the control database is away.
 A workspace someone asks something of is written down in the control database, once a minute at most, and told on the channel the `worker` hears (`workspace_awake`).
 

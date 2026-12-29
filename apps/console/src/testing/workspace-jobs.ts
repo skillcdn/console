@@ -20,6 +20,29 @@ export async function atWorkspace<T>(
   }
 }
 
+/**
+ * Holds every table of a board, but not what says its schema's version, as a migration that runs
+ * long does while the processes of the release before are stopped: whatever a process asks of
+ * them waits, until its own bounds or the server's end that. Lets go of them by what it answers.
+ */
+export async function tablesHeld(connectionString: string): Promise<() => Promise<void>> {
+  const session = new Client({ connectionString });
+  await session.connect();
+  try {
+    const { rows } = await session.query<{ name: string }>(
+      "select format('%I.%I', schemaname, tablename) as name from pg_tables where schemaname = 'public' order by 1",
+    );
+    await session.query("begin");
+    await session.query(
+      `lock table ${rows.map((row) => row.name).join(", ")} in access exclusive mode`,
+    );
+  } catch (error) {
+    await session.end();
+    throw error;
+  }
+  return () => session.end();
+}
+
 /** Leaves in a workspace's database something its jobs take away: a request to connect that ended. */
 export const plantFor = (
   deployment: { adminUrlOf(database: string): string },

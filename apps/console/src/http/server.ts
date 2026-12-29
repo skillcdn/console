@@ -17,9 +17,9 @@ export interface RunningServer {
   readonly port: number;
   /**
    * Stops accepting, lets requests in flight finish, and resolves once every connection is
-   * gone, or once the grace period is over and what is still open has been cut off.
+   * gone, or once the grace period is `over` and what is still open has been cut off.
    */
-  close(graceMs: number): Promise<void>;
+  close(over: AbortSignal): Promise<void>;
 }
 
 /** Listens, and resolves once it does; rejects when the port cannot be taken. */
@@ -46,19 +46,22 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
 
   return {
     port,
-    close: (graceMs) =>
+    close: (over) =>
       new Promise<void>((resolve) => {
         // Whatever is still open when the grace period ends is cut off.
-        const force = setTimeout(() => {
+        const force = (): void => {
           logger.warn("grace period over; closing open connections");
           server.closeAllConnections();
-        }, graceMs);
-        force.unref();
+        };
+        over.addEventListener("abort", force, { once: true });
         server.close(() => {
-          clearTimeout(force);
+          over.removeEventListener("abort", force);
           resolve();
         });
         server.closeIdleConnections();
+        if (over.aborted) {
+          force();
+        }
       }),
   };
 }

@@ -97,7 +97,7 @@ export interface UnitsOptions {
   readonly config: WorkspacesConfig;
   readonly logger: Logger;
   readonly clock?: Clock | undefined;
-  /** What the process made once for every unit: the UI's build, the thread of previews, the end of its time. */
+  /** What the process made once for every unit: the UI's build, the thread of previews, and when its grace is over. */
   readonly shared?: Pick<ApiUnitShared, "web" | "previewThread" | "over"> | undefined;
   /**
    * What the unit of one workspace, named by its id, signs people in with: the front door and

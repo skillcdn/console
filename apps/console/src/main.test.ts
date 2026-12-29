@@ -1,12 +1,12 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { createServer } from "node:net";
+import { createServer, type Socket } from "node:net";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 // The entry point as a process of its own, as the image starts it: a role that runs until it is
-// stopped is listened for before the console is loaded, and stays until then. Nothing answers at
-// the address of its database, so that no test here needs one.
+// stopped is listened for before the console is loaded, stays until then, and has ended within its
+// grace. Nothing answers at the address of its database, so that no test here needs one.
 
 const ENTRY = fileURLToPath(new URL("./main.ts", import.meta.url));
 const TOLD = new URL("./testing/fixtures/entry-told.ts", import.meta.url).href;
@@ -91,6 +91,38 @@ describe("a role that is stopped", () => {
     expect(await ended, said()).toBe(one.code);
     expect(said()).not.toContain("nobody listened");
     expect(said()).toContain(one.last);
+  });
+
+  it.each([
+    { name: "the worker", role: "worker", workspaces: false },
+    { name: "the api over several workspaces", role: "api", workspaces: true },
+  ])("is ended by its grace, whatever it still waits for: $name", async ({ role, workspaces }) => {
+    // A server that takes a connection and says nothing. How long the end takes is held where the
+    // roles run in the test's own process: here a busy machine's start and end are in it too.
+    const sockets = new Set<Socket>();
+    const silent = createServer((socket) => {
+      sockets.add(socket);
+      socket.on("error", () => undefined);
+    }).listen(0, "127.0.0.1");
+    try {
+      await once(silent, "listening");
+      const asked = once(silent, "connection");
+      const address = silent.address();
+      const url = `postgres://console:not-a-real-password@127.0.0.1:${typeof address === "object" ? address?.port : address}/console`;
+      const { child, said, ended } = await start(role, {
+        ...(workspaces ? { ...WORKSPACES, CONTROL_DATABASE_URL: url } : { DATABASE_URL: url }),
+        SHUTDOWN_GRACE_SECONDS: "1",
+      });
+      await asked;
+      child.send("SIGTERM");
+      expect(await ended, said()).toBe(0);
+      expect(said()).toContain("grace period over: what is still under way is cut off");
+    } finally {
+      for (const socket of sockets) {
+        socket.destroy();
+      }
+      silent.close();
+    }
   });
 
   it("stays until then: a worker whose database is away holds its process, and ends when it is told", async () => {

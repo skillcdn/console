@@ -9,7 +9,7 @@ import type { Clock } from "../ports/clock.js";
 import { PREVIEW_WORKER } from "../previews/previews.js";
 import { PreviewThread } from "../previews/thread.js";
 import { buildWorkerUnit, type WorkerUnit } from "../roles/worker.js";
-import { shutdownSignal, untilStopped } from "../stop.js";
+import { type Stop, shutdownSignal, untilStopped, withinGrace } from "../stop.js";
 import { APP_NAME } from "../version.js";
 import { openRegistry, type WorkspaceRegistry } from "./registry.js";
 import { atMost, severalAtATime } from "./several.js";
@@ -76,18 +76,18 @@ export interface WorkspacesWorkerOptions {
   readonly reconnectDelayMs?: number | undefined;
   readonly askEveryMs?: number | undefined;
   readonly answerWithinMs?: number | undefined;
-  /** Aborted when the time its process has to end is over: every connection made here is hung up on then. */
-  readonly over?: AbortSignal | undefined;
+  /** When what is still under way over any database is cut off, where the process is told to stop (`stop.ts`). */
+  readonly over?: Stop["over"] | undefined;
 }
 
 export interface WorkspacesWorker {
   /** The workspaces whose jobs run by their timers now, by id. */
   awake(): readonly string[];
   /**
-   * Stops everything, and builds nothing more: a start and a quiet one's pass under way are
-   * finished first, then every workspace's jobs and pool, the thread they draw with where it
-   * was made here, the listening connection, and the registry and the control database where
-   * they were opened here.
+   * Stops everything, and builds nothing more: a start and a quiet one's pass under way end
+   * first, with the sweep each is in, then every workspace's jobs and pool, the thread they draw
+   * with where it was made here, the listening connection, and the registry and the control
+   * database where they were opened here.
    */
   close(): Promise<void>;
 }
@@ -116,7 +116,7 @@ const fits = (built: WorkspaceRow, row: WorkspaceRow): boolean =>
 export async function startWorkspacesWorker(
   options: WorkspacesWorkerOptions,
 ): Promise<WorkspacesWorker> {
-  const { config, logger } = options;
+  const { config, logger, over } = options;
   const clock = options.clock ?? systemClock;
   const build = options.build ?? buildWorkerUnit;
   const awakeForMs = options.awakeForMs ?? AWAKE_FOR_MS;
@@ -130,6 +130,7 @@ export async function startWorkspacesWorker(
       ca: config.database.ca,
       maxConnections: 2,
       applicationName: `${APP_NAME}-worker`,
+      over,
     });
     try {
       const schema = await getControlSchemaStatus(control);
@@ -147,6 +148,7 @@ export async function startWorkspacesWorker(
         reconnectDelayMs: options.reconnectDelayMs,
         askEveryMs: options.askEveryMs,
         answerWithinMs: options.answerWithinMs,
+        over,
       });
     } catch (error) {
       await control.close();
@@ -182,6 +184,8 @@ export async function startWorkspacesWorker(
   const hurry = new Map<string, () => void>();
   const starting = atMost(WORKSPACES_AT_A_TIME);
   let closed = false;
+  /** Tells the passes under way that this ends, between two sweeps. */
+  const ending = new AbortController();
 
   /** Whether a workspace is served and was used lately: by what its row says, or by what was heard since. */
   const isAwake = (row: WorkspaceRow, now: number): boolean =>
@@ -215,7 +219,7 @@ export async function startWorkspacesWorker(
     unservedAt(config, row, unit, {
       applicationName: `${APP_NAME}-worker`,
       neighbours,
-      over: options.over,
+      over,
     });
 
   /** Whether a set of jobs may be built from this reading of a workspace's row: nothing was closed, and the workspace is served and the row as it was read. */
@@ -246,7 +250,11 @@ export async function startWorkspacesWorker(
       return undefined;
     }
     said.delete(row.id);
-    return build(unit, logger.child({ slug: row.slug }), { previewThread, over: options.over });
+    return build(unit, logger.child({ slug: row.slug }), {
+      previewThread,
+      asked: ending.signal,
+      over,
+    });
   };
 
   /** Runs a step for a workspace after whatever is under way for it; never rejects. */
@@ -448,7 +456,7 @@ export async function startWorkspacesWorker(
     reconnectDelayMs: options.reconnectDelayMs,
     askEveryMs: options.askEveryMs,
     answerWithinMs: options.answerWithinMs,
-    over: options.over,
+    over,
   });
   logger.info({ workspaces: registry.all().length }, "worker running over the workspaces");
   look();
@@ -463,6 +471,7 @@ export async function startWorkspacesWorker(
         return;
       }
       closed = true;
+      ending.abort();
       for (const go of hurry.values()) {
         go();
       }
@@ -489,9 +498,10 @@ export async function startWorkspacesWorker(
 
 /**
  * The `worker` role where the deployment names a control database: the work above, until the
- * platform stops the container. Resolves when the process has shut down cleanly.
+ * platform stops the container. Resolves when the process has shut down, within its grace
+ * (`withinGrace`).
  */
-export async function runWorkspacesWorker(
+export function runWorkspacesWorker(
   config: WorkspacesConfig,
   logger: Logger,
   stopped: Promise<string> = shutdownSignal(),
@@ -499,9 +509,11 @@ export async function runWorkspacesWorker(
   // `stopped` is what the entry point listened for before this module was loaded, as for the
   // role over one database (stop.ts): a signal that comes while it starts is kept, and the wait
   // holds the process where no database answers yet.
-  const worker = await startWorkspacesWorker({ config, logger });
-  const signal = await untilStopped(stopped);
-  logger.info({ signal }, "shutting down");
-  await worker.close();
-  logger.info("shutdown complete");
+  return withinGrace({ stopped, graceMs: config.http.shutdownGraceMs, logger }, async (stop) => {
+    const worker = await startWorkspacesWorker({ config, logger, over: stop.over });
+    const signal = await untilStopped(stop.told);
+    logger.info({ signal }, "shutting down");
+    await worker.close();
+    logger.info("shutdown complete");
+  });
 }

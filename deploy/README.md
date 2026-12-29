@@ -59,7 +59,7 @@ A variable that is set to an empty value counts as unset; a value that does not 
 | `NODE_ENV` | all | no | no | The image sets `production`. |
 | `LOG_LEVEL` | all | no | no | Default `info`. |
 | `HOST`, `PORT` | `api` | no | no | Defaults `0.0.0.0` and `11199`. |
-| `SHUTDOWN_GRACE_SECONDS` | `api` | no | no | Default `20`. Keep the platform's stop timeout above it. |
+| `SHUTDOWN_GRACE_SECONDS` | `api`, `worker` | no | no | Default `20`: how long a process told to stop may take to end. Keep the platform's stop timeout above it, by a second or more. |
 | `HTTP_KEEP_ALIVE_SECONDS`, `HTTP_REQUEST_TIMEOUT_SECONDS` | `api` | no | no | Defaults `65` and `60`. See [Behind a reverse proxy](#behind-a-reverse-proxy). |
 | `ACCESS_LOG` | `api` | no | no | Default `true`: one log line per request, probes excluded, with the client address and the user agent and never the query string. Keep the log only as long as your privacy policy says, or turn it off. |
 | `TRUSTED_PROXIES` | `api` | no | no | Addresses or CIDR networks whose forwarding headers are believed. Default: none. |
@@ -839,7 +839,10 @@ Run each of these with the settings the `api` runs with: the secret that seals w
     Once it runs it stays, and goes on with the workspaces it read while the control database is away.
 - `GET /healthz` is liveness.
   `GET /readyz` is readiness: the database reachable, the schema at least at the version this build ships, the workspace found, and not shutting down.
-- `SIGTERM` or `SIGINT`: readiness fails, the listener stops accepting, requests in flight finish, idle connections close, and the process exits within `SHUTDOWN_GRACE_SECONDS`; what is still open then is cut off, what waits for an answer of a database that is silent with it.
+- `SIGTERM` or `SIGINT`: readiness fails, the listener stops accepting, requests in flight finish, idle connections close, and the process exits within `SHUTDOWN_GRACE_SECONDS`; what is still open then is cut off, and the process has ended less than a second later.
+  A `worker`, or an `api` that does its work, begins no other sweep, over one database or over many: it ends the one each job is in, and what is left is the next process's.
+  What is cut off is every connection, a sweep's to its database too, one that is silent among them: the session there is ended with it, so that a statement that waits for a lock, a long migration's say, is not left waiting, and a transaction under way is undone.
+  That is said by the warning `grace period over: what is still under way is cut off`, and the process ends with `0` all the same.
   Both are listened for by an `api` and a `worker` before anything of the console is loaded: a signal that comes while the role still starts ends it once it has started, with `0`.
   Before that, while Node.js itself starts, nothing in the image listens: an init process in front of it, `init: true` in the compose file, has a signal of then end the process at once.
   A `worker` started before its database answers stays: it logs `the workspace could not be found at start`, and each of its jobs tries again at its next pass.

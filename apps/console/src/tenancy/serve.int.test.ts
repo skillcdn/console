@@ -29,7 +29,8 @@ const unmigrated = deploymentOf(process.env.TEST_DATABASE_URL, { migrated: false
 
 const hostOf = (slug: string): string => `${slug}.console.example.com`;
 const bearer = (secret: string) => ({ authorization: `Bearer ${secret}` });
-const here = { SHUTDOWN_GRACE_SECONDS: "5" };
+/** A grace no end here uses up, on a machine that has other work: what is open then would be cut off. */
+const here = { SHUTDOWN_GRACE_SECONDS: "60" };
 const WAIT = { timeout: 20_000, interval: 50 };
 
 const NOTHING = { error: { code: "not_found", message: "There is nothing at this path." } };

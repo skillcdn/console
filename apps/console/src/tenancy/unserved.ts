@@ -97,7 +97,7 @@ export function neighboursOf(options: {
 
 /**
  * The same as {@link unservedOver}, asked on a connection of its own that is closed after: of a
- * workspace this process holds no pool to.
+ * workspace this process holds no pool to. Cut off when the process may wait no longer (`over`).
  */
 export async function unservedAt(
   config: WorkspacesConfig,

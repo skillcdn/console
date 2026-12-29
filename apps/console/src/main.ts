@@ -1,6 +1,6 @@
 import process from "node:process";
 import type { Role } from "./roles.js";
-import { shutdownSignal } from "./stop.js";
+import { endSoon, shutdownSignal } from "./stop.js";
 
 // The roles that run until they are stopped are listened for here, before anything else of the
 // console is loaded, and are handed what was heard (stop.ts): the first process of a container
@@ -117,6 +117,10 @@ async function run(role: Role, args: readonly string[]): Promise<void> {
 const selection = selectRole(process.argv.slice(2));
 if (selection.ok) {
   await run(selection.role, selection.args);
+  if (selection.role === "api" || selection.role === "worker") {
+    // Their end is held to the grace (stop.ts), and the process's with it.
+    endSoon();
+  }
 } else {
   process.stderr.write(`usage: console <${ROLES.join("|")}>\n`);
   process.exitCode = EXIT_USAGE;
