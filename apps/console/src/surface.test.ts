@@ -161,8 +161,9 @@ const LEFT_OUT: Readonly<Record<string, readonly [stands: unknown, was: unknown,
 /**
  * What stands for nothing where it is left out: a part that is not set up, a bound nobody set,
  * or a setting another one takes the place of. The day one stands for something, each
- * installation that left it out has what it never asked for: it moves to the list above, and the
- * check of what was released asks for the mark (scripts/check-version-line.mjs, `narrows`).
+ * installation that left it out has what it never asked for. Its line of the record,
+ * `left out = nothing`, is gone then, whichever of the other two lists its name goes to, and the
+ * check of what was released asks for the mark (scripts/check-version-line.mjs, `surfaceProblems`).
  */
 const STANDS_FOR_NOTHING = [
   "ADOPT_AUTH_SECRET",
@@ -351,9 +352,15 @@ describe("an installation that moves to the next release", () => {
     );
     // Fewer, and neither is read as it is written.
     expect(standing.length).toBeGreaterThan(30);
+    const names = standing.map(({ name }) => name);
     expect(
-      standing.map(({ name }) => name).filter((name) => STANDS_FOR_NOTHING.includes(name)),
+      names.filter((name) => STANDS_FOR_NOTHING.includes(name)),
       "An installation that sets none of these would have what it never asked for",
+    ).toEqual([]);
+    // `ADMINS` is no number: it was given up, and is read once still for whoever set it (ADR-0244).
+    expect(
+      PROMISED_TO_NOBODY.filter((name) => !names.includes(name) && name !== "ADMINS"),
+      "One with no default is no number that is tuned: it is among those that stand for nothing, which the record writes down",
     ).toEqual([]);
     for (const [name, [stands, was, lost]] of Object.entries(LEFT_OUT)) {
       expect(stands, `An installation that sets no ${name} would lose ${lost}`).toEqual(was);
@@ -415,8 +422,9 @@ describe("the surface of the image", () => {
         "with, which every role reads alike before its own work, and none of them without its",
         "database; and every variable it reads of the environment, with the words it takes",
         "where they are a closed list, its bounds, its pattern, and what it stands for where it",
-        "is left out, but for the numbers that are tuned from release to release. A name in _FILE",
-        "names a file that holds the value. A variable not listed is not read.",
+        "is left out, which may be nothing, but for the numbers that are tuned from release to",
+        "release. A name in _FILE names a file that holds the value. A variable not listed is",
+        "not read.",
       ],
       [
         ...ROLES.map((role) => `role ${role}`),
@@ -441,6 +449,7 @@ describe("the surface of the image", () => {
             ...(LEFT_OUT[name] === undefined
               ? []
               : [`${name} left out = ${JSON.stringify(LEFT_OUT[name][0])}`]),
+            ...(STANDS_FOR_NOTHING.includes(name) ? [`${name} left out = nothing`] : []),
           ])
           .sort(),
       ],

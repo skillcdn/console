@@ -156,6 +156,7 @@ Two things come sooner than that.
 - **What an installation was made with** and nothing declares is held by a test beside the image's record, which fails with what an installation would lose.
   It reads of `compose.yaml` the project's name, the database's volume with all that stands under it, the user, the database and the directory they were made in, the paths and the port bound from outside, and the services by the names the scripts and the pages beside it ask for.
   Every variable the image reads is there as well, with what it stands for where it is left out, as one that stands for nothing, or as a number a release tunes.
+  The record says the first two, `left out = "info"` and `left out = nothing`, so one that stood for nothing cannot come to stand for something, or be called a tuned number, without a line of it gone.
 - **What was released is held to.**
   The step that versions a release writes the records and the two floors as they stand into `scripts/surface-baseline.json`, once a version, and from then on `pnpm check` refuses a line that release was made with and a record no longer holds,
   whoever wrote the record again ([ADR-0342](../adr/repository.md)).

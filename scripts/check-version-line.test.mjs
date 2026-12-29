@@ -1189,6 +1189,28 @@ describe("what was released is the baseline", () => {
     assert.equal(asks('a.json jobs[].host left out = "b"'), false);
   });
 
+  it("refuses a name that stood for nothing where it was left out and is said to no more, once", () => {
+    const name = "PROJECT_FILE_BYTES_AT_MOST";
+    const nothing = `${name} left out = nothing`;
+    const released = { from: "0.9.0", version: "0.9.0", records: { [image]: [name, nothing] } };
+    const now = (...lines) =>
+      surfaceProblems({
+        baseline: released,
+        records: new Map([[image, [name, ...lines]]]),
+        version: "0.9.0",
+      });
+    assert.deepEqual(now(nothing), []);
+    // What stands there now is written down, and so is a word that is not the lack of one; or it is said to be a number that is tuned, and nothing is.
+    for (const lines of [[`${name} left out = 100000000`], [`${name} left out = "nothing"`], []]) {
+      const problems = now(...lines);
+      assert.equal(problems.length, 1, lines[0]);
+      assert.match(
+        problems[0],
+        /image\.txt no longer holds a line that 0\.9\.0 was released with:\n {4}"PROJECT_FILE_BYTES_AT_MOST left out = nothing"\n/,
+      );
+    }
+  });
+
   it("passes such a line where it is marked, or noted to write down what stood there before, and no other line so noted", () => {
     const line = "RUN_ENDED_AFTER_HOURS left out = 24";
     const more = new Map([...kept, [image, [...baseline.records[image], line]]]);

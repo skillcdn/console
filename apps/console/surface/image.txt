@@ -4,8 +4,9 @@
 # with, which every role reads alike before its own work, and none of them without its
 # database; and every variable it reads of the environment, with the words it takes
 # where they are a closed list, its bounds, its pattern, and what it stands for where it
-# is left out, but for the numbers that are tuned from release to release. A name in _FILE
-# names a file that holds the value. A variable not listed is not read.
+# is left out, which may be nothing, but for the numbers that are tuned from release to
+# release. A name in _FILE names a file that holds the value. A variable not listed is
+# not read.
 
 role api
 role worker
@@ -61,63 +62,85 @@ ACCESS_LOG left out = true
 ADMINS
 ADOPT_AUTH_SECRET
 ADOPT_AUTH_SECRET at least 32 characters
+ADOPT_AUTH_SECRET left out = nothing
 ADOPT_AUTH_SECRET_FILE
 ADOPT_DATABASE_URL
+ADOPT_DATABASE_URL left out = nothing
 ADOPT_DATABASE_URL matches ^postgres(ql)?:\/\/
 ADOPT_DATABASE_URL_FILE
 AUTH_SECRET
 AUTH_SECRET at least 32 characters
+AUTH_SECRET left out = nothing
 AUTH_SECRET_FILE
 AUTH_SECRET_PREVIOUS
 AUTH_SECRET_PREVIOUS at least 32 characters
+AUTH_SECRET_PREVIOUS left out = nothing
 AUTH_SECRET_PREVIOUS_FILE
 AWS_CONTAINER_AUTHORIZATION_TOKEN
+AWS_CONTAINER_AUTHORIZATION_TOKEN left out = nothing
 AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE
+AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE left out = nothing
 AWS_CONTAINER_CREDENTIALS_FULL_URI
+AWS_CONTAINER_CREDENTIALS_FULL_URI left out = nothing
 AWS_CONTAINER_CREDENTIALS_RELATIVE_URI
+AWS_CONTAINER_CREDENTIALS_RELATIVE_URI left out = nothing
 CLIENT_CITY_HEADER
+CLIENT_CITY_HEADER left out = nothing
 CLIENT_CITY_HEADER matches ^[A-Za-z0-9-]{1,64}$
 CLIENT_COUNTRY_HEADER
+CLIENT_COUNTRY_HEADER left out = nothing
 CLIENT_COUNTRY_HEADER matches ^[A-Za-z0-9-]{1,64}$
 CLIENT_IP_HEADER
 CLIENT_IP_HEADER left out = "x-forwarded-for"
 CLIENT_IP_HEADER matches ^[A-Za-z0-9-]{1,64}$
 CLIENT_REGION_HEADER
+CLIENT_REGION_HEADER left out = nothing
 CLIENT_REGION_HEADER matches ^[A-Za-z0-9-]{1,64}$
 CONTROL_DATABASE_URL
+CONTROL_DATABASE_URL left out = nothing
 CONTROL_DATABASE_URL matches ^postgres(ql)?:\/\/
 CONTROL_DATABASE_URL_FILE
 DATABASE_CA
+DATABASE_CA left out = nothing
 DATABASE_CA matches ^(?:-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----\s*)+$
 DATABASE_CA_FILE
 DATABASE_POOL_MAX
 DATABASE_POOL_MAX at least 1
 DATABASE_POOL_MAX at most 200
 DATABASE_URL
+DATABASE_URL left out = nothing
 DATABASE_URL matches ^postgres(ql)?:\/\/
 DATABASE_URL_FILE
 GITHUB_API_URL
 GITHUB_API_URL left out = "https://api.github.com"
 GITHUB_APP_ID
+GITHUB_APP_ID left out = nothing
 GITHUB_APP_ID matches ^[A-Za-z0-9._-]{1,64}$
 GITHUB_APP_PRIVATE_KEY
+GITHUB_APP_PRIVATE_KEY left out = nothing
 GITHUB_APP_PRIVATE_KEY matches ^-----BEGIN (?:RSA )?PRIVATE KEY-----\r?\n[A-Za-z0-9+/=\r\n]+-----END (?:RSA )?PRIVATE KEY-----\s*$
 GITHUB_APP_PRIVATE_KEY_FILE
 GITHUB_CLIENT_ID
+GITHUB_CLIENT_ID left out = nothing
 GITHUB_CLIENT_ID matches ^[A-Za-z0-9._-]{1,64}$
 GITHUB_CLIENT_SECRET
 GITHUB_CLIENT_SECRET at least 1 characters
+GITHUB_CLIENT_SECRET left out = nothing
 GITHUB_CLIENT_SECRET_FILE
 GITHUB_ORG
+GITHUB_ORG left out = nothing
 GITHUB_ORG matches ^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$
 GITHUB_WEB_URL
 GITHUB_WEB_URL left out = "https://github.com"
 GOOGLE_CLIENT_ID
+GOOGLE_CLIENT_ID left out = nothing
 GOOGLE_CLIENT_ID matches ^[A-Za-z0-9._-]{1,128}$
 GOOGLE_CLIENT_SECRET
 GOOGLE_CLIENT_SECRET at least 1 characters
+GOOGLE_CLIENT_SECRET left out = nothing
 GOOGLE_CLIENT_SECRET_FILE
 GOOGLE_WORKSPACE_DOMAIN
+GOOGLE_WORKSPACE_DOMAIN left out = nothing
 GOOGLE_WORKSPACE_DOMAIN matches ^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$
 HOST
 HOST at least 1 characters
@@ -144,8 +167,10 @@ NODE_ENV = "test"
 NODE_ENV left out = "production"
 PLUGINS_DIR
 PLUGINS_DIR at least 1 characters
+PLUGINS_DIR left out = nothing
 PLUGIN_FILE_BYTES_AT_MOST
 PLUGIN_FILE_BYTES_AT_MOST above 0
+PLUGIN_FILE_BYTES_AT_MOST left out = nothing
 PLUGIN_MEMORY_MB_AT_MOST
 PLUGIN_MEMORY_MB_AT_MOST at least 64
 PLUGIN_MEMORY_MB_AT_MOST at most 8192
@@ -155,10 +180,13 @@ PORT at most 65535
 PORT left out = 11199
 PROJECT_FILE_BYTES_AT_MOST
 PROJECT_FILE_BYTES_AT_MOST at least 1
+PROJECT_FILE_BYTES_AT_MOST left out = nothing
 PROXY_HEADERS
 PROXY_HEADERS = "cloudflare"
 PROXY_HEADERS = "cloudfront"
+PROXY_HEADERS left out = nothing
 PUBLIC_URL
+PUBLIC_URL left out = nothing
 REQUEST_ID_HEADER
 REQUEST_ID_HEADER left out = "x-request-id"
 REQUEST_ID_HEADER matches ^[A-Za-z0-9-]{1,64}$
@@ -170,20 +198,24 @@ RUNNER_CALLS_A_WORKSPACE at least 1
 RUNNER_CALLS_A_WORKSPACE at most 1000
 RUNNER_DATA_DIR
 RUNNER_DATA_DIR at least 1 characters
+RUNNER_DATA_DIR left out = nothing
 RUNNER_REGISTRY_URL
 RUNNER_REGISTRY_URL left out = "https://registry.npmjs.org"
 RUN_ENDED_AFTER_HOURS
 RUN_ENDED_AFTER_HOURS at least 0
 RUN_ENDED_AFTER_HOURS at most 8760
 S3_ACCESS_KEY_ID
+S3_ACCESS_KEY_ID left out = nothing
 S3_ACCESS_KEY_ID matches ^\S{1,128}$
 S3_BUCKET
+S3_BUCKET left out = nothing
 S3_BUCKET matches ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$
 S3_CREDENTIALS
 S3_CREDENTIALS = "keys"
 S3_CREDENTIALS = "platform"
 S3_CREDENTIALS left out = "keys"
 S3_ENDPOINT
+S3_ENDPOINT left out = nothing
 S3_KEY_PREFIX
 S3_KEY_PREFIX left out = ""
 S3_KEY_PREFIX matches ^(?:[A-Za-z0-9._-]+\/)*(?:[A-Za-z0-9._-]+)?$
@@ -196,9 +228,11 @@ S3_REGION left out = "us-east-1"
 S3_REGION matches ^[a-z0-9-]{1,64}$
 S3_SECRET_ACCESS_KEY
 S3_SECRET_ACCESS_KEY at least 1 characters
+S3_SECRET_ACCESS_KEY left out = nothing
 S3_SECRET_ACCESS_KEY_FILE
 S3_SESSION_TOKEN
 S3_SESSION_TOKEN at least 1 characters
+S3_SESSION_TOKEN left out = nothing
 S3_SESSION_TOKEN_FILE
 SESSION_HISTORY_DAYS
 SESSION_HISTORY_DAYS at least 0
@@ -214,6 +248,7 @@ SKILLCDN_URL left out = "https://skillcdn.ai"
 SKILLS_ADDRESS
 SKILLS_ADDRESS at least 1 characters
 SKILLS_ADDRESS at most 2048 characters
+SKILLS_ADDRESS left out = nothing
 SKILLS_DIR
 SKILLS_DIR at least 1 characters
 SKILLS_DIR left out = "/app/packs"
@@ -223,6 +258,7 @@ TASK_ARCHIVE_AFTER_DAYS at most 3650
 TOKEN_DAYS_AT_MOST
 TOKEN_DAYS_AT_MOST at least 1
 TOKEN_DAYS_AT_MOST at most 365
+TOKEN_DAYS_AT_MOST left out = nothing
 TRANSCRIPT_PUT_AWAY_AFTER_DAYS
 TRANSCRIPT_PUT_AWAY_AFTER_DAYS at least 0
 TRANSCRIPT_PUT_AWAY_AFTER_DAYS at most 3650
@@ -245,11 +281,13 @@ WORKSPACE_CONNECTION_LIMIT
 WORKSPACE_CONNECTION_LIMIT at least 4
 WORKSPACE_CONNECTION_LIMIT at most 10000
 WORKSPACE_HOST_PATTERN
+WORKSPACE_HOST_PATTERN left out = nothing
 WORKSPACE_HOST_PATTERN matches ^(?=.{1,200}$)\{label\}(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$
 WORKSPACE_IDLE_SECONDS
 WORKSPACE_IDLE_SECONDS at least 1
 WORKSPACE_IDLE_SECONDS at most 86400
 WORKSPACE_LIMIT_SETS
+WORKSPACE_LIMIT_SETS left out = nothing
 WORKSPACE_NAME
 WORKSPACE_NAME at least 1 characters
 WORKSPACE_NAME at most 100 characters
