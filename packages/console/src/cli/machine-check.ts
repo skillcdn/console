@@ -230,13 +230,18 @@ export const AS_ROOT =
 
 /**
  * Looks at the machine: git, the product, its browser. `driver` names the product where whoever
- * runs the setup said one, and the first of the package's products that answers is taken where
- * they said none; `browser` is the browser asked for, `headless` where whoever runs the setup
- * said none, and `none` for an agent that signs in at no page.
+ * runs the setup said one, or the account's settings do (`kept`, ADR-0385), and the first of the
+ * package's products that answers is taken where nobody said one; `browser` is the browser asked
+ * for, `headless` where whoever runs the setup said none, and `none` for an agent that signs in
+ * at no page.
  */
 export async function lookAtMachine(
   machine: SetupMachine,
-  wanted: { readonly driver?: string | undefined; readonly browser: SetupBrowser },
+  wanted: {
+    readonly driver?: string | undefined;
+    readonly kept?: boolean;
+    readonly browser: SetupBrowser;
+  },
 ): Promise<MachineLook> {
   const missing: string[] = [];
   const notes: string[] = [];
@@ -269,11 +274,25 @@ export async function lookAtMachine(
       break;
     }
   }
+  // The product the account's settings name and this machine has not: another that is here is
+  // named, since going on with it is a change of the account, for whoever sets it up to say.
+  let other: Product | undefined;
+  if (found === undefined && wanted.kept === true) {
+    for (const product of PRODUCTS) {
+      if (
+        product.named !== true &&
+        (await answers(machine, product.command, ["--version"])) !== undefined
+      ) {
+        other = product;
+        break;
+      }
+    }
+  }
   if (found === undefined && candidates.length > 0) {
     missing.push(
       candidates.length === 1 && candidates[0] !== undefined
-        ? `${candidates[0].name}: its command ${candidates[0].command} does not answer where this command looks for programs. Install it (${install(candidates[0])}) and sign it in with the agent's own subscription.`
-        : `the agent's product: none of ${candidates.map((product) => `${product.command} (${product.name})`).join(", ")} answers where this command looks for programs. Install the one the agent runs in (${candidates.map((product) => `${product.name}: ${install(product)}`).join("; ")}) and sign it in with the agent's own subscription. For another product, say --driver acp and name its command in the desk's runner.json.`,
+        ? `${candidates[0].name}: its command ${candidates[0].command} does not answer where this command looks for programs${wanted.kept === true ? `, and the account's settings name its driver, ${candidates[0].driver}` : ""}. Install it (${install(candidates[0])}) and sign it in with the agent's own subscription.${wanted.kept === true ? ` Or have the account run in another product, on every machine it is on: ${other === undefined ? "--driver <name>" : `--driver ${other.driver}, which is ${other.name} and is here`}.` : ""}`
+        : `the agent's product: none of ${candidates.map((product) => `${product.command} (${product.name})`).join(", ")} answers where this command looks for programs. Install the one the agent runs in (${candidates.map((product) => `${product.name}: ${install(product)}`).join("; ")}) and sign it in with the agent's own subscription. For another product, say --driver acp and name its command in the desk's runner.json: "driver": "acp", "product": { "command": "<program>" }.`,
     );
   }
 

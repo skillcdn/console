@@ -7,7 +7,7 @@ It prints the guide first, the part of whoever prepares the machine and no more,
 After the guide:
 
 1. **It looks at the machine** ([ADR-0140](../../adr/agent-accounts.md)), before anyone is asked to sign in: git, asked for its version, on macOS only once `xcode-select -p` says the Command Line Tools are there, since without them `git` opens a window;
-   the command of the agent's product, `claude` then `codex` each asked for its version, the first that answers being the product, or the one `--driver <name>` names alone (a driver whose product's command the desk names, `acp`, is not looked for);
+   the command of the agent's product, asked for its version: the one `--driver <name>` names; with none named, the one the account's settings name, which the invitation's code answers; and where they name none, `claude` then `codex`, the first that answers (a driver whose product's command the desk names, `acp`, is not looked for);
    and for a product its driver starts with a browser, the agent's browser ([ADR-0151](../../adr/agent-browser.md)):
    Google Chrome where the program that starts it with no window looks for it (`/Applications` on macOS, the folders of programs on Windows, `/opt/google/chrome` on Linux), and that program, `chrome-devtools-mcp`, asked for its version, through `cmd /c` on Windows;
    where it does not answer, the line says what installs it and that it runs on Node.js 20.19, 22.12 or later, since under an older one it is installed and still does not answer;
@@ -15,6 +15,7 @@ After the guide:
    `--browser chrome` looks for the product's own browser tool instead: Google Chrome wherever a person keeps it, an OS account's own Applications on macOS and a command of its name on Linux among it.
    `--no-browser` says the agent signs in at no page, and nothing of a browser is looked for; `--browser` with a name that is neither `headless` nor `chrome`, or beside `--no-browser`, is refused, exit 2.
    Whatever is missing is listed at once, each with what installs it, and the command ends there, exit 1, with nothing signed in, written or run.
+   Where it is the product the account's settings name, there are two ways on and it says both: install it, or run the line again with `--driver` for another, one that is on the machine named with it.
    Where nothing is, it says what it found, and in a line each what it could not see or does not give: the browser's extension where `--browser chrome` named that tool, whether the product is signed in, and that a product has no browser of the kind asked for, as Codex has no browser tool of its own.
    Where the OS account is root it says that in a line too, and goes on: an agent is given an OS account of its own, and a runner of root's says the system's own work and memory as the account's ([What the machine and its processes use](../runner/sign-in-machine-and-chat.md#what-the-machine-and-its-processes-use)).
 2. **It signs the command in as the account.**
@@ -26,6 +27,10 @@ After the guide:
    A command that is the account's already signs in again nowhere.
    What it keeps is the account's session, as the default console of the OS account.
 3. **It settles the desk**: `--desk <dir>`, else this directory where it holds a `runner.json`, else `desk` in the OS account's home.
+   First it settles the account's product, which is its setting and no word of the desk ([ADR-0385](../../adr/agent-settings.md)): the one `--driver` names is put in place of another the console keeps, and a line says from which, to which, and that a runner of the account on another machine takes it as well; with none named, the product found is said where the settings name none.
+   What was found is not said over a desk that was there and whose file the console has not taken: that file says what the account ran in.
+   Nor over a word of the settings that is there and does not read, which a later version wrote: the command says so, and `--driver` names the product all the same.
+   Where the console does not take the change, the command says what it answered and ends, with nothing more set up.
    A desk that is there, with a `runner.json` or an `AGENTS.md`, is left as it is.
    Else, where the workspace's git host says where a desk is cloned from (`https://github.com/<account>/desk.git` for `github`) and the account keeps the secret `git.token`, which is an account that pushed a desk before, the desk is cloned:
    `git clone` is run with the token in its environment, answered by a credential helper named in the environment too, for the remote's own origin and no other host, so that the token is on no command line and in no file; a clone that fails stops the setup, and `--new-desk` begins a new desk instead.
@@ -83,7 +88,7 @@ The command's own file is named after the runtime: in the folder the runtime is 
 In a service it goes with the runtime to the link its `PATH` has, on Windows as well, where npm starts a command by its package's file under that folder.
 A machine whose files name the folder of a version is put right by `console agent setup --refresh`, the service and the desk's git alike.
 
-`--refresh` derives a machine again: a desk that is there, with a `runner.json` or an `AGENTS.md`, is left as it is, its `AGENTS.md` too, whatever the template says by now, but for the line of its git a setup wrote (point 3), and one that is not is settled as above;
+`--refresh` derives a machine again, changes no product and takes no `--driver`: a desk that is there, with a `runner.json` or an `AGENTS.md`, is left as it is, its `AGENTS.md` too, whatever the template says by now, but for the line of its git a setup wrote (point 3), and one that is not is settled as above;
 the service's files are written again where they changed, with the `PATH` the service has and what is new in the command's own ([runner/the-service.md](../runner/the-service.md)), and the services are printed as they are now, for the agent to put its own `AGENTS.md` right.
 It runs none of the commands that load the service and unloads nothing, since it may be running under the runner it would end: what it wrote is read when the service is next loaded.
 The service it writes is the one the account is kept by: a service written only where it is named, `launchd-daemon`, is that where its file is in the account's home, so that an account moved to it is not written a launch agent again; `--service <name>` names another, which is how an account moves.

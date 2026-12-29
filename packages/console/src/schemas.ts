@@ -2090,7 +2090,9 @@ export type RestAgentInvitationMade = z.infer<typeof restAgentInvitationMadeSche
 /**
  * `GET /api/v1/setup/<code>`: what an invitation's code opens, for whoever holds it, signed in or
  * not: the account a setup is for, with the login it signs in with; its workspace, with the
- * services its agents work with; and the console to come back to. Nothing secret.
+ * services its agents work with; the driver the account's settings name (ADR-0385), `null` where
+ * they name none, so that a machine is looked at for that product before anyone signs in; and
+ * the console to come back to. Nothing secret.
  */
 export const restAgentSetupSchema = z.object({
   account: z.object({
@@ -2107,6 +2109,7 @@ export const restAgentSetupSchema = z.object({
     domain: z.nullable(z.string()),
     services: restWorkspaceServicesSchema,
   }),
+  driver: z._default(z.nullable(z.string()), null),
   console: z.object({ url: z.string() }),
   expiresAt: instant,
 });

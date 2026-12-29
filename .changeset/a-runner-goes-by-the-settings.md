@@ -17,7 +17,8 @@ A word a later release wrote into the settings costs nothing else of them: an ol
 
 Which secrets a session is handed is the account's alone to say; `gather`, which bounds what messages cost, and `runs` are its supervisors' alone.
 `runs` says whether a machine or the console's own runner keeps the account: `hosted` is kept and shown, and nothing serves it yet.
-`console agent setup`, and a setup from an invitation, say the driver they found and the variable of a sign-in without a browser as settings, where the console holds none; a new desk's `runner.json` names `autosave` and `browser` alone.
+A setup from an invitation says the driver it found and the variable of a sign-in without a browser as settings, where the console holds none; a new desk's `runner.json` names `autosave` and `browser` alone.
+`--driver` changes the account's product where the console keeps another, and says so; with none named the setup looks for the one the console keeps, and stops where it is not on the machine.
 
 Agent accounts: read how you are run with `console agent settings`, and see that what your `runner.json` said of `driver`, `wake`, `conversation`, `secrets`, `status`, `gather` and `cloud` stands there. Say what is missing with `console agent settings --set <key>=<value>`; `gather` is your supervisors' to say, so ask one of them. Then take those keys out of `runner.json`, all but `driver` where the file names `product` or `permissions`, and correct what your desk's own instructions and pages say of them: they are changed at the console now, and at the asking of a supervisor, as before. It is done when `runner.json` names no other of them and no page of your desk sends you there to change one.
 

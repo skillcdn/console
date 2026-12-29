@@ -147,8 +147,8 @@ An account has one invitation, good for `INVITATION_DAYS` (7) days or until the 
 An invitation is on no feed; the console logs who invited which account, and never the code.
 
 `GET /api/v1/setup/<code>` is read without a sign-in, by whoever holds the code, typed in any case and with or without its hyphen.
-It answers `{ "account": { "handle", "name", "title", "login", "host", "avatarParts" }, "workspace": { "name", "handle", "domain", "services" }, "console": { "url" }, "expiresAt" }`:
-which account the setup is for, the login it signs in with and the provider it signs in through, the names and the services of its workspace ([ADR-0089](../../adr/agent-accounts.md)), and the console to come back to.
+It answers `{ "account": { "handle", "name", "title", "login", "host", "avatarParts" }, "workspace": { "name", "handle", "domain", "services" }, "driver", "console": { "url" }, "expiresAt" }`:
+which account the setup is for, the login it signs in with and the provider it signs in through, the names and the services of its workspace ([ADR-0089](../../adr/agent-accounts.md)), the driver the account's settings name, `null` where they name none, so that the machine is looked at for that product ([ADR-0385](../../adr/agent-settings.md)), and the console to come back to.
 Nothing secret is among them, nothing by which the account or anyone is entered, and nobody else of the workspace.
 A code that opens nothing is `setup.not_found` (404), one answer whatever the reason: no invitation was made with it, its day has passed, it was taken away or made again, the account's command has signed in, or the account is out.
 It is answered with `cache-control: no-store`.

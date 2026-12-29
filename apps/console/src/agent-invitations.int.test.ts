@@ -157,6 +157,8 @@ describe("the invitation that leads a machine to an agent account (ADR-0088)", (
         host: "gh",
         avatarParts: expect.any(Object),
       },
+      // None is kept yet: the setup says the product it finds.
+      driver: null,
       workspace: {
         name: "Acme",
         handle: "acme",
@@ -177,6 +179,14 @@ describe("the invitation that leads a machine to an agent account (ADR-0088)", (
     // As a person types one: any case, with or without the hyphen.
     expect((await setup(code.toLowerCase().replace("-", ""))).status).toBe(200);
     expect((await setup(code, { cookie: bob })).status).toBe(200);
+    // The product a supervisor said beforehand is what the setup looks for on the machine.
+    for (const driver of ["codex", null]) {
+      const said = await send(bob, "PATCH", "/api/v1/agents/mira/settings", {
+        settings: { driver },
+      });
+      expect(said.status).toBe(200);
+      expect(restAgentSetupSchema.parse(await (await setup(code)).json()).driver).toBe(driver);
+    }
 
     // A code nobody made, or no code at all, opens nothing, and says the same.
     for (const wrong of [

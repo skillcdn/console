@@ -28,6 +28,7 @@ import {
   makeInvitation,
   revokeInvitation,
 } from "../db/queries/agent-invitations.js";
+import { settingsOf } from "../db/queries/agent-settings.js";
 import { readWorkspaceSettings, type WorkspaceRecord } from "../db/queries/workspaces.js";
 import type { Logger } from "../logger.js";
 import type { Clock } from "../ports/clock.js";
@@ -142,7 +143,8 @@ export function registerAgentInvitationsRest(
   });
 
   // What a code opens, for whoever holds it, signed in or not: which account the setup is for,
-  // the login it signs in with, and the services of its workspace. Nothing secret, and nothing
+  // the login it signs in with, the product its settings name, and the services of its
+  // workspace. Nothing secret, and nothing
   // by which the account is entered.
   app.get(`${REST_ROUTES.setup}/:code`, async (c) => {
     c.header("cache-control", "no-store");
@@ -157,6 +159,7 @@ export function registerAgentInvitationsRest(
     }
     const settings = await readWorkspaceSettings(database, found.id);
     const { account } = invited;
+    const runsBy = await settingsOf(database, account.id);
     const body: RestAgentSetup = {
       account: {
         handle: invited.account.handle,
@@ -172,6 +175,7 @@ export function registerAgentInvitationsRest(
         domain: settings.domain,
         services: { ...settings.services },
       },
+      driver: runsBy.settings.driver ?? null,
       console: { url: origin },
       expiresAt: invited.expiresAt.toISOString(),
     };

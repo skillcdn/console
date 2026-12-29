@@ -8709,7 +8709,7 @@ const agentSettings = async (args: readonly string[], io: CliIo): Promise<number
   const whole = new Set<string>();
   for (const one of said) {
     const key = one.path.split(".")[0] ?? one.path;
-    const over = kept.notRead.filter((name) => name === key || name.startsWith(`${key}.`));
+    const over = unreadUnder(kept, key);
     if (one.path === key) {
       whole.add(key);
     } else if (over.length > 0 && !whole.has(key)) {
@@ -9182,39 +9182,87 @@ interface Settled {
   readonly desk: string;
 }
 
+/** What of one key of the settings is there and was not read: a change of the key as it was read would write over it. */
+function unreadUnder(kept: { readonly notRead: readonly string[] }, key: string): string[] {
+  return kept.notRead.filter((name) => name === key || name.startsWith(`${key}.`));
+}
+
 /**
  * What a setup found on a machine is said where the account's settings are kept (ADR-0385): at
- * the console, by the account's own command, each word only where the console holds none of
- * its own, so that what a supervisor or another machine's setup said stays. They are the
- * driver of the product found, and under a service that keeps the runner in no login
- * (ADR-0189) the secret the product is signed in with, where the way is known for the driver.
- * Answers the driver the settings then name, which may be another than the one found.
+ * the console, by the account's own command. They are the driver of the product found, and
+ * under a service that keeps the runner in no login (ADR-0189) the secret the product is signed
+ * in with, where the way is known for the driver. What was `found` is said only where the
+ * console holds no word of its own; a driver whoever runs the setup `named` is their wish for
+ * the account, and is put in place of another, said with what that means elsewhere. A desk that
+ * was there before the console took its file (`before`) says its own driver there itself, and
+ * what was found beside it is not said over it; nor is it said over a word that is there and
+ * does not read, which a later version wrote. Answers the driver the settings then name.
  */
 async function settleSettings(
   io: CliIo,
   client: ConsoleClient,
-  found: { readonly driver: string | undefined; readonly withoutLogin: boolean },
+  found: {
+    readonly driver: string | undefined;
+    readonly named: boolean;
+    readonly withoutLogin: boolean;
+    /** Whether the desk is written now; one that was there may have a file to hand over still. */
+    readonly fresh: boolean;
+  },
 ): Promise<string | undefined> {
   const kept = await client.agentSettings("me");
-  const driver = kept.settings.driver ?? found.driver;
-  const known = found.withoutLogin
-    ? SIGN_IN_WITHOUT_LOGIN[driver ?? DEFAULT_RUNNER_CONFIG.driver]
-    : undefined;
+  const before = kept.settings.driver;
+  const unread = !found.named && unreadUnder(kept, "driver").length > 0;
+  const says =
+    found.driver !== undefined &&
+    found.driver !== before &&
+    (found.named || (before === undefined && !unread && (found.fresh || kept.moved)));
+  const driver = says ? found.driver : before;
+  const known =
+    found.withoutLogin && found.fresh && !unread
+      ? SIGN_IN_WITHOUT_LOGIN[driver ?? DEFAULT_RUNNER_CONFIG.driver]
+      : undefined;
   const change: Record<string, unknown> = {};
   const said: string[] = [];
-  if (found.driver !== undefined && kept.settings.driver === undefined) {
+  if (says) {
     change.driver = found.driver;
-    said.push(`driver: ${found.driver}`);
+    if (before === undefined) {
+      said.push(`driver: ${found.driver}`);
+    }
   }
-  if (known !== undefined && kept.settings.secrets?.env?.[known.variable] === undefined) {
+  if (
+    known !== undefined &&
+    kept.settings.secrets?.env?.[known.variable] === undefined &&
+    unreadUnder(kept, "secrets").length === 0
+  ) {
     change.secrets = {
       ...kept.settings.secrets,
       env: { ...kept.settings.secrets?.env, [known.variable]: known.secret },
     };
     said.push(`secrets.env.${known.variable}: ${known.secret}`);
   }
+  if (Object.keys(change).length > 0) {
+    try {
+      await client.setAgentSettings("me", { settings: change, revision: kept.revision });
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw failed(
+          `The account's settings at the console did not take ${Object.keys(change).join(" and ")} from this setup (${error.code}): ${error.message} They are as they were${before === undefined ? "" : `, with the driver ${before}`}, and nothing more was set up here.`,
+        );
+      }
+      throw error;
+    }
+  }
+  if (unread) {
+    io.stdout(
+      `The account's settings name the driver in a word this command does not read, and nothing found here was said over it. Before its runner starts here, ${newerWords(io)}name another with --driver.\n`,
+    );
+  }
+  if (says && before !== undefined) {
+    io.stdout(
+      `The account's driver at the console is changed from ${before} to ${found.driver}, as --driver says: a runner of the account on another machine takes it as well.\n`,
+    );
+  }
   if (said.length > 0) {
-    await client.setAgentSettings("me", { settings: change, revision: kept.revision });
     io.stdout(
       `The account's settings at the console say what was found here, where they said nothing: ${said.join(", ")}. They are read and changed with console agent settings.\n`,
     );
@@ -9349,17 +9397,27 @@ async function settleDesk(
   workspace: Me["workspace"],
   url: string,
   values: Values,
-  /** What a look at the machine found, for a setup that looked: the driver and the browser a new desk names. */
-  look?: Pick<MachineLook, "driver" | "browser"> | undefined,
+  /** What a look at the machine found, for a setup that looked: the driver, whether whoever runs the setup named it, and the browser a new desk names. */
+  look?: (Pick<MachineLook, "driver" | "browser"> & { readonly named: boolean }) | undefined,
   /** Whether the service keeps the runner in no login (ADR-0189): a new desk then names the secret its product is signed in with. */
   withoutLogin = false,
 ): Promise<string> {
   const desk = await deskOf(machine, values);
   const handle = person.handle ?? "";
+  const settle = async (fresh: boolean): Promise<string | undefined> =>
+    look === undefined
+      ? undefined
+      : await settleSettings(io, client, {
+          driver: look.driver,
+          named: look.named,
+          withoutLogin,
+          fresh,
+        });
   if (
     (await machine.exists(machine.path(desk, "runner.json"))) ||
     (await machine.exists(machine.path(desk, "AGENTS.md")))
   ) {
+    await settle(false);
     io.stdout(`The desk at ${desk} is there already, and is left as it is.\n`);
     await settleDeskGit(
       io,
@@ -9382,6 +9440,7 @@ async function settleDesk(
         `${desk} holds something that is no desk, and a desk is cloned into an empty place. Name another with --desk <dir>.`,
       );
     }
+    await settle(false);
     const token = (await client.secret(DESK_TOKEN)).value;
     const origin = gitOriginOf(remote);
     const cloned = await machine.run("git", ["clone", "--quiet", remote, desk], {
@@ -9397,14 +9456,11 @@ async function settleDesk(
     return desk;
   }
   // What was found is said at the console, where the account's settings are (ADR-0385), and the
-  // desk is written for the driver they then name: one a supervisor named before stands. A
-  // driver whose product works on its provider's machines is written the desk away: what holds
-  // on a machine that may be a new one, and the hook a session there reports its turns by.
-  const driver =
-    look === undefined
-      ? undefined
-      : await settleSettings(io, client, { driver: look.driver, withoutLogin });
-  const place = placeOf(driver);
+  // desk is written for the driver they then name: one a supervisor named before stands, unless
+  // whoever runs the setup named another. A driver whose product works on its provider's
+  // machines is written the desk away: what holds on a machine that may be a new one, and the
+  // hook a session there reports its turns by.
+  const place = placeOf(await settle(true));
   const written: string[] = [];
   /** What a settings file that is there already is to be given, where it is without the desk's hook. */
   let missing: string | undefined;
@@ -9978,6 +10034,11 @@ const agentRefresh = async (values: Values, io: CliIo): Promise<number> => {
   if (machine === undefined) {
     throw failed("A machine cannot be set up from here.");
   }
+  if (text(values, "driver") !== undefined) {
+    throw misuse(
+      "A refresh changes no product: which one the account runs in is its setting, changed with console agent settings --set driver=<name>.",
+    );
+  }
   const named = serviceNamed(values, machine);
   const session = await open(io, values);
   const me = await session.client.me();
@@ -10079,13 +10140,19 @@ const agentSetup = async (args: readonly string[], io: CliIo): Promise<number> =
   );
   // The machine first (ADR-0140): everything that is missing is said at once, before anyone is
   // asked to sign in, and nothing is set up on a machine the runner could not work on.
-  const driver = text(values, "driver");
-  if (
-    driver !== undefined &&
-    ownRunnerModules({ user: machine.user }).drivers.get(driver) === undefined
-  ) {
+  // The product is the one whoever runs this names, or the one the account's settings name
+  // (ADR-0385), and the first that answers where neither does.
+  const drivers = ownRunnerModules({ user: machine.user }).drivers;
+  const driverNamed = text(values, "driver");
+  if (driverNamed !== undefined && drivers.get(driverNamed) === undefined) {
     throw misuse(
-      `Not a driver this command has: ${driver}. It has: ${ownRunnerModules({ user: machine.user }).drivers.names().join(", ")}.`,
+      `Not a driver this command has: ${driverNamed}. It has: ${drivers.names().join(", ")}.`,
+    );
+  }
+  const driver = driverNamed ?? setup.driver ?? undefined;
+  if (driver !== undefined && drivers.get(driver) === undefined) {
+    throw failed(
+      `The account's settings name the driver ${driver}, which this command does not have. It has: ${drivers.names().join(", ")}. Nothing was set up. Install the console's version of the command (${updateWords(io, io.consoleVersion?.())}) and run the line again, or name another with --driver, which changes the account's setting.`,
     );
   }
   const service = serviceNamed(values, machine);
@@ -10102,6 +10169,7 @@ const agentSetup = async (args: readonly string[], io: CliIo): Promise<number> =
   }
   const look = await lookAtMachine(machine, {
     driver,
+    kept: driverNamed === undefined && driver !== undefined,
     browser: on(values, "no-browser") ? "none" : (browser ?? "headless"),
   });
   if (look.missing.length > 0) {
@@ -10126,7 +10194,7 @@ const agentSetup = async (args: readonly string[], io: CliIo): Promise<number> =
     me.workspace,
     url,
     values,
-    look,
+    { ...look, named: driverNamed !== undefined },
     service?.withoutLogin === true,
   );
   if (on(values, "no-service")) {

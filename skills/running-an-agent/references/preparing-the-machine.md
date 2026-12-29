@@ -33,7 +33,8 @@ The line says to install what is missing without asking, Node.js 24 or newer and
    Install each, without asking, and run the line again.
    Such a browser needs no screen, no extension and no sign-in of its own.
    `--browser chrome` is for Claude Code's own browser tool instead, in a Chrome with a window: the Claude in Chrome extension is then installed in that browser too, signed in as the agent's subscription account.
-   `--no-browser` is for an agent that signs in at no page, whose desk then names `"none"`, and `--driver` names the product where both are there.
+   `--no-browser` is for an agent that signs in at no page, whose desk then names `"none"`, and `--driver` names the product, for the account and not for this machine alone: where the console keeps another, that is changed, and a runner of the account elsewhere takes it too.
+   With none named, the setup looks for the product the account's settings name, and where that is not here it stops, with both ways on: install it, or name another.
 2. **Asks to be signed in as the account.**
    It opens the console in the machine's browser and waits; where it cannot, on a machine without a screen or a Mac where the account is not logged in at the screen, it says to open the address, in any browser signed in as the account.
    Say to the person at the machine which login to sign in as and the code the page must show: they sign in themselves, and say that it is them.

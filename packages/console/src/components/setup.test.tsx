@@ -163,6 +163,7 @@ describe("an agent account's page (ADR-0085, ADR-0086)", () => {
         host: "gh" as const,
         avatarParts: null,
       },
+      driver: null,
       workspace: {
         name: "Acme",
         handle: "acme",

@@ -22,6 +22,7 @@ const SETUP: RestAgentSetup = {
     host: "google",
     avatarParts: null,
   },
+  driver: null,
   workspace: {
     name: "Acme",
     handle: "acme",

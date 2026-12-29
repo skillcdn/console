@@ -241,7 +241,8 @@ describe("configuring, as the person", () => {
       setup: unknown;
       guide: { sections: { key: string }[] };
     };
-    expect(said.setup).toEqual(setup);
+    // A console that names no driver of the account's is read as one that keeps none.
+    expect(said.setup).toEqual({ ...setup, driver: null });
     expect(said.guide.sections.map((section) => section.key)).toEqual([
       "line",
       "before",
@@ -309,6 +310,7 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       avatarParts: null,
     },
     workspace: { name: "Acme", handle: "acme", domain: null, services: SERVICES },
+    driver: null,
     console: { url: ORIGIN },
     expiresAt: "2026-10-16T10:00:00.000Z",
   };
@@ -782,8 +784,9 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       expect(place).not.toContain(".claude/settings.json");
       expect(codex.files.has("/Users/mira/desk/.claude/settings.json")).toBe(false);
       // The desk is written for the driver the account's settings name, where a supervisor said
-      // one before: this machine has another product, and its browser is not the agent's.
+      // one before: no browser of this machine is the agent's.
       const before = consoleOf({
+        "GET /api/v1/setup/ABCD-EFGH": { body: { ...SETUP, driver: "claude-cloud" } },
         "GET /api/v1/agents/me/settings": {
           body: { ...NO_SETTINGS, settings: { driver: "claude-cloud" }, revision: 1 },
         },
@@ -841,6 +844,162 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       }
     });
 
+    describe("where the console keeps the account's product already (ADR-0385)", () => {
+      /** A console that keeps `driver` for the account, as the invitation and the settings say it. */
+      const keeping = (driver: string, over: Record<string, Answer> = {}) =>
+        consoleOf({
+          "GET /api/v1/setup/ABCD-EFGH": { body: { ...SETUP, driver } },
+          "GET /api/v1/agents/me/settings": {
+            body: { ...NO_SETTINGS, settings: { driver }, revision: 4, moved: true },
+          },
+          ...over,
+        });
+      /** A machine with Codex on it, and with Claude Code only where a test says so. */
+      const machineOf = (over: Parameters<typeof fakeMachine>[0] = {}, claude = false) =>
+        fakeMachine({
+          ...over,
+          ran: (command) =>
+            command === "codex"
+              ? { code: 0, out: "codex-cli 0.130.0\n", err: "" }
+              : command === "claude" && !claude
+                ? { code: 127, out: "", err: "not found" }
+                : undefined,
+        });
+
+      it("changes it to the one named by hand, and says from which, to which and where else", async () => {
+        // On a new desk, and on one that is there: the wish is of the account, not of the desk.
+        const desks: readonly Readonly<Record<string, string>>[] = [
+          {},
+          { "/Users/mira/desk/runner.json": '{ "autosave": true }' },
+        ];
+        for (const files of desks) {
+          const told = keeping("claude");
+          const here = machineOf({ files });
+          const set = await told.cli([...LINE, "--driver", "codex"], {
+            machine: here.machine,
+            store: memoryStore().store,
+          });
+          expect(settingsSaid(told.calls)).toEqual([
+            { settings: { driver: "codex" }, revision: 4 },
+          ]);
+          expect(set.out()).toContain(
+            "The account's driver at the console is changed from claude to codex, as --driver says: a runner of the account on another machine takes it as well.\n",
+          );
+        }
+        // Named as it stands, there is nothing to change and nothing to say.
+        const same = keeping("codex");
+        const quiet = await same.cli([...LINE, "--driver", "codex"], {
+          machine: machineOf().machine,
+          store: memoryStore().store,
+        });
+        expect(settingsSaid(same.calls)).toEqual([]);
+        expect(quiet.out()).not.toContain("driver at the console is changed");
+      });
+
+      it("looks for the one the console keeps, and stops where it is not on the machine before anything is written, with the two ways on", async () => {
+        const told = keeping("claude");
+        const here = machineOf();
+        const stopped = await told.cli(LINE, {
+          machine: here.machine,
+          store: memoryStore().store,
+          exit: EXIT.failed,
+        });
+        expect(stopped.err()).toContain(
+          "Claude Code: its command claude does not answer where this command looks for programs, and the account's settings name its driver, claude. Install it (npm install -g @anthropic-ai/claude-code) and sign it in with the agent's own subscription. Or have the account run in another product, on every machine it is on: --driver codex, which is Codex and is here.",
+        );
+        // Nobody was asked to sign in, and nothing stands on the machine or at the console.
+        expect(told.calls.map((call) => call.key)).toEqual(["GET /api/v1/setup/ABCD-EFGH"]);
+        expect([...here.files.keys()].filter((path) => path.startsWith("/Users/"))).toEqual([]);
+        // The one it keeps is there beside another that would be found first: it is the one taken.
+        const both = machineOf({}, true);
+        const kept = keeping("codex");
+        const set = await kept.cli(LINE, { machine: both.machine, store: memoryStore().store });
+        expect(set.out()).toContain("The machine has what the setup needs: git, Codex");
+        expect(settingsSaid(kept.calls)).toEqual([]);
+        // One this command does not have is said, with the version that may.
+        const later = await keeping("lathe").cli(LINE, {
+          machine: machineOf().machine,
+          store: memoryStore().store,
+          exit: EXIT.failed,
+        });
+        expect(later.err()).toContain(
+          "The account's settings name the driver lathe, which this command does not have.",
+        );
+        expect(later.err()).toContain("npm install -g @skillcdn/console@");
+      });
+
+      it("says what the console said where it does not take the one named, and writes nothing", async () => {
+        const told = keeping("claude", {
+          "PATCH /api/v1/agents/me/settings": refusalOf(
+            403,
+            "agent.setting_supervised",
+            "That is for a supervisor of the account to say.",
+          ),
+        });
+        const here = machineOf();
+        const refused = await told.cli([...LINE, "--driver", "codex"], {
+          machine: here.machine,
+          store: memoryStore().store,
+          exit: EXIT.failed,
+        });
+        expect(refused.err()).toContain(
+          "The account's settings at the console did not take driver from this setup (agent.setting_supervised): That is for a supervisor of the account to say. They are as they were, with the driver claude, and nothing more was set up here.",
+        );
+        expect([...here.files.keys()].filter((path) => path.includes("/desk/"))).toEqual([]);
+      });
+
+      it("leaves the word to a desk that was there before the console took its file", async () => {
+        // What was found first on the machine is not what such a desk ran in: its file says that.
+        const files = { "/Users/mira/desk/runner.json": '{ "driver": "codex" }' };
+        const before = consoleOf();
+        await before.cli(LINE, {
+          machine: machineOf({ files }, true).machine,
+          store: memoryStore().store,
+        });
+        expect(settingsSaid(before.calls)).toEqual([]);
+        // Once it took it and holds no word, what was found is said as for a new desk.
+        const after = consoleOf({
+          "GET /api/v1/agents/me/settings": { body: { ...NO_SETTINGS, moved: true } },
+        });
+        await after.cli(LINE, {
+          machine: machineOf({ files: { "/Users/mira/desk/runner.json": "{}" } }).machine,
+          store: memoryStore().store,
+        });
+        expect(settingsSaid(after.calls)).toEqual([{ settings: { driver: "codex" }, revision: 0 }]);
+      });
+
+      it("says what it found over no driver a later version wrote, and the one named by hand all the same", async () => {
+        // The word is there and does not read: the settings are not empty of a driver.
+        const later = {
+          "GET /api/v1/agents/me/settings": {
+            body: {
+              ...NO_SETTINGS,
+              settings: { driver: { name: "lathe" } },
+              revision: 7,
+              moved: true,
+            },
+          },
+        };
+        const told = consoleOf(later);
+        const run = await told.cli(LINE, {
+          machine: machineOf().machine,
+          store: memoryStore().store,
+        });
+        expect(settingsSaid(told.calls)).toEqual([]);
+        expect(run.out()).toContain(
+          "The account's settings name the driver in a word this command does not read, and nothing found here was said over it. Before its runner starts here, ",
+        );
+        expect(run.out()).toContain("name another with --driver.\n");
+        const named = consoleOf(later);
+        const set = await named.cli([...LINE, "--driver", "codex"], {
+          machine: machineOf().machine,
+          store: memoryStore().store,
+        });
+        expect(settingsSaid(named.calls)).toEqual([{ settings: { driver: "codex" }, revision: 7 }]);
+        expect(set.out()).not.toContain("does not read");
+      });
+    });
+
     it("is the product that is named, which the new desk names with the browser its driver takes (ADR-0307)", async () => {
       // The product named is the one looked for, and the one a new desk names.
       const other = fakeMachine({
@@ -869,23 +1028,6 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       expect(named.out()).toContain(
         "The account's settings at the console say what was found here, where they said nothing: driver: codex. They are read and changed with console agent settings.",
       );
-      // A console that names a driver already keeps its word: a supervisor's, or another
-      // machine's setup. Nothing is sent, and nothing is said.
-      const kept = consoleOf({
-        "GET /api/v1/agents/me/settings": {
-          body: { ...NO_SETTINGS, settings: { driver: "claude" }, revision: 4 },
-        },
-      });
-      const second = fakeMachine({
-        ran: (command) =>
-          command === "codex" ? { code: 0, out: "codex-cli 0.130.0\n", err: "" } : undefined,
-      });
-      const quiet = await kept.cli([...LINE, "--driver", "codex"], {
-        machine: second.machine,
-        store: memoryStore().store,
-      });
-      expect(settingsSaid(kept.calls)).toEqual([]);
-      expect(quiet.out()).not.toContain("The account's settings at the console say");
       // The product has no browser tool of its own: a desk asked for one names none, since one
       // that said nothing would mean the browser with no window, and that is said.
       const tooled = fakeMachine({
@@ -2061,6 +2203,32 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
       expect(settingsSaid(inLogin.calls)).toEqual([
         { settings: { driver: "claude" }, revision: 0 },
       ]);
+    });
+
+    it("leaves the account's own words of its secrets as they are, one it named for the product's sign-in or one that does not read", async () => {
+      // The machine is another one: the account chose the secret's name on its first.
+      const own = { env: { CLAUDE_CODE_OAUTH_TOKEN: "claude.mine", OTHER: "other.one" } };
+      // What does not read stands beside what does: a change is of the whole key.
+      const later = { env: { OTHER: "other.one" }, later: ["a word"] };
+      for (const secrets of [own, later]) {
+        const told = consoleOf({
+          "GET /api/v1/agents/mira": { body: AGENT },
+          "GET /api/v1/agents/me/settings": {
+            body: {
+              ...NO_SETTINGS,
+              settings: { driver: "claude", secrets },
+              revision: 3,
+              moved: true,
+            },
+          },
+        });
+        const run = await told.cli([...LINE, "--service", "launchd-daemon"], {
+          machine: fakeMachine().machine,
+          store: memoryStore().store,
+        });
+        expect(settingsSaid(told.calls)).toEqual([]);
+        expect(run.out()).not.toContain("say what was found here");
+      }
     });
 
     it("says of a product whose way is not known only that its own documentation has one", async () => {
