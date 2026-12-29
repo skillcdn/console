@@ -44,7 +44,10 @@ function keyOf(name: string): string {
 /** One process of the deployment: a pool of the console's own and a service over it. */
 function processOf(
   options: Partial<
-    Pick<PluginSqlOptions, "transactionMs" | "migrationMs" | "idleSessionMs" | "sessionWaitsMs">
+    Pick<
+      PluginSqlOptions,
+      "transactionMs" | "migrationMs" | "statementMs" | "idleSessionMs" | "sessionWaitsMs"
+    >
   > = {},
 ): PluginSqlService {
   const database = createDatabase({ connectionString: url, maxConnections: 2 });
@@ -472,7 +475,56 @@ describe("the connections of a plugin's role across processes", () => {
   });
 });
 
+describe("a transaction of a plugin's", () => {
+  it("has its statements answered for as long as it has left, and its commit behind one of them", async () => {
+    const key = keyOf("left");
+    // The process waits five seconds longer for an answer than a statement may take.
+    const api = processOf({ statementMs: 1_000 });
+    await api.provision(key);
+    await api.query(key, "create table things (id int)", []);
+    const tx = await api.begin(key);
+    await api.query(key, "set local statement_timeout = 0", [], tx);
+    // Sent and not waited for: the commit waits behind it, on a clock that began as it was asked.
+    await Promise.all([
+      api.query(key, "insert into things select 1 from pg_sleep(7)", [], tx),
+      api.commit(key, tx),
+    ]);
+    expect((await api.query(key, "select count(*)::int as n from things", [])).rows).toEqual([
+      { n: 1 },
+    ]);
+  });
+});
+
 describe("a migration of a plugin's", () => {
+  it("may take longer than a statement may, where it says so to the database, and so may its commit", async () => {
+    const key = keyOf("long");
+    const migrate = processOf({ statementMs: 1_000 });
+    await migrate.provision(key);
+    const dir = await mkdtemp(join(tmpdir(), "console-migrations-"));
+    try {
+      // The whole file is one question to the driver, which waits for the end of all it does.
+      await writeFile(
+        join(dir, "0001-long.sql"),
+        "set local statement_timeout = 0;\ncreate table things (id int);\nselect pg_sleep(7);\n",
+      );
+      // What is deferred to the commit is done by the commit.
+      await writeFile(
+        join(dir, "0002-deferred.sql"),
+        `set local statement_timeout = 0;
+create function slowly() returns trigger language plpgsql as $$ begin perform pg_sleep(7); return null; end $$;
+create constraint trigger slowly after insert on things deferrable initially deferred for each row execute function slowly();
+insert into things values (1);
+`,
+      );
+      expect(await migrate.applyMigrations(key, dir)).toBe(2);
+      expect((await migrate.query(key, "select count(*)::int as n from things", [])).rows).toEqual([
+        { n: 1 },
+      ]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("is ended where it runs past the time a step of a plugin's life has, and lets the console's migration lock go", async () => {
     const key = keyOf("mig");
     const migrate = processOf({ migrationMs: 500 });

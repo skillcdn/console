@@ -29,6 +29,7 @@ import {
   answeredWithin,
   type Database,
   drizzleOf,
+  queryTimeoutOf,
   SESSION_OPTIONS,
   sslOf,
   unanswered,
@@ -312,11 +313,24 @@ export function roleRefusal(
   );
 }
 
+/**
+ * What the process waits for an answer to a question that may take all the time left to what it is
+ * asked in, on the clock of `performance.now()`: a plugin's migration, or a transaction of a
+ * plugin's. Either may set its statements any timeout, or none, and is ended at the server once
+ * its time is over; the bound of the pool's statements is not theirs. Questions asked together
+ * wait for each other within the same time, since each may take all that is left.
+ */
+const answeredUntil = (until: number): { readonly query_timeout: number } => ({
+  query_timeout: queryTimeoutOf(Math.max(0, until - performance.now())),
+});
+
 /** A transaction a plugin opened and has not ended. */
 interface OpenTransaction {
   /** The plugin that opened it, and the only one it answers. */
   readonly key: string;
   readonly client: PoolClient;
+  /** When its time is over, on the clock of `performance.now()`. */
+  readonly until: number;
   timer: NodeJS.Timeout | undefined;
   /** How many of its statements are with the database now, the one that ends it among them. */
   running: number;
@@ -741,18 +755,20 @@ export class PluginSqlService {
    * or not: the server then takes a text that holds several for none of them, and refuses it
    * before any ran. Sent as plain text, a text with no parameters ran every statement in it,
    * a `begin` that left the pool's connection inside a transaction among them, and answered a
-   * list no caller could read.
+   * list no caller could read. One of a transaction may take until that one is over.
    */
   private one(
     client: PoolClient,
     text: string,
     params: readonly unknown[],
+    until?: number,
   ): Promise<{ rows: unknown[]; rowCount: number | null }> {
     // The driver reads `queryMode`; its types do not name it yet.
     const statement: QueryConfig & { readonly queryMode: "extended" } = {
       text,
       values: [...params],
       queryMode: "extended",
+      ...(until === undefined ? {} : answeredUntil(until)),
     };
     return client.query(statement);
   }
@@ -774,7 +790,7 @@ export class PluginSqlService {
       const open = this.opened(key, tx);
       open.running += 1;
       try {
-        return this.bounded(await this.one(open.client, text, params));
+        return this.bounded(await this.one(open.client, text, params, open.until));
       } catch (error) {
         throw this.cutShort(open) ?? (error instanceof PluginRefusal ? error : this.refusal(error));
       } finally {
@@ -887,9 +903,11 @@ export class PluginSqlService {
     }
     this.counter += 1;
     const id = `${key}:${this.counter}`;
+    const transactionMs = this.options.transactionMs ?? TRANSACTION_TTL_MS;
     const open: OpenTransaction = {
       key,
       client,
+      until: performance.now() + transactionMs,
       timer: undefined,
       running: 0,
       closing: false,
@@ -897,7 +915,7 @@ export class PluginSqlService {
     };
     open.timer = setTimeout(() => {
       void this.expire(id, "time").catch(() => undefined);
-    }, this.options.transactionMs ?? TRANSACTION_TTL_MS);
+    }, transactionMs);
     open.timer.unref();
     this.transactions.set(id, open);
     return id;
@@ -916,7 +934,7 @@ export class PluginSqlService {
     open.running += 1;
     let failed: { readonly error: unknown } | undefined;
     try {
-      await open.client.query(statement);
+      await open.client.query({ text: statement, ...answeredUntil(open.until) });
     } catch (error) {
       failed = { error };
     } finally {
@@ -1140,19 +1158,22 @@ export class PluginSqlService {
         // the lock every migration of the console's waits for: one that runs past the time a
         // step of a plugin's life has is ended at the server, and the lock goes on to the next.
         let late = false;
+        const migrationMs = this.options.migrationMs ?? PLUGIN_LIFECYCLE_MS;
+        const until = performance.now() + migrationMs;
         const timer = setTimeout(() => {
           late = true;
           void this.endSession(key, client, "a migration");
-        }, this.options.migrationMs ?? PLUGIN_LIFECYCLE_MS);
+        }, migrationMs);
         timer.unref();
         this.migrating.set(client, key);
         try {
           refuseIfOver(name);
           await client.query("begin");
-          await client.query(text);
+          await client.query({ text, ...answeredUntil(until) });
           await client.query("insert into _migrations (name) values ($1)", [name]);
           refuseIfOver(name);
-          await client.query("commit");
+          // What the migration deferred is done by its commit, under the timeout it set.
+          await client.query({ text: "commit", ...answeredUntil(until) });
         } catch (error) {
           await client.query("rollback").catch(() => undefined);
           refuseIfOver(name);

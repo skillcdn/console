@@ -111,6 +111,12 @@ class AnsweredClient extends Client {
  * it, and what waits for its answer would wait for as long as the system takes to give it up, a
  * quarter of an hour and more. A session without a bound on its statements has none here
  * either: the migrations', which run as long as they run (`migrate.ts`, `indexes.ts`).
+ *
+ * The driver counts from the asking, not from the start: a question asked of a connection that
+ * is still at another has that one's time in its own. The console asks one after another within a
+ * transaction, and what it asks together it asks of a pool, a connection each. A question that
+ * is allowed more than its pool's statements, a plugin's migration or one in a plugin's
+ * transaction, takes a `query_timeout` of its own along ({@link queryTimeoutOf}).
  */
 export function answeredWithin(statementMs: number): {
   readonly Client: typeof Client;
@@ -120,9 +126,12 @@ export function answeredWithin(statementMs: number): {
   return {
     Client: AnsweredClient,
     statement_timeout: statementMs,
-    ...(statementMs > 0 ? { query_timeout: statementMs + ANSWER_GRACE_MS } : {}),
+    ...(statementMs > 0 ? { query_timeout: queryTimeoutOf(statementMs) } : {}),
   };
 }
+
+/** How long the process waits for the answer to a question that is allowed `ms`, as the driver's `query_timeout`. */
+export const queryTimeoutOf = (ms: number): number => ms + ANSWER_GRACE_MS;
 
 /**
  * For this directory only: the pool every handle of it is made over, the board's and the control
