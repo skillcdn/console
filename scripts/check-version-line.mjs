@@ -494,7 +494,10 @@ const REQUIRED = / \(required\)$/;
 const BOUND = /^(.+) (at least|at most|above) (-?\d+(?:\.\d+)?)( [a-z]+)?$/;
 const MATCHES = /^(.+?) matches (.+)$/;
 const WORD = /^(\S+(?: \S+)*?) = /;
-const KIND = /^(.+) is (a text|a number|a whole number|true or false|a list|an object|a map)$/;
+const KIND =
+  /^(.+) is (a text|a number|a whole number|true or false|a list|an object|a map)$/;
+/** What stands where a name is left out. */
+const LEFT_OUT = /^(\S+(?: \S+)*?) left out = /;
 /** A line about what the console says to a plugin, whose author reads it by what it was: there one kind or one word more is a change, as one less is for whoever writes to the console. */
 const SAID_TO_A_PLUGIN = /^(?:bridge to frame |definePlugin \S+\((?:request|event)\)\.)/;
 /** The kinds of value a bound speaks of, by what it counts. */
@@ -587,8 +590,9 @@ export function widened(line, now) {
 /**
  * Whether a line that is new in a record takes something away by being there: a key or a
  * variable that must be there now where whoever wrote before could not know it, or a kind, a
- * bound, a pattern or a closed list on a name that had none. What a value of one more kind is
- * held to asks nothing of whoever wrote one of another.
+ * bound, a pattern or a closed list on a name that had none; or gives whoever left a name out
+ * what they had nothing of. What a value of one more kind is held to asks nothing of whoever
+ * wrote one of another.
  */
 export function narrows(line, kept) {
   if (REQUIRED.test(line)) {
@@ -605,10 +609,15 @@ export function narrows(line, kept) {
     const parent = `${name.slice(0, -path.length)}${path.slice(0, path.lastIndexOf("."))}`;
     return stands(parent, kept) && !takesAnew(parent, ["an object", "a map"], kept);
   }
+  const left = LEFT_OUT.exec(line)?.[1];
+  if (left !== undefined) {
+    // One that stood for something else is gone from the record, which is said of that line.
+    return kept.has(left) && ![...kept].some((one) => LEFT_OUT.exec(one)?.[1] === left);
+  }
   const kind = KIND.exec(line);
   const bound = BOUND.exec(line);
   const name = (kind ?? bound ?? MATCHES.exec(line) ?? WORD.exec(line))?.[1];
-  if (name === undefined || name.endsWith(" left out") || !stands(name, kept)) {
+  if (name === undefined || !stands(name, kept)) {
     return false;
   }
   if (kind !== null || (bound === null && !MATCHES.test(line))) {
@@ -704,8 +713,9 @@ export function goesWith(lines, named) {
  * goes with (`takenProblems` holds that one to its mark): a mark alone lets nothing go, since it
  * is pending for whatever else is changed meanwhile. Whether the changeset speaks of the line is
  * not read here, and a person reads that. `records` holds the names of each record as it stands,
- * by its path; `noted` the lines said to take all they took, `taken` those that go. Before the
- * first version of the promise there is no release to hold anything to.
+ * by its path; `noted` the lines said to take all they took, or to write down for the first time
+ * what stood where a name was left out; `taken` those that go. Before the first version of the
+ * promise there is no release to hold anything to.
  */
 export function surfaceProblems({ baseline, records, version, noted = {}, taken = {} }) {
   const from = baseline?.from ?? TOGETHER_FROM;
@@ -731,7 +741,7 @@ export function surfaceProblems({ baseline, records, version, noted = {}, taken 
   const how = `What a release keeps is taken away, named anew or narrowed at a line's first release under \`Breaking:\`, announced a line ahead with \`Deprecated:\`, or at once under \`Security:\` or \`Forced:\` where it could not wait (${PROMISE}). Each line that goes so is named in ${TAKEN}, under the file name of the pending changeset that says why. \`pnpm surface:write\` writes a record again and does not make this pass`;
   const problems = [];
   const named = namedIn(taken);
-  const { changes, wider } = changesSince({ baseline, records, noted });
+  const { changes, wider, same } = changesSince({ baseline, records, noted });
   for (const { path, gone, asked } of changes) {
     const lost = gone.filter((line) => !named.has(line));
     if (lost.length > 0) {
@@ -742,13 +752,13 @@ export function surfaceProblems({ baseline, records, version, noted = {}, taken 
     const more = asked.filter((line) => !named.has(line));
     if (more.length > 0) {
       problems.push(
-        `${path} asks for more than ${version} did, and who has what that release took would be refused:${listed(more)}\n  ${how}. Let the new one be left out, with what stood before as its default; what the console says to a plugin in a new form is said under a name of its own`,
+        `${path} asks for more than ${version} did, and who has what that release took would be refused:${listed(more)}\n  ${how}. Let the new one be left out, with what stood before as its default; what the console says to a plugin in a new form is said under a name of its own. A line \`left out =\` that only writes down what stood there in ${version} is said so in ${WIDENED}, with one sentence of why`,
       );
     }
   }
-  for (const line of Object.keys(noted).filter((one) => !wider.has(one))) {
+  for (const line of Object.keys(noted).filter((one) => !wider.has(one) && !same.has(one))) {
     problems.push(
-      `${WIDENED} names \`${line}\`, and no such line of ${version} is gone from its record: take the entry out`,
+      `${WIDENED} names \`${line}\`, and no such line of ${version} is gone from its record, nor does a new one say what stands where a name is left out: take the entry out`,
     );
   }
   const goes = new Set(changes.flatMap(({ gone, asked }) => [...gone, ...asked]));
@@ -765,10 +775,11 @@ export function surfaceProblems({ baseline, records, version, noted = {}, taken 
 /**
  * How the records differ from the baseline where it matters: of each, the lines gone and the new
  * ones that ask for more; and of them all, the lines that something wider stands for, by what
- * they say or by `noted`.
+ * they say or by `noted`, and the new ones that `noted` says to write down what stood before.
  */
 function changesSince({ baseline, records, noted }) {
   const wider = new Set();
+  const same = new Set();
   const changes = [];
   for (const [path, lines] of Object.entries(baseline.records ?? {})) {
     const now = new Set(records.get(path) ?? []);
@@ -778,10 +789,14 @@ function changesSince({ baseline, records, noted }) {
       if (Object.hasOwn(noted, line) || widened(line, now)) wider.add(line);
       else gone.push(line);
     }
-    const asked = [...now].filter((line) => !kept.has(line) && narrows(line, kept));
+    const asked = [];
+    for (const line of [...now].filter((one) => !kept.has(one) && narrows(one, kept))) {
+      if (LEFT_OUT.test(line) && Object.hasOwn(noted, line)) same.add(line);
+      else asked.push(line);
+    }
     changes.push({ path, gone, asked });
   }
-  return { changes, wider };
+  return { changes, wider, same };
 }
 
 /** What a check that passes says of the records, as they are: held whole, held in a wider form, or but for what goes, line by line. */

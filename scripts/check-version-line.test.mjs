@@ -1166,7 +1166,46 @@ describe("what was released is the baseline", () => {
     assert.equal(asks("a.json cloud.place at most 10 characters"), false);
     assert.equal(asks('LOG_LEVEL = "debug"'), false);
     assert.equal(asks("a.json product.args at most 50 entries"), false);
-    assert.equal(asks("PORT left out = 80"), false);
+  });
+
+  it("asks what stands where a name is left out that stood for nothing", () => {
+    const kept = new Set([
+      "PORT",
+      "HOST",
+      'HOST left out = "a"',
+      "REGION (required)",
+      "a.json wake",
+      "a.json jobs",
+      "a.json jobs[]",
+    ]);
+    const asks = (line) => narrows(line, kept);
+    // Whoever left it out had nothing of it, and has this now.
+    assert.equal(asks("PORT left out = 80"), true);
+    assert.equal(asks('a.json wake left out = "it matches ^x$"'), true);
+    // One that stood for something is gone from the record itself; nobody left out what had to be there, nor what is new.
+    assert.equal(asks('HOST left out = "b"'), false);
+    assert.equal(asks('REGION left out = "b"'), false);
+    assert.equal(asks('LOG left out = "b"'), false);
+    assert.equal(asks('a.json jobs[].host left out = "b"'), false);
+  });
+
+  it("passes such a line where it is marked, or noted to write down what stood there before, and no other line so noted", () => {
+    const line = "RUN_ENDED_AFTER_HOURS left out = 24";
+    const more = new Map([...kept, [image, [...baseline.records[image], line]]]);
+    assert.match(
+      at(more)[0],
+      /asks for more than 0\.9\.0 did.*\n {4}"RUN_ENDED_AFTER_HOURS left out = 24"\n/,
+    );
+    assert.deepEqual(at(more, "0.9.0", { taken: { "why.md": [line] } }), []);
+    const noted = { [line]: "It was 24 before, which nothing said." };
+    assert.deepEqual(at(more, "0.9.0", { noted }), []);
+    assert.match(at(kept, "0.9.0", { noted })[0], /take the entry out/);
+    const must = "REGION (required)";
+    const asked = new Map([...kept, [image, [...baseline.records[image], must]]]);
+    assert.match(
+      at(asked, "0.9.0", { noted: { [must]: "Everybody sets it." } })[0],
+      /asks for more/,
+    );
   });
 
   it("refuses a variable that must be set now, and a line noted to take all it took passes, once", () => {

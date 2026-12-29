@@ -153,7 +153,7 @@ Two things come sooner than that.
 - **What was released is held to.**
   The step that versions a release writes the records and the two floors as they stand into `scripts/surface-baseline.json`, once a version, and from then on `pnpm check` refuses a line that release was made with and a record no longer holds,
   whoever wrote the record again ([ADR-0342](../adr/repository.md)).
-  The same goes for a new line that asks for more than was asked: a key that must be there now, or a bound where there was none.
+  The same goes for a new line that asks for more than was asked, a key that must be there now or a bound where there was none, and for one that says what stands where something was left out and stood for nothing: whoever left it out has now what they never asked for.
 - **What goes is named, line by line.**
   `scripts/taken-away.json` holds each line that goes under the pending changeset it goes with, which begins `Breaking:`, `Security:` or `Forced:`; the mark alone lets nothing go.
   `pnpm check` refuses a line gone that is not named, one named that is still there, and a changeset named that is not pending or has no such mark; where it passes it prints what goes.
