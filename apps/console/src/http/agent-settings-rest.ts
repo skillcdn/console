@@ -29,6 +29,7 @@ import type { Clock } from "../ports/clock.js";
 import { createAgentGuards } from "./agent-guards.js";
 import { errorBody } from "./app.js";
 import { type Access, type AccessCaller, foreignOrigin } from "./auth.js";
+import { type Problem, problemOf } from "./problem.js";
 import type { AppEnv } from "./request-context.js";
 
 export interface AgentSettingsRestDependencies {
@@ -66,18 +67,8 @@ export function registerAgentSettingsRest(
     maxSize: MAX_BODY_BYTES,
     onError: (c) => c.json(errorBody("request.too_large", "The request body is too large."), 413),
   });
-  const invalid = (c: Context<AppEnv>, message: string): Response =>
-    c.json(errorBody("request.invalid", message), 400);
-  const problemOf = (
-    issues: readonly { readonly path?: PropertyKey[]; readonly message: string }[],
-  ): string => {
-    const issue = issues[0];
-    if (issue === undefined) {
-      return "The request is not readable.";
-    }
-    const path = (issue.path ?? []).map(String).join(".");
-    return path.length === 0 ? issue.message : `${path}: ${issue.message}`;
-  };
+  const invalid = (c: Context<AppEnv>, said: string | Problem): Response =>
+    c.json(errorBody("request.invalid", said), 400);
   const refused = (c: Context<AppEnv>, error: unknown): Response => {
     if (error instanceof SettingsChangedError) {
       return c.json(

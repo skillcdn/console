@@ -107,6 +107,30 @@ describe("an agent account's settings (ADR-0385)", () => {
     expect(restAgentSettingsInputSchema.safeParse({ settings }).success).toBe(false);
   });
 
+  it("are refused for a character that hides in the words of a status by its name and its place, and read with it where they were kept (ADR-0358)", () => {
+    const status = {
+      thinking: { text: "\u2713\uFE0E ready" },
+      limited: { text: "out\u061C", back: "at \u00AD{time}" },
+    };
+    const kept = { driver: "codex", wake: ["slack"], secrets: { env: { A: "a.b" } }, status };
+    const answer = { settings: kept, revision: 3, moved: true, updatedAt: null };
+    expect(restAgentSettingsSchema.parse(answer).settings).toEqual(kept);
+    const said = restAgentSettingsInputSchema.safeParse({ settings: { status } });
+    const problems = JSON.stringify(said.error?.issues);
+    for (const words of [
+      "U+FE0E, at character 1",
+      "U+061C, at character 4",
+      "U+00AD, at character 4",
+    ]) {
+      expect(problems).toContain(`holds a character that does not show, ${words}`);
+    }
+    // The bounds are read of what is kept as well.
+    for (const text of ["", "x".repeat(101), " ready", "one\ntwo"]) {
+      const past = { ...answer, settings: { status: { working: { text } } } };
+      expect(restAgentSettingsSchema.safeParse(past).success, JSON.stringify(text)).toBe(false);
+    }
+  });
+
   it("are changed by keys, null putting one back, and nothing else is taken of a change", () => {
     const input = restAgentSettingsInputSchema.parse({
       settings: { driver: null, gather: { every: 20 } },

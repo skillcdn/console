@@ -441,4 +441,44 @@ describe("an agent account's settings are the console's (ADR-0385)", () => {
     expect(read.settings.driver).toBe("codex");
     expect(Object.keys(read.settings)).not.toContain("later");
   });
+
+  it("reads whole what was kept with a character no text takes any more, and refuses it said anew by its name and its place (ADR-0358)", async () => {
+    // Each was let through before the rule grew stricter, or could have been.
+    const hides = [
+      ...["\u2713\uFE0E", "a\uFE0F", "\u845B\u{E0120}", "a\u180B", " \u00AD", "a\u034F", "a\u061C"],
+      ...["\u1780\u17B4", "\u1780\u17B5", "a\u180E", "a\u206A", "a\u206F", "a\uFFF0", "a\uFFF9"],
+      ...["a\uFFFB", "a\u{1D173}", "a\u{E0061}", "a\u{E0080}"],
+    ];
+    for (const one of hides) {
+      const settings = {
+        driver: "codex",
+        wake: ["slack"],
+        secrets: { env: { GH_TOKEN: "github.token" } },
+        status: {
+          thinking: { text: `Ready ${one}!` },
+          limited: { text: `Out ${one}!`, back: `at ${one}{time}` },
+        },
+      };
+      await drizzleOf(h.database).execute(
+        sql`update agent_settings set settings = ${JSON.stringify(settings)}::jsonb
+            where person_id = (select id from people where handle = 'otis')`,
+      );
+      expect((await kept(alice, "otis")).settings, JSON.stringify(one)).toEqual(settings);
+      const again = await change(alice, "otis", { settings: { status: settings.status } });
+      expect(again.status, JSON.stringify(one)).toBe(400);
+      expect(await again.json()).toMatchObject({
+        error: {
+          message: expect.stringMatching(/^settings\.status\.thinking\.text: holds a character/),
+          character: { line: 1 },
+        },
+      });
+    }
+    // Another key is changed beside it, and the words stay as they were kept.
+    const words = (await kept(alice, "otis")).settings.status;
+    expect((await changed(alice, "otis", { driver: "claude" })).settings).toMatchObject({
+      driver: "claude",
+      wake: ["slack"],
+      status: words,
+    });
+  });
 });

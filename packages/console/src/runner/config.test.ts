@@ -92,7 +92,14 @@ describe("runner.json", () => {
       [{ thinking: { text: " Thinking" } }, "status.thinking.text"],
       [{ working: { text: `one${line}two` } }, "status.working.text: is one line of plain words"],
       [{ working: { text: `at work${control}[2J` } }, "status.working.text"],
-      [{ working: { text: `at work${hidden}` } }, "status.working.text"],
+      [
+        { working: { text: `at work${hidden}` } },
+        "status.working.text: holds a character that does not show, U+202E, at character 8",
+      ],
+      [
+        { limited: { back: `${hidden}at {time}` } },
+        "status.limited.back: holds a character that does not show, U+202E, at character 1",
+      ],
       [{ working: { text: ["at work"] } }, "status.working.text"],
       // The words of the usage limit leave room for the moment the agent is back, which
       // `back` names once.

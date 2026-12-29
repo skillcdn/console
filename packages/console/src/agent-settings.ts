@@ -1,6 +1,6 @@
 import * as z from "zod/mini";
 import { isSecretName } from "./secret-name.js";
-import { hasForbiddenCodePoint } from "./text.js";
+import { takenText } from "./text.js";
 
 // An agent account's settings (ADR-0385, docs/specs/runner/settings.md): what the account is,
 // whichever machine its runner is on and where it has none. The console keeps them, one small
@@ -41,20 +41,19 @@ const statusEmoji = z
   .check(
     z.regex(/^:[a-z0-9_+-]{1,64}:$/, "is an emoji by its name between colons, as :hourglass:"),
   );
-/** The words of a status: one line of plain words, within what a messenger shows of one. */
-const statusText = (most: number) =>
+const ONE_LINE = /^[^\r\n]+$/;
+/** The words of a status as they were kept: one line within what a messenger shows of one, read by its bounds alone (ADR-0358). */
+const keptText = (most: number) =>
   z
     .string()
     .check(
       z.refine(
-        (text) =>
-          text.length > 0 &&
-          text.length <= most &&
-          text.trim() === text &&
-          !hasForbiddenCodePoint(text),
+        (text) => ONE_LINE.test(text) && text.length <= most && text.trim() === text,
         `is one line of plain words, ${most} characters at the most`,
       ),
     );
+/** The same as somebody says them: with no character that hides. */
+const statusText = (most: number) => keptText(most).check(z.superRefine(takenText()));
 /** The most a status says: what the messenger of the one source that shows one takes. */
 const MAX_STATUS_TEXT = 100;
 /**
@@ -63,18 +62,19 @@ const MAX_STATUS_TEXT = 100;
  */
 const MAX_STATUS_LIMITED_TEXT = 60;
 const MAX_STATUS_BACK = 24;
-const statusBack = z
+const keptBack = z
   .string()
   .check(
     z.refine(
       (text) =>
+        ONE_LINE.test(text) &&
         text.length <= MAX_STATUS_BACK &&
         text.trim() === text &&
-        !hasForbiddenCodePoint(text) &&
         text.split("{time}").length === 2,
       `is a few plain words with {time} in them once, ${MAX_STATUS_BACK} characters at the most`,
     ),
   );
+const statusBack = keptBack.check(z.superRefine(takenText()));
 /** The seconds a turn is given before the agent is shown as at work: where nothing says, and the least and the most that may be said. */
 export const STATUS_AFTER = 30;
 const MIN_STATUS_AFTER = 5;
@@ -304,7 +304,12 @@ export const MAX_AGENT_SETTINGS_LENGTH = 32 * 1024;
 
 // What the console answers is read by a command that may be older than the console: a word it
 // does not know is passed over there, and never refuses the whole.
-const answeredLook = z.object(statusLook.shape);
+// The words of a status are read by their bounds alone: what was kept before the rule on
+// characters grew stricter is no reason to lose what an account is.
+const answeredLook = z.object({
+  ...statusLook.shape,
+  text: z.optional(keptText(MAX_STATUS_TEXT)),
+});
 const answeredSettings = z.object({
   driver: z.optional(SETTING_WORDS.driver),
   wake: z.optional(SETTING_WORDS.wake),
@@ -317,7 +322,13 @@ const answeredSettings = z.object({
         after: z.optional(statusAfter),
         thinking: z.optional(answeredLook),
         working: z.optional(answeredLook),
-        limited: z.optional(z.object(statusLimited.shape)),
+        limited: z.optional(
+          z.object({
+            ...statusLimited.shape,
+            text: z.optional(keptText(MAX_STATUS_LIMITED_TEXT)),
+            back: z.optional(keptBack),
+          }),
+        ),
       }),
     ]),
   ),
