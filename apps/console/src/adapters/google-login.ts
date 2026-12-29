@@ -6,6 +6,7 @@ import {
   type FetchLike,
   httpsOnly,
   MAX_REPLY_BYTES,
+  nameOf,
   readBody,
 } from "./upstream.js";
 
@@ -145,7 +146,7 @@ export function createGoogleProvider(options: GoogleProviderOptions): IdentityPr
       return {
         accountId: account.sub,
         login: email,
-        name: clean(account.name),
+        name: nameOf(account.name),
         avatarUrl: httpsOnly(account.picture),
         domain,
         // Verified above: what a plugin matches the person to an account elsewhere by.

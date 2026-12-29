@@ -3,12 +3,14 @@ import { setTimeout as wait } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import type { FetchLike } from "../client.js";
+import { MAX_RUNNER_LINE_LENGTH } from "../limits.js";
 import { matchRoute } from "../router.js";
 import { linesOf } from "../runner/lines.js";
 import { claudeCloud } from "../runner/testing/claude-cloud.js";
 import { codexCloud } from "../runner/testing/codex-cloud.js";
+import { restRunnerHeartbeatInputSchema } from "../schemas.js";
 import { idOf } from "../testing/fixtures.js";
-import { type CliIo, deskGit, EXIT, keepRunning, oneInstall, runCli } from "./cli.js";
+import { type CliIo, deskGit, EXIT, keepRunning, machineLine, oneInstall, runCli } from "./cli.js";
 import type { RunnerHost } from "./runner-host.js";
 import { ME, PERSON, WHEN } from "./testing/board.js";
 import {
@@ -1835,5 +1837,30 @@ describe("the runner on the command line (ADR-0085)", () => {
       expect(run.out()).toContain("this one waits until that one ends");
       expect(calls.map((call) => call.key)).toEqual(["GET /api/v1/me"]);
     });
+  });
+});
+
+describe("what a runner says of its machine", () => {
+  const taken = (user: string) =>
+    restRunnerHeartbeatInputSchema.shape.machine.safeParse({ name: "desk", os: "linux", user })
+      .success;
+
+  it("is what the console takes, whatever an account of the machine is called", () => {
+    // Persian: a name spelled with a joiner, which stays as it is written.
+    const persian = "\u0639\u0644\u06CC\u200C\u0631\u0636\u0627";
+    expect(machineLine(persian)).toBe(persian);
+    for (const [name, said] of [
+      [`bob\u{E0061}\u200B`, "bob"],
+      ["bob\tbaker\n", "bob baker"],
+      ["\u200E", "unknown"],
+      ["", "unknown"],
+      ["bob\uD83D", "bob\uFFFD"],
+    ] as const) {
+      expect(machineLine(name), JSON.stringify(name)).toBe(said);
+      expect(taken(said)).toBe(true);
+    }
+    const long = machineLine(`${"a".repeat(MAX_RUNNER_LINE_LENGTH - 1)}\u{1F600}`);
+    expect(long).toBe("a".repeat(MAX_RUNNER_LINE_LENGTH - 1));
+    expect(taken(persian)).toBe(true);
   });
 });

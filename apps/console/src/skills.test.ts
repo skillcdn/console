@@ -112,6 +112,37 @@ function sourceOf(
 }
 
 describe("the skills of the board", () => {
+  it("are called and described as a person sees them, whoever wrote the repository", async () => {
+    const hidden = "\u{E0061}\u{E0062}\u200B";
+    const [skill] = READY.status === "ready" ? READY.skills : [];
+    const { source } = sourceOf([
+      {
+        ...READY,
+        manifest: {
+          path: null,
+          name: `Acme${hidden}`,
+          description: `What we do.${hidden}`,
+          language: "en",
+          translations: { ko: { name: null, description: `\uD558\uB294 \uC77C${hidden}` } },
+        },
+        skills: [{ ...skill, description: `Reviews a change.${hidden}` }],
+      } as RestMount["index"],
+    ]);
+    const skills = new Skills({
+      config: { source: "https://skillcdn.test", address: ADDRESS },
+      deployment: source,
+      clock: { now: () => new Date(0) },
+    });
+    const read = await skills.read(undefined);
+    expect(read.pack).toMatchObject({ name: "Acme", description: "What we do." });
+    expect(read.items).toMatchObject([
+      { name: "review", description: "Reviews a change.", path: "review/SKILL.md" },
+    ]);
+    // The answer beside them too, which a program renders for a model.
+    expect(JSON.stringify(read.mount)).not.toMatch(/[\u{E0000}-\u{E007F}\u200B]/u);
+    expect(read.mount).toMatchObject({ address: "/gh/acme/skills@v1", commit: COMMIT });
+  });
+
   it("say there are none without an address, and ask nobody", async () => {
     const { source, calls } = sourceOf([READY]);
     const skills = new Skills({

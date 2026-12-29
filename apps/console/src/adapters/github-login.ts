@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { type IdentityProvider, ProviderError } from "../ports/identity-provider.js";
-import { clean, createUpstream, type FetchLike, httpsOnly } from "./upstream.js";
+import { createUpstream, type FetchLike, httpsOnly, nameOf } from "./upstream.js";
 
 // The GitHub implementation of the identity-provider port: an OAuth app or a GitHub App's own
 // client, which both sign people in the same way. A person is known by the account's id and
@@ -108,7 +108,7 @@ export function createGitHubProvider(options: GitHubProviderOptions): IdentityPr
       return {
         accountId: String(account.id),
         login: account.login,
-        name: clean(account.name),
+        name: nameOf(account.name),
         avatarUrl: httpsOnly(account.avatar_url),
         domain: undefined,
       };

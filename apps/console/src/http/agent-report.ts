@@ -1,4 +1,9 @@
-import { type AgentReport, MAX_REPORT_BYTES, MAX_REPORT_TEXT_LENGTH } from "@skillcdn/console/api";
+import {
+  type AgentReport,
+  firstOf,
+  MAX_REPORT_BYTES,
+  MAX_REPORT_TEXT_LENGTH,
+} from "@skillcdn/console/api";
 
 // What the console does to a report of an agent account's session before it keeps it
 // (ADR-0383). A report is made where the product works, from the product's own record of a
@@ -34,7 +39,7 @@ export function reportWithheld(
     const id = named(event.id);
     return {
       kind: event.kind,
-      text: redact(event.text).slice(0, MAX_REPORT_TEXT_LENGTH),
+      text: firstOf(redact(event.text), MAX_REPORT_TEXT_LENGTH),
       ...(tool === undefined ? {} : { tool }),
       ...(id === undefined ? {} : { id }),
       ...(event.error === undefined ? {} : { error: event.error }),

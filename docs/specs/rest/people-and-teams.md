@@ -77,6 +77,7 @@ A person who signs in at Google has theirs from the sign-in, written again at ea
 the address Google vouches for is theirs over an administrator's word, and whoever else of the workspace held it gives it up, their `email` becoming `null`, whether an administrator wrote it on them or they are the person of an account Google has since made again under another id, so that the sign-in never fails on it.
 Each address a sign-in changes, the other person's and the signing-in person's own, writes `person.email_changed` the same way, by nobody; a person's first sign-in writes `person.joined` alone.
 A sign-in at which the provider calls the person something else than before writes `person.updated`, by nobody, with the `login` they have now and the `fields` that changed, among `login`, `name` and `avatar`.
+A name the provider holds is kept without the characters that hide ([Conventions](../rest.md#conventions)), and where nothing is left of it the person has none, as where the provider names none.
 `status: "deactivated"` takes the person out: refused on every request from the next one, their agents' tokens with them, listed nowhere and offered to no picker, kept with everything they did; the listing they came in on goes with it, so that signing in again admits nobody.
 An administrator takes themselves out the same way, where another person administers; what else the patch says is written first.
 `status: "active"` takes them back in, and lists them again where a listing let them in.

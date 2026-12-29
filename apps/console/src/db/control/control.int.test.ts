@@ -293,6 +293,9 @@ describe("the operator's record", () => {
         count: 3,
         nothing: null,
         long: "x".repeat(1000),
+        // An error's words, cut within a character by whoever said them, or by the bound here.
+        words: "relation \u0000\uD83D",
+        cut: `${"x".repeat(299)}\u{1F600}`,
         list: Array.from({ length: 30 }, (_, index) => `n${index}`),
         nested: { secret: "never kept" },
         made: () => "nor this",
@@ -314,6 +317,8 @@ describe("the operator's record", () => {
         count: 3,
         nothing: null,
         long: `${"x".repeat(300)}...`,
+        words: "relation \uFFFD",
+        cut: `${"x".repeat(299)}...`,
         list: Array.from({ length: 20 }, (_, index) => `n${index}`),
       },
     });

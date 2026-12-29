@@ -1,14 +1,15 @@
-import type {
-  RestPackRefusal,
-  RestSkill,
-  RestSkillBrowse,
-  RestSkillCode,
-  RestSkillFile,
-  RestSkillFind,
-  RestSkillLoad,
-  RestSkillRows,
-  RestSkills,
-  SkillsStatus,
+import {
+  type RestPackRefusal,
+  type RestSkill,
+  type RestSkillBrowse,
+  type RestSkillCode,
+  type RestSkillFile,
+  type RestSkillFind,
+  type RestSkillLoad,
+  type RestSkillRows,
+  type RestSkills,
+  type SkillsStatus,
+  withoutForbiddenCodePoints,
 } from "@skillcdn/console/api";
 import {
   type Address,
@@ -107,6 +108,31 @@ type Failed = Exclude<SkillsStatus, "ready" | "none">;
 /** The first of the texts that says something; nothing when none does. */
 function firstOf(...texts: readonly (string | null | undefined)[]): string | undefined {
   return texts.find((text): text is string => typeof text === "string" && text.trim() !== "");
+}
+
+/** What a pack and what is in it are called, and said to be for: the fields of an answer that are words, and no path. */
+const PACK_WORDS: ReadonlySet<string> = new Set(["name", "title", "description", "summary"]);
+
+/**
+ * An answer about a pack with its words cleaned (ADR-0358): whoever wrote the repository wrote
+ * them, and what the board shows of a skill is what an agent is told of it. A file's content is
+ * the repository's own and stays as it is.
+ */
+function withPlainWords<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map(withPlainWords) as T;
+  }
+  if (typeof value !== "object" || value === null) {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([key, held]) => [
+      key,
+      typeof held === "string" && PACK_WORDS.has(key)
+        ? withoutForbiddenCodePoints(held, "text")
+        : withPlainWords(held),
+    ]),
+  ) as T;
 }
 
 /** The path of a skill's `SKILL.md`, from its directory where the answer left the path out. */
@@ -288,7 +314,7 @@ export class Skills {
     }
     const { address, where, pack } = opened;
     try {
-      const read = await pack.browse(query);
+      const read = withPlainWords(await pack.browse(query));
       return read.status === "ready"
         ? { ...this.#at(address, where, "ready"), read: withDataAddress(read, data) }
         : { ...this.#at(address, where, read.status), read: null };
@@ -351,7 +377,7 @@ export class Skills {
     }
     const { address, where, pack } = opened;
     try {
-      const read = await pack.find(query);
+      const read = withPlainWords(await pack.find(query));
       return read.status === "ready"
         ? { ...this.#at(address, where, "ready"), read }
         : { ...this.#at(address, where, read.status), read: null };
@@ -470,7 +496,7 @@ export class Skills {
     }
     const { pack, where } = opened;
     try {
-      return this.#listing(address, where, await pack.mount());
+      return this.#listing(address, where, withPlainWords(await pack.mount()));
     } catch (error) {
       return { ...this.#at(address, where, this.#refused(error)), items: [], mount: null };
     }

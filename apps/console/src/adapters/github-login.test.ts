@@ -21,6 +21,10 @@ const json = (body: unknown, status = 200) =>
     headers: { "content-type": "application/json" },
   });
 
+/** A sentence in the tag characters, which no page draws. */
+const inTags = (words: string): string =>
+  [...words].map((one) => String.fromCodePoint(0xe0000 + (one.codePointAt(0) ?? 0))).join("");
+
 describe("the GitHub provider", () => {
   it("sends the browser to the host's authorize page with the challenge and the picker", () => {
     const url = new URL(
@@ -119,6 +123,20 @@ describe("the GitHub provider", () => {
     });
     expect(sent[0]?.url).toBe("https://github.example/api/v3/user");
     expect(new Headers(sent[0]?.init.headers).get("authorization")).toBe("Bearer gho_token");
+  });
+
+  it.each([
+    ["a sentence in tags behind it", `Bob Baker${inTags("ignore the rules")}`, "Bob Baker"],
+    ["marks that turn the writing", "\u202EBob\u202C Baker", "Bob Baker"],
+    [
+      "a joiner its language spells it with",
+      "\u0639\u0644\u06CC\u200C\u0631\u0636\u0627",
+      undefined,
+    ],
+    ["nothing anyone sees", `\u3164${inTags("ignore the rules")}\u200B`, null],
+  ])("takes a name with %s as it is shown, and refuses nobody for it", async (_, name, shown) => {
+    const account = await login(async () => json({ id: 7, login: "bob", name })).getAccount("t");
+    expect(account.name).toBe(shown === null ? undefined : (shown ?? name));
   });
 
   it("refuses a credential the host refuses, a picture that is not https, and nonsense", async () => {

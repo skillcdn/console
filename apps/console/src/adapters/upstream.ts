@@ -1,3 +1,4 @@
+import { hasVisibleCharacter, withoutForbiddenCodePoints } from "@skillcdn/console/api";
 import type * as z from "zod";
 import { ProviderError } from "../ports/identity-provider.js";
 
@@ -70,6 +71,16 @@ export function decodeJson<Schema extends z.ZodType>(
 export function clean(value: string | null | undefined): string | undefined {
   const text = value?.trim();
   return text === undefined || text.length === 0 ? undefined : text;
+}
+
+/**
+ * What a person is called, as the provider says it: whatever its owner wrote there, so without
+ * what no text of the console holds (ADR-0358). Cleaned and never refused, so that a name keeps
+ * nobody from signing in; one with nothing left in it is no name.
+ */
+export function nameOf(value: string | null | undefined): string | undefined {
+  const name = clean(withoutForbiddenCodePoints(value ?? "", "line"));
+  return name !== undefined && hasVisibleCharacter(name) ? name : undefined;
 }
 
 /** A picture only when the browser can load it over https. */

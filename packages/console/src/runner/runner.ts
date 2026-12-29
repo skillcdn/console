@@ -965,7 +965,7 @@ const offeredOf = (values: readonly string[]): string[] =>
 
 /** A line a runner says of its product as the console takes one, or nothing where it is none. */
 const lineOf = (value: string | null | undefined): string | null => {
-  const line = (value ?? "").trim().slice(0, MAX_RUNNER_LINE_LENGTH).trim();
+  const line = firstOf((value ?? "").trim(), MAX_RUNNER_LINE_LENGTH).trim();
   return line.length === 0 || hasForbiddenCodePoint(line) ? null : line;
 };
 

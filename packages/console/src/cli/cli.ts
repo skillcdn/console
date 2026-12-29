@@ -160,6 +160,7 @@ import { secretOfText } from "../secret-file.js";
 import { secretHostOf } from "../secret-host.js";
 import { agentLoginOf, deskRemoteOf, messengersOf } from "../services.js";
 import { setupGuideOf, setupGuideText, setupSentenceOf } from "../setup-guide.js";
+import { firstOf, withoutForbiddenCodePoints } from "../text.js";
 import {
   COLOR_NAMES,
   CONSOLE_LANGUAGES,
@@ -6069,16 +6070,15 @@ const serve: Command = async (args, io) => {
   return EXIT.ok;
 };
 
-/** A line a runner says of its machine, within what the console takes one in. */
-const machineLine = (text: string): string => {
-  const line = [...text]
-    .map((character) => {
-      const code = character.codePointAt(0) ?? 0;
-      return code < 0x20 || code === 0x7f ? " " : character;
-    })
-    .join("")
-    .trim()
-    .slice(0, MAX_RUNNER_LINE_LENGTH);
+/**
+ * A line a runner says of its machine, within what the console takes one in: a heartbeat is
+ * refused whole for one character in the name of an OS account that hides.
+ */
+export const machineLine = (text: string): string => {
+  const line = firstOf(
+    withoutForbiddenCodePoints(text.replaceAll(/\s+/g, " "), "line").trim(),
+    MAX_RUNNER_LINE_LENGTH,
+  );
   return line.length === 0 ? "unknown" : line;
 };
 

@@ -123,6 +123,16 @@ describe("the Google provider", () => {
     });
     expect(sent[0]?.url).toBe("https://openidconnect.googleapis.com/v1/userinfo");
     expect(new Headers(sent[0]?.init.headers).get("authorization")).toBe("Bearer ya29.token");
+    // A name is taken without what it holds and does not show.
+    const hiding = await provider(async () =>
+      json({
+        sub: "8",
+        email: "bob@mail.test",
+        email_verified: true,
+        name: "Bob\u{E0067}\u{E006F} Baker\u200B",
+      }),
+    ).getAccount("t");
+    expect(hiding.name).toBe("Bob Baker");
     // A plain account belongs to no domain.
     const plain = await provider(async () =>
       json({ sub: "7", email: "erin@mail.test", email_verified: true }),

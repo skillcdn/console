@@ -30,6 +30,20 @@ const REPORT: AgentReport = {
 };
 
 describe("a report with the account's secrets out of it", () => {
+  it("cuts a text its secrets made longer between two characters, and never within one", () => {
+    const [text] =
+      reportWithheld(
+        {
+          ...REPORT,
+          events: [
+            { kind: "assistant", text: `${"a".repeat(MAX_REPORT_TEXT_LENGTH - 1)}\u{1F600}` },
+          ],
+        },
+        redact,
+      )?.events.map((event) => event.text) ?? [];
+    expect(text).toBe("a".repeat(MAX_REPORT_TEXT_LENGTH - 1));
+  });
+
   it("takes every form of a value out of what the agent did, and leaves the rest as it was", () => {
     const withheld = reportWithheld(REPORT, redact);
     expect(withheld).toEqual({

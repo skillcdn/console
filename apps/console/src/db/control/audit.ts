@@ -1,3 +1,4 @@
+import { firstOf, withoutForbiddenCodePoints } from "@skillcdn/console/api";
 import { and, desc, eq } from "drizzle-orm";
 import {
   type ControlDatabase,
@@ -24,10 +25,14 @@ export interface OperatorAct {
   readonly now: Date;
 }
 
-/** A value of the detail as it is kept: a string cut to its bound, a list to twenty of them. */
+/**
+ * A value of the detail as it is kept: a string cut to its bound and without what the database
+ * would refuse the act for, an error's words say, a list to twenty of them.
+ */
 function bounded(value: unknown): unknown {
   if (typeof value === "string") {
-    return value.length > DETAIL_STRING_MAX ? `${value.slice(0, DETAIL_STRING_MAX)}...` : value;
+    const words = withoutForbiddenCodePoints(value, "text");
+    return words.length > DETAIL_STRING_MAX ? `${firstOf(words, DETAIL_STRING_MAX)}...` : words;
   }
   if (Array.isArray(value)) {
     return value.slice(0, 20).map(bounded);
