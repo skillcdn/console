@@ -10,6 +10,7 @@ import {
   exportsOf,
   keysOf,
 } from "../testing/surface.js";
+import { WEEK_STARTS } from "../vocabulary.js";
 import { arg } from "./args.js";
 import {
   BRIDGE_EVENT_KINDS,
@@ -171,10 +172,21 @@ describe("the surface of a plugin", () => {
     ].sort();
     // Fewer, and the context is not read as it is built.
     expect(members.length).toBeGreaterThan(60);
-    const define = await declaredIn(new URL("./define.ts", import.meta.url));
+    // What define.ts takes of a neighbour: a schema, which any library may have made, and the
+    // arguments by their names, whose own keys are read of args.ts below.
+    const define = await declaredIn(new URL("./define.ts", import.meta.url), {
+      ArgDefinitions: "is a map",
+      RecordSchema: "is an object",
+    });
     const handed = await declaredIn(new URL("./context.ts", import.meta.url));
     const args = await declaredIn(new URL("./args.ts", import.meta.url));
-    const bridge = await declaredIn(new URL("./bridge.ts", import.meta.url));
+    // The kinds of event a frame asked for and the sizes its manifest declared come back to it:
+    // one more is told to nobody who did not name it, and each is a line of its own elsewhere.
+    const bridge = await declaredIn(new URL("./bridge.ts", import.meta.url), {
+      BridgeEventKind: "is a text",
+      PluginWidgetSizeName: "is a text",
+      WeekStart: WEEK_STARTS,
+    });
     const within = [
       ...Object.keys(arg).map((definer) => `arg.${definer}()`),
       ...define.members("CollectionInput", "collections[].", "console"),

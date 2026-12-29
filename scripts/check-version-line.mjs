@@ -495,7 +495,7 @@ const BOUND = /^(.+) (at least|at most|above) (-?\d+(?:\.\d+)?)( [a-z]+)?$/;
 const MATCHES = /^(.+?) matches (.+)$/;
 const WORD = /^(\S+(?: \S+)*?) = /;
 const KIND =
-  /^(.+) is (a text|a number|a whole number|true or false|a list|an object|a map)$/;
+  /^(.+) is (a text|a number|a whole number|true or false|a list|an object|a map|bytes)$/;
 /** What stands where a name is left out. */
 const LEFT_OUT = /^(\S+(?: \S+)*?) left out = /;
 /** A line about what the console says to a plugin, whose author reads it by what it was: there one kind or one word more is a change, as one less is for whoever writes to the console. */

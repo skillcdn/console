@@ -140,11 +140,14 @@ export type Message =
   | Sent
   | Ended;
 `;
-  const declared = async (text: string): Promise<Declared> => {
+  const declared = async (
+    text: string,
+    said?: Parameters<typeof declaredIn>[1],
+  ): Promise<Declared> => {
     const folder = await mkdtemp(join(tmpdir(), "console-declared-"));
     try {
       await writeFile(join(folder, "module.ts"), text);
-      return await declaredIn(pathToFileURL(join(folder, "module.ts")));
+      return await declaredIn(pathToFileURL(join(folder, "module.ts")), said);
     } finally {
       await rm(folder, { recursive: true, force: true });
     }
@@ -164,7 +167,11 @@ export type Message =
       "message.keep.days is a number",
       "message.kinds (required)",
       "message.kinds is a list",
+      'message.kinds[] = "a"',
+      'message.kinds[] = "b"',
       "message.look (required)",
+      "message.look is a map",
+      "message.look.* is an object",
       "message.name (required)",
       "message.name is a text",
       "message.of",
@@ -191,6 +198,128 @@ export type Message =
     expect(said).toContain("after (may be left out)");
     expect(said).toContain("name");
     expect(said.filter((line) => line.includes("(required)"))).toEqual([]);
+  });
+
+  const ANSWER = `import type { Elsewhere, Week } from "./other.js";
+
+export const SIZES = [
+  "small",
+  "large",
+] as const;
+
+export interface Answer<S extends Elsewhere, T, U extends Tone = "info"> {
+  readonly headers?: Readonly<
+    Partial<Record<"content-type" | "location", string>>
+  >;
+  readonly body?: string | Readonly<Record<string, unknown>> | readonly unknown[];
+  readonly place: Readonly<Record<"x" | "y", number>>;
+  readonly size: (typeof SIZES)[number];
+  readonly bytes: Uint8Array;
+  readonly people: readonly { readonly id: string }[];
+  readonly given: S;
+  readonly value: T;
+  readonly tone: U;
+  readonly week: Week;
+}
+
+type Tone = "info" | "todo";
+`;
+  const ELSEWHERE = { Elsewhere: "is an object", Week: ["auto", "monday"] };
+
+  it("says of a map what its values are, of an object made of a few names each of them, and of a list its items", async () => {
+    const said = (await declared(ANSWER, ELSEWHERE)).members("Answer", "", "console");
+    expect(said).toEqual([
+      "body",
+      "body is a list",
+      "body is a map",
+      "body is a text",
+      "bytes (required)",
+      "bytes is bytes",
+      "given (required)",
+      "given is an object",
+      "headers",
+      "headers is an object",
+      "headers.content-type",
+      "headers.content-type is a text",
+      "headers.location",
+      "headers.location is a text",
+      "people (required)",
+      "people is a list",
+      "people[] is an object",
+      "people[].id (required)",
+      "people[].id is a text",
+      "place (required)",
+      "place is an object",
+      "place.x (required)",
+      "place.x is a number",
+      "place.y (required)",
+      "place.y is a number",
+      "size (required)",
+      'size = "large"',
+      'size = "small"',
+      "tone (required)",
+      'tone = "info"',
+      'tone = "todo"',
+      "value (required)",
+      "week (required)",
+      'week = "auto"',
+      'week = "monday"',
+    ]);
+  });
+
+  it("says of a type of the module's own what it is told of it, where another line holds its words", async () => {
+    const said = (await declared(MODULE, { Tone: "is a text" })).members("Sent", "", "other");
+    expect(said.filter((line) => line.startsWith("tone"))).toEqual([
+      "tone (may be left out)",
+      "tone is a text",
+    ]);
+  });
+
+  it("changes a line where an answer may be no object any more, or sets one header less", async () => {
+    const lines = async (from: string, to: string) =>
+      (await declared(ANSWER.replace(from, to), ELSEWHERE)).members("Answer", "", "console");
+    const before = await lines("", "");
+    const gone = async (from: string, to: string) => {
+      const after = await lines(from, to);
+      return before.filter((line) => !after.includes(line));
+    };
+    expect(await gone(" | Readonly<Record<string, unknown>>", "")).toEqual(["body is a map"]);
+    expect(await gone(' | "location"', "")).toEqual([
+      "headers.location",
+      "headers.location is a text",
+    ]);
+  });
+
+  it("refuses a value whose kind it cannot name, by the name of its type and with what to do", async () => {
+    // Left out, the record would say of it what it says of a value that may be anything.
+    const module = await declared(ANSWER);
+    expect(() => module.members("Answer", "answer.", "console")).toThrow(
+      /answer\.given: a record has no word for a value of the type Elsewhere.*teach the reader.*or say its kind/s,
+    );
+    const others = await declared(`export interface Other {
+  readonly on: Date;
+}
+
+export interface Called {
+  readonly call: (one: string) => void;
+}
+
+export interface Pair {
+  readonly two: readonly [string, number];
+}
+
+export interface Listed {
+  readonly tone: (typeof TONES)[number];
+}
+`);
+    for (const [name, type] of [
+      ["Other", "Date"],
+      ["Called", "(one: string)"],
+      ["Pair", "readonly [string, number]"],
+      ["Listed", "(typeof TONES)[number]"],
+    ] as const) {
+      expect(() => others.members(name, "", "console")).toThrow(`a value of the type ${type}`);
+    }
   });
 
   it("refuses what it cannot read, and a name that is not there", async () => {

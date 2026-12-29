@@ -167,11 +167,13 @@ export function keysOf(schema: unknown, free: (path: string) => boolean = () => 
   return [...lines].sort();
 }
 
-/** The words of a record for a value of one of TypeScript's own kinds. */
+/** The words of a record for a value of one of the kinds a program has without declaring it. */
 const KINDS: Readonly<Record<string, string>> = {
   string: "is a text",
   number: "is a number",
   boolean: "is true or false",
+  object: "is an object",
+  Uint8Array: "is bytes",
 };
 
 /**
@@ -183,22 +185,27 @@ const MARKS = {
   other: { must: "", may: " (may be left out)" },
 } as const;
 
-/** A text cut at `mark` where it stands within no bracket, the empty pieces left out. */
-function cut(text: string, mark: string): string[] {
-  const pieces: string[] = [];
+/** The pieces of a text cut at `mark` where it stands within no bracket. */
+function* pieces(text: string, mark: string): Generator<string> {
   let piece = "";
   let depth = 0;
   for (const one of `${text.replaceAll("=>", "")}${mark}`) {
     depth += "({[<".includes(one) ? 1 : ")}]>".includes(one) ? -1 : 0;
     if (one === mark && depth === 0) {
-      pieces.push(piece.trim());
+      yield piece.trim();
       piece = "";
     } else {
       piece += one;
     }
   }
-  return pieces.filter((each) => each !== "");
+  if (piece !== "") {
+    throw new Error(`a bracket does not close in ${text.trim().slice(0, 200)}`);
+  }
 }
+
+/** Those of them that say something. */
+const cut = (text: string, mark: string): string[] =>
+  [...pieces(text, mark)].filter((each) => each !== "");
 
 /** The interfaces a module declares, as a record says their members. */
 export interface Declared {
@@ -206,7 +213,8 @@ export interface Declared {
   readonly of: (type: string) => readonly string[];
   /**
    * The members of an interface, each behind `at`, those of an object within one by their path,
-   * with a line for the kind of value where the source says one of its own.
+   * with a line for each kind of value, for the items of a list under `[]` and for the values of
+   * a map under `*`. One that may be anything has none, as in the keys of a schema.
    */
   readonly members: (name: string, at: string, reader: keyof typeof MARKS) => string[];
 }
@@ -214,81 +222,150 @@ export interface Declared {
 /**
  * What a module declares by a type alone, which nothing that runs can list: read from the source
  * as the formatter leaves it, as `exportsOf` reads what is exported. What it cannot read it
- * refuses, so that no member is left out unsaid.
+ * refuses, so that no member is left out unsaid and no kind of a value: a member with none reads
+ * as one that may be anything. `said` names what the module takes from another, each by its kind
+ * (`is an object`) or by the words it may be; one of its own as well, whose words another line
+ * holds.
  */
-export async function declaredIn(source: URL): Promise<Declared> {
+export async function declaredIn(
+  source: URL,
+  said: Readonly<Record<string, string | readonly string[]>> = {},
+): Promise<Declared> {
   const text = (await readFile(source, "utf8"))
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/^\s*\/\/.*$/gm, "");
-  const bodies = new Map(
-    [...text.matchAll(/^(?:export )?interface (\w+)(?:<[^{]*>)? \{\n([\s\S]*?)^\}/gm)].map(
-      ([, name = "", body = ""]) => [name, body],
-    ),
-  );
-  const types = new Map(
-    [...text.matchAll(/^(?:export )?type (\w+) =([^;]*);/gm)].map(([, name = "", said = ""]) => [
+  const bodies = new Map<string, string>();
+  // What stands for a parameter of an interface: what it extends, and anything where it says nothing.
+  const params = new Map<string, ReadonlyMap<string, string>>();
+  for (const [, name = "", taken = "", body = ""] of text.matchAll(
+    /^(?:export )?interface (\w+)(?:<([^{]*)>)? \{\n([\s\S]*?)^\}/gm,
+  )) {
+    bodies.set(name, body);
+    params.set(
       name,
-      cut(said, "|"),
-    ]),
+      new Map(
+        cut(taken, ",").map((one) => {
+          const [, param = "", holds = "unknown"] =
+            /^(\w+)(?: extends ([\s\S]*?))?(?: = [\s\S]*)?$/.exec(one) ?? [];
+          return [param, holds];
+        }),
+      ),
+    );
+  }
+  const types = new Map(
+    [...text.matchAll(/^(?:export )?type (\w+) =/gm)].map((found) => {
+      const [type = ""] = pieces(text.slice(found.index + found[0].length), ";");
+      return [found[1] ?? "", cut(type, "|")];
+    }),
+  );
+  /** The closed lists of words: `const NAME = ["a", "b"] as const`. */
+  const words = new Map(
+    [...text.matchAll(/^(?:export )?const (\w+) = \[((?:\s*"[^"]*",?)*)\s*\] as const;/gm)].map(
+      ([, name = "", list = ""]) => [name, cut(list, ",")],
+    ),
   );
   const refused = (what: string) =>
     new Error(`${fileURLToPath(source)}: ${what}, as far as a record reads it`);
-  // `seen` are the names on the way to a member: what holds one of its own kind is said once.
-  const saysOf = (
-    type: readonly string[],
-    at: string,
-    reader: keyof typeof MARKS,
-    seen: readonly string[],
-  ): string[] =>
-    type.flatMap((one) => {
-      const body = /^\{([\s\S]*)\}$/.exec(one)?.[1] ?? bodies.get(one);
+  /** Where a type stands: who reads it, the names on the way to it, since what holds one of its own kind is said once, and the parameters of the interface it is in. */
+  interface Place {
+    readonly reader: keyof typeof MARKS;
+    readonly seen: readonly string[];
+    readonly params: ReadonlyMap<string, string>;
+  }
+  const saysOf = (type: string, at: string, place: Place): string[] =>
+    cut(type, "|").flatMap((one) => {
+      const kind = said[one] ?? KINDS[one];
+      if (kind !== undefined) {
+        return typeof kind === "string"
+          ? [`${at} ${kind}`]
+          : kind.map((word) => `${at} = ${JSON.stringify(word)}`);
+      }
+      const inner = (of: RegExp): string | undefined => of.exec(one)?.[1];
+      const held =
+        place.params.get(one) ?? inner(/^\(([\s\S]*)\)$/) ?? inner(/^Readonly<([\s\S]*)>$/);
+      if (held !== undefined) {
+        return saysOf(held, at, place);
+      }
+      const body = inner(/^\{([\s\S]*)\}$/) ?? bodies.get(one);
+      const seen = [...place.seen, one];
       if (body !== undefined) {
+        const its = { ...place, seen, params: params.get(one) ?? place.params };
         return [
           `${at} is an object`,
-          ...(seen.includes(one) ? [] : within(body, `${at}.`, reader, [...seen, one])),
+          ...(place.seen.includes(one) ? [] : within(body, `${at}.`, its)),
         ];
       }
       const named = types.get(one);
-      if (named !== undefined && !seen.includes(one)) {
-        return saysOf(named, at, reader, [...seen, one]);
+      if (named !== undefined) {
+        return place.seen.includes(one)
+          ? []
+          : named.flatMap((each) => saysOf(each, at, { ...place, seen }));
+      }
+      const items = inner(/^readonly ([\s\S]*)\[\]$/);
+      if (items !== undefined) {
+        return [`${at} is a list`, ...saysOf(items, `${at}[]`, place)];
+      }
+      const partial = inner(/^Partial<([\s\S]*)>$/);
+      const [names, values = ""] = cut(/^Record<([\s\S]*)>$/.exec(partial ?? one)?.[1] ?? "", ",");
+      if (names === "string") {
+        return [`${at} is a map`, ...saysOf(values, `${at}.*`, place)];
+      }
+      if (names !== undefined) {
+        const mark = MARKS[place.reader][partial === undefined ? "must" : "may"];
+        return [
+          `${at} is an object`,
+          ...cut(names, "|").flatMap((each) => {
+            const name = /^"([^"]*)"$/.exec(each)?.[1];
+            if (name === undefined) {
+              throw unnamed(one, at);
+            }
+            return [`${at}.${name}${mark}`, ...saysOf(values, `${at}.${name}`, place)];
+          }),
+        ];
+      }
+      const listed = words.get(inner(/^\(typeof (\w+)\)\[number\]$/) ?? "");
+      if (listed !== undefined) {
+        return listed.map((word) => `${at} = ${word}`);
       }
       if (/^(?:"[^"]*"|\d+|null)$/.test(one)) {
         return [`${at} = ${one}`];
       }
-      const kind = /^readonly [\s\S]*\[\]$/.test(one) ? "is a list" : KINDS[one];
-      return kind === undefined ? [] : [`${at} ${kind}`];
+      if (one === "unknown") {
+        return [];
+      }
+      throw unnamed(one, at);
     });
-  const within = (
-    body: string,
-    at: string,
-    reader: keyof typeof MARKS,
-    seen: readonly string[],
-  ): string[] =>
+  const unnamed = (type: string, at: string) =>
+    refused(
+      `${at}: a record has no word for a value of the type ${type}; teach the reader of the declared types (src/testing/surface.ts) how it is said, or say its kind where the module is read, as declaredIn(source, { Name: "is an object" })`,
+    );
+  const within = (body: string, at: string, place: Place): string[] =>
     cut(body, ";").flatMap((member) => {
-      const said = /^(?:readonly )?(\w+)(\??)(:|\()([\s\S]*)$/.exec(member);
-      if (said === null) {
+      const found = /^(?:readonly )?(\w+)(\??)(:|\()([\s\S]*)$/.exec(member);
+      if (found === null) {
         throw refused(`"${member}" is no member`);
       }
-      const [, name, left, opens, type = ""] = said;
-      const mark = MARKS[reader][left === "?" ? "may" : "must"];
+      const [, name, left, opens, type = ""] = found;
+      const mark = MARKS[place.reader][left === "?" ? "may" : "must"];
       return opens === "("
         ? [`${at}${name}()${mark}`]
-        : [`${at}${name}${mark}`, ...saysOf(cut(type, "|"), `${at}${name}`, reader, seen)];
+        : [`${at}${name}${mark}`, ...saysOf(type, `${at}${name}`, place)];
     });
   return {
     of: (type) => {
-      const said = types.get(type);
-      if (said === undefined) {
+      const one = types.get(type);
+      if (one === undefined) {
         throw refused(`there is no type ${type}`);
       }
-      return said;
+      return one;
     },
     members: (name, at, reader) => {
       const body = bodies.get(name);
       if (body === undefined) {
         throw refused(`there is no interface ${name}`);
       }
-      return within(body, at, reader, [name]).sort();
+      const place = { reader, seen: [name], params: params.get(name) ?? new Map() };
+      return [...new Set(within(body, at, place))].sort();
     },
   };
 }

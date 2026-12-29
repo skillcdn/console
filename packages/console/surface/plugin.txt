@@ -444,6 +444,7 @@ definePlugin upgrades
 definePlugin api.*.about (required)
 definePlugin api.*.about is a text
 definePlugin api.*.input (required)
+definePlugin api.*.input is an object
 definePlugin api.*.run() (required)
 definePlugin arg.boolean()
 definePlugin arg.day()
@@ -460,6 +461,7 @@ definePlugin collections[].history
 definePlugin collections[].history is true or false
 definePlugin collections[].indexes
 definePlugin collections[].indexes is a list
+definePlugin collections[].indexes[] is a text
 definePlugin collections[].owner
 definePlugin collections[].owner is a text
 definePlugin collections[].project
@@ -470,6 +472,8 @@ definePlugin collections[].read
 definePlugin collections[].read is a list
 definePlugin collections[].readOwn
 definePlugin collections[].readOwn is a list
+definePlugin collections[].readOwn[] is a text
+definePlugin collections[].read[] is a text
 definePlugin collections[].retention
 definePlugin collections[].retention is an object
 definePlugin collections[].retention.by
@@ -477,11 +481,14 @@ definePlugin collections[].retention.by is a text
 definePlugin collections[].retention.days (required)
 definePlugin collections[].retention.days is a number
 definePlugin collections[].schema (required)
+definePlugin collections[].schema is an object
 definePlugin collections[].search
 definePlugin collections[].search is a list
+definePlugin collections[].search[] is a text
 definePlugin commands.*.about (required)
 definePlugin commands.*.about is a text
 definePlugin commands.*.args
+definePlugin commands.*.args is a map
 definePlugin commands.*.args.*.about
 definePlugin commands.*.args.*.about is a text
 definePlugin commands.*.args.*.anyone
@@ -500,13 +507,26 @@ definePlugin commands.*.args.*.optional (required)
 definePlugin commands.*.args.*.optional is true or false
 definePlugin commands.*.args.*.options
 definePlugin commands.*.args.*.options is a list
+definePlugin commands.*.args.*.options[] is a text
 definePlugin commands.*.args.*.positional (required)
 definePlugin commands.*.args.*.positional is true or false
 definePlugin commands.*.args.*.secret
 definePlugin commands.*.args.*.secret is true or false
 definePlugin commands.*.args.*.type (required)
+definePlugin commands.*.args.*.type = "boolean"
+definePlugin commands.*.args.*.type = "day"
+definePlugin commands.*.args.*.type = "enum"
+definePlugin commands.*.args.*.type = "file"
+definePlugin commands.*.args.*.type = "list"
+definePlugin commands.*.args.*.type = "markdown"
+definePlugin commands.*.args.*.type = "number"
+definePlugin commands.*.args.*.type = "person"
+definePlugin commands.*.args.*.type = "project"
+definePlugin commands.*.args.*.type = "record"
+definePlugin commands.*.args.*.type = "text"
 definePlugin commands.*.roles
 definePlugin commands.*.roles is a list
+definePlugin commands.*.roles[] is a text
 definePlugin commands.*.run() (required)
 definePlugin commands.*.run().data
 definePlugin commands.*.run().text (required)
@@ -518,25 +538,40 @@ definePlugin endpoints.*.auth = "person"
 definePlugin endpoints.*.auth = "webhook"
 definePlugin endpoints.*.headers
 definePlugin endpoints.*.headers is a list
+definePlugin endpoints.*.headers[] is a text
 definePlugin endpoints.*.methods
 definePlugin endpoints.*.methods is a list
+definePlugin endpoints.*.methods[] is a text
 definePlugin endpoints.*.roles
 definePlugin endpoints.*.roles is a list
+definePlugin endpoints.*.roles[] is a text
 definePlugin endpoints.*.run() (required)
 definePlugin endpoints.*.run().body
 definePlugin endpoints.*.run().body is a list
+definePlugin endpoints.*.run().body is a map
 definePlugin endpoints.*.run().body is a text
 definePlugin endpoints.*.run().headers
+definePlugin endpoints.*.run().headers is an object
+definePlugin endpoints.*.run().headers.cache-control
+definePlugin endpoints.*.run().headers.cache-control is a text
+definePlugin endpoints.*.run().headers.content-type
+definePlugin endpoints.*.run().headers.content-type is a text
+definePlugin endpoints.*.run().headers.location
+definePlugin endpoints.*.run().headers.location is a text
 definePlugin endpoints.*.run().status (required)
 definePlugin endpoints.*.run().status is a number
 definePlugin endpoints.*.run(request).body
 definePlugin endpoints.*.run(request).body is a text
 definePlugin endpoints.*.run(request).headers
+definePlugin endpoints.*.run(request).headers is a map
+definePlugin endpoints.*.run(request).headers.* is a text
 definePlugin endpoints.*.run(request).method
 definePlugin endpoints.*.run(request).method is a text
 definePlugin endpoints.*.run(request).path
 definePlugin endpoints.*.run(request).path is a text
 definePlugin endpoints.*.run(request).query
+definePlugin endpoints.*.run(request).query is a map
+definePlugin endpoints.*.run(request).query.* is a text
 definePlugin endpoints.*.secret
 definePlugin endpoints.*.secret is a text
 definePlugin jobs.*.about (required)
@@ -571,6 +606,7 @@ definePlugin on.*(event).source = "plugin"
 definePlugin queries.*.about (required)
 definePlugin queries.*.about is a text
 definePlugin queries.*.args
+definePlugin queries.*.args is a map
 definePlugin queries.*.args.*.about
 definePlugin queries.*.args.*.about is a text
 definePlugin queries.*.args.*.anyone
@@ -589,17 +625,31 @@ definePlugin queries.*.args.*.optional (required)
 definePlugin queries.*.args.*.optional is true or false
 definePlugin queries.*.args.*.options
 definePlugin queries.*.args.*.options is a list
+definePlugin queries.*.args.*.options[] is a text
 definePlugin queries.*.args.*.positional (required)
 definePlugin queries.*.args.*.positional is true or false
 definePlugin queries.*.args.*.secret
 definePlugin queries.*.args.*.secret is true or false
 definePlugin queries.*.args.*.type (required)
+definePlugin queries.*.args.*.type = "boolean"
+definePlugin queries.*.args.*.type = "day"
+definePlugin queries.*.args.*.type = "enum"
+definePlugin queries.*.args.*.type = "file"
+definePlugin queries.*.args.*.type = "list"
+definePlugin queries.*.args.*.type = "markdown"
+definePlugin queries.*.args.*.type = "number"
+definePlugin queries.*.args.*.type = "person"
+definePlugin queries.*.args.*.type = "project"
+definePlugin queries.*.args.*.type = "record"
+definePlugin queries.*.args.*.type = "text"
 definePlugin queries.*.roles
 definePlugin queries.*.roles is a list
+definePlugin queries.*.roles[] is a text
 definePlugin queries.*.run() (required)
 definePlugin queries.*.run().file
 definePlugin queries.*.run().file is an object
 definePlugin queries.*.run().file.bytes (required)
+definePlugin queries.*.run().file.bytes is bytes
 definePlugin queries.*.run().file.name (required)
 definePlugin queries.*.run().file.name is a text
 definePlugin queries.*.run().file.type (required)
@@ -760,6 +810,14 @@ bridge to page call
 bridge to page call.id (required)
 bridge to page call.id is a text
 bridge to page call.method (required)
+bridge to page call.method = "command"
+bridge to page call.method = "files.get"
+bridge to page call.method = "files.put"
+bridge to page call.method = "people.picture"
+bridge to page call.method = "query"
+bridge to page call.method = "records.get"
+bridge to page call.method = "records.list"
+bridge to page call.method = "records.versions"
 bridge to page call.params (required)
 bridge to page navigate
 bridge to page navigate.path (required)
@@ -776,6 +834,7 @@ bridge to page download.id is a text
 bridge to page subscribe
 bridge to page subscribe.kinds (required)
 bridge to page subscribe.kinds is a list
+bridge to page subscribe.kinds[] is a text
 bridge to frame init
 bridge to frame init.language
 bridge to frame init.language is a text
@@ -811,8 +870,12 @@ bridge to frame init.project.name
 bridge to frame init.project.name is a text
 bridge to frame init.roles
 bridge to frame init.roles is a list
+bridge to frame init.roles[] is a text
 bridge to frame init.size (may be left out)
+bridge to frame init.size is a text
 bridge to frame init.theme
+bridge to frame init.theme is a map
+bridge to frame init.theme.* is a text
 bridge to frame init.widget (may be left out)
 bridge to frame init.widget is a text
 bridge to frame init.workspace
@@ -823,11 +886,15 @@ bridge to frame init.workspace.language
 bridge to frame init.workspace.language is a text
 bridge to frame init.workspace.languages
 bridge to frame init.workspace.languages is a list
+bridge to frame init.workspace.languages[] is a text
 bridge to frame init.workspace.name
 bridge to frame init.workspace.name is a text
 bridge to frame init.workspace.timeZone
 bridge to frame init.workspace.timeZone is a text
 bridge to frame init.workspace.weekStart
+bridge to frame init.workspace.weekStart = "auto"
+bridge to frame init.workspace.weekStart = "monday"
+bridge to frame init.workspace.weekStart = "sunday"
 bridge to frame result
 bridge to frame result.error (may be left out)
 bridge to frame result.error is an object
@@ -844,13 +911,17 @@ bridge to frame result.value (may be left out)
 bridge to frame event
 bridge to frame event.data
 bridge to frame event.kind
+bridge to frame event.kind is a text
 bridge to frame theme
 bridge to frame theme.theme
+bridge to frame theme.theme is a map
+bridge to frame theme.theme.* is a text
 bridge to frame path
 bridge to frame path.path
 bridge to frame path.path is a text
 bridge to frame size
 bridge to frame size.size
+bridge to frame size.size is a text
 
 refusal plugin.conflict 409
 refusal plugin.disabled 409
