@@ -40,6 +40,7 @@ import {
   TASK_FOLLOW_STATES,
   TASK_PRIORITIES,
   TASK_STATES,
+  type ToolCallsSaid,
   TRANSCRIPT_KINDS,
   WEEK_STARTS,
   WRITER_HOWS,
@@ -710,6 +711,7 @@ export const agentRunners = pgTable(
       name: string;
       version: string | null;
       tried: boolean;
+      tools?: ToolCallsSaid | undefined;
     }>(),
     offers: jsonb().$type<{
       models: string[];
@@ -1082,6 +1084,8 @@ export const runnerRole = pgTable("runner_role", {
     .references(() => workspaces.id, { onDelete: "cascade" }),
   instance: uuid().notNull(),
   version: text().notNull(),
+  /** Since when it is there without a gap, whichever process said so; null where that was not kept. */
+  since: instant(),
   heardAt: instant().notNull(),
   until: instant().notNull(),
 });
@@ -1226,7 +1230,13 @@ export const transcriptSessions = transcript.table(
     /** How it ended; null while it is open. */
     ended: text({ enum: SESSION_ENDS }),
     product: jsonb()
-      .$type<{ driver: string; name: string; version: string | null; tried: boolean }>()
+      .$type<{
+        driver: string;
+        name: string;
+        version: string | null;
+        tried: boolean;
+        tools?: ToolCallsSaid | undefined;
+      }>()
       .notNull(),
     model: text(),
     effort: text(),

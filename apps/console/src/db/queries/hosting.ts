@@ -102,10 +102,19 @@ export async function sayRole(
     heardAt: said.now,
     until: said.until,
   };
+  const now = sql`${said.now.toISOString()}::timestamptz`;
   await drizzleOf(database)
     .insert(runnerRole)
-    .values({ workspaceId: said.workspaceId, ...row })
-    .onConflictDoUpdate({ target: runnerRole.workspaceId, set: row });
+    .values({ workspaceId: said.workspaceId, since: said.now, ...row })
+    .onConflictDoUpdate({
+      target: runnerRole.workspaceId,
+      set: {
+        ...row,
+        // While its word before still holds it goes on from when it began, whichever process
+        // said it; past that word nothing was there, and it begins now.
+        since: sql`case when ${runnerRole.until} > ${now} then ${runnerRole.since} else ${now} end`,
+      },
+    });
 }
 
 /** The role says that it ends: only its own word, and never the one of a process that came after it. */
@@ -119,6 +128,8 @@ export async function endRole(database: Database, instance: string, now: Date): 
 /** Whether the role is there for the workspace, and what it last said of itself. */
 export interface RoleRecord {
   readonly up: boolean;
+  /** Since when, where it is there and that was kept. */
+  readonly since: Date | undefined;
   readonly heardAt: Date | undefined;
   readonly version: string | undefined;
 }
@@ -132,8 +143,10 @@ export async function roleOf(
     .select()
     .from(runnerRole)
     .where(eq(runnerRole.workspaceId, workspaceId));
+  const up = row !== undefined && row.until.getTime() > now.getTime();
   return {
-    up: row !== undefined && row.until.getTime() > now.getTime(),
+    up,
+    since: up ? (row.since ?? undefined) : undefined,
     heardAt: row?.heardAt,
     version: row?.version,
   };

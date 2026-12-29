@@ -1048,6 +1048,8 @@ export function createCodexCloudDriver(host: DriverHost): Driver {
     can: { steer: false, images: true, resume: true, set: true, holdsTaken: true },
     desk: "away",
     named: word(host.cloud?.session) !== undefined,
+    // The command prints what the agent says, and none of what it runs.
+    tools: "unsaid",
     // What runs unasked there is the environment's own: the command takes no word of it.
     permissions: { modes: ["environment"], unattended: "environment", least: "environment" },
     signIn: { renews: true },

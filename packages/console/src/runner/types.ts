@@ -1,5 +1,6 @@
 import type {
   AgentStateReason,
+  ToolCallsSaid,
   TranscriptKind,
   WakeSourceReason,
   WriterHow,
@@ -447,6 +448,13 @@ export interface Driver {
    * holds. Left out by a driver that goes on with the conversation it is asked to.
    */
   readonly opens?: string | undefined;
+  /**
+   * What the driver knows of the tools its product calls (ADR-0391), where it does not say each
+   * as it is called: `reported` with the end of a turn, or `unsaid`, never. The runner says it
+   * with the session's product, and whoever counts a turn's calls then says "not known" where
+   * a count of nought would be a guess. Left out by a driver that says each call.
+   */
+  readonly tools?: ToolCallsSaid | undefined;
   /**
    * The product's permission modes, in its own words: what runs without asking. `unattended` is
    * the one the driver starts the product in where `runner.json` names none, and `least` the

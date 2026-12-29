@@ -9,7 +9,9 @@ The bodies and their bounds are in [runner.md](../runner/the-transcript.md); the
 Nothing of it is an event of the board's feed.
 
 A session is `{ "id", "month", "startedAt", "endedAt", "ended", "product", "model", "effort", "resumed", "machine", "events", "lastEventAt", "away", "older" }`: the month it began in (`2026-11`), under which everything of it is kept; when and how it ended (`stopped`, `restarted`, `reset`, `crashed`, `exited`, or `taken_over` by a session begun after it), `null` each while it is open;
-what it ran, with which model and effort, whether it went on with the conversation before, and where; the number of its last event and when that came; `away`, whether its month is not with the database now, put away by the worker or by whoever keeps it, or every event of it is past thirty days;
+what it ran, with which model and effort, whether it went on with the conversation before, and where;
+the product as its runner said it, `{ "name", "version" }`, with `tools` where the record holds no tool call as it is made ([ADR-0391](../../adr/transcript-and-usage.md)): `reported`, with the end of the turn, or `unsaid`, never;
+the number of its last event and when that came; `away`, whether its month is not with the database now, put away by the worker or by whoever keeps it, or every event of it is past thirty days;
 and `older`, what of its events the asker does not read ([ADR-0230](../../adr/transcript-and-usage.md)):
 `{ "upTo", "kept" }`, the event `upTo` and those before it, which arrived over a week ago and an administrator alone reads (`kept: "administrators"`), or over thirty days ago and nobody reads through the console (`kept: "away"`), or `null` where the asker reads every one.
 

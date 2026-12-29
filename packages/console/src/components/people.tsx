@@ -481,7 +481,13 @@ export function PeopleList(props: PeopleListProps) {
               </dd>
             </div>
           )}
-          {agent && <AgentUsageFact usage={accountOf.get(person.id)?.usage} now={props.now} />}
+          {agent && (
+            <AgentUsageFact
+              usage={accountOf.get(person.id)?.usage}
+              place={accountOf.get(person.id)?.place}
+              now={props.now}
+            />
+          )}
         </dl>
         {hasWays && (
           <div className="sc-person-card-ways">

@@ -6,10 +6,12 @@
 entry ./api
 ./api ADDED_RULES_HEADING
 ./api AGENT_CONVERSATIONS
+./api AGENT_RUNNER_PLACES
 ./api AGENT_RUNS
 ./api AGENT_SETTING_KEYS
 ./api AGENT_STATES
 ./api AGENT_STATE_REASONS
+./api AGENT_WORKPLACES
 ./api ARTIFACT_KINDS
 ./api AUTH_ROUTES
 ./api AVATAR_BOX
@@ -302,6 +304,7 @@ entry ./api
 ./api TASK_PRIORITIES
 ./api TASK_STATES
 ./api TASK_VERDICTS
+./api TOOL_CALLS_SAID
 ./api TRANSCRIPT_COMPACTED_WORDS
 ./api TRANSCRIPT_CONSOLE_DAYS
 ./api TRANSCRIPT_INLINE_BYTES
@@ -312,6 +315,7 @@ entry ./api
 ./api TURNS_PAGE_LIMIT
 ./api TURN_ENDS
 ./api TURN_OVER_LINES
+./api TURN_UNHEARD_LINES
 ./api UNKNOWN_WRITERS
 ./api USAGE_KEPT_MS
 ./api USAGE_LIMIT_WINDOW_MS
@@ -340,6 +344,7 @@ entry ./api
 ./api checkRecords
 ./api clientRange
 ./api clientVersionOf
+./api cloudSessionAddress
 ./api commonRange
 ./api compareVersions
 ./api connectPath
@@ -445,6 +450,7 @@ entry ./api
 ./api restAgentInvitationSchema
 ./api restAgentInvitationStateSchema
 ./api restAgentPatchSchema
+./api restAgentPlaceSchema
 ./api restAgentProposalSchema
 ./api restAgentProposalsSchema
 ./api restAgentReportInputSchema
@@ -701,6 +707,7 @@ entry ./api
 ./api rulesPath
 ./api rulesWith
 ./api saysTurnOver
+./api saysTurnUnheard
 ./api secretHostOf
 ./api secretOfFile
 ./api secretOfText
@@ -833,6 +840,7 @@ entry ./api
 ./api type RestAgentInvitationMade
 ./api type RestAgentInvitationState
 ./api type RestAgentPatch
+./api type RestAgentPlace
 ./api type RestAgentProposal
 ./api type RestAgentProposals
 ./api type RestAgentReportInput
@@ -1121,6 +1129,7 @@ entry ./api
 ./api type TextKind
 ./api type TextProblem
 ./api type Through
+./api type ToolCallsSaid
 ./api type TranscriptKind
 ./api type TranscriptPictureType
 ./api type TurnEnd
@@ -1149,6 +1158,7 @@ entry ./api
 ./api wakerOfSource
 ./api withoutForbiddenCodePoints
 ./api withoutRepeatedJoiners
+./api worksInCloud
 
 entry ./plugin
 ./plugin ANSWER_PATH

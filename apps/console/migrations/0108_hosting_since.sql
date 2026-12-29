@@ -1,0 +1,1 @@
+ALTER TABLE "runner_role" ADD COLUMN "since" timestamp with time zone;

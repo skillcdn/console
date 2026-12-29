@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { HOSTED_MACHINE } from "../agent-hosting.js";
 import {
   coresWords,
   reasonMoment,
@@ -448,6 +449,29 @@ export function formatLoad(load: NonNullable<RestAgent["runner"]>["load"]): stri
   ];
 }
 
+/**
+ * Where an account works that works in its product's cloud (ADR-0391), and the address of its
+ * conversation there, or that it is not known. Nothing of one that works on a machine, whose
+ * runner's line says which.
+ */
+function formatAgentPlace(agent: Pick<RestAgent, "place" | "runner">): string[] {
+  const { place, runner } = agent;
+  if (place?.works !== "cloud") {
+    return [];
+  }
+  const machine = runner?.machine;
+  const from =
+    place.runner === "console"
+      ? "run by this console"
+      : machine === null || machine === undefined || machine.os === HOSTED_MACHINE.os
+        ? "run from a machine"
+        : `run from ${machine.name}`;
+  return [
+    `works: in its product's cloud, ${from}`,
+    `conversation there: ${place.session ?? "address not known"}`,
+  ];
+}
+
 /** What stands for a model or an effort nobody chose: whatever the product runs with by itself. */
 const OWN_CHOICE = "the product's own";
 
@@ -469,7 +493,8 @@ export function formatAgent(
   return [
     formatAgentLine(agent),
     `state: ${formatAgentState(agent, now)}`,
-    ...formatAgentUsage(agent.usage, now),
+    ...formatAgentPlace(agent),
+    ...formatAgentUsage(agent.usage, now, agent.place?.works === "cloud"),
     ...(conversation === undefined ? [] : [`conversation: ${formatConversation(conversation)}`]),
     ...(runner === null
       ? []
@@ -477,7 +502,9 @@ export function formatAgent(
           ...(runner.machine === null
             ? []
             : [
-                `runner: ${runner.runner ?? "?"} on ${runner.machine.name} (${runner.machine.os}), as ${runner.machine.user}`,
+                runner.machine.os === HOSTED_MACHINE.os
+                  ? `runner: ${runner.runner ?? "?"} at the console`
+                  : `runner: ${runner.runner ?? "?"} on ${runner.machine.name} (${runner.machine.os}), as ${runner.machine.user}`,
                 // Only where a login session keeps it (ADR-0292): what a logout would end.
                 ...[formatKept(runner.kept, runner.machine.user)].filter(
                   (line): line is string => line !== undefined,
@@ -557,12 +584,13 @@ export function formatAgent(
 /**
  * What an agent account's product last said of what its subscription allows (ADR-0156), a line:
  * each window that still stands with how much of it is used and when it resets, then when the
- * product said so. Nothing where it has said none.
+ * product said so. Where it has said none that stands, nothing; or that it is not known, of an
+ * account that works where nobody asks its product (`away`, ADR-0391).
  */
-export function formatAgentUsage(usage: RestAgent["usage"], now: number): string[] {
+export function formatAgentUsage(usage: RestAgent["usage"], now: number, away = false): string[] {
   const standing = usageStanding(usage, now);
   if (standing.length === 0) {
-    return [];
+    return away ? ["usage: not known"] : [];
   }
   // When they were said: once where the product said them together, beside each where not.
   const together = usageSaidTogether(standing);

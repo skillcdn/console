@@ -14,6 +14,7 @@ import {
   restSkillSchema as packSkillSchema,
 } from "@skillcdn/core/rest";
 import * as z from "zod/mini";
+import { restAgentPlaceSchema } from "./agent-hosting.js";
 import { isDocumentPath } from "./documents.js";
 import { isIconName } from "./icons/index.js";
 import {
@@ -144,6 +145,7 @@ import {
   TASK_PRIORITIES,
   TASK_STATES,
   TASK_VERDICTS,
+  TOOL_CALLS_SAID,
   TRANSCRIPT_KINDS,
   TURN_ENDS,
   UNKNOWN_WRITERS,
@@ -1347,12 +1349,17 @@ const runnerLoad = z.object({
 /** Where a runner runs: the machine as it calls itself, its operating system, and the OS account. */
 const machineWords = line(MAX_RUNNER_LINE_LENGTH);
 const runnerMachine = z.object({ name: machineWords, os: machineWords, user: machineWords });
-/** The product a runner starts: the driver, what the product is called, its version, and whether the driver was tried with it. */
+/**
+ * The product a runner starts: the driver, what the product is called, its version, and whether
+ * the driver was tried with it; and what the driver knows of the tools the product calls, where
+ * it does not say each as it is called (ADR-0391).
+ */
 const runnerProduct = z.object({
   driver: runnerLine,
   name: runnerLine,
   version: z.nullable(runnerLine),
   tried: z.boolean(),
+  tools: z.optional(z.enum(TOOL_CALLS_SAID)),
 });
 /** How many conversations a wake source counts, held to what a runner says at most. */
 const gatherCount = z.int().check(z.gte(0), z.lte(MAX_RUNNER_GATHER_COUNT));
@@ -1840,6 +1847,8 @@ export const restAgentRunnerSchema = z.object({
       name: z.string(),
       version: z.nullable(z.string()),
       tried: z.boolean(),
+      /** As a session's `product` has it. */
+      tools: z.optional(z.enum(TOOL_CALLS_SAID)),
     }),
   ),
   offers: z.nullable(
@@ -2217,6 +2226,12 @@ export const restAgentSessionSchema = z.object({
     name: z.string(),
     version: z.nullable(z.string()),
     tried: z.boolean(),
+    /**
+     * What is known of the tools the product calls, where its record does not hold each as it is
+     * called (ADR-0391): `reported`, the product's own session says them once a turn is over;
+     * `unsaid`, it tells none. Left out where each call is an event.
+     */
+    tools: z.optional(z.enum(TOOL_CALLS_SAID)),
   }),
   model: z.nullable(z.string()),
   effort: z.nullable(z.string()),
@@ -2898,6 +2913,8 @@ export const restAgentSchema = z.object({
   work: z.optional(restAgentWorkSchema),
   /** What its runner last said of itself and what was chosen for it: answered to its supervisors and to the account, `null` to anyone else and while there is none. */
   runner: z.nullable(restAgentRunnerSchema),
+  /** Where it works and where its runner is (ADR-0391), for whoever reads its runner; left out while nothing says. */
+  place: z.optional(restAgentPlaceSchema),
   /**
    * What its product last said of what its subscription allows (ADR-0156), a window each: its
    * name as the driver calls it, the share used from 0 to 1 and when it resets, `null` each

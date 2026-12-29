@@ -62,6 +62,7 @@ export function registerAgentHostingRest(
     ]);
     const body: RestHosting = {
       up: role.up,
+      since: role.since?.toISOString() ?? null,
       heardAt: role.heardAt?.toISOString() ?? null,
       version: role.version ?? null,
       ...counted,

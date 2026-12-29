@@ -64,6 +64,7 @@ export const ko: Messages = {
     change: "변경",
     edit: "편집",
     done: "확인",
+    notKnown: "알 수 없음",
     key: {
       problem: "영문 소문자, 숫자, 하이픈으로 쓰고, 영문자나 숫자로 시작하고 끝나야 합니다.",
       reserved: "콘솔이 직접 쓰는 단어입니다. 다른 키를 적어 주세요.",
@@ -2647,6 +2648,24 @@ export const ko: Messages = {
 
   agents: {
     title: "에이전트",
+    place: {
+      label: "일하는 곳",
+      cloud: "제품의 클라우드",
+      byConsole: "제품의 클라우드 (이 콘솔이 실행)",
+      fromMachine: (machine: string) => `제품의 클라우드 (${machine}에서 실행)`,
+      title: "클라우드에서 일하는 상태",
+      runner: "실행하는 곳",
+      onMachine: "머신",
+      signIn: "제품 로그인",
+      noSignIn: "연결된 로그인이 없습니다. 연결하기",
+      signInOut: "로그인이 끝났습니다. 다시 연결하기",
+      endNotKnown: "· 언제 끝나는지 알 수 없음",
+      held: "메시지",
+      noneHeld: "기다리는 메시지 없음",
+      waiting: (count: number) => `${count}개가 전달을 기다리는 중`,
+      session: "제품에서의 대화",
+      openSession: "제품 페이지에서 열기",
+    },
     views: {
       aria: "에이전트 보기",
       mine: "관리 중인 에이전트 계정",
@@ -2874,6 +2893,10 @@ export const ko: Messages = {
         older: {
           administrators: "일주일보다 오래된 내용은 관리자만 볼 수 있습니다.",
           away: "30일보다 오래된 내용은 보관되어 있습니다.",
+        },
+        toolCalls: {
+          unsaid: "이 제품은 어떤 도구를 썼는지 알려 주지 않아 여기에 표시되지 않습니다.",
+          reported: "도구 호출은 그 턴이 끝난 뒤에 표시됩니다.",
         },
         couldNotLoad: "세션을 읽지 못했습니다.",
         earlier: "이전 이벤트",
@@ -3151,6 +3174,8 @@ export const ko: Messages = {
         wakeHint: "할 일이 있다고 알립니다. 위에 적은 말이 있으면 함께 전합니다.",
         stop: "멈춤",
         stopHint: "세션을 끝냅니다. 다시 시작하거나 새 대화를 시작할 때까지 멈춰 있습니다.",
+        stopAway:
+          "제품의 클라우드에서 진행 중인 턴은 여기서 끝낼 수 없습니다. 더 전달하지 않을 뿐입니다.",
         restart: "다시 시작",
         restartHint: "같은 대화를 이어 갑니다.",
         reset: "새 대화",
@@ -3182,6 +3207,7 @@ export const ko: Messages = {
         open: "열림",
         away: "보관됨",
         resumed: "이전 대화를 이어 감",
+        atConsole: "콘솔에서 실행",
         events: (count: number) => `이벤트 ${count}개`,
         older: {
           administrators: (count: number) => `앞의 ${count}개는 관리자만 볼 수 있음`,
@@ -3674,7 +3700,11 @@ export const ko: Messages = {
         waiting: (count: number) =>
           `콘솔이 직접 실행하는 에이전트 계정입니다. ${count}개가 멈춰 있으며, 이유는 계정 페이지에서 볼 수 있습니다.`,
         down: "지금은 콘솔에서 에이전트 계정을 실행할 수 없어 아래 계정이 모두 멈춰 있습니다. 콘솔 운영자가 실행 기능을 켜야 합니다.",
+        downWithNone:
+          "지금은 콘솔에서 에이전트 계정을 실행할 수 없습니다. 콘솔에서 실행하도록 설정된 계정은 없습니다.",
         lastHeard: "마지막 확인:",
+        since: "실행 시작:",
+        sinceNotKnown: "언제부터 실행 중인지 알 수 없습니다.",
       },
       machines: {
         title: "머신",

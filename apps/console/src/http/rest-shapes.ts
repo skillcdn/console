@@ -1,6 +1,8 @@
 import type {
+  AgentSettings,
   FirstSignIn,
   RestAgent,
+  RestAgentPlace,
   RestCategory,
   RestComment,
   RestDecision,
@@ -33,9 +35,12 @@ import type {
 } from "@skillcdn/console/api";
 import {
   type ChosenNotifications,
+  cloudSessionAddress,
   DEFAULT_DAY_START,
+  HOSTED_MACHINE,
   NOTIFICATION_DEFAULTS,
   notificationSettingsOf,
+  worksInCloud,
 } from "@skillcdn/console/api";
 import { type DeviceFacts, deviceFactsOf } from "@skillcdn/core";
 import type { PastSessionView, SessionView } from "../auth/sessions.js";
@@ -113,6 +118,31 @@ export function restPerson(person: PersonRecord): RestPerson {
 }
 
 /**
+ * Where an agent account works and where its runner is (ADR-0391): by its settings where it runs
+ * at the console, and where its last runner did and it does not any more; otherwise by what its
+ * runner last said it runs. Nothing where neither says.
+ */
+function placeOf(
+  settings: AgentSettings | undefined,
+  runner: RunnerRecord | undefined,
+): RestAgentPlace | undefined {
+  const hosted = settings?.runs === "hosted";
+  const driver =
+    hosted || runner?.machine?.os === HOSTED_MACHINE.os
+      ? settings?.driver
+      : (runner?.product?.driver ?? settings?.driver);
+  if (driver === undefined) {
+    return hosted ? { works: "machine", runner: "console", session: null } : undefined;
+  }
+  return {
+    works: worksInCloud(driver) ? "cloud" : "machine",
+    runner: hosted ? "console" : "machine",
+    session:
+      driver === "claude-cloud" ? (cloudSessionAddress(settings?.cloud?.session) ?? null) : null,
+  };
+}
+
+/**
  * An agent account (ADR-0084): the member it is, whom it reports to where the asker may see
  * them, and how it stands (ADR-0085) once a runner has said or the console has noted. What its
  * runner said of itself, and what was chosen for it, is answered to its supervisors and to the
@@ -131,10 +161,14 @@ export function restAgent(
     readonly firstSignIn?: FirstSignIn | undefined;
     /** Whether the asker reads the room of the machine its runner is on (ADR-0293): an administrator. */
     readonly machineRoom?: boolean | undefined;
+    /** What its settings say, by which it is told where it works. */
+    readonly settings?: AgentSettings | undefined;
   } = {},
 ): RestAgent {
   const work = runner === undefined ? undefined : restWorkOf(runner, more.session);
+  const place = detailed ? placeOf(more.settings, runner) : undefined;
   return {
+    ...(place === undefined ? {} : { place }),
     ...(more.firstSignIn === undefined ? {} : { firstSignIn: more.firstSignIn }),
     // The hours it keeps, for whoever reads what else is chosen for it.
     ...(detailed

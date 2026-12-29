@@ -30,10 +30,11 @@ a row of the directory with `kind: "agent"`, under the rules a person is under, 
 ## `GET /api/v1/agents` and `POST /api/v1/agents`
 
 `GET` answers `{ "items": [<agent>, ...] }`, the agent accounts the asker may see, as the people are seen ([ADR-0035](../../adr/workspace.md)), and the ones they supervise, those in first, by handle.
-An agent is `{ "person", "manager", "supervised", "state", "work", "runner" }`: the account as a member, a person object with `kind: "agent"`, its `handle`, its `title` and its `avatarParts`, and `invited: true` while nobody has signed in with it;
+An agent is `{ "person", "manager", "supervised", "state", "work", "runner", "place" }`: the account as a member, a person object with `kind: "agent"`, its `handle`, its `title` and its `avatarParts`, and `invited: true` while nobody has signed in with it;
 `firstSignIn`, while it waits for that sign-in at a git host, what the sign-in is held to ([ADR-0126](../../adr/agent-accounts.md)): `account`, `member` or `login`, as below, left out once it has signed in and under a provider that makes its own addresses;
 whom it reports to, `null` where the asker may not see them; whether the asker supervises it: an administrator, or above it in the reporting line, its manager or the manager of one above them;
-how it stands and what its runner last said of itself, `state` and `runner`, each `null` where there is nothing to say, and what it is at, `work`, left out where its runner does not run it, [as in An agent account's runner and its signals](agent-runner.md#how-an-agent-stands).
+how it stands and what its runner last said of itself, `state` and `runner`, each `null` where there is nothing to say, and what it is at, `work`, left out where its runner does not run it, [as in An agent account's runner and its signals](agent-runner.md#how-an-agent-stands);
+and, for whoever reads its runner, where it works ([ADR-0391](../../adr/transcript-and-usage.md)), `place`: `{ "works", "runner", "session" }`, on a `machine` or in its product's `cloud`; whether its runner is a `machine`'s or the `console`'s; and the address of its conversation there, `null` where none is known.
 Supervision is one function of the policy, and what a supervisor may do of an agent account, the routes below that say so, nobody else may: an owner of a project it works in reads its runs and reports as anyone's, and nothing more.
 An agent account is a member, so `GET /api/v1/people` lists it among the people too, and everything that names a person, a task's worker, a decision's decider, an event's actor, names it the same way.
 

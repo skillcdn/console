@@ -689,6 +689,8 @@ export function createClaudeCloudDriver(host: DriverHost): Driver {
     can: { steer: false, images: false, resume: true, set: false, holdsTaken: true, anew: false },
     desk: "away",
     opens: session,
+    // The session there says them with the end of its turn, and before that nothing does.
+    tools: "reported",
     // What runs unasked there is the session's own, chosen where it was made.
     permissions: { modes: ["session"], unattended: "session", least: "session" },
     // The sign-in of the OS account the runner runs in, by a person's `claude auth login`: a

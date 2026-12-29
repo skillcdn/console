@@ -4,6 +4,7 @@ import {
   RUNNER_WAKES,
   type SignalSender,
   saysTurnOver,
+  saysTurnUnheard,
   type TranscriptKind,
   type TurnWaker,
   wakerOfSource,
@@ -272,7 +273,9 @@ function taken(
         turn = { ...rest, by: wakerOfEvent(event, senders), ...(waits ? { waited: true } : {}) };
       }
     }
-    if (kind === "status" && data.turn === "completed") {
+    if ((kind === "status" && data.turn === "completed") || saysTurnUnheard(event)) {
+      // Or let go, nobody having heard how it ended (ADR-0391): the account waits for nothing
+      // of it any more, and what is handed next begins another.
       over(at);
     } else if (saysTurnOver(event)) {
       // The product's turn is over and the agent is not done: the next begins at once with what

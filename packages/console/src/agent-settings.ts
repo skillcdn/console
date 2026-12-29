@@ -186,6 +186,17 @@ const cloudSession = z
 /** The name of the conversation a `cloud.session` names: the name itself, or the one its address ends with. */
 export const cloudSessionOf = (session: string | undefined): string | undefined =>
   session === undefined ? undefined : (CLOUD_SESSION_ADDRESS.exec(session)?.[1] ?? session);
+/**
+ * The address of the conversation at its product's page, where the settings tell one: as a
+ * person pasted it, or by a name the product's own addresses end with. Nothing for any other
+ * name, whose address nobody knows (ADR-0391).
+ */
+export const cloudSessionAddress = (session: string | undefined): string | undefined => {
+  const name = cloudSessionOf(session);
+  return name !== undefined && (name !== session || name.startsWith("session_"))
+    ? `https://claude.ai/code/${name}`
+    : undefined;
+};
 const CLOUD_REPOSITORY_WORDS = "is a repository as owner/name";
 const cloudRepository = z
   .string(CLOUD_REPOSITORY_WORDS)

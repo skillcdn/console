@@ -1,6 +1,6 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type { RestAgentEnvironmentMade } from "./agent-environment.js";
-import type { HostedDriver } from "./agent-hosting.js";
+import type { HostedDriver, RestAgentPlace } from "./agent-hosting.js";
 import { settingsSaid } from "./agent-settings.js";
 import { needsLook, shownWork } from "./agent-state.js";
 import { followSession, type StreamStanding } from "./agent-stream.js";
@@ -24,7 +24,7 @@ import {
   usageStanding,
 } from "./api.js";
 import { AgentEnvironments } from "./components/agent-environments.js";
-import { runsWithoutMachine } from "./components/agent-hosting.js";
+import { AgentAway, placeWords, runsWithoutMachine } from "./components/agent-hosting.js";
 import {
   AgentApproval,
   AgentApprovalList,
@@ -51,6 +51,7 @@ import {
   lacksStarter,
   runnerMeasured,
   SessionOlder,
+  SessionToolCalls,
   SignalComposer,
   stillWaiting,
   TalkWaiting,
@@ -266,6 +267,7 @@ function SessionTranscript(props: {
   return (
     <section className="sc-agent-transcript" aria-label={words.transcript}>
       <SessionOlder session={session} />
+      <SessionToolCalls session={session} />
       {problem && <Callout tone="danger">{words.couldNotLoad}</Callout>}
       {open && typeof EventSource === "undefined" && (
         <p className="sc-field-hint">{words.notLive}</p>
@@ -467,6 +469,51 @@ function AgentStart(props: {
   );
 }
 
+/** How an account stands that works in its product's cloud (ADR-0391), beside what it is doing. */
+function AgentAwayPanel(props: {
+  readonly client: ConsoleClient;
+  readonly agent: RestAgent;
+  readonly handle: string;
+  readonly place: RestAgentPlace;
+}) {
+  const words = useWords().agents.place;
+  const { client, agent, handle, place } = props;
+  const on = agentName(handle);
+  const readHosting = useCallback(
+    (signal: AbortSignal) => client.agentHosting(handle, signal),
+    [client, handle],
+  );
+  const readSignIns = useCallback(
+    (signal: AbortSignal) => client.productSignIns(handle, signal),
+    [client, handle],
+  );
+  const readSettings = useCallback(
+    (signal: AbortSignal) => client.agentSettings(handle, signal),
+    [client, handle],
+  );
+  const hosting = useRead(keeperOf(client), readHosting, { on });
+  const signIns = useRead(keeperOf(client), readSignIns, { on });
+  const settings = useRead(keeperOf(client), readSettings, { on });
+  const driver = settings.value?.settings.driver ?? agent.runner?.product?.driver ?? "";
+  return (
+    <section className="sc-panel" aria-label={words.title}>
+      <h2 className="sc-section-title">{words.title}</h2>
+      <AgentAway
+        place={place}
+        runner={agent.runner}
+        driver={driver}
+        hosting={hosting.value}
+        signIn={
+          signIns.value === undefined
+            ? undefined
+            : (signIns.value.items.find((item) => item.driver === driver) ?? null)
+        }
+        settingsHref={agentHref(handle, "settings")}
+      />
+    </section>
+  );
+}
+
 /** What the agent is doing now, and what its supervisor says to it. */
 function AgentLive(props: {
   readonly client: ConsoleClient;
@@ -641,6 +688,9 @@ function AgentLive(props: {
         )}
       </div>
       <aside className="sc-agent-live-side">
+        {agent.place?.works === "cloud" && (
+          <AgentAwayPanel client={client} agent={agent} handle={handle} place={agent.place} />
+        )}
         {session !== undefined && (
           <section className="sc-panel" aria-label={words.live.now}>
             <h2 className="sc-section-title">{words.live.now}</h2>
@@ -653,7 +703,13 @@ function AgentLive(props: {
         {heard && (
           <section className="sc-panel" aria-label={words.controls.title}>
             <h2 className="sc-section-title">{words.controls.title}</h2>
-            <AgentControls state={state} busy={busy} onSend={send} note={note} />
+            <AgentControls
+              state={state}
+              busy={busy}
+              onSend={send}
+              note={note}
+              away={agent.place?.works === "cloud"}
+            />
           </section>
         )}
         <section className="sc-panel" aria-label={words.choice.title}>
@@ -1684,6 +1740,8 @@ export function AgentPage(props: AgentPageProps) {
   };
   // What its product last said of its allowance (ADR-0156), a window whose reset has passed left out.
   const usage = usageStanding(agent.usage, Date.now());
+  // Where it works, for whoever reads its runner (ADR-0391).
+  const works = placeWords(all.agents.place, agent);
   return (
     <>
       <header className="sc-panel sc-agent-header">
@@ -1698,12 +1756,26 @@ export function AgentPage(props: AgentPageProps) {
             <AgentStateBadge state={agent.state} work={agent.work} usage={agent.usage} full />
           </div>
           <dl className="sc-facts-row sc-agent-head-facts">
-            {usage.length > 0 && (
+            {usage.length > 0 ? (
               <div className="sc-agent-head-usage">
                 <dt>{all.agents.accounts.usage}</dt>
                 <dd>
                   <AgentUsage usage={usage} said />
                 </dd>
+              </div>
+            ) : (
+              // Nobody asks its product of one that works in the cloud (ADR-0391).
+              agent.place?.works === "cloud" && (
+                <div>
+                  <dt>{all.agents.accounts.usage}</dt>
+                  <dd>{all.common.notKnown}</dd>
+                </div>
+              )
+            )}
+            {works !== undefined && (
+              <div>
+                <dt>{all.agents.place.label}</dt>
+                <dd>{works}</dd>
               </div>
             )}
             <div>

@@ -21,6 +21,10 @@ What this page says stands **outside what a version of 0.9 promises to keep**, a
   It takes the word back as it is stopped, wherever it looks after accounts then; for as long as one stands after that, the pages offer what nothing runs yet.
 - **No desk**: there is no folder, no autosave, no `runner.json`, no jobs, no browser and no figures of a machine.
   The runner says of itself `{ "name": "console", "os": "hosted", "user": "runner" }` where a machine's says the machine, and the pages say that it runs at the console.
+- **What its pages say in a machine's place**: where it works, how its product's sign-in stands and until when, what waits to be handed over, and the address of its conversation at the product, each "not known" where it is not ([ADR-0391](../../adr/transcript-and-usage.md)).
+  No meter, no process and no notice of a machine is shown.
+  Stopping one account hands it nothing more, and ends no turn that is at work at its product's: the page says so beside the button.
+- **An administrator reads whether the role is there**, since when without a gap and at which version, on the workspace's page of its accounts, with how many of them wait for something.
 - **What it keeps between two runs**, which a machine keeps under the desk's `work/`, is a row of the account's: how far it is in the account's signals, the conversation at the product, and what a wake source keeps, ids and moments and never a word.
   So the conversation goes on over a restart, a rollout and a rest, and nothing is handed over twice.
 

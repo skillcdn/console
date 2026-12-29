@@ -194,6 +194,8 @@ export function fakeDriver(
     signIn?: Driver["signIn"];
     /** Where the product works, seen from the runner (ADR-0381); beside it where nothing is said. */
     desk?: Driver["desk"];
+    /** What the product tells of its tool calls (ADR-0391); each as it is made where nothing is said. */
+    tools?: Driver["tools"];
   } = {},
 ) {
   const sessions: ReturnType<typeof fakeSession>[] = [];
@@ -210,6 +212,7 @@ export function fakeDriver(
     permissions: { modes: ["auto", "dontAsk"], unattended: "auto", least: "dontAsk" },
     signIn: over.signIn,
     desk: over.desk,
+    ...(over.tools === undefined ? {} : { tools: over.tools }),
     probe: async () => ({
       version: (typeof over.version === "function" ? over.version() : over.version) ?? "2.1.0",
       models: over.offers?.models ?? ["opus", "sonnet"],

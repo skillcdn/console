@@ -474,6 +474,23 @@ export const saysTurnOver = (event: {
   (event.kind === "status" || event.kind === "error") && TURN_OVER.has(event.data.line);
 
 /**
+ * Of the lines by which a turn is over, the ones that say that nobody heard how (ADR-0391):
+ * nothing told the end of a turn of a product that works elsewhere, or whether one began at all.
+ */
+export const TURN_UNHEARD_LINES = [
+  "turn_unheard",
+  "outcome_unknown",
+] as const satisfies readonly (typeof TURN_OVER_LINES)[number][];
+
+const TURN_UNHEARD: ReadonlySet<unknown> = new Set(TURN_UNHEARD_LINES);
+
+/** Whether an event of a session's record lets a turn go whose end nobody heard (`TURN_UNHEARD_LINES`). */
+export const saysTurnUnheard = (event: {
+  readonly kind: TranscriptKind;
+  readonly data: Readonly<Record<string, unknown>>;
+}): boolean => saysTurnOver(event) && TURN_UNHEARD.has(event.data.line);
+
+/**
  * How a turn of an agent account ended, as its transcript says (ADR-0233): `completed`, the
  * agent done with what it was handed; `failed`, ended by an error of the product's with no word
  * that it completed, a refusal or a usage limit say; `ended`, its session ended first;
@@ -482,6 +499,16 @@ export const saysTurnOver = (event: {
 export const TURN_ENDS = ["completed", "failed", "ended", "under_way"] as const;
 
 export type TurnEnd = (typeof TURN_ENDS)[number];
+
+/**
+ * What a driver says of the tools its product calls where it does not say each as it is called
+ * (ADR-0391): `reported`, the product's own session says them with the end of its turn, and
+ * before that nothing is known of them; `unsaid`, the product tells none, ever. A session whose
+ * product says neither says each call as it comes.
+ */
+export const TOOL_CALLS_SAID = ["reported", "unsaid"] as const;
+
+export type ToolCallsSaid = (typeof TOOL_CALLS_SAID)[number];
 
 /**
  * What an agent account's runner began a turn for with a word of its own, where no signal began

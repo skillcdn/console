@@ -150,7 +150,9 @@ export function AgentUsage(props: {
   readonly usage: readonly RestAgentUsageWindow[];
   readonly said?: boolean | undefined;
 }) {
-  const words = useWords().agents.usage;
+  const all = useWords();
+  const words = all.agents.usage;
+  const { notKnown } = all.common;
   // When they were said: once for all where the product said them together, and beside each
   // where it did not, so that a window kept from days ago does not read as said just now.
   const together = usageSaidTogether(props.usage);
@@ -183,7 +185,7 @@ export function AgentUsage(props: {
             key={place}
             label={name}
             share={window.used ?? undefined}
-            figure={hundredths === undefined ? (near ? words.near : undefined) : `${hundredths}%`}
+            figure={hundredths === undefined ? (near ? words.near : notKnown) : `${hundredths}%`}
             tone={
               hundredths !== undefined && hundredths >= 100
                 ? "danger"
@@ -213,17 +215,25 @@ export function AgentUsage(props: {
 /**
  * An agent account's allowance as a fact of a member's card (ADR-0156), on the agents' list and
  * among the people alike: the windows that still stand at `now`, a meter each, under the fact's
- * name; nothing where its product said none that stands.
+ * name; nothing where its product said none that stands, and of an account that works in its
+ * product's cloud that it is not known (ADR-0391), since nobody asks its product there.
  */
 export function AgentUsageFact(props: {
   readonly usage: RestAgent["usage"];
+  readonly place?: RestAgent["place"];
   /** The moment the windows are read at; now where left out. */
   readonly now?: number | undefined;
 }) {
-  const words = useWords().agents.accounts;
+  const all = useWords();
+  const words = all.agents.accounts;
   const usage = usageStanding(props.usage, props.now ?? Date.now());
   if (usage.length === 0) {
-    return null;
+    return props.place?.works !== "cloud" ? null : (
+      <div className="sc-person-fact">
+        <dt>{words.usage}</dt>
+        <dd>{all.common.notKnown}</dd>
+      </div>
+    );
   }
   return (
     <div className="sc-person-fact sc-agent-card-usage">
@@ -2638,6 +2648,8 @@ export interface AgentControlsProps {
   readonly onSend: (kind: AgentControl, text: string) => unknown;
   /** What was sent last, as a line under the ways. */
   readonly note?: ReactNode;
+  /** Whether its product works where no turn is ended from here (ADR-0391): said with the stop. */
+  readonly away?: boolean | undefined;
 }
 
 /**
@@ -2730,6 +2742,7 @@ export function AgentControls(props: AgentControlsProps) {
           {!stopped && (
             <li>
               <b>{words.stop}</b> {words.stopHint}
+              {props.away === true && ` ${words.stopAway}`}
             </li>
           )}
           <li>
@@ -2849,7 +2862,7 @@ export function AgentSessionList(props: AgentSessionListProps) {
               `${session.product.name}${session.product.version === null ? "" : ` ${session.product.version}`}`,
               ...(session.model === null ? [] : [session.model]),
               ...(session.resumed ? [words.resumed] : []),
-              session.machine.name,
+              session.machine.os === HOSTED_MACHINE.os ? words.atConsole : session.machine.name,
             ].join(" · ")}
           </span>
           <span className="sc-agent-session-count">
@@ -2877,6 +2890,17 @@ export function SessionOlder(props: { readonly session: RestAgentSession }) {
     return <Callout tone="warning">{words.away}</Callout>;
   }
   return older === null ? null : <p className="sc-field-hint">{words.older[older.kept]}</p>;
+}
+
+/**
+ * Above a session's events, what of the agent's work its record cannot hold (ADR-0391): that its
+ * product tells no tool call at all, or tells them once a turn is over. Nothing of a session
+ * whose record holds each call as it is made.
+ */
+export function SessionToolCalls(props: { readonly session: RestAgentSession }) {
+  const words = useWords().agents.page.live.toolCalls;
+  const { tools } = props.session.product;
+  return tools === undefined ? null : <p className="sc-field-hint">{words[tools]}</p>;
 }
 
 export interface AgentSessionsMoreProps {

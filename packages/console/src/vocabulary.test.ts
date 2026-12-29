@@ -5,10 +5,12 @@ import {
   RUNNER_LINES,
   type RunnerLine,
   saysTurnOver,
+  saysTurnUnheard,
   TASK_PRIORITIES,
   TASK_STATES,
   type TranscriptKind,
   TURN_OVER_LINES,
+  TURN_UNHEARD_LINES,
 } from "./vocabulary.js";
 
 /**
@@ -111,6 +113,13 @@ describe("the vocabulary", () => {
     expect(said("error", "turn_refused")).toBe(true);
     expect(said("assistant", "turn_stopped")).toBe(false);
     expect(said("status", "compacted")).toBe(false);
+  });
+
+  it("says which of those lines let a turn go with nobody having heard how it ended", () => {
+    const said = (kind: TranscriptKind, line: string) => saysTurnUnheard({ kind, data: { line } });
+    expect(TURN_OVER_LINES.filter((line) => said("status", line))).toEqual([...TURN_UNHEARD_LINES]);
+    // An agent that writes the same word said nothing of a turn.
+    expect(said("assistant", TURN_UNHEARD_LINES[0])).toBe(false);
   });
 
   it("names the priorities in rising order, and every kind of event once", () => {

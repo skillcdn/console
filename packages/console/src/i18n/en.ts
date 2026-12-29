@@ -101,6 +101,8 @@ export const en = {
     change: "Change",
     edit: "Edit",
     done: "Done",
+    /** In a figure's place, where there is one to know and nobody said it (ADR-0391): never a zero and never nothing. */
+    notKnown: "Not known",
     /** Said right under the key of a new project, team or category that will not do. */
     key: {
       problem: "Lowercase letters, digits and hyphens, with a letter or a digit first and last.",
@@ -2835,6 +2837,26 @@ export const en = {
 
   agents: {
     title: "Agents",
+    /** Where an agent account works (ADR-0391), and how one stands that works in its product's cloud. */
+    place: {
+      label: "Works",
+      cloud: "In its product's cloud",
+      byConsole: "In its product's cloud, run by this console",
+      fromMachine: (machine: string) => `In its product's cloud, run from ${machine}`,
+      title: "In the cloud",
+      runner: "Run by",
+      onMachine: "A machine",
+      signIn: "Product sign-in",
+      noSignIn: "None is linked: link one",
+      signInOut: "It ended: link it again",
+      endNotKnown: "· its end is not known",
+      held: "Messages",
+      noneHeld: "None waits",
+      waiting: (count: number) =>
+        count === 1 ? "1 waits to be handed over" : `${count} wait to be handed over`,
+      session: "Conversation there",
+      openSession: "Open it at the product's page",
+    },
     views: {
       aria: "Views of the agents",
       mine: "Agent accounts you manage",
@@ -3103,6 +3125,11 @@ export const en = {
         older: {
           administrators: "What is older than a week is kept for administrators.",
           away: "What is older than thirty days is put away.",
+        },
+        /** Where a session's record cannot hold each tool call as it is made (ADR-0391). */
+        toolCalls: {
+          unsaid: "This product does not say which tools were called, so none is shown here.",
+          reported: "Tool calls appear once the turn they were made in has ended.",
         },
         couldNotLoad: "The session could not be read.",
         earlier: "Earlier events",
@@ -3424,6 +3451,8 @@ export const en = {
         stop: "Stop",
         stopHint:
           "Ends its session. It stays stopped until it is restarted or begins a new conversation.",
+        stopAway:
+          "A turn at work in its product's cloud is not ended from here: nothing more is handed to it.",
         restart: "Restart",
         restartHint: "Goes on with the same conversation.",
         reset: "New conversation",
@@ -3455,6 +3484,8 @@ export const en = {
         open: "open",
         away: "put away",
         resumed: "goes on with the conversation before",
+        /** In a machine's place, of a session this console ran itself. */
+        atConsole: "at the console",
         events: (count: number) => (count === 1 ? "1 event" : `${count} events`),
         /** After how many events a session holds, how many of the first the reader does not read here (ADR-0230). */
         older: {
@@ -3999,7 +4030,11 @@ export const en = {
         waiting: (count: number) =>
           `The console runs these agent accounts itself. ${count} ${count === 1 ? "waits" : "wait"} for something: the account's page says what.`,
         down: "What runs agent accounts at the console is not there: none of these works. Whoever operates the console starts it.",
+        downWithNone:
+          "What runs agent accounts at the console is not there now. No account is to run there.",
         lastHeard: "Last heard of:",
+        since: "There since:",
+        sinceNotKnown: "Since when it is there is not known.",
       },
       machines: {
         title: "Machines",

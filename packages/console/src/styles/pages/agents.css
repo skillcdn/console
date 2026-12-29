@@ -1,4 +1,4 @@
-/* Sources: components/agents.tsx, components/agent-page.tsx, components/agent-turns.tsx, components/product-sign-in.tsx, components/agent-environments.tsx, agent-page.tsx, components/setup.tsx, setup-page.tsx */
+/* Sources: components/agents.tsx, components/agent-page.tsx, components/agent-turns.tsx, components/product-sign-in.tsx, components/agent-environments.tsx, components/agent-hosting.tsx, agent-page.tsx, components/setup.tsx, setup-page.tsx */
 
 /* An agent account's card (ADR-0084): a person's card, with how the account stands across from
    its name, where every card says it. Where the card leads to the account's page, the name's

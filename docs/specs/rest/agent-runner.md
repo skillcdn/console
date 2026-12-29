@@ -216,7 +216,7 @@ A person who supervises the account changes them, on the console's own pages alo
 
 The two `POST` that begin one are refused with `agent.no_hosting` (`409`) where nothing runs accounts now.
 
-`GET /api/v1/workspace/hosting`, an administrator's (`auth.forbidden` otherwise), answers `{ "up", "heardAt", "version", "accounts", "waiting" }`: when the role last said that it is there and at which version, how many accounts are to run there, and how many of them wait for something.
+`GET /api/v1/workspace/hosting`, an administrator's (`auth.forbidden` otherwise), answers `{ "up", "heardAt", "since", "version", "accounts", "waiting" }`: when the role last said that it is there, since when its word has stood without a gap (`null` where that is not known) and at which version, how many accounts are to run there, and how many of them wait for something.
 
 `POST /api/v1/agents/me/settings/moved` is the runner's, on the command signed in as the account (`agent.own_command` otherwise, `agent.not_found` for a person): `{ "settings": { ... } }`, what a desk's `runner.json` names of them, every key but `runs`.
 Once an account: each key fills what the console holds no word of, the account is marked (`moved`), and it answers the settings as they are then.

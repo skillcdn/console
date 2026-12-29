@@ -99,18 +99,16 @@ Spec: [rest/agent-transcript.md](../specs/rest/agent-transcript.md), "The sessio
 
 ## ADR-0391: A count a product did not say is not known, and is never written as zero
 
-What a turn read is its product's own count or nothing: a driver whose product says no count says none, and the runner writes the turn's `status` without the facts.
-A `read` of nothing is a product that counted nothing, since a turn that completed read its conversation at least once, and is left out as well.
-Whoever reads the turns, the command, a page, a sum, reads a turn without a count as one that was not counted, and adds it to no total.
-What a product's own session reports of its turn (ADR-0383) is read the same way: the counts it says, or none, and a turn whose end nothing told carries none.
-A session's report is made where the product works, by the account's own command from the product's record of the turn, and is no signal: it is no word for the agent, and a new kind of signal is a value a command of before cannot read.
-The console takes the account's secrets out of it before it keeps it, apart and until the runner read it: a tool's answer is where an agent reads a secret, and no row holds one in the clear.
-With them goes whatever signs in to the console, by its shape, as in every event of a runner: what a command signs in with is in no store, and stands in the environment of a session that works away.
+What is known of a turn is what its product says of it: what it read, which tools it called, when it ended, how much of a window is used, where its conversation can be read.
+What it does not say, its driver says none of and the runner writes without; a `read` of nothing is left out as well, since a turn that completed read its conversation at least once.
+A driver says what it knows of the tools (`tools`), and a page and the command say "not known" in the place of what nobody said.
+What a session at the product's reports of its turn (ADR-0383) is read the same way: the account's own command makes the report there, and it is no signal, a new kind of which a command of before cannot read.
+The console takes the account's secrets out of a report before it keeps it, apart and until the runner read it, and whatever signs in to the console with them, by its shape: no row holds one in the clear.
 Why: a zero is a number, and a sum that takes it says that an account's work cost less than it did; a product that works on a provider's machine prints a count of nothing for every turn.
-Rejected: zero where nothing was said, which no reader can tell from a turn that cost nothing; an estimate from the length of what was said, which is no count of the product's.
-Rejected for the report: a signal of kind `report`; the report sealed and sent on as it came; the secrets taken out where the product works, which reads the whole store at every turn's end, each reading noted.
-Open: how a page says "not counted" beside a total is the pages' to settle.
-Spec: [runner/the-transcript.md](../specs/runner/the-transcript.md), "The transcript"; [runner/the-driver.md](../specs/runner/the-driver.md), "The driver".
+Rejected: zero where nothing was said; an estimate from the length of what was said, which is no count of the product's; a dash or an empty place on a page, which reads as nothing to say; an average over the turns that were counted, shown as the average of all.
+Rejected for the report: a signal of its own kind; the report sealed and sent on as it came; the secrets taken out where the product works, which reads the whole store at every turn's end, each reading noted.
+Open: how a turn's tool calls, its end and the sums over them say it.
+Spec: [runner/the-transcript.md](../specs/runner/the-transcript.md), "The transcript"; [runner/the-driver.md](../specs/runner/the-driver.md), "The driver"; [rest/agent-transcript.md](../specs/rest/agent-transcript.md), "The sessions and the transcript".
 
 ## ADR-0150, ADR-0232: A runner waits out its product's usage limit, said with its window, and tells its agent before it
 

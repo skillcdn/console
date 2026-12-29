@@ -8,7 +8,7 @@ import {
   type RestAgentSettingsMovedInput,
   readAgentSettings,
 } from "@skillcdn/console/api";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { DomainError } from "../../errors.js";
 import { type Database, drizzleOf, type Transaction } from "../client.js";
 import { agentSettings } from "../schema.js";
@@ -78,6 +78,21 @@ export async function settingsOf(database: Database, personId: string): Promise<
     .from(agentSettings)
     .where(eq(agentSettings.personId, personId));
   return row === undefined ? NONE : toRecord(row);
+}
+
+/** The settings of several accounts, by their ids: none where an account has none. */
+export async function settingsOfAccounts(
+  database: Database,
+  personIds: readonly string[],
+): Promise<ReadonlyMap<string, AgentSettings>> {
+  if (personIds.length === 0) {
+    return new Map();
+  }
+  const rows = await drizzleOf(database)
+    .select()
+    .from(agentSettings)
+    .where(inArray(agentSettings.personId, [...personIds]));
+  return new Map(rows.map((row) => [row.personId, toRecord(row).settings]));
 }
 
 /** How many times an account's settings were said anew: nought where it has none. */

@@ -30,11 +30,32 @@ export type HostedWait = (typeof HOSTED_WAITS)[number];
 export const HOSTED_DRIVERS = ["codex-cloud", "claude-cloud"] as const;
 export type HostedDriver = (typeof HOSTED_DRIVERS)[number];
 
+/** Whether a driver's product works at its provider, and on no machine a runner is on. */
+export const worksInCloud = (driver: string | undefined): driver is HostedDriver =>
+  driver !== undefined && (HOSTED_DRIVERS as readonly string[]).includes(driver);
+
 /**
  * What a runner at the console says in the place of a machine: a system no machine calls itself
  * by, so that whoever reads the heartbeat tells the two apart.
  */
 export const HOSTED_MACHINE = { name: "console", os: "hosted", user: "runner" } as const;
+
+/** Where an agent account works: on the machine its runner is on, or in its product's cloud. */
+export const AGENT_WORKPLACES = ["machine", "cloud"] as const;
+/** Where its runner is: on a machine somebody keeps, or at the console. */
+export const AGENT_RUNNER_PLACES = ["machine", "console"] as const;
+
+/**
+ * Where an agent account works and where its runner is (ADR-0391), as its settings and what its
+ * runner last said tell it; and the address of the conversation at its product's page, where
+ * one is known: `null` where none is, which is no word that there is no conversation.
+ */
+export const restAgentPlaceSchema = z.object({
+  works: z.enum(AGENT_WORKPLACES),
+  runner: z.enum(AGENT_RUNNER_PLACES),
+  session: z.nullable(z.string()),
+});
+export type RestAgentPlace = z.infer<typeof restAgentPlaceSchema>;
 
 const moment = z.nullable(z.iso.datetime());
 
@@ -53,12 +74,14 @@ export const restAgentHostingSchema = z.object({
 export type RestAgentHosting = z.infer<typeof restAgentHostingSchema>;
 
 /**
- * `GET /api/v1/workspace/hosting`, for an administrator: whether the role that runs accounts at the console
- * is there, when it last said so and at which version, how many accounts are to run there, and
- * how many of them wait for something.
+ * `GET /api/v1/workspace/hosting`, for an administrator: whether the role that runs accounts at
+ * the console is there, since when it has been without a gap (`null` where it is not, and where
+ * that was not kept), when it last said so and at which version, how many accounts are to run
+ * there, and how many of them wait for something.
  */
 export const restHostingSchema = z.object({
   up: z.boolean(),
+  since: z.optional(moment),
   heardAt: moment,
   version: z.nullable(z.string()),
   accounts: z.int().check(z.nonnegative()),

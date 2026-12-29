@@ -39,6 +39,7 @@ import {
 import type { Sessions } from "../auth/sessions.js";
 import type { Database } from "../db/client.js";
 import { findRunner, runnersOf, setAgentHours } from "../db/queries/agent-runners.js";
+import { settingsOf, settingsOfAccounts } from "../db/queries/agent-settings.js";
 import {
   AgentError,
   type AgentReader,
@@ -343,9 +344,10 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
     // How each stands and what it is at, for whoever sees it; what its runner said, for its
     // supervisors and itself. A row an account each, and none of what a session said.
     const ids = agents.map((agent) => agent.person.id);
-    const [runners, lasts] = await Promise.all([
+    const [runners, lasts, settled] = await Promise.all([
       runnersOf(database, ids),
       workOfAccounts(database, ids),
+      settingsOfAccounts(database, ids),
     ]);
     const body: RestAgents = {
       items: agents.map((agent) =>
@@ -357,6 +359,7 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
             session: lasts.get(agent.person.id),
             firstSignIn: firstSignInOf(agent.person),
             machineRoom: configuresWorkspace(person),
+            settings: settled.get(agent.person.id),
           },
         ),
       ),
@@ -556,6 +559,7 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
           session: await lastSessionOf(agent.person.id),
           accounts: held,
           firstSignIn: firstSignInOf(agent.person),
+          settings: (await settingsOf(database, agent.person.id)).settings,
         }),
       );
     } catch (error) {
@@ -588,6 +592,7 @@ export function registerAgentsRest(app: Hono<AppEnv>, dependencies: AgentsRestDe
           accounts: await accountsOfAgent(database, agent.person.id),
           firstSignIn: firstSignInOf(agent.person),
           machineRoom: configuresWorkspace(person),
+          settings: (await settingsOf(database, agent.person.id)).settings,
         },
       ),
     );

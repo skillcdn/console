@@ -4778,6 +4778,7 @@ export function createRunner(options: RunnerOptions): Runner {
       name: driver.product.name,
       version: lineOf(version),
       tried: driver.product.tried.includes(version ?? ""),
+      ...(driver.tools === undefined ? {} : { tools: driver.tools }),
     };
   };
 

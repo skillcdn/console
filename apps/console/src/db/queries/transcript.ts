@@ -3,6 +3,7 @@ import {
   type RestAgentSessionInput,
   type RestTranscriptEventInput,
   type SessionEnd,
+  type ToolCallsSaid,
   TRANSCRIPT_INLINE_BYTES,
   type TranscriptKind,
 } from "@skillcdn/console/api";
@@ -99,7 +100,13 @@ export interface SessionRecord {
   readonly startedAt: Date;
   readonly endedAt: Date | undefined;
   readonly ended: SessionEnd | undefined;
-  readonly product: { driver: string; name: string; version: string | null; tried: boolean };
+  readonly product: {
+    driver: string;
+    name: string;
+    version: string | null;
+    tried: boolean;
+    tools?: ToolCallsSaid | undefined;
+  };
   readonly model: string | undefined;
   readonly effort: string | undefined;
   readonly resumed: boolean;

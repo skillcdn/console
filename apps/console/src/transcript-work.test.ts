@@ -54,6 +54,16 @@ describe("a turn under way", () => {
     });
   });
 
+  it("is over where it was let go with nobody having heard how it ended (ADR-0391)", () => {
+    for (const line of ["turn_unheard", "outcome_unknown"]) {
+      const work = after([board(1), event("status"), event("status", { line })]);
+      expect(work.turn, line).toBeUndefined();
+      expect(work.turnEnded, line).toBe(iso(2));
+    }
+    // A line of another kind leaves it under way.
+    expect(after([board(1), event("status", { line: "session_not_used" })]).turn).toBeDefined();
+  });
+
   it("is one the product began by itself, and one its runner began", () => {
     expect(after([event("assistant")]).turn).toEqual({ at: iso(0), by: "itself" });
     expect(after([event("status", { woken: "newer" })]).turn).toEqual({ at: iso(0), by: "runner" });

@@ -34,6 +34,7 @@ import {
   MAX_PERSON_TITLE_LENGTH,
 } from "../limits.js";
 import { agentLoginOf } from "../services.js";
+import { placeWords } from "./agent-hosting.js";
 import {
   AgentStateBadge,
   AgentUsageFact,
@@ -347,7 +348,13 @@ export function AgentAccountList(props: AgentAccountListProps) {
                   </dd>
                 </div>
               )}
-              <AgentUsageFact usage={agent.usage} now={now} />
+              {agent.place?.works === "cloud" && (
+                <div className="sc-person-fact">
+                  <dt>{words.agents.place.label}</dt>
+                  <dd>{placeWords(words.agents.place, agent)}</dd>
+                </div>
+              )}
+              <AgentUsageFact usage={agent.usage} place={agent.place} now={now} />
               {manager?.id !== props.me?.id || manager === null ? (
                 <div className="sc-person-fact">
                   <dt>{words.people.manager}</dt>

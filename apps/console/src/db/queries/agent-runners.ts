@@ -9,6 +9,7 @@ import {
   type SignalKind,
   type SignalSender,
   type SignalSource,
+  type ToolCallsSaid,
   usageLimitWindow,
 } from "@skillcdn/console/api";
 import {
@@ -104,7 +105,13 @@ export interface RunnerRecord {
   readonly kept: { readonly by: string | null; readonly login: boolean | null } | undefined;
   readonly runner: string | undefined;
   readonly product:
-    | { driver: string; name: string; version: string | null; tried: boolean }
+    | {
+        driver: string;
+        name: string;
+        version: string | null;
+        tried: boolean;
+        tools?: ToolCallsSaid | undefined;
+      }
     | undefined;
   readonly offers:
     | { models: string[]; efforts: string[]; steer: boolean; images: boolean; resume: boolean }

@@ -87,6 +87,7 @@ Read as the third, every signal of an account whose settings name an environment
   The command ends with its turn; one that stays is ended ten seconds after, so that the next message is not kept behind it, which was not seen.
   A call is ended by being asked to, and by force two seconds after where it has not: the command may be a script in front of the program, as a registry installs it, which passes on what it is asked and cannot pass on that it was ended by force.
   The counts it carried were zero in every turn that was run: the driver then says no count, never zero ([ADR-0391](../../adr/transcript-and-usage.md)), and says nothing of an allowance, of which the runner then knows nothing.
+  Nor does it say which tools were called: the driver says that (`tools: "unsaid"`), and the session's page says so.
 - **`turn.failed`** after a turn began is said in the product's words, and is no end of what the turn was given: `failed` with `sign_in` or `usage_limit` where the words say so, and with `crashed` for any other, a model the provider does not have say.
   The session stays for the last two, the driver forgets what waited, and the runner brings the agent back to all of it ([a desk away](a-desk-away.md#a-message-a-turn-began-with)).
 - **Anything else** the command prints is read by its shape and never run: a line or an item of a kind the driver has no reading for is said once ([ADR-0182](../../adr/runner.md)), a few kinds at the most, and an id that is no plain word is not kept.
