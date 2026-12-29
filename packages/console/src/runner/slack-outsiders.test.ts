@@ -726,8 +726,8 @@ describe("the slack wake source, of who wrote (ADR-0354)", () => {
 
   it("after such a while, wakes for what a supervisor said however many wrote after them, and counts every one of those", async () => {
     const asked: number[] = [];
-    // Fewer than a read holds the words of, as many, and more.
-    for (const many of [19, 20, 60]) {
+    // As many as a read holds the words of, more, and as many as it holds behind the first.
+    for (const many of [20, 60, GAP_SAID - 1]) {
       const clock = clockAt(T0 + 180 * MINUTE);
       const one = fakeHost({
         member: TOKEN,
@@ -755,7 +755,7 @@ describe("the slack wake source, of who wrote (ADR-0354)", () => {
       expect(wakeTextOf(wholeOf(one.raised[0]))).toContain("Stop the release now.");
       const text = wakeTextOf(wholeOf(one.raised[1]));
       expect(text).toContain(
-        `Gathered from Slack: ${many} messages of ${many} writers said to you`,
+        `Gathered from Slack: ${many} messages of ${many > 150 ? "150 writers or more" : `${many} writers`} said to you`,
       );
       // The runner's line says the number the hand-over says.
       expect(gapLines(one.log)).toEqual([
@@ -765,6 +765,80 @@ describe("the slack wake source, of who wrote (ADR-0354)", () => {
     }
     // The console is asked of all of them together, never of one after another.
     expect(Math.max(...asked)).toBeLessThan(5);
+  });
+
+  it("after such a while, says of a channel that more was written there than was read, though whoever wrote first is not kept by name", async () => {
+    const clock = clockAt(T0 + 180 * MINUTE);
+    const many = GAP_SAID + 30;
+    const one = fakeHost({
+      member: TOKEN,
+      now: clock.now,
+      kept: new Map([[KEPT_LISTENED, String(T0)]]),
+      arrives: [HELLO, clock.pass(31), () => undefined, clock.pass(31), () => undefined],
+      read: slackOf({
+        conversations: [{ id: "C0OPS", is_channel: true }],
+        messages: {
+          C0OPS: [
+            wrote(at(3600), TOM, `<@${MEMBER}> stop the release now.`, { team: "T0ACME" }),
+            ...Array.from({ length: many }, (_, n) =>
+              wrote(at(3700 + n), `U0EXT${100 + n}`, `<@${MEMBER}> hello ${n}`, {
+                team: "T0OTHER",
+                user_team: "T0OTHER",
+              }),
+            ),
+          ],
+        },
+      }),
+      writers: told,
+    });
+    await run(one.host);
+    expect(keysOf(one)).toEqual(["slack:outside"]);
+    const lines = wakeTextOf(wholeOf(one.raised[0])).split("\n");
+    expect(lines[0]).toContain(`Gathered from Slack: ${GAP_SAID} messages of 150 writers or more`);
+    // Of the channel that was read, and not of the thread one message of it would begin.
+    expect(lines[1]).toBe(
+      "# More was written than was read in the conversation C0OPS. Read there: console agent messages slack:C0OPS",
+    );
+  });
+
+  it("after such a while, counts once what was heard before the read of its place, in a runner started again meanwhile", async () => {
+    const clock = clockAt(T0 + 180 * MINUTE);
+    const live = [1, 2, 3, 4, 5, 6].map((n) => [180 * 60 + n, `Live ${n}`] as const);
+    const read = slackOf({
+      conversations: [{ id: "D0GUEST", is_im: true }],
+      messages: {
+        D0GUEST: [
+          wrote(at(180 * 60 - 20), GUEST, "Question 1", { team: "T0ACME" }),
+          ...live.map(([seconds, text]) => wrote(at(seconds), GUEST, text, { team: "T0ACME" })),
+        ],
+      },
+    });
+    const first = fakeHost({
+      member: TOKEN,
+      now: clock.now,
+      kept: new Map([[KEPT_LISTENED, String(T0)]]),
+      arrives: [HELLO, ...live.map(([seconds, text]) => event(dm(GUEST, seconds, { text })))],
+      // Slack does not answer the read of this one.
+      read: (url) =>
+        url.pathname === "/api/users.info" ? read(url) : { ok: false, error: "internal_error" },
+      writers: told,
+    });
+    await run(first.host);
+    expect(keysOf(first)).toEqual([]);
+    const later = clockAt(T0 + 182 * MINUTE);
+    const second = fakeHost({
+      member: TOKEN,
+      now: later.now,
+      kept: new Map(first.host.kept),
+      arrives: [HELLO, () => undefined, later.pass(31), () => undefined, later.pass(31)],
+      read,
+      writers: told,
+    });
+    await run(second.host);
+    expect(keysOf(second)).toEqual(["slack:outside"]);
+    expect(wakeTextOf(wholeOf(second.raised[0]))).toContain(
+      "Gathered from Slack: 7 messages of 1 writer said to you",
+    );
   });
 
   it("after such a while, asks the console once of so many writers where it does not answer, and wakes for the latest", async () => {
@@ -873,7 +947,9 @@ describe("the slack wake source, of who wrote (ADR-0354)", () => {
       const text = wakeTextOf(wholeOf(one.raised[0]));
       expect(text).toContain(`${read} messages in the direct conversation D0GUEST`);
       expect(text).toContain(`> Question ${many}`);
-      expect(text.includes("and more was written there than was read")).toBe(more);
+      expect(
+        text.includes("# More was written than was read in the direct conversation D0GUEST. Read"),
+      ).toBe(more);
       expect(gapLines(one.log)).toEqual([
         `0 wakes raised, ${read} messages gathered by who wrote, for the hand-over${more ? "; 1 longer than a sweep reads" : ""}`,
       ]);

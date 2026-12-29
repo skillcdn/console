@@ -136,6 +136,14 @@ export const gapReading = (kept: ReadonlyMap<string, string>): boolean =>
   kept.has(KEPT_BEHIND) || [...kept.keys()].some(gapAlone);
 
 /**
+ * What tells one stretch of a source's listening from the next while a read is not through: how
+ * many gaps a run of the runner found so far, and from where everything is read. While it stays
+ * as it is, whatever was written since was heard as it was written.
+ */
+export const gapsHeard = (kept: ReadonlyMap<string, string>): string =>
+  `${READINGS.get(kept)?.gaps ?? 0} ${kept.get(KEPT_BEHIND) ?? ""}`;
+
+/**
  * From where a gap whose read is not through is read, in milliseconds since the epoch: so long
  * before its beginning, and never further back than a read goes. Nothing where no gap is being
  * read. With `place`, from where that place is: from its own beginning, where one is kept that
@@ -363,7 +371,7 @@ export interface GapWatch<Left = unknown> {
  * `limited` the moment before which the messenger said it answers nothing, so no pass begins.
  * `unheard` between which moments nothing listened, a gap each, by the gaps this read is for:
  * the latest `GAP_UNHEARD` of them; `heard` the moments of the messages heard whose wake was
- * not taken, which no such while holds.
+ * not taken, which no such while holds; `gaps` how many gaps were found so far (`gapsHeard`).
  * `places` the places of the wakes not taken since the last read began, for the read that begins
  * next, each with the moment of the earliest there, and `whole` whether that read reads
  * everything, a gap having been found otherwise than by such a wake; `read` when the last read
@@ -383,6 +391,7 @@ interface Reading {
   due: number | undefined;
   limited: number | undefined;
   unheard: { readonly from: number; readonly to: number }[];
+  gaps: number;
   heard: number[];
   places: Map<string, number>;
   read: Map<string, number>;
@@ -457,6 +466,7 @@ export function gapWatch<Left>(
     due: undefined,
     limited: undefined,
     unheard: [],
+    gaps: 0,
     heard: [],
     // The places a runner before this one was to read alone, and a beginning it kept, which is
     // a gap of which nothing more is known.
@@ -761,6 +771,7 @@ export function gapWatch<Left>(
         // through.
         state.found = at;
         state.whole = true;
+        state.gaps += 1;
         // Nothing listened between the two, which a late wake's line says only of what was
         // written then: a connection that stood between two gaps listened.
         state.unheard = [...state.unheard, { from: was, to: at }].slice(-GAP_UNHEARD);

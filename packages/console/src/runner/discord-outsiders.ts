@@ -5,6 +5,7 @@ import {
   consoleStands,
   type OutsideGap,
   type OutsideQuiet,
+  type OutsiderRead,
   type OutsiderShape,
   type OutsiderTaken,
   outsidersOf,
@@ -50,13 +51,15 @@ export const DISCORD_OUTSIDE: OutsiderShape = {
  * telling it the accounts of any, the message wakes as it always did. Where the console did
  * not answer in time it wakes as well, and is never left by the account's word
  * (`unanswered`). What a webhook posted wakes as it did, which is nobody's account, and so
- * does everything on a host that says no moment, which hands nothing over.
+ * does everything on a host that says no moment, which hands nothing over. `found` says how a
+ * read hands the message on, where one found it.
  */
 export async function discordTaken(
   host: WakeHost,
   heard: DiscordHeard,
   servers: readonly string[],
   reading: AbortSignal,
+  found: OutsiderRead = {},
 ): Promise<OutsiderTaken> {
   const { message, where } = heard;
   const author = message.author;
@@ -92,6 +95,7 @@ export async function discordTaken(
     // As a wake carries a message among others: its words without what the console takes in
     // no text, and a mark for a file, a sticker and what hangs under it.
     words: heard.bare === true ? undefined : wordsAmong(message, heard.me),
+    ...found,
   });
 }
 
@@ -114,13 +118,14 @@ export const discordWakesAmong = (
     ({ message, where, waits, bare }) => ({
       writer: message.author?.webhook === true ? undefined : message.author?.id,
       place: where.id,
+      within: where.id,
       message: message.id,
       waits,
       whole: bare !== true,
       name: message.id,
       accounts: () => discordAccountsOf(message, servers),
     }),
-    (one) => discordTaken(host, one, servers, reading),
+    (one, found) => discordTaken(host, one, servers, reading, found),
     quiet,
     { signal: reading, gap },
   );

@@ -51,6 +51,7 @@ import {
   consoleStands,
   type OutsideGap,
   type OutsideQuiet,
+  type OutsiderRead,
   type OutsiderShape,
   type Outsiders,
   type OutsiderTaken,
@@ -2738,9 +2739,15 @@ async function standsOf(
  * said of them: it wakes, at once or once its writer is done; it is held for the hand-over of
  * what outsiders wrote; or it is left, with a count. A host that says no moment hands nothing
  * over, so everything wakes there as it did. Who wrote is asked within one wait of its own,
- * whatever waits behind this message: a writer nothing is known of would wake at once.
+ * whatever waits behind this message: a writer nothing is known of would wake at once. `found`
+ * says how a read hands it on, where one found it.
  */
-async function takenOf(host: WakeHost, heard: Heard, reading: AbortSignal): Promise<OutsiderTaken> {
+async function takenOf(
+  host: WakeHost,
+  heard: Heard,
+  reading: AbortSignal,
+  found: OutsiderRead = {},
+): Promise<OutsiderTaken> {
   const writer = outsideWriter(heard);
   if (writer === undefined || host.now === undefined) {
     return "wake";
@@ -2764,6 +2771,7 @@ async function takenOf(host: WakeHost, heard: Heard, reading: AbortSignal): Prom
     who: `${writerOf(heard.from, heard.own)}${standsSaid(stands)}`,
     where,
     words: heard.words,
+    ...found,
   });
 }
 
@@ -2785,13 +2793,14 @@ const slackWakesAmong = (
     (heard) => ({
       writer: outsideWriter(heard),
       place: outsidePlace(heard),
+      within: `${heard.channel}${heard.thread === undefined ? "" : `:${heard.thread}`}`,
       message: heard.ts,
       waits: heard.waits,
       whole: heard.words !== undefined,
       name: carriedAs(heard.channel, heard.ts),
       accounts: () => askedOfWriter(heard),
     }),
-    (heard) => takenOf(host, heard, reading),
+    (heard, found) => takenOf(host, heard, reading, found),
     quiet,
     { signal: reading, gap },
   );

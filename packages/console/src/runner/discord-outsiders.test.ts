@@ -313,8 +313,9 @@ describe("the discord wake source, of who wrote (ADR-0354)", () => {
 
   it("after such a while, wakes for what a supervisor said however many wrote after them, and counts every one of those", async () => {
     const asked: number[] = [];
-    // Fewer than a read holds the words of, as many, and more.
-    for (const many of [19, 20, 60]) {
+    // As many as a read holds the words of, more, about as many as it reads, and more than
+    // those: the first is not read then, and the hand-over says that there was more.
+    for (const many of [20, 60, GAP_SAID - 2, GAP_SAID + 30]) {
       const all = {
         [CHANNEL]: [
           typed({ id: idAt(2 * HOUR), ...named, content: `<@${BOT}> stop the release` }),
@@ -322,7 +323,7 @@ describe("the discord wake source, of who wrote (ADR-0354)", () => {
             typed({
               id: idAt(2 * HOUR - (n + 1) * 1000),
               author: {
-                id: `6000000000000001${String(n).padStart(2, "0")}`,
+                id: `600000000000001${String(n).padStart(3, "0")}`,
                 username: "x",
                 bot: false,
               },
@@ -346,10 +347,20 @@ describe("the discord wake source, of who wrote (ADR-0354)", () => {
       for (let pass = 0; pass < 4; pass += 1) {
         await t.pass(16 * MINUTE);
       }
+      if (many > GAP_SAID) {
+        expect(keysOf(t)).toEqual(["discord:outside"]);
+        expect(t.lines(0)[0]).toContain(`${GAP_SAID} messages of 150 writers or more said to you`);
+        expect(t.lines(0)[1]).toBe(
+          `# More was written than was read in the channel ${CHANNEL}. Read there: console agent messages discord:${CHANNEL}`,
+        );
+        t.stop.abort();
+        await t.ended;
+        continue;
+      }
       expect(keysOf(t)).toEqual([`discord:${CHANNEL}:${idAt(2 * HOUR)}`, "discord:outside"]);
       expect(t.lines(0).join("\n")).toContain("stop the release");
       expect(t.lines(1).join("\n")).toContain(
-        `Gathered from Discord: ${many} messages of ${many} writers said to you`,
+        `Gathered from Discord: ${many} messages of ${many > 150 ? "150 writers or more" : `${many} writers`} said to you`,
       );
       expect(gapLines(t)).toEqual([
         `1 wake raised, ${many} messages gathered by who wrote, for the hand-over`,
@@ -441,7 +452,9 @@ describe("the discord wake source, of who wrote (ADR-0354)", () => {
       const text = t.lines(0).join("\n");
       expect(text).toContain(`${read} messages in the direct conversation ${DIRECT}`);
       expect(text).toContain(`> Question ${many}`);
-      expect(text.includes("and more was written there than was read")).toBe(more);
+      expect(
+        text.includes(`More was written than was read in the direct conversation ${DIRECT}. Read`),
+      ).toBe(more);
       expect(gapLines(t)).toEqual([
         `0 wakes raised, ${read} messages gathered by who wrote, for the hand-over${more ? "; 1 longer than a sweep reads" : ""}`,
       ]);
