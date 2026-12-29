@@ -63,7 +63,9 @@ A member who reported to them still names the anchor as their manager, as with a
   Once they are erased that id is nobody's here, so what names it is removed as an outsider's is, by `POST /api/v1/outsiders/erase` (below), which refuses the account of a member.
 - What a plugin keeps of them is the plugin's to remove (below).
   An event a plugin told the others of says what that plugin put in it, and goes with its age, after ninety days.
-- Nothing in the console's log is rewritten, which names a member by id alone.
+- Nothing in the console's log is rewritten.
+  It names a member by id, but for two lines: a sign-in that was refused stands there with the login the provider gave, and a request about an agent account with the account's handle in its path.
+  How long a log is kept is for whoever runs the console.
 - An erased agent account's handle stays taken ([ADR-0353](../../adr/workspace.md)): `POST /api/v1/agents` with it answers `agent.handle_taken`.
   A person's login is free: the same account signing in again is a new member with a new `id`, let in by whatever lets anyone in, a domain, an organization or a new listing, and nothing says they were taken out before.
 
@@ -76,6 +78,7 @@ The feed's lines and what the console told other accounts are the console's word
 - A line with no id, one written before the console kept them or one about a login nobody had signed in with, is read by the login, whatever its case, and rewritten the same way where no other member of the workspace carries that login.
   A line with no id written under a login they had before the provider renamed them is not found.
 - An argument of a `plugin.command` event that is their login or handle, with or without `@` and whatever its case, alone or in a list, becomes `removed member`.
+  One that is a login they had before the provider renamed them is not found.
 - `agent` of an event they did becomes `an agent`, and so does the agent a run's line names in its data where the run was theirs, whoever ended it or took it over.
   A run they took over from another member still names that member's agent.
 - `summary` of a run that is taken over says `Taken over.` and by whom the feed's line says, by id; one written before 0.9, which said the name of the agent that took it, is rewritten where that agent was theirs.
@@ -83,6 +86,7 @@ The feed's lines and what the console told other accounts are the console's word
   A signal about the account itself, under the key `agent:<handle>` or `sign-in:<handle>`, says `removed member` in its key and wherever its text says the handle.
   A signal a member wrote, their own words or a messenger's, stays as written.
   One written after they were erased is not read for a name: nobody writes one that names them, so a name in it is somebody's who came in under it since.
+  A login they had before the provider renamed them is not found in a signal either, since a signal says nobody by id.
 
 A name another member carries too is never read as the erased member's.
 Two members may have one login, at two providers or one after the other, and an agent account's handle may be somebody's login.

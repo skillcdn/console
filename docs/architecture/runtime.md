@@ -18,7 +18,7 @@ The container command selects the role:
 
 One role needs more than its row:
 
-- `worker`: the clean-up of what time has ended (sessions, tokens, connection requests, uploads), the runs not heard from ended ([ADR-0041](../adr/runs-and-reviews.md)) and the tasks long closed put away ([ADR-0029](../adr/board.md)),
+- `worker`: the clean-up of what time has ended (sessions, tokens, connection requests, uploads), the erasures under way ([ADR-0352](../adr/workspace.md)), which no other job waits for, the runs not heard from ended ([ADR-0041](../adr/runs-and-reviews.md)) and the tasks long closed put away ([ADR-0029](../adr/board.md)),
   and the reading of the organization at the git host where one is named ([ADR-0022](../adr/workspace.md)) and the Workspace's directory at Google where it is connected ([ADR-0242](../adr/workspace.md)),
   each told to the administrators after three hours of failing ([ADR-0243](../adr/workspace.md));
   the plugins' jobs and hooks, which carry what waits on the board to people away from it ([ADR-0071](../adr/decisions-and-notifications.md));
