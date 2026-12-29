@@ -9,19 +9,23 @@
 //             `migrate`, `api` and `worker` on an empty database, and a little work is put in:
 //             an administrator with a token, a project, a goal, a task with a comment and a
 //             file, a page, a run with a report and a link, a decision that waits, an agent
-//             account, and a secret sealed for it. The `migrate` of the image under test first
+//             account, and a secret sealed for it; and one of each thing the board has is
+//             made, changed and taken away. The `migrate` of the image under test first
 //             runs on a copy of that database, and the copy is compared with one left alone:
 //             every row of every table must be there after it, with the value it had in every
 //             column both schemas share, and a table or a column gone is a difference too. A
 //             difference fails the test unless the list in this file answers for it, by table
 //             and column, with the reason. The image then runs its `migrate` beside the running
-//             roles, as a rollout does, and its own roles on the same database, where every read
-//             must answer what was written, the file byte for byte and the secret opened with
-//             the same key. From 0.9.0 on the release before then runs again, its `migrate`
-//             first as the compose bundle runs it, on the database as the image left it: that
-//             `migrate` is held to the same comparison, and the release to everything, what was
-//             made after moving up among it (ADR-0344). Before 0.9.0 that way back is not
-//             promised, and is not tried.
+//             roles, as a rollout does. From 0.9.0 on the release before, serving still, makes,
+//             changes and takes away one of each thing again, what it made before the move
+//             among it, and each write must be answered as it was before the move. The image
+//             then runs its own roles on the same database, where every read must answer what
+//             was written, the file byte for byte and the secret opened with the same key.
+//             From 0.9.0 on the release before then runs again, its `migrate` first as the
+//             compose bundle runs it, on the database as the image left it: that `migrate` is
+//             held to the same comparison, and the release to everything, what was made after
+//             moving up among it, which it takes away in its turn (ADR-0344). Before 0.9.0 that
+//             way back is not promised, and none of it is tried.
 //
 //   --image REF   the image under test, which this host has: skillcdn-console:ci in CI, or one
 //                 built with `docker build -f deploy/Dockerfile -t skillcdn-console:local .`
@@ -93,8 +97,103 @@ const LATER = "A second run, noted after the console moved up.";
 const FILE_NAME = "soundings.bin";
 // Every byte there is, so that a file kept as text somewhere on the way is seen.
 const FILE = Uint8Array.from({ length: 1024 }, (_, at) => at % 256);
+const PRODUCT = { driver: "claude", name: "Claude Code", version: "2.1.0", tried: true };
+const MACHINE = { name: "the survey boat", os: "Linux 6.12", user: "sounder" };
+const heartbeatOf = (session) => ({
+  state: "running",
+  reason: "started",
+  delivered: 0,
+  session,
+  machine: MACHINE,
+  runner: "0.9.0",
+  product: PRODUCT,
+  offers: { models: [], efforts: [], steer: true, images: true, resume: true },
+  running: { model: null, effort: null },
+  sources: [],
+  usage: [],
+  reasonAt: new Date().toISOString(),
+  signIn: null,
+});
 const AGENT = { handle: "sounder", name: "Sounder", login: "tide-surveys-sounder" };
 const SECRET_NAME = "chart.key";
+
+// The words by which the rounds of the installation's work are told apart: each makes one of
+// each thing the board has, whose names carry its word.
+const ROUNDS = {
+  before: "qone",
+  kept: "qtwo",
+  migrated: "qthree",
+  up: "qfour",
+  back: "qfive",
+};
+/**
+ * Words that no compression makes short, as long as a body may be nearly. A value that a table
+ * holds and an index does not is where the two differ: an index laid over a text refuses the
+ * row that is longer than a third of its page, and is only met by one that is.
+ */
+const longText = (about, length = 18_000) => {
+  let text = `${about}: `;
+  for (let at = 0; text.length < length; at += 1) {
+    text += createHash("sha512").update(`${about} ${at}`).digest("base64");
+  }
+  return text.slice(0, length);
+};
+// A plugin of the installation's own, which keeps rows in the console's tables and in a schema of
+// its own (storage:sql), as the plain object a plugin's module gives.
+const PLUGIN = "logbook";
+const PLUGINS_AT = "/plugins";
+const PLUGIN_FILES = {
+  "package.json": JSON.stringify({
+    private: true,
+    dependencies: { "console-plugin-logbook": "1.0.0" },
+  }),
+  "node_modules/console-plugin-logbook/package.json": JSON.stringify({
+    name: "console-plugin-logbook",
+    version: "1.0.0",
+    type: "module",
+  }),
+  "node_modules/console-plugin-logbook/console-plugin.json": JSON.stringify({
+    key: PLUGIN,
+    name: { en: "Logbook" },
+    description: { en: "Keeps the boat's log, for the test of a move between releases." },
+    pluginApi: 1,
+    server: "server/index.js",
+    migrations: "migrations",
+    capabilities: ["storage:sql"],
+  }),
+  "node_modules/console-plugin-logbook/migrations/0001-init.sql":
+    "create table lines (id bigint generated always as identity primary key, words text not null);\n",
+  "node_modules/console-plugin-logbook/server/index.js": `
+const anyObject = { "~standard": { version: 1, vendor: "test", validate: (value) => ({ value }) } };
+const entries = {
+  name: "entries", schema: anyObject, indexes: ["kind"], search: [], owner: null, project: "none",
+  read: [], readOwn: [], history: true,
+};
+const words = { type: "text", max: 20_000, optional: false, positional: false };
+const command = (args, run) => ({ kind: "command", about: "Of the log.", args, roles: null, run });
+export default {
+  pluginApi: 1, collections: [entries], queries: {}, endpoints: {}, on: {}, jobs: {}, upgrades: [],
+  api: {}, onEnable: null, onDisable: null,
+  commands: {
+    keep: command({ words }, async (ctx, args) => {
+      const record = await ctx.records(entries).create({ kind: "sounding", words: args.words });
+      const line = await ctx.sql.query("insert into lines (words) values ($1) returning id", [args.words]);
+      return { text: "kept", data: { id: record.id, line: String(line.rows[0].id) } };
+    }),
+    change: command({ id: words, line: words, words }, async (ctx, args) => {
+      const record = await ctx.records(entries).update(args.id, { words: args.words });
+      const line = await ctx.sql.query("update lines set words = $1 where id = $2::bigint", [args.words, args.line]);
+      return { text: "changed", data: { words: record.data.words, lines: line.rowCount } };
+    }),
+    drop: command({ id: words, line: words }, async (ctx, args) => {
+      await ctx.records(entries).archive(args.id);
+      const line = await ctx.sql.query("delete from lines where id = $1::bigint", [args.line]);
+      return { text: "dropped", data: { lines: line.rowCount } };
+    }),
+  },
+};
+`,
+};
 
 /** What went wrong, in a sentence for whoever reads the log of the run. */
 class Failure extends Error {}
@@ -109,11 +208,24 @@ function expect(condition, message) {
   }
 }
 
+/** Where two answers first differ, as a path into them, and what each says there. */
+function firstDifference(expected, actual, path = "") {
+  const inside = (value) => typeof value === "object" && value !== null;
+  if (inside(expected) && inside(actual)) {
+    for (const name of new Set([...Object.keys(expected), ...Object.keys(actual)])) {
+      if (!isDeepStrictEqual(expected[name], actual[name])) {
+        return firstDifference(expected[name], actual[name], `${path}/${name}`);
+      }
+    }
+  }
+  const shown = (value) => (JSON.stringify(value) ?? "nothing").slice(0, 300);
+  return `at ${path || "/"}\n  expected ${shown(expected)}\n  found    ${shown(actual)}`;
+}
+
 function expectSame(actual, expected, what) {
-  expect(
-    isDeepStrictEqual(actual, expected),
-    `${what} is not what it was:\n  expected ${JSON.stringify(expected)}\n  found    ${JSON.stringify(actual)}`,
-  );
+  if (!isDeepStrictEqual(actual, expected)) {
+    throw new Failure(`${what} is not what it was, ${firstDifference(expected, actual)}`);
+  }
 }
 
 function lastLines(text, count = 3) {
@@ -323,12 +435,15 @@ function releaseBefore(from) {
 // --- the installation ------------------------------------------------------------------------
 
 const DATABASE = `${run}-database`;
+/** Where the installation's plugin is kept, which every role is given to read. */
+const PLUGINS = `${run}-plugins`;
 const databaseUrl = (name) => `postgres://console:${DATABASE_PASSWORD}@${DATABASE}:5432/${name}`;
 /** The installation's own database, which the roles serve. */
 const SERVED = "console";
 const DATABASE_URL = databaseUrl(SERVED);
 // Copies of it that nothing serves, so that what a `migrate` did to one is all that tells it
-// from the one left alone: the roles write to the database they serve the whole time.
+// from the one left alone: the roles write to the database they serve the whole time. They stay
+// until the run ends, as a board put aside by a restore does.
 const KEPT = "console_kept";
 const MOVED = "console_moved";
 const LEFT = "console_left";
@@ -359,6 +474,30 @@ function startDatabase() {
     return asked.status === 0 ? true : undefined;
   });
 }
+
+/** Writes the installation's plugin where the roles read it, with the image's own Node.js. */
+function installPlugin(image) {
+  made.volumes.push(PLUGINS);
+  mustDocker(["volume", "create", PLUGINS], "no volume was made for the plugin");
+  const write = `
+    const { mkdirSync, writeFileSync } = require("node:fs");
+    const { dirname, join } = require("node:path");
+    for (const [name, text] of Object.entries(JSON.parse(require("node:fs").readFileSync(0, "utf8")))) {
+      const at = join("${PLUGINS_AT}", name);
+      mkdirSync(dirname(at), { recursive: true });
+      writeFileSync(at, text);
+    }`;
+  mustDocker(
+    [
+      ...["run", "--rm", "-i", "--user", "0", "-v", `${PLUGINS}:${PLUGINS_AT}`],
+      ...["--entrypoint", "node", image, "-e", write],
+    ],
+    "the plugin was not written",
+    { input: JSON.stringify(PLUGIN_FILES) },
+  );
+}
+/** What gives a role the plugin: the volume, for reading alone, and the variable that names it. */
+const WITH_PLUGIN = ["-v", `${PLUGINS}:${PLUGINS_AT}:ro`, "-e", `PLUGINS_DIR=${PLUGINS_AT}`];
 
 /** One statement at the database, and the first value it answers. Its values are this file's own, never anyone's input. */
 function sql(statement, what) {
@@ -411,7 +550,7 @@ function copyDatabase(from, name) {
 function migrate(release, when, database = SERVED) {
   const ran = docker([
     ...["run", "--rm", "--network", run, "-e", `DATABASE_URL=${databaseUrl(database)}`],
-    ...[release.image, "migrate"],
+    ...[...WITH_PLUGIN, release.image, "migrate"],
   ]);
   expect(
     ran.status === 0,
@@ -645,6 +784,7 @@ function startRole(step, release, role, at) {
       ...["run", "-d", "--name", container, "--network", run],
       ...Object.entries(settings).flatMap(([name, value]) => ["-e", `${name}=${value}`]),
       ...(role === "api" ? ["-p", `127.0.0.1:${at.port}:11199`] : []),
+      ...WITH_PLUGIN,
       ...[release.image, role],
     ],
     `the ${role} of ${release.name} did not start`,
@@ -805,7 +945,341 @@ async function settle(at) {
     decisionId: decision.body.id,
     comments: [COMMENT],
     events: [],
+    wrote: [],
   };
+}
+
+/**
+ * An answer without what differs from one round to the next: which one it was, when, under what
+ * number, and the round's own word. What is left is what a release answers a write with.
+ */
+function plain(value, round) {
+  if (Array.isArray(value)) {
+    return value.map((each) => plain(each, round));
+  }
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value).map(([name, each]) => [name, plain(each, round)]),
+    );
+  }
+  if (typeof value === "number") {
+    return "<number>";
+  }
+  return typeof value === "string"
+    ? value
+        .replaceAll(round, "<round>")
+        // The digest of a file, each round's its own.
+        .replaceAll(/\b[0-9a-f]{64}\b/gu, "<digest>")
+        .replaceAll(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gu, "<id>")
+        .replaceAll(/\d{4}-\d\d-\d\dT[\d:.]+Z/gu, "<moment>")
+    : value;
+}
+
+/** Writes to the installation in one round, under `who`: each write must be taken, and what it was answered is kept. */
+function writer(at, round, who) {
+  const answers = [];
+  const write = async (what, method, path, body, { as = PERSON_TOKEN, form } = {}) => {
+    const answer = await ask(api(at, path), { method, as, body, form, seconds: 60 });
+    expect(
+      answer.status >= 200 && answer.status < 300,
+      `${what} is refused under ${who}: ${answer.said}`,
+    );
+    answers.push([what, answer.status, plain(answer.body, round)]);
+    return answer.body;
+  };
+  const survey = (what, method, path, body, more) =>
+    write(what, method, `/projects/${PROJECT.key}${path}`, body, more);
+  return { answers, write, survey };
+}
+
+const roundToken = (kind, round) => `cns_${kind}_${round.padEnd(43, "z")}`;
+/** A file of a round, longer than a page of the database and like no other. */
+const roundFile = (round) => new TextEncoder().encode(longText(`the file of ${round}`, 40_000));
+
+/** Makes one of each thing the board has, in a round, and says what each was answered. */
+async function make(at, held, round, who) {
+  const { answers, write, survey } = writer(at, round, who);
+  // Who signs in through a provider is written as a sign-in writes them, by the release's own columns.
+  const personId = sql(
+    `insert into people (workspace_id, host, host_account_id, login, name, role, source, last_login_at) select id, 'gh', '${Object.values(ROUNDS).indexOf(round) + 4_200_000}', 'tide-${round}', 'Ivo ${round}', 'member', 'listed', now() from workspaces returning id`,
+    `no second person was written under ${who}`,
+  );
+  sql(
+    `insert into tokens (person_id, name, token_hash) values ('${personId}', 'the upgrade test', ${hashOf(roundToken("t", round))})`,
+    `no token of the second person was written under ${who}`,
+  );
+  const category = `depths-${round}`;
+  const team = `crew-${round}`;
+  await write("a category made", "POST", "/categories", { key: category, name: `Depths ${round}` });
+  await write("a team made", "POST", "/teams", { key: team, name: `Crew ${round}` });
+  await write("a member put into the team", "POST", `/teams/${team}/members`, { personId });
+  await survey("a member put on the project", "POST", "/members", { personId });
+  const listing = await write("a login let in", "POST", "/listings", {
+    host: "gh",
+    login: `tide-${round}-later`,
+  });
+  const goal = await survey("a goal set", "POST", "/goals", {
+    title: `The tide tables of ${round}`,
+    body: longText("the goal"),
+    category,
+  });
+  const task = await survey("a task made", "POST", "/tasks", {
+    title: `Sound the east bank, ${round}`,
+    body: longText("the task"),
+    goalId: goal.id,
+    category,
+    priority: "high",
+    workerIds: [personId],
+    reviewerId: held.personId,
+    links: [{ url: `https://charts.example.test/${round}`, label: "The chart" }],
+  });
+  const parts = (words) => {
+    const form = new FormData();
+    if (words !== undefined) {
+      form.set("body", words);
+    }
+    form.set("file", new File([roundFile(round)], FILE_NAME, { type: "application/octet-stream" }));
+    return { form };
+  };
+  const comment = await survey(
+    "a comment written, with a file",
+    "POST",
+    `/tasks/${task.id}/comments`,
+    undefined,
+    parts(longText("the comment")),
+  );
+  const page = encodeURIComponent(`guides/${round}`);
+  await survey("a page written", "PUT", `/docs/${page}`, {
+    title: `The page of ${round}`,
+    body: longText("the page"),
+  });
+  const ran = await survey("a run begun", "POST", "/runs", { taskId: task.id, agent: RUN.agent });
+  await survey("a report of the run", "POST", `/runs/${ran.id}/reports`, {
+    body: longText("the report"),
+  });
+  await survey("a link handed in", "POST", `/runs/${ran.id}/artifacts`, RUN.link);
+  await survey("a file handed in", "POST", `/runs/${ran.id}/files`, undefined, parts());
+  const decision = await survey("a decision raised", "POST", "/decisions", {
+    question: `Is the bank of ${round} a hazard?`,
+    body: longText("the decision"),
+    options: DECISION.options.map((label) => ({ label })),
+    taskId: task.id,
+  });
+  const handle = `lead-${round}`;
+  const account = await write("an agent account made", "POST", "/agents", {
+    host: "gh",
+    login: `tide-lead-${round}`,
+    handle,
+    name: `Lead ${round}`,
+  });
+  const as = roundToken("a", round);
+  sql(
+    `insert into sessions (person_id, kind, name, token_hash, expires_at, last_seen_at) values ('${account.person.id}', 'command', 'the upgrade test', ${hashOf(as)}, now() + interval '1 day', now())`,
+    `no session of the second agent account was written under ${who}`,
+  );
+  await write("a secret sealed", "PUT", `/agents/${handle}/secrets/${SECRET_NAME}`, {
+    value: SEALED,
+  });
+  await write("something said to the account", "POST", `/agents/${handle}/signals`, {
+    kind: "tell",
+    text: longText("the word", 7_000),
+  });
+  const session = await write(
+    "a session of the account begun",
+    "POST",
+    "/agents/me/sessions",
+    { product: PRODUCT, model: null, effort: null, resumed: false, machine: MACHINE },
+    { as },
+  );
+  await write("a heartbeat of its runner", "PUT", "/agents/me/runner", heartbeatOf(session.id), {
+    as,
+  });
+  await write(
+    "a session's events",
+    "POST",
+    `/agents/me/sessions/${session.id}/events`,
+    {
+      events: [
+        { n: 1, kind: "status", at: new Date().toISOString(), text: "at work" },
+        { n: 2, kind: "assistant", at: new Date().toISOString(), text: longText("the turn") },
+      ],
+    },
+    { as },
+  );
+  await write(
+    "a wake of its own to come",
+    "POST",
+    "/agents/me/wakes",
+    {
+      text: "Look at the tide again.",
+      at: new Date(Date.now() + 86_400_000).toISOString(),
+      key: `tide-${round}`,
+    },
+    { as },
+  );
+  await write("a plugin turned on", "POST", `/plugins/${PLUGIN}/enable`, {
+    consent: ["storage:sql"],
+    board: null,
+    projects: "all",
+  });
+  const kept = await write("a plugin's rows made", "POST", `/plugins/${PLUGIN}/commands/keep`, {
+    args: { words: longText("the log") },
+  });
+  held.wrote.push({
+    round,
+    taskId: task.id,
+    title: `Sound the east bank, ${round}`,
+    fileId: comment.files[0].id,
+    runId: ran.id,
+  });
+  return {
+    answers,
+    round,
+    as,
+    category,
+    team,
+    page,
+    handle,
+    personId,
+    listingId: listing.id,
+    goalId: goal.id,
+    taskId: task.id,
+    runId: ran.id,
+    decision,
+    accountId: account.person.id,
+    sessionId: session.id,
+    log: kept.data,
+  };
+}
+
+/** Changes everything a round made, and says what each change was answered. */
+async function change(at, held, things, who) {
+  const { round, as } = things;
+  const { answers, write, survey } = writer(at, round, who);
+  await write("a category renamed", "PATCH", `/categories/${things.category}`, {
+    name: `Soundings ${round}`,
+    color: "blue",
+  });
+  await write("a team renamed", "PATCH", `/teams/${things.team}`, { name: `Hands ${round}` });
+  await survey("a member's part changed", "PATCH", `/members/${things.personId}`, {
+    role: "owner",
+  });
+  await write("a member's title and manager", "PATCH", `/people/${things.personId}`, {
+    title: "Reads the lead",
+    managerId: held.personId,
+  });
+  await survey("a goal changed", "PATCH", `/goals/${things.goalId}`, {
+    state: "active",
+    body: longText("the goal again"),
+  });
+  await survey("a task changed", "PATCH", `/tasks/${things.taskId}`, {
+    state: "in_progress",
+    body: longText("the task again"),
+    priority: "urgent",
+  });
+  await survey("a page written over", "PUT", `/docs/${things.page}`, {
+    title: `The page of ${round}`,
+    body: longText("the page again"),
+  });
+  await survey("a decision's words changed", "PATCH", `/decisions/${things.decision.id}`, {
+    body: longText("the decision again"),
+  });
+  await survey("a decision answered", "POST", `/decisions/${things.decision.id}/answer`, {
+    option: things.decision.options[0].id,
+    note: "It dries at the lowest tides.",
+  });
+  await survey("a run ended", "POST", `/runs/${things.runId}/end`, {
+    status: "finished",
+    summary: RUN.summary,
+  });
+  await write("an agent account changed", "PATCH", `/agents/${things.handle}`, {
+    title: "Heaves the lead",
+    accounts: { github: `lead-${round}` },
+    dayStart: "08:00",
+    dayEnd: "17:00",
+  });
+  await write("a secret sealed anew", "PUT", `/agents/${things.handle}/secrets/${SECRET_NAME}`, {
+    value: `${SEALED}2`,
+  });
+  await write(
+    "a session ended",
+    "POST",
+    `/agents/me/sessions/${things.sessionId}/end`,
+    { how: "stopped" },
+    { as },
+  );
+  await write("what was told, read", "POST", "/notifications/read", { all: true });
+  await write("a plugin's rows changed", "POST", `/plugins/${PLUGIN}/commands/change`, {
+    args: { ...things.log, words: longText("the log again") },
+  });
+  return answers;
+}
+
+/** Takes away everything a round made, as far as the board lets a thing go, and says what that was answered. */
+async function remove(at, things, who) {
+  const { round, as } = things;
+  const { answers, write, survey } = writer(at, round, who);
+  await survey("a task out of its goal and category", "PATCH", `/tasks/${things.taskId}`, {
+    category: null,
+    goalId: null,
+  });
+  await survey("a goal out of its category", "PATCH", `/goals/${things.goalId}`, {
+    category: null,
+    state: "dropped",
+  });
+  await write("a category removed", "DELETE", `/categories/${things.category}`);
+  await survey("a task put away", "POST", `/tasks/${things.taskId}/archive`);
+  await survey("a page put away", "POST", `/docs/${things.page}/archive`);
+  await write(
+    "a member out of the team",
+    "DELETE",
+    `/teams/${things.team}/members/${things.personId}`,
+  );
+  await write("a team removed", "DELETE", `/teams/${things.team}`);
+  await survey("a member off the project", "DELETE", `/members/${things.personId}`);
+  await write("a token given up", "DELETE", "/me/token", undefined, { as: roundToken("t", round) });
+  await write("a person taken out", "PATCH", `/people/${things.personId}`, {
+    status: "deactivated",
+  });
+  await write("a login let in no more", "DELETE", `/listings/${things.listingId}`);
+  await write("a secret removed", "DELETE", `/agents/${things.handle}/secrets/${SECRET_NAME}`);
+  await write("a wake taken back", "DELETE", `/agents/me/wakes/tide-${round}`, undefined, { as });
+  await write("an agent account taken out", "PATCH", `/people/${things.accountId}`, {
+    status: "deactivated",
+  });
+  await write("a plugin's rows dropped", "POST", `/plugins/${PLUGIN}/commands/drop`, {
+    args: things.log,
+  });
+  await write("a plugin turned off", "POST", `/plugins/${PLUGIN}/disable`);
+  await write("everything the plugin kept removed", "POST", `/plugins/${PLUGIN}/purge`, {
+    confirm: PLUGIN,
+  });
+  return answers;
+}
+
+/**
+ * One round whole: each thing made, changed and taken away again. Held to `asBefore`, what the
+ * same release answered on the schema of its own, where that is given: write by write, the same
+ * answer but for which one it was and when.
+ */
+async function round(at, held, name, who, asBefore) {
+  const things = await make(at, held, name, who);
+  const said = {
+    make: things.answers,
+    change: await change(at, held, things, who),
+    remove: await remove(at, things, who),
+  };
+  for (const step of asBefore === undefined ? [] : Object.keys(said)) {
+    answeredAs(said[step], asBefore[step], who);
+  }
+  return said;
+}
+
+/** Holds the answers of some writes to those the same writes had before the move. */
+function answeredAs(said, before, who) {
+  for (const [at, [what, ...answer]] of said.entries()) {
+    expectSame(answer, before[at].slice(1), `the answer to ${what} under ${who}`);
+  }
 }
 
 /**
@@ -893,7 +1367,9 @@ async function holds(at, held, who) {
 
   const agents = await ask(api(at, "/agents"), { as: PERSON_TOKEN });
   expectSame(
-    agents.body?.items?.map(({ person, manager }) => [person.handle, person.name, manager?.id]),
+    agents.body?.items
+      ?.filter(({ person }) => person.handle === AGENT.handle)
+      .map(({ person, manager }) => [person.handle, person.name, manager?.id]),
     [[AGENT.handle, AGENT.name, held.personId]],
     `the agent accounts under ${who}`,
   );
@@ -909,6 +1385,30 @@ async function holds(at, held, who) {
     opened.status === 200 && opened.body?.value === SEALED,
     `the secret sealed for the agent account does not open under ${who}: ${opened.said}`,
   );
+
+  // What every round of work left on the board, whichever release wrote it.
+  for (const one of held.wrote) {
+    const wrote = await read(`/tasks/${one.taskId}`);
+    expectSame(
+      [wrote.body?.title, wrote.body?.body?.length],
+      [one.title, longText("").length],
+      `the task of the round ${one.round} under ${who}`,
+    );
+    const beside = await ask(inProject(at, `/files/${one.fileId}`), {
+      as: PERSON_TOKEN,
+      bytes: true,
+    });
+    expect(
+      beside.status === 200 && isDeepStrictEqual(beside.bytes, roundFile(one.round)),
+      `the file of the round ${one.round} is not what was handed in under ${who}: ${beside.said}`,
+    );
+    const itsRun = await read(`/runs/${one.runId}`);
+    expectSame(
+      itsRun.body?.reports?.map((each) => each.body),
+      [longText("the report")],
+      `the report of the round ${one.round} under ${who}`,
+    );
+  }
 
   const record = await ask(inProject(at, "/events?after=0"), { as: PERSON_TOKEN });
   const events = record.body?.items?.map((item) => item.id) ?? [];
@@ -933,6 +1433,7 @@ async function upgrade({ image, from, back }) {
   ).version;
   const promised = backIsPromised(before.version);
   await startDatabase();
+  installPlugin(image);
 
   say(`1. An installation under ${before.name}`);
   migrate(before, "on an empty database");
@@ -942,6 +1443,11 @@ async function upgrade({ image, from, back }) {
   say(
     `   it answers as ${was}: a person, a project, a goal, a task with a comment and a file, a page, a run, a decision that waits, an agent account and a secret sealed for it`,
   );
+  const asBefore = await round(at, held, ROUNDS.before, before.name);
+  const count = Object.values(asBefore).flat().length;
+  // And one of each that is there while the database moves.
+  const kept = await make(at, held, ROUNDS.kept, before.name);
+  say(`   it made, changed and took away one of each thing the board has, in ${count} writes`);
 
   say(`2. Moving up to ${under.name}`);
   // First on a copy nothing serves, beside a copy left alone: what tells the two apart is what
@@ -955,8 +1461,15 @@ async function upgrade({ image, from, back }) {
   migrate(under, "beside the running roles");
   if (promised || back) {
     await ready(at, before.name);
-    await holds(at, held, `${before.name} on the migrated database`);
-    say("   the release before still serves everything on the migrated database");
+    const who = `${before.name} on the migrated database`;
+    await holds(at, held, who);
+    answeredAs(await change(at, held, kept, who), asBefore.change, who);
+    answeredAs(await remove(at, kept, who), asBefore.remove, who);
+    await round(at, held, ROUNDS.migrated, who, asBefore);
+    await holds(at, held, who);
+    say(
+      `   the release before still serves everything on the migrated database, and its ${count} writes are answered as before the move`,
+    );
   }
   await first.stop();
   const up = await serve("up", under, at);
@@ -967,6 +1480,14 @@ async function upgrade({ image, from, back }) {
   );
   await comment(at, held.taskId, LATER);
   held.comments.push(LATER);
+  if (!promised && !back) {
+    // The writes of a round, once more: what the release before made is this one's to change.
+    await change(at, held, kept, under.name);
+    await remove(at, kept, under.name);
+  }
+  // One of each that this image makes, for the release before to find.
+  const later = await make(at, held, ROUNDS.up, under.name);
+  await change(at, held, later, under.name);
   await holds(at, held, under.name);
   say(`   it answers as ${now}, and every read answers what the installation was given`);
   await up.stop();
@@ -987,7 +1508,13 @@ async function upgrade({ image, from, back }) {
   const again = await serve("back", before, at);
   const then = await holds(at, held, `${before.name} after moving back`);
   expect(then === was, `the release moved back to answers as ${then}, and was ${was}`);
-  say("   everything is there, what was made after moving up too");
+  const who = `${before.name} after moving back`;
+  answeredAs(await remove(at, later, who), asBefore.remove, who);
+  await round(at, held, ROUNDS.back, who, asBefore);
+  await holds(at, held, who);
+  say(
+    `   everything is there, what was made after moving up too, and its ${count} writes are answered as before the move`,
+  );
   await again.stop();
 }
 

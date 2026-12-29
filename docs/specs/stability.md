@@ -173,7 +173,7 @@ Two things come sooner than that.
   `pnpm check` passes the statements it knows to only add and refuses every other one, unless a comment above the statement answers for it; what takes something away comes only with the first release of a line ([ADR-0344](../adr/deploy.md)).
 - **A move between releases is tried on every change.**
   CI moves an installation of the release before, with work in it, up to the image of the change: the image's `migrate` must leave every row the database held, with its value in every column both schemas have, and a difference fails unless the test answers for it by table and column.
-  Where that release is 0.9.0 or later it is run again on the migrated database, which is the way back, its own `migrate` held to the same ([ADR-0344](../adr/deploy.md)).
+  Where that release is 0.9.0 or later it is run again on the migrated database, which is the way back, its own `migrate` held to the same: it makes, changes and takes away one of each thing the board has, and each write is answered as before the move ([ADR-0344](../adr/deploy.md)).
 - **A restore never costs the live board.**
   CI runs `restore.sh` against an installation where it must refuse, stops it after every step that changes something, and undoes it, and asks the database each time which board is live and that the other is there ([ADR-0345](../adr/deploy.md)).
 - **The install script moves an installation within its line.**
