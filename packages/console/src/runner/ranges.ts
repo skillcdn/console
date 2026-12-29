@@ -78,3 +78,13 @@ export const rangesNamed = (ranges: readonly NumberRange[]): string =>
       from === to ? `#${from}` : to === from + 1 ? `#${from}, #${to}` : `#${from}-#${to}`,
     )
     .join(", ");
+
+/** How many ranges of signals a line names before it counts the rest. */
+const MAX_NAMED = 40;
+
+/** Signals as a line names them to an agent, whatever their number: the first of their ranges, and how many more there are. */
+export function signalsNamed(numbers: readonly number[]): string {
+  const ranges = rangesOf(numbers);
+  const rest = countIn(ranges.slice(MAX_NAMED));
+  return `${rangesNamed(ranges.slice(0, MAX_NAMED))}${rest > 0 ? ` and ${rest} more` : ""}`;
+}

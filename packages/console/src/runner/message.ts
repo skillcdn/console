@@ -1,7 +1,7 @@
 import { MAX_SIGNALS_PAGE_LIMIT } from "../limits.js";
 import type { RestSignal } from "../schemas.js";
 import { inHeader, wakePartsOf } from "../wake-text.js";
-import { countIn, type NumberRange, rangesNamed, rangesOf } from "./ranges.js";
+import { countIn, type NumberRange, rangesNamed, rangesOf, signalsNamed } from "./ranges.js";
 import type { WakePart } from "./types.js";
 
 // How a wake's parts are written as the one text a signal carries, and read back: the
@@ -259,9 +259,6 @@ function entryOf(signal: RestSignal, options: MessageOptions, times: number): st
   ].join("\n");
 }
 
-/** How many signals a line names by their numbers before it counts the rest. */
-const MAX_NAMED = 40;
-
 /**
  * The line that names what the conversation holds already (ADR-0166): the signals the product
  * took there and the agent never answered, by their numbers, in the order they came. Their
@@ -269,9 +266,8 @@ const MAX_NAMED = 40;
  * reads the record is named for a conversation that holds them no more after all.
  */
 function aboveLine(signals: readonly RestSignal[], mark: string): string {
-  const named = signals.slice(0, MAX_NAMED).map((signal) => `#${signal.number}`);
-  const rest = signals.length - named.length;
-  return `[console ${mark} · above in this conversation, handed to you before and not said again: ${named.join(", ")}${rest > 0 ? ` and ${rest} more` : ""} (console agent signals me reads them)]`;
+  const named = signalsNamed(signals.map((signal) => signal.number));
+  return `[console ${mark} · above in this conversation, handed to you before and not said again: ${named} (console agent signals me reads them)]`;
 }
 
 export interface Composed {
@@ -279,6 +275,8 @@ export interface Composed {
   readonly text: string | undefined;
   /** How many signals the message says there are more of, without carrying them. */
   readonly more: number;
+  /** The numbers of those, with the wakes each stands for: the agent reads them with the command alone. */
+  readonly left: readonly number[];
 }
 
 /**
@@ -294,8 +292,8 @@ export interface Composed {
  * already (`above`) is no entry: one line ahead of the others names it.
  */
 export function composeSignals(signals: readonly RestSignal[], options: MessageOptions): Composed {
-  const entries: { signal: RestSignal; times: number }[] = [];
-  const wakes = new Map<string, { signal: RestSignal; times: number }>();
+  const entries: { signal: RestSignal; times: number; readonly numbers: number[] }[] = [];
+  const wakes = new Map<string, (typeof entries)[number]>();
   // What the conversation holds already is named, and said by nothing else here (ADR-0166).
   const held = options.above === undefined ? [] : signals.filter(options.above);
   for (const signal of signals) {
@@ -315,9 +313,10 @@ export function composeSignals(signals: readonly RestSignal[], options: MessageO
         merged.signal = signal;
       }
       merged.times += 1;
+      merged.numbers.push(signal.number);
       continue;
     }
-    const entry = { signal, times: 1 };
+    const entry = { signal, times: 1, numbers: [signal.number] };
     entries.push(entry);
     if (same !== undefined) {
       wakes.set(same, entry);
@@ -349,13 +348,18 @@ export function composeSignals(signals: readonly RestSignal[], options: MessageO
     ...(held.length === 0 ? [] : [aboveLine(held, options.mark)]),
     ...entries.flatMap((entry) => carried.get(entry.signal) ?? []),
   ];
-  const more = entries.length - carried.size;
+  const left = entries.filter((entry) => !carried.has(entry.signal));
+  const more = left.length;
   if (more > 0) {
     parts.push(
       `[console ${options.mark} · ${more} more ${more === 1 ? "signal" : "signals"}, not shown here: console agent signals me]`,
     );
   }
-  return { text: parts.length === 0 ? undefined : parts.join("\n\n"), more };
+  return {
+    text: parts.length === 0 ? undefined : parts.join("\n\n"),
+    more,
+    left: left.flatMap((entry) => entry.numbers),
+  };
 }
 
 /**
@@ -514,29 +518,52 @@ const MAX_UNSURE_NAMED = 40;
  * What the agent is told of the signals a turn had begun with and was not done with as it ended
  * (ADR-0384), ahead of them: that part of each may be done, whatever the agent had said by then.
  * `above` stands in the conversation and is named there; `before` is said whole again, since the
- * conversation that held it is let go, or holds a summary of it. Nothing where there is neither.
+ * conversation that held it is let go, or holds a summary of it. A turn that `runs` still, for all
+ * that is known here, is not said to have ended. Nothing where there is neither.
  * Lines without a header of their own: whoever says them puts them under the runner's.
  */
 export function unfinishedWords(
   above: readonly RestSignal[],
   before: readonly RestSignal[],
+  runs: (signal: RestSignal) => boolean = () => false,
 ): string | undefined {
-  const named = (signals: readonly RestSignal[]): string => {
+  const line = (
+    signals: readonly RestSignal[],
+    words: (named: string) => string,
+  ): readonly string[] => {
+    if (signals.length === 0) {
+      return [];
+    }
     const ranges = rangesOf(signals.map((signal) => signal.number));
     const rest = countIn(ranges.slice(0, -MAX_UNSURE_NAMED));
-    return `${rangesNamed(ranges.slice(-MAX_UNSURE_NAMED))}${rest === 0 ? "" : ` and ${rest} before`}`;
+    return [
+      words(
+        `${rangesNamed(ranges.slice(-MAX_UNSURE_NAMED))}${rest === 0 ? "" : ` and ${rest} before`}`,
+      ),
+    ];
   };
+  const over = (signal: RestSignal): boolean => !runs(signal);
   const lines = [
-    ...(above.length === 0
-      ? []
-      : [
-          `Your turn ended before you were done with ${named(above)}, above in this conversation. Part of it may be done: look at what is, and go on with it.`,
-        ]),
-    ...(before.length === 0
-      ? []
-      : [
-          `A turn of yours had begun with ${named(before)} already, and ended before you were done. Part of it may be done: look at what is before you begin it again.`,
-        ]),
+    ...line(
+      above.filter(over),
+      (named) =>
+        `Your turn ended before you were done with ${named}, above in this conversation. Part of it may be done: look at what is, and go on with it.`,
+    ),
+    ...line(
+      above.filter(runs),
+      (named) =>
+        `Nothing says that your turn with ${named}, above in this conversation, is over. Look at what is done of it, and go on with what is not.`,
+    ),
+    ...line(
+      before.filter(over),
+      (named) =>
+        `A turn of yours had begun with ${named} already, and ended before you were done. Part of it may be done: look at what is before you begin it again.`,
+    ),
+    ...line(
+      before.filter(runs),
+      (named) =>
+        `A turn of yours had begun with ${named} already, and nothing says that it is over. Look at what is done of it before you begin it again.`,
+    ),
   ];
   return lines.length === 0 ? undefined : lines.join("\n");
 }

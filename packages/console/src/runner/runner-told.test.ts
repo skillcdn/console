@@ -1,20 +1,11 @@
 import { describe, expect } from "vitest";
 import { runnerStateOf } from "../cli/runner-files.js";
-import type { RestSignal, RestTranscriptEventInput } from "../schemas.js";
 import { createCodexCloudDriver } from "./codex-cloud.js";
 import type { DriverHost } from "./registry.js";
 import type { RunnerState } from "./runner.js";
-import { CLOUD_REFUSALS, type CloudTurn, codexCloud } from "./testing/codex-cloud.js";
-import {
-  type FakeConsole,
-  it,
-  type Made,
-  MIRA,
-  type Over,
-  ownClock,
-  sleep,
-  until,
-} from "./testing/runner.js";
+import { codexCloud } from "./testing/codex-cloud.js";
+import { namedIn } from "./testing/drawn.js";
+import { type FakeConsole, it, type Made, MIRA, ownClock, sleep, until } from "./testing/runner.js";
 
 // What the agent was told already, under a desk away (ADR-0384): a signal is said whole once in
 // a conversation, whatever ended the turn that held it, the session or the runner; and none is
@@ -437,6 +428,192 @@ describe.concurrent("what stands in a message that the product did not take, und
   });
 });
 
+describe.concurrent("a signal a turn began with, in a message the driver holds or sends elsewhere", () => {
+  it("is not said to be never taken as a supervisor restarts the agent, and is named after", async ({
+    setup,
+  }) => {
+    const c = cloud();
+    c.world.next({ fails: FAILED });
+    const made = setup({ ships: c.driver, config, coolDownMs: 40, maxCoolDownMs: 40 });
+    made.console.signal({ text: "DEPLOY-A" });
+    await until("the turn to fail", () => c.threads()[0]?.length === 1);
+    const [thread] = [...c.world.threads.values()];
+    if (thread !== undefined) {
+      // A turn runs there still: the message that names the signal is refused and held.
+      thread.active = true;
+    }
+    await until("the message to be refused", () => c.calls().length > 2);
+    made.console.signal({ kind: "restart", text: "" });
+    await until("the session to end", () => made.console.ended.length === 1);
+    if (thread !== undefined) {
+      thread.active = false;
+    }
+    made.console.signal({ text: "ASK-B" });
+    await completed(made, 1);
+    expect(made.console.lines("never_taken")).toEqual([]);
+    const [turns = []] = c.threads();
+    expect(times(turns, "DEPLOY-A")).toBe(1);
+    expect(turns.at(-1)).toContain("not said again: #1");
+    await until("nothing to be told of", () => stateOf(made)?.told === undefined);
+  });
+
+  it("is said whole after a message that only named it went to a new conversation", async ({
+    setup,
+  }) => {
+    const c = cloud();
+    // The provider keeps the thread of the state file no more, so the driver begins another.
+    const made = setup({
+      ships: c.driver,
+      config,
+      state: {
+        delivered: 1,
+        conversation: "0199c4d8-0000-7000-8000-0000000000bb",
+        driver: "codex-cloud",
+        kept: [1],
+        told: { unanswered: [[1, 1]] },
+      },
+      before: (at: FakeConsole) => {
+        at.says.delivered = 1;
+        at.signal({ text: "DEPLOY-A" });
+      },
+    });
+    made.console.signal({ text: "ASK-B" });
+    await completed(made, 2);
+    const [turns = [], ...more] = c.threads();
+    expect(more).toEqual([]);
+    expect(turns[0]).toContain("ASK-B");
+    expect(turns[0]).not.toContain("DEPLOY-A");
+    expect(turns[1]).toContain("DEPLOY-A");
+    expect(turns[1]).toContain(`${BEGUN} #1 already`);
+    expect(times(turns, "ASK-B")).toBe(1);
+  });
+
+  it("is said whole after a turn that failed where its message, past what one carries, only counted it", async ({
+    setup,
+  }) => {
+    const c = cloud();
+    c.world.next({ fails: FAILED });
+    const made = setup({
+      ships: c.driver,
+      config,
+      coolDownMs: 20,
+      before: (console: FakeConsole) => {
+        for (let number = 1; number <= 25; number += 1) {
+          console.signal({ text: `ASK-${number}.` });
+        }
+      },
+    });
+    await completed(made, 1);
+    const [[first = "", second = ""] = []] = c.threads();
+    expect(first).toContain("5 more signals, not shown here");
+    expect(first).not.toContain("ASK-21.");
+    expect(second).toContain(`${ENDED} #1-#20, above in this conversation.`);
+    expect(second).toContain(`${BEGUN} #21-#25 already`);
+    for (let number = 1; number <= 25; number += 1) {
+      expect(times([first, second], `ASK-${number}.`), `ASK-${number}`).toBe(1);
+    }
+    await until("nothing to be kept", () => stateOf(made)?.told === undefined);
+  });
+
+  it("is named after a cut however many there are, those of the cut before it too", async ({
+    setup,
+  }) => {
+    const c = cloud();
+    const kept = c.world.thread({ environment: ENVIRONMENT });
+    const numbers = (from: number): number[] => Array.from({ length: 30 }, (_, at) => from + at);
+    const made = setup({
+      ships: c.driver,
+      config,
+      state: {
+        delivered: 60,
+        conversation: kept.id,
+        driver: "codex-cloud",
+        told: { unanswered: [[1, 60]] },
+        cut: {
+          since: Date.now() - 5000,
+          at: Date.now() - 4000,
+          by: "lost",
+          turn: true,
+          times: 1,
+          signals: numbers(1),
+        },
+        atWork: {
+          since: Date.now() - 3000,
+          seen: Date.now() - 2000,
+          session: "0199c4d8-0000-7000-8000-0000000000aa",
+          turn: true,
+          signals: numbers(31),
+        },
+      },
+      before: (at: FakeConsole) => {
+        at.says.delivered = 60;
+        for (let number = 1; number <= 60; number += 1) {
+          at.signal({ text: `SAID-${number}.` });
+        }
+      },
+    });
+    await completed(made, 1);
+    const text = kept.turns[0]?.text ?? "";
+    expect(text).not.toContain("SAID-");
+    const named = namedIn(text);
+    expect(numbers(1).filter((number) => !named.has(number))).toEqual([]);
+    await until("nothing to be told of", () => stateOf(made)?.told === undefined);
+  });
+});
+
+// A call may end with nothing said of its turn, and what it says then is all there is to know.
+describe.concurrent("a message whose call somebody ends before a turn was said to begin", () => {
+  const ASKED = "Error: turn/start failed: request outcome may be unknown";
+  for (const [how, turn] of [
+    ["its thread open", { opens: true }],
+    ["the step that asks for a turn in its last words", { mute: ASKED, sent: true }],
+  ] as const) {
+    for (const act of ["stop", "restart", "reset", "the runner's end"] as const) {
+      it(`is in doubt, and handed over by nobody again: ${how}, at ${act}`, async ({ setup }) => {
+        const c = cloud();
+        c.world.next(turn);
+        const made = setup({ ships: c.driver, config, coolDownMs: 20 });
+        made.console.signal({ text: "DEPLOY-A" });
+        await until("the call", () => c.calls().length === 1);
+        await sleep(100);
+        let after = made;
+        if (act === "the runner's end") {
+          made.runner.stop();
+          await made.done;
+          after = setup({
+            ships: cloud({}, c.world).driver,
+            config,
+            coolDownMs: 20,
+            state: stateOf(made),
+            before: (at: FakeConsole) => {
+              at.says.delivered = stateOf(made)?.delivered ?? 0;
+              at.signal({ text: "DEPLOY-A" });
+            },
+          });
+        } else {
+          made.console.signal({ kind: act, text: "" });
+          await until("the session to end", () => made.console.ended.length === 1);
+          if (act === "stop") {
+            made.console.signal({ kind: "restart", text: "" });
+          }
+        }
+        expect(made.console.lines("outcome_unknown")).toEqual([{ numbers: "#1" }]);
+        c.calls()[0]?.finish();
+        after.console.signal({ text: "ASK-B" });
+        await completed(after, 1);
+        const said = c
+          .calls()
+          .slice(1)
+          .map(({ input }) => input)
+          .join("\n");
+        expect(said).toContain("ASK-B");
+        expect(said).toContain("Whether you took #1 is not known");
+        expect(said).not.toContain("DEPLOY-A");
+      });
+    }
+  }
+});
+
 describe.concurrent("the word that nobody knows whether the agent took a signal, under a desk away", () => {
   it("is said again until a turn that began with it ended well, and then no more", async ({
     setup,
@@ -501,310 +678,4 @@ describe.concurrent("the model of a conversation begun elsewhere", () => {
     await completed(made, 1);
     expect(made.console.begun.map((begun) => begun.model)).toEqual([null]);
   });
-});
-
-// The two promises over runs nobody wrote: what the product does and what people do is drawn
-// from a seed, so that a run that fails can be played again.
-
-/** Numbers from 0 to 1 that a seed decides. */
-function drawn(seed: number): () => number {
-  let state = seed;
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
-  };
-}
-
-/** The numbers a text names, each and in ranges. */
-const namedIn = (text: string): Set<number> =>
-  new Set(
-    [...text.matchAll(/#(\d+)(?:-#(\d+))?/g)].flatMap(([, from, to]) =>
-      Array.from({ length: Number(to ?? from) - Number(from) + 1 }, (_, at) => Number(from) + at),
-    ),
-  );
-
-/** The same, with the wakes that one of the same key stands for, which says how many it is. */
-const heldIn = (text: string, signals: readonly Partial<RestSignal>[]): Set<number> => {
-  const held = namedIn(text);
-  for (const [, last, times] of text.matchAll(/#(\d+) · wake · [^\]\n]* · (\d+) times\]/g)) {
-    const { key } = signals[Number(last) - 1] ?? {};
-    const before = signals.flatMap((one, at) =>
-      one.key === key && at + 1 < Number(last) ? [at + 1] : [],
-    );
-    for (const number of before.slice(1 - Number(times))) {
-      held.add(number);
-    }
-  }
-  return held;
-};
-
-async function played(seed: number, setup: (over: Over) => Made) {
-  // What people do, and what the product does, each in an order of its own.
-  const random = drawn(seed);
-  const product = drawn(seed + 1000);
-  const pick = <T>(from: readonly T[]): T => from[Math.floor(product() * from.length)] as T;
-  let wild = true;
-  const world = codexCloud({
-    environments: [ENVIRONMENT],
-    exists: () => true,
-    refusesPicture: () => (wild && product() < 0.4 ? CLOUD_REFUSALS.brokenPicture : undefined),
-  });
-  const turn = (): CloudTurn =>
-    pick<CloudTurn>([
-      { says: ["done"] },
-      { says: ["done"] },
-      { holds: true },
-      { holds: true },
-      { fails: LIMIT },
-      { fails: DENIED },
-      { fails: FAILED },
-      { lost: "Error: turn/start failed: request outcome may be unknown" },
-      { refuses: `Error: thread/resume failed: ${GONE}` },
-      { refuses: CLOUD_REFUSALS.signedOut },
-    ]);
-  const signals: Partial<RestSignal>[] = [];
-  /** What each runner had put on the record while it was there. */
-  const records: RestTranscriptEventInput[][] = [];
-  /** The signals a turn held as somebody ended the session: what becomes of that turn is theirs to say. */
-  const leftBy = new Set<number>();
-  let resets = 0;
-  let now = (): Made => {
-    throw new Error("no runner yet");
-  };
-  /** The state as it was last written, by the runner of now or by one before it. */
-  let last = (): RunnerState | undefined => undefined;
-  /** Has the runner of now reach the product no more, as one that is gone does, and do nothing further. */
-  let gone = (): void => undefined;
-
-  const run = (state?: RunnerState): void => {
-    const mine = { on: true };
-    const spawn: DriverHost["spawn"] = (command, args, options) => {
-      if (!mine.on) {
-        throw new Error("the runner is gone");
-      }
-      if (wild && args[0] === "exec") {
-        world.next(turn());
-      }
-      return world.spawn(command, args, options);
-    };
-    const made = setup({
-      ships: cloud(
-        {
-          spawn,
-          scratch: async () => ({
-            path: "/tmp/console-runner-a1",
-            write: async (name) => `/tmp/console-runner-a1/${name}`,
-            remove: async () => undefined,
-          }),
-        },
-        world,
-      ).driver,
-      config: { ...config, conversation: "daily" },
-      coolDownMs: 15,
-      maxCoolDownMs: 40,
-      state,
-      before: (at: FakeConsole) => {
-        at.says.delivered = state?.delivered ?? 0;
-        for (const signal of signals) {
-          at.signal(signal);
-        }
-      },
-    });
-    now = () => made;
-    last = () => stateOf(made) ?? state;
-    gone = () => {
-      mine.on = false;
-      records.push([...made.console.kept.values()].flat());
-      made.runner.stop();
-    };
-  };
-  const send = (over: Partial<RestSignal>): void => {
-    const signal = { ...over, at: new Date().toISOString() };
-    signals.push(signal);
-    now().console.signal(signal);
-  };
-  const says = (): string => `said-${signals.length + 1}.`;
-  const turns = () => [...world.threads.values()].flatMap((thread) => thread.turns);
-  /** Whether the runner has written down all the provider took of it, as it has a moment after. */
-  const written = (): boolean => {
-    const state = last();
-    const told = [
-      ...(state?.told?.unanswered ?? []),
-      ...(state?.told?.done ?? []),
-      ...(state?.told?.before ?? []),
-    ];
-    return signals.every(
-      ({ text }, index) =>
-        text === undefined ||
-        text === "" ||
-        !turns().some((one) => one.text.includes(text)) ||
-        index + 1 <= (state?.delivered ?? 0) ||
-        told.some(([from, to]) => from <= index + 1 && index + 1 <= to),
-    );
-  };
-  const letsGo = (): void => {
-    for (const one of turns()) {
-      for (const number of namedIn(one.text)) {
-        leftBy.add(number);
-      }
-    }
-  };
-  const over = new Set<unknown>();
-  const endsTurns = (): void => {
-    for (const call of world.calls) {
-      if (call.holds && !over.has(call)) {
-        over.add(call);
-        if (!wild || product() < 0.6) {
-          call.finish("done");
-        } else {
-          call.fail(pick([LIMIT, DENIED, FAILED]));
-        }
-      }
-    }
-  };
-
-  run();
-  for (let step = 0; step < 14; step += 1) {
-    const what = random();
-    if (what < 0.4) {
-      send({ kind: "tell", text: says() });
-    } else if (what < 0.5) {
-      send({
-        kind: "wake",
-        by: null,
-        source: "board",
-        key: `task-${signals.length}`,
-        text: says(),
-        ...(random() < 0.4 ? { waits: true } : {}),
-      });
-    } else if (what < 0.56) {
-      const id = `0199c4d8-0000-7000-8000-${String(signals.length).padStart(12, "0")}`;
-      send({
-        kind: "tell",
-        text: says(),
-        attachments: [{ id, name: "a.png", size: 3, contentType: "image/png" }],
-      });
-    } else if (what < 0.62) {
-      send({ ...DAY, text: says() });
-      resets += 1;
-    } else if (what < 0.68) {
-      letsGo();
-      send({ kind: "interrupt", text: random() < 0.5 ? "" : says() });
-    } else if (what < 0.74) {
-      letsGo();
-      send({ kind: "restart", text: random() < 0.5 ? "" : says() });
-    } else if (what < 0.8) {
-      letsGo();
-      resets += 1;
-      send({ kind: "reset", text: random() < 0.5 ? "" : says() });
-    } else if (what < 0.9) {
-      endsTurns();
-    } else {
-      // The runner ends, by a word or with its machine, and another is started.
-      if (random() < 0.5) {
-        now().runner.stop();
-        await now().done;
-      } else {
-        await until("what was taken to be written down", written);
-      }
-      const state = last();
-      gone();
-      run(state);
-    }
-    await sleep(random() * 60);
-  }
-  // From here on the product answers, and nobody ends anything.
-  wild = false;
-  const quiet = (): boolean => {
-    endsTurns();
-    const state = last();
-    return (
-      state?.delivered === signals.length &&
-      state.kept === undefined &&
-      state.told === undefined &&
-      state.atWork === undefined &&
-      state.cut === undefined &&
-      state.limited === undefined &&
-      state.unsure === undefined
-    );
-  };
-  world.scripted.length = 0;
-  // A word more where the last left a signal in doubt: what is in doubt is named with the next.
-  for (let words = 0; words < 5 && !quiet(); words += 1) {
-    send({ kind: "tell", text: says() });
-    await until("the run to end", quiet, 3000).catch(() => undefined);
-  }
-  const left = quiet() ? "" : JSON.stringify(last());
-  gone();
-  return { world, signals, records, leftBy, resets, turns, left };
-}
-
-// Ten runs at a time, each on the one clock of the file: what a seed draws comes at the same
-// moments every time, so that a run that goes wrong goes wrong again.
-describe("what the agent was told, in runs drawn from a seed", () => {
-  for (let first = 1; first <= 40; first += 10) {
-    it(`loses nothing, and says nothing whole twice in one conversation: seeds ${first} to ${first + 9}`, async ({
-      setup,
-    }) => {
-      const wrong: string[] = [];
-      await Promise.all(
-        Array.from({ length: 10 }, async (_, at) => {
-          const seed = first + at;
-          const run = await played(seed, setup);
-          if (run.left !== "") {
-            wrong.push(`seed ${seed}: never at rest, with ${run.left}`);
-          }
-          const threads = [...run.world.threads.values()].filter(({ turns }) => turns.length > 0);
-          // What the record says was not handed over, a supervisor having ended the session
-          // among it, or that nothing tells of.
-          const said = new Set(
-            run.records
-              .flat()
-              .flatMap(({ data = {} }) =>
-                data.unread === true
-                  ? [Number(data.signal)]
-                  : ["outcome_unknown", "never_taken", "let_go_after_reset"].includes(
-                        String(data.line),
-                      )
-                    ? [...namedIn(`${data.numbers ?? ""} ${data.let_go ?? ""}`)]
-                    : [],
-              ),
-          );
-          for (const [index, { text = "" }] of run.signals.entries()) {
-            const number = index + 1;
-            if (text === "") {
-              continue;
-            }
-            const whole = threads.map((thread) =>
-              thread.turns.filter((turn) => turn.text.includes(text)),
-            );
-            if (whole.some((turns) => turns.length > 1)) {
-              wrong.push(`seed ${seed}: #${number} whole twice in one conversation`);
-            }
-            const [, ...again] = whole.flat();
-            if (again.some((turn) => !turn.text.includes(BEGUN))) {
-              wrong.push(`seed ${seed}: #${number} whole again, and not a word of it`);
-            }
-            if (
-              !said.has(number) &&
-              !run.leftBy.has(number) &&
-              !run
-                .turns()
-                .some((turn) => turn.ended === "well" && heldIn(turn.text, run.signals).has(number))
-            ) {
-              wrong.push(`seed ${seed}: #${number} left undone in silence`);
-            }
-          }
-          if (threads.length > 1 + run.resets) {
-            wrong.push(
-              `seed ${seed}: ${threads.length} conversations for ${run.resets} beginnings`,
-            );
-          }
-        }),
-      );
-      expect(wrong).toEqual([]);
-    });
-  }
 });

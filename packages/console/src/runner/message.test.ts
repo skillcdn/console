@@ -185,7 +185,7 @@ describe("one message for what arrived together", () => {
       "[console k3f9a2 #1 · tell · Jane · 14:02]\nHold the release.\n\n[console k3f9a2 #2 · wake · Jane · 14:02]",
     );
     expect(composed.more).toBe(0);
-    expect(composeSignals([], options)).toEqual({ text: undefined, more: 0 });
+    expect(composeSignals([], options)).toEqual({ text: undefined, more: 0, left: [] });
   });
 
   it("fences what came from outside the console, whatever it says", () => {
@@ -379,16 +379,23 @@ describe("one message for what arrived together", () => {
       "[console k3f9a2 · above in this conversation, handed to you before and not said again: #4 (console agent signals me reads them)]",
     );
     // What stands above counts for nothing against the bounds of a message, and a great many
-    // are named by the first of them and counted.
-    const many = Array.from({ length: 60 }, (_, index) => signal(index + 1, { text: "Taken." }));
-    const named = composeSignals([...many, signal(61, { text: "New." })], {
-      ...options,
-      above: (one) => one.number <= 60,
-    });
-    expect(named.more).toBe(0);
-    expect(named.text).toContain("#39, #40 and 20 more (console agent signals me reads them)]");
-    expect(named.text).toContain("#61 · tell · Jane · 14:02]\nNew.");
-    expect(named.text).not.toContain("Taken.");
+    // are named as ranges: all that came one after another, and past forty ranges the rest is counted.
+    for (const [apart, says] of [
+      [1, "not said again: #1-#60 (console"],
+      [2, "#77, #79 and 20 more (console"],
+    ] as const) {
+      const many = Array.from({ length: 60 }, (_, index) =>
+        signal(index * apart + 1, { text: "Taken." }),
+      );
+      const named = composeSignals([...many, signal(121, { text: "New." })], {
+        ...options,
+        above: (one) => one.number < 121,
+      });
+      expect(named.more).toBe(0);
+      expect(named.text).toContain(says);
+      expect(named.text).toContain("#121 · tell · Jane · 14:02]\nNew.");
+      expect(named.text).not.toContain("Taken.");
+    }
   });
 
   it("says a signal the account sent itself as its own (ADR-0166)", () => {

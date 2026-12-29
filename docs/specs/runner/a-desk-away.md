@@ -5,7 +5,7 @@ A page of [the runner's specification](../runner.md).
 - Status: **Built** in the runner ([ADR-0381](../../adr/agent-sessions.md), [ADR-0384](../../adr/agent-sessions.md)), and outside what a version of 0.9 promises to keep: what a driver says of it, and what the runner then does, may change within the line.
   What the product's own session reports through the console reaches its driver (`told`, [ADR-0383](../../adr/agent-sessions.md)).
   The desk such a product works in is a template of the package's (`awayDeskFiles`, [the-desk.md](the-desk.md)).
-- Where things live: what a driver says in `packages/console/src/runner/types.ts` (`Driver.desk`, the event `outcome_unknown`, `DriverSession.told`), what the runner does of it in `runner.ts`, the words an agent reads in `message.ts` and `cut.ts`.
+- Where things live: what a driver says in `packages/console/src/runner/types.ts` (`Driver.desk`, the event `outcome_unknown`, `DriverSession.told`), what the runner does of it in `runner.ts`, the record of what the agent was told in `told.ts`, the words an agent reads in `message.ts` and `cut.ts`.
 
 A driver's product works in the desk the runner was started in, or it works on a machine the runner cannot reach: a provider's own, with the desk's repository checked out there.
 The driver says which (`desk: "away"`), and the runner reads no name and no kind for it.
@@ -46,13 +46,14 @@ One the product is not handed, for its kind, for a file its driver could not wri
 A driver there says `taken` when the product says that a turn began with a message, and prints nothing of what the agent ran in that turn: no answer is not nothing done.
 What a turn began with is said whole in that conversation no second time by the runner, and is left undone in silence neither ([ADR-0384](../../adr/agent-sessions.md)).
 
-The runner writes down how each signal stands, by its number, as the product takes it and as its turn ends, in one place (`told` in `work/runner-state.json`):
+The runner keeps one record of what the agent was told (`told.ts`): where each signal is, by its number, and what the conversation holds of it.
+It changes by what happened alone, a message handed over, taken, refused or lost, a turn over, a conversation let go, a session or a runner that ends; all that is named, said again or counted as delivered is read from it, and `told` in `work/runner-state.json` is how it is written down:
 
 | It stands as | Once | And is then |
 |---|---|---|
 | nothing | it was not said yet | said whole |
 | `unanswered` | a turn began with it, and none that held it ended well | named, and not said again |
-| `before` | so, in a conversation let go since, or put in fewer words | said whole once more, with the word that a turn had begun with it |
+| `before` | so, in a conversation let go since, one put in fewer words, or a message that only counted it | said whole once more, with the word that a turn had begun with it |
 | `done` | the turn ended well, it was let go, or nothing tells whether it was taken | handed over no more |
 
 - **A turn that did not end well** left what it was given unanswered: at a usage limit ([a-usage-limit.md](a-usage-limit.md)), where the product's sign-in failed, and at any other failure in the product's words.
@@ -61,14 +62,20 @@ The runner writes down how each signal stands, by its number, as the product tak
   `Your turn ended before you were done with #8812, above in this conversation. Part of it may be done: look at what is, and go on with it.`, and
   `[console k3f9a2 · above in this conversation, handed to you before and not said again: #8812 (console agent signals me reads them)]`.
   At the end of a usage limit the words of the limit stand in place of the first.
+- **A turn that may go on is not called ended.**
+  Where the driver says that an earlier turn may still run as a later message was refused (`runs`), the words are
+  `Nothing says that your turn with #8812, above in this conversation, is over. Look at what is done of it, and go on with what is not.`, and once its end is reported it is named no more, in a session begun after too.
   After any other failure that message comes by itself at the end of the runner's cool-down, longer after each failure, or at a supervisor's word.
 - **It is named so wherever that conversation goes on**: in the session it was taken in, in one a supervisor's `restart` begins, after another signal was tried ahead of the limit's reset, and under a runner started after, however the one before ended.
-- **It is said whole again only where the conversation holds it no more**: one let go at a reset or with a new day, one the driver began in place of a thread its provider has no more (`anew`), one the product put in fewer words.
+- **It is said whole again only where the conversation holds it no more**: one let go at a reset or with a new day, one the driver began in place of a thread its provider has no more (`anew`), another one the account's settings name since, one the product put in fewer words.
   The runner then says ahead of it: `A turn of yours had begun with #8812 already, and ended before you were done. Part of it may be done: look at what is before you begin it again.`
 - **A new day or week begins one conversation**: where the turn its wake came with did not end well, the agent goes on in that one.
 - **The agent that was cut** is told of it again where the turn that brought it back did not end well, whatever it had said in it.
 - Where a later message was refused, by a product that did not start or was not signed in, only what the driver still held is the runner's to send again; and none that a turn ever began with is let go as one the product did not start with.
+- **A session ends in one order**, whoever ends it: the driver is stopped, its last words are heard, and what it still held is settled then.
+  A message whose call was under way is then one that was taken, one in doubt, one the product refused, which waits and is handed over again, or one that was not sent, by those words, and not by the moment the session was ended.
 - A supervisor's `restart`, `reset` or `stop` in a turn ends the runner's part in what that turn was given, as on any desk.
+  A signal that a turn began with earlier and that the message the driver held only named is no part of it: it waits, and is named after.
 
 A thread its provider has no more is found by the call that carries the message, which was written before: that one message names a signal the new thread does not hold, and the command in its line reads it.
 

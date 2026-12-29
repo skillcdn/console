@@ -100,9 +100,10 @@ The next message opens with one line that names them and the command that reads 
 A word of the runner's own in such a message is owed again, and the runner waits out a cool-down first.
 A turn's end says how many of the session's messages it is an end for: the runner counts those taken alone.
 Under a desk away a signal whose turn did not end well, whatever was said in it, is named as standing above, and said whole again only in a conversation begun since, each time with the word that part of it may be done.
-Why: a signal acted on twice, a deploy, a message sent, costs more than one read late, and only the late read can be put right, by the agent or by whoever sent it, who reads the line.
-Rejected: sending it again, which is at-least-once where the product gives no key to tell a repeat by; letting it go in silence, which loses it; asking the product whether it holds the message, which no product answers.
-Open: nothing wakes the agent for the line alone, so a signal in doubt waits for the next message; a runner that itself ends between the hand-over and the product's word still sends again (ADR-0131), which an agent that works away is warned of.
+What the agent was told is one record by number, changed by what happened alone, and a session's end is settled once its driver's last words are heard.
+Why: a signal acted on twice, a deploy say, costs more than one read late, which the agent or whoever sent it can put right.
+Rejected: sending it again, which is at-least-once where the product gives no key to tell a repeat by; letting it go in silence; asking the product, which none answers.
+Open: nothing wakes the agent for the line alone, so a signal in doubt waits for the next message; a runner killed between the hand-over and the product's word still sends again (ADR-0131).
 Spec: [runner/a-desk-away.md](../specs/runner/a-desk-away.md), "A message the product may have taken".
 
 ## ADR-0382: The `codex-cloud` driver speaks to Codex on its provider's machines by the product's own command, a call a turn

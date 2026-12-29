@@ -3,6 +3,8 @@
 // gone on with, and the words of it: to the agent, and on a session's record. The runner does
 // the rest.
 
+import { signalsNamed } from "./ranges.js";
+
 /**
  * What the agent is at work with, in the runner's state file from before a turn is begun until
  * nothing is at work any more. A power cut writes nothing, so that it stands there when a runner
@@ -57,9 +59,13 @@ export interface Cut {
   readonly session?: string | undefined;
 }
 
+/** The mark and the cut without their signals, which the record of what the agent was told says (`told.ts`). */
+export type WorkFacts = Omit<AtWork, "signals" | "summed">;
+export type CutFacts = Omit<Cut, "signals" | "summed">;
+
 /** A cut as it is found: the mark that stood when it came, and what cut the agent, when. */
 export interface FoundCut extends Pick<Cut, "at" | "by" | "booted" | "detail"> {
-  readonly mark: AtWork;
+  readonly mark: WorkFacts;
 }
 
 /**
@@ -68,9 +74,6 @@ export interface FoundCut extends Pick<Cut, "at" | "by" | "booted" | "detail"> {
  * bring it down for ever.
  */
 export const MAX_GOES_ON = 3;
-
-/** How many signals the words name by their numbers before they count the rest. */
-const MAX_NAMED = 40;
 
 type Moment = (iso: string) => string;
 
@@ -125,7 +128,7 @@ const whenOf = (cut: Pick<Cut, "by" | "at">, moment: Moment): string =>
  * read, behind `>`: a turn that ends its own runner or its own machine is cut by what it ran.
  */
 export function cutWords(
-  cut: Cut,
+  cut: CutFacts,
   options: {
     readonly moment: Moment;
     /** How many signals follow in the message. */
@@ -179,14 +182,8 @@ export function cutWords(
     );
   }
   if (named.length > 0) {
-    const rest = named.length - MAX_NAMED;
     lines.push(
-      `What the turn had been handed stands above in this conversation and is not said again: ${named
-        .slice(0, MAX_NAMED)
-        .map((number) => `#${number}`)
-        .join(
-          ", ",
-        )}${rest > 0 ? ` and ${rest} more` : ""} (console agent signals me --json reads them).`,
+      `What the turn had been handed stands above in this conversation and is not said again: ${signalsNamed(named)} (console agent signals me --json reads them).`,
     );
   }
   lines.push(
@@ -239,5 +236,5 @@ export const cutFacts = (
 };
 
 /** What the record of the session after it says: that the runner began it, for what was cut when and why. */
-export const cutBackLine = (cut: Cut, moment: Moment): string =>
+export const cutBackLine = (cut: CutFacts, moment: Moment): string =>
   `The runner brought the agent back, which was cut at work ${whenOf(cut, moment)}: ${causeOf(cut, moment)}.`;

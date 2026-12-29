@@ -35,6 +35,8 @@ export const CLAUDE_CLOUD_REFUSALS = {
 export interface CloudSession {
   readonly id: string;
   readonly messages: string[];
+  /** When it took each. */
+  readonly at: number[];
 }
 
 /** What the next call the provider is asked by does, in place of taking the message. */
@@ -43,8 +45,8 @@ export type CloudAnswer =
   | { readonly refuses: string }
   /** Ends with these words on its standard error and no answer; `sent` where the session has the message all the same. */
   | { readonly lost: string; readonly sent?: boolean }
-  /** Says nothing until the test ends it: by `finish`, or never. */
-  | { readonly holds: true }
+  /** Says nothing until the test ends it: by `finish`, or never; `sent` where the session has the message from the start. */
+  | { readonly holds: true; readonly sent?: boolean }
   /** Prints these lines as they stand before its answer. */
   | { readonly prints: readonly unknown[] };
 
@@ -194,8 +196,16 @@ export function claudeCloud(
         fail(session, CLAUDE_CLOUD_REFUSALS.notFound(session));
         return;
       }
+      let sent = false;
+      const reads = (): void => {
+        if (!sent) {
+          sent = true;
+          there.messages.push(prompt);
+          there.at.push(Date.now());
+        }
+      };
       const takes = (): void => {
-        there.messages.push(prompt);
+        reads();
         // INVENTED: never seen, since no session could be made from a script.
         child.says({ ok: true, session_id: session });
         child.exits(0);
@@ -207,12 +217,15 @@ export function claudeCloud(
         }
         if (does !== undefined && "lost" in does) {
           if (does.sent === true) {
-            there.messages.push(prompt);
+            reads();
           }
           refuse(does.lost);
           return;
         }
         if (does !== undefined && "holds" in does) {
+          if (does.sent === true) {
+            reads();
+          }
           call.finish = takes;
           call.answer = answers;
           return;
@@ -242,6 +255,7 @@ export function claudeCloud(
       const session: CloudSession = {
         id: `cse_01${"ABCDEFGHJKLMNPQRSTUVWX".slice(0, 21)}${"123456789"[made % 9]}`,
         messages: [],
+        at: [],
       };
       sessions.set(session.id, session);
       return session;

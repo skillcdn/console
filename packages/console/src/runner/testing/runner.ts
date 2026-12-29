@@ -615,6 +615,8 @@ export interface Over {
   state?: RunnerState;
   /** Whether the machine gives the runner's state back, and takes it; both where left out. */
   stateFails?: "load" | "save";
+  /** How long each writing of the state takes, which the runner waits for; no time where left out. */
+  saveMs?: () => number;
   before?: (console: ReturnType<typeof fakeConsole>) => void;
   /** The wake sources the runner keeps beside the console's own. */
   sources?: readonly WakeSource[];
@@ -763,6 +765,9 @@ function start(over: Over) {
       save: async (state) => {
         if (over.stateFails === "save") {
           throw new Error("ENOSPC: hunter2");
+        }
+        if (over.saveMs !== undefined) {
+          await sleep(over.saveMs());
         }
         saved.push(state);
       },

@@ -113,7 +113,10 @@ export type DriverEvent =
    * the product's process ended, where that is all there is to say of why (ADR-0321): `ended`
    * follows, and an agent that was at work is brought back for it. `messages` is how many of the
    * session's messages were handed over by then, counted from its first, where the session goes
-   * on: one handed over after is another call's, under a desk away (ADR-0384).
+   * on: one handed over after is another call's, under a desk away (ADR-0384). `runs` is true
+   * where a turn that began with a message before goes on for all that, as under a driver whose
+   * calls are refused while an earlier one's turn runs: its end is said when it comes, and what
+   * it began with is not called ended meanwhile.
    */
   | {
       readonly type: "cannot_go_on";
@@ -122,6 +125,7 @@ export type DriverEvent =
       readonly until?: number | undefined;
       readonly exit?: { readonly code: number | null; readonly signal: string | null } | undefined;
       readonly messages?: number | undefined;
+      readonly runs?: boolean | undefined;
     }
   /**
    * How much of what the product's subscription allows is used, as the product said it: a
@@ -436,6 +440,13 @@ export interface Driver {
    * say. Left out by a driver that is named none.
    */
   readonly named?: boolean | undefined;
+  /**
+   * The conversation every session of it goes on in, by the id it says of it (`conversation`),
+   * where that is none of the runner's to choose (ADR-0383): the runner then knows before its
+   * first message that the one it kept is another, and names nothing there that only that one
+   * holds. Left out by a driver that goes on with the conversation it is asked to.
+   */
+  readonly opens?: string | undefined;
   /**
    * The product's permission modes, in its own words: what runs without asking. `unattended` is
    * the one the driver starts the product in where `runner.json` names none, and `least` the

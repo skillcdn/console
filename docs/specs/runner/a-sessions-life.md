@@ -44,7 +44,8 @@ A page of [the runner's specification](../runner.md).
     Where it went on, a command outlives its product, and its runner as well, under the system's first process; of the services only systemd ends whatever its unit started, killed with no word before once the runner ended ([The service](the-service.md)):
     the words say that it may still run or may have ended, and to look for it before it is run again, and the runner ends none of it.
   - The last call is named because an agent may end its own runner or its own machine by it, with the line that loads the runner again say, and would do so once more; it stands behind `>`, as something to read, and where none is known the line speaks of the last command run.
-  - What the turn was handed and the product took is named by its number, forty at the most, where the conversation goes on and the driver vouches for it (`can.holdsTaken`), and is said whole again otherwise; what the product never took is said whole, and so is what it had put in fewer words before the cut (`summed` in the state file), which its conversation holds a summary of.
+  - What the turn was handed and the product took is named by its number, those in a row as a range (`#8812-#8830`), forty ranges at the most and how many more, where the conversation goes on and the driver vouches for it (`can.holdsTaken`), and is said whole again otherwise;
+    what the product never took is said whole, and so is what it had put in fewer words before the cut (`summed` in the state file), which its conversation holds a summary of.
     A conversation that does not go on is said to hold nothing of the one before.
   - A `stop`, a `restart`, a `reset`, the account's own among them, or an `interrupt` without words that was sent meanwhile is taken first, and the agent is told nothing of the cut: somebody decided what it does since.
     The few seconds the runner gives the stream count from when it listens, or from when a console that was away answers, and all the stream brought in them is taken before the agent is brought back, however late a busy machine comes to it.
@@ -106,7 +107,8 @@ A page of [the runner's specification](../runner.md).
 
 - The runner keeps a few things between its own restarts, in `work/runner-state.json` under the desk:
   the number of the last signal delivered, the conversation to go on with, the driver that conversation was begun under, the usage limit the agent is not back from, since when and until when, with the numbers of the signals it keeps for the agent that the record has as delivered (`kept`)
-  and, under a desk away, how each signal stands that the agent was told already, as ranges of their numbers (`told`: `unanswered`, `before` and `done`, [ADR-0384](../../adr/agent-sessions.md)),
+  the signals after that number that are done with while one before them waits (`done` in `told`), so that a runner started after acts on none of them again,
+  and, under a desk away, how each signal stands that the agent was told already (`unanswered` and `before` in `told`), all as ranges of their numbers ([ADR-0384](../../adr/agent-sessions.md)),
   the kinds of the product's output the driver had no reading for that a record says already (`unknown`) and the version of the console the agent was told a newer command exists for (`newer`, both [ADR-0182](../../adr/runner.md)),
   the version of the package up to which the agent was told what an update asks of an account (`version`, [ADR-0187](../../adr/runner.md)), the version the product last started as,
   when the agent was last told to keep it current and under which version of the command (`product`, [ADR-0206](../../adr/runner.md)), when the agent was last told how it writes at a team's chat (`chat`,

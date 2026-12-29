@@ -29,6 +29,8 @@ interface Driver {
   readonly desk?: "away";
   /** Whether the account's settings name the conversation its first session goes on with, one begun elsewhere: which model that one runs is then not known here. */
   readonly named?: boolean;
+  /** The conversation every session goes on in, by its id, where none of it is the runner's to choose: one the runner kept under another id then holds nothing the agent goes on with. */
+  readonly opens?: string;
   /** The product's permission modes, the one for a run nobody attends, and the one that allows the least. */
   readonly permissions: { readonly modes: readonly string[]; readonly unattended: string; readonly least: string };
   /**
@@ -44,6 +46,7 @@ interface DriverSession {
   interrupt(): Promise<void>;
   /** The model and the effort, where the product takes them in a running session; false where it does not. */
   set(choice: { model?: string; effort?: string }): Promise<boolean>;
+  /** Ends it. What becomes of a call that is under way is said before `ended`: the runner settles what the session still held once it heard that. */
   stop(): Promise<void>;
   /** Makes a picture ready ahead of its message, for a driver that writes it as a file for the product's command: false where the product will not be handed it, and the message then says that it was not shown. */
   keep?(picture: Picture): Promise<boolean>;
@@ -68,7 +71,8 @@ With `known: false` it says that the driver waits for the turn no longer and not
 `background`, how many sub-agents are at work in the background of the session (`agents`), said as that changes, from the first that is, and by a driver whose product lists them alone; `turn_started`, that the product began a turn, one it starts by itself among them, said from then on;
 `cannot_go_on` with `refused` or `failed` and a reason of the heartbeat's list, for `usage_limit` the moment the limit resets (`until`), where the product says, and with `crashed` how its process ended (`exit`,
 a `code` and a `signal`) where it ended by itself and the driver knows nothing else of why, by which the runner brings an agent back that was at work ([ADR-0321](../../adr/agent-sessions.md));
-where the session goes on, `messages` says how many of the messages it was sent the word is said of, counted as at a turn's end: under a desk away one sent after them is a call of its own;
+where the session goes on, `messages` says how many of the messages it was sent the word is said of, counted as at a turn's end: under a desk away one sent after them is a call of its own,
+and `runs` that a turn which began with an earlier one may go on for all that, by which the runner does not call it ended ([a desk away](a-desk-away.md#a-message-a-turn-began-with));
 `usage`, how much of each window of the product's allowance is used (`windows`, each a `name` in plain words, `used` from 0 to 1, `resetsAt`, and `near` where the product itself calls it near its limit), said whenever the product says so and never by a driver whose product says nothing of it;
 `unknown`, that the product wrote something the driver has no reading for, with its kind in a few words of the driver's own (`what`) and never what was written, once for a kind in a session and eight kinds at the most, said by the `claude` driver alone, whose product's stream names no kind a client is to pass over;
 `outcome_unknown`, that nothing says whether the product took the oldest message it was sent, with what the product wrote as the call that handed it over ended (`what`), said by a driver that hands a message over in a call of its own, and never of a message the product refused ([ADR-0384](../../adr/agent-sessions.md), [a desk away](a-desk-away.md));

@@ -1,7 +1,9 @@
 import { describe, expect } from "vitest";
+import { runnerStateOf } from "../cli/runner-files.js";
 import { createClaudeCloudDriver } from "./claude-cloud.js";
-import { claudeCloud } from "./testing/claude-cloud.js";
-import { type FakeConsole, it, MIRA, ownClock, TOKEN, until } from "./testing/runner.js";
+import type { RunnerState } from "./runner.js";
+import { CLAUDE_CLOUD_REFUSALS, claudeCloud } from "./testing/claude-cloud.js";
+import { type FakeConsole, it, type Made, MIRA, ownClock, TOKEN, until } from "./testing/runner.js";
 
 // The runner over the `claude-cloud` driver as it ships, with a stand-in for the product's
 // command (`testing/claude-cloud.ts`): what becomes of a signal where a message is a call that
@@ -19,8 +21,9 @@ function cloud(
   named = true,
   /** How long a turn nothing reports the end of is waited for: past any pause of the machine's, unless a test waits for that end. */
   reportMs: readonly [number, number] = [600_000, 600_000],
+  /** Where the sessions are: one more is made there for this driver. */
+  world = claudeCloud(over),
 ) {
-  const world = claudeCloud(over);
   const kept = world.session();
   const driver = createClaudeCloudDriver({
     spawn: world.spawn,
@@ -332,5 +335,90 @@ describe.concurrent("a runner over the claude-cloud driver", () => {
     expect(calls()).toHaveLength(2);
     expect(calls()[1]?.input ?? "").not.toContain("· session]");
     expect(kept.messages).toHaveLength(2);
+  });
+});
+
+const LIMIT = "You've hit your usage limit. Try again later.";
+const SHORT = { coolDownMs: 50, maxCoolDownMs: 50 };
+/** What the state file holds, as a runner started after reads it. */
+const stateOf = (made: Made): RunnerState | undefined =>
+  runnerStateOf(JSON.stringify(made.saved.at(-1)));
+
+// A message is taken here while the turn of the one before it runs still, and that turn's end is
+// reported whatever became of the call: what the record holds of the first is its own (ADR-0384).
+describe.concurrent("a turn that runs where the claude-cloud product works, as the message after it goes another way", () => {
+  for (const [how, answer, line] of [
+    ["is lost", { lost: "Error: the connection was closed before an answer" }, "outcome_unknown"],
+    ["meets the usage limit", { refuses: LIMIT }, "limit_reached"],
+  ] as const) {
+    it(`is done with once its end is reported, where that message ${how}`, async ({ setup }) => {
+      const { world, kept, driver, config } = cloud();
+      const made = setup({ ships: driver, config, ...SHORT });
+      made.console.signal({ text: "DEPLOY-A" });
+      await until("the first to be counted", () => stateOf(made)?.delivered === 1);
+      world.next(answer);
+      made.console.signal({ text: "ASK-B" });
+      await until("the line", () => made.console.lines(line).length === 1);
+      expect(stateOf(made)?.told).toEqual({ unanswered: [[1, 1]] });
+      made.console.report(reported());
+      await made.console.turnOver();
+      await until("nothing to be told of", () => stateOf(made)?.told === undefined);
+      made.console.signal({ text: "ASK-C" });
+      await until("the third", () => kept.messages.join().includes("ASK-C"));
+      expect(kept.messages.slice(1).join()).not.toMatch(/turn with #1|done with #1|begun with #1/);
+      expect(kept.messages.slice(1).join()).not.toContain("DEPLOY-A");
+    });
+  }
+
+  it("is not said to have ended while nothing says so, where that message is refused", async ({
+    setup,
+  }) => {
+    const { world, kept, driver, config } = cloud();
+    const made = setup({ ships: driver, config, ...SHORT });
+    made.console.signal({ text: "DEPLOY-A" });
+    await until("the first to be counted", () => stateOf(made)?.delivered === 1);
+    world.next({ refuses: CLAUDE_CLOUD_REFUSALS.signedOut });
+    made.console.signal({ text: "ASK-B" });
+    await until("the second", () => kept.messages.length === 2);
+    expect(kept.messages[1]).toContain(
+      "Nothing says that your turn with #1, above in this conversation, is over.",
+    );
+    expect(kept.messages[1]).not.toContain("Your turn ended");
+    expect(kept.messages[1]).not.toContain("DEPLOY-A");
+  });
+
+  it("is not named as above where the settings name another session since", async ({ setup }) => {
+    for (const how of ["at the limit", "cut"] as const) {
+      const one = cloud();
+      const made = setup({ ships: one.driver, config: one.config, ...SHORT });
+      made.console.signal({ text: "DEPLOY-A" });
+      await until("the first to be counted", () => stateOf(made)?.delivered === 1);
+      if (how === "at the limit") {
+        one.world.next({ refuses: LIMIT });
+        made.console.signal({ text: "ASK-B" });
+        await until("the limit", () => made.console.lines("limit_reached").length === 1);
+        made.runner.stop();
+        await made.done;
+      }
+      const state = stateOf(made);
+      expect(state?.atWork === undefined).toBe(how === "at the limit");
+      const other = cloud({}, true, undefined, one.world);
+      expect(other.kept.id).not.toBe(one.kept.id);
+      const after = setup({
+        ships: other.driver,
+        config: other.config,
+        state,
+        before: (at: FakeConsole) => {
+          at.says.delivered = 1;
+          at.signal({ text: "DEPLOY-A" });
+          at.signal({ text: "ASK-B" });
+        },
+      });
+      await until("both to be counted", () => stateOf(after)?.delivered === 2);
+      const said = other.kept.messages.join();
+      expect(said.split("DEPLOY-A"), how).toHaveLength(2);
+      expect(said, how).toContain("ASK-B");
+      expect(said, how).not.toContain("above in this conversation");
+    }
   });
 });

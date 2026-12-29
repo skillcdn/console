@@ -231,7 +231,7 @@ function sessionOf(
   /** The session cannot go on: said once, with why, and the session is over. */
   const cannot = (why: DriverEvent, reason: "start" | "sign_in"): Outcome => {
     sayHeld();
-    emit(why, { type: "cannot_go_on", state: "failed", reason });
+    emit(why, { type: "cannot_go_on", state: "failed", reason, runs: turn || undefined });
     end("crashed");
     return "ended";
   };
@@ -416,7 +416,13 @@ function sessionOf(
         // The runner keeps what waited too, and hands it over anew.
         answered += waiting.length;
         waiting = [];
-        emit(limitMet(why), { type: "cannot_go_on", state: "failed", reason: "usage_limit" });
+        emit(limitMet(why), {
+          type: "cannot_go_on",
+          state: "failed",
+          reason: "usage_limit",
+          messages: answered + messages.length,
+          runs: turn || undefined,
+        });
         return "waits";
       }
       // A refusal in words the driver was never run against: it may be of a request that the
@@ -662,6 +668,7 @@ const TRIED: readonly string[] = ["2.1.358"];
 export function createClaudeCloudDriver(host: DriverHost): Driver {
   const command = host.command ?? "claude";
   const version = claudeVersion(host, command);
+  const session = claudeCloudSession(host.cloud?.session);
   return {
     name: "claude-cloud",
     ...(host.cloud?.session === undefined
@@ -677,6 +684,7 @@ export function createClaudeCloudDriver(host: DriverHost): Driver {
     // And no conversation begins from here: a reset goes on in the session there is.
     can: { steer: false, images: false, resume: true, set: false, holdsTaken: true, anew: false },
     desk: "away",
+    opens: session,
     // What runs unasked there is the session's own, chosen where it was made.
     permissions: { modes: ["session"], unattended: "session", least: "session" },
     // The sign-in of the OS account the runner runs in, by a person's `claude auth login`: a
@@ -692,7 +700,7 @@ export function createClaudeCloudDriver(host: DriverHost): Driver {
           command,
           cwd: host.cwd,
           scratch: host.scratch,
-          session: claudeCloudSession(host.cloud?.session),
+          session,
           named: host.cloud?.session !== undefined,
           callMs: host.timing?.callMs ?? CALL_MS,
           reportMs: host.timing?.reportMs ?? REPORT_MS,
