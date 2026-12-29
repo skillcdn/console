@@ -1163,11 +1163,15 @@ export function createRunner(options: RunnerOptions): Runner {
       }
     }
   };
-  /** The agent is done with these, or whoever decides over it is: but for one that waits to be handed over again, or that it is brought back to. */
+  /**
+   * The agent is done with these, or whoever decides over it is: but for one that waits to be
+   * handed over again, in the runner's hands or in the product's, or that it is brought back to.
+   */
   const doneWith = (numbers: readonly number[]): void => {
     for (const number of numbers) {
       if (
         knows.has(number) &&
+        !owed.has(number) &&
         !pending.some((signal) => signal.number === number) &&
         !(owesCut() && cut?.signals.includes(number) === true)
       ) {

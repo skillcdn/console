@@ -390,6 +390,50 @@ describe.concurrent("a signal a turn began with, under a desk away", () => {
   });
 });
 
+describe.concurrent("what stands in a message that the product did not take, under a desk away", () => {
+  it("is not done with as a supervisor restarts an agent that was cut, and is named after", async ({
+    setup,
+  }) => {
+    const c = cloud();
+    // The turn the runner lost sight of runs there still: every call is refused until it ends.
+    const kept = c.world.thread({ environment: ENVIRONMENT, active: true });
+    const made = setup({
+      ships: c.driver,
+      config,
+      state: {
+        delivered: 1,
+        conversation: kept.id,
+        driver: "codex-cloud",
+        kept: [1],
+        told: { unanswered: [[1, 1]] },
+        atWork: {
+          since: Date.now() - 60_000,
+          seen: Date.now() - 1000,
+          session: "0199c4d8-0000-7000-8000-0000000000aa",
+          turn: true,
+          signals: [1],
+        },
+      },
+      before: (at: FakeConsole) => {
+        at.says.delivered = 1;
+        at.signal({ text: "DEPLOY-A" });
+      },
+    });
+    await until("the word that it was cut to be refused", () => c.calls().length > 1);
+    made.console.signal({ kind: "restart", text: "" });
+    await until("the session to end", () => made.console.ended.length === 1);
+    kept.active = false;
+    made.console.signal({ text: "ASK-B" });
+    await completed(made, 1);
+    const [turns = []] = c.threads();
+    expect(turns).toHaveLength(1);
+    // The conversation holds it from before, and it is not done: named, and not said again.
+    expect(turns[0]).not.toContain("DEPLOY-A");
+    expect(turns[0]).toContain(`${ENDED} #1, above in this conversation.`);
+    expect(turns[0]).toContain("ASK-B");
+  });
+});
+
 describe.concurrent("the model of a conversation begun elsewhere", () => {
   it("is not known to the console, whatever was chosen", async ({ setup }) => {
     const world = codexCloud({ environments: [ENVIRONMENT] });
