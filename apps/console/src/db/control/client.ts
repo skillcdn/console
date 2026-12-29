@@ -16,7 +16,7 @@ export type ControlTransaction = Parameters<Parameters<ControlDrizzle["transacti
 export interface ControlDatabase {
   /** True when a query reaches the server. Never throws. */
   ping(): Promise<boolean>;
-  /** Waits for checked-out connections to come back, then closes the pool. */
+  /** Waits for checked-out connections to come back, or to be cut off (`over`), then closes the pool. */
   close(): Promise<void>;
 }
 

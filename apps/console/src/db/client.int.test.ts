@@ -3,7 +3,13 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { gatewayOf } from "../testing/gateway.js";
-import { answeredWithin, createDatabase, type Database, drizzleOf } from "./client.js";
+import {
+  answeredWithin,
+  createDatabase,
+  type Database,
+  drizzleOf,
+  type Transaction,
+} from "./client.js";
 import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "./testing.js";
 
 // The pool against a real server: what it says of itself, and a session the server ends under a
@@ -82,6 +88,68 @@ describe("the pool", () => {
     } finally {
       await database.close();
     }
+  });
+});
+
+// A process told to stop waits for what is under way, and not for longer than it may.
+describe("a pool whose holder may wait no longer", () => {
+  const LOCKED = 7_531;
+  /** The sessions of the pool under test, and how many of them wait for the lock. */
+  const sessions = async (name: string): Promise<{ all: number; waiting: number }> => {
+    const { rows } = await drizzleOf(testDatabase.database).execute<{
+      all: number;
+      waiting: number;
+    }>(
+      sql`select count(*)::int as all, count(*) filter (where wait_event_type = 'Lock')::int as waiting from pg_stat_activity where application_name = ${name}`,
+    );
+    return rows[0] ?? { all: -1, waiting: -1 };
+  };
+
+  it("cuts off what is asked on it, at the server too, undoes a transaction and takes nothing more", async () => {
+    const over = new AbortController();
+    const name = "console-cut-off";
+    const database = createDatabase({
+      connectionString: testDatabase.connectionString,
+      applicationName: name,
+      maxConnections: 3,
+      over: over.signal,
+    });
+    const db = drizzleOf(database);
+    // Holds the lock, idle in its transaction, for as long as a busy machine takes over the rest.
+    const holder = createDatabase({
+      connectionString: testDatabase.connectionString,
+      idleInTransactionMs: 120_000,
+    });
+    await drizzleOf(holder).execute(sql`create table cut_off (id int)`);
+    await drizzleOf(holder).transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(${LOCKED})`);
+      // Each waits without a bound of its own: nothing but its end at the server ends it.
+      const waits = (first: (own: Transaction) => Promise<unknown>): Promise<void> =>
+        db.transaction(async (own) => {
+          await own.execute(sql`set local lock_timeout = 0`);
+          await own.execute(sql`set local statement_timeout = 0`);
+          await first(own);
+          await own.execute(sql`select pg_advisory_xact_lock(${LOCKED})`);
+        });
+      const failed = Promise.allSettled([
+        waits(() => Promise.resolve()),
+        waits((own) => own.execute(sql`insert into cut_off values (1)`)),
+      ]);
+      await vi.waitFor(async () => expect(await sessions(name)).toMatchObject({ waiting: 2 }), {
+        timeout: 30_000,
+      });
+      const closing = database.close();
+      over.abort();
+      expect((await failed).map((one) => one.status)).toEqual(["rejected", "rejected"]);
+      await closing;
+      await vi.waitFor(async () => expect(await sessions(name)).toEqual({ all: 0, waiting: 0 }), {
+        timeout: 30_000,
+      });
+    });
+    const { rows } = await drizzleOf(holder).execute(sql`select id from cut_off`);
+    expect(rows).toEqual([]);
+    await holder.close();
+    expect(await database.ping()).toBe(false);
   });
 });
 
@@ -211,12 +279,14 @@ describe("a connection that dies without a word", () => {
       await database.close();
       expect(performance.now() - began).toBeLessThan(5_000);
       expect(await database.ping()).toBe(false);
-      expect(made()).toBe(1);
+      // One beside the pool's, at most: it has the server end the session that was hung up on.
+      expect(made()).toBeLessThanOrEqual(2);
+      const before = made();
       // A pool opened after it makes none either.
       const late = createDatabase({ connectionString, over: over.signal });
       expect(await late.ping()).toBe(false);
       await late.close();
-      expect(made()).toBe(1);
+      expect(made()).toBe(before);
     }));
 
   it("is hung up on where its goodbye is not answered, and keeps no process", () =>

@@ -1,3 +1,4 @@
+import { setTimeout as after } from "node:timers/promises";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Client, type ClientConfig, Pool, type PoolClient } from "pg";
 import * as schema from "./schema.js";
@@ -23,9 +24,11 @@ export interface DatabaseOptions {
    */
   readonly idleInTransactionMs?: number;
   /**
-   * Aborted when the time its process has to end is over: every connection is hung up on then,
-   * whatever is asked on it, which fails, and none is made any more. Until then `close` waits
-   * for what is under way, and with none it waits as long as a question may.
+   * Aborted when the time its process has to end is over (`stop.ts`): every connection is hung up
+   * on then, whatever is asked on it, which fails, and none is made any more. The server ends the
+   * sessions too: a statement that waits for a lock is not left behind to get it once nobody is
+   * there, and a transaction under way is undone. Until then `close` waits for what is under way,
+   * and with none it waits as long as a question may.
    */
   readonly over?: AbortSignal | undefined;
 }
@@ -39,7 +42,7 @@ export interface Database {
   readonly maxConnections: number;
   /** True when a query reaches the server. Never throws. */
   ping(): Promise<boolean>;
-  /** Waits for checked-out connections to come back, then closes the pool. */
+  /** Waits for checked-out connections to come back, or to be cut off (`over`), then closes the pool. */
   close(): Promise<void>;
 }
 
@@ -73,6 +76,10 @@ export const SESSION_OPTIONS = "-c jit=off";
 const ANSWER_GRACE_MS = 5_000;
 /** How long a client that says goodbye waits for the server to hang up. */
 const GOODBYE_MS = 5_000;
+/** How long the server is waited for, to connect and to answer, as it is told to end the sessions of a pool that is cut off. */
+const END_SESSIONS_MS = 5_000;
+/** How much of that `close` waits for: less than a process whose grace is over has left (`stop.ts`). */
+const SESSIONS_END_MS = 300;
 /** What the driver says of a question nothing answered in `query_timeout`: it gives the error no code. */
 const UNANSWERED = "Query read timeout";
 
@@ -200,6 +207,33 @@ export async function openClient(
 }
 
 /**
+ * Has the server end sessions of this user's at this database, by their processes: one whose
+ * client hung up goes on with its statement to the end, and only then finds nobody there. Asked
+ * on a connection of its own; a server that takes none, or does not answer, ends them by the
+ * bounds they were opened with. Never throws.
+ */
+async function endSessions(options: DatabaseOptions, processes: readonly number[]): Promise<void> {
+  const client = new AnsweredClient({
+    connectionString: options.connectionString,
+    ssl: sslOf(options.ca),
+    application_name: options.applicationName ?? "console",
+    connectionTimeoutMillis: END_SESSIONS_MS,
+    query_timeout: END_SESSIONS_MS,
+  });
+  client.on("error", () => {});
+  try {
+    await client.connect();
+    await client.query(
+      "select pg_terminate_backend(pid) from pg_stat_activity where pid = any($1) and usename = current_user and datname = current_database()",
+      [processes],
+    );
+  } catch {
+    // Said by nobody: what is cut off is said where the grace ended.
+  }
+  await client.end().catch(() => undefined);
+}
+
+/**
  * For this directory only: the pool every handle of it is made over, the board's and the control
  * database's alike (ADR-0363), with the same bounds and the same deaf ear to a connection lost.
  * It is closed by `close`, more than once if need be, and by the end of the time it is given.
@@ -247,13 +281,24 @@ export function openPool(options: DatabaseOptions): {
       }
     });
   });
-  let closed: Promise<void> | undefined;
-  const close = (): Promise<void> => {
-    closed ??= pool.end().finally(() => over?.removeEventListener("abort", stop));
-    return closed;
+  let ended: Promise<void> | undefined;
+  let cut: Promise<unknown> | undefined;
+  const close = async (): Promise<void> => {
+    ended ??= pool.end().finally(() => over?.removeEventListener("abort", stop));
+    await ended;
+    await cut;
   };
-  // Registered before any connection's own: the pool makes none in place of those cut.
-  const stop = (): void => void close();
+  // Registered before any connection's own: the pool makes none in place of those cut, and which
+  // sessions were at something is read before they come back.
+  const stop = (): void => {
+    const processes = [...out].map(
+      (client) => (client as unknown as { readonly processID: number }).processID,
+    );
+    if (processes.length > 0) {
+      cut = Promise.race([endSessions(options, processes), after(SESSIONS_END_MS)]);
+    }
+    void close();
+  };
   if (over?.aborted === true) {
     stop();
   } else {
