@@ -262,6 +262,39 @@ describe("a name another member carries too", () => {
     LONG,
   );
 
+  it(
+    "is the erased account's in the line of a changed setting, which says by id whose it is",
+    async () => {
+      const nell = await makeAgent(alice, { login: "nell", handle: "nell", name: "Nell" });
+      const other = await makeAgent(alice, { login: "acme-nell", handle: "nelly", name: "Nelly" });
+      // The provider gave another account the login, which is this one's handle too: it does so of
+      // an account that signed in, whose row is bound to it.
+      await db()
+        .update(people)
+        .set({ login: "Nell", hostAccountId: "4471" })
+        .where(eq(people.id, other));
+      for (const handle of ["nell", "nelly"]) {
+        const set = await send(alice, "PATCH", agentPath(handle, "settings"), {
+          settings: { driver: "codex" },
+        });
+        expect(set.status, await set.clone().text()).toBe(200);
+      }
+      await erase(nell);
+      const lines = await db()
+        .select({ data: events.data })
+        .from(events)
+        .where(
+          sql`${events.kind} = 'person.updated' and ${events.data} -> 'fields' = '["settings"]'::jsonb`,
+        )
+        .orderBy(asc(events.id));
+      expect(lines.map((line) => line.data)).toEqual([
+        { login: ERASED_LOGIN, personId: nell, fields: ["settings"] },
+        { login: "Nell", handle: "nelly", personId: other, fields: ["settings"] },
+      ]);
+    },
+    LONG,
+  );
+
   it("is whoever's came in under it since, where a message was written after they were erased", async () => {
     const reader = await accountOf(
       await makeAgent(alice, { login: "acme-pia", handle: "reader", name: "Reader" }),

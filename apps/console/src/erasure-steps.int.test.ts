@@ -1,6 +1,7 @@
 import {
   ERASED_AGENT,
   ERASED_LOGIN,
+  projectPath,
   REST_ROUTES,
   restAgentSessionInputSchema,
   restErasedSchema,
@@ -36,7 +37,7 @@ import {
 } from "./db/schema.js";
 import { Eraser } from "./jobs/eraser.js";
 import { type BlobStore, BlobStoreError } from "./ports/blob-store.js";
-import { apiOf, boardOf } from "./testing/api.js";
+import { apiOf, bearer, boardOf, wakesOf, workIn } from "./testing/api.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 
 // An erasure as the job it is (ADR-0352): short steps, each a transaction of its own, that may
@@ -59,7 +60,9 @@ const h = boardOf(process.env.TEST_DATABASE_URL, {
   listed: ["alice", "bob", "carol", "dana", "eli", "gus", "acme-mira"],
   sessionTtlMs: 400 * 24 * HOUR,
 });
-const { send, sendAs, idOf, makeAgent } = apiOf(h);
+const { send, sendAs, idOf, tokenOf, makeAgent } = apiOf(h);
+const IN = projectPath("web");
+const { createTask } = workIn(h, IN);
 const db = () => drizzleOf(h.database);
 const silent = pino({ level: "silent" });
 /** A case that makes and erases several members has longer than the others. */
@@ -342,6 +345,62 @@ describe("the steps of an erasure", () => {
     expect(await loginsOf(lines)).toEqual(all(5, ERASED_LOGIN));
   });
 
+  it(
+    "are said to be under way until the names of the member's agents are out as well",
+    async () => {
+      const id = await out("going-still");
+      const account = await findPerson(h.database, workspaceId, mira);
+      if (account === undefined) {
+        throw new Error("the account was not found");
+      }
+      const signal = await sendSignal(h.database, {
+        account,
+        kind: "tell",
+        by: undefined,
+        source: "console",
+        key: undefined,
+        text: "@going-still offers you a secret.",
+        names: [],
+        set: undefined,
+        now: clock.now(),
+      });
+      await db().insert(packNotes).values({
+        workspaceId,
+        body: "A note",
+        authorId: id,
+        agent: "their laptop",
+        createdAt: clock.now(),
+      });
+      const agentSaid = async () =>
+        (
+          await db()
+            .select({ agent: packNotes.agent })
+            .from(packNotes)
+            .where(eq(packNotes.authorId, id))
+        ).map((note) => note.agent);
+      await eraseNow(id);
+      // Stopped at each of the two steps after the feed: neither is the last that a page waits for.
+      const time = new AbortController();
+      await whileHeld(
+        sql`select number from ${agentSignals}
+          where person_id = ${mira}::uuid and number = ${signal.number} for update`,
+        () => goOn(id, { signal: time.signal }),
+        async () => {
+          expect(await rowOf(id)).toMatchObject({ step: "signals" });
+          expect(await erasureOf(h.database, id)).toMatchObject({ going: true });
+          time.abort();
+        },
+      );
+      expect(await rowOf(id)).toMatchObject({ step: "labels" });
+      expect(await agentSaid()).toEqual(["their laptop"]);
+      expect(await erasureOf(h.database, id)).toMatchObject({ going: true });
+      await goOn(id);
+      expect(await agentSaid()).toEqual([ERASED_AGENT]);
+      expect(await erasureOf(h.database, id)).toMatchObject({ going: false });
+    },
+    LONG,
+  );
+
   it("keep no name past the step that reads it, which the database holds too", async () => {
     const id = await out("held-by-a-check");
     await eraseNow(id);
@@ -399,6 +458,49 @@ describe("whoever else is at work while a member is erased", () => {
       );
       expect(erased.now).toBe(true);
       expect(await erasureOf(h.database, id)).toBeDefined();
+    },
+    LONG,
+  );
+
+  it(
+    "is woken by what the board tells, where another it was about to wake is erased first",
+    async () => {
+      const tilda = await makeAgent(alice, { login: "acme-tilda", handle: "tilda", name: "Tilda" });
+      const vera = await makeAgent(alice, { login: "acme-vera", handle: "vera", name: "Vera" });
+      await h.project(alice, { key: "web", name: "The web app", visibility: "workspace" });
+      const laptop = bearer(await tokenOf(await h.signIn("bob"), "bob-laptop"));
+      const task = await createTask(laptop, { title: "Read the notes" });
+      const logged: string[] = [];
+      const wakes = wakesOf(h, clock, {
+        logger: pino({ level: "warn" }, { write: (line: string) => void logged.push(line) }),
+      });
+      await wakes.sweep();
+      const said = await send(laptop, "POST", `${IN}/tasks/${task.number}/comments`, {
+        body: "@tilda and @vera, read this.",
+      });
+      expect(said.status, await said.clone().text()).toBe(201);
+      // The pass has read whom it tells, and waits for the row of whoever spoke.
+      await whileHeld(
+        sql`select id from ${people} where id = ${bobId}::uuid for update`,
+        () => wakes.sweep(),
+        async () => {
+          const gone = await send(alice, "PATCH", `${REST_ROUTES.people}/${tilda}`, {
+            status: "deactivated",
+          });
+          expect(gone.status, await gone.clone().text()).toBe(200);
+          await eraseNow(tilda);
+        },
+      );
+      expect(logged).toEqual([]);
+      const heard = async (id: string) =>
+        (
+          await db()
+            .select({ text: agentSignals.text })
+            .from(agentSignals)
+            .where(eq(agentSignals.personId, id))
+        ).filter((one) => one.text.includes("read this"));
+      expect(await heard(vera)).toHaveLength(1);
+      expect(await heard(tilda)).toEqual([]);
     },
     LONG,
   );
@@ -596,6 +698,31 @@ describe("the records of an erased account", () => {
       expect(await sessionsOf(id)).toEqual([sessions[0]]);
       await goOn(id);
       expect(await sessionsOf(id)).toEqual([]);
+    },
+    LONG,
+  );
+
+  it(
+    "are removed though a step over the names fails, which is taken again",
+    async () => {
+      const { id } = await erasedWith("uma", [["one"], ["two"]]);
+      // A place no signal has: the database refuses the step, and each that is asked after it.
+      await db()
+        .update(erasures)
+        .set({ step: "signals", reached: "nowhere/0" })
+        .where(eq(erasures.personId, id));
+      const answer = await goOn(id);
+      expect(answer.refusal).toBeInstanceOf(Error);
+      expect(answer.sessions).toBe(2);
+      expect(await sessionsOf(id)).toEqual([]);
+      expect(await rowOf(id)).toMatchObject({ step: "signals" });
+      expect(await erasureOf(h.database, id)).toMatchObject({ going: true, sessionsLeft: 0 });
+      await db()
+        .update(erasures)
+        .set({ step: "feed", reached: null })
+        .where(eq(erasures.personId, id));
+      expect(await goOn(id)).toEqual({ sessions: 0, refusal: undefined });
+      expect(await rowOf(id)).toMatchObject({ step: "settling" });
     },
     LONG,
   );
