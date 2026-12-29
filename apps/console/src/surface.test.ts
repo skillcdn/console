@@ -398,6 +398,55 @@ describe("an installation that moves to the next release", () => {
   });
 });
 
+/** How long a duration of a compose file is, in milliseconds: `1m30s`, or with a unit twice. */
+const durationOf = (said: string): number =>
+  [...said.matchAll(/(\d+)(ms|s|m|h)(?![a-z])/g)].reduce(
+    (sum, [, count, unit]) =>
+      sum + Number(count) * ({ ms: 1, s: 1_000, m: 60_000, h: 3_600_000 }[unit as string] ?? 0),
+    0,
+  );
+
+// Docker kills a container this long after it told it to stop, where its file says nothing.
+const DOCKERS_OWN_MS = 10_000;
+
+describe("a compose file that runs the console", () => {
+  it("lets a role told to stop end by itself, whatever grace its settings give it", async () => {
+    const folder = new URL("../../../deploy/", import.meta.url);
+    const { http } = loadDeployment({ DATABASE_URL: VALUES.DATABASE_URL });
+    const roles: string[] = [];
+    for (const name of (await readdir(folder)).filter((one) => /^compose.*\.ya?ml$/.test(one))) {
+      const [, services = ""] = (await readFile(new URL(name, folder), "utf8")).split(
+        /^services:\n/m,
+      );
+      for (const service of services.split(/^(?= {2}[\w-]+:\n)/m)) {
+        if (!/<<: \*console|image: .*console/.test(service)) {
+          continue;
+        }
+        // The image's own command is the api. The other roles end by themselves and take no signal.
+        const role = /command: \["([a-z]+)"/.exec(service)?.[1] ?? "api";
+        if (!["api", "worker", "runner"].includes(role)) {
+          continue;
+        }
+        roles.push(`${name}: ${role}`);
+        const [, bound] = /^ {4}stop_grace_period: (.+)$/m.exec(service) ?? [];
+        for (const grace of [undefined, "1", "600"]) {
+          const said = bound?.replace(
+            /\$\{SHUTDOWN_GRACE_SECONDS:-(\d+)\}/,
+            (_all, left: string) => grace ?? left,
+          );
+          const graceMs = grace === undefined ? http.shutdownGraceMs : Number(grace) * 1_000;
+          // It has ended less than a second after its grace (deploy/README.md, "Process contract").
+          expect(
+            said === undefined ? DOCKERS_OWN_MS : durationOf(said),
+            `${name} kills the ${role} at ${said ?? "docker's own bound"}, with a grace of ${graceMs} ms`,
+          ).toBeGreaterThanOrEqual(graceMs + 1_000);
+        }
+      }
+    }
+    expect(roles).toEqual(expect.arrayContaining(["compose.yaml: api", "compose.yaml: runner"]));
+  });
+});
+
 describe("the surface of the image", () => {
   it("starts with nothing but the settings its record says", () => {
     expect(refusedOf([])).toEqual(["DATABASE_URL: required"]);

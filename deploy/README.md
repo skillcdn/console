@@ -17,6 +17,7 @@ A deployment's own registry, pipeline, infrastructure definitions, DNS, TLS and 
 | [`moving.md`](moving.md) | For whoever operates several workspaces, and whoever leaves one: a workspace copied out with everything in it, and a console of its own started on the copy. |
 | [`test-installation.mjs`](test-installation.mjs) | Moves an installation with work in it from the release before to an image, and back where that is promised, and holds it to what it kept ([Testing a move between releases](#testing-a-move-between-releases)). |
 | [`test-restore.mjs`](test-restore.mjs) | Holds `restore.sh` to losing no board, on an installation of its own: where it must refuse, stopped after each of its steps, and undone ([Testing a restore](#testing-a-restore)). |
+| [`test-stop.mjs`](test-stop.mjs) | Stops an `api` and a `worker` of an image while each waits for a table another session holds, and holds them to the end the contract promises ([Testing a stop](#testing-a-stop)). |
 | [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Lint, build, typecheck, tests (integration tests run against a PostgreSQL service container), a secret scan, and an image build that is then exercised, an installation of the release before moved up to it |
 | [`../.github/workflows/release.yml`](../.github/workflows/release.yml) | Versions and publishes `@skillcdn/console` from the pending changesets: a pull request that bumps the version and the changelog, and, once it is merged and the checks of that commit passed, a publish through the registry's trusted publishing, with provenance and no stored secret ([ADR-0007](../docs/adr/repository.md)); the version's major and minor are SkillCDN's ([ADR-0034](../docs/adr/repository.md)). |
 
@@ -24,6 +25,7 @@ Two files need more than their rows:
 
 - [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml): exit codes, `migrate`, readiness, the page, the license and the console's own pack in the image, non-root user, clean shutdown, and then a bundle made of that image and the smallest install brought up from it with nothing fetched, and refused where the bundle's digests are missing, a file differs or a verified image is asked for.
   Before the bundle, an installation of the release before, with work in it, is moved up to the image ([Testing a move between releases](#testing-a-move-between-releases)), and a backup is restored under it ([Testing a restore](#testing-a-restore)).
+  Before those, its roles are stopped while the database holds them up ([Testing a stop](#testing-a-stop)).
   It needs no secrets.
   On `main` every commit has a run of its own, which no later push cancels, since a release waits for the run of its commit; on any other ref a newer push cancels the run before it ([ADR-0343](../docs/adr/deploy.md)).
 - [`../.github/workflows/release.yml`](../.github/workflows/release.yml): It publishes only from a commit whose checks passed, which it waits for ([Building a release](#building-a-release)).
@@ -60,7 +62,7 @@ A variable that is set to an empty value counts as unset; a value that does not 
 | `NODE_ENV` | all | no | no | The image sets `production`. |
 | `LOG_LEVEL` | all | no | no | Default `info`. |
 | `HOST`, `PORT` | `api` | no | no | Defaults `0.0.0.0` and `11199`. |
-| `SHUTDOWN_GRACE_SECONDS` | `api`, `worker`, `runner` | no | no | Default `20`: how long a process told to stop may take to end. Keep the platform's stop timeout above it, by a second or more. |
+| `SHUTDOWN_GRACE_SECONDS` | `api`, `worker`, `runner` | no | no | Default `20`: how long a process told to stop may take to end. The platform's own bound for a stop has to be longer, by a second or more: it kills what still runs then, and its default may be shorter (docker's is ten seconds: `docker run --stop-timeout`). [`compose.yaml`](compose.yaml) keeps five seconds above whatever is set here. |
 | `HTTP_KEEP_ALIVE_SECONDS`, `HTTP_REQUEST_TIMEOUT_SECONDS` | `api` | no | no | Defaults `65` and `60`. See [Behind a reverse proxy](#behind-a-reverse-proxy). |
 | `ACCESS_LOG` | `api` | no | no | Default `true`: one log line per request, probes excluded, with the client address and the user agent and never the query string. Keep the log only as long as your privacy policy says, or turn it off. |
 | `TRUSTED_PROXIES` | `api` | no | no | Addresses or CIDR networks whose forwarding headers are believed. Default: none. |
@@ -1146,6 +1148,17 @@ node deploy/test-restore.mjs --image skillcdn-console           # all of it; or 
 ```
 
 It needs docker, Node.js 24 and bash, touches no installation of the host, and removes what it made however it ends; CI runs it in the image job on every change.
+
+## Testing a stop
+
+[`test-stop.mjs`](test-stop.mjs) starts a database and an `api` and a `worker` of the image on it, with `SHUTDOWN_GRACE_SECONDS=2`, and has another session hold every table, as a long migration does.
+Once a request of the `api` and the first pass of the `worker` wait for one, it stops each as a platform does, with `SIGTERM`: it must have ended with `0` in under four seconds, have said that it was cut off, and have left no session at the database.
+
+```sh
+node deploy/test-stop.mjs --image skillcdn-console
+```
+
+It needs docker and Node.js 24, takes about half a minute, publishes no port but on the loopback, and removes what it made however it ends; CI runs it in the image job on every change.
 
 ## Repository settings checklist
 

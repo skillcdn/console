@@ -60,6 +60,9 @@ services:
   api:
     <<: *console
     command: ["api"]
+    # When docker kills it after telling it to stop: five seconds after its own end, which
+    # SHUTDOWN_GRACE_SECONDS in the .env moves, and this with it. Docker's own ten come before.
+    stop_grace_period: ${SHUTDOWN_GRACE_SECONDS:-20}s5000ms
     ports:
       # The loopback alone unless CONSOLE_BIND says otherwise; a proxy in front terminates TLS.
       - "${CONSOLE_BIND:-127.0.0.1}:${CONSOLE_PORT:-11199}:11199"
@@ -93,6 +96,8 @@ services:
     profiles: ["runner"]
     # Reaps what a product's command leaves behind.
     init: true
+    # As the api's.
+    stop_grace_period: ${SHUTDOWN_GRACE_SECONDS:-20}s5000ms
     environment:
       DATABASE_URL: postgres://console:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/console
       RUNNER_DATA_DIR: /app/runner
