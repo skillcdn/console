@@ -6,6 +6,7 @@ import {
   changedSettings,
   cloudSessionOf,
   filledSettings,
+  MAX_OUTSIDERS_A_DAY,
   MAX_SETTING_ENTRIES,
   MOVED_SETTING_KEYS,
   maySetSetting,
@@ -125,15 +126,14 @@ describe("an agent account's settings (ADR-0385)", () => {
     ]) {
       expect(problems).toContain(`holds a character that does not show, ${words}`);
     }
-    // The bounds are read of what is kept as well: words past them cost the status, which is
-    // named, and nothing else of the account.
+    // The bounds are read of what is kept as well: words past them are left out by themselves and
+    // named, and cost nothing else of the status nor of the account.
     for (const text of ["", "x".repeat(101), " ready", "one\ntwo"]) {
-      const past = { ...answer, settings: { ...kept, status: { working: { text } } } };
+      const past = { ...answer, settings: { ...kept, status: { after: 45, working: { text } } } };
       const { settings, notRead } = restAgentSettingsSchema.parse(past);
-      const { status: _, ...others } = kept;
       expect({ settings, notRead }, JSON.stringify(text)).toEqual({
-        settings: others,
-        notRead: ["status"],
+        settings: { ...kept, status: { after: 45 } },
+        notRead: ["status.working.text"],
       });
     }
   });
@@ -192,7 +192,7 @@ describe("an agent account's settings (ADR-0385)", () => {
     }
   });
 
-  it("leave out a key alone where its value is one nobody knows here, and name it beside what the console did not read", () => {
+  it("leave out a word alone where its value is one nobody knows here, and name it beside what the console did not read", () => {
     const read = restAgentSettingsSchema.parse({
       settings: {
         driver: "codex",
@@ -208,9 +208,10 @@ describe("an agent account's settings (ADR-0385)", () => {
     });
     expect(read.settings).toEqual({
       driver: "codex",
+      status: { after: 45 },
       secrets: { env: { GH_TOKEN: "github.token" } },
     });
-    expect(read.notRead).toEqual(["tone", "runs", "conversation", "status"]);
+    expect(read.notRead).toEqual(["tone", "runs", "conversation", "status.thinking.emoji"]);
     // One that reads whole names nothing, and a console that says nothing of it said none.
     expect(
       restAgentSettingsSchema.parse({ settings: FULL, revision: 1, moved: true, updatedAt: null }),
@@ -268,6 +269,87 @@ describe("an agent account's settings (ADR-0385)", () => {
     expect(
       filledSettings(kept, { conversation: "weekly", gather: { every: 20 }, wake: ["slack"] }).keys,
     ).toEqual(["wake"]);
+  });
+
+  it("read a group without the word in it whose value they do not take, and keep that under a change", () => {
+    // A later release's bound, another form of a name, one variable of many: each costs itself.
+    const kept = {
+      gather: { every: 20, outsiders: { hour: 5, day: 2 * MAX_OUTSIDERS_A_DAY } },
+      cloud: { environment: "env_1", session: "north/s-1" },
+      secrets: { env: { TOKEN: "a.token", "later-name": "b.token" } },
+      wake: ["slack", { source: "pager" }],
+    };
+    const read = readAgentSettings(kept);
+    expect(read.settings).toEqual({
+      gather: { every: 20, outsiders: { hour: 5 } },
+      cloud: { environment: "env_1" },
+      secrets: { env: { TOKEN: "a.token" } },
+    });
+    expect([...read.notRead].sort()).toEqual([
+      "cloud.session",
+      "gather.outsiders.day",
+      "secrets.env.later-name",
+      "wake",
+    ]);
+    const { settings } = changedSettings(kept, {
+      gather: { every: 45 },
+      cloud: {},
+      secrets: { env: { OTHER: "c.token" } },
+    });
+    expect(settings).toEqual({
+      gather: { every: 45, outsiders: { day: 2 * MAX_OUTSIDERS_A_DAY } },
+      cloud: { session: "north/s-1" },
+      secrets: { env: { OTHER: "c.token", "later-name": "b.token" } },
+      wake: kept.wake,
+    });
+    // One said anew is a word of this release's own, in place of the one it did not take.
+    expect(changedSettings(kept, { gather: { outsiders: { day: 7 } } }).settings).toEqual({
+      ...kept,
+      gather: { outsiders: { day: 7 } },
+    });
+  });
+
+  it("empty a group of what is read of it alone: it goes when nothing is left in it, at any depth", () => {
+    const kept = {
+      gather: { every: 20, burst: 9, outsiders: { day: 40, alone: 1 } },
+      cloud: { session: "s-1", region: "somewhere" },
+    };
+    const { gather, cloud } = kept;
+    // The last word read of a group within one, left out with the group or without it.
+    for (const said of [{ every: 20 }, { every: 20, outsiders: {} }]) {
+      expect(changedSettings(kept, { gather: said }).settings).toEqual({
+        gather: { every: 20, burst: 9, outsiders: { alone: 1 } },
+        cloud,
+      });
+    }
+    // All that is read of a key: what is not stays, and a reader finds nothing said and names it.
+    const emptied = changedSettings(kept, { gather: { outsiders: {} }, cloud: {} });
+    expect(emptied.keys).toEqual(["cloud", "gather"]);
+    expect(emptied.settings).toEqual({
+      gather: { burst: 9, outsiders: { alone: 1 } },
+      cloud: { region: "somewhere" },
+    });
+    expect(readAgentSettings(emptied.settings)).toEqual({
+      settings: {},
+      notRead: ["gather.burst", "gather.outsiders.alone", "cloud.region"],
+    });
+    // Emptied again it is as it was, and a word said anew stands beside them.
+    expect(changedSettings(emptied.settings, { gather: {}, cloud: {} }).keys).toEqual([]);
+    expect(
+      changedSettings(emptied.settings, { gather: { outsiders: { hour: 3 } } }).settings,
+    ).toEqual({
+      gather: { burst: 9, outsiders: { hour: 3, alone: 1 } },
+      cloud: { region: "somewhere" },
+    });
+    // The default is another word: it takes the whole.
+    expect(changedSettings(kept, { cloud: null }).settings).toEqual({ gather });
+    // A name taken away is gone, also one that every object has a word of its own for.
+    expect(
+      changedSettings(
+        { secrets: { env: { toString: "a.b", TOKEN: "c.d" }, vault: "x" } },
+        { secrets: { env: { TOKEN: "c.d" } } },
+      ).settings,
+    ).toEqual({ secrets: { env: { TOKEN: "c.d" }, vault: "x" } });
   });
 
   it("say whose word each key is: the account's as its supervisors may, but for what is one's alone", () => {

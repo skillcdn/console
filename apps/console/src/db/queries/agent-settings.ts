@@ -58,7 +58,7 @@ const NONE: SettingsRecord = {
 type Row = typeof agentSettings.$inferSelect;
 
 /**
- * A row as its record. The document is read key by key: a release run again after a newer one
+ * A row as its record. The document is read word by word: a release run again after a newer one
  * passes over each word of it that it has no name for, says which, and reads the rest.
  */
 const toRecord = (row: Row): SettingsRecord => ({

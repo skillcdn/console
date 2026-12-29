@@ -3,9 +3,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { AgentSettings } from "../agent-settings.js";
 import {
+  changedSettings,
   type RestAgent,
   type RestAgentRunner,
   type RestWorkspaceServices,
+  readAgentSettings,
+  restAgentSettingsInputSchema,
   WAKE_SOURCE_REASONS,
 } from "../api.js";
 import { ENGLISH, KOREAN } from "../i18n/index.js";
@@ -23,6 +26,7 @@ import {
   AgentStateBadge,
   runnerMeasured,
   SessionOlder,
+  type SettingFields,
   settingFieldsOf,
   settingsChangeOf,
   tickSource,
@@ -1012,7 +1016,7 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
     ).toEqual(["slack"]);
   });
 
-  it("says of a change every key it is of, whole, and the default where nothing is left", () => {
+  it("says of a change every key it is of, whole, and a group with nothing in it where nothing is left", () => {
     const fields = settingFieldsOf(KEPT);
     expect(fields).toEqual({
       runs: "hosted",
@@ -1052,13 +1056,49 @@ describe("how an agent account runs, as the console keeps it (ADR-0385)", () => 
         { ...fields, gatherEvery: "", outsidersHour: "" },
         { gatherEvery: "", outsidersHour: "" },
       ),
-    ).toEqual({ gather: null });
-    // A name is said without the room around it, and the last one cleared is the default again.
+    ).toEqual({ gather: { outsiders: {} } });
+    // A name is said without the room around it, and the last one cleared leaves none.
     expect(
       settingsChangeOf({ ...fields, cloudSession: " s-1 " }, { cloudSession: " s-1 " }),
     ).toEqual({ cloud: { environment: "env_1", session: "s-1" } });
     expect(settingsChangeOf({ ...fields, cloudEnvironment: "" }, { cloudEnvironment: "" })).toEqual(
-      { cloud: null },
+      { cloud: {} },
     );
+  });
+
+  it("clears what a field shows and no word of a later version beside it, whichever fields are cleared", () => {
+    const LATER = {
+      tone: "calm",
+      wake: ["console", "slack"],
+      gather: { every: 20, burst: 9, outsiders: { every: 15, hour: 5, day: 40, alone: 1 } },
+      cloud: { environment: "env_1", session: "s-1", repository: "acme/web", region: "somewhere" },
+    };
+    const NOT_READ = ["cloud.region", "gather.burst", "gather.outsiders.alone", "tone"];
+    const empty = settingFieldsOf({});
+    const stands = settingFieldsOf(readAgentSettings(LATER).settings);
+    const clearable = (Object.keys(empty) as (keyof SettingFields)[]).filter(
+      (name) => empty[name].length === 0,
+    );
+    expect(clearable).toEqual([
+      "wake",
+      "gatherEvery",
+      "outsidersEvery",
+      "outsidersHour",
+      "outsidersDay",
+      "cloudEnvironment",
+      "cloudSession",
+      "cloudRepository",
+    ]);
+    // Each alone, and each with every other, as the console takes what the page sends.
+    for (let some = 1; some < 2 ** clearable.length; some += 1) {
+      const names = clearable.filter((_, at) => (some >> at) % 2 === 1);
+      const cleared = Object.fromEntries(names.map((name) => [name, empty[name]]));
+      const sent = restAgentSettingsInputSchema.parse({
+        settings: settingsChangeOf({ ...stands, ...cleared }, cleared),
+      });
+      const after = readAgentSettings(changedSettings(LATER, sent.settings).settings);
+      expect(settingFieldsOf(after.settings), names.join()).toEqual({ ...stands, ...cleared });
+      expect([...after.notRead].sort(), names.join()).toEqual(NOT_READ);
+    }
   });
 });

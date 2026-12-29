@@ -4345,16 +4345,16 @@ export function settingFieldsOf(settings: AgentSettings): SettingFields {
   };
 }
 
-/** The entries of `words` that say something, or `null` where none does: a key back at its default. */
-function saidOf(words: Readonly<Record<string, unknown>>): Record<string, unknown> | null {
-  const said = Object.entries(words).filter(([, value]) => value !== undefined && value !== null);
-  return said.length === 0 ? null : Object.fromEntries(said);
-}
+/** The entries of `words` that say something: none of them where every field of theirs is empty. */
+const saidOf = (words: Readonly<Record<string, unknown>>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(words).filter(([, value]) => value !== undefined));
 
 /**
  * What the changed fields of the form make of the settings: every key one of them is of, said
- * whole as the form now holds it, and `null` where nothing is left of it, its default again. A
- * key no changed field is of is not said, so that what another changed meanwhile stays.
+ * whole as the form now holds it. A group nothing is left of is said with nothing in it, and never
+ * as put back to its default (`null`), which would take with it what the console keeps of it and
+ * does not read: the page says above the form that this stays. A key no changed field is of is not
+ * said, so that what another changed meanwhile stays.
  */
 export function settingsChangeOf(
   fields: SettingFields,

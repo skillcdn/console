@@ -188,7 +188,8 @@ That is what a later release wrote and this one does not know: it is left out of
 A reader older than the console passes over what it does not know in the same way.
 
 `PATCH /api/v1/agents/<handle>/settings` changes them, for the same askers, a browser's session from the console's own pages alone (`auth.forbidden_origin`): `{ "settings": { "<key>": <value> | null, ... }, "revision"? }`.
-Each key named is said whole, `null` puts one back to its default, as a key with nothing under it does, and a key left out stays, as does what is not read, also under a key that is named.
+Each key named is said whole, `null` puts one back to its default with all that is kept under it, and a key left out stays, as does what is not read, also under a key that is named.
+A key said with nothing under it (`{}`) is emptied: it is at its default from then on, and what is not read of it stays.
 A key or a word under one that is not known, or a value a key does not take, is `request.invalid` with the path and why, and nothing is kept; a body past 64 KiB is `request.too_large`, and settings that would be more than 32 KB as JSON are `agent.settings_too_large` (`413`).
 A request that names a key which is not the asker's to say is refused whole (`403`): `agent.setting_supervised` for the account naming `gather` or `runs`, `agent.setting_own` for a supervisor naming `secrets`.
 With `revision`, the count whoever asks read, a change made meanwhile is not written over: `agent.settings_changed` (`409`).

@@ -513,6 +513,71 @@ describe("an agent account's settings are the console's (ADR-0385)", () => {
       expect(await stored("mira")).toEqual(rest);
     });
 
+    it("keeps each of them where the word beside it is cleared, and a group for as long as it holds one", async () => {
+      const gather = { every: 20, burst: 9, outsiders: { day: 40, alone: 1 } };
+      const cloud = { session: "s-1", region: "somewhere" };
+      const cleared = async (settings: unknown) => {
+        await wrote("mira", { gather, cloud });
+        const after = await changed(fromPages(alice), "mira", settings);
+        expect([...after.notRead].sort()).toEqual([
+          "cloud.region",
+          "gather.burst",
+          "gather.outsiders.alone",
+        ]);
+        return { answered: after.settings, stored: await stored("mira") };
+      };
+      // As the account's page says it: the day of outsiders, both numbers, the session there.
+      expect(await cleared({ gather: { every: 20, outsiders: {} } })).toEqual({
+        answered: { gather: { every: 20 }, cloud: { session: "s-1" } },
+        stored: { gather: { every: 20, burst: 9, outsiders: { alone: 1 } }, cloud },
+      });
+      expect(await cleared({ gather: { outsiders: {} } })).toEqual({
+        answered: { cloud: { session: "s-1" } },
+        stored: { gather: { burst: 9, outsiders: { alone: 1 } }, cloud },
+      });
+      expect(await cleared({ cloud: {} })).toEqual({
+        answered: { gather: { every: 20, outsiders: { day: 40 } } },
+        stored: { gather, cloud: { region: "somewhere" } },
+      });
+    });
+
+    it("clears one word after another, each that can be, until the later release's are all there is", async () => {
+      const held = {
+        gather: { every: 20, burst: 9, outsiders: { every: 15, hour: 5, day: 40, alone: 1 } },
+        cloud: { environment: "env_1", session: "s-1", repository: "acme/web", region: "north" },
+      };
+      await wrote("mira", held);
+      const { revision } = await kept(alice, "mira");
+      const said = {
+        gather: { every: 20, outsiders: { every: 15, hour: 5, day: 40 } },
+        cloud: { environment: "env_1", session: "s-1", repository: "acme/web" },
+      };
+      const steps: readonly [keyof typeof said, (from: typeof said) => boolean][] = [
+        ["gather", (from) => Reflect.deleteProperty(from.gather.outsiders, "every")],
+        ["gather", (from) => Reflect.deleteProperty(from.gather, "every")],
+        ["gather", (from) => Reflect.deleteProperty(from.gather.outsiders, "hour")],
+        ["gather", (from) => Reflect.deleteProperty(from.gather.outsiders, "day")],
+        ["cloud", (from) => Reflect.deleteProperty(from.cloud, "environment")],
+        ["cloud", (from) => Reflect.deleteProperty(from.cloud, "repository")],
+        ["cloud", (from) => Reflect.deleteProperty(from.cloud, "session")],
+      ];
+      for (const [at, [key, clear]] of steps.entries()) {
+        clear(said);
+        clear(held);
+        const after = await changed(fromPages(alice), "mira", { [key]: said[key] });
+        expect(after.revision).toBe(revision + at + 1);
+        expect(await stored("mira")).toEqual(held);
+      }
+      expect(held).toEqual({
+        gather: { burst: 9, outsiders: { alone: 1 } },
+        cloud: { region: "north" },
+      });
+      expect((await kept(alice, "mira")).settings).toEqual({});
+      // The default takes the whole of a key, as it says.
+      await changed(fromPages(alice), "mira", { gather: null, cloud: null });
+      expect(await stored("mira")).toEqual({});
+    });
+
     it("lets a desk's file fill nothing the console holds a word of, read or not", async () => {
       await madeBefore("mira");
       await changed(bearer(command), "me", { driver: "codex" });

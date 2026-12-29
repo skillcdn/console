@@ -304,7 +304,7 @@ export const MAX_AGENT_SETTINGS_LENGTH = 32 * 1024;
 
 // What the console answers is read by a command that may be older than the console, and what it
 // keeps by a release that may be older than the one that wrote it: a word that is not known there
-// is passed over, each key for itself (`readAgentSettings`), and never refuses the whole.
+// is passed over, each for itself (`readAgentSettings`), and never refuses the whole.
 // The words of a status are read by their bounds alone: what was kept before the rule on
 // characters grew stricter is no reason to lose what an account is.
 const answeredLook = z.object({
@@ -356,30 +356,63 @@ const passedOver = (said: unknown, read: unknown, path: string): string[] =>
           : [`${path}${name}`],
       );
 
+/** `said` without the word at `path`, a list whole and not its entry: nothing where `path` is `said` itself. */
+function without(said: unknown, path: readonly PropertyKey[]): unknown {
+  const [name, ...further] = path;
+  if (name === undefined || !isObject(said)) {
+    return undefined;
+  }
+  if (!Object.hasOwn(said, name)) {
+    return said;
+  }
+  const { [name as string]: there, ...rest } = said;
+  const inner = without(there, further);
+  return inner === undefined ? rest : inner === there ? said : { ...rest, [name]: inner };
+}
+
+/** What `schema` takes of a value, each word under it that it does not take left out alone. */
+function readOf(schema: z.core.$ZodType, value: unknown): unknown {
+  let said = value;
+  while (said !== undefined) {
+    const read = z.safeParse(schema, said);
+    if (read.success) {
+      return read.data;
+    }
+    const before: unknown = said;
+    said = read.error.issues.reduce<unknown>((left, issue) => without(left, issue.path), said);
+    if (said === before) {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+/** What this release reads of a document, key by key: `{}` for one of which it reads no word. */
+const readKeys = (document: Readonly<Record<string, unknown>>): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(answeredSettings.shape).flatMap(([key, schema]) => {
+      const read = Object.hasOwn(document, key) ? readOf(schema, document[key]) : undefined;
+      return read === undefined ? [] : [[key, read]];
+    }),
+  );
+
 /**
- * Settings as they stand somewhere, in the console's own store or in its answer, read key by
- * key (ADR-0385): a key this release does not know, or whose value it does not take, is left
- * out alone, so that one word of a later release costs an account nothing else of what it is.
- * What was left out is named (`notRead`), a key or a word under one by its path, and never its
- * value. What is no document of settings at all is none.
+ * Settings as they stand somewhere, in the console's own store or in its answer, read word by
+ * word (ADR-0385): a key this release does not know, or whose value it does not take, or such a
+ * word under a key, is left out alone, so that one word of a later release costs an account
+ * nothing else of what it is. What was left out is named (`notRead`) by its path, and never its
+ * value: a key that holds nothing else is at its default. What is no document of settings at all
+ * is none.
  */
 export function readAgentSettings(document: unknown): {
   readonly settings: AgentSettings;
   readonly notRead: readonly string[];
 } {
-  const settings: Record<string, unknown> = {};
   if (!isObject(document)) {
-    return { settings, notRead: [] };
+    return { settings: {}, notRead: [] };
   }
-  const shape: Readonly<Record<string, z.core.$ZodType>> = answeredSettings.shape;
-  for (const [key, said] of Object.entries(document)) {
-    const schema = Object.hasOwn(shape, key) ? shape[key] : undefined;
-    const read = schema === undefined ? undefined : z.safeParse(schema, said);
-    if (read?.success === true) {
-      settings[key] = read.data;
-    }
-  }
-  return { settings, notRead: passedOver(document, settings, "") };
+  const read = readKeys(document);
+  return { settings: pruned(read) as AgentSettings, notRead: passedOver(document, read, "") };
 }
 
 const count = z.int().check(z.nonnegative());
@@ -413,9 +446,9 @@ export type RestAgentSettings = z.infer<typeof restAgentSettingsSchema>;
 
 /**
  * What `PATCH /api/v1/agents/<handle>/settings` takes: the keys to change, each whole, `null`
- * for one put back to its default, a key left out staying as it is; and, where whoever asks
- * read them first, the `revision` they read, so that a change made meanwhile is not written
- * over.
+ * for one put back to its default, `{}` for one emptied of all that is read of it, a key left
+ * out staying as it is; and, where whoever asks read them first, the `revision` they read, so
+ * that a change made meanwhile is not written over.
  */
 export const restAgentSettingsInputSchema = z.strictObject({
   settings: z.strictObject({
@@ -470,34 +503,44 @@ const alike = (one: unknown, other: unknown): boolean =>
       )
     : JSON.stringify(one) === JSON.stringify(other);
 
-/** `next` in place of `held`, with what this release did not read of that (`read` is what it did) left standing beside it. */
-function withUnread(held: unknown, read: unknown, next: unknown): unknown {
-  if (!isObject(held) || !isObject(read) || !isObject(next)) {
+/**
+ * What is kept in place of `held` where `next` is said of it, or no word any more
+ * (`undefined`). What this release did not read of it (`read` is what it did) is left standing,
+ * at every depth, so an object goes only when nothing at all is left in it.
+ */
+function written(held: unknown, read: unknown, next: unknown): unknown {
+  if (next !== undefined && !isObject(next)) {
     return next;
   }
-  const out: Record<string, unknown> = { ...next };
-  for (const [name, inner] of Object.entries(held)) {
-    if (Object.hasOwn(next, name)) {
-      out[name] = withUnread(inner, read[name], next[name]);
-    } else if (!Object.hasOwn(read, name)) {
-      out[name] = inner;
-    }
-  }
-  return out;
+  const said = next ?? {};
+  const [kept, known] = isObject(held) && isObject(read) ? [held, read] : [{}, {}];
+  // What an object has of itself: every one answers to `toString`, which a variable may be called.
+  const at = (from: Readonly<Record<string, unknown>>, name: string): unknown =>
+    Object.hasOwn(from, name) ? from[name] : undefined;
+  const left = [...new Set([...Object.keys(kept), ...Object.keys(said)])]
+    .map((name): readonly [string, unknown] => [
+      name,
+      Object.hasOwn(known, name)
+        ? written(at(kept, name), known[name], at(said, name))
+        : (at(said, name) ?? at(kept, name)),
+    ])
+    .filter(([, inner]) => inner !== undefined);
+  return left.length === 0 ? undefined : Object.fromEntries(left);
 }
 
 /**
- * The settings with `change` taken into them: a key that is `null`, or emptied, is left out
- * from then on, and one not named stays. `before` may be the document as it is kept, with what
- * a later release wrote into it: that stays as it is, a word under a key that is changed among
- * it, until the key is put back to its default. Answers which keys are another than they were.
+ * The settings with `change` taken into them: a key that is `null` is left out from then on, as
+ * is one emptied with nothing left in it, and one not named stays. `before` may be the document
+ * as it is kept, with what a later release wrote into it: that stays as it is, a word under a key
+ * that is changed or emptied among it, until the key is put back to its default (`null`).
+ * Answers which keys are another than they were.
  */
 export function changedSettings(
   before: AgentSettings | Readonly<Record<string, unknown>>,
   change: RestAgentSettingsInput["settings"],
 ): { readonly settings: AgentSettings; readonly keys: readonly AgentSettingKey[] } {
   const held = before as Readonly<Record<string, unknown>>;
-  const read = readAgentSettings(held).settings;
+  const read = readKeys(held);
   const next: Record<string, unknown> = { ...held };
   const keys: AgentSettingKey[] = [];
   for (const key of AGENT_SETTING_KEYS) {
@@ -505,8 +548,7 @@ export function changedSettings(
     if (said === undefined) {
       continue;
     }
-    const value =
-      said === null || isEmpty(said) ? undefined : withUnread(held[key], read[key], pruned(said));
+    const value = said === null ? undefined : written(held[key], read[key], pruned(said));
     if (alike(value, held[key])) {
       continue;
     }
