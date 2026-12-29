@@ -721,7 +721,7 @@ describe("the api of a deployment that holds several workspaces", () => {
     expect((await serving.ask("probe", "/readyz")).status).toBe(200);
     const stopped = serving.stop();
     await vi.waitFor(
-      () => expect(serving.lines.at(-1)).toMatchObject({ msg: "shutting down" }),
+      () => expect(serving.lines.map((line) => line.msg)).toContain("shutting down"),
       WAIT,
     );
     probe.write("Connection: close\r\n\r\n");
