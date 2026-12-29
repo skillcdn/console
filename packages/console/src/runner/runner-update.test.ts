@@ -434,6 +434,42 @@ describe.concurrent("the runner", () => {
     expect(log.at(-1)).toBe("the runner ended, for the account's settings");
   });
 
+  it("waits a heartbeat with a runner.json that changes after the account's settings did, as with any that may be half written (ADR-0385)", async ({
+    setup,
+  }) => {
+    const FILE = "runner.json changed since the runner started";
+    let now: "same" | "settings" | "changed" = "same";
+    /** At each look that found the file another: whether the runner had said that it takes it. */
+    const taken: boolean[] = [];
+    const { console, done, log, begun } = setup({
+      reconfigured: async () => {
+        if (now === "changed") {
+          taken.push(log.some((line) => line.startsWith(FILE)));
+        }
+        return now;
+      },
+    });
+    const session = await begun();
+    session.emit(...STARTED);
+    await until("the transcript", () => console.events().length >= 2);
+    // The settings are taken at their first sight, in the middle of a turn that goes on.
+    now = "settings";
+    await until("the settings to be taken", () =>
+      log.some((line) =>
+        line.startsWith("the account's settings at the console changed since the runner started"),
+      ),
+    );
+    // What was said of them says nothing of the file: it is looked at twice before the runner
+    // would end for it.
+    now = "changed";
+    await until("the file to be taken", () => log.some((line) => line.startsWith(FILE)));
+    expect(taken.slice(0, 2)).toEqual([false, false]);
+    expect(console.ended).toEqual([]);
+    session.emit({ type: "event", kind: "assistant", text: "Begun." }, { type: "turn_completed" });
+    expect(await done).toBe("changed");
+    expect(log.at(-1)).toBe("the runner ended, for its runner.json");
+  });
+
   it("goes on with what it has where the account's settings are none it can run with, and tells its agent, once (ADR-0385)", async ({
     setup,
   }) => {
