@@ -38,7 +38,7 @@ A flag (`WORKER_IN_PROCESS`) lets `api` run the worker loop in-process for a sin
 `GET /healthz` reports liveness and `GET /readyz` readiness (database reachable, schema at the expected version, workspace found).
 On `SIGTERM` the process stops accepting work, drains what is in flight and exits within the grace period.
 That bound is one rule for the `api` and the `worker`, over one database or several (`withinGrace`, `apps/console/src/stop.ts`), and counts from the signal, which the entry point listens for before it loads the role.
-A job's first pass learns of it between two sweeps.
+The jobs are told as the signal comes, beside the requests that finish: a first pass learns of it between two sweeps.
 When the grace is over every pool the role opened is cut off, a silent database's too, its sessions ended at the server as well, whatever they wait for.
 The exit codes and the probes are the process contract in [`deploy/README.md`](../../deploy/README.md#process-contract).
 

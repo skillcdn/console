@@ -335,8 +335,8 @@ async function startWorkerUnit(
         runCloser?.close(),
         sync?.close(),
         directorySync?.close(),
+        endPlugins(plugins, streams?.close(), shared.plugins !== undefined),
       ]);
-      await endPlugins(plugins, streams?.close(), shared.plugins !== undefined);
       await previews.close();
       await database.close();
     },

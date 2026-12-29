@@ -597,8 +597,9 @@ export interface ApiUnit {
   /** The providers people sign in through here, by key. */
   readonly signIn: readonly string[];
   /**
-   * Begins its end: readiness fails from here on, and the feed lets its streams go. Whoever holds
-   * the server hands it no new request, and lets those in flight finish.
+   * Begins its end: readiness fails from here on, the feed lets its streams go, and the jobs it
+   * carries begin no other sweep. Whoever holds the server hands it no new request, and lets
+   * those in flight finish.
    */
   drain(): void;
   /**
@@ -795,31 +796,40 @@ async function wireApiUnit(
     directorySync.start(DIRECTORY_SYNC_INTERVAL_MS);
   }
 
+  let jobsEnded: Promise<unknown> | undefined;
+  /** All at once: none begins a sweep by its timer while another's is waited for. */
+  const endJobs = (): Promise<unknown> => {
+    jobsEnded ??= Promise.all([
+      eraser?.close(),
+      janitor?.close(),
+      archivist?.close(),
+      transcriptArchivist?.close(),
+      runCloser?.close(),
+      runnerWatch?.close(),
+      boardWakes?.close(),
+      sync?.close(),
+      directorySync?.close(),
+      streams?.close(),
+    ]);
+    return jobsEnded;
+  };
+
   return {
     fetch: app.fetch,
     signIn: (frontDoor?.providers ?? providers).map((provider) => provider.key),
     drain() {
       shuttingDown = true;
       feed.close();
+      // Beside the requests, which may take the whole grace to finish, a connection nobody asks
+      // anything on among them. How it went is `close`'s to say.
+      endJobs().catch(() => undefined);
     },
     issueSignInTicket: (ticket) =>
       issueSignInTicket(database, { ...ticket, now: systemClock.now() }),
     async close() {
       blobs.close();
       await listener.close();
-      // All at once: none begins a sweep by its timer while another's is waited for.
-      await Promise.all([
-        eraser?.close(),
-        janitor?.close(),
-        archivist?.close(),
-        transcriptArchivist?.close(),
-        runCloser?.close(),
-        runnerWatch?.close(),
-        boardWakes?.close(),
-        sync?.close(),
-        directorySync?.close(),
-      ]);
-      await streams?.close();
+      await endJobs();
       await plugins?.stop();
       await previews.close();
       await database.close();
@@ -994,10 +1004,12 @@ export function startPluginStreams(
   notices.start(NOTICES_INTERVAL_MS, NOTICES_AFTER_START_MS);
   return {
     async close() {
-      await dispatcher.close();
-      await scheduler.close();
-      await retention.close();
-      await notices.close();
+      await Promise.all([
+        dispatcher.close(),
+        scheduler.close(),
+        retention.close(),
+        notices.close(),
+      ]);
     },
   };
 }

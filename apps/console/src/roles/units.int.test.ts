@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { EventEmitter } from "node:events";
-import { createServer } from "node:net";
+import { EventEmitter, once } from "node:events";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { connect, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -15,14 +16,16 @@ import { createTestDatabase, DEV_DATABASE_URL, type TestDatabase } from "../db/t
 import { BoardWakes } from "../jobs/board-wakes.js";
 import { Janitor } from "../jobs/janitor.js";
 import { RunnerWatch } from "../jobs/runner-watch.js";
+import { PluginDispatcher } from "../plugins/dispatcher.js";
+import { PluginNotices } from "../plugins/notices.js";
 import { PREVIEW_WORKER, Previews } from "../previews/previews.js";
 import { PreviewThread } from "../previews/thread.js";
+import { shutdownSignal } from "../stop.js";
 import { gatewayOf } from "../testing/gateway.js";
 import { tablesHeld } from "../testing/workspace-jobs.js";
 import { type ApiUnit, buildApiUnit, runApi } from "./api.js";
 import { buildWorkerUnit, runWorker, type WorkerUnit } from "./worker.js";
 
-import { shutdownSignal } from "../stop.js";
 // Two units in one process (ADR-0360), each over a database of its own: what the `api` and the
 // `worker` roles build for a workspace, built twice, both used, and one closed while the other
 // serves. A unit holds nothing in a module's scope, and its end leaves no connection at its
@@ -34,6 +37,8 @@ const silent = pino({ level: "silent" });
 let admin: Client;
 let acme: TestDatabase;
 let globex: TestDatabase;
+/** A directory of plugins with none in it: whoever is given it runs what plugins need. */
+let noPlugins: string;
 
 const nameOf = (testDatabase: TestDatabase): string =>
   new URL(testDatabase.connectionString).pathname.slice(1);
@@ -66,12 +71,17 @@ beforeAll(async () => {
   await admin.connect();
   acme = await createTestDatabase(adminUrl);
   globex = await createTestDatabase(adminUrl);
+  noPlugins = await mkdtemp(join(tmpdir(), "console-no-plugins-"));
+  await writeFile(join(noPlugins, "package.json"), "{}");
 });
 
 afterAll(async () => {
   await acme?.drop();
   await globex?.drop();
   await admin?.end();
+  if (noPlugins !== undefined) {
+    await rm(noPlugins, { recursive: true, force: true });
+  }
 });
 
 describe("two units of the api role in one process", () => {
@@ -303,11 +313,17 @@ describe("the jobs of a worker that is told to stop", () => {
     vi.spyOn(Janitor.prototype, "sweep").mockImplementation(async () => asked.abort());
     vi.spyOn(Janitor.prototype, "close").mockImplementation(() => held);
     const swept = [RunnerWatch, BoardWakes].map((job) => vi.spyOn(job.prototype, "sweep"));
-    const told = [RunnerWatch, BoardWakes].map((job) => vi.spyOn(job.prototype, "close"));
+    const told = [RunnerWatch, BoardWakes, PluginDispatcher, PluginNotices].map((job) =>
+      vi.spyOn(job.prototype, "close"),
+    );
     let closing: Promise<void> | undefined;
     try {
       const unit = await buildWorkerUnit(
-        loadConfig({ DATABASE_URL: acme.connectionString, WORKSPACE_NAME: "Acme" }),
+        loadConfig({
+          DATABASE_URL: acme.connectionString,
+          WORKSPACE_NAME: "Acme",
+          PLUGINS_DIR: noPlugins,
+        }),
         silent,
         { asked: asked.signal },
       );
@@ -470,6 +486,67 @@ describe("a role that is told to stop", () => {
     );
     expect(tookMs).toBeLessThan(WITHIN_MS);
     expect(said).toContain(CUT_OFF);
+    await vi.waitFor(async () => expect(await sessionsAt(globex)).toEqual([]), 10_000);
+  });
+
+  it("begins no other sweep in an api that does the worker's work, whoever still holds a connection to it", async () => {
+    // A browser opens a connection ahead of use and says nothing on it, which the closing of the
+    // server waits for as long as the grace lasts: the jobs' timers went on meanwhile, and what
+    // they began last was cut off. The first job to be told takes its time to end, and the
+    // others are told all the same, the plugins' among them.
+    const { logger } = kept();
+    const signals = new EventEmitter();
+    const port = await freePort();
+    let release = (): void => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const close = Janitor.prototype.close;
+    vi.spyOn(Janitor.prototype, "close").mockImplementation(async function (this: Janitor) {
+      await Reflect.apply(close, this, []);
+      await held;
+    });
+    const told = [Janitor, RunnerWatch, BoardWakes, PluginDispatcher, PluginNotices].map((job) =>
+      vi.spyOn(job.prototype, "close"),
+    );
+    const ran = runApi(
+      loadConfig({
+        DATABASE_URL: globex.connectionString,
+        WORKSPACE_NAME: "Globex",
+        HOST: "127.0.0.1",
+        PORT: String(port),
+        WORKER_IN_PROCESS: "true",
+        PLUGINS_DIR: noPlugins,
+        SHUTDOWN_GRACE_SECONDS: "60",
+      }),
+      logger,
+      shutdownSignal(signals),
+    );
+    ran.catch(() => undefined);
+    let browser: Socket | undefined;
+    try {
+      browser = await vi.waitFor(async () => {
+        const socket = connect({ host: "127.0.0.1", port });
+        await once(socket, "connect");
+        return socket;
+      }, 60_000);
+      for (const job of told) {
+        expect(job).not.toHaveBeenCalled();
+      }
+      signals.emit("SIGTERM");
+      await vi.waitFor(() => {
+        for (const job of told) {
+          expect(job).toHaveBeenCalledTimes(1);
+        }
+      }, 10_000);
+      expect(browser.readyState).toBe("open");
+    } finally {
+      signals.emit("SIGTERM");
+      release();
+      browser?.destroy();
+      await ran;
+      vi.restoreAllMocks();
+    }
     await vi.waitFor(async () => expect(await sessionsAt(globex)).toEqual([]), 10_000);
   });
 
