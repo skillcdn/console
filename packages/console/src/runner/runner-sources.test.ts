@@ -9,6 +9,7 @@ import {
   it,
   listening,
   MIRA,
+  ownClock,
   STARTED,
   sessionOf,
   sleep,
@@ -19,6 +20,8 @@ import {
 import type { DriverEvent, WakeHost, WakeSource } from "./types.js";
 
 // The runner and its wake sources: what they raise, what they keep, and what waits.
+
+ownClock();
 
 /** How a source of these tests spells who wrote, where and which message. */
 const SLACK_LIKE: OutsiderShape = {

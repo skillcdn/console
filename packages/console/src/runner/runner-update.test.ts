@@ -4,6 +4,7 @@ import {
   it,
   MIRA,
   type Over,
+  ownClock,
   STARTED,
   sessionOf,
   sleep,
@@ -12,6 +13,8 @@ import {
 } from "./testing/runner.js";
 
 // The runner and what changes under it: a newer command, and a runner.json that changed.
+
+ownClock();
 
 describe.concurrent("the runner", () => {
   it("ends by itself once the command it runs from was updated, seen twice, and at once where no turn is under way (ADR-0101)", async ({

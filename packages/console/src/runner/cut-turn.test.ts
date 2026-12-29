@@ -13,6 +13,7 @@ import {
   type Made,
   MIRA,
   type Over,
+  ownClock,
   STARTED,
   sessionOf,
   sleep,
@@ -24,6 +25,8 @@ import type { DriverEvent } from "./types.js";
 // An agent that is cut at work, by the end of its machine, of its runner or of its product, is
 // brought back by the runner (ADR-0321). A runner that vanished is one the test starts another
 // from the state of, as it stood on the disk: it said nothing, and its console heard nothing.
+
+ownClock();
 
 const CRASHED: DriverEvent[] = [
   { type: "event", kind: "error", text: "The product's process ended with code 137." },

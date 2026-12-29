@@ -3,10 +3,12 @@ import { describe, expect } from "vitest";
 import { ApiError } from "../client.js";
 import type { RestSignal } from "../schemas.js";
 import { AT_A_CHAT } from "./message.js";
-import { it, type Over, STARTED, sessionOf, sleep, until } from "./testing/runner.js";
+import { it, type Over, ownClock, STARTED, sessionOf, sleep, until } from "./testing/runner.js";
 
 // The runner itself: its heartbeat, its first session, what it hands over and how it is stopped
 // and reset. What it does beside that is in the files `runner-*.test.ts`, one a subject.
+
+ownClock();
 
 describe.concurrent("the runner", () => {
   it("says it is there, and listens from where the console's record stands", async ({ setup }) => {

@@ -4,6 +4,7 @@ import {
   it,
   MIRA,
   type Over,
+  ownClock,
   STARTED,
   sessionOf,
   sleep,
@@ -14,6 +15,8 @@ import type { CommandEnd, RunCommand } from "./types.js";
 
 // The runner and its machine: its load, the desk's autosave, the jobs of runner.json, and the
 // times it did not run.
+
+ownClock();
 
 /** What a look at the machine measured. */
 const LOAD = {

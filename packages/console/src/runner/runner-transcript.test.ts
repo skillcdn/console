@@ -6,6 +6,7 @@ import {
   heldClock,
   it,
   type Over,
+  ownClock,
   STARTED,
   sessionOf,
   sleep,
@@ -16,6 +17,8 @@ import type { DriverEvent } from "./types.js";
 
 // The runner and the record of a session: its events, its pictures, and what the console refuses
 // of them.
+
+ownClock();
 
 describe.concurrent("the runner", () => {
   it("hands a session the secrets runner.json names, and takes every value of the store out of what it reports", async ({

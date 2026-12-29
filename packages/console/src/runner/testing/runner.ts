@@ -69,15 +69,20 @@ export async function until(what: string, predicate: () => boolean, ms = 10_000)
  * Gives the tests of a file one clock of their own in place of the machine's: it stands while there
  * is something to do, and leaps to the next timer where there is nothing. How long something lasts
  * is then what the runner waits by itself, to the millisecond, on a machine however slow, and a
- * wait of minutes takes none. For tests that start no process and read no file: the clock runs on
- * while either is waited for.
+ * wait of minutes takes none. A turn of the event loop takes a millisecond of it: one that took
+ * none would let whoever asks for turn after turn hold the clock for ever. For tests that start no
+ * process and read no file: the clock runs on while either is waited for.
  */
 export function ownClock(): void {
   beforeAll(() => {
     vi.useFakeTimers();
+    vi.stubGlobal("setImmediate", (then: (...given: unknown[]) => void, ...given: unknown[]) =>
+      setTimeout(then, 1, ...given),
+    );
     vi.setTimerTickMode("nextTimerAsync");
   });
   afterAll(() => {
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 }
@@ -818,6 +823,9 @@ function start(over: Over) {
  * file run side by side, and what they wait for is waited for once.
  */
 export const it = base.extend("setup", ({ onTestFinished }) => (over: Over = {}): Made => {
+  if (!vi.isFakeTimers()) {
+    throw new Error("a runner's short times are no test on the machine's clock: call ownClock()");
+  }
   const made = start(over);
   onTestFinished(async () => {
     made.runner.stop();

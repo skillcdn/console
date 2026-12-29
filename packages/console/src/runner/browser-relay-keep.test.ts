@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { MAX_PICTURED_LENGTH, RELAY_DONE, RELAY_WORDS } from "./browser-relay.js";
 import { type Element, leaked, type Page, PLAIN, stage, VALUE } from "./testing/relay.js";
+import { ownClock } from "./testing/runner.js";
 
 // The relay before an agent account's browser: what it keeps of a page in the store, and which
 // pages it takes no picture of.
+
+ownClock();
 
 describe("the relay before an agent's browser", () => {
   it("keeps what an element shows in the store, by its uid or by a selector, held to the page it was taken from", async () => {

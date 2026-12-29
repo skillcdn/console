@@ -1024,6 +1024,10 @@ describe("the stand-in for the command", () => {
 });
 
 describe("a turn's end that comes while a message has no answer yet", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   // An end says how many of the messages handed over it is an end for: one whose call is under
   // way may yet be refused, and the runner counts it as read where an end counts it.
   it("is said at once for the turn under way, whatever becomes of the message: not of it, and with what that turn read", async () => {
@@ -1131,17 +1135,23 @@ describe("a turn's end that comes while a message has no answer yet", () => {
   );
 
   it("lets a turn go of which nothing was heard while the call is under way, and not the message", async () => {
-    // Longer than the machine pauses between two lines: the second call is under way by then.
     const made = started({ host: { timing: { reportMs: [2000, 600_000] } } });
+    // The wait is over when the test says so, and never before the second call is under way.
+    vi.useFakeTimers();
     await made.session.send(message("Go."));
-    await until("the first to be taken", () => made.count("taken") === 1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(made.count("taken")).toBe(1);
     made.world.next({ holds: true });
     await made.session.send(message("More."));
-    await until("the turn to be let go", () => made.count("turn_completed") === 1);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(made.calls()).toHaveLength(2);
+    expect(made.count("turn_completed")).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
     expect(made.lines().at(-1)).toBe("turn_unheard");
     expect(made.events.at(-1)).toEqual({ type: "turn_completed", known: false, messages: 1 });
     await made.session.interrupt();
-    await until("the call's end", () => made.count("outcome_unknown") === 1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(made.count("outcome_unknown")).toBe(1);
     expect(made.count("turn_completed")).toBe(1);
   });
 });

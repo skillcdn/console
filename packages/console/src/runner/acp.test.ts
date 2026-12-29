@@ -3,10 +3,13 @@ import { acpMode, createAcpDriver } from "./acp.js";
 import { parseRunnerConfig } from "./config.js";
 import type { DriverHost } from "./registry.js";
 import { eventOf, fakeChild } from "./testing/child.js";
+import { ownClock } from "./testing/runner.js";
 import type { DriverEvent, DriverSession, StartOptions } from "./types.js";
 
 // The `acp` driver against an agent that is not there: a child whose answers the test writes, in
 // the shapes the protocol's documentation gives (version 1), with every id invented.
+
+ownClock();
 
 type Json = Record<string, unknown>;
 

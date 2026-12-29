@@ -16,6 +16,9 @@ import {
   VALUE,
   writings,
 } from "./testing/relay.js";
+import { ownClock } from "./testing/runner.js";
+
+ownClock();
 
 describe("the relay before an agent's browser", () => {
   it("passes what it does not know on as it came, both ways, and lists two tools beside the program's own", async () => {

@@ -5,7 +5,7 @@ import { createCodexCloudDriver } from "./codex-cloud.js";
 import { fakeChild } from "./testing/child.js";
 import { claudeCloud } from "./testing/claude-cloud.js";
 import { codexCloud } from "./testing/codex-cloud.js";
-import { it, until } from "./testing/runner.js";
+import { it, ownClock, until } from "./testing/runner.js";
 import type { Driver } from "./types.js";
 
 // What a turn's end counts as read (ADR-0384): what the product was handed before the turn
@@ -13,6 +13,8 @@ import type { Driver } from "./types.js";
 // word. The runner reads what a driver says an event at a time, behind whatever it is at: a
 // message handed over in between is the next turn's, and one the product then refuses is lost
 // where the turn before counted it. Over the drivers as they ship, with their stand-ins.
+
+ownClock();
 
 /** How long a turn nothing reports the end of is waited for here: longer than any test runs. */
 const LONG = [600_000, 600_000] as const;

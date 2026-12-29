@@ -5,6 +5,7 @@ import {
   it,
   type Made,
   MIRA,
+  ownClock,
   STARTED,
   sessionOf,
   sleep,
@@ -14,6 +15,8 @@ import {
 import type { AgentStatus, DriverEvent, WakeHost, WakeSource } from "./types.js";
 
 // The runner and how its agent stands: at work, waiting for sub-agents, stopped.
+
+ownClock();
 
 // What goes on in a session once the agent's own turn is over (ADR-0162): sub-agents at work in
 // the background, as a driver says how many, and the turn the product starts to hand the agent

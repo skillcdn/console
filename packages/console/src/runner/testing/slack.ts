@@ -159,7 +159,8 @@ export function fakeHost(
     for (let seen = -1; over.silent !== "waits" && (seen !== moved || reads > 0); ) {
       seen = moved;
       await new Promise((resolve) => {
-        setTimeout(resolve, 0);
+        // As short as a timer is: none at all would hold a clock that the tests move still.
+        setTimeout(resolve, 1);
       });
     }
   };
@@ -218,7 +219,7 @@ export function fakeHost(
                 look();
               }
               await new Promise((resolve) => {
-                setTimeout(resolve, 0);
+                setTimeout(resolve, 1);
               });
               await settled();
               continue;

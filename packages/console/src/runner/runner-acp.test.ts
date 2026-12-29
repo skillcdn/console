@@ -2,12 +2,14 @@ import { describe, expect } from "vitest";
 import { createAcpDriver } from "./acp.js";
 import type { DriverHost } from "./registry.js";
 import { fakeChild } from "./testing/child.js";
-import { it, type Made, type Over, until } from "./testing/runner.js";
+import { it, type Made, type Over, ownClock, until } from "./testing/runner.js";
 
 // The runner over the `acp` driver as it ships, with an agent the test speaks for: what becomes
 // of a message where a session is stopped before its agent was prompted with it. The protocol
 // has no word for a message taken, so the driver says it as it prompts, and says it of none it
 // prompts no more.
+
+ownClock();
 
 type Json = Record<string, unknown>;
 

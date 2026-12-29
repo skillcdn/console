@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { wakeTextOf } from "./message.js";
 import { slack } from "./slack.js";
+import { ownClock } from "./testing/runner.js";
 import {
   arrives,
   DIRECT,
@@ -21,6 +22,8 @@ import {
 import type { RaisedWake, WakeAccount, WakeHost, WakeWriter } from "./types.js";
 
 // The `slack` wake source: who wrote, by the console's word, and the agent's own status there.
+
+ownClock();
 
 describe("the slack wake source", () => {
   describe("who wrote, as the console says it (ADR-0164)", () => {

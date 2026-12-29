@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { restRunnerWakeSchema } from "../schemas.js";
 import { wakeTextOf } from "./message.js";
 import { slack, slackWakeOf } from "./slack.js";
+import { ownClock } from "./testing/runner.js";
 import {
   arrives,
   cell,
@@ -24,6 +25,8 @@ import {
 import type { RaisedWake, WakeHost } from "./types.js";
 
 // The `slack` wake source: what a wake carries of what was said before it.
+
+ownClock();
 
 describe("the slack wake source", () => {
   describe("what a wake carries of the conversation it was raised in (ADR-0163)", () => {

@@ -1,11 +1,13 @@
 import { describe, expect } from "vitest";
 import { createClaudeCloudDriver } from "./claude-cloud.js";
 import { claudeCloud } from "./testing/claude-cloud.js";
-import { type FakeConsole, it, MIRA, TOKEN, until } from "./testing/runner.js";
+import { type FakeConsole, it, MIRA, ownClock, TOKEN, until } from "./testing/runner.js";
 
 // The runner over the `claude-cloud` driver as it ships, with a stand-in for the product's
 // command (`testing/claude-cloud.ts`): what becomes of a signal where a message is a call that
 // ends as soon as it was taken, and the turn runs where neither the runner nor its driver reads.
+
+ownClock();
 
 /** For a test that waits for a turn to be let go: every step of it then waits for what it speaks of, and none for the time. */
 const SOON = [30, 30] as const;

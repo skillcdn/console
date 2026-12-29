@@ -1,8 +1,10 @@
 import { describe, expect } from "vitest";
 import { UPDATE_WORDS_IN_MESSAGE_AT_MOST } from "./changelog.js";
-import { it, type Over, STARTED, sessionOf, sleep, until } from "./testing/runner.js";
+import { it, type Over, ownClock, STARTED, sessionOf, sleep, until } from "./testing/runner.js";
 
 // The runner and what an update of its command asks of its account.
+
+ownClock();
 
 describe.concurrent("the runner, of what an update asks of its account (ADR-0187)", () => {
   const PATH = "/usr/lib/node_modules/@skillcdn/console/CHANGELOG.md";

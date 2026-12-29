@@ -7,10 +7,13 @@ import {
   prepareBrowserHome,
   readyBrowserHome,
 } from "./browser-home.js";
+import { ownClock } from "./testing/runner.js";
 
 // The browser's own home on a Mac (ADR-0283), made ready before the browser starts: its folder,
 // and the link by which downloads go to the desk's `work/downloads` (ADR-0288), with nothing
 // looked at inside the account's own folders, and a folder with files left as it was.
+
+ownClock();
 
 type Played = { kind: "folder" } | { kind: "file" } | { kind: "link"; to: string };
 

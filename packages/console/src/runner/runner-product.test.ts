@@ -7,6 +7,7 @@ import {
   it,
   type Made,
   type Over,
+  ownClock,
   STARTED,
   sessionOf,
   sleep,
@@ -16,6 +17,8 @@ import {
 import type { DriverEvent } from "./types.js";
 
 // The runner and its product: the version, keeping it current, and its sign-in.
+
+ownClock();
 
 describe.concurrent("the runner, of a version of its product the driver was not tried with (ADR-0182)", () => {
   /** What the record of the first session says of the product's version, or of what the driver does not read. */
