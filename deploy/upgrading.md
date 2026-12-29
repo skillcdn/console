@@ -4,7 +4,7 @@ For whoever keeps a console running: what an installation holds, the backup that
 The commands are those of the smallest install, the one [`install.sh`](install.sh) makes from [`compose.yaml`](compose.yaml) ([README.md](README.md#the-smallest-install-and-a-closed-network)).
 They are run in the directory that holds `compose.yaml` and the settings file `.env`, where the script is `./install.sh`: `deploy/` of a checkout, or the directory an installation without internet was made in.
 Each was run as it is written here against an installation made for the purpose, with work in it that was read back after each move and each restore; images built from the repository stood in for the releases that were not published yet.
-The move by hand from files of a release before 0.9.0 was run with a tag made for the rehearsal, since the tag it names is made with that release.
+The move from files of a release before 0.9.0 was run from a clone of the tag of 0.8.3, to a tag made for the rehearsal, since the tag it names is made with that release.
 A deployment on a platform holds the same things in the platform's services and keeps the same order with the platform's tools; for the reference deployment that is [running-it-again.md](../skills/deploying-a-console/references/running-it-again.md) of its skill.
 
 ## What an installation holds
@@ -115,6 +115,7 @@ bash install-0.9.0.sh --release 0.9.0 && rm install-0.9.0.sh
 ```
 
 It stops at the same things as above, commits made on the host among them, and prints the same ways on.
+Once the console runs by one of those, `install-0.9.0.sh` is no longer needed and is removed.
 
 **Without internet**, the bundle of the newer release is made where there is internet ([An installation without internet](README.md#an-installation-without-internet)) and carried in.
 Its files are put over the installation's, in the directory that holds `.env`, and its script is run there:
