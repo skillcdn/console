@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EXIT } from "./cli.js";
+import { type CliIo, EXIT } from "./cli.js";
 import {
   BOB,
   CATEGORY,
@@ -16,11 +16,14 @@ import {
   fakeConsole,
   IN,
   MISSING,
+  memoryStore,
   OPEN_RUNS,
+  ORIGIN,
   pageOf,
   peopleOf,
   refusalOf,
   SIGNED_IN,
+  TWO_CONSOLES,
   UNBOUND,
 } from "./testing/cli.js";
 
@@ -534,11 +537,11 @@ describe("what the board told a member, on the command line (ADR-0157)", () => {
       [`GET ${IN}/decisions?open=true&task=${TASK.id}`]: pageOf(),
       [`GET ${IN}/runs?task=${TASK.id}&limit=1&brief=true`]: pageOf(),
       [`GET ${IN}/tasks/${TASK.id}/comments`]: { body: { items: [] } },
-    }).cli("task 7 --brief --project web --account alice", {
-      env: { ...SIGNED_IN, CONSOLE_PROJECT: undefined },
+    }).cli(`task 7 --brief --project web --url ${ORIGIN} --account alice`, {
+      store: memoryStore(TWO_CONSOLES).store,
     });
     expect(quiet.out()).toContain(
-      "\ndecisions waiting: none\nruns: none\ncomments: none\nWhole, with its body, its discussion and every run: console task 7 --project web --account alice\n",
+      `\ndecisions waiting: none\nruns: none\ncomments: none\nWhole, with its body, its discussion and every run: console task 7 --project web --url ${ORIGIN} --account alice\n`,
     );
     // What it cuts, and its bound, are held by format.test.ts.
     // --json is the console's answer, whole with the flag as without it.
@@ -772,7 +775,7 @@ describe("who judges a task, and a verdict in one act, on the command line (ADR-
       [`GET ${IN}/tasks/7`]: { body: waiting },
       [VERDICT]: { body: { task: { ...waiting, state: "done" }, comment: null } },
     });
-    const h = await cli("task pass 7 --project web");
+    const h = await cli("task pass 7 --project web", { env: UNBOUND });
     // The verdict is given: nothing holds it to the answer.
     expect(calls.map((call) => call.key)).toEqual([`GET ${IN}/tasks/7`, VERDICT]);
     expect(h.out()).toBe(
@@ -841,13 +844,18 @@ describe("who judges a task, and a verdict in one act, on the command line (ADR-
   it("says at a run's end whose verdict its task waits for, or that it is the ender's own", async () => {
     const END = `POST ${IN}/runs/${RUN.id}/end`;
     const READ = `GET ${IN}/tasks/${TASK.id}`;
-    const ended = async (args: string[], task: unknown, status = "finished") => {
+    const ended = async (
+      args: string[],
+      task: unknown,
+      status = "finished",
+      env: CliIo["env"] = SIGNED_IN,
+    ) => {
       const { cli } = fakeConsole({
         [OPEN_RUNS]: pageOf(RUN),
         [END]: { body: { ...RUN, status } },
         [READ]: { body: task },
       });
-      const h = await cli(args);
+      const h = await cli(args, { env });
       return h.out();
     };
     // A reviewer is named: theirs, an agent account by its handle.
@@ -866,7 +874,8 @@ describe("who judges a task, and a verdict in one act, on the command line (ADR-
       `Run ${RUN.id} finished; task #7 is in_review now. Nobody is asked for its verdict, since you judge it and did the work. Whether you pass it is your project's rules' to say; where they say nothing, name a reviewer, one they name or else your manager: console task edit 7 --reviewer <member>\n`,
     );
     expect(own.length).toBeLessThanOrEqual(700);
-    expect(await ended(["finish", "--project", "web"], { ...UP, reviewer: PERSON })).toContain(
+    const named = ["finish", "--project", "web"];
+    expect(await ended(named, { ...UP, reviewer: PERSON }, "finished", UNBOUND)).toContain(
       "or else your manager: console task edit 7 --reviewer <member> --project web\n",
     );
     // Not up for review: the line as it was.

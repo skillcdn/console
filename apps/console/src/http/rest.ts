@@ -1623,7 +1623,7 @@ export function registerRest(app: Hono<AppEnv>, dependencies: RestDependencies):
             return c.json(
               errorBody(
                 "outsider.is_member",
-                "That account is one a member holds at a messenger. A member is erased as a member: console person erase <member> --for-good",
+                "That account is one a member holds at a messenger. A member is erased as a member.",
               ),
               409,
             );

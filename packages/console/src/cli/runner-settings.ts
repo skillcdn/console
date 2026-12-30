@@ -2,6 +2,7 @@ import { type AgentSettings, restAgentSettingsSchema } from "../agent-settings.j
 import { ApiError, type ConsoleClient } from "../client.js";
 import { movedKeysOf, movedSettingsOf, type RunnerConfig } from "../runner/config.js";
 import { wasOneTooMany } from "./retry-after.js";
+import { lineToRun } from "./to-run.js";
 
 // What a runner runs with of its account's settings (ADR-0385, docs/specs/runner/settings.md):
 // the console keeps them, and the runner asks for them as it starts and whenever the console
@@ -171,7 +172,7 @@ export async function readRunnerSettings(input: {
           ? ", but for driver, which says which product the file's product and permissions are for and nothing more"
           : "";
       said.push(
-        `runner.json names ${names(inFile)}, which the console keeps as the account's settings since 0.9: the file's are not read, and console agent settings shows and changes them. They may be taken out of it${stays}`,
+        `runner.json names ${names(inFile)}, which the console keeps as the account's settings since 0.9: the file's are not read, and ${lineToRun("console agent settings")} shows and changes them. They may be taken out of it${stays}`,
       );
     }
     if (answer.notRead.length > 0) {

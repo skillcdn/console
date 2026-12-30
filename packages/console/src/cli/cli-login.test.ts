@@ -15,13 +15,17 @@ import {
 } from "./testing/board.js";
 import {
   type Answer,
+  accounts,
   cliAt,
   fakeConsole,
   IN,
   MISSING,
   memoryDirectory,
   memoryStore,
+  NO_LISTENS,
+  NO_TURNS,
   ORIGIN,
+  OTHER,
   one,
   pageOf,
   refusalOf,
@@ -523,7 +527,6 @@ describe("the console command", () => {
     });
 
     it("logout forgets the connection that waits at a console nobody is signed in to, and what is kept anew carries none whose code ran out", async () => {
-      const OTHER = "https://other.test";
       const there = { ...PENDING, url: OTHER, page: `${OTHER}/connect/ABCD-EFGH` };
       const { calls, cli, refuses } = fakeConsole({
         "GET /api/v1/me": {
@@ -884,7 +887,6 @@ describe("the console command", () => {
 });
 
 describe("the consoles the command is signed in to (ADR-0027)", () => {
-  const OTHER = "https://other.test";
   /** Two consoles, told apart by their origin: what each was asked. */
   function twoConsoles(table: Record<string, Answer | Answer[]>) {
     const first = fakeConsole(table);
@@ -900,6 +902,14 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
     logins: [
       { url: ORIGIN, account: "alice", token: "cns_t_first", agent: undefined, since: undefined },
       { url: OTHER, account: "alice", token: "cns_t_second", agent: "Codex", since: WHEN },
+    ],
+  };
+  /** The same, with a second account at the other. */
+  const three: Credentials = {
+    ...both,
+    logins: [
+      ...both.logins,
+      { url: OTHER, account: "bob", token: "cns_t_bob", agent: undefined, since: undefined },
     ],
   };
   /** Two accounts at one console. */
@@ -998,6 +1008,24 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
       exit: EXIT.failed,
     });
     expect(nobody.err()).toContain("as carol");
+    // `agent <handle>` takes a service with a name by the same flag: a login kept here is, as
+    // on every command, the account it goes as, and the lines it prints say it.
+    const [account] = accounts("mira")["GET /api/v1/agents"].body.items;
+    const mira = twoConsoles({
+      ...accounts("mira"),
+      "GET /api/v1/agents/mira": { body: account },
+      "GET /api/v1/agents/mira/listens": NO_LISTENS,
+      "GET /api/v1/agents/mira/turns?since=1970-01-01T00%3A00%3A00.000Z&limit=1": NO_TURNS,
+    });
+    await cliAt(mira.fetch, "agent mira --account bob", { store: memoryStore(two).store });
+    expect(new Headers(mira.first.at(-1)?.init?.headers).get("authorization")).toBe(
+      "Bearer cns_t_bob",
+    );
+    const neither = await cliAt(mira.fetch, "agent mira --account carol", {
+      store: memoryStore(three).store,
+      exit: EXIT.usage,
+    });
+    expect(neither.err()).toContain("--account github=acme-mira");
   });
 
   it("says at a sign-in which console stays the default here, and names this one on the lines to be run next", async () => {
@@ -1100,16 +1128,21 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
       ],
     ];
     for (const [args, table, lines] of rows) {
-      for (const [flag, at] of [
+      for (const [flag, at, needed = flag, kept = both] of [
         ["", ORIGIN],
         [` --url ${OTHER}`, OTHER],
-        [` --url ${OTHER} --account alice`, OTHER],
+        // No more than the next one needs: the one account there, or the default, is reached
+        // without being named, and one of two at a console is not.
+        [` --url ${OTHER} --account alice`, OTHER, ` --url ${OTHER}`],
+        [` --url ${ORIGIN} --account alice`, ORIGIN, ""],
+        [` --url ${OTHER} --account alice`, OTHER, undefined, three],
       ] as const) {
         const { fetch, first, second } = twoConsoles(table);
-        const ran = await cliAt(fetch, `${args}${flag}`, { store: memoryStore(both).store });
+        const ran = await cliAt(fetch, `${args}${flag}`, { store: memoryStore(kept).store });
         for (const line of lines) {
-          expect(ran.out()).toContain(`${line}${flag}`);
-          expect(ran.out().includes(`${line} --url`), args).toBe(flag !== "");
+          expect(ran.out()).toContain(`${line}${needed}`);
+          expect(ran.out().includes(`${line} --url`), args).toBe(needed !== "");
+          expect(ran.out().includes(`${line}${needed} --account`), args).toBe(false);
         }
         expect(at === ORIGIN ? second : first, args).toEqual([]);
       }
@@ -1138,12 +1171,13 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
       ["", ORIGIN],
       [` --url ${OTHER}`, OTHER],
     ] as const) {
+      // Said where it is not the default: the next one goes to the console this one asked.
       const used = await cliAt(fetch, `use trial${flag}`, {
         store: memoryStore(both).store,
         exit: EXIT.failed,
       });
       expect(used.err()).toBe(
-        `project.not_found: The project was not found.\nNo project has this key at ${at}, or it is not yours to see. console projects --url ${at} lists the projects you may work in there.\n`,
+        `project.not_found: The project was not found.\nNo project has this key at ${at}, or it is not yours to see. console projects${flag} lists the projects you may work in there.\n`,
       );
     }
     // A directory's own key, asked of a console the command was told: what is run next asks there.
@@ -1154,7 +1188,7 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
     });
     expect(bound.err()).toContain(`project.not_found: ${OTHER} has no project trial, `);
     expect(bound.err()).toContain(
-      `console member add alice --url ${OTHER} --project trial. Where the key is wrong, `,
+      `console member add alice --project trial --url ${OTHER}. Where the key is wrong, `,
     );
     expect(bound.err()).toContain(
       `with console use <key> --url ${OTHER}; console projects --url ${OTHER} lists `,
@@ -1302,8 +1336,9 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
       load: async () => ({ project: "elsewhere", directory: "/work/app" }),
       save: found.store.save,
     };
+    // The first is for an owner to run, whose own default console is not known here.
     const TWO_CASES =
-      "Where the project is there and you are not in it, one of its owners lists you: console member add alice --project elsewhere. Where the key is wrong, the directory is bound to the right one, the key the repository's agreement names or the one the person says, with console use <key>; console projects lists the projects you may work in at this console.\n";
+      "Where the project is there and you are not in it, one of its owners lists you: console member add alice --project elsewhere --url https://console.test. Where the key is wrong, the directory is bound to the right one, the key the repository's agreement names or the one the person says, with console use <key>; console projects lists the projects you may work in at this console.\n";
     /** A console that shows nothing of that project, whatever is asked of it. */
     const unseen = (): CliIo["fetch"] => {
       const { fetch } = fakeConsole({
@@ -1443,7 +1478,7 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
         exit: EXIT.failed,
       });
       expect(byEnvironment.err()).toBe(
-        `project.not_found: ${ORIGIN} has no project elsewhere, or it is not yours to see. The key is named by CONSOLE_PROJECT.\nWhere the project is there and you are not in it, one of its owners lists you: console member add <your login> --project elsewhere. Where the key is wrong, CONSOLE_PROJECT is set to the right one, the key the repository's agreement names or the one the person says, or unset; console projects lists the projects you may work in at this console.\n`,
+        `project.not_found: ${ORIGIN} has no project elsewhere, or it is not yours to see. The key is named by CONSOLE_PROJECT.\nWhere the project is there and you are not in it, one of its owners lists you: console member add <your login> --project elsewhere --url ${ORIGIN}. Where the key is wrong, CONSOLE_PROJECT is set to the right one, the key the repository's agreement names or the one the person says, or unset; console projects lists the projects you may work in at this console.\n`,
       );
       // Named on the command itself, the key is in front of whoever typed it: the console's own words.
       const byFlag = await cliAt(unseen(), "tasks --project elsewhere", {
@@ -1451,7 +1486,7 @@ describe("the consoles the command is signed in to (ADR-0027)", () => {
         exit: EXIT.failed,
       });
       expect(byFlag.err()).toBe(
-        `project.not_found: The project was not found.\nNo project has this key at ${ORIGIN}, or it is not yours to see. console projects --url ${ORIGIN} lists the projects you may work in there.\n`,
+        `project.not_found: The project was not found.\nNo project has this key at ${ORIGIN}, or it is not yours to see. console projects lists the projects you may work in there.\n`,
       );
     });
 

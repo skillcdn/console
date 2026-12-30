@@ -12,6 +12,7 @@ import {
   memoryStore,
   OPEN_RUNS,
   ORIGIN,
+  OTHER,
   one,
   pageOf,
   peopleOf,
@@ -198,7 +199,7 @@ describe("the console command", () => {
     const named = await fakeConsole(waits).cli(
       `decision ${DECISION.id} --wait 5 --project web --url ${ORIGIN}`,
       {
-        store: memoryStore(one(ORIGIN, "cns_t_secret")).store,
+        store: memoryStore({ ...one(ORIGIN, "cns_t_secret"), default: OTHER }).store,
         now: passing(),
         exit: EXIT.waiting,
       },

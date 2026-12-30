@@ -30,6 +30,7 @@ import {
   memoryStore,
   memoryUnsent,
   ORIGIN,
+  OTHER,
   one,
 } from "./testing/cli.js";
 import { createUnsentStore, type UnsentEntry, unsentStoreOver } from "./unsent.js";
@@ -955,7 +956,7 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
       { exit: EXIT.failed },
     );
     expect(odd.out()).toContain(
-      `\nconsole agent say ${place} --seen ${next} --again, with --thread as this command was given, quoted for your shell\n`,
+      `\nconsole agent say ${place} --seen ${next} --again (with --thread as this command was given, quoted for your shell)\n`,
     );
   });
 
@@ -2935,9 +2936,9 @@ describe("what an account says at Discord, through the command (ADR-0192, ADR-03
     }
   });
 
-  it("prints every line with the console and the account it was given, so that each runs as it is with two logins kept", async () => {
+  it("prints every line with the console and the account it was given, so that each runs as it is where another console is the default and two logins are kept", async () => {
     const two = memoryStore({
-      default: ORIGIN,
+      default: OTHER,
       logins: ["acme-nova", "acme-mira"].map((account) => ({
         url: ORIGIN,
         account,

@@ -51,6 +51,8 @@ export {
   utf8Length,
 } from "@skillcdn/core";
 
+import { lineForAnother, lineToRun } from "./to-run.js";
+
 /** How the results name the four reads of a pack read with `skills` and `skill`, so that an agent is told the command and not a tool. */
 export const packWords = (skills: string, skill: string): ToolWords => ({
   browse: `${skills} <folder>`,
@@ -80,28 +82,24 @@ const noAddress = (owner: PackOwner): string =>
  * What a read of the organization's pack begins with: whose pack it is, since the command
  * would otherwise read as if a project had been named, and how a project's own is read.
  */
-export const ORGANIZATION_PACK_LINE =
-  "The organization's pack, since no project is named here: --project <key>, or a directory bound with console use <key>, reads a project's own.";
+export const organizationPackLine = (): string =>
+  `The organization's pack, since no project is named here: --project <key>, or a directory bound with ${lineToRun("console use <key>")}, reads a project's own.`;
 
 /** The words of a read that did not happen, by status, with what to do about it. */
-const SKILLS_WORDS: Readonly<Record<Exclude<SkillsStatus, "none" | "ready">, string>> = {
+const skillsWords = (): Readonly<Record<Exclude<SkillsStatus, "none" | "ready">, string>> => ({
   indexing: "The pack is still being indexed; ask again in a moment.",
   failed:
     "The pack could not be indexed, or this is a file the pack will not carry: too large, or not text.",
-  not_found:
-    "Nothing is served to the console at this address or path: it is not there, or the pack is private and the project holds no pack token for it (console project pack-token <key> --stdin, for an owner).",
-  token_invalid:
-    "The pack token the project holds no longer works at the deployment: an owner sets a new one (console project pack-token <key> --stdin).",
+  not_found: `Nothing is served to the console at this address or path: it is not there, or the pack is private and the project holds no pack token for it (${lineForAnother("console project pack-token <key> --stdin")}, for an owner).`,
+  token_invalid: `The pack token the project holds no longer works at the deployment: an owner sets a new one (${lineForAnother("console project pack-token <key> --stdin")}).`,
   unavailable: "The pack could not be reached; ask again later.",
-};
+});
 
 /** The same, where the pack is the organization's: the token is the workspace's, an administrator's to set. */
-const ORGANIZATION_WORDS: Readonly<Record<"not_found" | "token_invalid", string>> = {
-  not_found:
-    "Nothing is served to the console at this address or path: it is not there, or the organization's pack is private and the workspace holds no SkillCDN token for it (console workspace pack-token --connect, for an administrator).",
-  token_invalid:
-    "The SkillCDN token the workspace holds no longer works at the deployment: an administrator sets a new one (console workspace pack-token --connect).",
-};
+const organizationWords = (): Readonly<Record<"not_found" | "token_invalid", string>> => ({
+  not_found: `Nothing is served to the console at this address or path: it is not there, or the organization's pack is private and the workspace holds no SkillCDN token for it (${lineForAnother("console workspace pack-token --connect")}, for an administrator).`,
+  token_invalid: `The SkillCDN token the workspace holds no longer works at the deployment: an administrator sets a new one (${lineForAnother("console workspace pack-token --connect")}).`,
+});
 
 /** What every answer of the console about a pack says first: where it is, and how the read went. */
 export type PackEnvelope = Pick<RestSkills, "address" | "source" | "page" | "status" | "refusal">;
@@ -149,8 +147,8 @@ export function refusalWords(
     lines.push(
       owner === "organization" &&
         (answer.status === "not_found" || answer.status === "token_invalid")
-        ? ORGANIZATION_WORDS[answer.status]
-        : SKILLS_WORDS[answer.status],
+        ? organizationWords()[answer.status]
+        : skillsWords()[answer.status],
     );
   }
   if (answer.refusal !== null) {
@@ -279,8 +277,10 @@ function withDataCommands(read: Ready<RestBrowse>, command: string): Ready<RestB
   if (outline?.data === undefined) {
     return read;
   }
-  const line = (flag: string): string =>
-    commandLine(command, [flag, outline.path]) ?? lineWithout(`${command} ${flag}`, "this file,");
+  const line = (flag: string): string => {
+    const named = commandLine(command, [flag, outline.path]);
+    return named === undefined ? lineWithout(`${command} ${flag}`, "this file,") : lineToRun(named);
+  };
   return {
     ...read,
     outline: {

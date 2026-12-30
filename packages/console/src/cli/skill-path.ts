@@ -1,4 +1,5 @@
 import { parseAddress, parseSkillUri } from "@skillcdn/core/address";
+import { lineToRun } from "./to-run.js";
 
 // How a skill of a pack is named on the command line: by the path of its `SKILL.md`, by its
 // folder, or by the URI the pack names it by. Apart from the pack the command prints
@@ -32,7 +33,7 @@ export function skillPathIn(
   if (uri === undefined) {
     return given.startsWith("skill://")
       ? {
-          error: `Not a skill's URI the console knows: ${given}. Say the path of its SKILL.md from the repository's root, or the URI console skills lists.`,
+          error: `Not a skill's URI the console knows: ${given}. Say the path of its SKILL.md from the repository's root, or the URI ${lineToRun("console skills")} lists.`,
         }
       : { path: skillFileOf(given) };
   }
@@ -44,7 +45,7 @@ export function skillPathIn(
       uri.address.repo !== pack.value.repo)
   ) {
     return {
-      error: `That URI is of another pack, /${uri.address.host}/${uri.address.owner}/${uri.address.repo}; this project's pack is at ${packAddress}. Say the path of the SKILL.md, or a URI console skills lists.`,
+      error: `That URI is of another pack, /${uri.address.host}/${uri.address.owner}/${uri.address.repo}; this project's pack is at ${packAddress}. Say the path of the SKILL.md, or a URI ${lineToRun("console skills")} lists.`,
     };
   }
   return { path: uri.path };

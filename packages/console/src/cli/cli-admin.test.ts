@@ -527,7 +527,7 @@ describe("configuring, as the person", () => {
     const here = { ...SIGNED_IN, CONSOLE_PROJECT: "ops" };
     const who = await cli("whoami", { env: here });
     expect(who.out()).toContain(
-      "project ops (Operations), named by CONSOLE_PROJECT, which is archived: it is read, and nothing is written in it until an administrator restores it (console project restore ops)",
+      "project ops (Operations), named by CONSOLE_PROJECT, which is archived: it is read, and nothing is written in it until an administrator restores it (console project restore ops --url https://console.test)",
     );
     const asJson = await cli("whoami --json", { env: here });
     expect(JSON.parse(asJson.out())).toMatchObject({ project: "ops", projectArchived: true });

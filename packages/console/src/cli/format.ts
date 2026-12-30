@@ -100,6 +100,7 @@ import {
 } from "../vocabulary.js";
 import { WORKSPACE_ADDRESSES, type WorkspaceLine } from "../workspace-lines.js";
 import type { WhyUncalled } from "./calls.js";
+import { lineForAnother, lineToRun, withAtHand } from "./to-run.js";
 
 // What the command prints: one line per thing in a list, a few lines for one thing in full.
 // Plain text, for an agent to read and a person to skim; ids are given, since the commands take
@@ -188,7 +189,7 @@ export function formatProjectHead(project: RestProject): string {
   // An archived project says so (ADR-0193), and how it is brought back.
   if (project.archivedAt !== null) {
     lines.push(
-      `archived: ${moment(project.archivedAt)}; nothing is written in it until an administrator restores it: console project restore ${project.key}`,
+      `archived: ${moment(project.archivedAt)}; nothing is written in it until an administrator restores it: ${lineForAnother(`console project restore ${project.key}`)}`,
     );
   }
   return lines.join("\n");
@@ -291,7 +292,7 @@ export function formatErased(erased: RestErased): string {
   const lines =
     flags.length === 0
       ? ""
-      : `\nWhat the workspace itself says to anyone who reads it still names them, and the console does not rewrite it. Change it: console workspace public${flags.join("")}`;
+      : `\nWhat the workspace itself says to anyone who reads it still names them, and the console does not rewrite it. Change it: ${lineToRun(`console workspace public${flags.join("")}`)}`;
   return `Erased for good: member ${erased.person.id}, ${erased.erasedAt}. What they wrote stays under that id.${going}${away}${names}${lines}`;
 }
 
@@ -373,7 +374,7 @@ export function formatKept(
   }
   const said = `kept by: ${kept.by}, in a login of ${user}`;
   if (kept.by === "launchd") {
-    return `${said}: a logout, or a restart of what draws the screen, ends the runner until ${user} logs in again. To outlive a login, in its desk: console agent setup --refresh --service launchd-daemon, then the line it prints, run once by an administrator of the machine.`;
+    return `${said}: a logout, or a restart of what draws the screen, ends the runner until ${user} logs in again. To outlive a login, in its desk: ${lineToRun("console agent setup --refresh --service launchd-daemon")}, then the line it prints, run once by an administrator of the machine.`;
   }
   if (kept.by === "systemd-user") {
     return `${said}: the end of the account's last session ends the runner, and it does not start with the machine. To outlive a login, an administrator of the machine runs once: sudo loginctl enable-linger ${user}`;
@@ -741,7 +742,7 @@ export function formatGathering(
     return `gathers nothing: its store keeps no token of its member to read a conversation with${
       kept === undefined
         ? ""
-        : ` (the account keeps one itself: console secret ${kept} --set, as the skill running-an-agent says)`
+        : ` (the account keeps one itself: ${lineToRun(`console secret ${kept} --set`)}, as the skill running-an-agent says)`
     }`;
   }
   const conversations = (count: number): string => `${count} conversation${count === 1 ? "" : "s"}`;
@@ -1113,12 +1114,12 @@ function keeperLine(workspace: RestWorkspace, keeper: KeeperCalled | undefined):
   }
   if (keeperId === null) {
     return [
-      "skills kept by: nobody  (the notes on the skills wait for the administrators: console skills --notes; console workspace pack-keeper <member> names a keeper)",
+      `skills kept by: nobody  (the notes on the skills wait for the administrators: ${lineToRun("console skills --notes")}; ${lineToRun("console workspace pack-keeper <member>")} names a keeper)`,
     ];
   }
   if (keeper?.away === true) {
     return [
-      `skills kept by: ${keeper.called}, who is out  (the notes on the skills wait for the administrators until they are back: console skills --notes; console workspace pack-keeper <member> names another)`,
+      `skills kept by: ${keeper.called}, who is out  (the notes on the skills wait for the administrators until they are back: ${lineToRun("console skills --notes")}; ${lineToRun("console workspace pack-keeper <member>")} names another)`,
     ];
   }
   const round =
@@ -1126,7 +1127,7 @@ function keeperLine(workspace: RestWorkspace, keeper: KeeperCalled | undefined):
       ? "no round is kept"
       : `an agent account that keeps them is woken for its round at ${roundAt}, while a note is open`;
   return [
-    `skills kept by: ${keeper?.called ?? "a member"}  (the notes on the skills wait for them: console skills --notes; ${round})`,
+    `skills kept by: ${keeper?.called ?? "a member"}  (the notes on the skills wait for them: ${lineToRun("console skills --notes")}; ${round})`,
   ];
 }
 
@@ -1338,7 +1339,7 @@ export function formatPackNoteLeft(left: RestPackNoteLeft): string {
   }
   return left.kept
     ? `Noted ${on} (note ${left.note.id}), for the member who keeps the organization's skills.`
-    : `Noted ${on} (note ${left.note.id}). Nobody keeps the organization's skills, so it waits for an administrator, who reads it with console skills --notes: where you report this work, say that a note waits and nobody keeps the skills.`;
+    : `Noted ${on} (note ${left.note.id}). Nobody keeps the organization's skills, so it waits for an administrator, who reads it with ${lineToRun("console skills --notes")}: where you report this work, say that a note waits and nobody keeps the skills.`;
 }
 
 /** What closing a note answers: how it ended, and what was said of it. */
@@ -1568,7 +1569,7 @@ export function formatVerdict(given: RestVerdict, verdict: TaskVerdict, read?: s
 
 /** What stands in a task's lines in place of a body left out, where the caller has just written it (ADR-0218). */
 const bodyLeftOut = (task: RestTask): string =>
-  `body: as this command wrote it, left out here; console task ${task.number} prints it`;
+  `body: as this command wrote it, left out here; ${lineToRun(`console task ${task.number}`)} prints it`;
 
 /** One task in full; with the decisions about it and the runs on it, when given. */
 export function formatTask(
@@ -1639,7 +1640,7 @@ export function formatComment(comment: RestComment): string {
   }
   for (const attached of comment.files) {
     lines.push(
-      `    file: ${attached.file.name} (${attached.file.size} bytes, ${attached.file.contentType}): console file ${attached.id}`,
+      `    file: ${attached.file.name} (${attached.file.size} bytes, ${attached.file.contentType}): ${lineToRun(`console file ${attached.id}`)}`,
     );
   }
   return lines.join("\n");
@@ -1691,7 +1692,7 @@ export function formatArtifact(
   const what =
     artifact.file === null
       ? (artifact.url ?? "")
-      : `${artifact.file.name} (${artifact.file.size} bytes, ${artifact.file.contentType}${fileUrl === undefined ? "" : `; read at ${fileUrl(artifact.id)}`}; console file ${artifact.id})`;
+      : `${artifact.file.name} (${artifact.file.size} bytes, ${artifact.file.contentType}${fileUrl === undefined ? "" : `; read at ${fileUrl(artifact.id)}`}; ${lineToRun(`console file ${artifact.id}`)})`;
   return artifact.label === null ? what : `${artifact.label}: ${what}`;
 }
 
@@ -1749,7 +1750,9 @@ export function rulesMark(
   rules: RestProjectRules | RestRules,
   language?: string | null | undefined,
 ): string {
-  const parts = rulesParts(rules, language);
+  // With nothing at hand: the flags a line of the plugins' takes here are no part of what the
+  // rules say, and the same rules have the same mark wherever they are read.
+  const parts = withAtHand(undefined, () => rulesParts(rules, language));
   return createHash("sha256")
     .update(
       JSON.stringify([
@@ -1812,7 +1815,7 @@ export function formatRules(
   }
   // The mark ends the line bare, so that it is copied as it is.
   const later = parts.named
-    ? ` Now that they are read, a take in this session leaves them out: console take <number> --rules ${mark}`
+    ? ` Now that they are read, a take in this session leaves them out: ${lineToRun(`console take <number> --rules ${mark}`)}`
     : "";
   return [
     `Rules ${mark}: ${follows}${later}`,
@@ -1830,7 +1833,7 @@ export function formatRules(
 
 /** What a take says, before the task, where it was told the mark the rules have (ADR-0119): they are left out. */
 export const formatRulesLeftOut = (mark: string): string =>
-  `Rules ${mark}: left out, since they stand as this session read them. console rules prints them.`;
+  `Rules ${mark}: left out, since they stand as this session read them. ${lineToRun("console rules")} prints them.`;
 
 /**
  * What a take says, before the task, where it was told a mark the rules do not have (ADR-0119):
@@ -1918,7 +1921,7 @@ export function formatWork(work: RestWork): string {
     const waits = reviews.some(({ task }) => task.openDecisions > 0);
     lines.push(
       "",
-      `up for your verdict, given with console task pass or console task back${waits ? "; one with a decision waiting, after its answer" : ""}:`,
+      `up for your verdict, given with ${lineToRun("console task pass")} or ${lineToRun("console task back")}${waits ? "; one with a decision waiting, after its answer" : ""}:`,
     );
     for (const { project, task } of reviews) {
       lines.push(`  ${project.key}  ${formatTaskLine(task)}`);
@@ -2156,8 +2159,8 @@ export function formatDecision(
 ): string {
   const reads = (fileId: string): string =>
     options.atItsAddress === true
-      ? `console file ${fileId} --decision ${decision.id}`
-      : `console file ${fileId}`;
+      ? lineToRun(`console file ${fileId} --decision ${decision.id}`)
+      : lineToRun(`console file ${fileId}`);
   const lines = decisionHead(decision, options.page);
   if (decision.body.trim().length > 0) {
     lines.push("", decision.body.trimEnd());
@@ -2329,7 +2332,7 @@ function noticeLine(
   const what = Object.hasOwn(NOTICE_WORDS, notice.tone) ? NOTICE_WORDS[notice.tone] : "notice";
   const way =
     notice.command !== null
-      ? `, console plugin ${plugin} ${notice.command}`
+      ? `, ${lineToRun(`console plugin ${plugin} ${notice.command}`)}`
       : notice.page !== null
         ? `, on the console's page ${pluginHref(plugin, notice.page)}`
         : "";
@@ -2357,7 +2360,7 @@ export function formatPlugins(plugins: RestPlugins, language: string | null | un
   return [
     ...plugins.items.map((plugin) => formatPluginLine(plugin, language)),
     "",
-    "One plugin, with its commands: console plugin <key>. One command in full: console plugin <key> help <command>.",
+    `One plugin, with its commands: ${lineToRun("console plugin <key>")}. One command in full: ${lineToRun("console plugin <key> help <command>")}.`,
   ].join("\n");
 }
 
@@ -2378,7 +2381,9 @@ export function formatOperationUsage(
     ...shown.filter(([, arg]) => !arg.positional).map(([name, arg]) => argUsage(name, arg)),
     ...(brief && shown.length < entries.length ? ["[options]"] : []),
   ];
-  return `console plugin ${key} ${operation.name}${usage.map((part) => ` ${part}`).join("")}`;
+  return lineToRun(
+    `console plugin ${key} ${operation.name}${usage.map((part) => ` ${part}`).join("")}`,
+  );
 }
 
 /** What an argument takes, in a line: its form, its type with its bounds, and what it is for. */
@@ -2441,7 +2446,7 @@ export function formatPluginHelp(detail: RestPluginDetail, name: string | undefi
         `    ${operation.kind === "query" ? "[query] " : ""}${operation.about}`,
       ]),
       "",
-      `One in full, with every option: console plugin ${detail.key} help <command>.`,
+      `One in full, with every option: ${lineToRun(`console plugin ${detail.key} help <command>`)}.`,
     ].join("\n");
   }
   const operation = detail.operations.find((candidate) => candidate.name === name);
@@ -2468,7 +2473,7 @@ export function formatPluginHelp(detail: RestPluginDetail, name: string | undefi
     "",
     operation.kind === "query"
       ? "Prints the answer as JSON; a query that answers a file saves it under its name."
-      : "Prints what the command says; --json prints its data. A command that raised a decision prints its id and exits with 3: console decision <id> --wait 100 waits for the answer.",
+      : `Prints what the command says; --json prints its data. A command that raised a decision prints its id and exits with 3: ${lineToRun("console decision <id> --wait 100")} waits for the answer.`,
     "",
     "Refusals:",
     ...PLUGIN_COMMAND_REFUSALS.map((refusal) => `  ${refusal}`),
@@ -2635,7 +2640,7 @@ export function formatNotifications(
   const unread =
     page.unread === 0
       ? "None unread."
-      : `${page.unread} unread. Mark read: console notifications --read <id> [<id>...], or --read-all.`;
+      : `${page.unread} unread. Mark read: ${lineToRun("console notifications --read <id> [<id>...]")}, or --read-all.`;
   return `${page.items.map(formatNotificationLine).join("\n")}\n${unread}${more}`;
 }
 
@@ -2709,10 +2714,10 @@ export function formatTaskFollow(
 ): string {
   const named = `Notifications of #${task.number} ${task.title} are ${follow.on ? "on" : "off"}`;
   const other = follow.on
-    ? `Turn them off: console task mute ${task.number}`
-    : `Turn them on: console task follow ${task.number}`;
+    ? `Turn them off: ${lineToRun(`console task mute ${task.number}`)}`
+    : `Turn them on: ${lineToRun(`console task follow ${task.number}`)}`;
   if (follow.on ? !follow.all : !follow.usual) {
-    return `${named}, as your settings have it${follow.on ? ": you are told of it by the kinds you have on (console notify)" : ""}. ${other}`;
+    return `${named}, as your settings have it${follow.on ? `: you are told of it by the kinds you have on (${lineToRun("console notify")})` : ""}. ${other}`;
   }
   return `${named}: ${follow.on ? "you are told of everything that happens on it" : "you are told of it only where a comment names you"}. ${other}`;
 }
@@ -2751,7 +2756,7 @@ export function formatPlugin(
     // its own. What stands for a person is theirs to read and to close, and not their agent's.
     const close =
       account && notice.command === null
-        ? ` Once read: console plugin ${detail.key} close-notice ${notice.key}`
+        ? ` Once read: ${lineToRun(`console plugin ${detail.key} close-notice ${notice.key}`)}`
         : "";
     const about = others.length === 0 ? ` ${noticeSays(notice, language)}` : "";
     lines.push(
@@ -2791,19 +2796,21 @@ export function formatPlugin(
         `      ${operation.kind === "query" ? "[query] " : ""}${operation.about}`,
       );
     }
-    lines.push(`One in full, with every option: console plugin ${detail.key} help <command>.`);
+    lines.push(
+      `One in full, with every option: ${lineToRun(`console plugin ${detail.key} help <command>`)}.`,
+    );
   }
   if (detail.skills !== null) {
     lines.push(
       "",
-      `Skills: console plugin ${detail.key} skills lists them; console plugin ${detail.key} skill <path> reads one. Read the one that fits before the first command.`,
+      `Skills: ${lineToRun(`console plugin ${detail.key} skills`)} lists them; ${lineToRun(`console plugin ${detail.key} skill <path>`)} reads one. Read the one that fits before the first command.`,
     );
   }
   // A plugin without jobs has nothing printed of them, not an empty block.
   if (detail.jobs.length > 0) {
     lines.push(
       "",
-      `Jobs (what went wrong in one: console plugin ${detail.key} events --kind plugin.failed):`,
+      `Jobs (what went wrong in one: ${lineToRun(`console plugin ${detail.key} events --kind plugin.failed`)}):`,
       ...detail.jobs.map(formatPluginJobLine),
     );
   }
@@ -2848,7 +2855,7 @@ export function formatPluginAsks(
           ? "granted"
           : ask.state === "unavailable"
             ? `${ask.plugin} is not enabled`
-            : `not granted; console plugin ${ask.plugin} grant ${ask.role} --plugin ${detail.key}`;
+            : `not granted; ${lineToRun(`console plugin ${ask.plugin} grant ${ask.role} --plugin ${detail.key}`)}`;
       return `  ${ask.role} of ${ask.plugin}: ${standing}  ${localized(ask.why, language)}`;
     }),
   ];
@@ -2867,7 +2874,7 @@ export function formatInvocation(result: RestPluginInvocation): string {
     result.project === null || result.project === undefined
       ? ""
       : ` in the project ${result.project}`;
-  return `${text}\ndecision id: ${result.waiting}\nThe decision waits for a person${where}: console decision ${result.waiting} --wait 100`;
+  return `${text}\ndecision id: ${result.waiting}\nThe decision waits for a person${where}: ${lineToRun(`console decision ${result.waiting} --wait 100`)}`;
 }
 
 /** A record's data on one line, cut where it runs long. */
@@ -2940,7 +2947,7 @@ export function formatRulesPlugins(
     "",
     ...plugins.map((plugin) => {
       const note = localized(plugin.agentNote, language) || localized(plugin.description, language);
-      return `- ${plugin.key} (${localized(plugin.name, language)}): ${note} Start with console plugin ${plugin.key}.`;
+      return `- ${plugin.key} (${localized(plugin.name, language)}): ${note} Start with ${lineToRun(`console plugin ${plugin.key}`)}.`;
     }),
   ].join("\n");
 }

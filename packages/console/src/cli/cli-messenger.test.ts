@@ -10,6 +10,7 @@ import {
   ORIGIN,
   one,
   refusalOf,
+  twoAccounts,
 } from "./testing/cli.js";
 
 // What an account says at its messenger, through the command.
@@ -538,10 +539,14 @@ describe("configuring, as the person", () => {
 
     it("carries in the line to run where the command was told to act, as it was given", async () => {
       const { cli, mira } = asked();
-      // The line to run carries where this command was told to act, as it was given.
+      // The line to run carries where this command was told to act, as it was given: with two
+      // accounts kept at the console, one typed without it says neither.
       const named = await cli(
         ["agent", "say", "slack:G0TEAM", "--seen", at(600), "--account", "acme-mira"],
-        { ...mira("I do."), exit: EXIT.failed },
+        {
+          ...mira("I do.", { store: memoryStore(twoAccounts("acme-mira")).store }),
+          exit: EXIT.failed,
+        },
       );
       expect(named.out()).toContain(
         `\nconsole agent say slack:G0TEAM --seen ${at(30)} --again --account acme-mira\n`,
@@ -945,7 +950,7 @@ describe("configuring, as the person", () => {
         refusalOf(
           409,
           "agent.too_many_writers",
-          "An account's word is kept of at most 200 writers. Take one back first: console agent hear <source>:<account> --default",
+          "An account's word is kept of at most 200 writers. Take one back first.",
         ),
       );
       for (const args of [
@@ -968,9 +973,11 @@ describe("configuring, as the person", () => {
       }
       await refuses("agent hear slack:tom --off", "never by a name");
       expect(calls).toEqual([]);
-      await refuses("agent hear slack:U0MORE --off", "agent.too_many_writers", {
-        exit: EXIT.failed,
-      });
+      await refuses(
+        "agent hear slack:U0MORE --off",
+        "agent.too_many_writers: An account's word is kept of at most 200 writers. Take one back first.\nTake one back: console agent hear <source>:<account> --default\n",
+        { exit: EXIT.failed },
+      );
     });
   });
 });

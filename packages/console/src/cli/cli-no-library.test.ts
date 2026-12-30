@@ -1,7 +1,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EXIT } from "./cli.js";
 import { COMMENT, ME, PERSON, RULES, RUN, TASK, WHEN } from "./testing/board.js";
-import { accounts, fakeConsole, harness, IN, OPEN_RUNS, pageOf, SIGNED_IN } from "./testing/cli.js";
+import {
+  accounts,
+  fakeConsole,
+  harness,
+  IN,
+  memoryStore,
+  OPEN_RUNS,
+  pageOf,
+  SIGNED_IN,
+  twoAccounts,
+  UNBOUND,
+} from "./testing/cli.js";
 
 // The command where the library of a pack's reads does not load.
 
@@ -42,21 +53,25 @@ describe("the command where the library of a pack's reads does not load (ADR-017
     // the pack is read as it was given. The words are spelled by the line's own entry point of
     // the skillcdn command, which a take loads where it begins, and the reads of a pack are not
     // asked for: they are mocked away here, and the line is whole.
-    const took = harness({ fetch, env: SIGNED_IN });
+    const took = harness({ fetch, env: UNBOUND });
     expect(await withoutTheLibrary(["take", "7", "--project", "web"], took.io)).toBe(EXIT.ok);
     expect(took.out()).toContain(`Run ${RUN.id} began on #7 Fix the parser`);
     expect(took.out()).toContain(
       "\nFirst, the job's skill: console skill <path> --project web for the one the task names; else console skills --kinds --project web says whether the pack has skills for a job of this kind, and how one is found. Of another kind, or where none fits, go on.\n",
     );
     expect(took.err()).toBe("");
-    // Where a word of it has no spelling every shell takes, the two commands are named in a
-    // sentence and no line is printed.
-    const unspelled = harness({ fetch, env: SIGNED_IN });
+    // Where a word of it has no spelling every shell takes, each command names the flag it wants
+    // and no line is printed.
+    const unspelled = harness({
+      fetch,
+      env: { CONSOLE_PROJECT: "web" },
+      store: memoryStore(twoAccounts("it's $me")).store,
+    });
     expect(await withoutTheLibrary(["take", "7", "--account", "it's $me"], unspelled.io)).toBe(
       EXIT.ok,
     );
     expect(unspelled.out()).toContain(
-      "\nFirst, the job's skill: console skill <path> for the one the task names; else console skills --kinds says whether the pack has skills for a job of this kind, and how one is found; each asked with --account as this take was, quoted for your shell. Of another kind, or where none fits, go on.\n",
+      "\nFirst, the job's skill: console skill <path> (with --account as this command was given, quoted for your shell) for the one the task names; else console skills --kinds (with --account as this command was given, quoted for your shell) says whether the pack has skills for a job of this kind, and how one is found. Of another kind, or where none fits, go on.\n",
     );
     // The invitation is made and its line written: said, with the file as a word of a line.
     const invited = harness({

@@ -210,7 +210,7 @@ describe("the console command", () => {
     expect(closing).not.toContain("End with");
     // A take that named its project, as one in a desk does, names it in the two reads too:
     // without it a desk reads the organization's pack, which may be another than the project's.
-    const elsewhere = await cli("take 7 --project web");
+    const elsewhere = await cli("take 7 --project web", { env: UNBOUND });
     expect(elsewhere.out()).toContain(
       "\nFirst, the job's skill: console skill <path> --project web for the one the task names; else console skills --kinds --project web says whether the pack has skills for a job of this kind, and how one is found. Of another kind, or where none fits, go on.\n",
     );

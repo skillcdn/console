@@ -8,6 +8,7 @@ import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import type { FetchLike } from "../client.js";
 import { isLfsPointer, MAX_LFS_POINTER_BYTES } from "../records.js";
 import type { WebRoot } from "../web.js";
+import { lineToRun } from "./to-run.js";
 
 // A console of a person's own, served from their machine (ADR-0014): the files of a build, and
 // everything under /api/ carried to the organization's console with the token the command
@@ -469,7 +470,7 @@ export function createServeHandler(options: ServeOptions): ServeHandler {
         ? json(
             404,
             "records.not_served",
-            "No records are served here. console serve --records <dir> serves a desk's.",
+            `No records are served here. ${lineToRun("console serve --records <dir> serves")} a desk's.`,
           )
         : options.records.respond(request);
     }

@@ -385,7 +385,7 @@ export function registerAgentRunnerRest(
         return c.json(
           errorBody(
             "agent.too_many_writers",
-            `An account's word is kept of at most ${MAX_AGENT_WRITERS} writers. Take one back first: console agent hear <source>:<account> --default`,
+            `An account's word is kept of at most ${MAX_AGENT_WRITERS} writers. Take one back first.`,
           ),
           409,
         );

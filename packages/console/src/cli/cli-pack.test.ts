@@ -9,8 +9,10 @@ import {
   fakeConsole,
   IN,
   memoryFiles,
+  memoryStore,
   peopleOf,
   refusalOf,
+  twoAccounts,
   UNBOUND,
 } from "./testing/cli.js";
 
@@ -91,13 +93,18 @@ describe("the console command", () => {
     // Asked of a project named on the line, as a take in a desk says it, the search and the
     // load the kinds end with are asked of that project too: without it a desk reads the
     // organization's pack, which may be another.
-    const named = await cli("skills --kinds --project web");
+    const named = await cli("skills --kinds --project web", { env: UNBOUND });
     expect(named.out()).toContain(
       `\nA job of one of these kinds begins with its skill. Find it by two or three nouns of the job, kept to the kind's folder: console skills --search "<words>" --path <the kind's folder> --limit 5 --project web\nLoad it by the path of its SKILL.md: console skill <its path> --project web\nA job of none of these kinds needs no search.\n`,
     );
     // A word of where the pack is read that no shell spelling serves: a sentence stands in
     // place of each line, the skillcdn command's own, which says what to give the command.
-    const unspelled = await cli(["skills", "--kinds", "--account", "it's $me"]);
+    const unspelled = await cli(
+      ["skills", "--kinds", "--project", "web", "--account", "it's $me"],
+      {
+        store: memoryStore(twoAccounts("it's $me")).store,
+      },
+    );
     expect(unspelled.out()).toContain(
       `kept to the kind's folder: ${lineWithout("console skills --search", "the words, the kind's folder after --path and where this pack is read, each")}\nLoad it by the path of its SKILL.md: ${lineWithout("console skill", "its path and where this pack is read, each")}\n`,
     );
@@ -645,6 +652,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       // which prints everything the search keeps of a result, goes on to the next page too.
       const elsewhere = await cli(
         "skills --search review --path docs --limit 5 --full --project web",
+        { env: UNBOUND },
       );
       expect(elsewhere.out()).toContain(
         "\nLoad the one that fits, or go on without one where none does: console skill <its path> --project web\n",
@@ -1093,7 +1101,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     // One answer of the console for each command: the pages are cut from it here.
     expect(calls.every((call) => call.key === `GET ${IN}/skills`)).toBe(true);
     // The next page is asked as this one was.
-    const given = await cli("skills --project web");
+    const given = await cli("skills --project web", { env: UNBOUND });
     expect(given.out()).toMatch(
       /\nThe listing goes on: console skills --cursor \S+ --project web\n$/,
     );
@@ -1232,7 +1240,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       // Whose pack it is comes first on a refusal too.
       expect(hidden.err().startsWith(LINE)).toBe(true);
       expect(hidden.err()).toContain(
-        "the organization's pack is private and the workspace holds no SkillCDN token for it (console workspace pack-token --connect, for an administrator)",
+        "the organization's pack is private and the workspace holds no SkillCDN token for it (console workspace pack-token --connect --url https://console.test, for an administrator)",
       );
       expect(hidden.err()).not.toContain("console project pack-token");
       const stale = await cliAt(refusal("token_invalid"), "skill review/SKILL.md", {
@@ -1240,7 +1248,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
         exit: EXIT.failed,
       });
       expect(stale.err()).toContain(
-        "The SkillCDN token the workspace holds no longer works at the deployment: an administrator sets a new one (console workspace pack-token --connect).",
+        "The SkillCDN token the workspace holds no longer works at the deployment: an administrator sets a new one (console workspace pack-token --connect --url https://console.test).",
       );
       const none = await cliAt(refusal("none"), "skills", { env: pair, exit: EXIT.failed });
       expect(none.err()).toContain(
@@ -1649,7 +1657,7 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     // A part that is not the last ends with the command for the next, and names no note.
     expect(part).not.toContain("console skill note");
     // The next part is asked as this one was: the project, the console and the account as given.
-    const given = await cli("skill review/SKILL.md --project web");
+    const given = await cli("skill review/SKILL.md --project web", { env: UNBOUND });
     expect(
       endsWithNext(given.out(), "console skill review/SKILL.md --cursor three --project web"),
     ).toBe(true);
@@ -1666,7 +1674,9 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
     expect(whole.read.skill.complete).toBe(true);
     expect(json.out()).not.toContain("console skill note");
     // The note is left as the skill was loaded: where the pack is read goes with its command.
-    const lastGiven = await cli("skill review/SKILL.md --cursor three --project web");
+    const lastGiven = await cli("skill review/SKILL.md --cursor three --project web", {
+      env: UNBOUND,
+    });
     expect(lastGiven.out().endsWith(`${LAST_PART}${noteLine("review", " --project web")}`)).toBe(
       true,
     );
@@ -1760,7 +1770,8 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
       [`GET ${PLUGIN}${one("review/SKILL.md")}`]: { body: cut("review") },
     });
     const folderLine = async (...args: string[]): Promise<string> => {
-      const ran = await cli(args);
+      // In no project but the one the words name, or in the one of the environment.
+      const ran = await cli(args, args.includes("--project") ? { env: UNBOUND } : {});
       const line = /\n- \.\.\. \((.*) for all supporting files\)\n/.exec(ran.out());
       expect(line, ran.out()).not.toBeNull();
       // Never the call of a tool, which a reader of a command cannot run.
@@ -1798,7 +1809,9 @@ describe("the pack of the project, through the console (ADR-0028)", () => {
         [one("two")]: { body: page("b", "three") },
         [one("three")]: { body: page("c", null) },
       });
-      const run = await cli(["skill", path, ...more]);
+      const run = await cli(["skill", path, ...more], {
+        ...(more.length > 0 ? { store: memoryStore(twoAccounts("it's me")).store } : {}),
+      });
       // The command that reads the next part is the last line printed, alone on it.
       const out = run.out().trimEnd();
       return out.slice(out.lastIndexOf("\n") + 1);

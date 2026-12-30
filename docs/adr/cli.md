@@ -100,8 +100,12 @@ Spec: [cli.md](../specs/cli.md), "The commands".
 A line the command prints to be run is spelled by the `skillcdn` command's own rule (ADR-0179), taken from that package's entry point for the line, which one module of the command imports (`cli/line.ts`).
 The library that reads a pack is loaded by the commands that read one and by nothing else: no command loads it to spell a word, and a test that reads the sources holds both.
 Where a word has no spelling every shell takes, no line is printed and the `skillcdn` command's sentence stands in its place; a sentence stays the console's only where the line is not of a pack's read.
+It goes where its command went: one function (`cli/to-run.ts`) adds the console, the account and the project at hand, each only where a command typed here without it would go elsewhere, and a test that reads the sources refuses a command printed without it.
+A line for somebody else's machine names the console every time and no account; a refusal made at the console carries no command, since what one needs is known on the machine alone.
 Why: a take that names its project otherwise loads the whole library, the reads of a pack and what they depend on, to spell one word, and an agent account in its desk names it at every take; and two wordings of one thing is how two commands come to differ.
-Rejected: keeping the console's own sentences beside the exported ones; importing the entry point wherever a line is made, since one module keeps the rule in one place and the test reads one import.
+A line written by hand left a flag out, and run as printed it signed in at another console, bound a folder to that one's project, or made an account there.
+Rejected: keeping the console's own sentences beside the exported ones; importing the entry point wherever a line is made, since one module keeps the rule in one place and the test reads one import;
+every flag as it was typed on every line, since agents pay for each word they read; the flags handed from function to function, which is where they were left out.
 Spec: [packages/console/AGENTS.md](../../packages/console/AGENTS.md), "Rules"; [cli/skills.md](../specs/cli/skills.md), "Commands for skills".
 
 ## ADR-0014, ADR-0083: A person's own console is served from their machine by the command, with the token it keeps

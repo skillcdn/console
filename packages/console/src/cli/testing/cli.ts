@@ -239,6 +239,25 @@ export function one(url: string, token: string, account = "alice"): Credentials 
   };
 }
 
+/** Another console, the default of a machine that knows two. */
+export const OTHER = "https://other.test";
+
+/**
+ * A machine where a command typed without a flag goes elsewhere: another console is the default,
+ * and at `ORIGIN` two accounts are signed in, alice with the token of `SIGNED_IN`. What is said
+ * to run next at `ORIGIN` as one of them names both.
+ */
+export const TWO_CONSOLES: Credentials = {
+  default: OTHER,
+  logins: [...one(OTHER, "cns_t_other", "carol").logins, ...twoAccounts("alice").logins],
+};
+
+/** Two accounts at `ORIGIN`, the default: one with the token of `SIGNED_IN`, and bob. */
+export function twoAccounts(account: string): Credentials {
+  const first = one(ORIGIN, SIGNED_IN.CONSOLE_TOKEN, account);
+  return { ...first, logins: [...first.logins, ...one(ORIGIN, "cns_t_bob", "bob").logins] };
+}
+
 export function memoryNotices(initial?: VersionNotice) {
   let kept = initial;
   const store: NoticeStore = {

@@ -316,7 +316,8 @@ describe("the console command", () => {
         const page = JSON.stringify(COMMAND_HELP[command]);
         expect(page, `${code}: console ${line}`).toBeDefined();
         const [form] = /^[a-z]+(?:-[a-z]+)*(?: [a-z]+(?:-[a-z]+)*)* </.exec(line) ?? [""];
-        expect(page, `${code}: console ${line}`).toContain(form);
+        // The word after it may be one the form also goes without.
+        expect(page?.replaceAll("[<", "<"), `${code}: console ${line}`).toContain(form);
         for (const [flag] of line.matchAll(/--[a-z-]+/g)) {
           expect(page + everywhere, `${code}: console ${line}`).toContain(flag);
         }

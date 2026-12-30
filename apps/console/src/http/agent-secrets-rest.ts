@@ -469,10 +469,7 @@ export function registerAgentSecretsRest(
     }
     if (found.agent.id === found.caller.person.id) {
       return c.json(
-        errorBody(
-          "secret.offer_own",
-          "An account sets a secret of its own itself, signed in: console secret <name> --set",
-        ),
+        errorBody("secret.offer_own", "An account sets a secret of its own itself, signed in."),
         409,
       );
     }

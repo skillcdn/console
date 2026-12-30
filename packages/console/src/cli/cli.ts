@@ -350,6 +350,18 @@ import {
 import { keptPath, servicePath, serviceProgram, shortened } from "./service-path.js";
 import { type Ran, type SetupMachine, screenOf } from "./setup-machine.js";
 import { skillPathIn } from "./skill-path.js";
+import {
+  type AtHand,
+  atHand,
+  flagNamesOf,
+  flagsToRun,
+  formsToRun,
+  goingTo,
+  lineForAnother,
+  lineToRun,
+  typedAgain,
+  withAtHand,
+} from "./to-run.js";
 import { NOTHING_GONE, SAY_KEY, type UnsentGone, type UnsentStore } from "./unsent.js";
 
 // The `console` command (docs/specs/cli.md): the agent's side of the console. A thin client of
@@ -721,27 +733,24 @@ type ProjectSource =
  * said as what is done and by whom, never as a command to whoever reads: an agent told to do
  * as it saw fit took "bind this directory anew" for its own step, bound the checkout to another
  * project and went on with no task. Which key is right is the repository's agreement's to say,
- * or the person's. A console the command was told of by `--url` is named on each line, which
- * would go to another one without it.
+ * or the person's.
  */
 function unseenProjectWords(
   url: string,
   named: { readonly key: string; readonly source: ProjectSource },
   login: string | undefined,
-  values: Values,
 ): string {
-  const there = text(values, "url") === undefined ? "" : ` --url ${url}`;
   const right =
     "the right one, the key the repository's agreement names or the one the person says";
   const mend =
     named.source.kind === "directory"
-      ? `the directory is bound to ${right}, with console use <key>${there}`
+      ? `the directory is bound to ${right}, with ${lineToRun("console use <key>")}`
       : named.source.kind === "environment"
         ? `CONSOLE_PROJECT is set to ${right}, or unset`
         : `--project is given ${right}`;
   return [
     `project.not_found: ${url} has no project ${named.key}, or it is not yours to see. The key is named by ${sourceWords(named.source)}.`,
-    `Where the project is there and you are not in it, one of its owners lists you: console member add ${login ?? "<your login>"}${there} --project ${named.key}. Where the key is wrong, ${mend}; console projects${there} lists the projects you may work in at this console.`,
+    `Where the project is there and you are not in it, one of its owners lists you: ${lineForAnother(`console member add ${login ?? "<your login>"} --project ${named.key}`)}. Where the key is wrong, ${mend}; ${lineToRun("console projects")} lists the projects you may work in at this console.`,
   ].join("\n");
 }
 
@@ -800,8 +809,8 @@ function sourceWords(source: ProjectSource): string {
   }
 }
 
-const NO_PROJECT =
-  "Say which project: --project <key>, CONSOLE_PROJECT in the environment, or console use <key> once in this directory. console projects lists the projects you may work in.";
+const noProject = (): string =>
+  `Say which project: --project <key>, CONSOLE_PROJECT in the environment, or ${lineToRun("console use <key>")} once in this directory. ${lineToRun("console projects")} lists the projects you may work in.`;
 
 /** What the command keeps, or nothing; a file that cannot be read stops the command, and is never written over. */
 async function loadCredentials(io: CliIo): Promise<Credentials | undefined> {
@@ -810,7 +819,7 @@ async function loadCredentials(io: CliIo): Promise<Credentials | undefined> {
   } catch (error) {
     if (error instanceof CredentialsError) {
       throw failed(
-        `${error.message} Move it away, then sign in again: console login --url <the console's origin>`,
+        `${error.message} Move it away, then sign in again: ${lineToRun("console login --url <the console's origin>")}`,
       );
     }
     throw error;
@@ -848,7 +857,7 @@ function directoryOrigin(settings: DirectorySettings | undefined): string | unde
 function wordsOf(failure: Exclude<Resolution, { ok: true }>): string {
   switch (failure.reason) {
     case "nothing":
-      return "Not signed in. A person signs the command in: console login --url <the console's origin>";
+      return `Not signed in. A person signs the command in: ${lineToRun("console login --url <the console's origin>")}`;
     case "environment_half":
       return `Both CONSOLE_URL and CONSOLE_TOKEN are needed in the environment, and only ${failure.have} is set: set both, or neither.`;
     case "no_login": {
@@ -857,10 +866,10 @@ function wordsOf(failure: Exclude<Resolution, { ok: true }>): string {
         failure.source === "directory"
           ? `This directory works at ${failure.url}${whom}, where nobody is signed in here`
           : `Nobody is signed in here at ${failure.url}${whom}`;
-      return `${where}: console login --url ${failure.url}. console logins lists the consoles signed in.`;
+      return `${where}: ${lineToRun(`console login --url ${failure.url}`)}. ${lineToRun("console logins")} lists the consoles signed in.`;
     }
     case "ambiguous":
-      return `Several accounts are signed in at ${failure.url} (${failure.accounts.join(", ")}): say which with --account <login>, or bind this directory to one with console use <key> --account <login>.`;
+      return `Several accounts are signed in at ${failure.url} (${failure.accounts.join(", ")}): add --account <login> to the command to say which, or bind this directory to one with ${lineToRun("console use <key> --account <login>")}.`;
   }
 }
 
@@ -884,9 +893,13 @@ async function open(io: CliIo, values: Values): Promise<Session> {
     credentials,
   });
   if (!resolved.ok) {
+    if ("url" in resolved) {
+      goingTo(resolved.url);
+    }
     throw failed(wordsOf(resolved));
   }
   const { url, token } = resolved;
+  goingTo(url, resolved.account);
   // Moments are printed in the workspace's time zone as the login kept it (ADR-0035); the
   // environment's pair keeps nothing, and they stay as the API gives them.
   setMomentZone(
@@ -922,14 +935,14 @@ async function open(io: CliIo, values: Values): Promise<Session> {
     async project() {
       const named = projectNamed();
       if (named === undefined) {
-        throw failed(NO_PROJECT);
+        throw failed(noProject());
       }
       // A key typed on the command is in front of whoever typed it; one the directory or the
       // environment named is not, and is said with the refusal.
       return named.source.kind === "flag"
         ? client.project(named.key)
         : namingUnseen(client.project(named.key), () =>
-            unseenProjectWords(url, named, resolved.account, values),
+            unseenProjectWords(url, named, resolved.account),
           );
     },
   };
@@ -976,7 +989,7 @@ async function currentRun(
       );
     }
     throw failed(
-      `run.none: no run of yours is open in this project. Take a task first: console take <number>; or name a run: --run <id>${otherwise === "" ? "" : `; or${otherwise}`}`,
+      `run.none: no run of yours is open in this project. Take a task first: ${lineToRun("console take <number>")}; or name a run: --run <id>${otherwise === "" ? "" : `; or${otherwise}`}`,
     );
   }
   throw failed(
@@ -1130,7 +1143,9 @@ async function personIdOf(
   if (value === "me") {
     const me = await session.client.me();
     if (me.person === null) {
-      throw failed("The console does not know this token. Sign in again: console login");
+      throw failed(
+        `The console does not know this token. Sign in again: ${lineToRun("console login")}`,
+      );
     }
     return me.person.id;
   }
@@ -1156,7 +1171,7 @@ async function personOf(session: Session, word: string): Promise<RestPersonFound
   // A help and no more: where the listing cannot be read, the refusal is said without it.
   const seen = await session.client.people().catch(() => undefined);
   throw misuse(
-    `Nobody of the workspace is called ${word} by login, by @handle or by a handle alone, or they are not yours to see: console people lists whom you see.${nearLine(nearNames(word, seen?.items ?? []))}`,
+    `Nobody of the workspace is called ${word} by login, by @handle or by a handle alone, or they are not yours to see: ${lineToRun("console people")} lists whom you see.${nearLine(nearNames(word, seen?.items ?? []))}`,
   );
 }
 
@@ -1190,7 +1205,7 @@ async function accountOf(session: Session, word: string): Promise<string> {
     return one.person.handle;
   }
   throw failed(
-    `agent.not_found: no agent account is called ${word} by handle, with or without the @, or by login, or it is not yours to see: console agents lists those you see.${nearLine(
+    `agent.not_found: no agent account is called ${word} by handle, with or without the @, or by login, or it is not yours to see: ${lineToRun("console agents")} lists those you see.${nearLine(
       nearNames(
         word,
         items.map((item) => item.person),
@@ -1212,11 +1227,13 @@ async function ownOrNamedAccountOf(session: Session, word: string): Promise<stri
   }
   const { person } = await session.client.me();
   if (person === null) {
-    throw failed("The console does not know this token. Sign in again: console login");
+    throw failed(
+      `The console does not know this token. Sign in again: ${lineToRun("console login")}`,
+    );
   }
   if (person.kind !== "agent" || typeof person.handle !== "string") {
     throw misuse(
-      "me is an agent account's word for itself, and you are signed in as a person. Say which account: console agent <handle>; console agents lists those you see.",
+      `me is an agent account's word for itself, and you are signed in as a person. Say which account: ${lineToRun("console agent <handle>")}; ${lineToRun("console agents")} lists those you see.`,
     );
   }
   return person.handle;
@@ -1364,8 +1381,8 @@ async function waitForAnswer(
 }
 
 /** A decision raised about a task with no run (ADR-0255) is waited for the same way, and no run waits with it. */
-const stillWaiting = (decision: RestDecision, values: Values): string =>
-  `Decision ${decision.id} still waits for a person${decision.run === null ? "." : "; the run waits with it."} Keep waiting with: ${lineToRun(`console decision ${decision.id} --wait 100`, values)}, as often as needed. Meanwhile, go on only with work that does not depend on the answer.`;
+const stillWaiting = (decision: RestDecision): string =>
+  `Decision ${decision.id} still waits for a person${decision.run === null ? "." : "; the run waits with it."} Keep waiting with: ${lineToRun(`console decision ${decision.id} --wait 100`)}, as often as needed. Meanwhile, go on only with work that does not depend on the answer.`;
 
 /**
  * Waits for the answer and says what it is, or that it is still to come. On `--json`, a decision
@@ -1377,7 +1394,6 @@ async function settle(
   project: Waiter,
   decision: RestDecision,
   seconds: number,
-  values: Values,
   shown = false,
   /** What is said where the decision still waits, in place of how an attended agent waits on. */
   waiting?: string,
@@ -1392,7 +1408,7 @@ async function settle(
     }
   } else {
     io.stdout(
-      `${outcome.answer === null ? (waiting ?? stillWaiting(outcome, values)) : formatAnswer(outcome)}\n`,
+      `${outcome.answer === null ? (waiting ?? stillWaiting(outcome)) : formatAnswer(outcome)}\n`,
     );
   }
   return outcome.answer === null ? EXIT.waiting : EXIT.ok;
@@ -1499,19 +1515,23 @@ async function keep(
   const kept = await io.store.save(keeping);
   // A machine signed in to another console before goes on working at that one, and a command
   // typed next without `--url` goes there: said here, and carried by the lines below.
+  goingTo(url, person.login);
   const usual = defaultConsoleOf(next);
   const standing = usual === url ? ", the default console here" : "";
-  const there = usual === url ? "" : ` --url ${url}`;
+  const flags = flagsToRun("console tasks");
+  const there = commandLine("", flags) ?? ` ${flagNamesOf(flags)}`;
   const elsewhere =
     usual === url
-      ? ""
+      ? there.length === 0
+        ? ""
+        : `Another account is signed in at it here: a command says${there}, or its directory is bound to this one.\n`
       : usual === undefined
         ? `No console is the default here: a command says${there}, or its directory is bound to this one.\n`
         : `The default console here stays ${usual}: a command goes there unless it says${there}, or its directory is bound to this one.\n`;
   // Last, what holds where, never a next step: the line once said to bind this directory
   // next, and a folder that is no checkout of a project's repository, a desk or a home
   // directory, was bound to a project because it said so.
-  const binding = `${elsewhere}Only a project's checkout is bound to it: console use <key>${there} (console projects${there} lists them).`;
+  const binding = `${elsewhere}Only a project's checkout is bound to it: ${lineToRun("console use <key>")} (${lineToRun("console projects")} lists them).`;
   // Where it is kept: the file, for a person at a terminal. Where no terminal shows the words,
   // an agent reads them, and the path of the one file it must never open is not handed to it.
   const where =
@@ -1539,9 +1559,12 @@ const login: Command = async (args, io) => {
   const credentials = await loadCredentials(io);
   const wanted = text(values, "url") ?? io.env.CONSOLE_URL ?? credentials?.default;
   if (wanted === undefined) {
-    throw misuse("Say where the console is: console login --url https://console.example.com");
+    throw misuse(
+      `Say where the console is: ${lineToRun("console login --url https://console.example.com")}`,
+    );
   }
   const url = originOf(wanted);
+  goingTo(url);
   const asDefault = on(values, "default");
   if (on(values, "token-stdin")) {
     const token = (await secretGiven(io, "Token (typed unseen; Enter ends it): ")).trim();
@@ -1568,7 +1591,7 @@ const login: Command = async (args, io) => {
   // signed in; on a first sign-in, when none is known yet, in the machine's own, since an agent
   // relays the moment to a person; as the API gave it where the machine says none.
   setMomentZone(credentials?.logins.find((login) => login.url === url)?.timeZone ?? io.timeZone);
-  const again = `console login --url ${url}${self ? " --self" : ""}`;
+  const again = lineToRun(`console login --url ${url}${self ? " --self" : ""}`);
   /** Whom the code is shown to, and what they do with it. */
   const asked = (page: string, code: string): string =>
     self
@@ -1710,7 +1733,7 @@ const login: Command = async (args, io) => {
       await forget();
       if (!resumed) {
         throw failed(
-          "The connection was not approved in time, or the person said it was not theirs. Run console login again for a new code.",
+          `The connection was not approved in time, or the person said it was not theirs. Run ${again} again for a new code.`,
         );
       }
       // A connection kept from a call before, which the console no longer knows: its code ran
@@ -1763,7 +1786,7 @@ const logout: Command = async (args, io) => {
       : originOf(flag);
   if (url === undefined) {
     throw failed(
-      `Several consoles are signed in here; say which: console logout --url <origin>. console logins lists them.`,
+      `Several consoles are signed in here; say which: ${lineToRun("console logout --url <origin>")}. ${lineToRun("console logins")} lists them.`,
     );
   }
   const account = text(values, "account") ?? directory?.account;
@@ -1783,12 +1806,12 @@ const logout: Command = async (args, io) => {
       return EXIT.ok;
     }
     throw failed(
-      `Nobody is signed in here at ${url}${whom}: nothing to forget. console logins lists the consoles signed in.`,
+      `Nobody is signed in here at ${url}${whom}: nothing to forget. ${lineToRun("console logins")} lists the consoles signed in.`,
     );
   }
   if (chosen.length > 1) {
     throw failed(
-      `Several accounts are signed in at ${url} (${chosen.map((kept) => kept.account ?? "?").join(", ")}); say which: console logout --url ${url} --account <login>`,
+      `Several accounts are signed in at ${url} (${chosen.map((kept) => kept.account ?? "?").join(", ")}); say which: ${lineToRun(`console logout --url ${url} --account <login>`)}`,
     );
   }
   // The token is given up at the console first, so that it is good for nothing from now on;
@@ -1885,11 +1908,13 @@ const logins: Command = async (args, io) => {
       credentials?.logins.find((login) => login.url === pending.url)?.timeZone ?? io.timeZone,
     );
     lines.push(
-      `${pending.url}  waits for a person to approve the code ${pending.code}, until ${moment(pending.expiresAt)}: console login --url ${pending.url}${pending.self ? " --self" : ""}`,
+      `${pending.url}  waits for a person to approve the code ${pending.code}, until ${moment(pending.expiresAt)}: ${lineToRun(`console login --url ${pending.url}${pending.self ? " --self" : ""}`)}`,
     );
   }
   if (kept.length === 0) {
-    lines.unshift("Not signed in anywhere here: console login --url <the console's origin>");
+    lines.unshift(
+      `Not signed in anywhere here: ${lineToRun("console login --url <the console's origin>")}`,
+    );
   }
   io.stdout(`${lines.join("\n")}\n`);
   return EXIT.ok;
@@ -1934,8 +1959,8 @@ async function rememberZone(io: CliIo, session: Session, zone: string | undefine
  * task has no number to take, and is written and taken in one command: said here too, since
  * an agent given work in chat reads nothing else before it begins.
  */
-const WORKED_BY_TAKING =
-  "A task is worked by taking it, nothing read first: console take <number> begins your run and prints the task, the board's rules and a run's commands. Work with no task: console task new \"<title>\" --take.";
+const workedByTaking = (): string =>
+  `A task is worked by taking it, nothing read first: ${lineToRun("console take <number>")} begins your run and prints the task, the board's rules and a run's commands. Work with no task: ${lineToRun('console task new "<title>" --take')}.`;
 
 const whoami: Command = async (args, io) => {
   const { values } = parse(args, {}, false);
@@ -1943,7 +1968,9 @@ const whoami: Command = async (args, io) => {
   const me = await session.client.me();
   const person = me.person;
   if (person === null) {
-    throw failed("The console does not know this token. Sign in again: console login");
+    throw failed(
+      `The console does not know this token. Sign in again: ${lineToRun("console login")}`,
+    );
   }
   await rememberZone(io, session, me.workspace.timeZone ?? undefined);
   // The project the directory names is asked of the console (ADR-0112): a key repeated from a
@@ -1973,7 +2000,7 @@ const whoami: Command = async (args, io) => {
       ? "; no project named here"
       : projectName === undefined
         ? `; project ${named.key}, named by ${sourceWords(named.source)}, which this console does not have or does not show you`
-        : `; project ${named.key} (${projectName}), named by ${sourceWords(named.source)}${projectArchived ? `, which is archived: it is read, and nothing is written in it until an administrator restores it (${lineToRun(`console project restore ${named.key}`, whereOf(values))})` : ""}`;
+        : `; project ${named.key} (${projectName}), named by ${sourceWords(named.source)}${projectArchived ? `, which is archived: it is read, and nothing is written in it until an administrator restores it (${lineForAnother(`console project restore ${named.key}`)})` : ""}`;
   const command = parseVersion(io.version);
   const server = parseVersion(me.console.version);
   const verdict =
@@ -2013,8 +2040,8 @@ const whoami: Command = async (args, io) => {
         // account's desk names none, and the command's help sends an agent here for where the
         // skill is. The skill's path stands last, with nothing after it, to be copied as it is.
         io.skillsDir === undefined
-          ? `${WORKED_BY_TAKING} The skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take leaves unsaid, console help <command> for flags.`
-          : `${WORKED_BY_TAKING} The skill working-the-board is for what a take leaves unsaid, console help <command> for flags. The skill: ${ownSkillPath(io.skillsDir)}`,
+          ? `${workedByTaking()} The skill working-the-board (in the skills folder of the package @skillcdn/console, which this build has none of beside it) is for what a take leaves unsaid, console help <command> for flags.`
+          : `${workedByTaking()} The skill working-the-board is for what a take leaves unsaid, console help <command> for flags. The skill: ${ownSkillPath(io.skillsDir)}`,
         `This command is ${io.version ?? "of a version it does not know"}${io.install === undefined ? "" : `, ${describeInstall(io.install)}`}; ${consoleWords}.`,
         ...(verdict === "behind"
           ? [`A newer command exists. Update it: ${updateWords(io, me.console.version)}`]
@@ -2028,7 +2055,7 @@ const whoami: Command = async (args, io) => {
   if (missing && named !== undefined) {
     // Who and where are said above, which is what mends it; the command still ends as refused,
     // so that a check of the binding never passes on a key alone.
-    throw failed(unseenProjectWords(session.url, named, person.login, values));
+    throw failed(unseenProjectWords(session.url, named, person.login));
   }
   return EXIT.ok;
 };
@@ -2052,7 +2079,7 @@ const projects: Command = async (args, io) => {
   const none =
     found.items.length === 0
       ? (await session.client.me()).person?.role === "admin"
-        ? `No projects you may work in. Make one: ${lineToRun('console project new <key> "<name>"', whereOf(values))}`
+        ? `No projects you may work in. Make one: ${lineToRun('console project new <key> "<name>"')}`
         : "No projects you may work in. An administrator lists you in one, or opens one to the workspace, which has everyone in it."
       : undefined;
   answer(io, session, found, () => none ?? found.items.map(formatProjectLine).join("\n"));
@@ -2063,7 +2090,7 @@ const use: Command = async (args, io) => {
   const { values, positionals } = parse(args, {});
   const key = theOne(
     positionals,
-    "Say which project: console use <key> [--url <origin>] [--account <login>]",
+    `Say which project: ${lineToRun("console use <key> [--url <origin>] [--account <login>]")}`,
   );
   const session = await open(io, values);
   const project = await session.client.project(key).get();
@@ -2087,9 +2114,9 @@ const use: Command = async (args, io) => {
       ...(project.archivedAt === null
         ? []
         : [
-            `The project is archived: it is read from here, and nothing is written in it until an administrator restores it: console project restore ${project.key}`,
+            `The project is archived: it is read from here, and nothing is written in it until an administrator restores it: ${lineToRun(`console project restore ${project.key}`)}`,
           ]),
-      `Working in ${project.name} (${project.key})${bound} from this directory on: kept in ${kept}, which names the project and the console, never a token, and is meant to be committed in a private repository and left out of a public one. What its people ask of agents: console rules.`,
+      `Working in ${project.name} (${project.key})${bound} from this directory on: kept in ${kept}, which names the project and the console, never a token, and is meant to be committed in a private repository and left out of a public one. What its people ask of agents: ${lineToRun("console rules")}.`,
       // Nothing sends an agent to the console until the checkout says so; the sentence is the
       // skill's (references/the-sentence.md), printed here as `skillcdn use` prints its own.
       "Then put this sentence into the checkout's agreement (AGENTS.md, or CLAUDE.md where that is the file agents read), as it is, so that every agent working here is sent to the console:",
@@ -2130,11 +2157,11 @@ function listingSearch(parsed: ReturnType<typeof parse>, command: string): strin
   const search = searchTyped(parsed);
   if (search === undefined && parsed.positionals.length > 0) {
     throw misuse(
-      `This command takes no word beside its options: ${parsed.positionals[0]}. The words of a search go after --search: ${command} --search "<words>"`,
+      `This command takes no word beside its options: ${parsed.positionals[0]}. The words of a search go after --search: ${lineToRun(`console ${command} --search "<words>"`)}`,
     );
   }
   if (search === "") {
-    throw misuse(`Say what to search for: ${command} --search "<words>"`);
+    throw misuse(`Say what to search for: ${lineToRun(`console ${command} --search "<words>"`)}`);
   }
   return search;
 }
@@ -2154,7 +2181,7 @@ const tasks: Command = async (args, io) => {
   });
   const { values } = parsed;
   // Every bare word is of the search where --search was typed, and no word goes without it.
-  const search = listingSearch(parsed, "console tasks");
+  const search = listingSearch(parsed, "tasks");
   const state = stateOf(text(values, "state"));
   if (on(values, "mine") && on(values, "unassigned")) {
     throw misuse(
@@ -2254,10 +2281,6 @@ const packReads = (): Promise<PackReads> => import("./pack.js");
 const fileGiven = (again: readonly string[]): string =>
   again.length === 0 ? "this file," : "this file and where this pack is read, each";
 
-/** The flags `whereGiven` names, said in words: `--project and --url`. */
-const flagNamesOf = (given: readonly string[]): string =>
-  given.filter((_, index) => index % 2 === 0).join(" and ");
-
 const SKILLS_OPTIONS: OptionSpec = {
   search: { type: "string" },
   path: { type: "string" },
@@ -2290,7 +2313,7 @@ function refusedRead(
   if (session.json) {
     io.stdout(`${JSON.stringify(answered, null, 2)}\n`);
   }
-  return failed(owner === "organization" ? `${reads.ORGANIZATION_PACK_LINE}\n${words}` : words);
+  return failed(owner === "organization" ? `${reads.organizationPackLine()}\n${words}` : words);
 }
 
 /** A whole number a flag carries, within its bounds; nothing when it is not given. */
@@ -2331,33 +2354,6 @@ function checkedNumber(
     throw error instanceof reads.ReadMisuse ? misuse(error.message) : error;
   }
 }
-
-/**
- * The flags that say where a pack is read, as they were given, for the command that reads the
- * next part of a skill (ADR-0124): it is asked as this part was.
- */
-function whereGiven(values: Readonly<Record<string, unknown>>): readonly string[] {
-  return ["project", "url", "account"].flatMap((name) => {
-    const value = values[name];
-    return typeof value === "string" ? [`--${name}`, value] : [];
-  });
-}
-
-/**
- * A command printed for the reader to run next, as a whole line: with `--project`, `--url` and
- * `--account` as this one was given them; where a word of them has no spelling every shell
- * takes, the command without them, and the flags it wants named.
- */
-function lineToRun(command: string, values: Readonly<Record<string, unknown>>): string {
-  const given = whereGiven(values);
-  return (
-    commandLine(command, given) ??
-    `${command}, with ${flagNamesOf(given)} as this command was given, quoted for your shell`
-  );
-}
-
-/** The console and the account a command was told, for a line that names its own project or needs none. */
-const whereOf = (values: Values) => ({ url: values.url, account: values.account });
 
 /**
  * One read of a pack as the skillcdn command makes it (ADR-0124): `readPack` of @skillcdn/cli
@@ -2427,7 +2423,7 @@ function roomFor(
   owner: PackOwner,
   beside: readonly (string | undefined)[],
 ): number {
-  const lines = [owner === "organization" ? reads.ORGANIZATION_PACK_LINE : undefined, ...beside];
+  const lines = [owner === "organization" ? reads.organizationPackLine() : undefined, ...beside];
   return lines.reduce(
     (bytes, line) => (line === undefined ? bytes : bytes + reads.utf8Length(line) + 1),
     0,
@@ -2502,12 +2498,18 @@ const SKILL_OPTIONS: OptionSpec = {
   cursor: { type: "string" },
 };
 
+/**
+ * A command that reads a pack as the pack's own words name it, with a path or words after it:
+ * the flags that say where the pack is stand before those.
+ */
+const readerAt = (command: string): string => commandLine(command, flagsToRun(command)) ?? command;
+
 /** The search of a kind's folder as the kinds end with it, after the command that reads the pack: the words, the folder as --path and a few results (ADR-0197, ADR-0202). */
 const SEARCH_OF_A_KIND = `--search "<words>" --path <the kind's folder> --limit 5`;
 
 /** The line `console skills` ends with: where the plugins' own skills are. */
-const PLUGIN_SKILLS_LINE =
-  "The plugins of this console have skills of their own: console plugins lists the plugins, console plugin <key> skills the skills of one.";
+const pluginSkillsLine = (): string =>
+  `The plugins of this console have skills of their own: ${lineToRun("console plugins")} lists the plugins, ${lineToRun("console plugin <key> skills")} the skills of one.`;
 
 /** A folder or a file of a pack as it was typed, without the slashes it may end with: `design/` is `design`, and `/` the root. */
 const folderOf = (typed: string | undefined): string | undefined => typed?.replace(/\/+$/, "");
@@ -2533,23 +2535,22 @@ async function readSkills(
     readonly afterwards?: string | undefined;
     /** Whose pack it is: the organization's where no project is named (ADR-0113), else a project's. */
     readonly owner?: PackOwner | undefined;
-    /** What the command that lists the next page says after the cursor: where the pack is read, as it was said for this page. */
-    readonly again?: readonly string[] | undefined;
   },
 ): Promise<number> {
   const { values, positionals } = parsed;
   const reads = await packReads();
   const owner = extras.owner ?? "project";
-  const again = extras.again ?? [];
+  // What the command that reads on says after the cursor: where this pack is read.
+  const again = flagsToRun(extras.command);
   const say = (value: unknown, words: () => string): void =>
     answerPack(reads, io, session, owner, value, words);
   // The reads by the names of this pack's own commands: a plugin's are not the project's.
   const skillCommand = extras.command.replace(/skills$/, "skill");
-  const toolWords = reads.packWords(extras.command, skillCommand);
+  const toolWords = reads.packWords(readerAt(extras.command), readerAt(skillCommand));
   // How a skill is loaded, said after a listing: the pack's own words there name how a section
   // is read, and a skill read as a file comes without its rules. A search says its next step
   // itself, once (`loadFound`).
-  const loading = `A skill is loaded, its rules first, with ${skillCommand} <the path of its SKILL.md>, a long one in parts; --file reads a file of the pack as it is, without the rules.`;
+  const loading = `A skill is loaded, its rules first, with ${lineToRun(`${skillCommand} <the path of its SKILL.md>`)}, a long one in parts; --file reads a file of the pack as it is, without the rules.`;
   const words = searchTyped(parsed);
   // A folder is taken as the pack prints it, `design/`, and as it is named, `design`, as a
   // folder of the documents is: asked for without the slash either way.
@@ -2564,12 +2565,14 @@ async function readSkills(
   const out = text(values, "out");
   const format = text(values, "format");
   const grep = text(values, "grep");
-  const searchUsage = `${extras.command} --search "<words>" [--path <folder>] [--full] [--limit <n>]`;
+  const searchUsage = lineToRun(
+    `${extras.command} --search "<words>" [--path <folder>] [--full] [--limit <n>]`,
+  );
   // With --search every bare word is of the query; without it, the one bare word is a folder
   // or a file of the pack.
   if (words === undefined && positionals.length > 1) {
     throw misuse(
-      `Say one folder, or the words of a search after --search: ${extras.command} [<folder>], or ${searchUsage}`,
+      `Say one folder, or the words of a search after --search: ${lineToRun(`${extras.command} [<folder>]`)}, or ${searchUsage}`,
     );
   }
   if (words !== undefined && words.length === 0) {
@@ -2577,7 +2580,9 @@ async function readSkills(
   }
   // The root of the pack is the mounted folder, which the deployment reads as no path at all.
   const given = words === undefined ? folderOf(positionals[0]) : undefined;
-  const dataUsage = `${extras.command} --rows|--code [<folder|file>] [--heading <words>] [--out <path>]`;
+  const dataUsage = lineToRun(
+    `${extras.command} --rows|--code [<folder|file>] [--heading <words>] [--out <path>]`,
+  );
   // The kinds of work are of the pack whole, and are said in a few lines: nothing narrows them.
   if (
     kinds &&
@@ -2587,7 +2592,7 @@ async function readSkills(
       full ||
       [words, within, limit, cursor, heading, out, format, grep].some((one) => one !== undefined))
   ) {
-    throw misuse(`--kinds goes alone: ${extras.command} --kinds`);
+    throw misuse(`--kinds goes alone: ${lineToRun(`${extras.command} --kinds`)}`);
   }
   if (rows && code) {
     throw misuse(`Say one: --rows for the tables, or --code for the code blocks: ${dataUsage}`);
@@ -2605,19 +2610,19 @@ async function readSkills(
   }
   if (format !== undefined && !rows) {
     throw misuse(
-      `--format goes with --rows: ${extras.command} --rows [<folder|file>] [--format csv|json]`,
+      `--format goes with --rows: ${lineToRun(`${extras.command} --rows [<folder|file>] [--format csv|json]`)}`,
     );
   }
   if (grep !== undefined && !code) {
     throw misuse(
-      `--grep goes with --code: ${extras.command} --code [<folder|file>] [--grep <pattern>]`,
+      `--grep goes with --code: ${lineToRun(`${extras.command} --code [<folder|file>] [--grep <pattern>]`)}`,
     );
   }
   // The folder a search keeps to is said with --path, as the skillcdn command takes it, and
   // everything a search prints of a result with --full.
   if (within !== undefined && words === undefined) {
     throw misuse(
-      `--path goes with --search; a folder is read with ${extras.command} <folder>: ${searchUsage}`,
+      `--path goes with --search; a folder is read with ${lineToRun(`${extras.command} <folder>`)}: ${searchUsage}`,
     );
   }
   if (full && words === undefined) {
@@ -2628,7 +2633,7 @@ async function readSkills(
   // The listing is as long as one read prints, and goes on from the cursor its page ended with.
   if (words === undefined && given === undefined && limit !== undefined) {
     throw misuse(
-      `--limit goes with a folder or with --search: ${extras.command} <folder> [--limit <n>] [--cursor <cursor>]`,
+      `--limit goes with a folder or with --search: ${lineToRun(`${extras.command} <folder> [--limit <n>] [--cursor <cursor>]`)}`,
     );
   }
   // A page of what words find, or of what a folder holds: the bounds of each, as the pack has them.
@@ -2855,7 +2860,7 @@ function answerPack(
   words: () => string,
 ): void {
   answer(io, session, value, () =>
-    owner === "organization" ? `${reads.ORGANIZATION_PACK_LINE}\n${words()}` : words(),
+    owner === "organization" ? `${reads.organizationPackLine()}\n${words()}` : words(),
   );
 }
 
@@ -2866,14 +2871,14 @@ const SKILLS_NOTES_OPTIONS: OptionSpec = {
   mine: { type: "boolean" },
   offset: { type: "string" },
 };
-const SKILLS_NOTES_USAGE =
-  "console skills --notes [<folder|path>] [--all] [--mine] [--limit <n>] [--offset <n>]";
+const skillsNotesUsage = (): string =>
+  lineToRun("console skills --notes [<folder|path>] [--all] [--mine] [--limit <n>] [--offset <n>]");
 
 /** How a keeper closes a note, and how an author takes one back: said under a list of them. */
-const NOTE_CLOSING =
-  'Close one with what became of it: console skill note <id> --done "<what changed, and where>", or --drop "<why nothing was>".';
-const NOTE_TAKING_BACK =
-  'These are your own; whoever keeps the skills reads everyone\'s. Take one back: console skill note <id> --drop "<why>".';
+const noteClosing = (): string =>
+  `Close one with what became of it: ${lineToRun('console skill note <id> --done "<what changed, and where>"')}, or --drop "<why nothing was>".`;
+const noteTakingBack = (): string =>
+  `These are your own; whoever keeps the skills reads everyone's. Take one back: ${lineToRun('console skill note <id> --drop "<why>"')}.`;
 
 /**
  * The notes on the pack (ADR-0178), as the asker reads them: everyone's for whoever keeps the
@@ -2889,7 +2894,7 @@ async function listNotes(
   positionals: readonly string[],
 ): Promise<number> {
   if (positionals.length > 1) {
-    throw misuse(`Say one folder or path: ${SKILLS_NOTES_USAGE}`);
+    throw misuse(`Say one folder or path: ${skillsNotesUsage()}`);
   }
   if (
     ["search", "path", "cursor", "heading", "format", "grep", "out"].some(
@@ -2898,7 +2903,7 @@ async function listNotes(
     ["rows", "code", "kinds", "full"].some((name) => on(values, name))
   ) {
     throw misuse(
-      `--notes lists the notes on the pack, and reads nothing of it: ${SKILLS_NOTES_USAGE}`,
+      `--notes lists the notes on the pack, and reads nothing of it: ${skillsNotesUsage()}`,
     );
   }
   const limit = numberOf(text(values, "limit"), "limit", 1, MAX_PACK_NOTES_PAGE_LIMIT);
@@ -2914,12 +2919,12 @@ async function listNotes(
   });
   const closing = found.everyones
     ? [
-        NOTE_CLOSING,
+        noteClosing(),
         `How the skills are kept, and what stays a person's, is the skill keeping-the-pack, shipped with this command${io.skillsDir === undefined ? " (in the skills folder of the package @skillcdn/console, which this build has none of beside it)." : `: ${ownSkillPath(io.skillsDir, "keeping-the-pack")}`}`,
       ]
     : found.items.length === 0
       ? []
-      : [NOTE_TAKING_BACK];
+      : [noteTakingBack()];
   answer(io, session, found, () => formatPackNotes(found, page, closing));
   return EXIT.ok;
 }
@@ -2962,12 +2967,12 @@ function notePathOf(given: string): string {
   const path = from.replace(/\/SKILL\.md$/, "");
   if (path.length === 0) {
     throw misuse(
-      'Say which skill or page the note is on, by its path in the pack; for a job no skill fit: console skill note --none "<the job, and the words searched>"',
+      `Say which skill or page the note is on, by its path in the pack; for a job no skill fit: ${lineToRun('console skill note --none "<the job, and the words searched>"')}`,
     );
   }
   if (!isPackNotePath(path)) {
     throw misuse(
-      `Not a path of the pack: ${given}. Say the skill's folder or the page's path from the pack's root, as console skills lists it, with no . or .. among its parts.`,
+      `Not a path of the pack: ${given}. Say the skill's folder or the page's path from the pack's root, as ${lineToRun("console skills")} lists it, with no . or .. among its parts.`,
     );
   }
   return path;
@@ -2980,16 +2985,15 @@ const skills: Command = async (args, io) => {
     return listNotes(io, await open(io, values), values, positionals);
   }
   if (on(values, "all") || on(values, "mine") || text(values, "offset") !== undefined) {
-    throw misuse(`--all, --mine and --offset go with --notes: ${SKILLS_NOTES_USAGE}`);
+    throw misuse(`--all, --mine and --offset go with --notes: ${skillsNotesUsage()}`);
   }
   const session = await open(io, values);
   const { reader, owner } = await packNamed(session);
   return readSkills(io, session, reader, parsed, {
     command: "console skills",
     own: io.skillsDir,
-    afterwards: PLUGIN_SKILLS_LINE,
+    afterwards: pluginSkillsLine(),
     owner,
-    again: whereGiven(values),
   });
 };
 
@@ -2997,9 +3001,7 @@ const skills: Command = async (args, io) => {
  * One skill of the pack, or a page of a file of it; for the project's pack as `console skill`,
  * and for a plugin's as `console plugin <key> skill`. Each as the skillcdn command reads it,
  * through its own reads (ADR-0124): a skill whole where a host shows it whole, else in parts,
- * each ending with the command that reads the next; a file a page at a time. `again` is what
- * that command says after the cursor, its words: where the pack is read, as it was said for this
- * part.
+ * each ending with the command that reads the next; a file a page at a time.
  */
 async function readSkill(
   io: CliIo,
@@ -3009,19 +3011,20 @@ async function readSkill(
   positionals: readonly string[],
   command: string,
   owner: PackOwner = "project",
-  again: readonly string[] = [],
 ): Promise<number> {
   const reads = await packReads();
+  // What the command that reads on says after the cursor: where this pack is read.
+  const again = flagsToRun(command);
   const say = (value: unknown, words: () => string): void =>
     answerPack(reads, io, session, owner, value, words);
-  const toolWords = reads.packWords(`${command}s`, command);
+  const toolWords = reads.packWords(readerAt(`${command}s`), readerAt(command));
   const file = text(values, "file");
   const cursor = text(values, "cursor");
   // A file is read by its own path from the repository's root; a skill's path beside it would be
   // ignored, which reads as if it mattered, so the two together are not understood.
   if (file !== undefined && positionals.length > 0) {
     throw misuse(
-      `Say one: ${command} <path of its SKILL.md> for a skill, or ${command} --file <path> for a file of the pack.`,
+      `Say one: ${lineToRun(`${command} <path of its SKILL.md>`)} for a skill, or ${lineToRun(`${command} --file <path>`)} for a file of the pack.`,
     );
   }
   // A page of a file is asked for by where it begins and how long it is: the flags mean nothing without one.
@@ -3030,13 +3033,13 @@ async function readSkill(
     (text(values, "offset") !== undefined || text(values, "limit") !== undefined)
   ) {
     throw misuse(
-      `--offset and --limit go with --file: ${command} --file <path> [--offset <n>] [--limit <n>]`,
+      `--offset and --limit go with --file: ${lineToRun(`${command} --file <path> [--offset <n>] [--limit <n>]`)}`,
     );
   }
   // The next part of a skill is asked for by the cursor its part ended with; a file reads on from an offset.
   if (file !== undefined && cursor !== undefined) {
     throw misuse(
-      `--cursor reads the next part of a skill; a file reads on from --offset: ${command} --file <path> [--offset <n>] [--limit <n>]`,
+      `--cursor reads the next part of a skill; a file reads on from --offset: ${lineToRun(`${command} --file <path> [--offset <n>] [--limit <n>]`)}`,
     );
   }
   checkedNumber(reads, text(values, "offset"), "offset", Number.MAX_SAFE_INTEGER);
@@ -3075,7 +3078,7 @@ async function readSkill(
   }
   const given = theOne(
     positionals,
-    `Say which skill: ${command} <path of its SKILL.md>, or ${command} --file <path> for a file of the pack`,
+    `Say which skill: ${lineToRun(`${command} <path of its SKILL.md>`)}, or ${lineToRun(`${command} --file <path>`)} for a file of the pack`,
   );
   const wanted = skillPathIn(given, listing.address);
   if ("error" in wanted) {
@@ -3090,7 +3093,7 @@ async function readSkill(
   // the skill and nobody else. A plugin's pack is its package's, and takes no note here.
   const noting =
     command === "console skill" && !session.json
-      ? noteLineFor(skillFolderOf(wanted.path), again)
+      ? noteLineFor(skillFolderOf(wanted.path))
       : undefined;
   const loaded = await readThrough(
     reads,
@@ -3140,21 +3143,25 @@ const skillFolderOf = (path: string): string => path.replace(/(?:^|\/)SKILL\.md$
  * command, where that took 130. The words are a placeholder, so the line is printed whole only
  * where the folder has a spelling every shell takes.
  */
-function noteLineFor(folder: string, again: readonly string[]): string {
-  const line = commandLine("console skill note", [folder]);
-  const where = commandLine("", again)?.trim() ?? "";
-  return `Skill wrong or lacking, result corrected by a person, or another way better? Say so as behavior, without the run's own material: ${line ?? "console skill note <this skill's folder>"} "<what the run showed>"${where.length === 0 ? "" : ` ${where}`}`;
+function noteLineFor(folder: string): string {
+  const named = commandLine("", [folder]) ?? " <this skill's folder>";
+  return `Skill wrong or lacking, result corrected by a person, or another way better? Say so as behavior, without the run's own material: ${lineToRun(`console skill note${named} "<what the run showed>"`)}`;
 }
 
-const SKILL_NOTE_USAGE =
-  'console skill note <path> "<what a run showed>"  |  console skill note --none "<the job, and the words searched>"  |  console skill note <id> --done "<what changed>"  |  console skill note <id> --drop "<why nothing was>"';
+const skillNoteUsage = (): string =>
+  formsToRun(
+    'console skill note <path> "<what a run showed>"',
+    'console skill note --none "<the job, and the words searched>"',
+    'console skill note <id> --done "<what changed>"',
+    'console skill note <id> --drop "<why nothing was>"',
+  );
 const NOTE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** What a note says, given as a word or, as `-`, on standard input: something, after its edges are trimmed. */
 async function noteWords(io: CliIo, given: string): Promise<string> {
   const words = (given === "-" ? await io.readStdin() : given).trim();
   if (words.length === 0) {
-    throw misuse(`A note says something: ${SKILL_NOTE_USAGE}`);
+    throw misuse(`A note says something: ${skillNoteUsage()}`);
   }
   if (words.length > MAX_PACK_NOTE_LENGTH) {
     throw misuse(
@@ -3181,21 +3188,21 @@ async function skillNote(args: readonly string[], io: CliIo): Promise<number> {
   const none = on(values, "none");
   if (done !== undefined || drop !== undefined) {
     if ((done !== undefined && drop !== undefined) || none) {
-      throw misuse(`Say one of --done and --drop, with the note's id: ${SKILL_NOTE_USAGE}`);
+      throw misuse(`Say one of --done and --drop, with the note's id: ${skillNoteUsage()}`);
     }
     const id = theOne(
       positionals,
-      `Say which note, by its id as console skills --notes lists it: ${SKILL_NOTE_USAGE}`,
+      `Say which note, by its id as ${lineToRun("console skills --notes")} lists it: ${skillNoteUsage()}`,
     );
     if (!NOTE_ID.test(id)) {
       throw misuse(
-        `Not a note's id: ${id}. console skills --notes lists the notes with their ids.`,
+        `Not a note's id: ${id}. ${lineToRun("console skills --notes")} lists the notes with their ids.`,
       );
     }
     const outcome = (done ?? drop ?? "").trim();
     if (outcome.length === 0 || outcome.length > MAX_PACK_NOTE_OUTCOME_LENGTH) {
       throw misuse(
-        `Say what became of the note, in up to ${MAX_PACK_NOTE_OUTCOME_LENGTH} characters: ${SKILL_NOTE_USAGE}`,
+        `Say what became of the note, in up to ${MAX_PACK_NOTE_OUTCOME_LENGTH} characters: ${skillNoteUsage()}`,
       );
     }
     const session = await open(io, values);
@@ -3209,10 +3216,10 @@ async function skillNote(args: readonly string[], io: CliIo): Promise<number> {
   // `console skill note` alone read, before this form, as the load of a skill whose folder is
   // called note: that load is still there, by the path of its file, and the sentence says so.
   const [path, words] = none
-    ? [undefined, theOne(positionals, `Say the job no skill fit: ${SKILL_NOTE_USAGE}`)]
+    ? [undefined, theOne(positionals, `Say the job no skill fit: ${skillNoteUsage()}`)]
     : theTwo(
         positionals,
-        `Say what the note is on, and what it says: ${SKILL_NOTE_USAGE}${positionals.length === 0 ? "  |  a skill in a folder called note is loaded by its file: console skill note/SKILL.md" : ""}`,
+        `Say what the note is on, and what it says: ${skillNoteUsage()}${positionals.length === 0 ? `  |  a skill in a folder called note is loaded by its file: ${lineToRun("console skill note/SKILL.md")}` : ""}`,
       );
   const body = await noteWords(io, words);
   const on_ = path === undefined ? undefined : notePathOf(path);
@@ -3234,16 +3241,7 @@ const skill: Command = async (args, io) => {
   const { values, positionals } = parse(args, SKILL_OPTIONS);
   const session = await open(io, values);
   const { reader, owner } = await packNamed(session);
-  return readSkill(
-    io,
-    session,
-    reader,
-    values,
-    positionals,
-    "console skill",
-    owner,
-    whereGiven(values),
-  );
+  return readSkill(io, session, reader, values, positionals, "console skill", owner);
 };
 
 // ---- The plugins (docs/specs/plugins/rest-and-command.md, "The command") ----
@@ -3318,14 +3316,14 @@ function splitWords(
   return { values, words };
 }
 
-const PLUGIN_USAGE =
-  "console plugin <key> [help [<command>] | <command> [args] | close-notice <notice> | records <collection> | events [--kind <kind>] | skills | skill <path> | enable | disable | settings | secret <name> [--key <key>] | grant <role> | revoke <id>]. console plugins lists the plugins.";
+const pluginUsage = (): string =>
+  `${lineToRun("console plugin <key> [help [<command>] | <command> [args] | close-notice <notice> | records <collection> | events [--kind <kind>] | skills | skill <path> | enable | disable | settings | secret <name> [--key <key>] | grant <role> | revoke <id>]")}. ${lineToRun("console plugins")} lists the plugins.`;
 
 const plugin: Command = async (args, io) => {
   const { values, words } = splitWords(args, PLUGIN_GLOBAL_FLAGS);
   const [key, verb, ...rest] = words;
   if (key === undefined || key.startsWith("-")) {
-    throw misuse(`Say which plugin: ${PLUGIN_USAGE}`);
+    throw misuse(`Say which plugin: ${pluginUsage()}`);
   }
   const session = await open(io, values);
   const client = session.client.plugin(key);
@@ -3339,7 +3337,7 @@ const plugin: Command = async (args, io) => {
     }
     case "help": {
       if (rest.length > 1) {
-        throw misuse(`Say one command: console plugin ${key} help [<command>]`);
+        throw misuse(`Say one command: ${lineToRun(`console plugin ${key} help [<command>]`)}`);
       }
       const name = rest[0];
       const detail = await client.get();
@@ -3349,7 +3347,7 @@ const plugin: Command = async (args, io) => {
           : detail.operations.find((candidate) => candidate.name === name);
       if (name !== undefined && operation === undefined) {
         throw misuse(
-          `Not a command or a query of ${key} you may run: ${name}. console plugin ${key} lists them.`,
+          `Not a command or a query of ${key} you may run: ${name}. ${lineToRun(`console plugin ${key}`)} lists them.`,
         );
       }
       answer(io, session, operation ?? detail.operations, () => formatPluginHelp(detail, name));
@@ -3364,7 +3362,6 @@ const plugin: Command = async (args, io) => {
     case "skills": {
       return readSkills(io, session, client, parse(rest, SKILLS_OPTIONS), {
         command: `console plugin ${key} skills`,
-        again: whereGiven(values),
       });
     }
     case "skill": {
@@ -3376,8 +3373,6 @@ const plugin: Command = async (args, io) => {
         parsed.values,
         parsed.positionals,
         `console plugin ${key} skill`,
-        "project",
-        whereGiven(values),
       );
     }
     case "enable":
@@ -3404,7 +3399,10 @@ const plugin: Command = async (args, io) => {
       return pluginGrant(io, session, client, rest, text(values, "project"));
     case "revoke": {
       const { positionals } = parse(rest, {});
-      const id = theOne(positionals, `Say which grant: console plugin ${key} revoke <grant id>`);
+      const id = theOne(
+        positionals,
+        `Say which grant: ${lineToRun(`console plugin ${key} revoke <grant id>`)}`,
+      );
       const revoked = await client.revoke(id);
       answer(io, session, revoked, () => `Revoked: ${formatPluginGrantLine(revoked)}`);
       return EXIT.ok;
@@ -3428,13 +3426,13 @@ async function pluginCloseNotice(
   const { positionals } = parse(args, {});
   const key = theOne(
     positionals,
-    `Say which notice: console plugin ${client.key} close-notice <notice>`,
+    `Say which notice: ${lineToRun(`console plugin ${client.key} close-notice <notice>`)}`,
   );
   const [detail, me] = await Promise.all([client.get(), session.client.me()]);
   const notices = detail.notices?.filter((one) => one.key === key) ?? [];
   if (notices.length === 0) {
     throw misuse(
-      `Not a notice that ${client.key} has for you now: ${key}. console plugin ${client.key} names them.`,
+      `Not a notice that ${client.key} has for you now: ${key}. ${lineToRun(`console plugin ${client.key}`)} names them.`,
     );
   }
   for (const notice of notices) {
@@ -3581,7 +3579,9 @@ async function pluginEvents(
   client: PluginClient,
   rest: readonly string[],
 ): Promise<number> {
-  const usage = `console plugin ${client.key} events [--kind <kind>] [--limit <n>] [--offset <n>]`;
+  const usage = lineToRun(
+    `console plugin ${client.key} events [--kind <kind>] [--limit <n>] [--offset <n>]`,
+  );
   const { values, positionals } = parse(rest, { kind: { type: "string" }, ...PAGE_OPTIONS });
   if (positionals.length > 0) {
     throw misuse(`Events take no word but their flags: ${usage}`);
@@ -3619,7 +3619,7 @@ async function pluginRecords(
   const [collection, id, ...more] = positionals;
   if (collection === undefined || more.length > 0) {
     throw misuse(
-      `Say which collection: console plugin ${client.key} records <collection> [<id>] [--where <field>=<value>]... [--search "<words>"] [--order <field>[:desc]] [--limit <n>] [--after <cursor>] [--archived] [--versions]`,
+      `Say which collection: ${lineToRun(`console plugin ${client.key} records <collection> [<id>] [--where <field>=<value>]... [--search "<words>"] [--order <field>[:desc]] [--limit <n>] [--after <cursor>] [--archived] [--versions]`)}`,
     );
   }
   if (id !== undefined) {
@@ -3628,7 +3628,7 @@ async function pluginRecords(
     // leave` read the record "leave"). Here the words of a search are one word (ADR-0179).
     if (text(values, "search") !== undefined) {
       throw misuse(
-        `A record is read by its id alone, and ${id} was read as one: --search goes with a collection, its words as one word in quotes: console plugin ${client.key} records ${collection} --search "<words>"`,
+        `A record is read by its id alone, and ${id} was read as one: --search goes with a collection, its words as one word in quotes: ${lineToRun(`console plugin ${client.key} records ${collection} --search "<words>"`)}`,
       );
     }
     if (on(values, "versions")) {
@@ -3642,7 +3642,7 @@ async function pluginRecords(
   }
   if (on(values, "versions")) {
     throw misuse(
-      "--versions goes with a record's id: console plugin <key> records <collection> <id> --versions",
+      `--versions goes with a record's id: ${lineToRun("console plugin <key> records <collection> <id> --versions")}`,
     );
   }
   const where: Record<string, unknown> = {};
@@ -3707,7 +3707,7 @@ function settingValuesOf(
     }
     if (setting.type === "secret") {
       throw misuse(
-        `${key} is a secret: console plugin ${detail.key} secret ${key} asks for it, typed unseen.`,
+        `${key} is a secret: ${lineToRun(`console plugin ${detail.key} secret ${key}`)} asks for it, typed unseen.`,
       );
     }
     if (word.length === 0) {
@@ -3770,7 +3770,7 @@ async function pluginCapabilities(
   const { values, positionals } = parse(rest, { consent: { type: "string", multiple: true } });
   if (positionals.length > 0) {
     throw misuse(
-      `Nothing follows capabilities but --consent: console plugin ${client.key} capabilities [--consent <capability>,...|none]`,
+      `Nothing follows capabilities but --consent: ${lineToRun(`console plugin ${client.key} capabilities [--consent <capability>,...|none]`)}`,
     );
   }
   const detail = await client.get();
@@ -3803,7 +3803,7 @@ async function pluginEnable(
   });
   if (positionals.length > 0) {
     throw misuse(
-      `Nothing follows enable but its flags: console plugin ${client.key} enable [--consent <capability>,...] [--board new|<key>] [--projects all|<key>,...] [--set <key>=<value>]...`,
+      `Nothing follows enable but its flags: ${lineToRun(`console plugin ${client.key} enable [--consent <capability>,...] [--board new|<key>] [--projects all|<key>,...] [--set <key>=<value>]...`)}`,
     );
   }
   const [detail, me] = await Promise.all([client.get(), session.client.me()]);
@@ -3864,7 +3864,7 @@ async function pluginEnable(
       `Enabled ${enabled.key}${enabled.board === null ? "" : `, with the board project ${enabled.board.key}`}; on ${enabled.projects === "all" || enabled.projects === null ? "every project" : enabled.projects.join(", ") || "no project"}.`,
       ...(enabled.needsTimeZone
         ? [
-            "The workspace has no time zone: the plugin's times of day run on UTC until an administrator sets one, with console workspace edit --time-zone <zone>.",
+            `The workspace has no time zone: the plugin's times of day run on UTC until an administrator sets one, with ${lineToRun("console workspace edit --time-zone <zone>")}.`,
           ]
         : []),
       ...(enabled.settings.length === 0
@@ -3891,7 +3891,7 @@ async function pluginSettings(
   const { values, positionals } = parse(rest, { set: { type: "string", multiple: true } });
   if (positionals.length > 0) {
     throw misuse(
-      `Nothing follows settings but --set: console plugin ${client.key} settings [--set <key>=<value>]...`,
+      `Nothing follows settings but --set: ${lineToRun(`console plugin ${client.key} settings [--set <key>=<value>]...`)}`,
     );
   }
   const [detail, me] = await Promise.all([client.get(), session.client.me()]);
@@ -3935,7 +3935,7 @@ async function pluginSecret(
   });
   const name = theOne(
     positionals,
-    `Say which secret: console plugin ${client.key} secret <name> [--key <key>] [--remove]; the value is typed at the prompt, unseen, or piped in.`,
+    `Say which secret: ${lineToRun(`console plugin ${client.key} secret <name> [--key <key>] [--remove]`)}; the value is typed at the prompt, unseen, or piped in.`,
   );
   // A secret kept per key (ADR-0111) is set and removed one key at a time.
   const key = text(values, "key");
@@ -3957,7 +3957,7 @@ async function pluginSecret(
   );
   if (value.length === 0) {
     throw misuse(
-      `Type the value at the prompt, or redirect a file into it: console plugin ${client.key} secret ${name}${key === undefined ? "" : ` --key ${key}`} < file. Never give it on the command line or through echo, which a shell keeps; the console seals it and shows it never.`,
+      `Type the value at the prompt, or redirect a file into it: ${lineToRun(`console plugin ${client.key} secret ${name}${key === undefined ? "" : ` --key ${key}`}`)} < file. Never give it on the command line or through echo, which a shell keeps; the console seals it and shows it never.`,
     );
   }
   await client.setSecret(name, value, key);
@@ -3987,7 +3987,9 @@ async function pluginGrant(
     team: { type: "string" },
     everyone: { type: "boolean" },
   });
-  const usage = `console plugin ${client.key} grant <role> --person <member> | --project <key> | --plugin <key> | --team <key> | --everyone`;
+  const usage = lineToRun(
+    `console plugin ${client.key} grant <role> --person <member> | --project <key> | --plugin <key> | --team <key> | --everyone`,
+  );
   const role = theOne(positionals, `Say which role: ${usage}`);
   const login = text(values, "person");
   const other = text(values, "plugin");
@@ -4046,7 +4048,9 @@ const rules: Command = async (args, io) => {
       base: { type: "string" },
     });
     if (positionals.length > 1) {
-      throw misuse("Say the rules as one argument: console rules write --body <markdown>");
+      throw misuse(
+        `Say the rules as one argument: ${lineToRun("console rules write --body <markdown>")}`,
+      );
     }
     const given = positionals[0] ?? text(values, "body");
     const none = given === "none";
@@ -4247,14 +4251,14 @@ const newTask: Command = async (args, io) => {
     agent: { type: "string" },
     rules: { type: "string" },
   });
-  const title = theOne(positionals, 'Say the title: console task new "<title>"');
+  const title = theOne(positionals, `Say the title: ${lineToRun('console task new "<title>"')}`);
   // Written and taken in one command (--take): work given in chat is both at once, and a
   // session that sends its commands together cannot read the number between two of them,
   // on a board where another agent may have written a task in the meantime.
   const taken = on(values, "take");
   if (!taken && (text(values, "rules") !== undefined || text(values, "agent") !== undefined)) {
     throw misuse(
-      '--rules and --agent go with --take, which takes the task as it is written: console task new "<title>" --take [--rules <mark>] [--agent <name>]',
+      `--rules and --agent go with --take, which takes the task as it is written: ${lineToRun('console task new "<title>" --take [--rules <mark>] [--agent <name>]')}`,
     );
   }
   // Refused before anything is written: a task that is done or dropped is not taken, and
@@ -4305,8 +4309,8 @@ const newTask: Command = async (args, io) => {
     }
     io.stderr(
       run === undefined
-        ? `Task #${made.number} is written and was not taken: it stands on the board as written. Take it with ${lineToRun(`console take ${made.number}`, values)}, and do not write it again. What the take ended on:\n`
-        : `Task #${made.number} is written and taken, run ${run.id}, and what a take prints of it was not read. Do not write it or take it again: ${lineToRun(`console task ${made.number}`, values)} shows the task, ${lineToRun("console rules", values)} the rules. What the reading ended on:\n`,
+        ? `Task #${made.number} is written and was not taken: it stands on the board as written. Take it with ${lineToRun(`console take ${made.number}`)}, and do not write it again. What the take ended on:\n`
+        : `Task #${made.number} is written and taken, run ${run.id}, and what a take prints of it was not read. Do not write it or take it again: ${lineToRun(`console task ${made.number}`)} shows the task, ${lineToRun("console rules")} the rules. What the reading ended on:\n`,
     );
     throw error;
   }
@@ -4323,7 +4327,7 @@ const editTask: Command = async (args, io) => {
   });
   const ref = theOne(
     positionals,
-    "Say which task: console task edit <number|id> --due <day> [--category <key>] ...",
+    `Say which task: ${lineToRun("console task edit <number|id> --due <day> [--category <key>] ...")}`,
   );
   const body = await bodyOf(io, values, text(values, "body"));
   const session = await open(io, values);
@@ -4355,7 +4359,7 @@ const taskArchive: Command = async (args, io) => {
   const goal = text(values, "goal");
   if (positionals.length > 1 || (positionals.length === 0) === (goal === undefined)) {
     throw misuse(
-      "Say which: console task archive <number|id>, or console task archive --goal <id> for every done or dropped task of a goal",
+      `Say which: ${lineToRun("console task archive <number|id>")}, or ${lineToRun("console task archive --goal <id>")} for every done or dropped task of a goal`,
     );
   }
   const session = await open(io, values);
@@ -4379,7 +4383,10 @@ const taskArchive: Command = async (args, io) => {
 /** Brings a task back from the archive. */
 const taskRestore: Command = async (args, io) => {
   const { values, positionals } = parse(args, {});
-  const ref = theOne(positionals, "Say which task: console task restore <number|id>");
+  const ref = theOne(
+    positionals,
+    `Say which task: ${lineToRun("console task restore <number|id>")}`,
+  );
   const session = await open(io, values);
   const project = await session.project();
   const found = await project.task(ref);
@@ -4400,8 +4407,8 @@ const taskVerdict =
     const { values, positionals } = parse(args, { file: { type: "string" } });
     const ask =
       verdict === "pass"
-        ? 'Say which task: console task pass <number|id> ["<markdown>"] [--file <path> | -]'
-        : 'Say which task, and what is wanted: console task back <number|id> "<markdown>" [--file <path> | -]';
+        ? `Say which task: ${lineToRun('console task pass <number|id> ["<markdown>"] [--file <path> | -]')}`
+        : `Say which task, and what is wanted: ${lineToRun('console task back <number|id> "<markdown>" [--file <path> | -]')}`;
     if (positionals.length === 0 || positionals.length > 2) {
       throw misuse(ask);
     }
@@ -4423,7 +4430,7 @@ const taskVerdict =
       session,
       given,
       () =>
-        `${formatVerdict(given, verdict, lineToRun(`console task ${given.task.number} --brief`, values))}${calls}`,
+        `${formatVerdict(given, verdict, lineToRun(`console task ${given.task.number} --brief`))}${calls}`,
     );
     return EXIT.ok;
   };
@@ -4446,10 +4453,10 @@ function formAfterTask(args: readonly string[]): string | undefined {
   if (second !== undefined && formTyped("task", [second]) === second) {
     if (second === "new") {
       // A task is written by its title, and no number goes with it.
-      const line = rest.length === 0 ? undefined : commandLine("console task new", rest);
-      return `A task is written by its title, and the console gives it its number: ${line ?? 'console task new "<title>"'}${page(second)}`;
+      const line = rest.length === 0 ? undefined : typedAgain("console task new", rest);
+      return `A task is written by its title, and the console gives it its number: ${line ?? lineToRun('console task new "<title>"')}${page(second)}`;
     }
-    const line = commandLine(`console task ${second}`, [ref, ...rest]);
+    const line = typedAgain(`console task ${second}`, [ref, ...rest]);
     return `The form goes before the task: ${line ?? `console task ${second} <number|id>, and the rest as it was typed`}${page(second)}`;
   }
   // A flag that changes a task, on the form that reads one.
@@ -4461,7 +4468,7 @@ function formAfterTask(args: readonly string[]): string | undefined {
     );
   };
   if (args.slice(1).some(changes)) {
-    const line = commandLine("console task edit", args);
+    const line = typedAgain("console task edit", args);
     return `console task <number|id> reads a task and changes nothing. To change one, say edit before it: ${line ?? "console task edit <number|id>, and the rest as it was typed"}${page("edit")}`;
   }
   return undefined;
@@ -4491,7 +4498,10 @@ const task: Command = async (args, io) => {
     throw misuse(misplaced);
   }
   const { values, positionals } = parse(args, { brief: { type: "boolean" } });
-  const ref = theOne(positionals, "Say which task: console task <number|id> [--brief]");
+  const ref = theOne(
+    positionals,
+    `Say which task: ${lineToRun("console task <number|id> [--brief]")}`,
+  );
   const session = await open(io, values);
   const project = await session.project();
   const found = await project.task(ref);
@@ -4510,7 +4520,7 @@ const task: Command = async (args, io) => {
       run: runs.items[0],
       comments: comments.items,
       page,
-      whole: lineToRun(`console task ${found.number}`, values),
+      whole: lineToRun(`console task ${found.number}`),
     });
     io.stdout(`${brief}\n`);
     return EXIT.ok;
@@ -4540,8 +4550,12 @@ const task: Command = async (args, io) => {
   return EXIT.ok;
 };
 
-const NOTIFICATIONS_USAGE =
-  "console notifications [--unread] [--limit <n>] [--offset <n>]  |  notifications --read <id> [<id>...]  |  notifications --read-all";
+const notificationsUsage = (): string =>
+  formsToRun(
+    "console notifications [--unread] [--limit <n>] [--offset <n>]",
+    "console notifications --read <id> [<id>...]",
+    "console notifications --read-all",
+  );
 
 // What the board told the member (ADR-0157), the newest first, and which of it they have read:
 // their own, a person's as an agent account's, across the projects, so that no project is named.
@@ -4560,17 +4574,17 @@ const notifications: Command = async (args, io) => {
   if (some || all) {
     if (unread || limit !== undefined || offset !== undefined) {
       throw misuse(
-        `--unread, --limit and --offset are a listing's, and go with neither --read nor --read-all: ${NOTIFICATIONS_USAGE}`,
+        `--unread, --limit and --offset are a listing's, and go with neither --read nor --read-all: ${notificationsUsage()}`,
       );
     }
     if (some === all || (all && positionals.length > 0)) {
       throw misuse(
-        `Say one: --read <id> [<id>...] for the notifications named, or --read-all alone for every one: ${NOTIFICATIONS_USAGE}`,
+        `Say one: --read <id> [<id>...] for the notifications named, or --read-all alone for every one: ${notificationsUsage()}`,
       );
     }
     if (some && positionals.length === 0) {
       throw misuse(
-        "Say which, by the ids the listing prints: console notifications --read <id> [<id>...]; or --read-all for every one",
+        `Say which, by the ids the listing prints: ${lineToRun("console notifications --read <id> [<id>...]")}; or --read-all for every one`,
       );
     }
     const session = await open(io, values);
@@ -4582,7 +4596,7 @@ const notifications: Command = async (args, io) => {
   }
   if (positionals.length > 0) {
     throw misuse(
-      `A listing takes no word but its flags, and an id goes with --read: ${NOTIFICATIONS_USAGE}`,
+      `A listing takes no word but its flags, and an id goes with --read: ${notificationsUsage()}`,
     );
   }
   const asked = { unread, limit: limit ?? NOTIFICATIONS_PAGE, offset: offset ?? 0 };
@@ -4592,8 +4606,11 @@ const notifications: Command = async (args, io) => {
   return EXIT.ok;
 };
 
-const NOTIFY_USAGE =
-  "console notify [--on <kind>]... [--off <kind>]... [--project-off <key>]... [--project-on <key>]... [--own-agents on|off]  |  notify --reset";
+const notifyUsage = (): string =>
+  formsToRun(
+    "console notify [--on <kind>]... [--off <kind>]... [--project-off <key>]... [--project-on <key>]... [--own-agents on|off]",
+    "console notify --reset",
+  );
 
 // What the member is told of (ADR-0157): each kind on or off, the projects they are told
 // nothing of, and whether what an agent of their own did as them counts; read, or changed in
@@ -4622,7 +4639,7 @@ const notify: Command = async (args, io) => {
     turnedOn.find((kind) => turnedOff.includes(kind)) ??
     projectsOn.find((key) => projectsOff.includes(key));
   if (twice !== undefined) {
-    throw misuse(`${twice} is said both on and off: say one. ${NOTIFY_USAGE}`);
+    throw misuse(`${twice} is said both on and off: say one. ${notifyUsage()}`);
   }
   const own = text(values, "own-agents");
   const ownAgents =
@@ -4635,7 +4652,7 @@ const notify: Command = async (args, io) => {
   const changes = kinds.length > 0 || projects || ownAgents !== undefined;
   if (on(values, "reset") && changes) {
     throw misuse(
-      `--reset stands alone: it puts everything back to what a member who chose nothing is told of. ${NOTIFY_USAGE}`,
+      `--reset stands alone: it puts everything back to what a member who chose nothing is told of. ${notifyUsage()}`,
     );
   }
   const session = await open(io, values);
@@ -4681,7 +4698,7 @@ const following =
     const { values, positionals } = parse(args, {});
     const ref = theOne(
       positionals,
-      `Say which task: console task ${turned ? "follow" : "mute"} <number|id>`,
+      `Say which task: ${lineToRun(`console task ${turned ? "follow" : "mute"} <number|id>`)}`,
     );
     const session = await open(io, values);
     const project = await session.project();
@@ -4765,8 +4782,7 @@ const comment: Command = async (args, io) => {
     file: { type: "string" },
     attach: { type: "string", multiple: true },
   });
-  const ask =
-    'Say which task, and what: console comment <number|id> "<markdown>" [--file <path> | -] [--attach <path>]...';
+  const ask = `Say which task, and what: ${lineToRun('console comment <number|id> "<markdown>" [--file <path> | -] [--attach <path>]...')}`;
   if (positionals.length === 0 || positionals.length > 2) {
     throw misuse(ask);
   }
@@ -4847,7 +4863,7 @@ const file: Command = async (args, io) => {
   });
   const id = theOne(
     positionals,
-    "Say which file: console file <id> [--decision <id>] [--preview <size>] [--out <path>]",
+    `Say which file: ${lineToRun("console file <id> [--decision <id>] [--preview <size>] [--out <path>]")}`,
   );
   const decisionId = text(values, "decision");
   const asked = text(values, "preview");
@@ -4927,13 +4943,8 @@ interface Taking {
  * skillcdn command's own rule, from its entry point for the line alone, so that a take loads
  * nothing of the library that reads a pack (ADR-0186).
  */
-function skillStep(values: Values): string {
-  const given = whereGiven(values);
-  const where = commandLine("", given);
-  if (where === undefined) {
-    return `First, the job's skill: console skill <path> for the one the task names; else console skills --kinds says whether the pack has skills for a job of this kind, and how one is found; each asked with ${flagNamesOf(given)} as this take was, quoted for your shell. Of another kind, or where none fits, go on.`;
-  }
-  return `First, the job's skill: console skill <path>${where} for the one the task names; else console skills --kinds${where} says whether the pack has skills for a job of this kind, and how one is found. Of another kind, or where none fits, go on.`;
+function skillStep(): string {
+  return `First, the job's skill: ${lineToRun("console skill <path>")} for the one the task names; else ${lineToRun("console skills --kinds")} says whether the pack has skills for a job of this kind, and how one is found. Of another kind, or where none fits, go on.`;
 }
 
 /** Begins a run on a task, as the agent `--agent` names where it is said: the take itself. */
@@ -5004,7 +5015,7 @@ async function taking(
     held === undefined ? [] : [held === mark ? formatRulesLeftOut(mark) : formatRulesChanged(held)];
   const ruled = held === mark ? [] : [formatRules(rules, language), ""];
   const page = await taskPage(session, taken.number);
-  const first = skillStep(values);
+  const first = skillStep();
   return {
     value: {
       run,
@@ -5016,7 +5027,7 @@ async function taking(
       [
         went === "began"
           ? `Run ${run.id} began on #${found.number} ${found.title}, as "${run.agent}" for ${calledOf(run.person)}. The task is in progress and theirs.${tookOver}${elsewhere}`
-          : `Run ${run.id} on #${found.number} ${found.title} goes on: it was open, begun through this sign-in at ${moment(run.startedAt)} as "${run.agent}" for ${calledOf(run.person)}, and no run began.${run.waitingFor === null ? "" : ` It waits for decision ${run.waitingFor}: console decision ${run.waitingFor} reads it.`}${elsewhere}`,
+          : `Run ${run.id} on #${found.number} ${found.title} goes on: it was open, begun through this sign-in at ${moment(run.startedAt)} as "${run.agent}" for ${calledOf(run.person)}, and no run began.${run.waitingFor === null ? "" : ` It waits for decision ${run.waitingFor}: ${lineToRun(`console decision ${run.waitingFor}`)} reads it.`}${elsewhere}`,
         // The ids on a line of their own, each named: a run's and a task's begin alike, and a
         // task has a number for people as well.
         `run id: ${run.id}  task id: ${found.id}  (task #${found.number})`,
@@ -5026,11 +5037,11 @@ async function taking(
         "",
         ...ruled,
         first,
-        'Say how it goes: console report "<what you found or did>". Hand in what you make: console hand-in <https url | file path>.',
+        `Say how it goes: ${lineToRun('console report "<what you found or did>"')}. Hand in what you make: ${lineToRun("console hand-in <https url | file path>")}.`,
         // The finish is said as what it is for and never as how a session closes (ADR-0246):
         // read as "End with", it ended the run of a session that had done one round of what a
         // person asked, and put the task up for review while they went on shaping the work.
-        'Ask when a person must decide: console ask "<question>" --option "..." --option "...". A word for the task\'s people that is not a report: console comment <number> "<markdown>". At the end the task describes: console finish --summary "<what was done, what is left>". Work a person shapes as it goes ends on their word, not when a request is done.',
+        `Ask when a person must decide: ${lineToRun('console ask "<question>" --option "..." --option "..."')}. A word for the task's people that is not a report: ${lineToRun('console comment <number> "<markdown>"')}. At the end the task describes: ${lineToRun('console finish --summary "<what was done, what is left>"')}. Work a person shapes as it goes ends on their word, not when a request is done.`,
       ].join("\n"),
   };
 }
@@ -5069,15 +5080,15 @@ async function openRunGoesOn(
   }
   const yours = others.filter((item) => item.person.id === me.person?.id);
   const over =
-    commandLine("console take", [...args, "--over"]) ??
-    lineToRun(`console take ${found.number} --over`, values);
+    typedAgain("console take", [...args, "--over"]) ??
+    lineToRun(`console take ${found.number} --over`);
   throw failed(
     [
       `run.open: a run this sign-in did not begin is open on #${found.number}, and a take would end it:`,
       ...others.map((item) => `  ${formatRunLine(item)}, begun ${moment(item.startedAt)}`),
       ...yours.map(
         (item) =>
-          `It is yours, begun through another of your agents or before a new sign-in: go on with it by its id, --run ${item.id} on each command on it; console run ${item.id} reads it.`,
+          `It is yours, begun through another of your agents or before a new sign-in: go on with it by its id, --run ${item.id} on each command on it; ${lineToRun(`console run ${item.id}`)} reads it.`,
       ),
       ...(yours.length < others.length
         ? ["Another member's agent may still be at it, which the board cannot tell."]
@@ -5093,7 +5104,10 @@ const take: Command = async (args, io) => {
     rules: { type: "string" },
     over: { type: "boolean" },
   });
-  const ref = theOne(positionals, "Say which task: console take <number|id> [--rules <mark>]");
+  const ref = theOne(
+    positionals,
+    `Say which task: ${lineToRun("console take <number|id> [--rules <mark>]")}`,
+  );
   const session = await open(io, values);
   const project = await session.project();
   const found = await project.task(ref);
@@ -5119,12 +5133,12 @@ const report: Command = async (args, io) => {
     run: { type: "string" },
   });
   if (positionals.length > 1) {
-    throw misuse('Say the report as one argument: console report "<markdown>"');
+    throw misuse(`Say the report as one argument: ${lineToRun('console report "<markdown>"')}`);
   }
   const body = await bodyOf(io, values, positionals[0]);
   if (body === undefined) {
     throw misuse(
-      'Say what to report: console report "<markdown>", or --file <path>, or - to read standard input.',
+      `Say what to report: ${lineToRun('console report "<markdown>"')}, or --file <path>, or - to read standard input.`,
     );
   }
   const session = await open(io, values);
@@ -5170,7 +5184,7 @@ const handIn: Command = async (args, io) => {
   });
   const what = theOne(
     positionals,
-    "Say what to hand in: console hand-in <https url | file path> [--label <words>]",
+    `Say what to hand in: ${lineToRun("console hand-in <https url | file path> [--label <words>]")}`,
   );
   const label = text(values, "label");
   const session = await open(io, values);
@@ -5236,7 +5250,7 @@ const ask: Command = async (args, io) => {
   }
   const question = theOne(
     positionals,
-    'Say the question: console ask "<question>" --option "<label>" --option "<label>"',
+    `Say the question: ${lineToRun('console ask "<question>" --option "<label>" --option "<label>"')}`,
   );
   const tos = texts(values, "to");
   if (tos.includes("none")) {
@@ -5328,7 +5342,7 @@ const ask: Command = async (args, io) => {
     }
     return EXIT.waiting;
   }
-  return settle(io, session, project, raised, seconds, values, true, wakes);
+  return settle(io, session, project, raised, seconds, true, wakes);
 };
 
 /**
@@ -5345,7 +5359,7 @@ const answering: Command = async (args, io) => {
   });
   const id = theOne(
     positionals,
-    'Say which decision: console answer <id> --option <n>|--own "<answer>" [--note <markdown>|--file <path>]',
+    `Say which decision: ${lineToRun('console answer <id> --option <n>|--own "<answer>" [--note <markdown>|--file <path>]')}`,
   );
   const option = text(values, "option");
   const own = text(values, "own");
@@ -5474,7 +5488,7 @@ const decision: Command = async (args, io) => {
   });
   const id = theOne(
     positionals,
-    "Say which decision: console decision <id> [--wait <seconds>] [--outcome <markdown>|--file <path>] [--to <member|me>]...",
+    `Say which decision: ${lineToRun("console decision <id> [--wait <seconds>] [--outcome <markdown>|--file <path>] [--to <member|me>]...")}`,
   );
   const seconds = secondsOf(text(values, "wait"), 0);
   const tos = texts(values, "to");
@@ -5528,7 +5542,7 @@ const decision: Command = async (args, io) => {
     signedInAsItself(session) && found.raisedBy.login === session.account
       ? `Decision ${found.id} still waits for a person. The answer wakes you: go on with other work meanwhile${found.run === null ? "." : `, and with its run when it comes (--run ${found.run.id}). The run stays open while the decision waits.`}`
       : undefined;
-  return settle(io, session, waiter, found, seconds, values, false, wakes);
+  return settle(io, session, waiter, found, seconds, false, wakes);
 };
 
 const docs: Command = async (args, io) => {
@@ -5542,11 +5556,11 @@ const docs: Command = async (args, io) => {
   const search = searchTyped(parsed);
   if (search === undefined && positionals.length > 1) {
     throw misuse(
-      'Say one folder, or the words of a search after --search: console docs [<folder>] [--archived], or console docs --search "<words>"',
+      `Say one folder, or the words of a search after --search: ${lineToRun("console docs [<folder>] [--archived]")}, or ${lineToRun('console docs --search "<words>"')}`,
     );
   }
   if (search === "") {
-    throw misuse('Say what to search for: console docs --search "<words>"');
+    throw misuse(`Say what to search for: ${lineToRun('console docs --search "<words>"')}`);
   }
   const session = await open(io, values);
   const project = await session.project();
@@ -5593,7 +5607,10 @@ const doc: Command = async (args, io) => {
     return form(args.slice(1), io);
   }
   const { values, positionals } = parse(args, DOC_READ_FLAGS);
-  const path = theOne(positionals, "Say which page: console doc <path> [--version <n>|--versions]");
+  const path = theOne(
+    positionals,
+    `Say which page: ${lineToRun("console doc <path> [--version <n>|--versions]")}`,
+  );
   const session = await open(io, values);
   const project = await session.project();
   if (on(values, "versions")) {
@@ -5627,7 +5644,7 @@ const write: Command = async (args, io) => {
   });
   const path = theOne(
     positionals,
-    'Say which page: console doc write <path> --title "<title>" --body <markdown>|--file <path>',
+    `Say which page: ${lineToRun('console doc write <path> --title "<title>" --body <markdown>|--file <path>')}`,
   );
   const body = await bodyOf(io, values, text(values, "body"));
   if (body === undefined) {
@@ -5672,7 +5689,9 @@ const attach: Command = async (args, io) => {
   const { values, positionals } = parse(args, { label: { type: "string" } });
   const [path, file] = positionals;
   if (path === undefined || file === undefined || positionals.length > 2) {
-    throw misuse("Say the page and the file: console doc attach <path> <file> [--label <words>]");
+    throw misuse(
+      `Say the page and the file: ${lineToRun("console doc attach <path> <file> [--label <words>]")}`,
+    );
   }
   const label = text(values, "label");
   const session = await open(io, values);
@@ -5703,7 +5722,7 @@ const attach: Command = async (args, io) => {
 
 const archive: Command = async (args, io) => {
   const { values, positionals } = parse(args, {});
-  const path = theOne(positionals, "Say which page: console doc archive <path>");
+  const path = theOne(positionals, `Say which page: ${lineToRun("console doc archive <path>")}`);
   const session = await open(io, values);
   const project = await session.project();
   const put = await project.archiveDocument(path);
@@ -5719,7 +5738,7 @@ const archive: Command = async (args, io) => {
 
 const restore: Command = async (args, io) => {
   const { values, positionals } = parse(args, {});
-  const path = theOne(positionals, "Say which page: console doc restore <path>");
+  const path = theOne(positionals, `Say which page: ${lineToRun("console doc restore <path>")}`);
   const session = await open(io, values);
   const project = await session.project();
   const back = await project.restoreDocument(path);
@@ -5741,7 +5760,7 @@ const goals: Command = async (args, io) => {
   const state = goalStateOf(text(values, "state"));
   const category = text(values, "category");
   // Every bare word is of the search where --search was typed, and no word goes without it.
-  const search = listingSearch(parsed, "console goals");
+  const search = listingSearch(parsed, "goals");
   const page = pageOf(values);
   const session = await open(io, values);
   const project = await session.project();
@@ -5754,7 +5773,7 @@ const goals: Command = async (args, io) => {
   answer(io, session, found, () =>
     found.items.length === 0
       ? state === undefined && category === undefined && search === undefined
-        ? "No goals. An owner sets one: console goal new <title> --due <day>"
+        ? `No goals. An owner sets one: ${lineToRun("console goal new <title> --due <day>")}`
         : "No goal matches."
       : found.items.map(formatGoalLine).join("\n") +
         formatMore(found.more, page.limit, page.offset),
@@ -5778,7 +5797,10 @@ function categoryOf(value: string | undefined, clearable = false): string | null
 
 const newGoal: Command = async (args, io) => {
   const { values, positionals } = parse(args, GOAL_FIELDS);
-  const title = theOne(positionals, 'Say the title: console goal new "<title>" [--due <day>]');
+  const title = theOne(
+    positionals,
+    `Say the title: ${lineToRun('console goal new "<title>" [--due <day>]')}`,
+  );
   const state = goalStateOf(text(values, "state"));
   const category = categoryOf(text(values, "category"));
   const startsOn = dayOf(io, text(values, "starts"));
@@ -5800,7 +5822,10 @@ const newGoal: Command = async (args, io) => {
 
 const editGoal: Command = async (args, io) => {
   const { values, positionals } = parse(args, { ...GOAL_FIELDS, title: { type: "string" } });
-  const id = theOne(positionals, "Say which goal: console goal edit <id> --state <state> ...");
+  const id = theOne(
+    positionals,
+    `Say which goal: ${lineToRun("console goal edit <id> --state <state> ...")}`,
+  );
   const title = text(values, "title");
   const state = goalStateOf(text(values, "state"));
   const category = categoryOf(text(values, "category"), true);
@@ -5836,7 +5861,7 @@ const goal: Command = async (args, io) => {
     return editGoal(args.slice(1), io);
   }
   const { values, positionals } = parse(args, {});
-  const id = theOne(positionals, "Say which goal: console goal <id>");
+  const id = theOne(positionals, `Say which goal: ${lineToRun("console goal <id>")}`);
   const session = await open(io, values);
   const project = await session.project();
   const found = await project.goal(id);
@@ -5894,7 +5919,7 @@ const decisions: Command = async (args, io) => {
  * How the line of a run's end goes on, of the verdict its task waits for (ADR-0215): nothing
  * but the full stop where the task is not up for review.
  */
-function verdictWaited(task: RestTask, run: RestRun, values: Values): string {
+function verdictWaited(task: RestTask, run: RestRun): string {
   if (task.state !== "in_review") {
     return ".";
   }
@@ -5904,7 +5929,7 @@ function verdictWaited(task: RestTask, run: RestRun, values: Values): string {
   }
   // Whether a member passes work they did is a team's own, said in its rules (ADR-0227):
   // the console asks nobody, and says where the answer is and what is done without one.
-  const name = lineToRun(`console task edit ${task.number} --reviewer <member>`, values);
+  const name = lineToRun(`console task edit ${task.number} --reviewer <member>`);
   return `. Nobody is asked for its verdict, since you judge it and did the work. Whether you pass it is your project's rules' to say; where they say nothing, name a reviewer, one they name or else your manager: ${name}`;
 }
 
@@ -5926,18 +5951,17 @@ async function sayEnded(
   project: ProjectClient,
   run: RestRun,
   status: "finished" | "failed" | "abandoned",
-  values: Values,
 ): Promise<void> {
   let words = "";
   if (!session.json) {
     try {
       const task = await project.task(run.taskId);
-      words = `Run ${run.id} ${status}; task #${task.number} is ${task.state} now${verdictWaited(task, run, values)}`;
+      words = `Run ${run.id} ${status}; task #${task.number} is ${task.state} now${verdictWaited(task, run)}`;
     } catch (error) {
       // Said before the console's own words for what failed, which follow as on any command:
       // the run is over whatever became of the reading, and is not to be ended again.
       io.stderr(
-        `Run ${run.id} ${status}, and where that left task #${run.taskNumber} was not read. The run is over: do not end it again. ${lineToRun(`console task ${run.taskNumber}`, values)} shows the task. What the reading ended on:\n`,
+        `Run ${run.id} ${status}, and where that left task #${run.taskNumber} was not read. The run is over: do not end it again. ${lineToRun(`console task ${run.taskNumber}`)} shows the task. What the reading ended on:\n`,
       );
       throw error;
     }
@@ -5961,7 +5985,7 @@ const ending =
       status,
       ...(summary === undefined ? {} : { summary }),
     });
-    await sayEnded(io, session, project, run, status, values);
+    await sayEnded(io, session, project, run, status);
     return EXIT.ok;
   };
 
@@ -5972,7 +5996,7 @@ const abandon: Command = async (args, io) => {
     run: { type: "string" },
   });
   if (positionals.length > 1) {
-    throw misuse("Say which run: console abandon [<run id>]");
+    throw misuse(`Say which run: ${lineToRun("console abandon [<run id>]")}`);
   }
   const summary = await bodyOf(io, values, text(values, "summary"));
   const session = await open(io, values);
@@ -5982,7 +6006,7 @@ const abandon: Command = async (args, io) => {
     status: "abandoned",
     ...(summary === undefined ? {} : { summary }),
   });
-  await sayEnded(io, session, project, run, "abandoned", values);
+  await sayEnded(io, session, project, run, "abandoned");
   return EXIT.ok;
 };
 
@@ -6021,14 +6045,14 @@ const runs: Command = async (args, io) => {
   return EXIT.ok;
 };
 
-const RUN_USAGE =
-  "Say which run: console run <id>, or console run --task <number|id> for the latest run on a task";
+const runUsage = (): string =>
+  `Say which run: ${lineToRun("console run <id>")}, or ${lineToRun("console run --task <number|id>")} for the latest run on a task`;
 
 const run: Command = async (args, io) => {
   const { values, positionals } = parse(args, { task: { type: "string" } });
   const ofTask = text(values, "task");
   if (positionals.length > 1 || (positionals.length === 0) === (ofTask === undefined)) {
-    throw misuse(RUN_USAGE);
+    throw misuse(runUsage());
   }
   const session = await open(io, values);
   const project = await session.project();
@@ -6073,7 +6097,9 @@ const serve: Command = async (args, io) => {
     records: { type: "string" },
   });
   if (positionals.length > 1) {
-    throw misuse("Say at most one directory: console serve [<dir>] [--port <n>] [--records <dir>]");
+    throw misuse(
+      `Say at most one directory: ${lineToRun("console serve [<dir>] [--port <n>] [--records <dir>]")}`,
+    );
   }
   const [dir] = positionals;
   const port = portOf(text(values, "port"));
@@ -6085,7 +6111,9 @@ const serve: Command = async (args, io) => {
   const me = await session.client.me();
   const person = me.person;
   if (person === null) {
-    throw failed("The console does not know this token. Sign in again: console login");
+    throw failed(
+      `The console does not know this token. Sign in again: ${lineToRun("console login")}`,
+    );
   }
   let web: WebRoot | undefined;
   if (dir !== undefined) {
@@ -6094,7 +6122,7 @@ const serve: Command = async (args, io) => {
     } catch (error) {
       if (error instanceof WebRootError) {
         throw failed(
-          `Not a build to serve: ${error.message}. Build your console first, and name the directory that holds its index.html: console serve <dir>`,
+          `Not a build to serve: ${error.message}. Build your console first, and name the directory that holds its index.html: ${lineToRun("console serve <dir>")}`,
         );
       }
       throw error;
@@ -6108,7 +6136,7 @@ const serve: Command = async (args, io) => {
     } catch (error) {
       if (error instanceof RecordsRootError) {
         throw failed(
-          `No records to serve: ${error.message}. Name the records/ of a desk: console serve <dir> --records <desk>/records`,
+          `No records to serve: ${error.message}. Name the records/ of a desk: ${lineToRun("console serve <dir> --records <desk>/records")}`,
         );
       }
       throw error;
@@ -6283,7 +6311,7 @@ async function runnerBrowser(args: readonly string[], io: CliIo): Promise<number
   const { values, positionals } = parse(args, { window: { type: "boolean" } });
   if (positionals.length > 0) {
     throw misuse(
-      "console runner browser takes no word, and --window alone: the agent's product starts it, in the agent's desk.",
+      `console runner browser takes no word, and --window alone: the agent's product starts it, in the agent's desk.`,
     );
   }
   const host = io.runner;
@@ -6412,7 +6440,7 @@ const runner: Command = async (args, io) => {
   const { values, positionals } = parse(args, {});
   if (positionals.length > 0) {
     throw misuse(
-      "console runner takes nothing: it is started in the agent's desk. Its one form is console runner browser, which the agent's product starts.",
+      `console runner takes nothing: it is started in the agent's desk. Its one form is console runner browser, which the agent's product starts.`,
     );
   }
   const host = io.runner;
@@ -6423,11 +6451,13 @@ const runner: Command = async (args, io) => {
   const session = await open(patiently(io), values);
   const me = await session.client.me();
   if (me.person === null) {
-    throw failed("The console does not know this sign-in. Sign in again: console login --self");
+    throw failed(
+      `The console does not know this sign-in. Sign in again: ${lineToRun("console login --self")}`,
+    );
   }
   if (me.person.kind !== "agent" || me.session?.kind !== "command") {
     throw failed(
-      "A runner is an agent account's own, on the command signed in as the account itself: console login --self, approved in a browser signed in as the account.",
+      `A runner is an agent account's own, on the command signed in as the account itself: ${lineToRun("console login --self")}, approved in a browser signed in as the account.`,
     );
   }
   const modules = ownRunnerModules({ user: host.user });
@@ -6841,7 +6871,7 @@ const runner: Command = async (args, io) => {
     );
   } else if (readAtFirst.last === undefined) {
     throw failed(
-      `${readAtFirst.problem}. Nothing was started: ${newerWords(io)}put them right with console agent settings, or on the account's page.`,
+      `${readAtFirst.problem}. Nothing was started: ${newerWords(io)}put them right with ${lineToRun("console agent settings")}, or on the account's page.`,
     );
   } else {
     first = readAtFirst.last;
@@ -6911,7 +6941,7 @@ const runner: Command = async (args, io) => {
     // The service that keeps a runner starts it again whenever it ends; one started by hand is
     // started again by hand.
     io.stdout(
-      "The command was updated: the runner ended, and the service that keeps it starts it again with the new one. Started by hand: console runner\n",
+      `The command was updated: the runner ended, and the service that keeps it starts it again with the new one. Started by hand: ${lineToRun("console runner")}\n`,
     );
   }
   return EXIT.ok;
@@ -6986,8 +7016,8 @@ const agents: Command = async (args, io) => {
   return EXIT.ok;
 };
 
-const AGENT_USAGE =
-  "Say which agent account, or what to do: console agent <handle|me>, or console agent new|tell|interrupt|stop|restart|reset|wake|set|settings|signals|record|messages|secrets|secret|invite|setup ...";
+const agentUsage = (): string =>
+  `Say which agent account, or what to do: ${lineToRun("console agent <handle|me>")}, or ${lineToRun("console agent new|tell|interrupt|stop|restart|reset|wake|set|settings|signals|record|messages|secrets|secret|invite|setup ...")}`;
 
 // An administrator makes an agent account with flags, where the pages make one from a form
 // (ADR-0084): the member's row at once, its login let in. What is left out is proposed: the
@@ -7003,7 +7033,7 @@ const agentNew = async (args: readonly string[], io: CliIo): Promise<number> => 
     seed: { type: "string" },
     convert: { type: "boolean" },
   });
-  const handle = handleOf(theOne(positionals, AGENT_USAGE));
+  const handle = handleOf(theOne(positionals, agentUsage()));
   const session = await open(io, values);
   // The account it signs in with: said, or what the workspace's identity service makes of the
   // two handles and the domain (ADR-0089).
@@ -7013,8 +7043,10 @@ const agentNew = async (args: readonly string[], io: CliIo): Promise<number> => 
   const derived = asked === undefined ? undefined : agentLoginOf(asked.workspace, handle);
   const login = text(values, "login") ?? derived?.login;
   if (login === undefined) {
+    // The line as it was typed, with all it says of the account.
+    const typed = typedAgain("console agent new", args);
     throw misuse(
-      `Say the account it will sign in with: console agent new ${handle} --login <login>`,
+      `Say the account it will sign in with: ${typed === undefined ? lineToRun(`console agent new ${handle} --login <login>`) : `${typed} --login <login>`}`,
     );
   }
   const chosen = text(values, "host");
@@ -7052,8 +7084,8 @@ const agentNew = async (args: readonly string[], io: CliIo): Promise<number> => 
         : `${made.person.login} is an agent account from now on, with everything it did.`,
       // What setting it up takes: the console left it as its first message to the account,
       // made in no project (ADR-0181).
-      `What setting it up takes waits on its record as the console's first message to it, which its runner hands it when it first starts. It is made in no project, and a private one lists it as any member: ${lineToRun(`console member add ${made.person.login} --project <key>`, whereOf(values))}`,
-      `Next, a machine: ${lineToRun(`console agent invite ${handle}`, whereOf(values))} makes the invitation that leads one to it.`,
+      `What setting it up takes waits on its record as the console's first message to it, which its runner hands it when it first starts. It is made in no project, and a private one lists it as any member: ${lineToRun(`console member add ${made.person.login} --project <key>`)}`,
+      `Next, a machine: ${lineToRun(`console agent invite ${handle}`)} makes the invitation that leads one to it.`,
     ].join("\n"),
   );
   return EXIT.ok;
@@ -7120,8 +7152,8 @@ const clipboardWords = (error: unknown): unknown =>
   error instanceof ClipboardError ? failed(error.message) : error;
 
 /** What ends the listing of the offers that wait: the two things the account does with one. */
-const OFFERED_NEXT =
-  "Take one into your store: console secret --accept <offer id> [--as <name>] [--replace]  |  leave one: console secret --decline <offer id>";
+const offeredNext = (): string =>
+  `Take one into your store: ${lineToRun("console secret --accept <offer id> [--as <name>] [--replace]")}  |  leave one: ${lineToRun("console secret --decline <offer id>")}`;
 
 // An agent account's own secret store (ADR-0087): the names it keeps, for the account itself,
 // signed in as itself; and, with --offered, what members offered it that waits (ADR-0169).
@@ -7133,23 +7165,32 @@ const secrets: Command = async (args, io) => {
     answer(io, session, offered, () =>
       offered.items.length === 0
         ? "No offered secret waits for you."
-        : [...offered.items.map((item) => formatSecretOffer(item)), OFFERED_NEXT].join("\n"),
+        : [...offered.items.map((item) => formatSecretOffer(item)), offeredNext()].join("\n"),
     );
     return EXIT.ok;
   }
   const found = await session.client.secrets();
   answer(io, session, found, () =>
     found.items.length === 0
-      ? "No secret is kept yet: console secret <name> --set keeps one."
+      ? `No secret is kept yet: ${lineToRun("console secret <name> --set")} keeps one.`
       : found.items.map((item) => formatSecretLine(item)).join("\n"),
   );
   return EXIT.ok;
 };
 
-const SECRET_USAGE =
-  "Say which secret: console secret <name>  |  secret <name> --set [--file <path>|--from-clipboard] [--expires <day|none>]  |  secret <name> --copy [--code]  |  secret <name> --host <host|none>  |  secret <name> --remove";
-const OFFER_USAGE =
-  "Say which offer, by its id as console secrets --offered lists it: console secret --accept <offer id> [--as <name>] [--replace]  |  secret --decline <offer id>";
+const secretUsage = (): string =>
+  `Say which secret: ${formsToRun(
+    "console secret <name>",
+    "console secret <name> --set [--file <path>|--from-clipboard] [--expires <day|none>]",
+    "console secret <name> --copy [--code]",
+    "console secret <name> --host <host|none>",
+    "console secret <name> --remove",
+  )}`;
+const offerUsage = (): string =>
+  `Say which offer, by its id as ${lineToRun("console secrets --offered")} lists it: ${formsToRun(
+    "console secret --accept <offer id> [--as <name>] [--replace]",
+    "console secret --decline <offer id>",
+  )}`;
 
 /**
  * An offer the account takes into its store or leaves (ADR-0169): named by its id, since the
@@ -7166,7 +7207,7 @@ async function offeredSecret(io: CliIo, values: Values, positionals: readonly st
       "--as and --replace go with --accept: an offer that is left is kept under no name.",
     );
   }
-  const id = theOne(positionals, OFFER_USAGE);
+  const id = theOne(positionals, offerUsage());
   const session = await open(io, values);
   if (!taking) {
     await session.client.leaveSecretOffer(id);
@@ -7214,7 +7255,7 @@ const secret: Command = async (args, io) => {
     return offeredSecret(io, values, positionals);
   }
   if (text(values, "as") !== undefined || on(values, "replace")) {
-    throw misuse(`--as and --replace go with --accept. ${OFFER_USAGE}`);
+    throw misuse(`--as and --replace go with --accept. ${offerUsage()}`);
   }
   const named = text(values, "host");
   const acts = [on(values, "set"), on(values, "remove"), on(values, "copy"), named !== undefined];
@@ -7223,12 +7264,12 @@ const secret: Command = async (args, io) => {
   }
   if (on(values, "from-clipboard") && (!on(values, "set") || text(values, "file") !== undefined)) {
     throw misuse(
-      "--from-clipboard goes with --set, in the place of --file: console secret <name> --set --from-clipboard",
+      `--from-clipboard goes with --set, in the place of --file: ${lineToRun("console secret <name> --set --from-clipboard")}`,
     );
   }
   if (on(values, "code") && !on(values, "copy")) {
     throw misuse(
-      "--code goes with --copy: console secret <name> --copy --code puts the one-time code of an authenticator key on the clipboard.",
+      `--code goes with --copy: ${lineToRun("console secret <name> --copy --code")} puts the one-time code of an authenticator key on the clipboard.`,
     );
   }
   // Without --set what is left of the line is the reading of a value, which whoever meant to
@@ -7238,10 +7279,10 @@ const secret: Command = async (args, io) => {
     (text(values, "expires") !== undefined || text(values, "file") !== undefined)
   ) {
     throw misuse(
-      "--expires and --file go with --set: console secret <name> --set [--file <path>] [--expires <day|none>]. A secret kept already is given its day by being set anew. Nothing was read.",
+      `--expires and --file go with --set: ${lineToRun("console secret <name> --set [--file <path>] [--expires <day|none>]")}. A secret kept already is given its day by being set anew. Nothing was read.`,
     );
   }
-  const name = theOne(positionals, SECRET_USAGE);
+  const name = theOne(positionals, secretUsage());
   // The host a secret belongs to (ADR-0208) is the account's own to say: where its service
   // moved, or before the first use, by whoever knows where it belongs.
   const host = named === undefined || named === "none" ? null : secretHostOf(named);
@@ -7285,7 +7326,7 @@ const secret: Command = async (args, io) => {
     } else if (/^\s*otpauth:/i.test(found.value)) {
       // A key kept as an authenticator's address says what it is, and goes into no page.
       throw failed(
-        `The secret ${name} is an authenticator's address, and its key goes into no page: console secret ${name} --copy --code copies its one-time code. Nothing was copied.`,
+        `The secret ${name} is an authenticator's address, and its key goes into no page: ${lineToRun(`console secret ${name} --copy --code`)} copies its one-time code. Nothing was copied.`,
       );
     }
     try {
@@ -7381,7 +7422,7 @@ const agentSecrets = async (args: readonly string[], io: CliIo): Promise<number>
   });
   const given = theOne(
     positionals,
-    "Say whose: console agent secrets <handle> [--offered|--approved]",
+    `Say whose: ${lineToRun("console agent secrets <handle> [--offered|--approved]")}`,
   );
   if (on(values, "offered") && on(values, "approved")) {
     throw misuse("Say one of --offered and --approved.");
@@ -7418,7 +7459,7 @@ const agentSecrets = async (args: readonly string[], io: CliIo): Promise<number>
       const me = await session.client.me().catch(() => undefined);
       if (me?.person?.kind === "agent" && me.person.handle === handle) {
         throw failed(
-          `auth.forbidden: console agent secrets is a supervisor's command, and you are @${handle} yourself. Your own store is read with console secrets, and one secret of it with console secret <name>.`,
+          `auth.forbidden: console agent secrets is a supervisor's command, and you are @${handle} yourself. Your own store is read with ${lineToRun("console secrets")}, and one secret of it with ${lineToRun("console secret <name>")}.`,
         );
       }
     }
@@ -7480,7 +7521,7 @@ async function approvedSecret(
     answer(io, session, kept, () =>
       [
         `Approved: @${handle}'s browser types ${pair}, and @${handle} is told.`,
-        `Take it back: ${lineToRun(approvalLine("--revoke", handle, name, at), values)}`,
+        `Take it back: ${lineToRun(approvalLine("--revoke", handle, name, at))}`,
       ].join("\n"),
     );
     return EXIT.ok;
@@ -7491,7 +7532,7 @@ async function approvedSecret(
   );
   if (one === undefined) {
     throw failed(
-      `secret.approval_not_found: nothing approves ${pair}. What is approved: ${lineToRun(`console agent secrets ${handle} --approved`, whereOf(values))}`,
+      `secret.approval_not_found: nothing approves ${pair}. What is approved: ${lineToRun(`console agent secrets ${handle} --approved`)}`,
     );
   }
   await session.client.revokeAgentSecret(handle, one.id);
@@ -7516,7 +7557,11 @@ const agentSecret = async (args: readonly string[], io: CliIo): Promise<number> 
   });
   const [given, name] = theTwo(
     positionals,
-    'Say whose and which: console agent secret <handle> <name> [--set] [--file <path>] [--expires <day|none>]  |  agent secret <handle> <name> --offer [--note "<what it is for>"] [--file <path>] [--expires <day|none>]  |  agent secret <handle> <name> --remove',
+    `Say whose and which: ${formsToRun(
+      "console agent secret <handle> <name> [--set] [--file <path>] [--expires <day|none>]",
+      'console agent secret <handle> <name> --offer [--note "<what it is for>"] [--file <path>] [--expires <day|none>]',
+      "console agent secret <handle> <name> --remove",
+    )}`,
   );
   if (
     ["approve", "revoke"].some((flag) => on(values, flag)) ||
@@ -7552,7 +7597,7 @@ const agentSecret = async (args: readonly string[], io: CliIo): Promise<number> 
     answer(io, session, offered, () =>
       [
         `Offered to @${handle}, which is told and takes it into its store or leaves it: ${formatSecretOffer(offered)}`,
-        `Nothing @${handle} keeps changed, and nobody is answered the value. How it stands: ${lineToRun(`console agent secrets ${handle} --offered`, whereOf(values))}`,
+        `Nothing @${handle} keeps changed, and nobody is answered the value. How it stands: ${lineToRun(`console agent secrets ${handle} --offered`)}`,
       ].join("\n"),
     );
     return EXIT.ok;
@@ -7607,8 +7652,11 @@ const OWN_WAKE_FLAGS: OptionSpec = {
   cancel: { type: "boolean" },
 };
 
-const OWN_WAKE_USAGE =
-  'Say when, or nothing for now: console agent wake me ["<words>"] [--in <minutes> | [--on <day>] --at <HH:MM>] [--key <name>]  |  agent wake me --cancel [--key <name>]';
+const ownWakeUsage = (): string =>
+  `Say when, or nothing for now: ${formsToRun(
+    'console agent wake me ["<words>"] [--in <minutes> | [--on <day>] --at <HH:MM>] [--key <name>]',
+    "console agent wake me --cancel [--key <name>]",
+  )}`;
 
 /**
  * What a zone's clock says at a moment, the year down to the minute, as the milliseconds of a
@@ -7707,11 +7755,11 @@ export function ownWakeMoment(
   now: Date,
 ): Date | undefined {
   if (given.in !== undefined && given.at !== undefined) {
-    throw misuse(OWN_WAKE_USAGE);
+    throw misuse(ownWakeUsage());
   }
   if (given.on !== undefined && (given.at === undefined || given.in !== undefined)) {
     throw misuse(
-      'A day is the day of an hour: --on goes with --at, never with --in or by itself: console agent wake me ["<words>"] --on <day> --at <HH:MM>',
+      `A day is the day of an hour: --on goes with --at, never with --in or by itself: ${lineToRun('console agent wake me ["<words>"] --on <day> --at <HH:MM>')}`,
     );
   }
   if (given.in !== undefined) {
@@ -7772,7 +7820,7 @@ const ownWake = async (args: readonly string[], io: CliIo): Promise<number> => {
   const { values, positionals } = parse(args, OWN_WAKE_FLAGS);
   const [, words, ...rest] = positionals;
   if (rest.length > 0) {
-    throw misuse(OWN_WAKE_USAGE);
+    throw misuse(ownWakeUsage());
   }
   const key = text(values, "key");
   if (key !== undefined && !/^[a-z0-9][a-z0-9-]{0,39}$/.test(key)) {
@@ -7807,13 +7855,13 @@ const ownWake = async (args: readonly string[], io: CliIo): Promise<number> => {
   answer(io, session, raised, () =>
     raised.kept === null
       ? `Raised, as signal #${raised.signal?.number ?? "?"} of your record: your runner takes it as it takes any wake.`
-      : `Kept: ${formatOwnWakeLine(raised.kept)}\nTake it away: ${lineToRun(`console agent wake me --cancel${raised.kept.key === OWN_WAKE_KEY ? "" : ` --key ${raised.kept.key}`}`, whereOf(values))}\nA second under the same name takes its place.`,
+      : `Kept: ${formatOwnWakeLine(raised.kept)}\nTake it away: ${lineToRun(`console agent wake me --cancel${raised.kept.key === OWN_WAKE_KEY ? "" : ` --key ${raised.kept.key}`}`)}\nA second under the same name takes its place.`,
   );
   return EXIT.ok;
 };
 
-const OWN_RESET_USAGE =
-  'Say why, which the new conversation reads first: console agent reset me "<why>" [--file <path>]';
+const ownResetUsage = (): string =>
+  `Say why, which the new conversation reads first: ${lineToRun('console agent reset me "<why>" [--file <path>]')}`;
 
 // A new conversation an agent account begins for itself (ADR-0154), by its own command, where
 // its work has a break: its runner takes it when the turn it is asked in is over. The words
@@ -7822,11 +7870,11 @@ const ownReset = async (args: readonly string[], io: CliIo): Promise<number> => 
   const { values, positionals } = parse(args, { file: { type: "string" } });
   const [, words, ...rest] = positionals;
   if (rest.length > 0) {
-    throw misuse(OWN_RESET_USAGE);
+    throw misuse(ownResetUsage());
   }
   const said = ((await bodyOf(io, values, words)) ?? "").trim();
   if (said.length === 0) {
-    throw misuse(OWN_RESET_USAGE);
+    throw misuse(ownResetUsage());
   }
   const session = await open(io, values);
   const sent = await session.client.sendOwnReset({ text: said });
@@ -7845,8 +7893,8 @@ const ownReset = async (args: readonly string[], io: CliIo): Promise<number> => 
  * interruption, a stop, a start, a setting, an invitation. Said before anything is sent where it
  * names itself `me`, which no such form takes, and where the console refused it by its handle.
  */
-const NOBODY_SUPERVISES_THEMSELVES =
-  'Nobody supervises themselves (ADR-0180): a tell, an interruption, a stop, a start, a setting and an invitation are an account\'s supervisors\', never its own, whatever its role. What you raise for yourself is a wake, console agent wake me ["<words>"], and a new conversation, console agent reset me "<why>".';
+const nobodySupervisesThemselves = (): string =>
+  `Nobody supervises themselves (ADR-0180): a tell, an interruption, a stop, a start, a setting and an invitation are an account's supervisors', never its own, whatever its role. What you raise for yourself is a wake, ${lineToRun('console agent wake me ["<words>"]')}, and a new conversation, ${lineToRun('console agent reset me "<why>"')}.`;
 
 /** Whether a word names the account itself where a supervisor's form wants a handle. */
 const namesItself = (word: string | undefined): boolean => word === "me" || word === "@me";
@@ -7867,7 +7915,7 @@ async function supervising<T>(session: Session, handle: string, act: () => Promi
     }
     const me = await session.client.me().catch(() => undefined);
     if (me?.person?.handle === handle) {
-      throw failed(`auth.forbidden: ${NOBODY_SUPERVISES_THEMSELVES}`);
+      throw failed(`auth.forbidden: ${nobodySupervisesThemselves()}`);
     }
     throw failed(
       `auth.forbidden: ${error.message}\nWhat a supervisor does to an agent account is its manager's, whoever is above them in the reporting line and the administrators': hand the step to one of them.`,
@@ -7925,9 +7973,9 @@ const agentSignal = async (
   });
   const [given, words, ...rest] = positionals;
   const needs = WORDED_SIGNALS[kind]?.needs === true;
-  const usage = `Say whom${needs ? " and what" : ""}: console agent ${kind} <handle> ${needs ? '"<words>"' : '["<words>"]'} [--file <path>]${kind === "tell" ? " [--waits]" : ""}`;
+  const usage = `Say whom${needs ? " and what" : ""}: ${lineToRun(`console agent ${kind} <handle> ${needs ? '"<words>"' : '["<words>"]'} [--file <path>]${kind === "tell" ? " [--waits]" : ""}`)}`;
   if (namesItself(given)) {
-    throw misuse(NOBODY_SUPERVISES_THEMSELVES);
+    throw misuse(nobodySupervisesThemselves());
   }
   if (given === undefined || rest.length > 0) {
     throw misuse(usage);
@@ -7956,10 +8004,9 @@ const agentSet = async (args: readonly string[], io: CliIo): Promise<number> => 
     model: { type: "string" },
     effort: { type: "string" },
   });
-  const usage =
-    "Say whom and what: console agent set <handle> [--model <name|none>] [--effort <level|none>]";
+  const usage = `Say whom and what: ${lineToRun("console agent set <handle> [--model <name|none>] [--effort <level|none>]")}`;
   if (namesItself(positionals[0])) {
-    throw misuse(NOBODY_SUPERVISES_THEMSELVES);
+    throw misuse(nobodySupervisesThemselves());
   }
   const given = theOne(positionals, usage);
   const model = orNone(text(values, "model"));
@@ -7992,7 +8039,7 @@ const agentSignals = async (args: readonly string[], io: CliIo): Promise<number>
   });
   const given = theOne(
     positionals,
-    "Say whose: console agent signals <handle|me> [--limit <n>] [--before <number>] [--files <number>]",
+    `Say whose: ${lineToRun("console agent signals <handle|me> [--limit <n>] [--before <number>] [--files <number>]")}`,
   );
   const limit = text(values, "limit");
   const before = text(values, "before");
@@ -8004,7 +8051,7 @@ const agentSignals = async (args: readonly string[], io: CliIo): Promise<number>
     // The console answers a signal's files to the account they were sent to and to nobody else.
     if (given !== "me" || limit !== undefined || before !== undefined) {
       throw misuse(
-        "--files writes the files of one signal of your own: console agent signals me --files <number>",
+        `--files writes the files of one signal of your own: ${lineToRun("console agent signals me --files <number>")}`,
       );
     }
     return signalFiles(io, await open(io, values), Number(files));
@@ -8046,7 +8093,7 @@ const agentSignals = async (args: readonly string[], io: CliIo): Promise<number>
           ...found.items.map((signal) => formatSignalLine(signal, found.delivered)),
           ...(found.more
             ? [
-                `More before: ${lineToRun(`console agent signals ${handle} --before ${found.items.at(-1)?.number}`, whereOf(values))}`,
+                `More before: ${lineToRun(`console agent signals ${handle} --before ${found.items.at(-1)?.number}`)}`,
               ]
             : []),
         ].join("\n"),
@@ -8069,7 +8116,7 @@ async function signalFiles(io: CliIo, session: Session, number: number): Promise
   const { items } = await session.client.signals("me", { before: number + 1, limit: 1 });
   const signal = items.find((item) => item.number === number);
   if (signal === undefined) {
-    throw failed(`No signal #${number} of yours: console agent signals me`);
+    throw failed(`No signal #${number} of yours: ${lineToRun("console agent signals me")}`);
   }
   const taken = new Set<string>();
   const written: {
@@ -8113,8 +8160,8 @@ async function signalFiles(io: CliIo, session: Session, number: number): Promise
   return EXIT.ok;
 }
 
-const AGENT_TURNS_USAGE =
-  "Say whose: console agent turns <handle|me> [--since <day>] [--before <moment>] [--limit <n>]";
+const agentTurnsUsage = (): string =>
+  `Say whose: ${lineToRun("console agent turns <handle|me> [--since <day>] [--before <moment>] [--limit <n>]")}`;
 
 /**
  * The day `--since` names, back from today on the zone's clock: a date, today, yesterday or -<n>
@@ -8149,7 +8196,7 @@ const agentTurns = async (args: readonly string[], io: CliIo): Promise<number> =
     before: { type: "string" },
     limit: { type: "string" },
   });
-  const given = theOne(positionals, AGENT_TURNS_USAGE);
+  const given = theOne(positionals, agentTurnsUsage());
   const limit = text(values, "limit");
   const before = text(values, "before");
   const since = text(values, "since") ?? "yesterday";
@@ -8183,13 +8230,13 @@ const agentTurns = async (args: readonly string[], io: CliIo): Promise<number> =
     ...(limit === undefined ? {} : { limit: Number(limit) }),
   });
   answer(io, session, found, () =>
-    formatTurns(found, lineToRun(`console agent turns ${handle} --since ${day}`, whereOf(values))),
+    formatTurns(found, lineToRun(`console agent turns ${handle} --since ${day}`)),
   );
   return EXIT.ok;
 };
 
-const AGENT_MESSAGES_USAGE =
-  "Say where, as a wake's header names it after messenger: console agent messages <source>:<conversation>[:<thread>] [--limit <n>] [--after <moment>]";
+const agentMessagesUsage = (): string =>
+  `Say where, as a wake's header names it after messenger: ${lineToRun("console agent messages <source>:<conversation>[:<thread>] [--limit <n>] [--after <moment>]")}`;
 
 // What was said where a wake from the messenger was raised (ADR-0163): the latest messages of the
 // conversation, or of the thread, that the wake's key names, read by the wake source the key
@@ -8202,13 +8249,13 @@ const agentMessages = async (args: readonly string[], io: CliIo): Promise<number
     limit: { type: "string" },
     after: { type: "string" },
   });
-  const key = theOne(positionals, AGENT_MESSAGES_USAGE);
+  const key = theOne(positionals, agentMessagesUsage());
   const named = /^([a-z][a-z0-9-]{0,39}):(.+)$/.exec(key);
   const source =
     named?.[1] === undefined ? undefined : ownRunnerModules({ user: "" }).wakeSources.get(named[1]);
   if (named?.[2] === undefined || source?.read === undefined) {
     throw misuse(
-      `No wake source of this command reads ${key.includes(":") ? `what ${key.slice(0, key.indexOf(":"))} names` : "that"}. ${AGENT_MESSAGES_USAGE}`,
+      `No wake source of this command reads ${key.includes(":") ? `what ${key.slice(0, key.indexOf(":"))} names` : "that"}. ${agentMessagesUsage()}`,
     );
   }
   const limit = text(values, "limit");
@@ -8220,7 +8267,7 @@ const agentMessages = async (args: readonly string[], io: CliIo): Promise<number
   const read = await source.read(await messengerHost(session, io, named[1] ?? ""), named[2], {
     ...(limit === undefined ? {} : { limit: Number(limit) }),
     ...(after === undefined ? {} : { after }),
-    line: (command) => lineToRun(command, values),
+    line: lineToRun,
     now: io.now(),
     signal: AbortSignal.timeout(30_000),
   });
@@ -8229,7 +8276,7 @@ const agentMessages = async (args: readonly string[], io: CliIo): Promise<number
       read.why === "no_token"
         ? `Nothing was read: this account keeps no secret the ${named[1]} wake source reads a conversation with (no_token). The skill running-an-agent says which to keep.`
         : read.why === "not_a_conversation"
-          ? `Nothing was read: ${named[2]} names no conversation as a wake of the ${named[1]} wake source does (not_a_conversation). ${AGENT_MESSAGES_USAGE}`
+          ? `Nothing was read: ${named[2]} names no conversation as a wake of the ${named[1]} wake source does (not_a_conversation). ${agentMessagesUsage()}`
           : read.why === "not_a_moment"
             ? `Nothing was read: ${after} is the moment of no message, as a wake of the ${named[1]} wake source says one (not_a_moment).`
             : read.says !== undefined
@@ -8294,18 +8341,19 @@ const partsOf = (parts: readonly WakePart[]) =>
 const partLines = (parts: readonly WakePart[]): string =>
   parts.map((part) => ("says" in part ? part.says : quotedLines(part.words).join("\n"))).join("\n");
 
-const AGENT_SAY_USAGE =
-  "Say where, as a wake's header names it after messenger, with your words on standard input, or with --again for the words a refusal kept: console agent say <source>:<conversation>[:<thread>] [--seen <moment>] [--thread <name> [--private]] [--again]";
+const agentSayUsage = (): string =>
+  `Say where, as a wake's header names it after messenger, with your words on standard input, or with --again for the words a refusal kept: ${lineToRun("console agent say <source>:<conversation>[:<thread>] [--seen <moment>] [--thread <name> [--private]] [--again]")}`;
 
 /**
- * The line that sends to a place next, as this one was given: with the thread it was to open,
+ * The line that sends next to a place, `to` with what follows it, as this one was given: with the thread it was to open,
  * where that is still to open, and with where the console is. Where a word of them has no
  * spelling every shell takes, the command without them, and the flags it wants named.
  */
-function sayLine(command: string, values: Values, opens = true): string {
+function sayLine(to: string, values: Values, opens = true): string {
+  const command = `console agent say ${to}`;
   const thread = opens ? text(values, "thread") : undefined;
   const secret = thread !== undefined && on(values, "private");
-  const where = whereGiven(values);
+  const where = flagsToRun(command);
   const flags = [
     // In one word with its flag where it begins with a dash: apart, it reads as a flag itself.
     ...(thread === undefined
@@ -8322,7 +8370,7 @@ function sayLine(command: string, values: Values, opens = true): string {
   ];
   return (
     commandLine(command, [...flags, ...where]) ??
-    `${command}, with ${names.join(" and ")} as this command was given, quoted for your shell`
+    `${command} (with ${names.join(" and ")} as this command was given, quoted for your shell)`
   );
 }
 
@@ -8365,13 +8413,13 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     thread: { type: "string" },
     private: { type: "boolean" },
   });
-  const key = theOne(positionals, AGENT_SAY_USAGE);
+  const key = theOne(positionals, agentSayUsage());
   const named = SAY_KEY.exec(key);
   const source =
     named?.[1] === undefined ? undefined : ownRunnerModules({ user: "" }).wakeSources.get(named[1]);
   if (named?.[1] === undefined || named[2] === undefined || source?.say === undefined) {
     throw misuse(
-      `No wake source of this command sends ${key.includes(":") ? `where ${key.slice(0, key.indexOf(":"))} names` : "there"}. ${AGENT_SAY_USAGE}`,
+      `No wake source of this command sends ${key.includes(":") ? `where ${key.slice(0, key.indexOf(":"))} names` : "there"}. ${agentSayUsage()}`,
     );
   }
   const seen = text(values, "seen");
@@ -8380,7 +8428,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
   const secret = on(values, "private");
   if (secret && thread === undefined) {
     throw misuse(
-      `--private goes with --thread: it opens a thread only its members read, under a conversation named alone. With your words on standard input: ${lineToRun(`console agent say ${key} --thread "<name>" --private`, values)}`,
+      `--private goes with --thread: it opens a thread only its members read, under a conversation named alone. With your words on standard input: ${lineToRun(`console agent say ${key} --thread "<name>" --private`)}`,
     );
   }
   // Kept words go only where a check refused them, and under the check again, by the moment
@@ -8388,10 +8436,10 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
   // there since.
   if (again && seen === undefined) {
     throw misuse(
-      `--again sends the words kept under the same check, by the moment of the last message you read there, as the line the refusal printed names it: ${sayLine(`console agent say ${key} --seen <moment> --again`, values)}\nWhat stands there, with each message's moment: ${lineToRun(`console agent messages ${key}`, values)}`,
+      `--again sends the words kept under the same check, by the moment of the last message you read there, as the line the refusal printed names it: ${sayLine(`${key} --seen <moment> --again`, values)}\nWhat stands there, with each message's moment: ${lineToRun(`console agent messages ${key}`)}`,
     );
   }
-  const sending = `console agent say ${key}${seen === undefined ? "" : ` --seen ${seen}`}`;
+  const sending = `${key}${seen === undefined ? "" : ` --seen ${seen}`}`;
   /** The conversation the place named is of, named whole: the place itself where it names one alone. */
   const inside = named[2].indexOf(":");
   const conversation = `${named[1]}:${inside === -1 ? named[2] : named[2].slice(0, inside)}`;
@@ -8405,7 +8453,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     );
   }
   if (!again && typed.trim() === "") {
-    throw misuse(`Nothing to send: there are no words on standard input. ${AGENT_SAY_USAGE}`);
+    throw misuse(`Nothing to send: there are no words on standard input. ${agentSayUsage()}`);
   }
   const session = await open(io, values);
   // Kept for the account the command knows it acts as, a login it keeps, at this console and
@@ -8460,7 +8508,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     ...(seen === undefined ? {} : { seen }),
     ...(thread === undefined ? {} : { thread }),
     ...(secret ? { private: true } : {}),
-    line: (command) => lineToRun(command, values),
+    line: lineToRun,
     now: io.now(),
     signal: AbortSignal.timeout(60_000),
   });
@@ -8572,7 +8620,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
       (store !== undefined &&
         place !== undefined &&
         (await store.save(place, { words, keptAt: new Date(io.now()).toISOString() })));
-    const next = `console agent say ${key} --seen ${said.seen}`;
+    const next = `${key} --seen ${said.seen}`;
     const held = { key, sent: false, since: partsOf(said.since), seen: said.seen };
     answer(io, session, own("console agent say, not sent for what was written since", held), () =>
       keeps
@@ -8628,7 +8676,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     // No thread is opened by the next line: where one was asked for, it stands already. What
     // is kept is sent by the place it is kept under; words on standard input go where the
     // rest goes.
-    const next = `console agent say ${keeps ? under : there} --seen ${stands.seen}`;
+    const next = `${keeps ? under : there} --seen ${stands.seen}`;
     const which = stands.parts === 0 ? "first" : "next";
     const stood =
       stands.parts === 0
@@ -8643,7 +8691,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     const cuts = stands.parts > 0 && (!keeps || stands.otherwise === true);
     const reads = cuts && kept !== undefined;
     const readFrom = (after: string | undefined): string =>
-      lineToRun(`console agent messages ${there} --after ${after}`, values);
+      lineToRun(`console agent messages ${there} --after ${after}`);
     const why =
       said.unknown === true
         ? `It is not known whether the ${which} was sent: the messenger gave the ${named[1]} wake source no answer to read (${said.why}), and it may stand there. Read what stands there before you send again:\n${readFrom(reads ? seen : stands.seen)}`
@@ -8671,10 +8719,10 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
           ? marked
             ? `What was not known to be sent, and what follows it, goes to ${there} itself, after your reply. It is kept on this machine, under the place you named, until words of yours are sent there or to that conversation, or another sending there is refused. Where it does not stand in that conversation, the line below sends it as it is:\n${sayLine(`${next} --again`, values, false)}\nWhere it does, send what is left of your words to that conversation on standard input, by the moment of the last message that stands.`
             : `What was not known to be sent, and what follows it, is kept on this machine. Where it does not stand there, send it as it is:\n${sayLine(`${next} --again`, values, false)}\nWhere it does, send what is left of your words on standard input, by the moment of the last message that stands.`
-          : `${stillSaid}${cut}Send what is left of your words on standard input, by the moment of the last message that stands:\n${sayLine(`console agent say ${there} --seen <moment>`, values, false)}`
+          : `${stillSaid}${cut}Send what is left of your words on standard input, by the moment of the last message that stands:\n${sayLine(`${there} --seen <moment>`, values, false)}`
         : stands.otherwise === true
           ? // Refused for what they say: never the line that sends the same words again.
-            `${keeps ? "The words not sent, kept on this machine as you sent them," : `${stillSaid}As they are, the words not sent`} would be refused again. ${cut}Write what is left otherwise, and send it on standard input:\n${sayLine(`console agent say ${there} --seen ${stands.seen}`, values, false)}`
+            `${keeps ? "The words not sent, kept on this machine as you sent them," : `${stillSaid}As they are, the words not sent`} would be refused again. ${cut}Write what is left otherwise, and send it on standard input:\n${sayLine(`${there} --seen ${stands.seen}`, values, false)}`
           : keeps
             ? marked
               ? `The words not sent go to ${there} itself, after your reply. They are kept on this machine, under the place you named, until words of yours are sent there or to that conversation, or another sending there is refused. The line below sends them as they are:\n${sayLine(`${next} --again`, values, false)}`
@@ -8716,7 +8764,7 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     throw failed(
       `It is not known whether it was sent: the messenger gave the ${named[1]} wake source no answer to read (${said.why}), and your words may stand there. ${
         said.says ??
-        `Read what stands there before you send again:\n${lineToRun(`console agent messages ${sentTo}${seen === undefined ? "" : ` --after ${seen}`}`, values)}`
+        `Read what stands there before you send again:\n${lineToRun(`console agent messages ${sentTo}${seen === undefined ? "" : ` --after ${seen}`}`)}`
       }`,
     );
   }
@@ -8731,11 +8779,11 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
     said.why === "no_token" && said.says === undefined
       ? `Nothing was sent: this account keeps no secret the ${named[1]} wake source sends with (no_token). The skill running-an-agent says which to keep.`
       : said.why === "not_a_conversation"
-        ? `Nothing was sent: ${named[2]} names no conversation as a wake of the ${named[1]} wake source does (not_a_conversation). ${AGENT_SAY_USAGE}`
+        ? `Nothing was sent: ${named[2]} names no conversation as a wake of the ${named[1]} wake source does (not_a_conversation). ${agentSayUsage()}`
         : said.why === "not_a_moment"
           ? `Nothing was sent: ${seen} is the moment of no message, as a wake of the ${named[1]} wake source says one (not_a_moment).`
           : said.why === "no_words" && said.says === undefined
-            ? `Nothing was sent: there are no words on standard input (no_words). ${AGENT_SAY_USAGE}`
+            ? `Nothing was sent: there are no words on standard input (no_words). ${agentSayUsage()}`
             : said.says !== undefined
               ? // The source's own sentence for it, with what the account can do.
                 `Nothing was sent (${said.why}): ${said.says}`
@@ -8745,8 +8793,8 @@ const agentSay = async (args: readonly string[], io: CliIo): Promise<number> => 
   throw failed(`${nothing}${whose}`);
 };
 
-const AGENT_SETTINGS_USAGE =
-  "Say whose, and what to change: console agent settings [<handle>] [--set <key>=<value>]... [--default <key>]...  A key is driver, wake, conversation, status, gather, cloud, runs or secrets, or a word under one, as gather.outsiders.day or secrets.env.<variable>.";
+const agentSettingsUsage = (): string =>
+  `Say whose, and what to change: ${lineToRun("console agent settings [<handle>] [--set <key>=<value>]... [--default <key>]...")}  A key is driver, wake, conversation, status, gather, cloud, runs or secrets, or a word under one, as gather.outsiders.day or secrets.env.<variable>.`;
 
 /** A setting's value as a line prints it: a list with commas, a name as it is. */
 const settingWord = (value: unknown): string =>
@@ -8822,7 +8870,7 @@ const agentSettings = async (args: readonly string[], io: CliIo): Promise<number
     default: { type: "string", multiple: true },
   });
   if (positionals.length > 1) {
-    throw misuse(AGENT_SETTINGS_USAGE);
+    throw misuse(agentSettingsUsage());
   }
   const given = positionals[0] ?? "me";
   // What is put back goes before what is set: a key put back and set in one line begins anew.
@@ -8842,7 +8890,7 @@ const agentSettings = async (args: readonly string[], io: CliIo): Promise<number
   ];
   for (const one of said) {
     if (settingWith({}, one.path, 0) === undefined) {
-      throw misuse(`No setting is called ${one.path}. ${AGENT_SETTINGS_USAGE}`);
+      throw misuse(`No setting is called ${one.path}. ${agentSettingsUsage()}`);
     }
   }
   const session = await open(io, values);
@@ -8912,8 +8960,8 @@ const agentSettings = async (args: readonly string[], io: CliIo): Promise<number
   return EXIT.ok;
 };
 
-const AGENT_HEAR_USAGE =
-  "Name the writer by the account a wake names them by, or a messenger alone for whoever the console can say nothing of there: console agent hear [<source>[:<account>]] [--now | --gathered | --off | --default]";
+const agentHearUsage = (): string =>
+  `Name the writer by the account a wake names them by, or a messenger alone for whoever the console can say nothing of there: ${lineToRun("console agent hear [<source>[:<account>]] [--now | --gathered | --off | --default]")}`;
 
 // How an agent account takes what a writer at a messenger says to it is its own to say
 // (ADR-0355): at once, gathered, left with a count, or by who they are again. Kept with the
@@ -8931,7 +8979,7 @@ const agentHear = async (args: readonly string[], io: CliIo): Promise<number> =>
   const said = (["now", "gathered", "off", "default"] as const).filter((how) => on(values, how));
   const [key] = positionals;
   if (positionals.length > 1 || said.length > 1 || (key === undefined) !== (said.length === 0)) {
-    throw misuse(AGENT_HEAR_USAGE);
+    throw misuse(agentHearUsage());
   }
   const how = said[0];
   if (key === undefined || how === undefined) {
@@ -8951,7 +8999,7 @@ const agentHear = async (args: readonly string[], io: CliIo): Promise<number> =>
       () =>
         [
           words.length === 0
-            ? "You said nothing of any writer: who wrote decides. A member of the console wakes you at once, and so does a full member of your Slack workspace; what people outside the console say to you is handed to you gathered, every thirty minutes unless your settings say otherwise (gather.outsiders), and wakes you at once for an hour where you answered.\nTake a writer otherwise: console agent hear <source>:<account> --now | --gathered | --off"
+            ? `You said nothing of any writer: who wrote decides. A member of the console wakes you at once, and so does a full member of your Slack workspace; what people outside the console say to you is handed to you gathered, every thirty minutes unless your settings say otherwise (gather.outsiders), and wakes you at once for an hour where you answered.\nTake a writer otherwise: ${lineToRun("console agent hear <source>:<account> --now | --gathered | --off")}`
             : words.map(formatWriterLine).join("\n"),
           ...counted,
         ].join("\n"),
@@ -8966,14 +9014,14 @@ const agentHear = async (args: readonly string[], io: CliIo): Promise<number> =>
     const at = everyone.name;
     if (how === "off") {
       throw misuse(
-        `Whoever the console can say nothing of at ${at} is never left: one of them may be your supervisor. Say --gathered, or name whom you leave: console agent hear ${at}:<account> --off`,
+        `Whoever the console can say nothing of at ${at} is never left: one of them may be your supervisor. Say --gathered, or name whom you leave: ${lineToRun(`console agent hear ${at}:<account> --off`)}`,
       );
     }
     const session = await open(io, values);
     const found = await session.client.listen({
       writers: [{ source: at, writer: UNKNOWN_WRITERS, how }],
     });
-    const line = (rest: string): string => lineToRun(`console agent hear ${rest}`, whereOf(values));
+    const line = (rest: string): string => lineToRun(`console agent hear ${rest}`);
     answer(
       io,
       session,
@@ -8991,19 +9039,19 @@ const agentHear = async (args: readonly string[], io: CliIo): Promise<number> =>
   const source = named?.[1] === undefined ? undefined : wakeSources.get(named[1]);
   if (named?.[2] === undefined || source?.writer === undefined) {
     throw misuse(
-      `No wake source of this command takes a writer ${key.includes(":") ? `as ${key.slice(0, key.indexOf(":"))} names one` : "so"}. ${AGENT_HEAR_USAGE}`,
+      `No wake source of this command takes a writer ${key.includes(":") ? `as ${key.slice(0, key.indexOf(":"))} names one` : "so"}. ${agentHearUsage()}`,
     );
   }
   const writer = source.writer(named[2]);
   if (writer === undefined) {
     throw misuse(
-      `${named[2]} names no account as the ${source.name} wake source names one: by the id the messenger gives it, as a wake says who wrote, never by a name. ${AGENT_HEAR_USAGE}`,
+      `${named[2]} names no account as the ${source.name} wake source names one: by the id the messenger gives it, as a wake says who wrote, never by a name. ${agentHearUsage()}`,
     );
   }
   const session = await open(io, values);
   const found = await session.client.listen({ writers: [{ source: source.name, writer, how }] });
   const whom = `${source.name}:${writer}`;
-  const again = lineToRun(`console agent hear ${whom} --default`, whereOf(values));
+  const again = lineToRun(`console agent hear ${whom} --default`);
   const heard = own("console agent hear", {
     writers: found.writers ?? [],
     revision: found.revision,
@@ -9014,18 +9062,18 @@ const agentHear = async (args: readonly string[], io: CliIo): Promise<number> =>
       : how === "gathered"
         ? `What ${whom} says to you is handed to you gathered, with what others wrote, and wakes you at once nowhere. ${taken}\nBy who they are again: ${again}`
         : how === "off"
-          ? `What ${whom} says to you is left: you are neither woken for it nor handed it, and it is counted. A supervisor of yours wakes you whatever you say of them. ${taken}\nHow many were left: ${lineToRun("console agent hear", whereOf(values))}\nBy who they are again: ${again}`
+          ? `What ${whom} says to you is left: you are neither woken for it nor handed it, and it is counted. A supervisor of yours wakes you whatever you say of them. ${taken}\nHow many were left: ${lineToRun("console agent hear")}\nBy who they are again: ${again}`
           : `Your word of ${whom} is taken back: who they are decides. ${taken}`,
   );
   return EXIT.ok;
 };
 
 /** Said where an account leaves a place or lets a thread go, for one that means to hear somebody less: a place left says nothing of who writes. */
-const HEAR_LESS =
-  "To hear one writer less, wherever they write: console agent hear <source>:<account> --gathered | --off";
+const hearLess = (): string =>
+  `To hear one writer less, wherever they write: ${lineToRun("console agent hear <source>:<account> --gathered | --off")}`;
 
-const AGENT_LISTEN_USAGE =
-  "Say where, as a wake's header names it after messenger: console agent listen [<source>:<conversation>[:<thread>]] [--off]";
+const agentListenUsage = (): string =>
+  `Say where, as a wake's header names it after messenger: ${lineToRun("console agent listen [<source>:<conversation>[:<thread>]] [--off]")}`;
 
 // Where an agent account listens at a messenger is its own to say (ADR-0190, ADR-0216,
 // ADR-0323): a thread it follows or, with --off, lets go, and a conversation it leaves out of
@@ -9040,14 +9088,14 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
   const off = on(values, "off");
   const [key] = positionals;
   if (positionals.length > 1 || (key === undefined && off)) {
-    throw misuse(AGENT_LISTEN_USAGE);
+    throw misuse(agentListenUsage());
   }
   if (key === undefined) {
     const session = await open(io, values);
     const { removed: _, ...found } = await session.client.listens("me");
     answer(io, session, found, () =>
       found.items.length === 0
-        ? "You said nothing of where you listen. What is said to you wakes you, a direct message, a mention, a call of everyone and a reply in a thread you follow; what else is written is handed to you gathered, once an hour unless your settings name another (gather.every): at Slack where you are a member and keep slack.user_token, at Discord in a channel you follow.\nFollow a conversation or a thread: console agent listen <source>:<conversation>[:<thread>]\nLeave one out of what is gathered, or let a thread go: the same with --off\nHear someone less, or not at all, wherever they write: console agent hear <source>:<account> --gathered | --off"
+        ? `You said nothing of where you listen. What is said to you wakes you, a direct message, a mention, a call of everyone and a reply in a thread you follow; what else is written is handed to you gathered, once an hour unless your settings name another (gather.every): at Slack where you are a member and keep slack.user_token, at Discord in a channel you follow.\nFollow a conversation or a thread: ${lineToRun("console agent listen <source>:<conversation>[:<thread>]")}\nLeave one out of what is gathered, or let a thread go: the same with --off\nHear someone less, or not at all, wherever they write: ${lineToRun("console agent hear <source>:<account> --gathered | --off")}`
         : found.items.map(formatListenLine).join("\n"),
     );
     return EXIT.ok;
@@ -9057,7 +9105,7 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
     named?.[1] === undefined ? undefined : ownRunnerModules({ user: "" }).wakeSources.get(named[1]);
   if (named?.[2] === undefined || source?.place === undefined) {
     throw misuse(
-      `No wake source of this command listens ${key.includes(":") ? `where ${key.slice(0, key.indexOf(":"))} names` : "there"}. ${AGENT_LISTEN_USAGE}`,
+      `No wake source of this command listens ${key.includes(":") ? `where ${key.slice(0, key.indexOf(":"))} names` : "there"}. ${agentListenUsage()}`,
     );
   }
   const where = { source: source.name, place: named[2] };
@@ -9066,11 +9114,11 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
     // Someone's account in a place's stead: whom to hear is another command's to say.
     if (source.writer?.(where.place) !== undefined) {
       throw misuse(
-        `${where.place} is an account's at ${where.source}, not a conversation's: how what someone says reaches you is said with console agent hear ${key} --now | --gathered | --off. ${AGENT_LISTEN_USAGE}`,
+        `${where.place} is an account's at ${where.source}, not a conversation's: how what someone says reaches you is said with ${lineToRun(`console agent hear ${key} --now | --gathered | --off`)}. ${agentListenUsage()}`,
       );
     }
     throw misuse(
-      `${where.place} names no conversation as a wake of the ${where.source} wake source does: one is named by its id there, never by its name, and a thread of it after a colon. ${AGENT_LISTEN_USAGE}`,
+      `${where.place} names no conversation as a wake of the ${where.source} wake source does: one is named by its id there, never by its name, and a thread of it after a colon. ${agentListenUsage()}`,
     );
   }
   const session = await open(io, values);
@@ -9093,22 +9141,22 @@ const agentListen = async (args: readonly string[], io: CliIo): Promise<number> 
     answer(io, session, found, () =>
       place.thread === undefined
         ? off
-          ? `${key} is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, ${wakes}. A thread named by its own id is let go as a thread. ${taken}\nPut it back: ${lineToRun(`console agent listen ${key}`, whereOf(values))}\n${HEAR_LESS}`
-          : `You follow ${key}: what is written there outside its threads, to nobody by name, is handed to you gathered, ${gathersWhere(where.source)}, once an hour unless your settings name another interval (gather.every). No conversation is heard whole: no word makes every message of ${key} wake you. What is said to you there wakes you, ${wakes}, and whoever wants you sooner names you. A thread named by its own id is followed as a thread. ${taken}\nLeave it out of what is gathered: ${lineToRun(`console agent listen ${key} --off`, whereOf(values))}`
+          ? `${key} is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, ${wakes}. A thread named by its own id is let go as a thread. ${taken}\nPut it back: ${lineToRun(`console agent listen ${key}`)}\n${hearLess()}`
+          : `You follow ${key}: what is written there outside its threads, to nobody by name, is handed to you gathered, ${gathersWhere(where.source)}, once an hour unless your settings name another interval (gather.every). No conversation is heard whole: no word makes every message of ${key} wake you. What is said to you there wakes you, ${wakes}, and whoever wants you sooner names you. A thread named by its own id is followed as a thread. ${taken}\nLeave it out of what is gathered: ${lineToRun(`console agent listen ${key} --off`)}`
         : off
-          ? `The thread ${key} is let go: your bot leaves it within three quarters of a minute, and what is written there wakes you no more, until you write there, are named there, or someone adds your bot to it again. ${later}\n${HEAR_LESS}`
-          : `You follow the thread ${key}: your bot joins it within three quarters of a minute, which Discord shows everyone there, and what is written there wakes you. Where that id is a message's and no thread hangs from it yet, the word stands for a thread begun from it later. ${later}\nLet it go: ${lineToRun(`console agent listen ${key} --off`, whereOf(values))}`,
+          ? `The thread ${key} is let go: your bot leaves it within three quarters of a minute, and what is written there wakes you no more, until you write there, are named there, or someone adds your bot to it again. ${later}\n${hearLess()}`
+          : `You follow the thread ${key}: your bot joins it within three quarters of a minute, which Discord shows everyone there, and what is written there wakes you. Where that id is a message's and no thread hangs from it yet, the word stands for a thread begun from it later. ${later}\nLet it go: ${lineToRun(`console agent listen ${key} --off`)}`,
     );
     return EXIT.ok;
   }
   answer(io, session, found, () =>
     place.thread === undefined
       ? off
-        ? `${key} is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, a mention, a call of everyone, a reply in a thread you follow, and in a group conversation every message. ${taken}\nPut it back: ${lineToRun(`console agent listen ${key}`, whereOf(values))}\n${HEAR_LESS}`
-        : `You follow ${key}: what is written there to nobody by name is handed to you gathered, ${gathersWhere(where.source)}, once an hour unless your settings name another interval (gather.every). No conversation is heard whole: no word makes every message of ${key} wake you. What is said to you there wakes you, a mention, a call of everyone, a reply in a thread you follow, and whoever wants you sooner names you. ${taken}\nLeave it out of what is gathered: ${lineToRun(`console agent listen ${key} --off`, whereOf(values))}`
+        ? `${key} is left out: what is written there to nobody by name is handed to you no more. What is said to you there wakes you as anywhere, a mention, a call of everyone, a reply in a thread you follow, and in a group conversation every message. ${taken}\nPut it back: ${lineToRun(`console agent listen ${key}`)}\n${hearLess()}`
+        : `You follow ${key}: what is written there to nobody by name is handed to you gathered, ${gathersWhere(where.source)}, once an hour unless your settings name another interval (gather.every). No conversation is heard whole: no word makes every message of ${key} wake you. What is said to you there wakes you, a mention, a call of everyone, a reply in a thread you follow, and whoever wants you sooner names you. ${taken}\nLeave it out of what is gathered: ${lineToRun(`console agent listen ${key} --off`)}`
       : off
-        ? `The thread ${key} is let go: a reply there wakes you no more, until you write there or are named there again. ${taken}\n${HEAR_LESS}`
-        : `You follow the thread ${key}: a reply there wakes you. ${taken}\nLet it go: ${lineToRun(`console agent listen ${key} --off`, whereOf(values))}`,
+        ? `The thread ${key} is let go: a reply there wakes you no more, until you write there or are named there again. ${taken}\n${hearLess()}`
+        : `You follow the thread ${key}: a reply there wakes you. ${taken}\nLet it go: ${lineToRun(`console agent listen ${key} --off`)}`,
   );
   return EXIT.ok;
 };
@@ -9126,11 +9174,11 @@ const agentInvite = async (args: readonly string[], io: CliIo): Promise<number> 
     out: { type: "string" },
   });
   if (namesItself(positionals[0])) {
-    throw misuse(NOBODY_SUPERVISES_THEMSELVES);
+    throw misuse(nobodySupervisesThemselves());
   }
   const given = theOne(
     positionals,
-    "Say whose: console agent invite <handle> [--out <path>] | --revoke",
+    `Say whose: ${lineToRun("console agent invite <handle> [--out <path>] | --revoke")}`,
   );
   const out = text(values, "out");
   if (on(values, "revoke") && out !== undefined) {
@@ -9210,14 +9258,14 @@ const agentInvite = async (args: readonly string[], io: CliIo): Promise<number> 
   answer(io, session, own("console agent invite", invited), () =>
     [
       `An invitation for @${handle}, ${until}. Its line is written to ${written} and is not shown here: it carries the code, which is shown nowhere else.`,
-      `Hand the file on unread to whoever prepares the machine: as the body of a decision for them (console ask "<question>" --option "<one>" --option "<another>" --file ${path} --to <member>), attached to a comment on a task (console comment <number> "<a line for them>" --attach ${path}), or as a file at the messenger. Never as a comment's own words (--file there): the command prints them back. A decision read with the command afterwards shows the line. Remove the file once it is handed on: one left in a desk outside work/ is committed and pushed with it.`,
+      `Hand the file on unread to whoever prepares the machine: as the body of a decision for them (${lineToRun(`console ask "<question>" --option "<one>" --option "<another>" --file ${path} --to <member>`)}), attached to a comment on a task (${lineToRun(`console comment <number> "<a line for them>" --attach ${path}`)}), or as a file at the messenger. Never as a comment's own words (--file there): the command prints them back. A decision read with the command afterwards shows the line. Remove the file once it is handed on: one left in a desk outside work/ is committed and pushed with it.`,
     ].join("\n"),
   );
   return EXIT.ok;
 };
 
-const SETUP_USAGE =
-  "Say which setup: console agent setup --console <origin> --code <code>, as the invitation's line has it. A supervisor of the account makes one: console agent invite <handle>";
+const setupUsage = (): string =>
+  `Say which setup: ${lineToRun("console agent setup --console <origin> --code <code>")}, as the invitation's line has it. A supervisor of the account makes one: ${lineForAnother("console agent invite <handle>")}`;
 
 /** The secret of an agent account's store that its git host is read with. */
 const DESK_TOKEN = GIT_TOKEN_SECRET;
@@ -9339,7 +9387,7 @@ function withoutLoginWords(
     without,
     `${known.product} keeps a subscription's sign-in there, and reads a token of its own from ${known.variable}: ${
       mapped === undefined
-        ? `name a secret of the account for it in its settings, by its own command: console agent settings --set secrets.env.${known.variable}=${known.secret}`
+        ? `name a secret of the account for it in its settings, by its own command: ${lineToRun(`console agent settings --set secrets.env.${known.variable}=${known.secret}`)}`
         : `the account's settings hand it the account's secret ${mapped}`
     }. A person makes the token in a terminal of this OS account, signed in as the agent's subscription (${known.made}), and puts what it prints in as that secret on the account's settings page: ${page}. Until it is kept, the product is not signed in under this service.`,
   ];
@@ -9440,7 +9488,7 @@ async function settleSettings(
   }
   if (said.length > 0) {
     io.stdout(
-      `The account's settings at the console say what was found here, where they said nothing: ${said.join(", ")}. They are read and changed with console agent settings.\n`,
+      `The account's settings at the console say what was found here, where they said nothing: ${said.join(", ")}. They are read and changed with ${lineToRun("console agent settings")}.\n`,
     );
   }
   return driver;
@@ -9545,7 +9593,7 @@ function shellWord(text: string, platform: string): string {
  */
 function runnerByHand(desk: string, url: string, login: string, platform: string): string {
   const then = platform === "win32" ? ";" : " &&";
-  return `cd ${shellWord(desk, platform)}${then} console runner --url ${shellWord(url, platform)} --account ${shellWord(login, platform)}`;
+  return `cd ${shellWord(desk, platform)}${then} ${lineToRun(`console runner --url ${shellWord(url, platform)} --account ${shellWord(login, platform)}`)}`;
 }
 
 /** The desk a setup is for: the place named, else this directory where it is a desk, else `desk` in the OS account's home. */
@@ -9674,7 +9722,7 @@ async function settleDesk(
   );
   if (place !== undefined) {
     io.stdout(
-      `Its product works on its provider's machines: push this desk to its git host, make the environment there as the desk's README.md says, and name the ${place.what} in the account's settings (console agent settings --set ${place.setting}=<${place.value}>).\n`,
+      `Its product works on its provider's machines: push this desk to its git host, make the environment there as the desk's README.md says, and name the ${place.what} in the account's settings (${lineToRun(`console agent settings --set ${place.setting}=<${place.value}>`)}).\n`,
     );
   }
   if (missing !== undefined) {
@@ -10002,7 +10050,7 @@ async function settleService(
         : here.find((one) => one.withoutLogin === true && one.name !== service.name);
       const instead =
         outlives !== undefined && (await screenOf(machine)) === "none"
-          ? ` ${machine.user} is not logged in at this machine's screen, and the ${outlives.name} service needs no login: in ${desk}, console agent setup --refresh --service ${outlives.name}, then the line it prints, run once by an administrator of the machine.`
+          ? ` ${machine.user} is not logged in at this machine's screen, and the ${outlives.name} service needs no login: in ${desk}, ${lineToRun(`console agent setup --refresh --service ${outlives.name}`)}, then the line it prints, run once by an administrator of the machine.`
           : "";
       throw failed(
         `The ${service.name} service is written (${where}) and was not loaded: ${said(step)} said: ${lastWords(ran)}. ${plan.failing}${instead} Or start the runner yourself and keep it running: ${byHand}`,
@@ -10187,7 +10235,7 @@ async function handOver(
           `Its first task: #${first.task.number} "${first.task.title}" in ${first.project.key}, ${url}${taskHref(first.project.key, first.task.number)}`,
         ]),
     `That is the machine prepared: stop here. What comes next, its sign-ins, its tokens, its desk's repository, its profile and its messenger, is @${handle}'s own, done in its own session: do none of it for it.`,
-    `What you change on this machine afterwards, say to it: console agent wake me "<what changed>"`,
+    `What you change on this machine afterwards, say to it: ${lineToRun('console agent wake me "<what changed>"')}`,
     // What holds the machine awake is the runner's own helper: nothing to ask before it runs.
     awakeWords(machine.platform, heard ? await heldAwake(machine) : undefined, log),
     ...(inTheWay.length === 0
@@ -10212,7 +10260,7 @@ const agentRefresh = async (values: Values, io: CliIo): Promise<number> => {
   }
   if (text(values, "driver") !== undefined) {
     throw misuse(
-      "A refresh changes no product: which one the account runs in is its setting, changed with console agent settings --set driver=<name>.",
+      `A refresh changes no product: which one the account runs in is its setting, changed with ${lineToRun("console agent settings --set driver=<name>")}.`,
     );
   }
   const named = serviceNamed(values, machine);
@@ -10221,7 +10269,7 @@ const agentRefresh = async (values: Values, io: CliIo): Promise<number> => {
   const person = me.person;
   if (person === null || person.kind !== "agent" || me.session?.kind !== "command") {
     throw failed(
-      "A machine is refreshed by the agent account's own command, signed in as the account. One is set up from an invitation a supervisor makes: console agent setup --console <origin> --code <code>.",
+      `A machine is refreshed by the agent account's own command, signed in as the account. One is set up from an invitation a supervisor makes: ${lineToRun("console agent setup --console <origin> --code <code>")}.`,
     );
   }
   const handle = person.handle ?? person.login;
@@ -10269,7 +10317,7 @@ const agentSetup = async (args: readonly string[], asked: CliIo): Promise<number
   const wanted = text(values, "console") ?? text(values, "url");
   const given = text(values, "code");
   if (wanted === undefined || given === undefined) {
-    throw misuse(SETUP_USAGE);
+    throw misuse(setupUsage());
   }
   const code = normalizeConnectCode(given);
   if (code === undefined) {
@@ -10278,13 +10326,14 @@ const agentSetup = async (args: readonly string[], asked: CliIo): Promise<number
     );
   }
   const url = originOf(wanted);
+  goingTo(url);
   let setup: RestAgentSetup;
   try {
     setup = await clientOf(io, url).agentSetup(code);
   } catch (error) {
     if (error instanceof ApiError && error.code === "setup.not_found") {
       throw failed(
-        `No setup has that code at ${url}: it was never made, its day has passed, or the account's command has signed in already. A supervisor of the account makes a new one: console agent invite <handle>.`,
+        `No setup has that code at ${url}: it was never made, its day has passed, or the account's command has signed in already. A supervisor of the account makes a new one: ${lineForAnother("console agent invite <handle>")}.`,
       );
     }
     throw error;
@@ -10397,7 +10446,8 @@ const agentSetup = async (args: readonly string[], asked: CliIo): Promise<number
   return EXIT.ok;
 };
 
-const DESK_USAGE = "Say at most one directory: console desk [<directory>] [--web]";
+const deskUsage = (): string =>
+  `Say at most one directory: ${lineToRun("console desk [<directory>] [--web]")}`;
 
 /**
  * What is next in a new desk, in order, as a person says it to their agent there (ADR-0115,
@@ -10407,7 +10457,7 @@ const DESK_USAGE = "Say at most one directory: console desk [<directory>] [--web
  */
 function deskNext(web: boolean, skillsDir: string | undefined): [string, string] {
   return [
-    `Set this desk up as a repository of mine${web ? " and bring its pages up" : ""}, with the skill for it in the organization's pack where it has one: console skills --search "desk setup" --limit 5`,
+    `Set this desk up as a repository of mine${web ? " and bring its pages up" : ""}, with the skill for it in the organization's pack where it has one: ${lineToRun('console skills --search "desk setup" --limit 5')}`,
     `Ask me what I want to keep and to see here, and shape the desk to it, as the skill keeping-a-desk says, shipped with the console command${skillsDir === undefined ? " (in the skills folder of the package @skillcdn/console, which this build has none of beside it)" : `: ${ownSkillPath(skillsDir, "keeping-a-desk")}`}`,
   ];
 }
@@ -10437,7 +10487,7 @@ const counted = (count: number, one: string, many = `${one}s`): string =>
 const deskCheck = async (args: readonly string[], io: CliIo): Promise<number> => {
   const { values, positionals } = parse(args, {});
   if (positionals.length > 1) {
-    throw misuse("Say at most one directory: console desk check [<directory>]");
+    throw misuse(`Say at most one directory: ${lineToRun("console desk check [<directory>]")}`);
   }
   const at = io.recordsAt?.(positionals[0] ?? ".");
   if (at === undefined) {
@@ -10504,13 +10554,15 @@ const desk: Command = async (args, io) => {
   }
   const { values, positionals } = parse(args, { web: { type: "boolean" } });
   if (positionals.length > 1) {
-    throw misuse(DESK_USAGE);
+    throw misuse(deskUsage());
   }
   const session = await open(io, values);
   const me = await session.client.me();
   const person = me.person;
   if (person === null) {
-    throw failed("The console does not know this token. Sign in again: console login");
+    throw failed(
+      `The console does not know this token. Sign in again: ${lineToRun("console login")}`,
+    );
   }
   // An agent account's desk is setup's, and none of its own files is written here (ADR-0115).
   // The shell of its pages is the one thing this command writes for it, into the desk it names
@@ -10518,7 +10570,7 @@ const desk: Command = async (args, io) => {
   const ofAgent = person.kind === "agent";
   if (ofAgent && !on(values, "web")) {
     throw failed(
-      `${whoOf(person)} is an agent account: its desk is settled by console agent setup, on its own machine, and nothing is written here. In that desk, console agent setup --refresh derives it again, and console desk . --web writes the shell of its pages.`,
+      `${whoOf(person)} is an agent account: its desk is settled by ${lineToRun("console agent setup")}, on its own machine, and nothing is written here. In that desk, ${lineToRun("console agent setup --refresh")} derives it again, and ${lineToRun("console desk . --web")} writes the shell of its pages.`,
     );
   }
   const machine = io.machine;
@@ -10531,13 +10583,13 @@ const desk: Command = async (args, io) => {
   const above = named === undefined || !isAbsolute(named) ? await io.directory.load() : undefined;
   if (above !== undefined) {
     throw failed(
-      `This directory works in the project ${above.project} (${DIRECTORY_FILE} here or in a directory above), and a desk made inside it would work there too. A desk is bound to no project: make it elsewhere, console desk <directory>.`,
+      `This directory works in the project ${above.project} (${DIRECTORY_FILE} here or in a directory above), and a desk made inside it would work there too. A desk is bound to no project: make it elsewhere, ${lineToRun("console desk <directory>")}.`,
     );
   }
   const dir = machine.path(named ?? DESK_FOLDER);
   if (ofAgent && !(await machine.exists(machine.path(dir, "AGENTS.md")))) {
     throw failed(
-      `${dir} holds no AGENTS.md, so it is no desk, and nothing is written. An agent account's desk is settled by console agent setup; in it: console desk . --web`,
+      `${dir} holds no AGENTS.md, so it is no desk, and nothing is written. An agent account's desk is settled by ${lineToRun("console agent setup")}; in it: ${lineToRun("console desk . --web")}`,
     );
   }
   const input = {
@@ -10591,7 +10643,7 @@ const desk: Command = async (args, io) => {
   }
   if (shell !== undefined) {
     lines.push(
-      `The shell of its pages is written in ${webDir} (${shellNames.join(", ")}), on @skillcdn/console ${io.version}: one empty page of your own until you say what you want to see, served from this machine by console serve once it is built${shellNames.includes("README.md") ? "; its README.md says how" : ""}.`,
+      `The shell of its pages is written in ${webDir} (${shellNames.join(", ")}), on @skillcdn/console ${io.version}: one empty page of your own until you say what you want to see, served from this machine by ${lineToRun("console serve")} once it is built${shellNames.includes("README.md") ? "; its README.md says how" : ""}.`,
     );
   } else if (webKept) {
     lines.push(`${webDir} holds something already, and is left as it is.`);
@@ -10638,7 +10690,7 @@ const agentRecord = async (args: readonly string[], io: CliIo): Promise<number> 
     const { values, positionals } = parse(args, {});
     if (positionals.length > 0) {
       throw failed(
-        "console agent record takes no word: a hook of the product hands it, on standard input, where the conversation's record is.",
+        `console agent record takes no word: a hook of the product hands it, on standard input, where the conversation's record is.`,
       );
     }
     // What the product tells a session on its provider's machines of itself. A desk's hooks run
@@ -10659,7 +10711,7 @@ const agentRecord = async (args: readonly string[], io: CliIo): Promise<number> 
     const hook = claudeHookOf(await io.readStdin(), there);
     if (hook?.transcript === undefined) {
       throw failed(
-        "Standard input names no record of a conversation: console agent record is run by a hook of the product, which hands it one.",
+        `Standard input names no record of a conversation: console agent record is run by a hook of the product, which hands it one.`,
       );
     }
     const session = await open(io, values);
@@ -10750,9 +10802,14 @@ const agent: Command = async (args, io) => {
     "day-start": { type: "string" },
     "day-end": { type: "string" },
   });
-  const given = theOne(positionals, AGENT_USAGE);
-  const session = await open(io, values);
-  const held = texts(values, "account");
+  const given = theOne(positionals, agentUsage());
+  // `--account` names a service here, with what the agent is called there; one that is a login
+  // kept on this machine is, as on every command, the account the command goes as.
+  const said = texts(values, "account");
+  const logins = (await loadCredentials(io))?.logins ?? [];
+  const as = said.find((word) => logins.some((login) => login.account === word));
+  const held = said.filter((word) => word !== as);
+  const session = await open(io, { ...values, account: as });
   // The hours of its day (ADR-0085): an hour as 09:00, or none for the usual start and no end.
   const hourOf = (flag: string): string | null | undefined => {
     const word = text(values, flag);
@@ -10855,14 +10912,20 @@ const teams: Command = async (args, io) => {
   const loginOf = new Map(everyone.items.map((person) => [person.id, calledOf(person)]));
   answer(io, session, found, () =>
     found.items.length === 0
-      ? "No teams yet. console team new <key> <name> makes one."
+      ? `No teams yet. ${lineToRun("console team new <key> <name>")} makes one.`
       : found.items.map((team) => formatTeamLine(team, loginOf)).join("\n"),
   );
   return EXIT.ok;
 };
 
-const TEAM_USAGE =
-  'Say what to do: console team new <key> "<name>"  |  team rename <key> "<new name>"  |  team remove <key>  |  team add <key> <member>  |  team drop <key> <member>';
+const teamUsage = (): string =>
+  `Say what to do: ${formsToRun(
+    'console team new <key> "<name>"',
+    'console team rename <key> "<new name>"',
+    "console team remove <key>",
+    "console team add <key> <member>",
+    "console team drop <key> <member>",
+  )}`;
 
 // A team is called by its key (ADR-0074), which never changes; its name is what people read.
 const team: Command = async (args, io) => {
@@ -10871,7 +10934,7 @@ const team: Command = async (args, io) => {
     const { values, positionals } = parse(args.slice(1), {});
     const [key, name] = theTwo(
       positionals,
-      'Say the key and the name: console team new <key> "<name>"',
+      `Say the key and the name: ${lineToRun('console team new <key> "<name>"')}`,
     );
     const session = await open(io, values);
     const made = await session.client.createTeam({ key, name });
@@ -10882,7 +10945,7 @@ const team: Command = async (args, io) => {
     const { values, positionals } = parse(args.slice(1), {});
     const [key, next] = theTwo(
       positionals,
-      'Say which team and its new name: console team rename <key> "<new name>"',
+      `Say which team and its new name: ${lineToRun('console team rename <key> "<new name>"')}`,
     );
     const session = await open(io, values);
     const changed = await session.client.renameTeam(key, { name: next });
@@ -10891,7 +10954,7 @@ const team: Command = async (args, io) => {
   }
   if (what === "remove") {
     const { values, positionals } = parse(args.slice(1), {});
-    const key = theOne(positionals, "Say which team: console team remove <key>");
+    const key = theOne(positionals, `Say which team: ${lineToRun("console team remove <key>")}`);
     const session = await open(io, values);
     await session.client.removeTeam(key);
     answer(
@@ -10906,7 +10969,7 @@ const team: Command = async (args, io) => {
     const { values, positionals } = parse(args.slice(1), {});
     const [key, login] = theTwo(
       positionals,
-      `Say which team and whom: console team ${what} <key> <member>`,
+      `Say which team and whom: ${lineToRun(`console team ${what} <key> <member>`)}`,
     );
     const session = await open(io, values);
     const person = await personOf(session, login);
@@ -10920,7 +10983,7 @@ const team: Command = async (args, io) => {
     );
     return EXIT.ok;
   }
-  throw misuse(TEAM_USAGE);
+  throw misuse(teamUsage());
 };
 
 // The workspace's settings (ADR-0035): read by everyone, changed by an administrator, themselves
@@ -11000,11 +11063,12 @@ function servicesPatchOf(
   }
   return patch;
 }
-const PACK_KEEPER_USAGE =
-  "console workspace pack-keeper <member|none> [--round <HH:MM|none>]  |  console workspace pack-keeper --round <HH:MM|none>";
+const packKeeperUsage = (): string =>
+  `${lineToRun("console workspace pack-keeper <member|none> [--round <HH:MM|none>]")}  |  ${lineToRun("console workspace pack-keeper --round <HH:MM|none>")}`;
 const WORKSPACE_PUBLIC_FLAGS =
   "--sign-in-note <line|none>, --sign-in-link <https address|none>, --contact <line|none>, --policy-link <https address|none>";
-const WORKSPACE_USAGE = `Say what to do: console workspace  |  console workspace edit [${WORKSPACE_FLAGS.replaceAll(", ", "] [")}]  |  console workspace public [${WORKSPACE_PUBLIC_FLAGS.replaceAll(", ", "] [")}]  |  console workspace pack-token --connect|--stdin|--remove  |  ${PACK_KEEPER_USAGE}`;
+const workspaceUsage = (): string =>
+  `Say what to do: ${lineToRun("console workspace")}  |  ${lineToRun(`console workspace edit [${WORKSPACE_FLAGS.replaceAll(", ", "] [")}]`)}  |  ${lineToRun(`console workspace public [${WORKSPACE_PUBLIC_FLAGS.replaceAll(", ", "] [")}]`)}  |  ${lineToRun("console workspace pack-token --connect|--stdin|--remove")}  |  ${packKeeperUsage()}`;
 
 /**
  * What the member who keeps the organization's skills is called (ADR-0178), and whether they
@@ -11040,7 +11104,9 @@ const workspace: Command = async (args, io) => {
     // What the workspace holds against what it may (ADR-0365): an administrator's to read.
     const { values, positionals } = parse(rest, {});
     if (positionals.length > 0) {
-      throw misuse("What the workspace holds takes no name: console workspace usage");
+      throw misuse(
+        `What the workspace holds takes no name: ${lineToRun("console workspace usage")}`,
+      );
     }
     const session = await open(io, values);
     const usage = await session.client.workspaceUsage();
@@ -11054,7 +11120,7 @@ const workspace: Command = async (args, io) => {
     const round = text(values, "round");
     if (positionals.length > 1 || (positionals.length === 0 && round === undefined)) {
       throw misuse(
-        `Say who keeps the organization's skills, or the hour of their round: ${PACK_KEEPER_USAGE}`,
+        `Say who keeps the organization's skills, or the hour of their round: ${packKeeperUsage()}`,
       );
     }
     if (
@@ -11202,7 +11268,7 @@ const workspace: Command = async (args, io) => {
     const { values, positionals } = parse(rest, PACK_TOKEN_FLAGS);
     if (positionals.length > 0) {
       throw misuse(
-        "The workspace's token names no project: console workspace pack-token --connect, --stdin or --remove",
+        `The workspace's token names no project: ${lineToRun("console workspace pack-token --connect")}, --stdin or --remove`,
       );
     }
     const way = wayOf(values);
@@ -11226,11 +11292,21 @@ const workspace: Command = async (args, io) => {
       formatWorkspace,
     );
   }
-  throw misuse(WORKSPACE_USAGE);
+  throw misuse(workspaceUsage());
 };
 
-const PERSON_USAGE =
-  'Say what to do: console person role <member> <admin|member>  |  person manager <member> <manager|none>  |  person email <member> <address|none>  |  person title <member> "<title>"|none  |  person add <login> [--host gh|google]  |  person remove <login>  |  person deactivate <member>  |  person reactivate <member>  |  person erase <member> --for-good';
+const personUsage = (): string =>
+  `Say what to do: ${formsToRun(
+    "console person role <member> <admin|member>",
+    "console person manager <member> <manager|none>",
+    "console person email <member> <address|none>",
+    'console person title <member> "<title>"|none',
+    "console person add <login> [--host gh|google]",
+    "console person remove <login>",
+    "console person deactivate <member>",
+    "console person reactivate <member>",
+    "console person erase <member> --for-good",
+  )}`;
 
 /**
  * The removal of what someone outside the workspace wrote (ADR-0357), asked for until nothing
@@ -11289,7 +11365,7 @@ const person: Command = async (args, io) => {
     const { values, positionals } = parse(args.slice(1), {});
     const [login, role] = theTwo(
       positionals,
-      "Say whom and what: console person role <member> <admin|member>",
+      `Say whom and what: ${lineToRun("console person role <member> <admin|member>")}`,
     );
     const wanted = personRoleOf(role);
     const session = await open(io, values);
@@ -11302,7 +11378,7 @@ const person: Command = async (args, io) => {
     const { values, positionals } = parse(args.slice(1), {});
     const [login, address] = theTwo(
       positionals,
-      "Say whom and their address: console person email <member> <address|none>",
+      `Say whom and their address: ${lineToRun("console person email <member> <address|none>")}`,
     );
     const session = await open(io, values);
     const found = await personOf(session, login);
@@ -11316,7 +11392,7 @@ const person: Command = async (args, io) => {
     const { values, positionals } = parse(args.slice(1), {});
     const [login, title] = theTwo(
       positionals,
-      'Say whom and what they do: console person title <member> "<title>"|none',
+      `Say whom and what they do: ${lineToRun('console person title <member> "<title>"|none')}`,
     );
     const session = await open(io, values);
     const found = await personOf(session, login);
@@ -11330,7 +11406,7 @@ const person: Command = async (args, io) => {
     const { values, positionals } = parse(args.slice(1), {});
     const [login, manager] = theTwo(
       positionals,
-      "Say whom and whom they report to: console person manager <member> <manager|none>",
+      `Say whom and whom they report to: ${lineToRun("console person manager <member> <manager|none>")}`,
     );
     const session = await open(io, values);
     const found = await personOf(session, login);
@@ -11343,7 +11419,10 @@ const person: Command = async (args, io) => {
   }
   if (what === "add") {
     const { values, positionals } = parse(args.slice(1), { host: { type: "string" } });
-    const login = theOne(positionals, "Say whom: console person add <login> [--host gh|google]");
+    const login = theOne(
+      positionals,
+      `Say whom: ${lineToRun("console person add <login> [--host gh|google]")}`,
+    );
     const chosen = text(values, "host");
     const host = chosen === undefined ? hostOfLogin(login) : providerOf(chosen);
     const session = await open(io, values);
@@ -11353,13 +11432,13 @@ const person: Command = async (args, io) => {
   }
   if (what === "remove") {
     const { values, positionals } = parse(args.slice(1), {});
-    const login = theOne(positionals, "Say whom: console person remove <login>");
+    const login = theOne(positionals, `Say whom: ${lineToRun("console person remove <login>")}`);
     const session = await open(io, values);
     const { listed } = await session.client.people();
     const found = listed.find((listing) => listing.login.toLowerCase() === login.toLowerCase());
     if (found === undefined) {
       throw misuse(
-        `Nobody called ${login} is let in and not signed in yet. console people lists them; a person who signed in is taken out with console person deactivate <member>.`,
+        `Nobody called ${login} is let in and not signed in yet. ${lineToRun("console people")} lists them; a person who signed in is taken out with ${lineToRun("console person deactivate <member>")}.`,
       );
     }
     await session.client.removeListing(found.id);
@@ -11373,7 +11452,7 @@ const person: Command = async (args, io) => {
   }
   if (what === "deactivate" || what === "reactivate") {
     const { values, positionals } = parse(args.slice(1), {});
-    const login = theOne(positionals, `Say whom: console person ${what} <member>`);
+    const login = theOne(positionals, `Say whom: ${lineToRun(`console person ${what} <member>`)}`);
     const session = await open(io, values);
     const found = await personOf(session, login);
     const changed = await session.client.updatePerson(found.id, {
@@ -11391,7 +11470,7 @@ const person: Command = async (args, io) => {
     if (outside !== undefined) {
       // Someone outside the workspace has no account here (ADR-0354): what the console keeps
       // of them is found by the account their messenger gives them, as a wake names who wrote.
-      const form = "console person erase --writer <source>:<account> --for-good";
+      const form = lineToRun("console person erase --writer <source>:<account> --for-good");
       const named = /^([a-z][a-z0-9-]{0,39}):([A-Za-z0-9][A-Za-z0-9._-]{0,63})$/.exec(outside);
       if (positionals.length > 0 || named?.[1] === undefined || named[2] === undefined) {
         throw misuse(`Name the writer by the account a wake names them by: ${form}`);
@@ -11405,7 +11484,7 @@ const person: Command = async (args, io) => {
       }
       if (!on(values, "for-good")) {
         throw misuse(
-          "Removing is for good: what the console keeps of what that account wrote to the agent accounts goes, and what members wrote stays. Say so: console person erase --writer <source>:<account> --for-good",
+          `Removing is for good: what the console keeps of what that account wrote to the agent accounts goes, and what members wrote stays. Say so: ${lineToRun("console person erase --writer <source>:<account> --for-good")}`,
         );
       }
       // Read a part at a time, for as long as it takes.
@@ -11418,11 +11497,14 @@ const person: Command = async (args, io) => {
       );
       return EXIT.ok;
     }
-    const word = theOne(positionals, "Say whom: console person erase <member> --for-good");
+    const word = theOne(
+      positionals,
+      `Say whom: ${lineToRun("console person erase <member> --for-good")}`,
+    );
     // Nothing brings an erased member back (ADR-0352): the flag is asked for every time.
     if (!on(values, "for-good")) {
       throw misuse(
-        "Erasing is for good: what says who the member was goes, and what they wrote stays under a member with no name. Say so: console person erase <member> --for-good",
+        `Erasing is for good: what says who the member was goes, and what they wrote stays under a member with no name. Say so: ${lineToRun("console person erase <member> --for-good")}`,
       );
     }
     const session = await open(io, values);
@@ -11432,7 +11514,7 @@ const person: Command = async (args, io) => {
     answer(io, session, erased, () => formatErased(erased));
     return EXIT.ok;
   }
-  throw misuse(PERSON_USAGE);
+  throw misuse(personUsage());
 };
 
 /** The flags that set what a project is, shared by making one and changing one. */
@@ -11486,7 +11568,7 @@ const newProject: Command = async (args, io) => {
   const { values, positionals } = parse(args, PROJECT_FIELDS);
   const [key, name] = theTwo(
     positionals,
-    'Say the key and the name: console project new <key> "<name>" [--visibility workspace|private]',
+    `Say the key and the name: ${lineToRun('console project new <key> "<name>" [--visibility workspace|private]')}`,
   );
   const fields = await projectFieldsOf(io, values);
   const session = await open(io, values);
@@ -11496,7 +11578,7 @@ const newProject: Command = async (args, io) => {
     session,
     made,
     () =>
-      `Project made: ${made.name} (${made.key}), with you as its owner.\nTo work in it from this directory: ${lineToRun(`console use ${made.key}`, whereOf(values))}`,
+      `Project made: ${made.name} (${made.key}), with you as its owner.\nTo work in it from this directory: ${lineToRun(`console use ${made.key}`)}`,
   );
   return EXIT.ok;
 };
@@ -11505,7 +11587,7 @@ const editProject: Command = async (args, io) => {
   const { values, positionals } = parse(args, { ...PROJECT_FIELDS, name: { type: "string" } });
   const key = theOne(
     positionals,
-    "Say which project: console project edit <key> --name <name> ...",
+    `Say which project: ${lineToRun("console project edit <key> --name <name> ...")}`,
   );
   const name = text(values, "name");
   const patch = { ...(name === undefined ? {} : { name }), ...(await projectFieldsOf(io, values)) };
@@ -11620,7 +11702,7 @@ const projectPackToken: Command = async (args, io) => {
   const { values, positionals } = parse(args, PACK_TOKEN_FLAGS);
   const key = theOne(
     positionals,
-    "Say which project: console project pack-token <key> --connect, --stdin or --remove",
+    `Say which project: ${lineToRun("console project pack-token <key> --connect")}, --stdin or --remove`,
   );
   const way = wayOf(values);
   const session = await open(way === "connect" ? patiently(io) : io, values);
@@ -11648,7 +11730,7 @@ const projectIcon: Command = async (args, io) => {
   const removing = on(values, "remove");
   if (key === undefined || positionals.length > 2 || (file === undefined) !== removing) {
     throw misuse(
-      "Say which project and which image: console project icon <key> <file>, or console project icon <key> --remove",
+      `Say which project and which image: ${lineToRun("console project icon <key> <file>")}, or ${lineToRun("console project icon <key> --remove")}`,
     );
   }
   const session = await open(io, values);
@@ -11672,14 +11754,14 @@ const archiveProject =
     const { values, positionals } = parse(args, {});
     const key = theOne(
       positionals,
-      `Say which project: console project ${archived ? "archive" : "restore"} <key>`,
+      `Say which project: ${lineToRun(`console project ${archived ? "archive" : "restore"} <key>`)}`,
     );
     const session = await open(io, values);
     const project = session.client.project(key);
     const changed = archived ? await project.archive() : await project.restore();
     answer(io, session, changed, () =>
       archived
-        ? `Archived: ${changed.name} (${changed.key}). It is out of the listings and nothing is written in it; its record is read as before, by its key. To bring it back: ${lineToRun(`console project restore ${changed.key}`, whereOf(values))}`
+        ? `Archived: ${changed.name} (${changed.key}). It is out of the listings and nothing is written in it; its record is read as before, by its key. To bring it back: ${lineToRun(`console project restore ${changed.key}`)}`
         : `Restored: ${changed.name} (${changed.key}). It is in the listings and worked in again, as it was left.`,
     );
     return EXIT.ok;
@@ -11704,7 +11786,7 @@ const project: Command = async (args, io) => {
   const { values, positionals } = parse(args, {});
   const key = theOne(
     positionals,
-    "Say which project: console project <key>; or console project new, edit, icon, pack-token, archive or restore",
+    `Say which project: ${lineToRun("console project <key>")}; or ${lineToRun("console project new")}, edit, icon, pack-token, archive or restore`,
   );
   const session = await open(io, values);
   const found = await session.client.project(key).get();
@@ -11743,7 +11825,7 @@ const member: Command = async (args, io) => {
     const { values, positionals } = parse(rest, { role: { type: "string" } });
     const login = theOne(
       positionals,
-      "Say whom: console member add <member> [--role owner|member] [--project <key>[,<key>...]]",
+      `Say whom: ${lineToRun("console member add <member> [--role owner|member] [--project <key>[,<key>...]]")}`,
     );
     const role = text(values, "role");
     const session = await open(io, values);
@@ -11785,7 +11867,7 @@ const member: Command = async (args, io) => {
     const { values, positionals } = parse(rest, {});
     const [login, role] = theTwo(
       positionals,
-      "Say whom and what: console member role <member> <owner|member>",
+      `Say whom and what: ${lineToRun("console member role <member> <owner|member>")}`,
     );
     const wanted = projectRoleOf(role);
     const session = await open(io, values);
@@ -11798,7 +11880,7 @@ const member: Command = async (args, io) => {
   }
   if (verb === "remove") {
     const { values, positionals } = parse(rest, {});
-    const login = theOne(positionals, "Say whom: console member remove <member>");
+    const login = theOne(positionals, `Say whom: ${lineToRun("console member remove <member>")}`);
     const session = await open(io, values);
     const project = await session.project();
     const found = await personOf(session, login);
@@ -11812,7 +11894,7 @@ const member: Command = async (args, io) => {
     return EXIT.ok;
   }
   throw misuse(
-    "Say what to do: console member add <member> [--role owner|member] [--project <key>[,<key>...]], console member role <member> <owner|member>, or console member remove <member>",
+    `Say what to do: ${lineToRun("console member add <member> [--role owner|member] [--project <key>[,<key>...]]")}, ${lineToRun("console member role <member> <owner|member>")}, or ${lineToRun("console member remove <member>")}`,
   );
 };
 
@@ -11822,7 +11904,7 @@ const category: Command = async (args, io) => {
     const { values, positionals } = parse(rest, { color: { type: "string" } });
     const [key, name] = theTwo(
       positionals,
-      'Say the key and the name: console category new <key> "<name>" [--color <name>]',
+      `Say the key and the name: ${lineToRun('console category new <key> "<name>" [--color <name>]')}`,
     );
     const color = text(values, "color");
     const session = await open(io, values);
@@ -11841,7 +11923,7 @@ const category: Command = async (args, io) => {
     });
     const key = theOne(
       positionals,
-      "Say which category: console category edit <key> [--name <name>] [--color <name>]",
+      `Say which category: ${lineToRun("console category edit <key> [--name <name>] [--color <name>]")}`,
     );
     const name = text(values, "name");
     const color = text(values, "color");
@@ -11859,7 +11941,10 @@ const category: Command = async (args, io) => {
   }
   if (verb === "remove") {
     const { values, positionals } = parse(rest, {});
-    const key = theOne(positionals, "Say which category: console category remove <key>");
+    const key = theOne(
+      positionals,
+      `Say which category: ${lineToRun("console category remove <key>")}`,
+    );
     const session = await open(io, values);
     await session.client.removeCategory(key);
     answer(
@@ -11871,7 +11956,7 @@ const category: Command = async (args, io) => {
     return EXIT.ok;
   }
   throw misuse(
-    'Say what to do: console category new <key> "<name>" [--color <name>], console category edit <key> [--name <name>] [--color <name>], or console category remove <key>',
+    `Say what to do: ${lineToRun('console category new <key> "<name>" [--color <name>]')}, ${lineToRun("console category edit <key> [--name <name>] [--color <name>]")}, or ${lineToRun("console category remove <key>")}`,
   );
 };
 
@@ -12175,47 +12260,47 @@ function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
     case "client.too_new":
       return `Install the console's version: ${updateWords(io, seen.version)}; or ask the console's operator to update the console.\n`;
     case "auth.required":
-      return "The token is not one the console knows, any more or at all. A person signs the command in again: console login\n";
+      return `The token is not one the console knows, any more or at all. A person signs the command in again: ${lineToRun("console login")}\n`;
     case "auth.deactivated":
-      return "Tell the person: they are taken back in on the People page, by an administrator or by their organization, and this token works again then. console logout forgets it here meanwhile.\n";
+      return `Tell the person: they are taken back in on the People page, by an administrator or by their organization, and this token works again then. ${lineToRun("console logout")} forgets it here meanwhile.\n`;
     case "auth.not_admitted":
-      return "Tell the person: they are back in when what let them in is named again, or when an administrator lists their login and they sign in again, and this token works again then. console logout forgets it here meanwhile.\n";
+      return `Tell the person: they are back in when what let them in is named again, or when an administrator lists their login and they sign in again, and this token works again then. ${lineToRun("console logout")} forgets it here meanwhile.\n`;
     case "project.not_found":
-      // Which console was asked is said, and named on the next line: a command typed without
-      // `--url` goes to the machine's default one, where a project made at another is not.
-      return `No project has this key at ${seen.refusedAt}, or it is not yours to see. console projects --url ${seen.refusedAt} lists the projects you may work in there.\n`;
+      // Which console was asked is said: a command typed without `--url` goes to the machine's
+      // default one, where a project made at another is not.
+      return `No project has this key at ${seen.refusedAt}, or it is not yours to see. ${lineToRun("console projects")} lists the projects you may work in there.\n`;
     case "document.not_found":
-      return "No page has this path, in this project. console docs lists the pages of a folder; console doc write <path> writes one.\n";
+      return `No page has this path, in this project. ${lineToRun("console docs")} lists the pages of a folder; ${lineToRun("console doc write <path>")} writes one.\n`;
     case "document.conflict":
       return "The page has moved on since the version you started from, or stands there where --base 0 said none does. Read it again, and write from there.\n";
     case "document.archived":
-      return "The page is archived. console doc restore <path> brings it back first.\n";
+      return `The page is archived. ${lineToRun("console doc restore <path>")} brings it back first.\n`;
     case "project.archived":
       // The line is one to run: with the key of the project the refused address named, and
       // with the listing that names it where the address named none, at the console that refused.
       return seen.refusedIn === undefined
-        ? `Its record is read as before. An administrator brings it back first, by its key, which this lists: console projects --archived --url ${seen.refusedAt}\n`
-        : `Its record is read as before. An administrator brings it back first: console project restore ${seen.refusedIn} --url ${seen.refusedAt}\n`;
+        ? `Its record is read as before. An administrator brings it back first, by its key, which this lists: ${lineForAnother("console projects --archived")}\n`
+        : `Its record is read as before. An administrator brings it back first: ${lineForAnother(`console project restore ${seen.refusedIn}`)}\n`;
     case "task.invalid_category":
-      return "No category has that key. console categories lists them.\n";
+      return `No category has that key. ${lineToRun("console categories")} lists them.\n`;
     case "task.invalid_goal":
-      return "No goal of this project has that id. console goals lists them.\n";
+      return `No goal of this project has that id. ${lineToRun("console goals")} lists them.\n`;
     case "task.invalid_dates":
       return "The due day is before the start. Say a due day on or after it.\n";
     case "task.invalid_reviewer":
-      return "Who judges a task is a member who may work in its project. console members lists them.\n";
+      return `Who judges a task is a member who may work in its project. ${lineToRun("console members")} lists them.\n`;
     case "task.not_in_review":
-      return "A verdict is on a task that is up for review, and nothing was written. console task <number|id> --brief says where it stands; console task edit <number|id> --state <state> moves it.\n";
+      return `A verdict is on a task that is up for review, and nothing was written. ${lineToRun("console task <number|id> --brief")} says where it stands; ${lineToRun("console task edit <number|id> --state <state>")} moves it.\n`;
     case "goal.not_found":
-      return "No goal of this project has that id. console goals lists them.\n";
+      return `No goal of this project has that id. ${lineToRun("console goals")} lists them.\n`;
     case "goal.invalid_category":
-      return "No category has that key. console categories lists them.\n";
+      return `No category has that key. ${lineToRun("console categories")} lists them.\n`;
     case "goal.invalid_dates":
       return "The target day is before the start. Say a target day on or after it.\n";
     case "auth.forbidden":
       return "What was asked is an administrator's, or an owner's of the project, and the person this token acts as is not one here. Hand the step to them.\n";
     case "project.key_taken":
-      return "A project has that key already. console projects lists them.\n";
+      return `A project has that key already. ${lineToRun("console projects")} lists them.\n`;
     case "project.too_many":
       return "The workspace holds as many projects as one may. Work goes on in a project there is.\n";
     case "project.too_many_bytes":
@@ -12225,11 +12310,11 @@ function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
     case "task.too_many":
       return "The project holds as many tasks as one may, those put away counted. The work goes on in another project; ask the person which.\n";
     case "goal.too_many":
-      return "The project holds as many goals as one may. console goals lists them; one done or dropped is still a goal.\n";
+      return `The project holds as many goals as one may. ${lineToRun("console goals")} lists them; one done or dropped is still a goal.\n`;
     case "decision.too_many":
       return "The project holds as many decisions as one may. Ask the person in the report instead.\n";
     case "document.too_many":
-      return "The project holds as many pages as one may. Write on a page there is: console docs lists them.\n";
+      return `The project holds as many pages as one may. Write on a page there is: ${lineToRun("console docs")} lists them.\n`;
     case "run.too_many":
       return "The task has been taken as many times as one may. Write a new task for what is left, and take that.\n";
     case "project.invalid_address":
@@ -12239,35 +12324,39 @@ function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
     case "file.unreadable_picture":
       return "A file begins as a picture and cannot be read to its end, so nothing was kept. Save the picture again with a program that opens it, and send that.\n";
     case "member.exists":
-      return "The person is listed already. console member role <member> <owner|member> changes what they are.\n";
+      return `The person is listed already. ${lineToRun("console member role <member> <owner|member>")} changes what they are.\n`;
     case "member.not_found":
-      return "The person is not listed in the project. console members lists those who are.\n";
+      return `The person is not listed in the project. ${lineToRun("console members")} lists those who are.\n`;
     case "member.open_project":
-      return "The project is open to the workspace, so everyone of it is a member already. console member add <member> --role owner lists an owner; console member role <member> member takes one back to member.\n";
+      return `The project is open to the workspace, so everyone of it is a member already. ${lineToRun("console member add <member> --role owner")} lists an owner; ${lineToRun("console member role <member> member")} takes one back to member.\n`;
     case "category.key_taken":
-      return "A category has that key already. console categories lists them.\n";
+      return `A category has that key already. ${lineToRun("console categories")} lists them.\n`;
     case "category.not_found":
-      return "No category has that key. console categories lists them.\n";
+      return `No category has that key. ${lineToRun("console categories")} lists them.\n`;
     case "category.in_use":
-      return "Tasks are sorted into the category. Move them out first: console task edit <number> --category <other|none>\n";
+      return `Tasks are sorted into the category. Move them out first: ${lineToRun("console task edit <number> --category <other|none>")}\n`;
     case "person.last_admin":
       return "The board keeps at least one administrator in who is a person. Make another person one first.\n";
     case "person.still_in":
-      return "The member is in, and only one taken out is erased: console person deactivate <member>, then erase.\n";
+      return `The member is in, and only one taken out is erased: ${lineToRun("console person deactivate <member>")}, then erase.\n`;
     case "outsider.is_place":
-      return "Name whoever wrote as a wake does, by the account and never by where they wrote: console person erase --writer <source>:<account> --for-good\n";
+      return `Name whoever wrote as a wake does, by the account and never by where they wrote: ${lineToRun("console person erase --writer <source>:<account> --for-good")}\n`;
+    case "agent.too_many_writers":
+      return `Take one back: ${lineToRun("console agent hear <source>:<account> --default")}\n`;
+    case "secret.offer_own":
+      return `Set it so: ${lineToRun("console secret <name> --set")}\n`;
     case "outsider.is_member":
-      return "That account is a member's at the messenger, and a member is erased as a member: console person deactivate <member>, then console person erase <member> --for-good.\n";
+      return `That account is a member's at the messenger, and a member is erased as a member: ${lineToRun("console person deactivate <member>")}, then ${lineToRun("console person erase <member> --for-good")}.\n`;
     case "person.of_organization":
       return "The organization says who is in: a person it let in comes and goes with it, and is listed by login to stay.\n";
     case "agent.login_is_member":
       return "A member carries that login already, and nothing was changed. Name the login of the agent's own account with --login; or, to make that member the agent account for good, with everything they did, say so with --convert.\n";
     case "listing.exists":
-      return "The login is let in already, or is a person's who is in. console people lists both.\n";
+      return `The login is let in already, or is a person's who is in. ${lineToRun("console people")} lists both.\n`;
     case "listing.not_found":
-      return "No login let in and not signed in yet has that id. console people lists them.\n";
+      return `No login let in and not signed in yet has that id. ${lineToRun("console people")} lists them.\n`;
     case "listing.unknown_host":
-      return "Nobody signs in through that provider here. console whoami --json names the ways in.\n";
+      return `Nobody signs in through that provider here. ${lineToRun("console whoami --json")} names the ways in.\n`;
     case "connect.too_many":
       // A console before 0.9 refuses the one that begins; from 0.9 on, whoever approves too many.
       return "Too many connections wait at the console. Try again in a few minutes.\n";
@@ -12277,14 +12366,115 @@ function hintFor(error: ApiError, io: CliIo, seen: ConsoleSeen): string {
         ? "The console lets only so many requests through in a minute. Try again in a moment.\n"
         : `The console lets only so many requests through in a minute. Try again in ${error.retryAfter} ${error.retryAfter === 1 ? "second" : "seconds"}.\n`;
     case "network":
-      return "Is the console's address right? console whoami --url <origin> says what the command uses.\n";
+      return `Is the console's address right? ${lineToRun("console whoami --url <origin>")} says what the command uses.\n`;
     default:
       return "";
   }
 }
 
+/** An address as an origin, where it reads as one: what is typed wrong is the command's own to refuse. */
+function readsAsOrigin(value: string | undefined): string | undefined {
+  try {
+    return value === undefined ? undefined : originOf(value);
+  } catch {
+    return undefined;
+  }
+}
+
+/** What a word typed after a flag of every command says, wherever it stands; nothing where it was not typed. */
+function flagsTyped(words: readonly string[]): AtHand["typed"] {
+  const { values } = parseArgs({
+    args: [...words],
+    options: {
+      url: { type: "string" },
+      account: { type: "string", multiple: true },
+      project: { type: "string" },
+    },
+    allowPositionals: true,
+    strict: false,
+  });
+  const said = (value: unknown): string | undefined =>
+    typeof value === "string" ? value : undefined;
+  return {
+    url: readsAsOrigin(said(values.url)),
+    // `agent <handle>` takes a service with a name by the same flag, which is no login.
+    account: [values.account]
+      .flat()
+      .map(said)
+      .findLast((word) => word?.includes("=") === false),
+    project: said(values.project),
+  };
+}
+
+/** What a directory says, its console as an origin, where it reads as one. */
+const boundTo = (settings: DirectorySettings | undefined): DirectorySettings | undefined =>
+  settings === undefined ? undefined : { ...settings, url: readsAsOrigin(settings.url) };
+
+/**
+ * What the lines this command prints are made from (to-run.ts): what was typed, and what a
+ * command typed here goes by. The logins and the directory are read ahead only where a flag
+ * was typed, since a line then says it or leaves it out before the command reads them itself;
+ * what the command reads and keeps of them later stands here too. What does not read is the
+ * command's own to say.
+ */
+async function atHandOf(io: CliIo, words: readonly string[]): Promise<AtHand> {
+  const typed = flagsTyped(words);
+  const at: AtHand = {
+    typed,
+    env: {
+      url: readsAsOrigin(io.env.CONSOLE_URL),
+      token: io.env.CONSOLE_TOKEN,
+      project: io.env.CONSOLE_PROJECT,
+    },
+  };
+  if (Object.values(typed).some((value) => value !== undefined)) {
+    at.credentials = await io.store.load().catch(() => undefined);
+    at.directory = boundTo(await io.directory.load().catch(() => undefined));
+  }
+  return at;
+}
+
+/** The stores of a command, whose lines go by what they hold as it reads and keeps it. */
+function followed(io: CliIo, at: AtHand): Pick<CliIo, "store" | "directory"> {
+  return {
+    store: {
+      async load() {
+        at.credentials = await io.store.load();
+        return at.credentials;
+      },
+      async save(credentials) {
+        const kept = await io.store.save(credentials);
+        at.credentials = credentials;
+        return kept;
+      },
+      async clear() {
+        await io.store.clear();
+        at.credentials = undefined;
+      },
+    },
+    directory: {
+      async load() {
+        const found = await io.directory.load();
+        at.directory = boundTo(found);
+        return found;
+      },
+      async save(settings) {
+        const kept = await io.directory.save(settings);
+        at.directory = boundTo(settings);
+        return kept;
+      },
+    },
+  };
+}
+
 /** Runs the command and answers with its exit code. What it prints goes through `io`. */
 export async function runCli(argv: readonly string[], io: CliIo): Promise<number> {
+  const at = await atHandOf(io, argv.slice(1));
+  return withAtHand(at, () => runWith(argv, { ...io, ...followed(io, at) }));
+}
+
+/** The command, with what its lines are made from at hand. */
+async function runWith(argv: readonly string[], io: CliIo): Promise<number> {
   const [name, ...rest] = argv;
   // Every answer of the console says its version and the range it takes; the command reads
   // them off the answers it gets anyway, and asks nothing more (ADR-0025).
@@ -12389,6 +12579,11 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       return EXIT.failed;
     }
     if (error instanceof ApiError) {
+      // What a refusal is followed by names the console that refused, whichever the command
+      // had come to.
+      if (seen.refusedAt !== undefined && seen.refusedAt !== atHand()?.going?.url) {
+        goingTo(seen.refusedAt);
+      }
       io.stderr(`${error.code}: ${error.message}\n${hintFor(error, io, seen)}`);
       return error.code === "client.outdated" ||
         error.code === "client.too_new" ||

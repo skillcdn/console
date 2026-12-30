@@ -2,6 +2,7 @@ import { HEADLESS_TOOL, headlessToolCommand, headlessToolKnowsWords } from "../r
 import type { RunnerBrowser } from "../runner/config.js";
 import { type AwayPlace, CLAUDE_PLACE } from "../runner/desk.js";
 import { type SetupMachine, screenOf } from "./setup-machine.js";
+import { lineToRun } from "./to-run.js";
 
 // What `console agent setup` looks for on a machine before it asks anyone to sign in (ADR-0140):
 // git, the command of the agent's product, and the agent's browser, which is a Chrome with no
@@ -540,5 +541,5 @@ export async function inALoginWords(
     (await screenOf(machine)) === "none"
       ? ` ${machine.user} is not logged in at this Mac's screen now.`
       : "";
-  return `A logout: the runner is kept in the login of ${machine.user}, and a logout, or a restart of what draws the screen, ends every login at the machine and the runner with it. macOS logs an account in by itself only when the machine starts, so the runner then waits until someone logs in as ${machine.user}.${away} The machine's own service outlives every login: in ${desk}, console agent setup --refresh --service launchd-daemon, then the line it prints, run once by an administrator of the machine. The cost: under it the agent has no window on the screen and no keychain a login unlocks.`;
+  return `A logout: the runner is kept in the login of ${machine.user}, and a logout, or a restart of what draws the screen, ends every login at the machine and the runner with it. macOS logs an account in by itself only when the machine starts, so the runner then waits until someone logs in as ${machine.user}.${away} The machine's own service outlives every login: in ${desk}, ${lineToRun("console agent setup --refresh --service launchd-daemon")}, then the line it prints, run once by an administrator of the machine. The cost: under it the agent has no window on the screen and no keychain a login unlocks.`;
 }

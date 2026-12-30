@@ -2,7 +2,14 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { EXIT } from "./cli.js";
 import { PERSON, WHEN } from "./testing/board.js";
-import { accounts, fakeConsole, ORIGIN, refusalOf } from "./testing/cli.js";
+import {
+  accounts,
+  fakeConsole,
+  memoryStore,
+  ORIGIN,
+  refusalOf,
+  TWO_CONSOLES,
+} from "./testing/cli.js";
 
 // The sign-ins approved for an agent account's browser (ADR-0331), by the command: what an agent
 // account that manages it runs where a person opens the link.
@@ -65,10 +72,11 @@ describe("approving a sign-in for an agent account", () => {
       },
     });
     const approved = await cli(
-      `agent secret mira ${pair.name} --approve --host ${pair.host} --within ${pair.within} --url ${ORIGIN}`,
+      `agent secret mira ${pair.name} --approve --host ${pair.host} --within ${pair.within} --url ${ORIGIN} --account alice`,
+      { store: memoryStore(TWO_CONSOLES).store },
     );
     expect(approved.out()).toContain(
-      `Take it back: console agent secret mira x--approve --revoke --host '[::1]:8443' --within store.example.com --url ${ORIGIN}\n`,
+      `Take it back: console agent secret mira x--approve --revoke --host '[::1]:8443' --within store.example.com --url ${ORIGIN} --account alice\n`,
     );
   });
 
