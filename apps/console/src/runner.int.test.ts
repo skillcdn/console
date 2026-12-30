@@ -12,17 +12,10 @@ import {
   restSignalsSchema,
   restTranscriptEventsSchema,
 } from "@skillcdn/console/api";
-import {
-  createRunner,
-  DEFAULT_RUNNER_CONFIG,
-  type Driver,
-  type DriverEvent,
-  type DriverMessage,
-  type StartOptions,
-  WITHHELD,
-} from "@skillcdn/console/runner";
+import { createRunner, DEFAULT_RUNNER_CONFIG, WITHHELD } from "@skillcdn/console/runner";
 import { beforeAll, describe, expect, it } from "vitest";
 import { apiOf, bearer, boardOf } from "./testing/api.js";
+import { echoingDriver } from "./testing/echoing-driver.js";
 import { createFixtureProvider } from "./testing/fixture-provider.js";
 
 // The runner the package ships against the console itself (ADR-0085, ADR-0086): a supervisor's
@@ -66,73 +59,6 @@ const transcript = async (id: string) =>
   (
     await readAs(restTranscriptEventsSchema, alice, agentPath("mira", "sessions", id, "events"))
   ).items.map((event) => [event.kind, event.text] as const);
-
-/**
- * A product the test speaks for: it answers every message with what it was told, and says its
- * turn is done; or, `held`, leaves the turn under way until the test says it is over.
- */
-function echoingDriver(held = false) {
-  const started: { options: StartOptions; sent: DriverMessage[] }[] = [];
-  /** Ends the turn under way in the session started last, where the driver holds its turns. */
-  let finish: () => void = () => undefined;
-  const driver: Driver = {
-    name: "claude",
-    product: { name: "Claude Code", tried: ["2.1.0"] },
-    can: { steer: true, images: true, resume: true, set: false },
-    permissions: { modes: ["auto", "dontAsk"], unattended: "auto", least: "dontAsk" },
-    probe: async () => ({ version: "2.1.0", models: ["opus", "sonnet"], efforts: ["low", "high"] }),
-    start(options) {
-      const sent: DriverMessage[] = [];
-      started.push({ options, sent });
-      const queue: DriverEvent[] = [
-        { type: "running", model: options.model, effort: options.effort, version: "2.1.0" },
-        { type: "conversation", id: `c-${started.length}` },
-      ];
-      let wake: (() => void) | undefined;
-      const emit = (...events: DriverEvent[]) => {
-        queue.push(...events);
-        wake?.();
-      };
-      finish = () => emit({ type: "turn_completed" });
-      return {
-        send: async (message) => {
-          sent.push(message);
-          const said = message.text.split("\n").at(-1) ?? "";
-          emit(
-            {
-              type: "event",
-              kind: "tool_result",
-              text: `GIT_TOKEN=${options.env.GIT_TOKEN ?? "none"}`,
-            },
-            { type: "event", kind: "assistant", text: `Heard: ${said}` },
-            ...(held ? [{ type: "taken" } as const] : [{ type: "turn_completed" } as const]),
-          );
-        },
-        interrupt: async () => undefined,
-        set: async () => false,
-        stop: async () => emit({ type: "ended", how: "exited" }),
-        events: (async function* () {
-          for (;;) {
-            while (queue.length === 0) {
-              await new Promise<void>((resolve) => {
-                wake = resolve;
-              });
-            }
-            const event = queue.shift();
-            if (event === undefined) {
-              continue;
-            }
-            yield event;
-            if (event.type === "ended") {
-              return;
-            }
-          }
-        })(),
-      };
-    },
-  };
-  return { driver, started, finish: () => finish() };
-}
 
 beforeAll(async () => {
   alice = await h.signIn("alice");
