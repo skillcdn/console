@@ -140,13 +140,32 @@ describe("what a text takes to be drawn", { timeout: 120_000 }, () => {
     },
   );
 
+  const spentOver = (source: string): number => {
+    const work = new Work(Number.POSITIVE_INFINITY);
+    ReactMarkdown({ children: source, remarkPlugins: [remarkGfm, boundWork(work)] });
+    return work.spent;
+  };
+
+  // Each has a part that takes four times as long over twice the text, and one cost that counts it.
+  // The steps above are too few for a part of the sum to be missed in them.
+  it.each<readonly [what: string, least: number, text: (many: number) => string]>([
+    ["marks looked at again", 400, (many) => `[${"a ".repeat(many)}`],
+    ["marks moved along", 45, (many) => "*a* ".repeat(many)],
+    ["marks carried from list to list", 200, (many) => "a\n=\n".repeat(many)],
+    ["neighbours passed", 10, (many) => "`a` ".repeat(many)],
+    ["items that ask each other", 15, (many) => "- a\n".repeat(many)],
+    [
+      "an address put in at each reference",
+      80,
+      (many) => `[a]: https://a.b/${"c".repeat(many)}\n\n${"[a] ".repeat(many)}`,
+    ],
+  ])("counts what grows by the square of a text: %s", (_, least, text) => {
+    const grown = spentOver(text(1000)) - 2 * spentOver(text(500));
+    expect(grown / 500 ** 2).toBeGreaterThan(least);
+  });
+
   it("counts a call of a footnote as the four elements it is drawn as", () => {
-    const calls = (many: number): number => {
-      const work = new Work();
-      const source = `[^1]: a\n\n${"[^1]".repeat(many)}`;
-      ReactMarkdown({ children: source, remarkPlugins: [remarkGfm, boundWork(work)] });
-      return work.spent;
-    };
+    const calls = (many: number): number => spentOver(`[^1]: a\n\n${"[^1]".repeat(many)}`);
     // Ten thousand is what one node is counted as.
     expect(calls(200) - calls(100)).toBeGreaterThan(100 * 4 * 10_000);
   });
