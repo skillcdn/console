@@ -138,6 +138,18 @@ describe("the look at a desk, by git itself", () => {
     });
   });
 
+  it("finds a new file where git is configured to say nothing of one", async () => {
+    const app = join(desk, "work", "app");
+    const fix = join(desk, "work", "fix");
+    await git(app, "worktree", "add", "--quiet", "--detach", fix);
+    await git(app, "config", "status.showUntrackedFiles", "no");
+    write(app, { "new.ts": "", ".env": "" });
+    write(fix, { "note.md": "" });
+    const { work, ignored } = await looks();
+    expect(work?.found).toBe("work/app/: 1 file not committed; work/fix/: 1 file not committed");
+    expect(ignored).toEqual({ looked: "found", found: "work/app/.env" });
+  });
+
   it("names them from the desk where the desk is a folder of a larger checkout", async () => {
     const all = join(dir, "all");
     await pushed(all, { "desk/runner.json": "{}", ".gitignore": "/desk/work/\n*.local\n" });

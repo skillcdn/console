@@ -126,20 +126,15 @@ interface Tree {
   locked?: boolean;
 }
 
+/** What git is asked for the files that are not committed, new ones too where its configuration hides them. */
+const NOT_COMMITTED = ["status", "--porcelain", "--untracked-files=normal"];
+
 /**
  * What git is asked for the files a checkout leaves out: each by itself, or the folder a pattern
  * names, with its slash. Not `git ls-files`: an older one passes over a folder that holds nothing
  * else, and a newer one names such a folder beside what is in it.
  */
-const LEFT_OUT = [
-  "-c",
-  "core.quotePath=false",
-  "status",
-  "--porcelain",
-  "--ignored=matching",
-  "--",
-  ".",
-];
+const LEFT_OUT = ["-c", "core.quotePath=false", ...NOT_COMMITTED, "--ignored=matching", "--", "."];
 
 /** The paths it answers, from the folder asked: git says them from the top of its checkout. */
 const leftOutOf = (lines: readonly string[], within: string): readonly string[] =>
@@ -213,7 +208,7 @@ async function deskLooks(
     // What is checked out counts beside the branches, but in one that has no commit yet.
     const begun = await git(folder, "rev-parse", "--quiet", "--verify", "HEAD");
     return inWords(
-      await git(folder, "status", "--porcelain"),
+      await git(folder, ...NOT_COMMITTED),
       await git(
         folder,
         "log",
@@ -233,7 +228,7 @@ async function deskLooks(
    */
   const apart = async (folder: string, tree: Tree, here: boolean): Promise<string | undefined> =>
     inWords(
-      here ? await git(tree.at, "status", "--porcelain") : tree.locked === true ? undefined : none,
+      here ? await git(tree.at, ...NOT_COMMITTED) : tree.locked === true ? undefined : none,
       tree.head === undefined
         ? none
         : await git(folder, "log", tree.head, "--not", "--branches", "--remotes", "--format=%h"),
