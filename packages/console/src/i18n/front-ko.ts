@@ -352,10 +352,10 @@ export const frontKo: FrontWords = {
       },
     },
     takeBack: "초대 취소",
-    takenBack: "초대를 취소했습니다.",
     takeBackOf: (which, madeAt) => `초대 취소: ${which}, 만든 때 ${madeAt}`,
     takeBackAsk: (which, madeAt) =>
       `이 초대를 취소할까요?\n\n${which}, 만든 때 ${madeAt}\n\n링크가 더 이상 열리지 않습니다. 되돌릴 수 없습니다.`,
+    takenBack: (which, madeAt) => `초대를 취소했습니다: ${which}, 만든 때 ${madeAt}`,
     standing: {
       open: "사용 전",
       begun: "만드는 중",

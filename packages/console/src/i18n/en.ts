@@ -455,7 +455,7 @@ export const en = {
       "There is no room for another workspace here now. Tell whoever invited you.",
     "invitation.not_now": "The workspace could not be made now. Try again in a minute.",
     "invitation.not_open":
-      "Nothing was changed: this invitation was used or taken back already. The list says which.",
+      "Nothing was changed: this invitation was used or taken back already. The list says which, an older one behind “Show more”.",
     "invitation.too_many": "Too many invitations were tried. Wait a minute, and try again.",
     "invitation.unknown": "This invitation is over, was used, or is for another account.",
     "visitor.required": "Sign in to continue.",

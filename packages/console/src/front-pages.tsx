@@ -16,6 +16,7 @@ import {
   InvitedForm,
   InviteForm,
   OnlyThis,
+  useInvitationNamed,
   WorkspaceLinks,
 } from "./components/front.js";
 import {
@@ -779,19 +780,22 @@ function InvitationsPage(props: OperatorPageProps) {
   const making = useAction();
   const taking = useAction();
   const [made, setMade] = useState<OperatorMadeInvitation>();
-  const [asked, setAsked] = useState<string>();
-  /** The one that was taken back here, once its row says so and its button is gone. */
-  const taken = list.value?.items.find(
-    ({ id, standing }) => id === asked && standing === "revoked",
+  const named = useInvitationNamed();
+  /** The one that was taken back here, as it was answered: its row may be on a later page by now. */
+  const [taken, setTaken] = useState<OperatorInvitation>();
+  const stands = list.value?.items.some(
+    ({ id, standing }) => id === taken?.id && standing === "open",
   );
-  const heading = useHeadingOf(taken?.id ?? "none");
+  // The focus is on the button that was pressed until the list was read again without it.
+  const heading = useHeadingOf(stands === false ? taken?.id : undefined, "none");
   const { again } = list;
-  const takeBack = ({ id }: OperatorInvitation): void => {
-    setAsked(undefined);
+  const takeBack = (one: OperatorInvitation): void => {
+    // What is said of the one before goes first, so that the next is said anew.
+    setTaken(undefined);
     void taking
       .act(
-        () => client.takeBack(id),
-        () => setAsked(id),
+        () => client.takeBack(one.id),
+        () => setTaken(one),
       )
       .then((went) => {
         // Where it is not taken back the list says what became of it.
@@ -800,17 +804,19 @@ function InvitationsPage(props: OperatorPageProps) {
         }
       });
   };
-  /** Whether the one just made opens for nobody any more, as its row says. */
-  const over = list.value?.items.some(
-    ({ id, standing }) => id === made?.invitation.id && standing !== "open",
-  );
+  /** Whether the one just made opens for nobody any more, as was answered here or its row says. */
+  const over =
+    made !== undefined &&
+    (made.invitation.id === taken?.id ||
+      list.value?.items.some(
+        ({ id, standing }) => id === made.invitation.id && standing !== "open",
+      ));
   return (
     <>
       <div className="sc-page-head">
         <h1 className="sc-page-title">{words.title}</h1>
       </div>
       <p className="sc-lead">{words.lead}</p>
-      <Said>{taken === undefined ? undefined : words.takenBack}</Said>
       <Answered read={list}>
         {({ items, next, sets, possible, pages: shown }) => (
           <div className="sc-operator-panes">
@@ -829,6 +835,11 @@ function InvitationsPage(props: OperatorPageProps) {
               </Callout>
             )}
             <Pane title={words.list} heading={heading}>
+              <div role="status">
+                {taken !== undefined && (
+                  <Callout inRegion>{words.takenBack(...named(taken))}</Callout>
+                )}
+              </div>
               {taking.error !== undefined && <Callout tone="danger">{taking.error}</Callout>}
               <InvitationRows
                 items={items}

@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { REST_ROUTES } from "@skillcdn/console/api";
-import { FRONT_PAGES, FRONT_ROUTES } from "@skillcdn/console/front-door/api";
+import { FRONT_PAGES, FRONT_ROUTES, OPERATOR_ROUTES } from "@skillcdn/console/front-door/api";
 import { type Browser, type BrowserContextOptions, chromium, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { listOpenInvitations, revokeInvitation } from "../db/control/invitations.js";
@@ -342,12 +342,24 @@ describe("a browser at the front door", () => {
     await operator.getByRole("button", { name: "Make the link" }).click();
     await operator.getByRole("listitem").filter({ hasText: "Design team" }).waitFor();
     const taken = await hearing(operator);
+    // Behind fifty others that are over its row is on a later page: the page itself says of it.
+    await operator.route(`**${OPERATOR_ROUTES.invitations}*`, async (route) => {
+      const response = await route.fetch();
+      const list = (await response.json()) as { items: readonly { standing: string }[] };
+      const items = list.items.filter(({ standing }) => standing === "open");
+      await route.fulfill({ response, json: { ...list, items } });
+    });
     operator.once("dialog", (dialog) => void dialog.accept());
     await operator.getByRole("button", { name: "Take it back: Design team" }).click();
     await vi.waitFor(async () => {
-      expect(await taken()).toEqual(["The invitation is taken back."]);
+      expect(await taken()).toEqual([expect.stringMatching(/^Taken back: Design team, made ./)]);
     }, WAIT);
+    const rows = operator.getByRole("listitem");
+    await rows.filter({ hasText: "Design team" }).waitFor({ state: "detached" });
     expect(await focused(operator)).toBe("Invitations made");
+    expect(await operator.getByText("Taken back: Design team").isVisible()).toBe(true);
+    // Its link, which was the last one made, is not offered to be copied any more.
+    expect(await operator.locator(".sc-copyable pre").isVisible()).toBe(false);
 
     // On a phone, to be read and made there without pushing the page about.
     const bob = await browserOf("bob", { viewport: { width: 390, height: 844 } });

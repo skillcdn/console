@@ -373,12 +373,13 @@ export const frontEn = {
       } satisfies Record<InvitationRefusal, string>,
     },
     takeBack: "Take it back",
-    takenBack: "The invitation is taken back.",
     /** What the button of one row is called, which begins as it reads: by its note or whom it is for, and when it was made. */
     takeBackOf: (which: string, madeAt: string) => `Take it back: ${which}, made ${madeAt}`,
     /** What is asked before it is, by the same name. */
     takeBackAsk: (which: string, madeAt: string) =>
       `Take back this invitation?\n\n${which}, made ${madeAt}\n\nIts link stops working. This cannot be undone.`,
+    /** What was done with it, whose row may stand behind the next page of the list by then. */
+    takenBack: (which: string, madeAt: string) => `Taken back: ${which}, made ${madeAt}`,
     standing: {
       open: "Open",
       begun: "Being used",
