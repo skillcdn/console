@@ -3002,7 +3002,7 @@ export const en = {
         /** An account that is to run at the console (ADR-0380): no machine, and a sign-in of its product. */
         hosted: {
           says: "It runs at the console, with no machine. It begins once a sign-in of its product is linked and, for Claude Code, the session it works in is named.",
-          goOn: "Do both under Settings",
+          goOn: "Set it up under Settings",
         },
         orHosted: {
           says: "This console runs agent accounts itself: with a product that works in the cloud, this one needs no machine and none of the steps below.",

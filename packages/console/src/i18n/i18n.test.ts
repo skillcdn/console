@@ -87,6 +87,14 @@ describe("the language packs", () => {
     }
   });
 
+  it("lead to the settings of an account at the console with no count of what is left there: two things with Claude Code, one with Codex", () => {
+    for (const { label, messages } of DEFAULT_LANGUAGES) {
+      const { goOn } = messages.agents.page.start.hosted;
+      expect(goOn, label).toMatch(/settings|설정/i);
+      expect(goOn, label).not.toMatch(/both|two|둘|모두/i);
+    }
+  });
+
   it("tells an agent plainly what to do, in the Korean words a reader pastes to it", () => {
     const { agents, connect, desk } = ko;
     const at = { origin: "https://console.test", install: "npm i", login: "console login" };
