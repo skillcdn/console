@@ -39,7 +39,9 @@ const unknown = new ApiError(404, "not_found", "Nothing here.");
 
 describe("a runner that stands back", () => {
   it("leaves its state and what each source keeps, with the machine it is on", async () => {
-    const mine = files({ delivered: 7, conversation: undefined, driver: "claude", kept: [6] }, [
+    const turns = [{ signals: [[5, 5] as const], says: { said: [[5, 5] as const], named: [] } }];
+    const own = { delivered: 7, conversation: undefined, driver: "claude" };
+    const mine = files({ ...own, kept: [6], turns }, [
       ["carried:C0OPS:1", "said"],
       // Nothing the console could keep: left out, and the rest is left all the same.
       ["carried:\u0000", "said"],
@@ -62,22 +64,59 @@ describe("a runner that stands back", () => {
     expect(sent).toEqual([
       {
         machine: MACHINE,
-        state: { delivered: 7, driver: "claude", kept: [6] },
+        state: { delivered: 7, driver: "claude", kept: [6], turns },
         kept: { slack: [["carried:C0OPS:1", "said"]] },
       },
     ]);
     expect(said).toEqual([expect.stringContaining("was left to the console's own")]);
+    // It is the console's to read the agent from here on, and stands here no more.
+    expect(mine.at.state).toEqual(own);
+  });
+
+  it("says which signals nobody is known to have read where another machine had the account since, and nothing where there are none", async () => {
+    const said: string[] = [];
+    const leave = (state: RunnerState) => {
+      const mine = files(state);
+      return leaveToConsole({
+        client: { leaveRunner: async () => ({ taken: false }) },
+        files: mine.files,
+        machine: MACHINE,
+        say: (line) => said.push(line),
+      }).then((settled) => ({ settled, state: mine.at.state }));
+    };
+    const plain: RunnerState = { delivered: 9, conversation: "local-1", driver: "claude" };
+    expect(await leave(plain)).toEqual({ settled: true, state: plain });
+    expect(said).toEqual([]);
+    const work = { since: 1_798_000_200_000, turn: true, signals: [8], session: "0193-s" };
+    const owed: RunnerState = {
+      ...plain,
+      kept: [3, [4, 4]],
+      unsure: [[6, 6]],
+      // Of a turn that may be at work still: one signal of it is the agent's to hear no more.
+      told: { done: [[12, 12]] },
+      turns: [{ signals: [[11, 12]], says: { said: [[11, 12]], named: [] } }],
+      atWork: { ...work, seen: 1_798_000_300_000 },
+      cut: { ...work, at: 1_798_000_300_000, by: "stopped", times: 1, signals: [1] },
+    };
+    // They stay here: another try of a machine that is the last after all finds them.
+    expect(await leave(owed)).toEqual({ settled: true, state: owed });
+    expect(said).toEqual([
+      "what this runner had put by was not taken, another one having had the account since: #1, #3, #4, #6, #8, #11, which nobody is known to have read the agent. What they say: console agent signals me",
+    ]);
   });
 
   it("says which words of its file it does not read, and so did not leave", async () => {
     const leave = async (beside: object) => {
       const said: string[] = [];
+      const mine = files({ delivered: 7, conversation: undefined, unsure: [[3, 3]] }, [], beside);
       await leaveToConsole({
         client: { leaveRunner: async () => ({ taken: true }) },
-        files: files({ delivered: 7, conversation: undefined }, undefined, beside).files,
+        files: mine.files,
         machine: MACHINE,
         say: (line) => said.push(line),
       });
+      // The file is written anew only where all of it was left: what was not stands there alone.
+      expect(mine.written).toEqual(said.length > 1 ? [] : ["state"]);
       return said.slice(1);
     };
     expect(await leave({ kept: [4, [5, 6]], told: { done: [[7, 7]] } })).toEqual([]);

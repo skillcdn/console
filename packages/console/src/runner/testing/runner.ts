@@ -269,6 +269,8 @@ export function fakeConsole() {
     settings: { model: null as string | null, effort: null as string | null },
     /** How many times the account's settings were said anew (ADR-0385); none from a console that keeps none. */
     settingsRevision: undefined as number | undefined,
+    /** Whether the console says that the account is another runner's (ADR-0392). */
+    elsewhere: false,
     /** What the next sending of a transcript is answered with, once. */
     refuse: undefined as ApiError | undefined,
     /** Whether the console refuses the runner's command as too old, at every heartbeat. */
@@ -332,6 +334,7 @@ export function fakeConsole() {
         state: says.state ?? input.state,
         listens: says.listens.revision,
         ...(says.settingsRevision === undefined ? {} : { settingsRevision: says.settingsRevision }),
+        ...(says.elsewhere ? { elsewhere: true as const } : {}),
       };
     },
     // As the console does: where an account listens. The runner reads it and writes none: its

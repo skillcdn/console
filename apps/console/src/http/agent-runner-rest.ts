@@ -331,11 +331,12 @@ export function registerAgentRunnerRest(
     if (!parsed.success) {
       return invalid(c, problemOf(parsed.error.issues));
     }
+    const elsewhere = await outOfTurn(caller);
     const runner = await recordHeartbeat(database, {
       account: caller.person,
       heartbeat: parsed.data,
       changesPerHour: quotas.agentStateChangesPerHour,
-      outOfTurn: await outOfTurn(caller),
+      outOfTurn: elsewhere,
       now: clock.now(),
     });
     const body: RestRunnerHeartbeat = {
@@ -347,6 +348,8 @@ export function registerAgentRunnerRest(
       // How many times the account's settings were said anew (ADR-0385): its runner reads
       // them again, and begins again with them, when the number is another than it began with.
       settingsRevision: await settingsRevisionOf(database, caller.person.id),
+      // That it has no turn (ADR-0392), by which it stands back.
+      ...(elsewhere ? { elsewhere } : {}),
     };
     return c.json(body);
   });
@@ -626,17 +629,9 @@ export function registerAgentRunnerRest(
     if (!parsed.success) {
       return invalid(c, problemOf(parsed.error.issues));
     }
-    // The console's own listens at the messenger too: what a machine that slept through the
-    // move reads there as it wakes would wake the agent once more for each message.
-    if (await outOfTurn(caller)) {
-      return c.json(
-        errorBody(
-          "agent.runs_at_console",
-          "The account runs at the console now: what its messengers bring is brought there.",
-        ),
-        409,
-      );
-    }
+    // Taken of a runner that has no turn too (ADR-0392): a messenger may have handed the message
+    // to its connection alone, where it was acknowledged. The key names a conversation and not a
+    // message, so one that both were brought is told twice, and none is lost.
     let sent: SignalRecord;
     try {
       sent = await sendSignal(database, {

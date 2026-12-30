@@ -15,7 +15,6 @@ agent.no_hosting 409
 agent.no_login 409
 agent.not_found 404
 agent.own_command 403
-agent.runs_at_console 409
 agent.setting_own 403
 agent.setting_supervised 403
 agent.settings_changed 409

@@ -646,18 +646,21 @@ export interface RunnerOptions {
    * which the heartbeat's answer says how many times they were said anew (`settings`; nothing
    * from a console that keeps none): the same, a file that is another and reads (`changed`),
    * settings that are others while the file is the same (`settings`), what another runner of the
-   * account had put by and left since (`left`, ADR-0392), or what does not read, with what is
-   * wrong with it in a few words, `of` the settings where it is they that do not.
+   * account had put by and left since (`left`, ADR-0392), that the account is another runner's
+   * (`elsewhere`, as the heartbeat's answer says it), or what does not read, with what is wrong
+   * with it in a few words, `of` the settings where it is they that do not.
    * Left out, the runner never ends for either.
    */
   readonly reconfigured?:
     | ((said: {
         readonly settings: number | undefined;
+        readonly elsewhere?: boolean | undefined;
       }) => Promise<
         | "same"
         | "changed"
         | "settings"
         | "left"
+        | "elsewhere"
         | { readonly problem: string; readonly of?: "settings" | undefined }
       >)
     | undefined;
@@ -736,6 +739,7 @@ const ENDS_FOR = {
   choice: "for the model or the effort chosen",
   reset: "for the account's own reset",
   left: "for what another runner of the account had put by",
+  elsewhere: "for another runner of the account, which has it now",
 };
 
 /** What an event takes of a batch as the console counts one: its JSON, and the ids of its pictures. */
@@ -1123,6 +1127,9 @@ export function createRunner(options: RunnerOptions): Runner {
 
   let stopped = false;
   const abort = new AbortController();
+  /** The end of the wake sources: the runner's own, and before it where the account is another runner's (ADR-0392). */
+  const sourcesOver = new AbortController();
+  abort.signal.addEventListener("abort", () => sourcesOver.abort(), { once: true });
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const later = (ms: number, message: Message): void => {
     const timer = setTimeout(() => {
@@ -1352,7 +1359,12 @@ export function createRunner(options: RunnerOptions): Runner {
   let reconfigure = false;
   let toldOf: string | undefined;
   /** Which of the two it ends for: the desk's file, or the account's settings alone (ADR-0385). */
-  let changedIs: "change" | "settings" | "left" = "change";
+  let changedIs: "change" | "settings" | "left" | "elsewhere" = "change";
+  /**
+   * Whether the console said that the account is another runner's (ADR-0392). It is not taken
+   * back: whoever started the runner asks for what that one left before the next begins.
+   */
+  let anothers = false;
   /** How many times the console said the account's settings were said anew, as its last answer had it. */
   let settingsSaid: number | undefined;
   /**
@@ -5416,6 +5428,7 @@ export function createRunner(options: RunnerOptions): Runner {
       settings = answer.settings;
       listensCounted(answer.listens);
       settingsSaid = answer.settingsRevision;
+      anothers ||= answer.elsewhere === true;
       tooOldSaid = false;
       refused = false;
       sayOver("heartbeat", "the console takes the heartbeat again");
@@ -5512,12 +5525,23 @@ export function createRunner(options: RunnerOptions): Runner {
    * in the session that is open or in the next one.
    */
   const lookForChange = async (): Promise<void> => {
-    if (options.reconfigured === undefined) {
+    if (options.reconfigured === undefined || changedIs === "elsewhere") {
       return;
     }
     const read = await options
-      .reconfigured({ settings: settingsSaid })
+      .reconfigured({ settings: settingsSaid, elsewhere: anothers })
       .catch(() => "same" as const);
+    if (read === "elsewhere") {
+      // The messenger hands a message to one of the connections an account has there, and the
+      // other runner's is one of them: this one's is ended now, whatever turn is under way.
+      changedIs = "elsewhere";
+      reconfigure = true;
+      sourcesOver.abort();
+      log(
+        "the account is another runner's by now: this one listens at no messenger any more, and ends once no turn is under way",
+      );
+      return;
+    }
     if (read === "same") {
       if (reconfigure) {
         log(
@@ -5980,7 +6004,7 @@ export function createRunner(options: RunnerOptions): Runner {
       },
       fetch: wakes.fetch,
       socket: wakes.socket,
-      wait: pause,
+      wait: (ms, signal = sourcesOver.signal) => pause(ms, signal),
       // The moment and the interval a source gathers by (ADR-0216): the desk's own, in minutes,
       // or the source's where it says none.
       now: options.now,
@@ -6013,18 +6037,19 @@ export function createRunner(options: RunnerOptions): Runner {
     if (source.show !== undefined) {
       shows.set(source.name, { source, host, said: "", at: 0 });
     }
+    const over = (): boolean => stopped || sourcesOver.signal.aborted;
     let wait = timing.reconnectMs;
-    while (!stopped) {
+    while (!over()) {
       const startedAt = options.now();
       try {
-        await source.run(host, abort.signal);
+        await source.run(host, sourcesOver.signal);
         // Ended with no error, a connection the other side closed say: it listens no more
         // until it says so again. What it said of why it waits stands.
-        if (!stopped && sources.get(source.name)?.state === "connected") {
+        if (!over() && sources.get(source.name)?.state === "connected") {
           sourceStands(source.name, "waiting");
         }
       } catch (error) {
-        if (!stopped) {
+        if (!over()) {
           log(`the wake source ${source.name} ended (${codeOf(error)}); started again`);
           sourceStands(
             source.name,
@@ -6038,7 +6063,7 @@ export function createRunner(options: RunnerOptions): Runner {
         options.now() - startedAt >= SOURCE_HELD_MS
           ? timing.reconnectMs
           : Math.min(wait * 2, MAX_SOURCE_PAUSE_MS);
-      await pause(wait);
+      await pause(wait, sourcesOver.signal);
     }
   };
 
@@ -6562,7 +6587,7 @@ export function createRunner(options: RunnerOptions): Runner {
                 // The answer counts how many times the account's settings were said anew
                 // (ADR-0385): another count is looked into now and not a heartbeat later, so
                 // that a change is taken within one heartbeat of its being said.
-                if (settingsSaid !== settingsBefore) {
+                if (settingsSaid !== settingsBefore || anothers) {
                   await lookForChange();
                 }
                 if (await readSecrets()) {
@@ -6684,6 +6709,7 @@ export function createRunner(options: RunnerOptions): Runner {
                 ? {
                     settings: "the runner ended, for the account's settings",
                     left: "the runner ended, for what another runner of the account had put by",
+                    elsewhere: "the runner ended, the account being another runner's",
                     change: "the runner ended, for its runner.json",
                   }[changedIs]
                 : "the runner stopped",

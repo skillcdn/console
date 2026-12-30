@@ -269,8 +269,6 @@ export const ko: Messages = {
     "agent.settings_too_large": "계정 설정에 담을 수 있는 양을 넘었습니다.",
     "agent.no_hosting":
       "이 콘솔은 에이전트 계정을 직접 실행하지 않습니다. 운영자가 이 기능을 켜기 전까지 계정은 머신에서 실행됩니다.",
-    "agent.runs_at_console":
-      "계정이 지금 콘솔에서 실행되고 있습니다. 메신저에서 오는 메시지도 콘솔이 받습니다.",
     "agent.sign_in_not_begun":
       "직접 시작한 로그인 가운데 코드를 기다리는 것이 없습니다. 계정 페이지에서 다시 시작하세요.",
     "agent.sign_in_not_linked": "이 계정에 연결된 그 제품의 로그인이 없습니다.",

@@ -125,35 +125,48 @@ export async function movedAway(
   return new Set(rows.map(({ id }) => id));
 }
 
-/**
- * Whether what stands at the console of a runner's is the newest there is (ADR-0392): the
- * console's own was the last heard of, or a machine's left it and was not heard of since. What
- * a runner on a machine went on from is told by nobody but its own file.
- */
-const isNewest = (
-  runner:
-    | { readonly machine: { readonly os: string } | null; readonly heardAt: Date | null }
-    | undefined,
-  leftAt: Date | null,
-): boolean =>
-  runner === undefined ||
-  runner.machine === null ||
-  runner.heardAt === null ||
-  runner.machine.os === HOSTED_MACHINE.os ||
-  (leftAt !== null && leftAt.getTime() >= runner.heardAt.getTime());
-
 /** A machine as a runner names it, and nothing of what the console keeps with it. */
 interface Machine {
   readonly name: string;
   readonly os: string;
   readonly user: string;
 }
-const sameMachine = (one: Machine | null | undefined, other: Machine): boolean =>
-  one !== null &&
-  one !== undefined &&
-  one.name === other.name &&
-  one.os === other.os &&
-  one.user === other.user;
+
+/**
+ * Which runner had the account last (ADR-0392), by the one that was last heard of: what every
+ * change of who runs it goes by, here and nowhere else.
+ *
+ * - `console`: the console's own. What stands here is its, and a machine's runner has no turn
+ *   before it asked for it.
+ * - `machine`: one on a machine, and whether it `left` what it keeps since. What stands here is
+ *   then its, and before that of longer ago than what its own file holds.
+ * - `nobody`: none was heard of yet, or a machine's runner asked for what the console's own left
+ *   and was not heard of since. What stands here is what it goes on from.
+ */
+type Had =
+  | { readonly by: "console" }
+  | { readonly by: "machine"; readonly machine: Machine; readonly left: boolean }
+  | { readonly by: "nobody" };
+const hadBy = (
+  runner: { readonly machine: Machine | null; readonly heardAt: Date | null } | undefined,
+  leftAt: Date | null | undefined,
+): Had => {
+  if (runner === undefined || runner.machine === null || runner.heardAt === null) {
+    return { by: "nobody" };
+  }
+  const { name, os, user } = runner.machine;
+  return os === HOSTED_MACHINE.os
+    ? { by: "console" }
+    : {
+        by: "machine",
+        machine: { name, os, user },
+        left: (leftAt?.getTime() ?? 0) >= runner.heardAt.getTime(),
+      };
+};
+/** Whether what stands at the console is the newest there is: all but where a machine's runner has the account, and left nothing since. */
+const standsHere = (had: Had): boolean => had.by !== "machine" || had.left;
+const sameMachine = (one: Machine, other: Machine): boolean =>
+  one.name === other.name && one.os === other.os && one.user === other.user;
 
 const lastHeardOf = async (tx: Pick<Transaction, "select">, personId: string) => {
   const [row] = await tx
@@ -274,20 +287,17 @@ export async function beginHosted(
       .from(agentHosted)
       .where(eq(agentHosted.personId, personId));
     const last = await lastHeardOf(tx, personId);
+    const had = hadBy(last, stood?.leftAt);
     // What a run of before left, and a machine's runner went on from since, is let go of: it
     // would hand over again what that one did. The run goes on from the console's own record,
     // and what that machine's runner put by for its agent is asked for once it is back.
-    const machine = last?.machine ?? undefined;
     const old =
-      last === undefined || machine === undefined || isNewest(last, stood?.leftAt ?? null)
+      had.by !== "machine" || had.left
         ? {}
         : {
             state: null,
             kept: {},
-            behind: {
-              machine: { name: machine.name, os: machine.os, user: machine.user },
-              after: last.delivered,
-            },
+            behind: { machine: had.machine, after: last?.delivered ?? 0 },
           };
     const [row] = await tx
       .insert(agentHosted)
@@ -333,10 +343,10 @@ const underWay = async (
 
 /**
  * Whether the account is the console's own runner's while another command of it asks as its
- * runner would, by its `session` (ADR-0392): the console's own is under way, or the settings say
- * the console and it went on from what the machine left, at rest since perhaps. A machine that
- * slept through the move wakes so, with the settings of before: it is handed nothing, and what it
- * says of itself is not taken for the account's, until it read that it stands back.
+ * runner would, by its `session` (ADR-0392): the console's own is under way, or had the account
+ * last, or is to go on from what the machine left. A machine that slept through a move wakes so,
+ * or through two, the settings a machine's again: it is handed nothing, and what it says of
+ * itself is not taken for the account's, until it asked for what the console's own left.
  */
 export async function runsAtConsole(
   database: Database,
@@ -373,14 +383,15 @@ export async function runsAtConsole(
   if (runs.length > 0 && (row.hosted || (await roleOf(database, asks.workspaceId, now)).up)) {
     return true;
   }
-  return row.hosted && row.machine !== null && isNewest(row, row.leftAt);
+  const had = hadBy(row, row.leftAt);
+  return had.by === "console" || (row.hosted && had.by === "machine" && had.left);
 }
 
 /**
  * Takes what the runner of a machine leaves to the console's own (ADR-0392), and that it let
- * the account go: where the settings say the console, where that machine is the one last heard
- * of, and where the console's own has not begun. Where that one began without it, since the
- * machine was not heard of any more, what it left is put beside what stands, once: of it the
+ * the account go, where the settings say the console. Of the machine that had the account last
+ * it is all there is to go on from, and replaces what stands. Of one the console's own began
+ * without, since it was not heard of any more, it is put beside what stands, once: of it the
  * console's own takes what nobody else knows of. False where it is otherwise: another machine's
  * file, or one of before, is older than what stands.
  */
@@ -401,22 +412,31 @@ export async function takeRunnerLeft(
     }
     const last = await lastHeardOf(tx, personId);
     const [stood] = await tx
-      .select({ behind: agentHosted.behind })
+      .select({ behind: agentHosted.behind, leftAt: agentHosted.leftAt })
       .from(agentHosted)
       .where(eq(agentHosted.personId, personId));
+    const had = hadBy(last, stood?.leftAt);
     const behind = stood?.behind ?? undefined;
     // Never before it was last heard of, whichever process of the console says so: the clocks
     // of two are not the same, and what was left before it was heard is of before.
     const leftAt = new Date(Math.max(now.getTime(), last?.heardAt?.getTime() ?? 0));
     let left: Partial<typeof agentHosted.$inferInsert>;
-    if (behind !== undefined && behind.left === undefined && sameMachine(behind.machine, machine)) {
+    // Asked first: what the console began without at a move of before says nothing of this one.
+    if (had.by === "machine" && !(await underWay(tx, personId, now))) {
+      if (!sameMachine(had.machine, machine)) {
+        return false;
+      }
+      left = { state: input.state, kept: input.kept, behind: null, leftAt, updatedAt: now };
+    } else if (
+      behind !== undefined &&
+      behind.left === undefined &&
+      sameMachine(behind.machine, machine)
+    ) {
       left = {
         behind: input.state === null ? null : { ...behind, left: input.state },
         leftAt,
         updatedAt: now,
       };
-    } else if (sameMachine(last?.machine, machine) && !(await underWay(tx, personId, now))) {
-      left = { state: input.state, kept: input.kept, behind: null, leftAt, updatedAt: now };
     } else {
       return false;
     }
@@ -458,9 +478,29 @@ export async function leftBehind(
 }
 
 /**
+ * Says that the console's own runner has the account no more, a machine's having asked for what
+ * it left: the machine last heard of is none, until that one is heard. Nothing where the
+ * settings say the console, or another was heard of meanwhile.
+ */
+const letGoOf = async (db: Pick<Transaction, "update">, personId: string): Promise<void> => {
+  await db
+    .update(agentRunners)
+    .set({ machine: null })
+    .where(
+      and(
+        eq(agentRunners.personId, personId),
+        sql`${agentRunners.machine} ->> 'os' = ${HOSTED_MACHINE.os}`,
+        sql`exists (select 1 from ${agentSettings} where ${agentSettings.personId} = ${personId} and ${agentSettings.settings} ->> 'runs' is distinct from 'hosted')`,
+      ),
+    );
+};
+
+/**
  * What a runner on a machine begins with (ADR-0392): whether the console's own has the account
  * still, and what it left where that is newer than what a machine's runner was heard to go on
- * from. A run of a role that is gone is nobody's: its session ends by itself.
+ * from. A run of a role that is gone is nobody's: its session ends by itself. Once that one let
+ * go and the settings say a machine, whoever asked has the turn, and what stands is answered
+ * until it is heard: one cut before it wrote it down asks once more.
  */
 export async function runnerLeft(
   database: Database,
@@ -482,10 +522,14 @@ export async function runnerLeft(
       .where(eq(agentHosted.personId, personId)),
     lastHeardOf(db, personId),
   ]);
-  const newest =
-    row !== undefined && row.state !== null && isNewest(runner, row.leftAt) ? row : undefined;
+  const had = hadBy(runner, row?.leftAt);
+  const isHeld = held && role.up;
+  if (had.by === "console" && !isHeld) {
+    await letGoOf(db, personId);
+  }
+  const newest = row !== undefined && row.state !== null && standsHere(had) ? row : undefined;
   return {
-    held: held && role.up,
+    held: isHeld,
     state: newest?.state ?? undefined,
     kept: newest?.kept ?? {},
     behind: newest?.behind ?? undefined,

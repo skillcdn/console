@@ -812,7 +812,7 @@ describe("an account that moves between a machine and the console (ADR-0392)", (
     expect(times("At work with this as the power went.")).toBe(1);
   });
 
-  it("is the console's own while that one has it: a machine that slept through the move is handed nothing, raises nothing and stops nobody", async () => {
+  it("is the console's own while that one has it: a machine that slept through the move is handed nothing and stops nobody, and what its messenger handed it alone is not lost", async () => {
     await back();
     await beat(await latest());
     await silent();
@@ -826,9 +826,13 @@ describe("an account that moves between a machine and the console (ADR-0392)", (
     const revision = (await readAs(restAgentSettingsSchema, alice, agentPath("remy", "settings")))
       .revision;
 
-    // It wakes: it says that it runs, asks for its signals from where it was, and raises again
-    // what its messenger brought while it slept.
-    expect(await beat(0)).toMatchObject({ settingsRevision: revision, delivered: sent });
+    // It wakes: it says that it runs, asks for its signals from where it was, and raises what
+    // its messenger hands the first connection it finds.
+    expect(await beat(0)).toMatchObject({
+      settingsRevision: revision,
+      delivered: sent,
+      elsewhere: true,
+    });
     expect((await agentOf("remy")).runner?.machine).toEqual(HOSTED_MACHINE);
     const stream = await h.request(`${agentPath("me", "signals", "stream")}?after=0`, {
       headers: bearer(command),
@@ -839,11 +843,11 @@ describe("an account that moves between a machine and the console (ADR-0392)", (
       kind: "wake",
       source: "messenger",
       key: "slack:C0OPS:1",
-      text: "Brought by the console's own already.",
+      text: "Handed to the machine alone.",
     });
-    expect(wake.status).toBe(409);
-    expect(await errorOf(wake)).toBe("agent.runs_at_console");
-    expect(await latest()).toBe(sent);
+    expect(wake.status).toBe(201);
+    await expect.poll(() => times("Handed to the machine alone."), within).toBe(1);
+    expect(await latest()).toBe(sent + 1);
 
     // It ends for the settings, and leaves a state of before: nothing of it is taken over what
     // the console's own went on to, which was not let go of meanwhile.
@@ -910,6 +914,68 @@ describe("an account that moves between a machine and the console (ADR-0392)", (
       behind: { machine: MACHINE, after: from + 1 },
     });
     expect((await left()).state?.kept ?? []).not.toContain(from + 1);
+  });
+
+  it("goes on from what its machine leaves at its next move, whatever the console began without at one before", async () => {
+    // As the test before leaves it: back at the machine, which was away at that move.
+    await beat(await latest());
+    expect(await left()).toEqual({ held: false, state: null, kept: {}, behind: null });
+    const from = await latest();
+    await tell("remy", "Kept under a usage limit on the machine.");
+    await tell("remy", "Answered on the machine.");
+    await beat(from + 2);
+    await set("remy", { runs: "hosted", driver: "codex-cloud" });
+    const file = { delivered: from + 2, driver: "codex", conversation: "local-2" };
+    expect(await leave({ ...file, kept: [from + 1] })).toBe(true);
+    const [row] = await drizzleOf(h.database)
+      .select({ state: agentHosted.state, kept: agentHosted.kept, behind: agentHosted.behind })
+      .from(agentHosted)
+      .where(eq(agentHosted.personId, idOf("remy")));
+    expect(row).toEqual({
+      state: { ...file, kept: [from + 1] },
+      kept: { slack: [["carried:C0OPS:1", "said"]] },
+      behind: null,
+    });
+    const one = await process_();
+    await one.accounts.look(ALL);
+    await expect.poll(() => times("Kept under a usage limit on the machine."), within).toBe(1);
+    await expect.poll(delivered, within).toBe(from + 2);
+    expect(times("Answered on the machine.")).toBe(0);
+  });
+
+  it("has a machine that slept through two moves ask for what was left first: nothing it says before is taken, and nothing is sent to it again", async () => {
+    await set("remy", { runs: "hosted", driver: "codex-cloud" });
+    const one = await process_();
+    await one.accounts.look(ALL);
+    await tell("remy", "Answered while the machine slept.");
+    await expect.poll(() => times("Answered while the machine slept."), within).toBe(1);
+    const sent = await latest();
+    await expect.poll(delivered, within).toBe(sent);
+    await set("remy", { runs: "machine", driver: "codex" });
+    await expect.poll(async () => (await runnerSessions("remy")).length, within).toBe(0);
+
+    // The settings are a machine's as they were, and it goes on from where it was.
+    for (let again = 0; again < 2; again += 1) {
+      expect(await beat(sent - 1)).toMatchObject({ delivered: sent, elsewhere: true });
+      const stream = await h.request(
+        `${agentPath("me", "signals", "stream")}?after=${sent - 1}`,
+        { headers: bearer(command) },
+      );
+      expect(await stream.text()).not.toContain("Answered while the machine slept.");
+    }
+    expect((await agentOf("remy")).runner?.machine).toEqual(HOSTED_MACHINE);
+
+    // It asks, and once more where it was cut before it wrote that down; then it is the one.
+    const stood = await left();
+    expect(stood).toMatchObject({ held: false, state: { delivered: sent, driver: "codex-cloud" } });
+    expect(await left()).toEqual(stood);
+    expect(await agentOf("remy")).toMatchObject({
+      runner: { machine: null },
+      place: { works: "machine", runner: "machine" },
+    });
+    expect(await beat(sent)).not.toHaveProperty("elsewhere");
+    expect((await agentOf("remy")).runner?.machine).toEqual(MACHINE);
+    expect(await left()).toEqual({ held: false, state: null, kept: {}, behind: null });
   });
 
   it("is left and taken by the account's own command alone, by what reads as one", async () => {

@@ -1865,6 +1865,12 @@ export const restRunnerHeartbeatSchema = z.object({
    * of before 0.9.
    */
   settingsRevision: z.optional(count),
+  /**
+   * That the account is another runner's (ADR-0392): the console's own has it, or had it last
+   * and what it left was not asked for since. Nothing this one said was taken: it stands back,
+   * and whoever started it asks for what was left before the next begins. Left out otherwise.
+   */
+  elsewhere: z.optional(z.literal(true)),
 });
 export type RestRunnerHeartbeat = z.infer<typeof restRunnerHeartbeatSchema>;
 

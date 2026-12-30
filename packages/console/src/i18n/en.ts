@@ -333,8 +333,6 @@ export const en = {
     "agent.settings_too_large": "An account's settings name a few things: these are too many.",
     "agent.no_hosting":
       "This console runs no agent account itself. Whoever operates it can start the role that does; until then the account runs on a machine.",
-    "agent.runs_at_console":
-      "The account runs at the console now. What its messengers bring is brought there.",
     "agent.sign_in_not_begun":
       "No sign-in that you began waits for a code. Begin one again on the account's page.",
     "agent.sign_in_not_linked": "No sign-in of that product is linked for this account.",

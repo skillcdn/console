@@ -434,6 +434,50 @@ describe.concurrent("the runner", () => {
     expect(log.at(-1)).toBe("the runner ended, for the account's settings");
   });
 
+  it("stands back where the account is another runner's: its wake sources end at once, what they heard still goes up, and it ends once no turn is under way (ADR-0392)", async ({
+    setup,
+  }) => {
+    let began = 0;
+    let ended = 0;
+    const { console, done, log, begun } = setup({
+      sources: [
+        {
+          name: "slack",
+          run: async (host, signal) => {
+            began += 1;
+            await new Promise<void>((resolve) => {
+              signal.addEventListener("abort", () => resolve(), { once: true });
+            });
+            ended += 1;
+            await host.raise({
+              key: "slack:C0OPS:1",
+              parts: [{ says: "Handed to this connection alone, as it was ended." }],
+            });
+          },
+        },
+      ],
+      reconfigured: async ({ elsewhere }) => (elsewhere === true ? "elsewhere" : "same"),
+    });
+    const session = await begun();
+    session.emit(...STARTED);
+    await until("the transcript", () => console.events().length >= 2);
+    await until("the source to listen", () => began === 1);
+    console.says.elsewhere = true;
+    await until("the message to go up", () => console.raised.length === 1);
+    expect(console.raised[0]?.text).toContain("Handed to this connection alone");
+    // The turn is not cut for it. What was said holds, whatever is said next.
+    console.says.elsewhere = false;
+    await sleep(150);
+    expect(console.ended).toEqual([]);
+    expect([began, ended]).toEqual([1, 1]);
+    session.emit({ type: "event", kind: "assistant", text: "Done." }, { type: "turn_completed" });
+    expect(await done).toBe("changed");
+    // The conversation is this machine's, for when the account is back.
+    expect(console.ended).toEqual(["restarted"]);
+    expect(log.at(-1)).toBe("the runner ended, the account being another runner's");
+    expect([began, ended]).toEqual([1, 1]);
+  });
+
   it("waits a heartbeat with a runner.json that changes after the account's settings did, as with any that may be half written (ADR-0385)", async ({
     setup,
   }) => {

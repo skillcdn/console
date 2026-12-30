@@ -119,8 +119,8 @@ export function restPerson(person: PersonRecord): RestPerson {
 
 /**
  * Where an agent account works and where its runner is (ADR-0391): by its settings where it runs
- * at the console, and where its last runner did and it does not any more; otherwise by what its
- * runner last said it runs. Nothing where neither says.
+ * at the console, and where its last runner did and none was heard on a machine since; otherwise
+ * by what its runner last said it runs. Nothing where neither says.
  */
 function placeOf(
   settings: AgentSettings | undefined,
@@ -128,7 +128,7 @@ function placeOf(
 ): RestAgentPlace | undefined {
   const hosted = settings?.runs === "hosted";
   const driver =
-    hosted || runner?.machine?.os === HOSTED_MACHINE.os
+    hosted || runner?.machine === undefined || runner.machine.os === HOSTED_MACHINE.os
       ? settings?.driver
       : (runner?.product?.driver ?? settings?.driver);
   if (driver === undefined) {

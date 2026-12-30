@@ -1,5 +1,5 @@
 import { type RunnerLeftState, runnerLeftStateOf } from "../agent-hosting.js";
-import { type NumberRange, rangesListed, rangesOf } from "./ranges.js";
+import { type NumberRange, rangesListed, rangesOf, rangesWithout } from "./ranges.js";
 import type { RunnerState } from "./runner.js";
 
 // What one runner of an account leaves the next (ADR-0392, docs/specs/runner/at-the-console.md),
@@ -10,6 +10,40 @@ import type { RunnerState } from "./runner.js";
 export const leftOf = (state: RunnerState | undefined): RunnerLeftState | null =>
   // As it is written down, so that what is not there is left out.
   state === undefined ? null : runnerLeftStateOf(JSON.parse(JSON.stringify(state)));
+
+/**
+ * The signals of a runner's state that nobody is known to have read the agent (ADR-0392): what
+ * it had put by, what is in doubt, and what a turn that was cut, or is not known to be over, had
+ * begun with.
+ */
+export const unreadOf = (state: RunnerState | undefined): NumberRange[] =>
+  rangesWithout(
+    rangesOf(
+      [],
+      [
+        ...rangesListed(state?.kept),
+        ...rangesListed(state?.atWork?.signals),
+        ...rangesListed(state?.cut?.signals),
+        ...(state?.unsure ?? []),
+        ...(state?.turns ?? []).flatMap((turn) => [...turn.signals, ...(turn.doubt?.ranges ?? [])]),
+      ],
+    ),
+    state?.told?.done ?? [],
+  );
+
+/** What a runner on a machine keeps of its own once the console took it: all but the signals the next one reads the agent. */
+export function onceLeft(state: RunnerState): RunnerState {
+  const {
+    kept: _kept,
+    unsure: _unsure,
+    unsureMore: _more,
+    turns: _turns,
+    atWork: _atWork,
+    cut: _cut,
+    ...rest
+  } = state;
+  return rest;
+}
 
 /**
  * What a runner on a machine begins with of what the console's own left: that, with what the

@@ -6296,18 +6296,19 @@ export const machineLine = (text: string): string => {
 /**
  * Keeps a runner going across its `runner.json` (ADR-0144) and its account's settings (ADR-0385):
  * a runner that ended for either is followed by another in this process, begun with what the look
- * of the one before found (`next`). Nothing is read between the two, so that a file that stopped
- * reading in the turn that was under way, or a console that answers nothing just then, leaves the
- * account no moment without a runner: the next one looks for itself, and says what is wrong to
- * the agent, whose session it is the only way to. Answers how the last runner ended, once one
+ * of the one before found (`next`). Neither is read again between the two, so that a file that
+ * stopped reading in the turn that was under way leaves the account no moment without a runner:
+ * the next one looks for itself, and says what is wrong to the agent, whose session it is the
+ * only way to. Answers how the last runner ended, once one
  * ended for anything else or whoever runs the command asked it to stop.
  */
 export async function keepRunning<Config>(input: {
   readonly first: Config;
   /**
-   * What the runner that ended found to be changed to, as it read it; or, of an account that ran
-   * at the console from then on (ADR-0380), what it is begun with once it runs here again, and
-   * `stopped` where the command was asked to stop while it waited for that.
+   * What the runner that ended found to be changed to, as it read it, once what another runner
+   * of the account left was asked for (ADR-0392); or, of an account that ran at the console from
+   * then on (ADR-0380), what it is begun with once it runs here again. `stopped` where the
+   * command was asked to stop while it waited for that.
    */
   readonly next: () => Config | Promise<Config | "stopped">;
   readonly start: (config: Config) => Pick<Runner, "run" | "stop">;
@@ -6732,10 +6733,8 @@ const runner: Command = async (args, io) => {
   }
   /** The last look that read the console's word: the desk's file as it stood then, and how often they were said anew. */
   let looked: (Looked & { readonly text: string; readonly revision: number }) | undefined;
-  /** What the runner that runs is to be followed by, as its last look found it. */
+  /** What the runner that runs is to be followed by, as its last look found it; nothing where that found the account another runner's. */
   let found: Good | undefined;
-  /** Whether that look found that the account runs at the console from now on. */
-  let away = false;
   // A header says the hour and the minute in the workspace's zone, or the machine's where it has none.
   const zone = me.workspace.timeZone ?? undefined;
   let clock: Intl.DateTimeFormat;
@@ -6817,6 +6816,10 @@ const runner: Command = async (args, io) => {
       own,
       sessionEnv,
       reconfigured: async (said) => {
+        if (said.elsewhere === true) {
+          found = undefined;
+          return "elsewhere";
+        }
         // The file is looked at with every heartbeat, as before; the console is asked again
         // only where its last answer said the settings were said anew since this runner read
         // them, or where this runner never read them from it and it answers of them now.
@@ -6868,8 +6871,8 @@ const runner: Command = async (args, io) => {
         }
         looked = undefined;
         if ("elsewhere" in now) {
-          // It ends as for any other settings, and the command waits until the account is its again.
-          away = true;
+          // It ends as for any other settings, and the command waits until the account is its
+          // again. Its wake sources listen until then: the console's own begins once it ended.
           return "settings";
         }
         if (!now.ok) {
@@ -6982,10 +6985,20 @@ const runner: Command = async (args, io) => {
   // The account's settings are asked for once this runner is the one at its desk (ADR-0385): one
   // that waits for another, or ends beside it, hands the console nothing of its file.
   let fileKnown: { readonly text: string | undefined } | undefined = { text: fileFirst };
-  /** What this command begins a runner with, once the account runs on a machine (ADR-0380). */
-  const readMine = () =>
-    onceAtMachine({
+  /**
+   * What this command begins a runner with, once the account runs on a machine (ADR-0380): what
+   * a look `found` already, or what is read now. Whichever runner it is and whatever for, what
+   * the console's own left is asked for before it begins (ADR-0392).
+   */
+  const readMine = (found?: Good) => {
+    let first = found;
+    return onceAtMachine({
       read: async () => {
+        if (first !== undefined) {
+          const looked = first;
+          first = undefined;
+          return looked;
+        }
         const written =
           fileKnown === undefined ? await host.readText("runner.json") : fileKnown.text;
         fileKnown = undefined;
@@ -6996,9 +7009,13 @@ const runner: Command = async (args, io) => {
       say: said,
       leave: () =>
         leaveToConsole({ client: session.client, files: runnerFiles, machine, say: said }),
-      // Asked only where the console answered the settings, and this runner is to begin.
+      // Asked only where the console answered, settings this command cannot run with among them.
       take: async (read, pause) =>
-        read.ok && read.settings.from === "console"
+        (
+          read.ok
+            ? read.settings.from === "console"
+            : read.of === "settings" && read.last !== undefined
+        )
           ? takeFromConsole({
               client: session.client,
               files: runnerFiles,
@@ -7008,6 +7025,7 @@ const runner: Command = async (args, io) => {
             })
           : "ready",
     });
+  };
   const mine = await readMine();
   if (mine === "stopped") {
     return EXIT.ok;
@@ -7046,15 +7064,11 @@ const runner: Command = async (args, io) => {
   let stands = first;
   const how = await keepRunning({
     first,
-    // A runner ends for a change only where its last look found one, or found the account to run
-    // at the console: then it is waited for, and what stands by then is what the next is begun with.
+    // A runner ends for a change only where its last look found one, or found the account to be
+    // another runner's: then it is waited for, and what stands by then is what the next is begun
+    // with.
     next: async () => {
-      if (!away) {
-        stands = found ?? stands;
-        return stands;
-      }
-      away = false;
-      const again = await readMine();
+      const again = await readMine(found);
       if (again === "stopped") {
         return "stopped";
       }

@@ -17,6 +17,7 @@ const MIRA = {
 };
 const SETTINGS = "GET /api/v1/agents/me/settings";
 const BEAT = "PUT /api/v1/agents/me/runner";
+const LEFT = "GET /api/v1/agents/me/runner/left";
 const KEPT = "work/runner-settings.json";
 
 /** What each product of this machine answers when asked for its version; nothing for one that is not on it. */
@@ -45,24 +46,22 @@ async function going(start: {
     [SETTINGS]: start.settings,
     "GET /api/v1/agents/me/secrets": { body: { items: [] } },
     // Nothing was left by the console's own, and what this one leaves is taken (ADR-0392).
-    "GET /api/v1/agents/me/runner/left": {
-      body: { held: false, state: null, kept: {}, behind: null },
-    },
+    [LEFT]: { body: { held: false, state: null, kept: {}, behind: null } },
     "PUT /api/v1/agents/me/runner/left": { body: { taken: true } },
     "GET /api/v1/agents/me/listens": NO_LISTENS,
     "GET /api/v1/agents/me/signals/stream?after=4": MISSING,
+    "GET /api/v1/agents/me/signals/stream?after=2": MISSING,
   };
-  const says = (revision: number): void => {
-    table[BEAT] = {
-      body: {
-        latest: 4,
-        delivered: 4,
-        settings: { model: null, effort: null },
-        state: "running",
-        listens: 0,
-        settingsRevision: revision,
-      },
+  const says = (revision: number, elsewhere = false): void => {
+    const body = {
+      latest: 4,
+      delivered: 4,
+      settings: { model: null, effort: null },
+      state: "running",
+      listens: 0,
+      settingsRevision: revision,
     };
+    table[BEAT] = elsewhere ? [{ body: { ...body, elsewhere: true } }, { body }] : { body };
   };
   says(start.revision ?? 1);
   const { calls, cli } = fakeConsole(table);
@@ -121,6 +120,14 @@ async function going(start: {
     said: (words: string) => lines.filter((line) => line.includes(words)).length,
     /** How often the console was asked for the settings. */
     reads: () => calls.filter((call) => call.key === SETTINGS).length,
+    /** How often it was asked for what the console's own runner left (ADR-0392). */
+    lefts: () => calls.filter((call) => call.key === LEFT).length,
+    /** Answers that once, and the next heartbeat with the account being another runner's. */
+    leaves: (state: Record<string, unknown>, revision: number) => {
+      const nothing = { held: false, state: null, kept: {}, behind: null };
+      table[LEFT] = [{ body: { ...nothing, state } }, { body: nothing }];
+      says(revision, true);
+    },
     /** The programs that were started, each with its words. */
     asked,
     /** The driver each heartbeat said, in order. */
@@ -401,6 +408,26 @@ describe("a runner over the account's settings as they change (ADR-0385)", () =>
       await runner.stop();
     },
   );
+
+  it("asks what the console's own left before every runner it begins, the settings a machine's before and after (ADR-0392)", async () => {
+    const runner = await going({ settings: said({ driver: "codex" }) });
+    expect(runner.lefts()).toBe(1);
+    // To the console and back while the machine slept: the count alone tells of it.
+    runner.answers(said({ driver: "codex" }, 3), 3);
+    await runner.beat(1);
+    expect(runner.runners()).toBe(2);
+    expect(runner.lefts()).toBe(2);
+    // Or its word alone does, the count being the one it knows.
+    runner.leaves({ delivered: 4, driver: "codex", kept: [3] }, 3);
+    await runner.beat(2);
+    expect(runner.runners()).toBe(3);
+    expect(runner.lefts()).toBe(3);
+    expect(runner.said("the account is another runner's by now")).toBe(1);
+    expect(JSON.parse(runner.files.get("work/runner-state.json") ?? "")).toMatchObject({
+      kept: [[3, 3]],
+    });
+    await runner.stop();
+  });
 
   it("ends where the settings put the account at the console, waits without a word to it, and goes on once it is a machine's again (ADR-0380)", async () => {
     vi.useFakeTimers({

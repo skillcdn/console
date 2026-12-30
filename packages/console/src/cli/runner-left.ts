@@ -1,8 +1,10 @@
 import { type RestRunnerLeftInput, sourceLeftOf } from "../agent-hosting.js";
 import { ApiError, type ConsoleClient } from "../client.js";
-import { leftOf, takenOver, withLeftBehind } from "../runner/left.js";
+import { leftOf, onceLeft, takenOver, unreadOf, withLeftBehind } from "../runner/left.js";
+import { rangesNamed } from "../runner/ranges.js";
 import type { KeptBySource, RunnerState } from "../runner/runner.js";
 import { notReadIn, runnerStateOf } from "./runner-files.js";
+import { lineToRun } from "./to-run.js";
 
 // An account that moves between a machine and the console (ADR-0392,
 // docs/specs/runner/at-the-console.md): the runner that stands back leaves what it keeps, and
@@ -37,8 +39,10 @@ const awayNow = (error: unknown): boolean =>
 
 /**
  * Leaves what the runner of this machine keeps to the console's own, once that one is to run
- * the account. Answers whether that is settled: not where the console could not be asked, and
- * it is tried again with the next look.
+ * the account. What was taken is this machine's to read its agent no more, and is let go of
+ * here; what was not, another runner having had the account since, is said by its signals.
+ * Answers whether that is settled: not where the console could not be asked, and it is tried
+ * again with the next look.
  */
 export async function leaveToConsole(input: {
   readonly client: Pick<ConsoleClient, "leaveRunner">;
@@ -62,6 +66,7 @@ export async function leaveToConsole(input: {
       state: leftOf(state),
       kept,
     });
+    const signals = unreadOf(state);
     if (taken) {
       input.say(
         "what this runner keeps, how far the account is in its signals and which its agent has not read, was left to the console's own: it goes on from there",
@@ -70,7 +75,13 @@ export async function leaveToConsole(input: {
         input.say(
           `what this command does not read of that was not left, and stands in this runner's file alone (work/runner-state.json): ${unread.join(", ")}`,
         );
+      } else if (state !== undefined && signals.length > 0) {
+        await files.state.save(onceLeft(state)).catch(() => undefined);
       }
+    } else if (signals.length > 0) {
+      input.say(
+        `what this runner had put by was not taken, another one having had the account since: ${rangesNamed(signals)}, which nobody is known to have read the agent. What they say: ${lineToRun("console agent signals me")}`,
+      );
     }
     return true;
   } catch (error) {
