@@ -102,4 +102,16 @@ describe("what is not shown in a record that is kept as it was written (ADR-0358
     // Every other text is held to the rule before it is kept, and has none to mark.
     expect(count(drawn(<Markdown source={source} />), "sc-badge")).toBe(0);
   });
+
+  it("marks two hundred runs of a text and not of each stretch of it, and writes the rest out", () => {
+    const marks = (html: string): number => count(html, '<span class="sc-badge ');
+    const stretch = `${"a\u0001".repeat(150)}\n\n`;
+    const seen = drawn(<Markdown source={stretch.repeat(3)} marksHidden />);
+    expect(marks(seen)).toBe(200);
+    expect(count(seen, "[U+0001]")).toBe(250);
+    // As long as a text of a session may be: a mark to every second character held the page up.
+    const long = `${"a\u0001".repeat(200)}\n\n`.repeat(652);
+    expect(long.length).toBeGreaterThan(262_000);
+    expect(marks(drawn(<Markdown source={long} picturesAsLinks marksHidden />))).toBe(200);
+  });
 });

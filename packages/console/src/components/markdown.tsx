@@ -15,7 +15,7 @@ import { callEnd } from "../mentions.js";
 import { namesIn } from "../placed-files.js";
 import { firstOf, hasVisibleCharacter } from "../text.js";
 import { Boundary } from "./boundary.js";
-import { HiddenMark, hiddenIn, hiddenWritten, Shown } from "./hidden.js";
+import { HiddenMark, hiddenIn, hiddenWritten, MAX_MARKS, Shown } from "./hidden.js";
 import { boundWork } from "./markdown-bound.js";
 import { lookForWords } from "./markdown-words.js";
 import { drawAsWritten, type TextNode } from "./markdown-written.js";
@@ -170,7 +170,7 @@ function markMentions(root: TextNode, source: string, mentions: readonly RestMen
 }
 
 /** Has what is drawn of a text say where a character stands that is not shown: its words, its code, its HTML, which stays text, and what a picture and a link are called. */
-function markHidden(node: TextNode): void {
+function markHidden(node: TextNode, marks = { left: MAX_MARKS }): void {
   const { alt, title } = node.properties ?? {};
   if (typeof alt === "string" || typeof title === "string") {
     node.properties = {
@@ -182,19 +182,21 @@ function markHidden(node: TextNode): void {
   node.children = node.children?.flatMap((child): readonly TextNode[] => {
     const { type, value } = child;
     if ((type !== "text" && type !== "raw") || value === undefined) {
-      markHidden(child);
+      markHidden(child, marks);
       return [child];
     }
-    return hiddenIn(value).map((part) =>
-      typeof part === "string"
-        ? { type, value: part }
-        : {
-            type: "element",
-            tagName: "mark",
-            properties: { dataHidden: part.codePoint, dataCount: part.count },
-            children: [],
-          },
-    );
+    return hiddenIn(value, marks.left).map((part) => {
+      if (typeof part === "string") {
+        return { type, value: part };
+      }
+      marks.left -= 1;
+      return {
+        type: "element",
+        tagName: "mark",
+        properties: { dataHidden: part.codePoint, dataCount: part.count },
+        children: [],
+      };
+    });
   });
 }
 
@@ -400,7 +402,10 @@ function draw(props: MarkdownProps, of: string): Drawn {
         () => words.read,
         () => findFiles,
       ],
-      rehypePlugins: [() => words.drawn, ...(props.marksHidden === true ? [() => markHidden] : [])],
+      rehypePlugins: [
+        () => words.drawn,
+        ...(props.marksHidden === true ? [() => (root: TextNode) => markHidden(root)] : []),
+      ],
       // Everything passes through here unchanged; the components decide what a URL may do.
       urlTransform(url) {
         const file = files.get(url);

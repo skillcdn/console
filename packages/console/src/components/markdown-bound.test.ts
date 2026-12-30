@@ -140,6 +140,17 @@ describe("what a text takes to be drawn", { timeout: 120_000 }, () => {
     },
   );
 
+  it("counts a call of a footnote as the four elements it is drawn as", () => {
+    const calls = (many: number): number => {
+      const work = new Work();
+      const source = `[^1]: a\n\n${"[^1]".repeat(many)}`;
+      ReactMarkdown({ children: source, remarkPlugins: [remarkGfm, boundWork(work)] });
+      return work.spent;
+    };
+    // Ten thousand is what one node is counted as.
+    expect(calls(200) - calls(100)).toBeGreaterThan(100 * 4 * 10_000);
+  });
+
   it("is bounded for texts put together by chance", () => {
     for (const source of chance(20_261_230, 40)) {
       expect(stepsOver(source), JSON.stringify(source.slice(0, 80))).toBeLessThan(STEPS);

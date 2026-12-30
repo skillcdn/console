@@ -18,7 +18,7 @@ export interface HiddenRun {
 }
 
 /** How many runs of one text are drawn as marks; those past them are written out among its words. */
-const MAX_MARKS = 200;
+export const MAX_MARKS = 200;
 
 const ESCAPE = 0x1b;
 /** What follows an escape in a colour or a move of a terminal, and stands on the page for anyone to read: `[32m`. */
@@ -31,14 +31,17 @@ const wordsOf = ({ codePoint, count }: Omit<HiddenRun, "at">): string =>
 const written = (parts: readonly (string | HiddenRun)[]): string =>
   parts.map((part) => (typeof part === "string" ? part : `[${wordsOf(part)}]`)).join("");
 
-/** A text in its parts, in order: words as they are, and the runs in it of what is not shown. */
-export function hiddenIn(text: string): readonly (string | HiddenRun)[] {
+/**
+ * A text in its parts, in order: words as they are, and the runs in it of what is not shown, `most`
+ * of them and the rest written out. What is given is all of a text, or says how many are left of it.
+ */
+export function hiddenIn(text: string, most = MAX_MARKS): readonly (string | HiddenRun)[] {
   const parts: (string | HiddenRun)[] = [];
   let run: HiddenRun | undefined;
   let runs = 0;
   /** Up to where the text is in the parts, or in the run that is not yet. */
   let from = 0;
-  let past = -1;
+  let past = most > 0 ? -1 : 0;
   for (const { at, codePoint } of refusedIn(text, "text")) {
     if (codePoint === ESCAPE && TERMINAL.test(text.slice(at + 1, at + 32))) {
       continue;
@@ -49,7 +52,7 @@ export function hiddenIn(text: string): readonly (string | HiddenRun)[] {
       if (run !== undefined) {
         parts.push(run);
         runs += 1;
-        past = runs === MAX_MARKS ? parts.length : past;
+        past = runs === most ? parts.length : past;
       }
       if (at > from) {
         parts.push(text.slice(from, at));

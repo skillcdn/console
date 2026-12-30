@@ -292,6 +292,8 @@ function reckon(work: Work, root: TextNode): void {
         break;
       case "footnoteReference":
         calls += 1;
+        // Drawn as a link set above the line, with one back beside the note, set so too.
+        work.add(3 * COST.node);
         break;
     }
     for (const [nth, child] of children.entries()) {
