@@ -399,4 +399,24 @@ describe("a wake of an account's own that comes again (ADR-0397)", () => {
     expect(await list()).toEqual([]);
     expect(await raised("wake:weekly-notes")).toHaveLength(1);
   });
+
+  it("says of one its agent never read that it was cut off, since nothing of it was done", async () => {
+    await kept({ key: "notes", every: { days: ["tuesday"], at: "09:00" }, text: "The notes." });
+    await at("2026-12-15T00:00:03.000Z");
+    const number = (await raised("notes")).at(-1)?.number ?? 0;
+    // Handed into a turn under way, and stopped before the product came to it: on the record as
+    // never read, which delivers it.
+    await delivered(number);
+    const stopped = await session([
+      ["wake", "Something else.", { ...handed(9_998), key: "other" }],
+      ["person", "The notes.", { ...handed(number), key: "notes", unread: true }],
+    ]);
+    await stopped.end();
+    expect((await one("notes"))?.last?.how).toBe("ended");
+    await at("2026-12-22T00:00:03.000Z");
+    expect((await raised("notes")).at(-1)?.text).toContain(
+      "Last time: 2026-12-15 09:00, its turn was cut off: see what of it is still to do.",
+    );
+    expect((await send(mira, "DELETE", agentPath("me", "wakes", "notes"))).status).toBe(200);
+  });
 });

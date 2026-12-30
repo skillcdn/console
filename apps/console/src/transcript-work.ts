@@ -134,6 +134,14 @@ export const signalsIn = (events: readonly WorkEvent[]): number[] =>
     return isHanded(event) && isSignalNumber(signal) ? [signal] : [];
   });
 
+/** The numbers of those among them the session ended on before the product took them: let go, and handed over no more. */
+export const signalsUnreadIn = (events: readonly WorkEvent[]): number[] =>
+  events.flatMap(({ kind, data: { signal, unread } }) =>
+    (kind === "wake" || kind === "person") && unread === true && isSignalNumber(signal)
+      ? [signal]
+      : [],
+  );
+
 /** What an event says of the sub-agents of its session. */
 export interface SubagentFacts {
   readonly kind: TranscriptKind;

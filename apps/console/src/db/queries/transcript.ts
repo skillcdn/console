@@ -31,6 +31,7 @@ import {
   NO_WORK,
   signalsForWork,
   signalsIn,
+  signalsUnreadIn,
   type WorkedSession,
   workAfter,
   workEnded,
@@ -991,15 +992,16 @@ export async function appendEvents(
       // was is the signal's record: read for a batch that hands one over, which few do.
       const signals = await signalsRecorded(tx, account.id, signalsIn(rows));
       // Where a wake the account keeps for itself was handed over, for how its turn goes to be
-      // read from there (ADR-0397).
+      // read from there (ADR-0397): one its session ended on unread too, which no turn takes.
       await noteWakesTaken(
         tx,
         account.id,
         sessionId,
         rows.flatMap((row) =>
-          signalsIn([row]).flatMap((signal) =>
-            signals.get(signal)?.sender?.is === "own" ? [{ signal, n: row.n }] : [],
-          ),
+          [
+            ...signalsIn([row]).filter((signal) => signals.get(signal)?.sender?.is === "own"),
+            ...signalsUnreadIn([row]),
+          ].map((signal) => ({ signal, n: row.n })),
         ),
       );
       const before = workKept(locked.work, locked.events);

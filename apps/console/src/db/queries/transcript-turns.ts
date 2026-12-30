@@ -795,7 +795,9 @@ const BROUGHT_BACK = 4;
  * and no further than the first turn that completed from there on.
  * A turn that was cut or that an error ended is followed into the next where that is the same
  * work gone on with: by a word of the runner's own, back from a usage limit or from a cut, or by
- * the same signal, handed over once more. Nothing where the database keeps no such event.
+ * the same signal, handed over once more. One the session ended on before the product took it
+ * began no turn and is handed over no more: it is told as one that was cut off. Nothing where
+ * the database keeps no such event.
  */
 export async function howTurnWent(
   database: Database,
@@ -833,6 +835,9 @@ export async function howTurnWent(
       ),
       MARKS_READ,
     );
+    if (again === 0 && events[0]?.n === place.n && events[0].unread) {
+      return "ended";
+    }
     const [turn, next] = readTurns([
       { session: { id: session.id, ended: session.endedAt !== null }, events },
     ]);

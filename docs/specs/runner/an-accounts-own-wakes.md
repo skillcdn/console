@@ -43,6 +43,7 @@ What an account is to do every morning or each Monday is a wake that comes again
 - **What is known of the last time** is said wherever the wake is read, in `last`: the `signal` it was raised as, when (`at`), and `how`:
   `waiting`, no turn has taken it; `under_way`, `completed`, `failed` or `ended`, how the turn stands that took it, as the account's transcript says; `null` where the console does not know, as of a month put away.
   A turn that was cut, or that an error ended, is followed into the one its runner went on with it in.
+  One that was handed over and never read, a stop having come before the product took it, is `ended` too: no turn did its work, and the next says so.
   Whether a turn that completed did the work is not known, and nothing says it is.
   `passed` says how many times came since without a wake of their own, and the first of them.
 - **It is read** by the account and its supervisors beside what else is kept, on `console agent signals`, `console agent <handle>` and the settings of the account's page, as its recurring work.

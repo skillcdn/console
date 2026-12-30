@@ -5,6 +5,7 @@ import {
   type SessionWork,
   SUBAGENTS_KEPT,
   signalsIn,
+  signalsUnreadIn,
   type WorkEvent,
   workAfter,
   workEnded,
@@ -104,6 +105,10 @@ describe("a turn under way", () => {
     expect(
       signalsIn([board(4), event("wake", { signal: 5, unread: true }), event("status")]),
     ).toEqual([4]);
+    // Those it ended on are told apart, for a wake of the account's own to say so (ADR-0397).
+    expect(
+      signalsUnreadIn([board(4), event("wake", { signal: 5, unread: true }), event("status")]),
+    ).toEqual([5]);
     // A number no signal has is asked for nowhere: the column that keeps one takes none so large.
     const none = [3_000_000_000, -1, 0, 1.5, Number.NaN];
     expect(signalsIn([...none.map(board), board(2_147_483_647)])).toEqual([2_147_483_647]);
