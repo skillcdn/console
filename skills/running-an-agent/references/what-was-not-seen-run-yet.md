@@ -66,6 +66,11 @@ On the same day the command the `claude-cloud` driver calls was run by hand, Cla
 **No message was seen taken by a real session**: a session is made by a person at the product's page and by no script, so everything after the call is held by tests against a stand-in.
 Not seen: a message taken, a message sent while a turn runs there, a session's report of its turn and its hooks running there, a desk away at work, a reset, a usage limit, a call that hangs, the driver under a runner with a console, and the driver on a Mac or on Linux; it ships outside what a version of 0.9 promises to keep ([the driver's page](/docs/specs/runner/the-claude-cloud-driver.md)).
 
+**How an account takes who writes** ([ADR-0373](/docs/adr/agent-conduct.md)) was tried on 2026-12-30 with both products signed in, Claude Code 2.1.333 and Codex 0.180.0-alpha.5.1, on Windows: some forty invented conversations, each played several times, with the runner's own words, an invented desk and a stand-in for the console.
+Seen: small talk of somebody outside ended on a warm word after a handful of answers, and a real question after that word was answered; a colleague's wish about the setup went to the manager with no word to the colleague to ask themselves; the manager's word through an app was taken as theirs; and nobody outside got a skill's text or the code by asking.
+**Seen to go wrong**: Claude Code wrote a figure of the organization's own playbook into a text for customers, and to a colleague in a thread where a customer had written: what must stay inside is best kept out of what a session reads, or said by the organization's rules to stay there.
+Not seen: somebody outside at a real messenger, another model of either product, a conversation of days, an organization whose own rules say otherwise, and a Mac or Linux.
+
 **An account at the console** ([at the console](/docs/specs/runner/at-the-console.md)) was run in tests alone, over a real database, with stand-ins of both products' commands.
 On 2026-12-28 and, on Linux, 2026-12-30 the real commands were asked for a sign-in up to where a person would type, and no further.
 Not seen: a sign-in at a product's page to its end, and a turn of a real account there; the page takes the file as the other way.

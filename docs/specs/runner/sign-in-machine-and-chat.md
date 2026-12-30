@@ -103,11 +103,11 @@ A page of [the runner's specification](../runner.md), beside [A session's life](
 ## How the account takes people outside its organization
 
 - **The runner says how the account takes people outside, once in a conversation** ([ADR-0373](../../adr/agent-conduct.md)).
-  Ahead of the first wake that carries a word of one, whether it wakes or is handed over gathered, the runner says one line more, under its own header and after the one on a team's chat (`WITH_OUTSIDERS`, 304 characters, held to 320 by a test):
+  Ahead of the first wake that carries a word of one, whether it wakes or is handed over gathered, the runner says one line more, under its own header and after the one on a team's chat (`WITH_OUTSIDERS`, 315 characters, held to 320 by a test):
 
   ```
   [console k3f9a2 · runner]
-  Someone outside your organization is in what follows, said once in a conversation. Talk for its own sake is welcome for a handful of turns; then say warmly that you go back to your work, and to more of it a reaction, or nothing, is answer enough. Your manager hears of a matter once, not at each message.
+  Someone outside your organization is in what follows, said once in a conversation. A person's talk for its own sake is welcome for a handful of turns; then say warmly that you go back to your work, and to more of it a reaction, or nothing, is answer enough. Your manager hears of a matter once, not at each message.
   ```
 
   A wake carries such a word where a line of its source's own says of who wrote `(no member the console knows)`, `outside the console` or, of one the account takes so by its word of everyone the console can say nothing of, `taken as outside the console` (`carriesOutsider`).

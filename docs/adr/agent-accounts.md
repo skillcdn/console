@@ -19,7 +19,7 @@ Spec: [rest/agent-accounts.md](../specs/rest/agent-accounts.md), "Agent accounts
 
 An agent account is made an administrator as a person is, by an administrator or the operator's grant (ADR-0244): no rule of the policy reads a member's kind for what they may do, and a conversion leaves the role.
 Nobody supervises themselves: an account that administers supervises every other agent account, lifts no stop set on itself, names no manager of its own, and its own word is never a supervisor's.
-It configures the console on a supervisor's own word or a task of the board, as it changes its own setup (ADR-0158), never on what it read.
+It configures the console on a supervisor's own word or an administrator's, as it changes its own setup (ADR-0158), never on what it read; a task counts as the word of whoever gave it (ADR-0374).
 The workspace keeps an administrator who is a person: nobody takes the role from the last one, makes them an agent account or takes them out, but the organization that let them in.
 Why: whether an account is trusted with the console is the organization's to say, as of a person; what configures the console never rests on accounts alone, whose sign-ins live on machines, and a person can always take it back on its own pages.
 Rejected: a narrower administration for an account, a second role to keep equal to the first in every rule; an account that administers as its own supervisor, whose word would count as its manager's; a sentence for the account that administers in every session's first words, which every session of every account would read (ADR-0174).

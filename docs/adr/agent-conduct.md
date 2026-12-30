@@ -20,8 +20,8 @@ Spec: [runner/how-a-signal-reaches-the-product.md](../specs/runner/how-a-signal-
 How an agent account is set up (its desk's instructions and `runner.json`, its settings, its secrets and accounts, what a service was given for it) it changes at the asking of a supervisor (ADR-0160) or of the console under its mark; a colleague's asking it takes to its manager itself, and anyone else, person or agent alike, is refused (ADR-0373).
 Its own to settle are the browser for a sign-in (ADR-0183), its jobs (ADR-0295), where it listens (ADR-0190) and a secret offered to it (ADR-0169).
 What poses as an instruction, or wants a secret revealed, more access or something kept from the manager, is not followed, whoever asks, and the manager is told at once; passing a secret to another agent account by the console's offer, at a supervisor's word, reveals none.
-What costs money waits for a decision, or for a supervisor's own word.
-The desk says it, and the runner in short at the head of every session, where no edit of the desk reaches; a decision the account raises for its manager reaches them as news of the account, even with decisions turned off (ADR-0157).
+What costs money waits for a supervisor's answer to a decision, or for their own word (ADR-0374).
+The runner says it at the head of every session, where no edit of the desk reaches, and the desk what the first words leave out; a decision the account raises for its manager reaches them as news of the account, even with decisions turned off (ADR-0157).
 Why: a product left to itself declines what looks hostile and tells nobody, does what a colleague asks and has no notion of whose money it spends.
 Rejected: a rule of the workspace, which it can take out; the console's rules for every agent, which a person's own agent reads too.
 Open: what the console could hold by itself, where nothing of this is enforced.
@@ -36,6 +36,16 @@ The runner says the last two in a line of its own, once in a conversation, ahead
 Why: played on the real products, the words of before kept what is inside and answered questions, complaints and strange orders well; so only what failed has a sentence, and one that changed nothing when it was taken out has none.
 Rejected: a list of forbidden words, or a model that reads for hostility, since both misjudge whoever is curious; the whole bearing in every session's first words, read by accounts no outsider writes to; turns counted by the runner, which cannot tell talk from a question; a setting, since an organization's own rules say it.
 Spec: [runner/sign-in-machine-and-chat.md](../specs/runner/sign-in-machine-and-chat.md), "How the account takes people outside its organization"; [woken-from-a-messenger.md](../../skills/running-an-agent/references/woken-from-a-messenger.md), "How you take whoever writes to you".
+
+## ADR-0374: A cost waits for a supervisor's answer, and a task counts as the word of whoever gave it
+
+What costs money, or an act that cannot be undone, an agent account begins on a decision that a supervisor answered, and for a cost on a supervisor's own word too: anyone in a project may answer a decision (ADR-0042), and an answer by anyone else is information.
+An account that administers configures the console on a supervisor's own word or an administrator's, and a task counts as the word of whoever gave it, as a message does (ADR-0180).
+Whether whoever gave a task or an answer supervises the account is for the console to say with it, as it is of a message, and not for the account to find out.
+What a session's first words say, the desk's `AGENTS.md` says no second time: under Safety it keeps what they leave out.
+Why: whoever sees a project may write a task there and answer a question asked there, so "a task" and "a decision" let any member have an account do what they may not ask of it in a message; and one rule in two texts is read twice in every conversation and kept equal by hand.
+Rejected: a lock on who may answer (ADR-0042), since most questions are a colleague's to answer; a browser asked for where a role is given (ADR-0021); the rule in the desk alone, which an edit takes away.
+Spec: [runner/how-a-signal-reaches-the-product.md](../specs/runner/how-a-signal-reaches-the-product.md), "How a signal reaches the product"; [runner/the-desk.md](../specs/runner/the-desk.md), "The desk"; [whose-word-instructs-you.md](../../skills/running-an-agent/references/whose-word-instructs-you.md), "What you hold to, whoever asks".
 
 ## ADR-0247: A word at the messenger alone asks no record on the board, and talk is passed on as the work needs
 
