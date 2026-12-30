@@ -490,7 +490,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
       "A project's checkout is bound afterwards with console use <key>; a desk is bound to none.",
     ].join("\n\n"),
     refusals: [
-      "connect.not_found: the code was not approved in time, or the person said it was not theirs; run login again, and a new code is begun",
+      "connect.not_found: the code was not approved in time, the person said it was not theirs, or it made way for others; run login again, and a new code is begun",
       "the console does not know the token given: make one on the Agents page and try again",
     ],
   },
@@ -894,7 +894,7 @@ export const COMMAND_HELP: Readonly<Record<string, CommandHelp>> = {
         ].join("\n\n"),
         refusals: [
           "setup.not_found: no setup has that code: it was never made, its day has passed, or the account's command has signed in already; a supervisor makes a new one with console agent invite <handle>",
-          "connect.not_found: nobody said in time that the command is the account, or someone said it is not theirs; run the line again for a new code",
+          "connect.not_found: nobody said in time that the command is the account, someone said it is not, or it made way for others; run the line again",
         ],
       },
     },

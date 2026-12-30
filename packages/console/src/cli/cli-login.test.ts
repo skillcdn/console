@@ -179,7 +179,9 @@ describe("the console command", () => {
       "POST /api/v1/connect": { status: 201, body: CONNECTION },
       "POST /api/v1/connect/claim": refusalOf(404, "connect.not_found", "Gone."),
     });
-    await late.refuses(`login --url ${ORIGIN}`, "not approved in time", {
+    const causes =
+      "not approved in time, the person said it was not theirs, or it made way for others";
+    await late.refuses(`login --url ${ORIGIN}`, causes, {
       exit: EXIT.failed,
       env: {},
       prints: "To connect this agent",
@@ -381,7 +383,7 @@ describe("the console command", () => {
         ...clock(),
       });
       expect(r.out()).toContain(
-        "The code ABCD-EFGH is good no longer: it ran out, or a person said the connection was not theirs. A new one:\nTo connect this agent, a person opens https://console.test/connect/WXYZ-1234 signed in",
+        "The code ABCD-EFGH is good no longer: it ran out, a person said the connection was not theirs, or it made way for others at a console where many asked at once. A new one:\nTo connect this agent, a person opens https://console.test/connect/WXYZ-1234 signed in",
       );
       expect(kept.kept()?.pending).toEqual([
         { ...PENDING, code: "WXYZ-1234", page: `${ORIGIN}/connect/WXYZ-1234` },

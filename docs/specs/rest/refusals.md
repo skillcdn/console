@@ -49,7 +49,7 @@ Below are those a project's board, its files and any route answers; those of one
 | 404 | `listing.not_found` | No login let in and not signed in with yet has that id; one somebody signed in with is the person's, and goes with their deactivation. |
 | 404 | `file.not_found` | No file handed in, or attached to the page, has that id in the project; a link handed in is not a file. |
 | 404 | `document.not_found`, `document.version_not_found` | No page has that path in the project, or the page has no such version. A path that is not one is not found either. |
-| 404 | `connect.not_found` | No agent asks to connect under this code or secret: it was never asked, it expired, the person said no, or the token was handed over already. |
+| 404 | `connect.not_found` | No agent asks to connect under this code or secret: it was never asked, it expired, it made way for others, the person said no, or the token was handed over already. |
 | 404 | `not_found` | Nothing at this path. |
 | 409 | `project.key_taken` | A project of the workspace has that key already. |
 | 409 | `project.archived` | The project is archived ([ADR-0193](../../adr/workspace.md)): it is read as before, and nothing is written in it until an administrator restores it. Answered by every route that changes something of a project, whoever asks, and by an answer to a decision of it. |

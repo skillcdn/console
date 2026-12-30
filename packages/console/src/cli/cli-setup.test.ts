@@ -1237,7 +1237,9 @@ describe("setting a machine up for an agent account (ADR-0088)", () => {
     const late = consoleOf({
       "POST /api/v1/connect/claim": refusalOf(404, "connect.not_found", "No connection."),
     });
-    await late.refuses(LINE, "Nobody said in time that this command is the account", {
+    const causes =
+      "Nobody said in time that this command is the account, someone said it is not theirs, or its code made way for others";
+    await late.refuses(LINE, causes, {
       exit: EXIT.failed,
       machine: fakeMachine().machine,
       env: {},

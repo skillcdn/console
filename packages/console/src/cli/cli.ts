@@ -1818,13 +1818,13 @@ const login: Command = async (args, io) => {
       await forget();
       if (!resumed) {
         throw failed(
-          `The connection was not approved in time, or the person said it was not theirs. Run ${again} again for a new code.`,
+          `The connection was not approved in time, the person said it was not theirs, or it made way for others at a console where many asked at once. Run ${again} again for a new code.`,
         );
       }
-      // A connection kept from a call before, which the console no longer knows: its code ran
-      // out there, or a person said it was not theirs. It is forgotten, and a new one begun.
+      // A connection kept from a call before, which the console no longer knows, for one of the
+      // causes its refusal names. It is forgotten, and a new one begun.
       io.stdout(
-        `The code ${pending.code} is good no longer: it ran out, or a person said the connection was not theirs. A new one:\n`,
+        `The code ${pending.code} is good no longer: it ran out, a person said the connection was not theirs, or it made way for others at a console where many asked at once. A new one:\n`,
       );
       waiting = undefined;
       continue;
@@ -10325,7 +10325,7 @@ async function signInAsAccount(
     } catch (error) {
       if (error instanceof ApiError && error.code === "connect.not_found") {
         throw failed(
-          "Nobody said in time that this command is the account, or someone said it is not theirs. Nothing was set up. Run the line again for a new code.",
+          "Nobody said in time that this command is the account, someone said it is not theirs, or its code made way for others at a console where many asked at once. Nothing was set up. Run the line again for a new code.",
         );
       }
       throw error;
