@@ -133,7 +133,7 @@ console serve dist                                # a console of your own, built
 ### Writing a plugin
 
 ```sh
-npx console-plugin init leave --key leave   # a plugin from the template: manifest, server module, web bundle, skill, tests, build
+npx --package @skillcdn/console console-plugin init leave --key leave   # a plugin from the template: manifest, server module, web bundle, skill, tests, build
 cd leave && npm install && npm run build
 npm test                                    # the server module against an in-memory context, and the package as a console reads it
 npm run check                               # console-plugin check: what a console, or a store, would refuse
